@@ -154,9 +154,6 @@ an exact-subject grant on the production service account. The existing
 reads, and use of that certificate in `CF_ACCOUNT_ID`. Certificate
 provisioning, private-key backup, and rotation remain operator-owned.
 
-Production needs two dedicated native OTLP destinations. See
-[Worker observability](#worker-observability) for their configuration.
-
 Production releases rely on the Worker deployment script. It confirms that
 Cloudflare disabled `workers.dev` and preview URLs and installed the expected
 Cron triggers. Rollback also checks the serving SHA once at
@@ -195,21 +192,19 @@ workflow verifies 100% deployment and the serving commit.
 
 ## Worker observability
 
-Cloudflare exports logs and traces [directly to Axiom](https://developers.cloudflare.com/observability/export/opentelemetry/axiom/).
-Provision the managed destinations outside CI.
-Use Axiom's OTLP `/v1/logs` and `/v1/traces` endpoints with a separate ingest-only
-credential and `X-Axiom-Dataset` for each destination.
+Logs and traces stay in Cloudflare
+[Workers Observability](https://developers.cloudflare.com/workers/observability/),
+which keeps them for seven days. They are not exported. Query them in the
+Cloudflare dashboard or through the
+[telemetry query API](https://developers.cloudflare.com/api/resources/workers/subresources/observability/subresources/telemetry/),
+selecting the Worker by name. Look up field types first, because a filter with
+the wrong type returns no rows instead of an error. Wide windows can be
+sampled, so check the reported sampling level before treating counts as exact.
 
-| Worker         | GitHub Actions variable                | Cloudflare destination slug | Axiom dataset         |
-| -------------- | -------------------------------------- | --------------------------- | --------------------- |
-| PR and staging | `CF_API_LOGS_DESTINATION`              | `okou-api-dev-logs`         | `okou-cf-logs-dev`    |
-| PR and staging | `CF_API_TRACES_DESTINATION`            | `okou-api-dev-traces`       | `okou-cf-traces-dev`  |
-| Production     | `CF_API_LOGS_DESTINATION_PRODUCTION`   | `okou-api-prod-logs`        | `okou-cf-logs-prod`   |
-| Production     | `CF_API_TRACES_DESTINATION_PRODUCTION` | `okou-api-prod-traces`      | `okou-cf-traces-prod` |
+Runner, sandbox and browser telemetry goes to Axiom.
 
-The deployer checks these slugs and the environment suffix before upload.
-Verify the destination URLs, signal types and datasets separately. Keep each
-destination stable while any deployed or rollback version references it.
+To restore a minified stack, build the commit in the record's
+`api_commit_sha` and use the resulting `dist-worker/worker.js.map`.
 
 Application logs have a 100% sampling rate in all environments. Workers use
 [head sampling](https://developers.cloudflare.com/workers/observability/traces/#sampling)
@@ -234,9 +229,9 @@ without SQL text.
   missing outcomes. Multiply observed counts by ten only for production
   Worker traces collected at 10%.
   Calculate latency percentiles directly from the sampled durations.
-- For **Run latency**, combine operation records across the native and
-  existing datasets before computing percentiles. Include both log sources
-  in **billing monitors**.
+- For **Run latency**, API operation records are in Cloudflare and Runner
+  records are in Axiom. Report each operation from the source that times it.
+  **Billing monitors** need one monitor on each side.
 
 Private run snapshots may contain prompts. These continue to use the dedicated
 run-context store with request-owned background delivery. The Runner upload

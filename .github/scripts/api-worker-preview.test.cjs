@@ -247,8 +247,6 @@ function deploymentFixture(t, environment = {}, production = false) {
     NEON_API_KEY: "test-token",
     NEON_PROJECT_ID: "test-project",
     API_ENV_FILE: envFile,
-    CF_API_TRACES_DESTINATION: "okou-api-dev-traces",
-    CF_API_LOGS_DESTINATION: "okou-api-dev-logs",
     GCP_MTLS_CERTIFICATE_ID: undefined,
     GCP_MTLS_CERTIFICATE_CHAIN: undefined,
     GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: undefined,
@@ -588,22 +586,20 @@ async function captureDeployment(t, mode) {
   return upload;
 }
 
-function assertExports(
-  { logs, traces, redact_query_string },
-  prefix,
-  traceRate,
-) {
+function assertObservability({ logs, traces, redact_query_string }, traceRate) {
   assert.equal(redact_query_string, true);
   assert.equal(logs.invocation_logs, true);
   assert.equal(logs.enabled, true);
   assert.equal(traces.enabled, true);
   assert.equal(logs.head_sampling_rate, 1);
   assert.equal(traces.head_sampling_rate, traceRate);
-  assert.deepEqual(logs.destinations, [`${prefix}-logs`]);
-  assert.deepEqual(traces.destinations, [`${prefix}-traces`]);
+  for (const signal of [logs, traces]) {
+    assert.equal(signal.persist, true);
+    assert.deepEqual(signal.destinations, []);
+  }
 }
 
-test("preview binds native exports without a destination credential in the Worker", async (t) => {
+test("preview keeps logs and traces in Cloudflare without exposing runtime credentials", async (t) => {
   const { hyperdrive, outputFile } = deploymentFixture(t);
   const { config, runtime } = await captureDeployment(t, "deploy");
   assert.equal(config.placement, undefined);
@@ -612,7 +608,7 @@ test("preview binds native exports without a destination credential in the Worke
   assert.deepEqual(config.hyperdrive, [
     { binding: "HYPERDRIVE", id: hyperdrive.id },
   ]);
-  assertExports(config.observability, "okou-api-dev", 1);
+  assertObservability(config.observability, 1);
   assert.equal(config.workers_dev, true);
   assert.equal(runtime.PRIVATE_KEY, "private-runtime-credential");
   assert.equal(JSON.stringify(config).includes(runtime.PRIVATE_KEY), false);
@@ -689,7 +685,7 @@ test("staging deploys its private credential and Google certificate identity", a
   assert.equal(config.name, "okou-api-preview-staging");
   assert.equal(config.placement, undefined);
   assert.deepEqual(config.triggers.crons, []);
-  assertExports(config.observability, "okou-api-dev", 1);
+  assertObservability(config.observability, 1);
   assert.deepEqual(config.mtls_certificates, [
     { binding: "GCP_MTLS", certificate_id: "c".repeat(32) },
   ]);
@@ -743,8 +739,6 @@ function productionFixture(t, environment = {}) {
       GH_TOKEN: undefined,
       GITHUB_REPOSITORY: undefined,
       EXPECTED_PR_HEAD_SHA: undefined,
-      CF_API_LOGS_DESTINATION: "okou-api-prod-logs",
-      CF_API_TRACES_DESTINATION: "okou-api-prod-traces",
       GCP_MTLS_CERTIFICATE_ID: "d".repeat(32),
       GCP_MTLS_CERTIFICATE_CHAIN: certificateChain,
       GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: provider,
@@ -965,7 +959,7 @@ test("production publishes the tagged release with its pinned Hyperdrive and pub
   assert.equal(config.preview_urls, false);
   assert.deepEqual(config.routes, []);
   assert.deepEqual(config.triggers.crons, productionCrons);
-  assertExports(config.observability, "okou-api-prod", 0.1);
+  assertObservability(config.observability, 0.1);
   assert.deepEqual(config.hyperdrive, [
     { binding: "HYPERDRIVE", id: hyperdrive.id },
   ]);
@@ -988,26 +982,6 @@ async function assertRejectedBeforeBuild(t, mode, mutations, reason) {
   await assert.rejects(main(mode), reason);
   assert.equal(commands.mock.callCount(), 0);
   assert.deepEqual(mutations, []);
-}
-
-for (const [target, key, slug] of [
-  ["pr-123", "CF_API_LOGS_DESTINATION", undefined],
-  ["staging", "CF_API_LOGS_DESTINATION", "okou-api-prod-logs"],
-  ["staging", "CF_API_TRACES_DESTINATION", "okou-api-dev-logs"],
-  ["production", "CF_API_LOGS_DESTINATION", "okou-api-dev-logs"],
-]) {
-  test(`${target} rejects ${key}=${slug ?? "(missing)"} before deployment`, async (t) => {
-    const production = target === "production";
-    const { mutations } = production
-      ? productionFixture(t, { [key]: slug })
-      : deploymentFixture(t, { JOB_REF: target, [key]: slug });
-    await assertRejectedBeforeBuild(
-      t,
-      production ? "deploy-production" : "deploy",
-      mutations,
-      new RegExp(`requires a valid ${key} slug`),
-    );
-  });
 }
 
 test("native deployment rejects a non-dev Axiom configuration before changing resources", async (t) => {
