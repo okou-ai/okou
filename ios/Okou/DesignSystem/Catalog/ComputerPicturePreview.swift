@@ -149,14 +149,14 @@
       let body: String
       let path = url.path
       let method = request.httpMethod
-      if method == "GET", ProcessInfo.processInfo.arguments.contains("--computer-list") {
-        loadList(url, response: response)
-        return
-      }
+      let list = ProcessInfo.processInfo.arguments.contains("--computer-list")
       if method == "GET", path == "/api/org" {
-        body = #"{"computerLimit":1}"#
+        body = list ? #"{"computerLimit":20}"# : #"{"computerLimit":1}"#
       } else if method == "GET", path == "/api/remote-devices/directory" {
-        body = """
+        body =
+          list
+          ? previewList
+          : """
           {"devices":[{"id":"19300000-0000-4000-8000-000000000001","displayName":"Preview Mac",
           "software":{"product":"desktop","version":"preview"},
           "sharedWithMe":true,"supportsTunnelV3":true,"serviceSessions":true,
@@ -164,6 +164,13 @@
           "displayName":"Preview Mac","supportsRemoteDesktop":true,"supportsTerminal":true}],
           "services":[{"service":"exec","action":"ask"},{"service":"forward","action":"allow"}]}]}
           """
+      } else if method == "GET", list,
+        let index = Self.indices.first(where: {
+          path == "/api/computer-use/hosts/\(connectionID($0))"
+        })
+      {
+        deliverHost(index, response: response)
+        return
       } else {
         client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
         return
@@ -173,34 +180,31 @@
 
     // Opt into a slow first host, an offline one, a terminal-only server,
     // and an unavailable status without changing the single-host PiP preview.
-    private func loadList(_ url: URL, response: HTTPURLResponse) {
-      switch url.path {
-      case "/api/org":
-        deliver(#"{"computerLimit":20}"#, response: response)
-      case "/api/remote-devices/directory":
-        let devices = (1...19).map(previewDevice).joined(separator: ",")
-        deliver(#"{"devices":[\#(devices)]}"#, response: response)
-      default:
-        guard url.path.hasPrefix("/api/computer-use/hosts/"),
-          let index = Int(url.lastPathComponent.suffix(2)), (1...19).contains(index)
-        else {
-          client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+    private static let indices = 1...19
+
+    private var previewList: String {
+      let devices = Self.indices.map(previewDevice).joined(separator: ",")
+      return #"{"devices":[\#(devices)]}"#
+    }
+
+    private func connectionID(_ index: Int) -> String {
+      String(format: "19400000-0000-4000-8000-%012d", index)
+    }
+
+    private func deliverHost(_ index: Int, response: HTTPURLResponse) {
+      let delay = index == 1 ? 20.0 : (index <= 5 ? 0.1 : 1.5)
+      DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
+        guard let self, !self.cancelled.withLock({ $0 }) else { return }
+        if index == 5 {
+          self.client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
           return
         }
-        let delay = index == 1 ? 20.0 : (index <= 5 ? 0.1 : 1.5)
-        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
-          guard let self, !self.cancelled.withLock({ $0 }) else { return }
-          if index == 5 {
-            self.client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
-            return
-          }
-          let body = """
-            {"status":"\(index == 3 ? "offline" : "online")","appVersion":"preview",
-            "osVersion":"\(index == 4 ? "Linux" : "macOS")",
-            "permissions":{"screenRecording":true,"accessibility":true}}
-            """
-          self.deliver(body, response: response)
-        }
+        let body = """
+          {"status":"\(index == 3 ? "offline" : "online")","appVersion":"preview",
+          "osVersion":"\(index == 4 ? "Linux" : "macOS")",
+          "permissions":{"screenRecording":true,"accessibility":true}}
+          """
+        self.deliver(body, response: response)
       }
     }
 
@@ -212,7 +216,7 @@
         {"id":"19300000-0000-4000-8000-\(suffix)","displayName":"\(name)",
         "software":{"product":"\(index == 4 ? "node" : "desktop")","version":"preview"},
         "supportsTunnelV3":true,"serviceSessions":true,
-        "connections":[{"id":"19400000-0000-4000-8000-\(suffix)","kind":"desktop",
+        "connections":[{"id":"\(connectionID(index))","kind":"desktop",
         "displayName":"\(name)","supportsRemoteDesktop":\(index != 4),"supportsTerminal":true}]}
         """
     }
