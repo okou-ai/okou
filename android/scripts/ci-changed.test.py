@@ -69,7 +69,6 @@ class ChangeSelectionTest(unittest.TestCase):
                          "crates/okou-node/src/node/iroh/endpoint.rs",
                          "crates/ably-subscriber/src/connection/transport.rs",
                          "turbo/packages/api-contracts/src/contracts/user-preferences.ts",
-                         ".github/workflows/android-build-cache.yml",
                          ".github/workflows/android-node.yml",
                          ".github/workflows/android-release-apk.yml",
                          ".github/scripts/release/r2-cache-credentials.sh",

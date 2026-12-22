@@ -337,7 +337,6 @@ for consumer in [android[name] for name in validation_jobs] + [capture_job, job,
     else:
         ci_restores.add(reader['run'])
     writers = [s for s in steps if s.get('id') == 'publish-gradle']
-    assert not any('publish-build' in s.get('run', '') for s in steps)
     saves = [s for s in steps if s.get('uses', '').startswith('actions/cache/save@')]
     if consumer is android['instrumentation']:
         writer, = writers
@@ -355,8 +354,19 @@ for consumer in [android[name] for name in validation_jobs] + [capture_job, job,
         assert save['with']['key'] == '${{ steps.gradle-checksum.outputs.cache-primary-key }}'
     else:
         assert not saves and not writers
+    r2_gradle_proxies = [s for s in steps if s.get('id') == 'r2-gradle-cache']
+    if consumer in [android[name] for name in validation_jobs]:
+        assert len(r2_gradle_proxies) == 1
+    else:
+        assert not r2_gradle_proxies
     for step in steps:
-        if step is not reader and step is not authorize and step is not authorize_gmd and step not in writers:
+        if (
+            step is not reader
+            and step is not authorize
+            and step is not authorize_gmd
+            and step not in writers
+            and step not in r2_gradle_proxies
+        ):
             assert 'secrets.R2_' not in str(step)
 assert len(cache_drivers) == 1
 assert len(ci_restores) == 1
@@ -364,90 +374,41 @@ ci_restore, = ci_restores
 assert capture_restore.endswith(ci_restore)
 assert all(spec == checksums[0] for spec in checksums)
 
-# Compilation is the only producer of task outputs. The CI gate still checks device coverage.
+# Compilation and per-module lint analysis share per-entry R2 remote build cache entries across
+# trusted PR, merge_group, and main runs without exposing R2 credentials to Gradle or tests.
 gate_steps = android['ci-gate-android']['steps']
 assert any('check-native-results.py' in s.get('run', '') for s in gate_steps)
 assert not any(s.get('uses', '').startswith('actions/cache/save@') for s in gate_steps)
-cache = json.loads(subprocess.check_output(
-    ['yq', '-o=json', 'explode(.)', str(root / '.github/workflows/android-build-cache.yml')], text=True))
-assert set(cache['on']) == {'push'} and cache['on']['push']['branches'] == ['main']
-assert cache['on']['push']['paths']
-assert cache['concurrency']['group'] != android_workflow['concurrency']['group']
-assert cache['concurrency']['cancel-in-progress'] is False
-assert cache['env']['GRADLE_OPTS'] == android_workflow['env']['GRADLE_OPTS']
-assert cache['env']['OKOU_ANDROID_CI_BUILD_CACHE'] == 'true'
-publish = cache['jobs']['publish']
-assert set(publish['needs']) == {'warm-debug', 'warm-release'} and 'if' not in publish
-for name in publish['needs']:
-    producer = cache['jobs'][name]
-    steps = producer['steps']
-    deps, = (s for s in steps if s.get('id') == 'gradle-checksum')
-    restore, = (s for s in steps if 'gradle-cache.py restore' in s.get('run', ''))
-    compile_step, = (s for s in steps if './gradlew' in s.get('run', ''))
-    upload, = (s for s in steps if 'gradle-cache.py publish-build' in s.get('run', ''))
-    assert steps.index(deps) < steps.index(restore) < steps.index(compile_step) < steps.index(upload)
-    assert (deps['uses'], deps['with'], restore['env']['GRADLE_INPUTS']) == checksums[0]
-    assert credentials.items() <= restore['env'].items() and upload['env'] == credentials
-    assert all('secrets.' not in str(s) for s in steps if s not in (restore, upload))
-    assert not compile_step.get('continue-on-error') and 'if' not in upload
-    assert producer['outputs']['sha256'] == '${{ steps.upload.outputs.sha256 }}'
-    tasks = {arg for arg in shlex.split(compile_step['run']) if arg.startswith(':')}
-    if name == 'warm-debug':
-        assert tasks == {':app:compileDebugKotlin', ':app:compileDebugUnitTestKotlin',
-                         ':app:compileDebugAndroidTestKotlin'}
-    else:
-        assert tasks == {':app:compileReleaseKotlin'}
-        assert compile_step['env']['SENTRY_DSN_ANDROID'] == smoke['env']['SENTRY_DSN_ANDROID']
 
-lookup, prepare, save, verify, require_hit = publish['steps']
-assert lookup['with']['lookup-only'] and lookup['with']['key'].endswith('-${{ github.run_number }}')
-assert prepare['env'] == {
-    'LATEST_KEY': '${{ steps.latest.outputs.cache-matched-key }}',
-    'DEBUG_SHA': '${{ needs.warm-debug.outputs.sha256 }}',
-    'RELEASE_SHA': '${{ needs.warm-release.outputs.sha256 }}',
-}
-assert save['if'] == "steps.checksums.outputs.ready == 'true'"
-assert save['uses'].startswith('actions/cache/save@')
-assert save['with']['key'] == '${{ steps.latest.outputs.cache-primary-key }}'
-# A cache save can warn without failing. An older entry must not satisfy this attempt.
-assert verify['if'] == require_hit['if'] == save['if']
-assert verify['uses'] == lookup['uses'] and verify['with'] == {
-    **save['with'], 'lookup-only': True, 'fail-on-cache-miss': True,
-}
-assert require_hit['env'] == {'CACHE_HIT': '${{ steps.' + verify['id'] + '.outputs.cache-hit }}'}
-for hit in ('true', 'false', ''):
-    result = subprocess.run(['bash', '-e', '-c', require_hit['run']], env={'CACHE_HIT': hit})
-    assert (result.returncode == 0) == (hit == 'true')
+settings_gradle = (root / 'android/settings.gradle.kts').read_text()
+assert 'import org.gradle.caching.http.HttpBuildCache' in settings_gradle
+assert 'OKOU_GRADLE_REMOTE_CACHE_URL' in settings_gradle
+assert 'OKOU_GRADLE_REMOTE_CACHE_PUSH' in settings_gradle
+assert 'remote<HttpBuildCache>' in settings_gradle
+
+root_build_gradle = (root / 'android/build.gradle.kts').read_text()
+assert 'OKOU_ANDROID_CI_BUILD_CACHE' in root_build_gradle
+assert '!name.startsWith("lintAnalyze")' in root_build_gradle
+assert 'outputs.doNotCacheIf(' in root_build_gradle
 
 for name in validation_jobs:
     steps = android[name]['steps']
-    pointer, = (s for s in steps if s.get('id') == 'build-checksums')
     reader, = (s for s in steps if s.get('id') == 'gradle-r2')
-    assert 'if' not in pointer and steps.index(pointer) < steps.index(reader)
-    assert pointer['with']['path'] == lookup['with']['path'] == save['with']['path']
-    assert pointer['with']['restore-keys'] == lookup['with']['restore-keys']
-    assert lookup['with']['key'].startswith(pointer['with']['restore-keys'])
-    assert 'steps.build-checksums.outputs.cache-matched-key' in reader['if']
+    proxy, = (s for s in steps if s.get('id') == 'r2-gradle-cache')
+    report, = (s for s in steps if s.get('name') == 'Report R2 Gradle build cache statistics')
+    assert steps.index(reader) < steps.index(proxy) < steps.index(report)
+    assert proxy['env'] == credentials
+    assert 'github.event.pull_request.head.repo.full_name == github.repository' in proxy['if']
+    assert "github.actor != 'dependabot[bot]'" in proxy['if']
+    assert "github.event.pull_request.user.login != 'dependabot[bot]'" in proxy['if']
+    assert proxy['run'] == 'python3 -I android/scripts/r2-ci-cache.py start-gradle-proxy'
+    assert report['if'] == "always() && steps.r2-gradle-cache.outputs.started == 'true'"
+    assert report['run'] == 'python3 -I android/scripts/r2-ci-cache.py stop-gradle-proxy'
+    assert 'env' not in report and 'secrets.' not in str(report)
 
-# Missing uploads, malformed outputs and older reruns cannot replace a usable pair.
-digests = dict(DEBUG_SHA='a' * 64, RELEASE_SHA='d' * 64)
-for previous, invalid in [('', {}), ('9', {}), ('11', {}), ('9', {'DEBUG_SHA': ''}),
-                          ('9', {'RELEASE_SHA': ''}), ('9', {'RELEASE_SHA': 'd' * 64 + '\nready=true'})]:
-    with tempfile.TemporaryDirectory() as tmp:
-        output = Path(tmp) / 'output'
-        output.touch()
-        key = lookup['with']['key'].replace('${{ github.run_number }}', previous) if previous else ''
-        result = subprocess.run(['bash', '-e', '-c', prepare['run']], capture_output=True, text=True,
-                                env=dict(os.environ, HOME=tmp, GITHUB_OUTPUT=str(output), LATEST_KEY=key,
-                                         GITHUB_RUN_NUMBER='10') | digests | invalid)
-        assert result.returncode == (1 if invalid else 0), result.stderr
-        saved = Path(save['with']['path'].replace('~', tmp))
-        if invalid or previous == '11':
-            assert not output.read_text() and not saved.exists()
-        else:
-            assert output.read_text() == 'ready=true\n'
-            assert (saved / 'debug.sha256').read_text().strip() == digests['DEBUG_SHA']
-            assert (saved / 'release.sha256').read_text().strip() == digests['RELEASE_SHA']
+for non_cache_consumer in (avd_job, gmd_avd_job, capture_job, job, manual_job):
+    assert 'r2-ci-cache.py' not in str(non_cache_consumer)
+    assert 'OKOU_GRADLE_REMOTE_CACHE_URL' not in str(non_cache_consumer)
 
 # A PR or capture target can contain its own helper and merge history.
 # Exercise both shared restore steps across shallow PR merges, target checkouts,
@@ -1427,6 +1388,7 @@ fi
     invoked = {p.read_text().strip() for p in invoked_dir.iterdir()}
     assert invoked == {
         'scripts/gradle.test.py',
+        'scripts/r2-ci-cache.test.py',
         'scripts/release-signing.test.py',
         'scripts/release-diagnostics.test.py',
         'scripts/retrace-release.test.py',
@@ -2011,4 +1973,5 @@ print('Android release selection, publication and failure propagation: ok')
 PY
 python3 "$root/.github/scripts/tests/android-update-publication.test.py"
 python3 "$root/android/scripts/gradle-cache.test.py"
+python3 -I "$root/android/scripts/r2-ci-cache.test.py"
 python3 "$root/android/scripts/release-avd.test.py"
