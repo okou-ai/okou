@@ -115,12 +115,8 @@ internal class ServerDraftSynchronizer(
                         readableDrafts += target.key
                         journal = state.value.journal ?: return@launch
                         val local = journal.drafts[target.key] ?: EditableComposerDraft()
-                        val sync = document["sync"] as? JsonObject
-                        if (
-                            local.dirty &&
-                                (local.sync == null || sync == null) &&
-                                local.sync != sync
-                        ) {
+                        val sync = document.syncForEdit(local.takeIf { it.dirty })
+                        if (local.dirty && local.sync != sync) {
                             replace(
                                 journal.copy(
                                     drafts =

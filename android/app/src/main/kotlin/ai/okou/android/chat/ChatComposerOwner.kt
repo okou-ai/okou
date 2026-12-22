@@ -665,6 +665,7 @@ internal class ChatComposerOwner(
                         mentions = content.mentions,
                         feedbackBlocks = content.feedbackBlocks,
                         textGaps = content.textGaps,
+                        sync = original.syncForEdit(local.takeUnless { keepRemote }),
                     )
                 draftSynchronizer.markReadable(key)
                 replace(

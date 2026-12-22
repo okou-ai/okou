@@ -106,6 +106,12 @@ internal enum class ComposerPrefillResult {
     NetworkFailed,
 }
 
+/** The latest read determines whether sync is enabled. Local edits keep their original base. */
+internal fun ComposerDraft.syncForEdit(localBase: EditableComposerDraft?): JsonObject? {
+    val remote = this["sync"] as? JsonObject ?: return null
+    return localBase?.sync ?: remote
+}
+
 /** Leave unsupported structured parts untouched on the server. */
 internal fun ComposerDraft.editableContent(): EditableDraftContent? {
     val files = attachmentReferences() ?: return null

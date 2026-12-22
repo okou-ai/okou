@@ -405,13 +405,55 @@ class ComposerJournalRecoveryTest {
         return model
     }
 
+    private fun syncSnapshot(revision: Int) =
+        Json.parseToJsonElement(
+            """{"epoch":1,"revision":$revision,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}""",
+        )
+
+    private fun Fixture.acceptSyncedDrafts(path: String) {
+        api.chats.interceptCommandPath(path, "PUT") { request ->
+            api.requests += request
+            MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"sync":${request.jsonBody()["sync"]},"refresh":false}""")
+        }
+    }
+
+    @Test
+    fun suggestionUsesTheDestinationSnapshotOnFirstReadAndAfterAnotherDeviceEdits() = check { f ->
+        val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
+        f.acceptSyncedDrafts(path)
+        val model = f.model()
+        for (revision in listOf(4, 7)) {
+            val sync = syncSnapshot(revision)
+            val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan $revision")
+            val mention = ComposerInlineMention(0, artifact.title.length, artifact)
+            val remote = plainDraftDocument(artifact.title, mentions = listOf(mention))
+            f.api.drafts[path] = JsonObject(remote + ("sync" to sync))
+            model.prependSuggestion(
+                "card-$revision",
+                "preset",
+                CHAT_PERSONAL,
+                plainDraftDocument("Compare"),
+            )
+            model.uiState.first {
+                it.sync(target) == ComposerSync.Saved && it.draft(target)?.dirty == false
+            }
+
+            val write = f.api.requests.last { it.method != "GET" }
+            assertEquals("PUT", write.method)
+            val body = write.jsonBody()
+            assertEquals(sync, body["sync"])
+            val content = checkNotNull(body.editableContent())
+            assertEquals("Compare\n\n${artifact.title}", content.text)
+            assertEquals(artifact, content.mentions.single().target)
+        }
+    }
+
     @Test
     fun webReferencesSurviveQuoteEditsSyncAndReopeningTheJournal() = check { f ->
         val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
-        val sync =
-            Json.parseToJsonElement(
-                """{"epoch":1,"revision":4,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}""",
-            )
+        val sync = syncSnapshot(4)
         val first =
             """{"type":"file","fileId":"first","filenameSnapshot":"Notes","contentType":"text/plain"}"""
         fun snapshot(suffix: String, leadingFile: Boolean) =
@@ -432,12 +474,7 @@ class ComposerJournalRecoveryTest {
                 )
                 .jsonObject
         f.api.drafts[path] = JsonObject(snapshot(" it", leadingFile = true) + ("sync" to sync))
-        f.api.chats.interceptCommandPath(path, "PUT") { request ->
-            f.api.requests += request
-            MockResponse()
-                .setHeader("Content-Type", "application/json")
-                .setBody("""{"sync":$sync,"refresh":false}""")
-        }
+        f.acceptSyncedDrafts(path)
         val model = f.open()
         val draft = checkNotNull(model.awaitSync(durable = true).draft(target))
         assertEquals("Spec", draft.textGaps.first().text)
@@ -629,6 +666,13 @@ class ComposerJournalRecoveryTest {
         restored.uiState.first { it.entry(target).receipt != null }
         assertEquals(1, f.posts())
     }
+}
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+class ComposerWorkflowCatalogTest {
+    @get:Rule val temporary = TemporaryFolder()
 
     private val reviewWorkflow = ComposerWorkflow("review", "review-changes", null, null)
     private val releaseWorkflow = ComposerWorkflow("release", "release-check", null, null)
