@@ -149,7 +149,10 @@ Typing the same label as ordinary text does not select a resource. If a
 refresh binds that text to a reference without changing the visible text,
 keep focus in the current editor and snap the caret or selection to the
 reference boundaries. This also applies inside a quote note and between
-quotes when the quoted passages and their order stay the same.
+quotes when the quoted passages and their order stay the same. If the
+refreshed reference replaces a pending `/` or `@` query, dismiss its popup
+or full-screen picker and return focus to the editor. Replacing a quoted
+passage closes its picker without applying a selection to another note.
 
 Keep each reference tied to its original item, including the skill's scope and
 the template's settings, through edits around it, reopening and failed sends.
@@ -368,7 +371,8 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
   `/` / `@` suggestion popups and full-screen fallbacks.
 - Resume a mixed draft from another device in New Chat and existing chats.
   Bind text in the focused note to a same-label skill on the other device,
-  then continue typing without refocusing or breaking the reference.
+  then continue typing without refocusing or breaking the reference. Repeat
+  with the full-screen picker open in a short window, including an `@` path.
   Edit around same-title references, remove one in a quote note, and verify
   the remaining selections after concurrent attachment removal, reopening,
   and sending a reference alone.

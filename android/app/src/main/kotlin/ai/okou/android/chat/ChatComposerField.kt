@@ -639,7 +639,16 @@ internal fun ChatComposerField(
         key(workflowCatalog) {
             workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: WorkflowDirectoryState()
         }
-    val canSuggest = editingEnabled && anyEditorFocused && !dismissChatOptions
+    // The sheet takes focus. Keep matching its query against the originating editor.
+    var compactWorkflow by
+        remember(activeController) { mutableStateOf<CompactSuggestionVisit<WorkflowToken>?>(null) }
+    var compactMention by
+        remember(activeController) { mutableStateOf<CompactSuggestionVisit<MentionToken>?>(null) }
+    var restoreSuggestionKeyboard by remember(activeController) { mutableStateOf<Boolean?>(null) }
+    val workflowVisit = compactWorkflow
+    val mentionVisit = compactMention
+    val visit = workflowVisit ?: mentionVisit
+    val canSuggest = editingEnabled && (anyEditorFocused || visit != null) && !dismissChatOptions
     val mentionToken =
         if (canSuggest && model.mentionSource != null)
             activeInput.state.activeMentionToken(activeEffectiveMentions)
@@ -681,16 +690,8 @@ internal fun ChatComposerField(
             appBarHeight,
             workflowCandidates.recent.isNotEmpty(),
         )
-    var compactWorkflow by
-        remember(model, target.key) { mutableStateOf<CompactSuggestionVisit<WorkflowToken>?>(null) }
-    var compactMention by
-        remember(model, target.key) { mutableStateOf<CompactSuggestionVisit<MentionToken>?>(null) }
-    var restoreSuggestionKeyboard by remember(model, target.key) { mutableStateOf<Boolean?>(null) }
     val suggestionsAvailable =
-        !suggestionDismissed &&
-            compactWorkflow == null &&
-            compactMention == null &&
-            conversationSnackbar?.currentSnackbarData == null
+        !suggestionDismissed && visit == null && conversationSnackbar?.currentSnackbarData == null
     val mentionHeight =
         if (mentionToken != null) mentionPanelHeight(workflowAnchor, appBarHeight) else null
     val workflowOpen = suggestionsAvailable && workflowToken != null && workflowHeight != null
@@ -823,9 +824,7 @@ internal fun ChatComposerField(
             highlightedMention = null
         }
     }
-    val workflowVisitToken =
-        compactWorkflow?.token ?: workflowToken.takeUnless { suggestionDismissed }
-    val workflowStart = workflowVisitToken?.range?.start
+    val workflowStart = workflowToken?.takeUnless { suggestionDismissed }?.range?.start
     LaunchedWhenInteractive(target.key, workflowStart, workflowCatalog) {
         if (workflowStart != null) workflowCatalog?.refresh()
     }
@@ -1720,48 +1719,52 @@ internal fun ChatComposerField(
             }
         }
     }
-    compactWorkflow?.let { visit ->
+    if (visit != null) {
         fun closePicker() {
+            if (latestActiveController !== activeController) return
             dismissSuggestions()
             compactWorkflow = null
-            restoreSuggestionKeyboard = visit.keyboardVisible
-        }
-        ComposerSuggestionSheet(
-            title = stringResource(R.string.composer_workflow_title),
-            query = visit.token.query,
-            snackbar = conversationSnackbar,
-            onFeedbackInOverlay = onOptionsFeedbackInOverlay,
-            dismiss = ::closePicker,
-        ) { picker ->
-            ComposerWorkflowPickerContent(
-                checkNotNull(workflowCatalog),
-                picker,
-                refreshOnOpen = false,
-            ) {
-                if (latestActiveInput.draftPosition() == visit.draft) {
-                    chooseWorkflow(it, visit.token)
-                }
-                closePicker()
-            }
-        }
-    }
-    compactMention?.let { visit ->
-        fun closePicker() {
-            dismissSuggestions()
             compactMention = null
             restoreSuggestionKeyboard = visit.keyboardVisible
         }
-        ComposerSuggestionSheet(
-            title = stringResource(R.string.composer_mention_title),
-            query = visit.token.query,
-            snackbar = conversationSnackbar,
-            onFeedbackInOverlay = onOptionsFeedbackInOverlay,
-            dismiss = ::closePicker,
-        ) { picker ->
-            ComposerMentionPickerContent(model, picker) {
-                if (latestActiveInput.draftPosition() == visit.draft) chooseMention(it, visit.token)
-                closePicker()
-            }
+        fun canSelect() =
+            latestActiveController === activeController &&
+                latestActiveInput.draftPosition() == visit.draft
+
+        when {
+            visit.draft != currentDraftPosition ||
+                workflowVisit?.token != workflowToken ||
+                mentionVisit?.token != mentionToken -> LaunchedEffect(visit) { closePicker() }
+            workflowVisit != null ->
+                ComposerSuggestionSheet(
+                    title = stringResource(R.string.composer_workflow_title),
+                    query = workflowVisit.token.query,
+                    snackbar = conversationSnackbar,
+                    onFeedbackInOverlay = onOptionsFeedbackInOverlay,
+                    dismiss = ::closePicker,
+                ) { picker ->
+                    ComposerWorkflowPickerContent(
+                        checkNotNull(workflowCatalog),
+                        picker,
+                        refreshOnOpen = false,
+                    ) {
+                        if (canSelect()) chooseWorkflow(it, workflowVisit.token)
+                        closePicker()
+                    }
+                }
+            mentionVisit != null ->
+                ComposerSuggestionSheet(
+                    title = stringResource(R.string.composer_mention_title),
+                    query = mentionVisit.token.query,
+                    snackbar = conversationSnackbar,
+                    onFeedbackInOverlay = onOptionsFeedbackInOverlay,
+                    dismiss = ::closePicker,
+                ) { picker ->
+                    ComposerMentionPickerContent(model, picker) {
+                        if (canSelect()) chooseMention(it, mentionVisit.token)
+                        closePicker()
+                    }
+                }
         }
     }
     attachmentConfirmation?.let { request ->

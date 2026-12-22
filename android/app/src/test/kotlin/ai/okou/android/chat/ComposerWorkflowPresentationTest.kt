@@ -14,6 +14,7 @@ import ai.okou.android.jsonResponse
 import ai.okou.android.tag
 import ai.okou.android.text
 import ai.okou.android.waitExists
+import ai.okou.android.waitGone
 import ai.okou.android.waitTag
 import ai.okou.android.withTestFontScale
 import ai.okou.android.withTouchModeDisabled
@@ -51,6 +52,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
@@ -383,6 +385,16 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
 
     @Test
     fun aRemoteSkillReplacingIdenticalPlainTextMovesTheCaretOutsideTheBinding() {
+        verifySkillRefresh("composer-workflow-popup")
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h180dp")
+    fun aRemoteSkillClosesTheFullScreenPickerAndReturnsFocusToTheEditor() {
+        verifySkillRefresh("composer-workflow-search")
+    }
+
+    private fun verifySkillRefresh(suggestionTag: String) {
         withComposer { model, _ ->
             val target = ComposerTarget()
             val path = "/api/chat-drafts/composer"
@@ -391,8 +403,11 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             compose.runOnIdle { model.open(target) }
             awaitMain { model.uiState.value.entry(target).text == text }
             val input = tag("message_input")
-            input.performClick().performTextInputSelection(TextRange(3))
-            waitTag("composer-workflow-popup", 5_000)
+            input.performSemanticsAction(SemanticsActions.SetSelection) {
+                assertTrue(it(3, 3, false))
+            }
+            input.performSemanticsAction(SemanticsActions.RequestFocus)
+            waitTag(suggestionTag, 5_000)
             fun selection() =
                 input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
             assertEquals(TextRange(3), selection())
@@ -401,7 +416,8 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             drafts[path] = plainDraftDocument(text, mentions = listOf(binding))
             compose.runOnIdle { model.open(target) }
             awaitMain { model.uiState.value.mentions(target).isNotEmpty() }
-            tag("composer-workflow-popup").assertDoesNotExist()
+            waitGone(hasTestTag(suggestionTag), 5_000)
+            input.assertIsFocused()
             assertEquals(TextRange(0), selection())
             input.performTextInput("Use ")
             input.assertTextContains("Use $text")
@@ -409,6 +425,33 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
                 listOf(ComposerInlineMention(4, 4 + text.length, skill)),
                 model.uiState.value.mentions(target),
             )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h180dp")
+    fun replacingTheQuotedPassageClosesItsPickerEvenWithAnIdenticalNote() {
+        withComposer { model, _ ->
+            val target = ComposerTarget()
+            val path = "/api/chat-drafts/composer"
+            fun openQuote(quote: String): ComposerFeedbackBlock {
+                drafts[path] =
+                    EditableComposerDraft(
+                            feedbackBlocks = listOf(ComposerFeedbackBlock("q", quote, "/rel")),
+                        )
+                        .draftDocument()
+                compose.runOnIdle { model.open(target) }
+                fun note() = model.uiState.value.draft(target)?.feedbackBlocks?.singleOrNull()
+                awaitMain { note()?.quote == quote }
+                return checkNotNull(note())
+            }
+            val original = openQuote("First")
+            tag("composer_quote_note_${original.id}")
+                .performSemanticsAction(SemanticsActions.RequestFocus)
+            waitTag("composer-workflow-search", 5_000)
+            val replacement = openQuote("Second")
+            waitGone(hasTestTag("composer-workflow-search"), 5_000)
+            tag("composer_quote_note_${replacement.id}").assertTextContains("/rel")
         }
     }
 
