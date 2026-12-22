@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactDiagramVisit
 import ai.okou.android.artifacts.ArtifactPreviewState
 import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.artifacts.ImageViewerGroup
@@ -36,7 +35,7 @@ class MermaidDiagramVisit(
     val preview: Bitmap,
     private val renderer: ConversationMermaidRenderer,
     private val request: MermaidRenderRequest,
-) : ArtifactDiagramVisit {
+) {
     var image by mutableStateOf<Bitmap?>(null)
         private set
 

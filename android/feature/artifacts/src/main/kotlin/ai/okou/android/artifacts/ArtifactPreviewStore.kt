@@ -555,7 +555,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         return true
     }
 
-    fun openDocumentImages(
+    internal fun openDocumentImages(
         id: String,
         focus: String,
         initiallyExpanded: Boolean = false,
@@ -683,7 +683,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             }
     }
 
-    fun clearDocumentReturn() {
+    internal fun clearDocumentReturn() {
         documentReturn = null
     }
 
@@ -692,11 +692,11 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             it.artifactId == artifactId && (it.openingFocus != null || it.codeReturn != null)
         } == true
 
-    fun finishDocumentReturn(returning: ArtifactDocumentReturn?) {
+    internal fun finishDocumentReturn(returning: ArtifactDocumentReturn?) {
         if (returning != null && documentReturn == returning) documentReturn = null
     }
 
-    fun finishDocumentCodeReturn(visit: ArtifactDocumentCodeReturn) {
+    internal fun finishDocumentCodeReturn(visit: ArtifactDocumentCodeReturn) {
         if (documentReturn?.codeReturn == visit) documentReturn = null
     }
 

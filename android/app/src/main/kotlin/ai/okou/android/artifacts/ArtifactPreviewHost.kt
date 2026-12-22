@@ -5,8 +5,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.chat.ConversationLink
-import ai.okou.android.chat.MermaidDiagramVisit
+import ai.okou.android.chat.rememberReadOnlyPreviewMarkdown
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageState
@@ -16,8 +15,6 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
 @Composable
@@ -34,7 +31,7 @@ internal fun ChatArtifactSequence(
 ) {
     LiveDestinationBackHandler(enabled = handleSystemBack, onBack = onBack)
     val entry = visit.entries.singleOrNull()
-    val diagram = entry?.diagram as? MermaidDiagramVisit
+    val diagram = entry?.diagram
     if (entry != null && diagram != null) {
         key(diagram) {
             ChatDiagramViewer(
@@ -85,78 +82,41 @@ internal fun ArtifactPreviewSequence(
     threads: List<ConfirmedChat> = emptyList(),
     onSource: ((ArtifactChatSourceRequest) -> Unit)? = null,
     scopeTitle: String? = null,
-    initiallyExpanded: Boolean = false,
-    allowDocumentOverlay: Boolean = true,
-    onReplaceDocumentVisit: ((ArtifactPreviewVisit, Boolean) -> Boolean)? = null,
     chatReturn: ArtifactChatReturnChannel? = null,
     standalone: StandalonePreviewOptions? = null,
     quoteHandler: ArtifactQuoteHandler? = null,
     forwardQuoteToDocumentOverlay: Boolean = false,
 ) {
-    val findStore = remember(visit) { PreviewFindStore() }
-    val sourceAction = onSource.takeIf { allowDocumentOverlay }
-    val content: @Composable () -> Unit = {
-        ArtifactPreviewPages(
-            model = model,
-            visit = visit,
-            wide = wide,
-            onBack = onBack,
-            backLabel = backLabel,
-            page = page,
-            saveLauncher = saveLauncher,
-            resolveSourceChat = { id ->
-                threads.visibleChat(id)?.let { ArtifactSourceChat(it.id, it.title) }
-            },
-            onSource =
-                sourceAction?.let { open ->
-                    { id, origin ->
-                        open(ArtifactChatSourceRequest(ConversationLink.Chat(id, null), origin))
-                    }
-                },
-            unavailableChatLabel = R.string.conversation_link_unavailable,
-            scopeTitle = scopeTitle ?: visit.scopeTitleRes?.let { stringResource(it) },
-            initiallyExpanded = initiallyExpanded,
-            allowDocumentOverlay = allowDocumentOverlay,
-            chatReturn = chatReturn,
-            standalone = standalone,
-            findStore = findStore,
-            documentActions = { id, revision, expanded, export, active ->
-                rememberDocumentActions(
-                    model = model,
-                    id = id,
-                    revision = revision,
-                    expanded = expanded,
-                    export = export,
-                    threads = threads,
-                    onSource = sourceAction,
-                    active = active,
-                    allowDocumentOverlay = allowDocumentOverlay,
-                    onReplaceDocumentVisit = onReplaceDocumentVisit,
-                    chatReturn = chatReturn.takeIf { allowDocumentOverlay },
-                )
-            },
-            textSelectionModifier = { preview, onAccepted ->
-                rememberArtifactTextSelectionModifier(
-                    preview?.let { quoteHandler?.rememberTarget(it) },
-                    onAccepted,
-                )
-            },
-            pdfSelectionQuote = { preview, onAccepted ->
-                rememberArtifactPdfSelectionQuoteAction(
-                    preview?.let { quoteHandler?.rememberTarget(it) },
-                    onAccepted,
-                )
-            },
-        )
-    }
-    if (allowDocumentOverlay && (standalone != null || visit.canHostDocumentOverlay)) {
-        ArtifactDocumentHost(
-            model = model,
-            wide = wide,
-            quoteHandler = quoteHandler.takeIf { forwardQuoteToDocumentOverlay },
-            root = content,
-        )
-    } else {
-        content()
-    }
+    ArtifactDocumentHost(
+        model = model,
+        visit = visit,
+        wide = wide,
+        onBack = onBack,
+        backLabel = backLabel,
+        page = page,
+        saveLauncher = saveLauncher,
+        resolveSourceChat = { id ->
+            threads.visibleChat(id)?.let { ArtifactSourceChat(it.id, it.title) }
+        },
+        onSource = onSource,
+        unavailableChatLabel = R.string.conversation_link_unavailable,
+        returnPreviewLabel = R.string.artifact_return_preview,
+        scopeTitle = scopeTitle,
+        chatReturn = chatReturn,
+        standalone = standalone,
+        markdown = { rememberReadOnlyPreviewMarkdown() },
+        forwardQuoteToDocumentOverlay = forwardQuoteToDocumentOverlay,
+        textSelectionModifier = { preview, onAccepted ->
+            rememberArtifactTextSelectionModifier(
+                preview?.let { quoteHandler?.rememberTarget(it) },
+                onAccepted,
+            )
+        },
+        pdfSelectionQuote = { preview, onAccepted ->
+            rememberArtifactPdfSelectionQuoteAction(
+                preview?.let { quoteHandler?.rememberTarget(it) },
+                onAccepted,
+            )
+        },
+    )
 }
