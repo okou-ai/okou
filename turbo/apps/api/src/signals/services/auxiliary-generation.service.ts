@@ -1,12 +1,6 @@
 import { logger } from "../../lib/log";
-import { now, nowDate } from "../../lib/time";
-import { waitUntil } from "../context/wait-until";
-import { flushAxiom, getDatasetName, ingestToAxiom } from "../external/axiom";
-import {
-  OpenRouterTextError,
-  type OpenRouterTextTokens,
-} from "../external/openrouter-text";
-import { onRejection, safeSync, settle } from "../utils";
+import { OpenRouterTextError } from "../external/openrouter-text";
+import { onRejection, settle } from "../utils";
 
 type AuxiliaryFeature =
   | "workflow_recap"
@@ -19,41 +13,8 @@ type AuxiliaryFeature =
   | "notification_summary"
   | "run_estimate"
   | "inner_voice_connectors";
-type Outcome = "success" | "degraded" | "cancelled" | "error" | "skipped";
-type Reason =
-  | OpenRouterTextError["reason"]
-  | "unknown"
-  | "none"
-  | "caller_cancelled"
-  | "not_applicable"
-  // The provider returned well-formed text the feature itself cannot use.
-  | "unusable_output";
+type Reason = OpenRouterTextError["reason"] | "unknown" | "unusable_output";
 
-/**
- * Provider-outcome detail the generation closure observes and the boundary
- * cannot infer from the returned value. Token counts are integers, so they
- * carry no payload risk while showing how much of the shared thinking-plus-
- * output budget a generation actually spent.
- */
-interface AuxiliaryGenerationDetail {
-  readonly truncated: boolean;
-  readonly tokens: OpenRouterTextTokens;
-}
-
-export type RecordAuxiliaryGenerationDetail = (
-  detail: AuxiliaryGenerationDetail,
-) => void;
-
-interface AuxiliaryResult {
-  readonly feature: AuxiliaryFeature;
-  readonly outcome: Outcome;
-  readonly reason: Reason;
-  readonly tokens: OpenRouterTextTokens;
-  readonly runId?: string;
-  readonly startedAt: number;
-}
-
-/** Reasons the caller can do nothing about: counted, never warned. */
 function isDegradedReason(reason: Reason): boolean {
   return (
     reason === "output_truncated" ||
@@ -66,46 +27,6 @@ function isDegradedReason(reason: Reason): boolean {
 }
 
 const log = logger("api:auxiliary-generation");
-
-async function deliverResult(result: AuxiliaryResult): Promise<void> {
-  const elapsed = now() - result.startedAt;
-  const ingested = safeSync(() => {
-    return ingestToAxiom(getDatasetName("web-logs"), [
-      {
-        _time: nowDate().toISOString(),
-        type: "auxiliary_generation_result",
-        source: "api",
-        feature: result.feature,
-        outcome: result.outcome,
-        reason: result.reason,
-        duration_ms: Number.isFinite(elapsed)
-          ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, elapsed))
-          : 0,
-        ...(result.tokens.completionTokens === undefined
-          ? {}
-          : { completion_tokens: result.tokens.completionTokens }),
-        ...(result.tokens.reasoningTokens === undefined
-          ? {}
-          : { reasoning_tokens: result.tokens.reasoningTokens }),
-        // One rate-limit window rejects several independent generations at
-        // once, so an event count alone overstates how many runs it reached.
-        ...(result.runId === undefined ? {} : { run_id: result.runId }),
-      },
-    ]);
-  });
-  if ("ok" in ingested && ingested.ok) {
-    await flushAxiom();
-  }
-}
-
-function recordResult(result: AuxiliaryResult): void {
-  // A title/callback may finish after the response's flush. Register its own
-  // flush with the same request lifetime; exporter failure is never business failure.
-  waitUntil(
-    "record_auxiliary_generation",
-    Promise.allSettled([deliverResult(result)]),
-  );
-}
 
 /**
  * The finite reason and error kind carry the whole signal. This deliberately
@@ -142,17 +63,9 @@ export async function generateAuxiliary<T>(
   key: string | undefined,
   args: {
     readonly feature: AuxiliaryFeature;
-    readonly generate: (
-      key: string,
-      record: RecordAuxiliaryGenerationDetail,
-    ) => Promise<T>;
+    readonly generate: (key: string) => Promise<T>;
     readonly usable: (value: T) => boolean;
-    /**
-     * Set by a caller whose empty interpreted result is an omission it already
-     * handles: the outcome stays counted in `auxiliary_generation_result` and
-     * produces no diagnostic at any level. It describes the interpreted return
-     * value only, never a thrown provider error.
-     */
+    /** An expected omission needs no warning. Provider errors are handled separately. */
     readonly unusableOutput?: "expected";
     readonly diagnosticContext?: Readonly<{
       runId?: string;
@@ -161,45 +74,16 @@ export async function generateAuxiliary<T>(
   },
   signal?: AbortSignal,
 ): Promise<T | undefined> {
-  const startedAt = now();
-  const runId = args.diagnosticContext?.runId;
-  let detail: AuxiliaryGenerationDetail | undefined;
   const result = await settle(
     onRejection(
       (async () => {
         signal?.throwIfAborted();
         if (!key) {
-          recordResult({
-            feature: args.feature,
-            outcome: "skipped",
-            reason: "not_applicable",
-            tokens: {},
-            ...(runId === undefined ? {} : { runId }),
-            startedAt,
-          });
           return undefined;
         }
-        const value = await args.generate(key, (reported) => {
-          detail = reported;
-        });
+        const value = await args.generate(key);
         signal?.throwIfAborted();
-        const usable = args.usable(value);
-        // Truncation classifies first even when the shortened text turns out to
-        // be unusable: the token ceiling is the known, non-actionable cause, and
-        // reporting it as a defect would restore the noise this replaces.
-        const truncated = detail?.truncated === true;
-        // A caller that declares its empty result expected keeps the reason and
-        // the counted event; only the diagnostic goes away. Truncation still
-        // classifies ahead of it, so a usable shortened sibling output stays
-        // `output_truncated` rather than being reported as a plain success.
-        const outcome = truncated
-          ? "degraded"
-          : usable
-            ? "success"
-            : args.unusableOutput === "expected"
-              ? "degraded"
-              : "error";
-        if (outcome === "error") {
+        if (!args.usable(value) && args.unusableOutput !== "expected") {
           diagnose(
             args.feature,
             "unusable_output",
@@ -207,45 +91,19 @@ export async function generateAuxiliary<T>(
             args.diagnosticContext,
           );
         }
-        recordResult({
-          feature: args.feature,
-          outcome,
-          reason: truncated
-            ? "output_truncated"
-            : usable
-              ? "none"
-              : "unusable_output",
-          tokens: detail?.tokens ?? {},
-          ...(runId === undefined ? {} : { runId }),
-          startedAt,
-        });
         return value;
       })(),
       (error) => {
         // A late, unrelated rejection must not be reclassified just because the
         // caller has since aborted. Preserve the exact cancellation reason.
-        const cancelled = signal?.aborted === true && error === signal.reason;
-        const reason = cancelled
-          ? "caller_cancelled"
-          : error instanceof OpenRouterTextError
-            ? error.reason
-            : "unknown";
-        const outcome = cancelled
-          ? "cancelled"
-          : isDegradedReason(reason)
-            ? "degraded"
-            : "error";
-        if (outcome === "error") {
+        if (signal?.aborted && error === signal.reason) {
+          return;
+        }
+        const reason =
+          error instanceof OpenRouterTextError ? error.reason : "unknown";
+        if (!isDegradedReason(reason)) {
           diagnose(args.feature, reason, error, args.diagnosticContext);
         }
-        recordResult({
-          feature: args.feature,
-          outcome,
-          reason,
-          tokens: error instanceof OpenRouterTextError ? error.tokens : {},
-          ...(runId === undefined ? {} : { runId }),
-          startedAt,
-        });
       },
     ),
   );

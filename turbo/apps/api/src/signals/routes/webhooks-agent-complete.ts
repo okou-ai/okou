@@ -132,19 +132,17 @@ const dispatchCompletion$ = command(
       const firstSuccessfulCompletion =
         result.sideEffects.firstTerminalTransition &&
         result.sideEffects.status === "completed";
-      if (firstSuccessfulCompletion) {
-        const receivedAt = new Date(get(apiStartTime$));
-        const telemetrySignal = AbortSignal.any([
-          signal,
-          AbortSignal.timeout(5000),
-        ]);
-        waitUntil(
-          "record_completion_phase",
-          settleIncludingAbort(
-            set(phaseCallback.record$, receivedAt, telemetrySignal),
-          ),
-        );
-      }
+      // Resolve the timing switch alongside delivery. A failed mark cannot
+      // prevent the terminal event or hold up the released slots.
+      const phaseMark = firstSuccessfulCompletion
+        ? settleIncludingAbort(
+            set(
+              phaseCallback.record$,
+              new Date(get(apiStartTime$)),
+              AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+            ),
+          )
+        : undefined;
 
       // Delivery failures are logged, never retried: the completion is still
       // acknowledged so the runner does not resend it.
@@ -206,6 +204,7 @@ const dispatchCompletion$ = command(
           set(warmCommittedMemoryPeers$, result.memoryWarmSource, signal),
         );
       }
+      await phaseMark;
     } else {
       set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
       set(

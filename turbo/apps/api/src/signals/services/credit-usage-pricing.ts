@@ -7,18 +7,6 @@ import { findUsagePricing, usagePricingByKey } from "./built-in-route-pricing";
 
 const L = logger("CreditUsage");
 
-export interface SettlementWorkObservation {
-  readonly lockWaitMs: number;
-  readonly settlementWorkMs: number;
-  readonly transactionDurationMs?: number;
-  readonly pendingEvents: number;
-  readonly pricingRows: number;
-  readonly affectedUsers: number;
-  readonly grantRows: number;
-  readonly expiredRows: number;
-  readonly expiryRows: number;
-}
-
 export interface SettledUsageThreadTarget {
   readonly userId: string;
   readonly threadId: string;
@@ -29,7 +17,7 @@ export interface ProcessOrgUsageEventsResult {
   readonly sharedCreditsCharged: number;
   readonly threadTargets: readonly SettledUsageThreadTarget[];
   readonly lowBalanceAlert: CreditLowBalanceAlertArgs | null;
-  readonly work: SettlementWorkObservation;
+  readonly pendingEvents: number;
 }
 
 export interface UsageEventRecord {

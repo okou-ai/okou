@@ -9,7 +9,6 @@ import {
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
 import { command } from "ccstate";
-import { monotonicNow } from "../../lib/time";
 import { joinAllInOrder } from "../utils";
 import { billableFirewallsForPermissions } from "./built-in-route-pricing";
 import {
@@ -223,7 +222,6 @@ export const prepareExecutionRuntimeContext$ = command(
           return {
             context: preparedExecutionContextSchema.parse(prepared),
             storageCacheWrites: memory.cacheWrites,
-            readyAt: monotonicNow(),
           };
         })(),
         resources.networkPolicyInputs,
@@ -237,7 +235,6 @@ export const prepareExecutionRuntimeContext$ = command(
         networkPolicy.inputs && facts.workspaceMcpOnly
           ? { ...networkPolicy.inputs, workspaceMcpOnly: true }
           : networkPolicy.inputs,
-      networkPolicyTiming: networkPolicy.timing,
     };
   },
 );

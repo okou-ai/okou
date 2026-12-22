@@ -2,7 +2,6 @@ import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.serv
 import { command } from "ccstate";
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
-import { recordSandboxOperation } from "../external/sandbox-op-log";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { publicAssistantBalanceError } from "./run-balance-presentation";
@@ -146,18 +145,10 @@ interface AdmittedRunOutputArgs {
 /** The metric is best effort after the event commit; failures only log. */
 async function observeFirstAssistantMetricWrite<T>(
   args: AdmittedRunOutputArgs,
-  startedAt: number,
   write: Promise<T>,
   signal: AbortSignal,
 ): Promise<T | undefined> {
   const result = await settleIncludingAbort(write);
-  recordSandboxOperation({
-    sandboxType: "runner",
-    actionType: "run_output_first_assistant_metric",
-    durationMs: performance.now() - startedAt,
-    success: result.ok,
-    runId: args.payload.runId,
-  });
   if (result.ok) {
     return result.value;
   }
@@ -182,11 +173,9 @@ const materializeAdmittedRunOutputEvents$ = command(
     if (args.insertion?.shouldAttemptFirstAssistantEventClaim ?? false) {
       const acknowledgedAt = nowDate();
       args.diagnostics.enter("first_assistant_metric");
-      const acknowledgementStartedAt = performance.now();
       const [firstAssistantClaim] =
         (await observeFirstAssistantMetricWrite(
           args,
-          acknowledgementStartedAt,
           // The active row alone claims the first acknowledgement.
           db
             .update(activeAgentRuns)

@@ -49,29 +49,11 @@ final class NotificationExtensionSession {
         apiBaseURL: apiURL,
         userID: destination.userId, workspaceID: destination.workspaceId), directory: directory)
     let sync = ChatSync(client: client, cache: cache)
-    let started = ContinuousClock.now
     do {
-      let receipt = try await sync.prefetchNotification(
-        threadID: destination.threadId, runID: destination.runId, tailOnly: true)
+      try await sync.prefetchNotification(threadID: destination.threadId, tailOnly: true)
       try Task.checkCancellation()
-      let elapsed = started.duration(to: .now).components
-      try await cache.savePrefetchReport(
-        NotificationPrefetchReport(
-          notificationId: destination.notificationId, threadId: destination.threadId,
-          runId: destination.runId,
-          source: "extension", outcome: "saved",
-          durationMs: Int(elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000),
-          lastSeqId: receipt.lastSeqID, containsRun: receipt.containsRun))
       await cache.close()
     } catch {
-      let elapsed = started.duration(to: .now).components
-      try? await cache.savePrefetchReport(
-        NotificationPrefetchReport(
-          notificationId: destination.notificationId, threadId: destination.threadId,
-          runId: destination.runId, source: "extension",
-          outcome: Task.isCancelled ? "expired" : "failed",
-          durationMs: Int(elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000),
-          lastSeqId: nil, containsRun: false))
       await cache.close()
       Logger(subsystem: "ai.okou.ios", category: "NotificationExtension")
         .error(

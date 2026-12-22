@@ -3,28 +3,12 @@ import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import type {
-  planMemberGrantDeductions,
-  planExpiryLotDeductions,
-} from "./credit-usage-settlement-plan";
-
 export function requireUsageCashWallet(
   wallet: { readonly orgId: string } | undefined,
 ) {
   if (!wallet) {
     throw new Error("Usage settlement organization wallet is missing");
   }
-}
-
-export function usageCashWork(
-  deduction: ReturnType<typeof planMemberGrantDeductions>,
-  expiry: ReturnType<typeof planExpiryLotDeductions>,
-) {
-  return {
-    ...deduction.work,
-    expiredRows: expiry.expiredRows,
-    expiryRows: expiry.expiryRows,
-  };
 }
 
 /** Pure queries: the owning transaction locks the wallet before reading cash. */
