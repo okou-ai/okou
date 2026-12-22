@@ -9,7 +9,6 @@ import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.rememberDestinationResumed
-import ai.okou.android.retainLivePageContent
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -89,10 +88,8 @@ internal fun ComputerSessionActions(
     val interactive = enabled && LocalDestinationInteractive.current
     val viewer = remember(model, device.id, interactive) { ComputerViewerState() }
     val resumed = rememberDestinationResumed()
-    var chatFailed by remember(viewer) { mutableStateOf(false) }
+    var chatFailed by remember(model, device.id) { mutableStateOf(false) }
     var openingChat by remember(viewer) { mutableStateOf(false) }
-    val pending = retainLivePageContent(interactive, openingChat)
-    val showFailure = retainLivePageContent(interactive, chatFailed)
     FlowRow(
         Modifier.fillMaxWidth().padding(top = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -101,25 +98,24 @@ internal fun ComputerSessionActions(
         modes.forEachIndexed { index, mode ->
             OkouActionButton(
                 label = stringResource(mode.label),
-                enabled = enabled && !pending && state.sessionHost(device, mode) != null,
-                interactive = resumed,
+                enabled = enabled && !openingChat && state.sessionHost(device, mode) != null,
                 treatment =
                     if (index == 0) OkouActionTreatment.Primary else OkouActionTreatment.Outline,
                 leadingIcon = { Icon(painterResource(mode.icon), null, Modifier.size(18.dp)) },
-                onClick = { viewer.open(mode) },
+                onClick = { if (resumed) viewer.open(mode) },
             )
         }
-        if (usage) ComputerUsageAction(device, state, model, enabled && !pending, resumed)
+        if (usage) ComputerUsageAction(device, state, model, enabled && !openingChat, resumed)
         if (chat != null) {
             key(viewer) {
                 val scope = rememberCoroutineScope()
                 OkouActionButton(
                     stringResource(R.string.computer_new_chat),
                     enabled = enabled,
-                    interactive = resumed,
-                    pending = pending,
+                    pending = openingChat,
                     treatment = OkouActionTreatment.Outline,
                     onClick = {
+                        if (!resumed) return@OkouActionButton
                         openingChat = true
                         chatFailed = false
                         scope.launch {
@@ -134,7 +130,7 @@ internal fun ComputerSessionActions(
             }
         }
     }
-    if (showFailure)
+    if (chatFailed)
         Text(stringResource(R.string.computer_chat_failed), color = MaterialTheme.colorScheme.error)
 
     val page = key(viewer) { viewer.page.collectAsStateWithLifecycle().value } ?: return

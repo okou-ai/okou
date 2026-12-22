@@ -2,7 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.FakeMediaPlayerRegistry
-import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LiveTransitionLayer
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
@@ -13,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -33,6 +34,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -121,13 +123,12 @@ internal class VoicePlaybackTest {
             app.mediaPlayerFactory = players.factory()
             try {
                 compose.setContent {
-                    CompositionLocalProvider(
-                        LocalVoicePlayback provides playback,
-                        LocalDestinationInteractive provides interactive(),
-                    ) {
+                    CompositionLocalProvider(LocalVoicePlayback provides playback) {
                         val block = HistoryBlock(HistoryBlockKind.Voice, "", voiceClipIds = ids)
                         val message = HistoryMessage("voice", null, HistoryRole.User, listOf(block))
-                        OkouTheme { ConversationMessageRow(ConversationMessage(message)) }
+                        LiveTransitionLayer(interactive(), Lifecycle.State.RESUMED, Modifier) {
+                            OkouTheme { ConversationMessageRow(ConversationMessage(message)) }
+                        }
                     }
                 }
                 play().assertIsEnabled()
@@ -245,7 +246,7 @@ internal class VoicePlaybackTest {
     }
 
     @Test
-    fun leavingDuringTheFirstSecondKeepsThePauseIconAndElapsedTimeButReleasesPlayback() {
+    fun losingInteractionStopsPlaybackAndReturningDoesNotReplay() {
         val interactive = mutableStateOf(true)
         withMessage(listOf(first), localSeconds = 12, interactive = { interactive.value }) {
             playback ->
@@ -256,11 +257,13 @@ internal class VoicePlaybackTest {
             compose.onNodeWithText("0:00").assertIsDisplayed()
 
             compose.runOnIdle { interactive.value = false }
-            pause.assertIsNotEnabled()
-            compose.onNodeWithText("0:00").assertIsDisplayed()
+            play().assertDoesNotExist()
+            compose.onNodeWithText("0:12", useUnmergedTree = true).assertIsDisplayed()
             assertTrue(playback.isInactive())
             assertEquals(0, players.activeCount)
-            pause.performTouchInput { click() }
+            compose.onNodeWithTag("message_body_voice", useUnmergedTree = true).performTouchInput {
+                click()
+            }
 
             compose.runOnIdle { interactive.value = true }
             play().assertIsEnabled()
@@ -271,7 +274,7 @@ internal class VoicePlaybackTest {
     }
 
     @Test
-    fun leavingWhileBufferingKeepsTheLoadingRingOnlyThroughExit() {
+    fun releasingABufferingPlayerClearsLoadingImmediately() {
         players.autoReady = false
         val interactive = mutableStateOf(true)
         withMessage(listOf(first), localSeconds = 12, interactive = { interactive.value }) {
@@ -279,10 +282,10 @@ internal class VoicePlaybackTest {
             awaitPlaying(first)
             compose.mainClock.advanceTimeBy(300)
             val loading = voiceLoading()
-            val pause = desc(R.string.voice_pause).assert(loading)
+            desc(R.string.voice_pause).assert(loading)
             compose.runOnIdle { interactive.value = false }
-            pause.assertIsNotEnabled().assert(loading)
-            compose.onNodeWithText("0:12").assertIsDisplayed()
+            compose.onNode(loading, useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithText("0:12", useUnmergedTree = true).assertIsDisplayed()
             assertEquals(0, players.activeCount)
 
             compose.runOnIdle { interactive.value = true }
@@ -297,11 +300,12 @@ internal class VoicePlaybackTest {
         val interactive = mutableStateOf(true)
         withMessage(listOf(first), localSeconds = 12, interactive = { interactive.value }) {
             playback ->
-            val before = play().captureToImage().asAndroidBitmap()
+            val bubble = compose.onNodeWithTag("message_body_voice", useUnmergedTree = true)
+            val before = bubble.captureToImage().asAndroidBitmap()
             compose.runOnIdle { interactive.value = false }
-            play().assertIsNotEnabled()
-            assertTrue(before.sameAs(play().captureToImage().asAndroidBitmap()))
-            play().performTouchInput { click() }
+            play().assertDoesNotExist()
+            assertTrue(before.sameAs(bubble.captureToImage().asAndroidBitmap()))
+            bubble.performTouchInput { click() }
             compose.runOnIdle { interactive.value = true }
             play().assertIsEnabled()
             assertTrue(playback.isInactive())

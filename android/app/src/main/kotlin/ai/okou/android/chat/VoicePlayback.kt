@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouIconButton
 import ai.okou.android.R
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.artifacts.ArtifactMediaController
@@ -10,7 +9,6 @@ import ai.okou.android.artifacts.MediaStream
 import ai.okou.android.artifacts.rememberArtifactMediaPlayer
 import ai.okou.android.contentFade
 import ai.okou.android.core.media.R as MediaR
-import ai.okou.android.retainLivePageContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -18,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -85,7 +84,7 @@ internal val LocalVoicePlayback = staticCompositionLocalOf<VoicePlayback?> { nul
 
 internal class VoicePlayerState(
     val enabled: Boolean,
-    val showPause: Boolean,
+    val active: Boolean,
     val failed: Boolean,
     val index: Int,
     val durationMs: Long,
@@ -215,12 +214,13 @@ internal fun rememberVoicePlayer(
             }
         }
     }
-    val available =
-        enabled && playback != null && !playback.recording && (ids.isNotEmpty() || local != null)
-    // The retiring row still draws after the live owner releases its player.
     return VoicePlayerState(
-        enabled = key(owner) { retainLivePageContent(interactive, available) },
-        showPause = key(owner) { retainLivePageContent(interactive, active) },
+        enabled =
+            enabled &&
+                playback != null &&
+                !playback.recording &&
+                (ids.isNotEmpty() || local != null),
+        active = active,
         failed = failed,
         index = index,
         durationMs = durationMs,
@@ -228,7 +228,7 @@ internal fun rememberVoicePlayer(
         controller = media,
         toggle = {
             if (active) stop()
-            else if (interactive && available && !playback.recording) {
+            else if (interactive && playback != null && !playback.recording) {
                 failed = false
                 playback.active = owner
             }
@@ -257,13 +257,8 @@ internal fun VoiceDraftPlayer(
     status: (@Composable (String) -> Unit)?,
 ) {
     val state = rememberVoicePlayer(ids, local, enabled)
-    OkouIconButton(
-        onClick = state.toggle,
-        enabled = state.enabled,
-        interactive = LocalDestinationInteractive.current,
-        modifier = Modifier.size(48.dp),
-    ) {
-        VoicePlayIcon(state.showPause)
+    IconButton(onClick = state.toggle, enabled = state.enabled, modifier = Modifier.size(48.dp)) {
+        VoicePlayIcon(state.active)
     }
     val label =
         if (state.failed) stringResource(R.string.voice_play_failed)

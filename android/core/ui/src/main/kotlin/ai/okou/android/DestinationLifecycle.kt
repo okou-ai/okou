@@ -304,6 +304,26 @@ fun LiveTransitionLayer(
     content: (@Composable () -> Unit)?,
 ) {
     val interactive = active && LocalDestinationInteractive.current
+    InputLayer(interactive, modifier, contentAlignment) {
+        if (content != null) {
+            ScopedEntryLifecycleOwner(maxLifecycle, parentOwner = parentLifecycleOwner) {
+                CompositionLocalProvider(
+                    LocalDestinationInteractive provides interactive,
+                    content = content,
+                )
+            }
+        }
+    }
+}
+
+/** Block input for a group of controls without changing their layout or enabled state. */
+@Composable
+fun InputLayer(
+    interactive: Boolean,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.TopStart,
+    content: @Composable () -> Unit,
+) {
     val focus = LocalFocusManager.current
     val focusPresence = remember { FocusPresence() }
     LaunchedEffect(interactive) {
@@ -323,14 +343,7 @@ fun LiveTransitionLayer(
             .focusGroup(),
         contentAlignment = contentAlignment,
     ) {
-        if (content != null) {
-            ScopedEntryLifecycleOwner(maxLifecycle, parentOwner = parentLifecycleOwner) {
-                CompositionLocalProvider(
-                    LocalDestinationInteractive provides interactive,
-                    content = content,
-                )
-            }
-        }
+        content()
         // Stop hit testing at this layer's surface, before its controls, without consuming the hit.
         if (!interactive) Spacer(Modifier.matchParentSize().then(LayerHitTarget))
     }

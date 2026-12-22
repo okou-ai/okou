@@ -1,10 +1,8 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.retainLivePageContent
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -22,7 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,15 +44,13 @@ import androidx.media3.ui.compose.state.rememberProgressStateWithTickInterval
 @Composable
 internal fun VoiceMessagePlayer(ids: List<String>, standalone: Boolean = false) {
     val playback = LocalVoicePlayback.current
-    val interactive = LocalDestinationInteractive.current
     val state = rememberVoicePlayer(ids)
     val controller = state.controller
     val player = controller?.player
     val preparing = controller != null && (player == null || controller.preparing)
-    val position = state.position
-    val showBuffering = rememberPreparationSkeleton(preparing, position)
-    val buffering = key(position) { retainLivePageContent(interactive, showBuffering) }
+    val buffering = rememberPreparationSkeleton(preparing, state.position)
     val progress = player?.let { rememberProgressStateWithTickInterval(it, tickIntervalMs = 100) }
+    val position = state.position
     val elapsed by
         remember(progress, position) {
             derivedStateOf { ((progress?.currentPositionMs ?: position.longValue) / 1000).toInt() }
@@ -64,10 +59,9 @@ internal fun VoiceMessagePlayer(ids: List<String>, standalone: Boolean = false) 
         remember(playback, ids) {
             if (playback == null) null else ids.singleOrNull()?.let(playback.sentVoiceSeconds)
         }
-    val time =
-        if (elapsed > 0 || (state.showPause && !preparing) || position.longValue > 0) elapsed
+    val seconds =
+        if (elapsed > 0 || (state.active && !preparing) || position.longValue > 0) elapsed
         else state.durationSeconds ?: localSeconds
-    val seconds = key(position) { retainLivePageContent(interactive, time) }
     val label =
         when {
             state.failed -> stringResource(R.string.voice_play_failed)
@@ -88,11 +82,7 @@ internal fun VoiceMessagePlayer(ids: List<String>, standalone: Boolean = false) 
         Row(
             Modifier.width(width)
                 .clip(MaterialTheme.shapes.large)
-                .clickable(
-                    enabled = state.enabled && interactive,
-                    role = Role.Button,
-                    onClick = state.toggle,
-                )
+                .clickable(enabled = state.enabled, role = Role.Button, onClick = state.toggle)
                 .semantics { stateDescription = description }
                 .heightIn(min = 48.dp)
                 .padding(
@@ -112,7 +102,7 @@ internal fun VoiceMessagePlayer(ids: List<String>, standalone: Boolean = false) 
                         strokeWidth = 2.dp,
                     )
                 }
-                VoicePlayIcon(state.showPause)
+                VoicePlayIcon(state.active)
             }
             if (!state.failed) {
                 VoiceProgress(Modifier.weight(1f).height(24.dp)) {

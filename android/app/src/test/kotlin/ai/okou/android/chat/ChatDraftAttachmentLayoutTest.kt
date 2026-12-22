@@ -276,7 +276,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
     }
 
     @Test
-    fun outgoingVoiceDraftKeepsItsDisabledColorsWhenTranscriptionEnds() {
+    fun voiceDraftButtonsFollowTranscriptionEvenWhileInputIsBlocked() {
         val clip = restoredVoiceClip()
         val result = CompletableDeferred<String>()
         withDraft(EditableComposerDraft(attachments = listOf(clip)), result) { model ->
@@ -301,15 +301,14 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
             val disabledPlay = play.assertIsNotEnabled().captureToImage().asAndroidBitmap()
             val disabledDelete = delete.assertIsNotEnabled().captureToImage().asAndroidBitmap()
 
-            compose.runOnIdle {
-                interactive.value = false
-                val _ = result.complete("")
-            }
-            compose.runOnIdle { assertFalse(input.converting) }
+            compose.runOnIdle { interactive.value = false }
             assertTrue(disabledPlay.sameAs(play.captureToImage().asAndroidBitmap()))
             assertTrue(disabledDelete.sameAs(delete.captureToImage().asAndroidBitmap()))
 
-            compose.runOnIdle { interactive.value = true }
+            compose.runOnIdle {
+                val _ = result.complete("")
+            }
+            compose.runOnIdle { assertFalse(input.converting) }
             play.assertIsEnabled()
             delete.assertIsEnabled()
         }

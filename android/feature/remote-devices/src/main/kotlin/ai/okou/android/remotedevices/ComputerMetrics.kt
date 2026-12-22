@@ -48,9 +48,8 @@ internal fun ComputerUsageAction(
     var open by remember(device.id, model, host, interactive) { mutableStateOf(false) }
     OkouActionButton(
         stringResource(R.string.computer_usage),
-        onClick = { open = true },
+        onClick = { if (resumed) open = true },
         enabled = enabled && host != null,
-        interactive = resumed,
         treatment = OkouActionTreatment.Outline,
     )
     if (!open || host == null) return

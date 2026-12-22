@@ -86,7 +86,6 @@ access revocation) and the
   - *Mute:* A standard `IconButton` toggles player-level mute without changing
     system volume. When resolved tracks have no audio track, keep the button in
     place as a disabled `volume_off` control announcing `No audio track`.
-    If tracks resolve during a swipe, update the icon when the page settles.
   - *Responsive layout:* Single-row bar when width leaves `>= 160dp` for the
     progress slider; two-row bar on portrait phones (full-width slider above
     controls); dedicated time row below controls on narrow/large-font layouts
@@ -100,9 +99,9 @@ access revocation) and the
   backgrounding; keep one active player on the settled page and preserve
   per-item visit position, speed, and mute across pager swipes, configuration
   changes, and URL renewal (resetting on a fresh preview visit without leaking
-  mute across items). While the page slides away, keep the last visible bar,
-  including its play state, progress, time, and available controls, inert and
-  in place. Playback and resource cleanup need not wait for the animation.
+  mute across items). Block input to the entire bar during a swipe. Keep using
+  the current playback and track state, including when the player pauses or
+  finishes loading. Release a departing player on schedule.
 
 ## PDF viewer
 

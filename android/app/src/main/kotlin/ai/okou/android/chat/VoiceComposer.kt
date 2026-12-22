@@ -6,7 +6,6 @@ import ai.okou.android.LiveTransitionLayer
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
-import ai.okou.android.OkouIconButton
 import ai.okou.android.OkouLinearProgressIndicator
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
@@ -43,6 +42,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -275,9 +275,11 @@ private fun VoiceComposerStatus(input: VoiceInput?, state: VoicePanel) {
                 color = MaterialTheme.colorScheme.error,
             )
             if (failure == R.string.voice_permission) {
+                val interactive = LocalDestinationInteractive.current
                 OkouActionButton(
                     label = stringResource(R.string.updates_open_settings),
                     onClick = {
+                        if (!interactive) return@OkouActionButton
                         input?.error = 0
                         val intent =
                             Intent(
@@ -287,7 +289,6 @@ private fun VoiceComposerStatus(input: VoiceInput?, state: VoicePanel) {
                         if (intent.resolveActivity(context.packageManager) != null)
                             context.startActivity(intent)
                     },
-                    interactive = LocalDestinationInteractive.current,
                     treatment = OkouActionTreatment.Text,
                 )
             } else if (failure != 0) {
@@ -317,8 +318,7 @@ internal fun VoiceDrafts(
     onConvert: () -> Unit,
 ) {
     if (clips.isEmpty()) return
-    val canEdit =
-        retainLivePageContent(LocalDestinationInteractive.current, enabled && input?.busy != true)
+    val canEdit = enabled && input?.busy != true
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -434,10 +434,10 @@ private fun VoiceUploadFailure(
 
 @Composable
 private fun VoiceButton(icon: Int, label: Int, enabled: Boolean = true, onClick: () -> Unit) {
-    OkouIconButton(
-        onClick = onClick,
+    val interactive = LocalDestinationInteractive.current
+    IconButton(
+        onClick = { if (interactive) onClick() },
         enabled = enabled,
-        interactive = LocalDestinationInteractive.current,
         modifier = Modifier.size(48.dp),
     ) {
         Icon(painterResource(icon), stringResource(label))

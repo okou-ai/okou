@@ -87,9 +87,7 @@ New Chat, Project New Chat, conversation replies, reply forks, and For You
   during transcription. If Android evicts a failed local recording, keep the
   row removable while disabling playback, `To text`, and retry.
 - **Voice transitions:** Fade inline recorder/transcription/drafts/summary over
-  `150ms` and resize from bottom over `250ms` standard easing. Keep the
-  outgoing row's play/pause icon and button colors through the fade, including
-  disabled controls when transcription completes. Hold-to-record
+  `150ms` and resize from bottom over `250ms` standard easing. Hold-to-record
   expands a clipped circle from the mic over `400ms` fast-out-slow-in
   (blending fill from `Primary` through `PrimaryContainer` to `Surface`),
   stopping and fading out over `150ms` on early release. Crossfade mic ↔ Send

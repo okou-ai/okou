@@ -48,10 +48,11 @@ full-width opaque horizontal slide-over with `25%` underlay parallax**:
   without fading.
 - **Input isolation:** Keep departing content visible through its exit while
   giving touch, keyboard focus, accessibility, and Back exclusively to the
-  active destination. Losing input during a slide, swipe, or crossfade must
-  leave the control's appearance intact. An available action keeps its color
-  and opacity, and an unavailable or pending action stays dimmed. Check an
-  intermediate frame as well as both endpoints, including a cancelled swipe.
+  active destination. Block input at the layer boundary. Buttons use the same
+  availability and styling rules throughout a slide, swipe, or crossfade.
+  Back alone must never dim an action. Continue showing real state changes
+  such as playback stopping or transcription finishing. Check an intermediate
+  frame as well as both endpoints, including a cancelled swipe.
 - **Predictive Back (physical edge swipe):** Track the opaque top page `1:1`
   linearly away from the swipe edge while parallaxing the live underlying page
   `25%` in the same direction as the `12%` scrim lifts. Skip drawing the

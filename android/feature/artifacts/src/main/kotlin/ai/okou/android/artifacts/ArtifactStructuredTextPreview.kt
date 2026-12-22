@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.InputLayer
 import ai.okou.android.LatestCopyJob
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPagerSettled
@@ -30,7 +31,6 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -55,7 +55,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -412,41 +411,29 @@ private fun ArtifactCodePreview(
             DisableSelection {
                 if (outline != null) StructureTabs(outline, interactive)
                 CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-                    ConversationBlockHeader(
-                        label = label,
-                        copyLabel = UiR.string.conversation_code_copy,
-                        onCopy = copy,
-                        extraAction = {
-                            if (tree != null) {
-                                StructureActions(tree)
-                            } else {
-                                val toggleColors = IconButtonDefaults.iconToggleButtonColors()
-                                IconToggleButton(
-                                    checked = wrapLines,
-                                    onCheckedChange = { if (interactive) wrapLines = it },
-                                    enabled = interactive,
-                                    colors =
-                                        toggleColors.copy(
-                                            disabledContainerColor =
-                                                if (wrapLines) toggleColors.checkedContainerColor
-                                                else toggleColors.containerColor,
-                                            disabledContentColor =
-                                                if (wrapLines) toggleColors.checkedContentColor
-                                                else toggleColors.contentColor,
-                                        ),
-                                    modifier =
-                                        if (interactive) Modifier
-                                        else Modifier.clearAndSetSemantics {},
-                                ) {
-                                    Icon(
-                                        painterResource(R.drawable.okou_ic_wrap_text),
-                                        stringResource(R.string.artifact_wrap_lines),
-                                        Modifier.size(24.dp),
-                                    )
+                    InputLayer(interactive) {
+                        ConversationBlockHeader(
+                            label = label,
+                            copyLabel = UiR.string.conversation_code_copy,
+                            onCopy = copy,
+                            extraAction = {
+                                if (tree != null) {
+                                    StructureActions(tree)
+                                } else {
+                                    IconToggleButton(
+                                        checked = wrapLines,
+                                        onCheckedChange = { wrapLines = it },
+                                    ) {
+                                        Icon(
+                                            painterResource(R.drawable.okou_ic_wrap_text),
+                                            stringResource(R.string.artifact_wrap_lines),
+                                            Modifier.size(24.dp),
+                                        )
+                                    }
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                     if (tree != null) {
                         StructureRows(
                             tree,
