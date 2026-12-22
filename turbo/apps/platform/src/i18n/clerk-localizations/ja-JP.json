@@ -329,6 +329,8 @@
   "formButtonPrimary": "続ける",
   "formButtonPrimary__verify": "確認する",
   "formFieldAction__forgotPassword": "パスワードをお忘れですか？",
+  "formFieldAction__hidePassword": "パスワードを非表示にする",
+  "formFieldAction__showPassword": "パスワードを表示する",
   "formFieldError__matchingPasswords": "パスワードが一致します。",
   "formFieldError__notMatchingPasswords": "パスワードが一致しません。",
   "formFieldError__verificationLinkExpired": "検証リンクの有効期限が切れています。新しいリンクをリクエストしてください。",
@@ -617,12 +619,14 @@
     }
   },
   "organizationSwitcher": {
+    "accountListLabel": "すべてのアカウントの一覧",
     "action__closeOrganizationSwitcher": "組織スイッチャーを閉じる",
     "action__createOrganization": "組織の作成",
     "action__invitationAccept": "参加する",
     "action__manageOrganization": "組織の管理",
     "action__openOrganizationSwitcher": "組織スイッチャーを開く",
     "action__suggestionsAccept": "参加をリクエストする",
+    "membershipListLabel": "すべての組織メンバーシップの一覧",
     "notSelected": "組織が選択されていません",
     "personalWorkspace": "個人ワークスペース",
     "suggestionsAcceptedLabel": "承認待ち"
@@ -636,10 +640,10 @@
       "actionLink": "ヘルプを取得",
       "actionText": "これらのいずれもお持ちでないですか？",
       "blockButton__backupCode": "バックアップコードを使用する",
-      "blockButton__emailCode": "{{identifier}} にメールコードを送信",
-      "blockButton__passkey": "パスキーを使用する",
+      "blockButton__emailCode": "{{identifier}} にメールでコードを送信",
+      "blockButton__passkey": "パスキーを使用",
       "blockButton__password": "パスワードで続行",
-      "blockButton__phoneCode": "{{identifier}} にSMSコードを送信",
+      "blockButton__phoneCode": "{{identifier}} に SMS でコードを送信",
       "blockButton__totp": "認証アプリを使用する",
       "getHelp": {
         "blockButton__emailSupport": "メールサポート",
@@ -665,14 +669,27 @@
       "title": "アカウントを確認できません"
     },
     "passkey": {
-      "blockButton__passkey": "パスキーを使用する",
-      "subtitle": "パスキーを使用すると、ご本人であることを確認できます。デバイスから指紋認証、顔認証、または画面ロックの解除を求められる場合があります。",
-      "title": "パスキーを使用する"
+      "blockButton__passkey": "パスキーを使用",
+      "subtitle": "パスキーで本人確認を行います。端末によっては指紋認証、顔認証、または画面ロックの解除を求められます。",
+      "title": "パスキーを使用"
+    },
+    "passkeyMfa": {
+      "blockButton__passkey": "パスキーを使用",
+      "subtitle": "パスキーで本人確認を行います。端末によっては指紋認証、顔認証、または画面ロックの解除を求められます。",
+      "title": "確認が必要です"
     },
     "password": {
       "actionLink": "別の方法を使用",
       "subtitle": "続行するには Okou アカウントのパスワードを入力してください",
       "title": "確認が必要です"
+    },
+    "passwordCompromised": {
+      "subtitle__saveNewPassword": "現在のパスワードはもう使用できません。新しいパスワードを保存するには本人確認が必要です。",
+      "title": "パスワードが危険にさらされています"
+    },
+    "passwordPwned": {
+      "subtitle__saveNewPassword": "現在のパスワードが漏えいしたデータから見つかりました。新しいパスワードを保存するには本人確認が必要です。",
+      "title": "パスワードの漏えいが確認されました"
     },
     "phoneCode": {
       "formTitle": "検証コード",
@@ -686,9 +703,25 @@
       "subtitle": "続行するには、電話に送信されたコードを入力してください",
       "title": "確認が必要です"
     },
+    "resetPassword": {
+      "formButtonPrimary": "続ける",
+      "title": "新しいパスワードを設定"
+    },
+    "resetPasswordAlternativeMethods": {
+      "blockButton__resetPassword": "パスワードをリセット",
+      "label__alternativeMethods": "または、別の方法で本人確認を行ってください"
+    },
+    "resetPasswordCode": {
+      "formTitle": "パスワード再設定用コード",
+      "resendButton": "コードを再送信",
+      "subtitle__saveNewPassword_email": "新しいパスワードを保存するには、メールで届いたコードを入力してください。",
+      "subtitle__saveNewPassword_phone": "新しいパスワードを保存するには、スマートフォンに届いたコードを入力してください。",
+      "title__saveNewPassword_email": "メールを確認",
+      "title__saveNewPassword_phone": "電話を確認してください"
+    },
     "totpMfa": {
       "formTitle": "検証コード",
-      "subtitle": "続行するには、認証アプリで生成されたコードを入力してください",
+      "subtitle": "認証アプリに表示されたコードを入力して続けてください。",
       "title": "確認が必要です"
     }
   },
@@ -704,11 +737,11 @@
       "actionLink": "ヘルプを取得",
       "actionText": "これらのいずれも持っていませんか？",
       "blockButton__backupCode": "バックアップコードを使用する",
-      "blockButton__emailCode": "{{identifier}}にメールコードを送信",
+      "blockButton__emailCode": "{{identifier}} にメールでコードを送信",
       "blockButton__emailLink": "{{identifier}}にメールリンクを送信",
-      "blockButton__passkey": "パスキーでサインインする",
+      "blockButton__passkey": "パスキーでサインイン",
       "blockButton__password": "パスワードでサインインする",
-      "blockButton__phoneCode": "{{identifier}}にSMSコードを送信",
+      "blockButton__phoneCode": "{{identifier}} に SMS でコードを送信",
       "blockButton__totp": "認証アプリを使用する",
       "getHelp": {
         "blockButton__emailSupport": "メールサポート",
@@ -771,6 +804,10 @@
         "subtitle": "続行するには元のタブに戻ってください",
         "subtitleNewTab": "新しく開いたタブに戻って続行してください",
         "titleNewTab": "他のタブでサインイン済み"
+      },
+      "verifiedTransferable": {
+        "subtitle": "元のタブに戻って続けてください。",
+        "title": "メールアドレスを確認しました"
       }
     },
     "emailLinkMfa": {
@@ -783,8 +820,9 @@
       "subtitle": "続行するエンタープライズアカウントを選択してください。",
       "title": "エンタープライズアカウントを選択"
     },
+    "enterpriseSSO": { "formButtonPrimary": "SSO で続ける" },
     "forgotPassword": {
-      "formTitle": "パスワードリセットコード",
+      "formTitle": "パスワード再設定用コード",
       "resendButton": "コードを再送信",
       "subtitle": "パスワードをリセットするために",
       "subtitle_email": "まず、メールアドレスに送信されたコードを入力してください",
@@ -803,16 +841,20 @@
       "title": "サインインできません"
     },
     "passkey": {
-      "subtitle": "パスキーを使用すると、ご本人であることを確認できます。デバイスから指紋認証、顔認証、または画面ロックの解除を求められる場合があります。",
-      "title": "パスキーを使用する"
+      "subtitle": "パスキーで本人確認を行います。端末によっては指紋認証、顔認証、または画面ロックの解除を求められます。",
+      "title": "パスキーを使用"
+    },
+    "passkeyMfa": {
+      "subtitle": "パスキーで本人確認を行います。端末によっては指紋認証、顔認証、または画面ロックの解除を求められます。",
+      "title": "パスキーを使用"
     },
     "password": {
       "actionLink": "別の方法を使用",
       "subtitle": "アカウントに関連付けられたパスワードを入力してください",
       "title": "パスワードを入力"
     },
-    "passwordCompromised": { "title": "漏洩したパスワード" },
-    "passwordPwned": { "title": "漏洩したパスワード" },
+    "passwordCompromised": { "title": "パスワードが危険にさらされています" },
+    "passwordPwned": { "title": "パスワードの漏えいが確認されました" },
     "passwordUntrusted": { "title": "信頼できないパスワード" },
     "phoneCode": {
       "formTitle": "検証コード",
@@ -826,7 +868,12 @@
       "subtitle": "続行するには、電話に送信された検証コードを入力してください",
       "title": "電話を確認してください"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "読み込み中…",
+      "retryButton": "再試行",
+      "subtitle": "リクエストを確認しています。しばらくお待ちください。",
+      "title": "リクエストを確認中"
+    },
     "resetPassword": {
       "formButtonPrimary": "パスワードをリセット",
       "requiredMessage": "セキュリティ上の理由から、パスワードのリセットが必要です。",
@@ -835,6 +882,15 @@
     },
     "resetPasswordMfa": {
       "detailsLabel": "パスワードをリセットする前に、身元を確認する必要があります。"
+    },
+    "ssoBypass": {
+      "actionLink": "SSO を利用できませんか？",
+      "code": {
+        "resendButton": "コードを再送信",
+        "subtitle": "{{applicationName}} へ進む",
+        "title": "メールを確認"
+      },
+      "notice": "組織ではシングルサインオン（SSO）が必須です。SSO を使わずに続行すると、その操作が記録されます。"
     },
     "start": {
       "actionLink": "サインアップ",
@@ -859,7 +915,7 @@
     },
     "totpMfa": {
       "formTitle": "検証コード",
-      "subtitle": "続行するには、認証アプリで生成された検証コードを入力してください",
+      "subtitle": "認証アプリに表示されたコードを入力して続けてください。",
       "title": "二段階認証"
     },
     "web3Solana": {
@@ -927,7 +983,12 @@
       "subtitle": "電話に送信された確認コードを入力してください",
       "title": "電話番号を確認"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "読み込み中…",
+      "retryButton": "再試行",
+      "subtitle": "リクエストを確認しています。しばらくお待ちください。",
+      "title": "リクエストを確認中"
+    },
     "restrictedAccess": {
       "actionLink": "サインイン",
       "actionText": "既にアカウントをお持ちですか？",
@@ -1121,6 +1182,9 @@
       "requireUppercase": "大文字を含む",
       "sentencePrefix": "パスワードは次の条件を満たす必要があります："
     },
+    "password_confirmation_attempt_remaining": "パスワードが正しくありません。残り1回試行できます。",
+    "password_confirmation_attempts_remaining": "パスワードが正しくありません。残り{{remainingAttempts}}回試行できます。",
+    "password_confirmation_session_ended": "パスワード確認の試行回数の上限に達したため、セッションが終了しました。続行するには再度サインインしてください。",
     "phone_number_exists": "この電話番号は既に使用されています。別のものをお試しください。",
     "session_exists": "既にサインインしています。",
     "web3_missing_identifier": "Web3ウォレット拡張機能が見つかりません。続行するにはインストールしてください。",

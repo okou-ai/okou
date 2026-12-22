@@ -328,6 +328,8 @@
   "formButtonPrimary": "जारी रखें",
   "formButtonPrimary__verify": "सत्यापित करें",
   "formFieldAction__forgotPassword": "पासवर्ड भूल गए?",
+  "formFieldAction__hidePassword": "पासवर्ड छिपाएँ",
+  "formFieldAction__showPassword": "पासवर्ड दिखाएँ",
   "formFieldError__matchingPasswords": "पासवर्ड मेल खाते हैं।",
   "formFieldError__notMatchingPasswords": "पासवर्ड मेल नहीं खाते।",
   "formFieldError__verificationLinkExpired": "सत्यापन लिंक समाप्त हो गया है। कृपया एक नया लिंक अनुरोध करें।",
@@ -615,12 +617,14 @@
     }
   },
   "organizationSwitcher": {
+    "accountListLabel": "सभी खातों की सूची",
     "action__closeOrganizationSwitcher": "संगठन स्विचर बंद करें",
     "action__createOrganization": "संगठन बनाएँ",
     "action__invitationAccept": "शामिल हों",
     "action__manageOrganization": "प्रबंधित करें",
     "action__openOrganizationSwitcher": "संगठन स्विचर खोलें",
     "action__suggestionsAccept": "शामिल होने का अनुरोध करें",
+    "membershipListLabel": "सभी संगठन सदस्यताओं की सूची",
     "notSelected": "कोई संगठन चयनित नहीं",
     "personalWorkspace": "व्यक्तिगत खाता",
     "suggestionsAcceptedLabel": "अनुमोदन के लिए लंबित"
@@ -634,10 +638,10 @@
       "actionLink": "सहायता प्राप्त करें",
       "actionText": "इनमें से कोई भी नहीं है?",
       "blockButton__backupCode": "बैकअप कोड का उपयोग करें",
-      "blockButton__emailCode": "{{identifier}} पर ईमेल कोड",
-      "blockButton__passkey": "अपनी पासकी का उपयोग करें",
+      "blockButton__emailCode": "{{identifier}} पर ईमेल से कोड भेजें",
+      "blockButton__passkey": "पासकी का इस्तेमाल करें",
       "blockButton__password": "अपने पासवर्ड के साथ जारी रखें",
-      "blockButton__phoneCode": "{{identifier}} पर SMS कोड भेजें",
+      "blockButton__phoneCode": "{{identifier}} पर SMS से कोड भेजें",
       "blockButton__totp": "अपने प्रमाणकर्ता ऐप का उपयोग करें",
       "getHelp": {
         "blockButton__emailSupport": "ईमेल सहायता",
@@ -663,14 +667,27 @@
       "title": "आपके खाते का सत्यापन नहीं किया जा सकता"
     },
     "passkey": {
-      "blockButton__passkey": "अपनी पासकी का उपयोग करें",
-      "subtitle": "अपनी पासकी का उपयोग करके आपकी पहचान की पुष्टि होती है। आपका डिवाइस आपके फिंगरप्रिंट, चेहरे या स्क्रीन लॉक के लिए पूछ सकता है।",
-      "title": "अपनी पासकी का उपयोग करें"
+      "blockButton__passkey": "पासकी का इस्तेमाल करें",
+      "subtitle": "अपनी पासकी से पहचान की पुष्टि करें। आपका डिवाइस फ़िंगरप्रिंट, चेहरे की पहचान या स्क्रीन लॉक खोलने के लिए कह सकता है।",
+      "title": "पासकी का इस्तेमाल करें"
+    },
+    "passkeyMfa": {
+      "blockButton__passkey": "पासकी का इस्तेमाल करें",
+      "subtitle": "अपनी पासकी से पहचान की पुष्टि करें। आपका डिवाइस फ़िंगरप्रिंट, चेहरे की पहचान या स्क्रीन लॉक खोलने के लिए कह सकता है।",
+      "title": "सत्यापन आवश्यक है"
     },
     "password": {
       "actionLink": "दूसरी विधि का उपयोग करें",
       "subtitle": "जारी रखने के लिए अपने Okou खाते का पासवर्ड दर्ज करें",
       "title": "सत्यापन आवश्यक है"
+    },
+    "passwordCompromised": {
+      "subtitle__saveNewPassword": "अब आप मौजूदा पासवर्ड का इस्तेमाल नहीं कर सकते। नया पासवर्ड सेव करने के लिए अपनी पहचान की पुष्टि करें।",
+      "title": "पासवर्ड खतरे में है"
+    },
+    "passwordPwned": {
+      "subtitle__saveNewPassword": "आपका मौजूदा पासवर्ड लीक हुए डेटा में मिला है। नया पासवर्ड सेव करने के लिए अपनी पहचान की पुष्टि करें।",
+      "title": "पासवर्ड लीक हो गया है"
     },
     "phoneCode": {
       "formTitle": "सत्यापन कोड",
@@ -684,9 +701,25 @@
       "subtitle": "जारी रखने के लिए अपने फोन पर भेजे गए कोड को दर्ज करें",
       "title": "सत्यापन आवश्यक है"
     },
+    "resetPassword": {
+      "formButtonPrimary": "जारी रखें",
+      "title": "नया पासवर्ड सेट करें"
+    },
+    "resetPasswordAlternativeMethods": {
+      "blockButton__resetPassword": "पासवर्ड रीसेट करें",
+      "label__alternativeMethods": "या किसी दूसरे तरीके से पहचान की पुष्टि करें"
+    },
+    "resetPasswordCode": {
+      "formTitle": "पासवर्ड रीसेट कोड",
+      "resendButton": "कोड नहीं मिला? फिर से भेजें",
+      "subtitle__saveNewPassword_email": "नया पासवर्ड सेव करने के लिए ईमेल पर भेजा गया कोड दर्ज करें।",
+      "subtitle__saveNewPassword_phone": "नया पासवर्ड सेव करने के लिए फ़ोन पर भेजा गया कोड दर्ज करें।",
+      "title__saveNewPassword_email": "अपना ईमेल जांचें",
+      "title__saveNewPassword_phone": "अपना फोन जांचें"
+    },
     "totpMfa": {
       "formTitle": "सत्यापन कोड",
-      "subtitle": "जारी रखने के लिए अपने प्रमाणकर्ता ऐप द्वारा जनरेट किए गए कोड को दर्ज करें",
+      "subtitle": "जारी रखने के लिए अपने ऑथेंटिकेटर ऐप में दिख रहा कोड दर्ज करें।",
       "title": "सत्यापन आवश्यक है"
     }
   },
@@ -702,11 +735,11 @@
       "actionLink": "सहायता प्राप्त करें",
       "actionText": "इनमें से कोई भी नहीं है?",
       "blockButton__backupCode": "बैकअप कोड का उपयोग करें",
-      "blockButton__emailCode": "{{identifier}} पर ईमेल कोड",
+      "blockButton__emailCode": "{{identifier}} पर ईमेल से कोड भेजें",
       "blockButton__emailLink": "{{identifier}} पर ईमेल लिंक",
-      "blockButton__passkey": "अपनी पासकी से साइन इन करें",
+      "blockButton__passkey": "पासकी से साइन इन करें",
       "blockButton__password": "अपने पासवर्ड से साइन इन करें",
-      "blockButton__phoneCode": "{{identifier}} पर SMS कोड भेजें",
+      "blockButton__phoneCode": "{{identifier}} पर SMS से कोड भेजें",
       "blockButton__totp": "अपने प्रमाणकर्ता ऐप का उपयोग करें",
       "getHelp": {
         "blockButton__emailSupport": "ईमेल सहायता",
@@ -769,6 +802,10 @@
         "subtitle": "जारी रखने के लिए मूल टैब पर वापस जाएं",
         "subtitleNewTab": "जारी रखने के लिए नए खोले गए टैब पर वापस जाएं",
         "titleNewTab": "दूसरे टैब पर साइन इन हो गया"
+      },
+      "verifiedTransferable": {
+        "subtitle": "जारी रखने के लिए पिछले टैब पर वापस जाएँ।",
+        "title": "ईमेल की पुष्टि हो गई"
       }
     },
     "emailLinkMfa": {
@@ -781,6 +818,7 @@
       "subtitle": "वह एंटरप्राइज़ खाता चुनें जिसके साथ आप जारी रखना चाहते हैं।",
       "title": "अपना एंटरप्राइज़ खाता चुनें"
     },
+    "enterpriseSSO": { "formButtonPrimary": "SSO से जारी रखें" },
     "forgotPassword": {
       "formTitle": "पासवर्ड रीसेट कोड",
       "resendButton": "कोड नहीं मिला? फिर से भेजें",
@@ -801,16 +839,20 @@
       "title": "साइन इन नहीं कर सकते"
     },
     "passkey": {
-      "subtitle": "अपनी पासकी का उपयोग करके पुष्टि होती है कि यह आप ही हैं। आपका डिवाइस आपके फिंगरप्रिंट, चेहरे या स्क्रीन लॉक के लिए पूछ सकता है।",
-      "title": "अपनी पासकी का उपयोग करें"
+      "subtitle": "अपनी पासकी से पहचान की पुष्टि करें। आपका डिवाइस फ़िंगरप्रिंट, चेहरे की पहचान या स्क्रीन लॉक खोलने के लिए कह सकता है।",
+      "title": "पासकी का इस्तेमाल करें"
+    },
+    "passkeyMfa": {
+      "subtitle": "अपनी पासकी से पहचान की पुष्टि करें। आपका डिवाइस फ़िंगरप्रिंट, चेहरे की पहचान या स्क्रीन लॉक खोलने के लिए कह सकता है।",
+      "title": "पासकी का इस्तेमाल करें"
     },
     "password": {
       "actionLink": "दूसरी विधि का उपयोग करें",
       "subtitle": "अपने खाते से जुड़ा पासवर्ड दर्ज करें",
       "title": "अपना पासवर्ड दर्ज करें"
     },
-    "passwordCompromised": { "title": "पासवर्ड से समझौता हुआ" },
-    "passwordPwned": { "title": "पासवर्ड समझौता हो गया" },
+    "passwordCompromised": { "title": "पासवर्ड खतरे में है" },
+    "passwordPwned": { "title": "पासवर्ड लीक हो गया है" },
     "passwordUntrusted": { "title": "पासवर्ड अविश्वसनीय" },
     "phoneCode": {
       "formTitle": "सत्यापन कोड",
@@ -824,7 +866,12 @@
       "subtitle": "जारी रखने के लिए, कृपया अपने फोन पर भेजे गए सत्यापन कोड को दर्ज करें",
       "title": "अपना फोन जांचें"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "लोड हो रहा है…",
+      "retryButton": "फिर से कोशिश करें",
+      "subtitle": "हम आपके अनुरोध की जाँच कर रहे हैं। कृपया इंतज़ार करें।",
+      "title": "अनुरोध की जाँच हो रही है"
+    },
     "resetPassword": {
       "formButtonPrimary": "पासवर्ड रीसेट करें",
       "requiredMessage": "सुरक्षा कारणों से, आपका पासवर्ड रीसेट करना आवश्यक है।",
@@ -833,6 +880,15 @@
     },
     "resetPasswordMfa": {
       "detailsLabel": "आपका पासवर्ड रीसेट करने से पहले हमें आपकी पहचान सत्यापित करनी होगी।"
+    },
+    "ssoBypass": {
+      "actionLink": "SSO का इस्तेमाल नहीं कर पा रहे हैं?",
+      "code": {
+        "resendButton": "कोड नहीं मिला? फिर से भेजें",
+        "subtitle": "{{applicationName}} पर जारी रखने के लिए",
+        "title": "अपना ईमेल जांचें"
+      },
+      "notice": "आपके संगठन में सिंगल साइन-ऑन (SSO) ज़रूरी है। अगर आप SSO के बिना जारी रखते हैं तो यह कार्रवाई दर्ज की जाएगी।"
     },
     "start": {
       "actionLink": "साइन अप करें",
@@ -856,7 +912,7 @@
     },
     "totpMfa": {
       "formTitle": "सत्यापन कोड",
-      "subtitle": "जारी रखने के लिए, कृपया अपने प्रमाणकर्ता ऐप द्वारा जनरेट किए गए कोड को दर्ज करें",
+      "subtitle": "जारी रखने के लिए अपने ऑथेंटिकेटर ऐप में दिख रहा कोड दर्ज करें।",
       "title": "दो-चरण सत्यापन"
     },
     "web3Solana": {
@@ -924,7 +980,12 @@
       "subtitle": "अपने फोन पर भेजा गया सत्यापन कोड दर्ज करें",
       "title": "अपना फोन सत्यापित करें"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "लोड हो रहा है…",
+      "retryButton": "फिर से कोशिश करें",
+      "subtitle": "हम आपके अनुरोध की जाँच कर रहे हैं। कृपया इंतज़ार करें।",
+      "title": "अनुरोध की जाँच हो रही है"
+    },
     "restrictedAccess": {
       "actionLink": "साइन इन करें",
       "actionText": "पहले से ही खाता है?",
@@ -1116,6 +1177,9 @@
       "requireUppercase": "एक अपरकेस अक्षर",
       "sentencePrefix": "आपके पासवर्ड में होना चाहिए"
     },
+    "password_confirmation_attempt_remaining": "गलत पासवर्ड। आपके पास 1 प्रयास शेष है।",
+    "password_confirmation_attempts_remaining": "गलत पासवर्ड। आपके पास {{remainingAttempts}} प्रयास शेष हैं।",
+    "password_confirmation_session_ended": "पासवर्ड पुष्टि प्रयासों की सीमा पूरी होने के कारण आपका सत्र समाप्त हो गया है। जारी रखने के लिए फिर से साइन इन करें।",
     "phone_number_exists": "यह फोन नंबर पहले से लिया गया है। कृपया दूसरा प्रयास करें।",
     "web3_missing_identifier": "Web3 वॉलेट एक्सटेंशन नहीं मिल सका। जारी रखने के लिए कृपया एक इंस्टॉल करें।",
     "web3_signature_request_rejected": "आपने सिग्नेचर अनुरोध अस्वीकार कर दिया है। जारी रखने के लिए कृपया फिर से प्रयास करें।",

@@ -327,6 +327,8 @@
   "formButtonPrimary": "Fortsetzen",
   "formButtonPrimary__verify": "Verifizieren",
   "formFieldAction__forgotPassword": "Passwort vergessen?",
+  "formFieldAction__hidePassword": "Passwort verbergen",
+  "formFieldAction__showPassword": "Passwort anzeigen",
   "formFieldError__matchingPasswords": "Passwörter stimmen überein.",
   "formFieldError__notMatchingPasswords": "Passwörter stimmen nicht überein.",
   "formFieldError__verificationLinkExpired": "Der Bestätigungslink ist abgelaufen. Bitte fordern Sie einen neuen Link an.",
@@ -613,10 +615,12 @@
     }
   },
   "organizationSwitcher": {
+    "accountListLabel": "Liste aller Konten",
     "action__createOrganization": "Organisation erstellen",
     "action__invitationAccept": "Beitreten",
     "action__manageOrganization": "Organisation verwalten",
     "action__suggestionsAccept": "Beitritt anfragen",
+    "membershipListLabel": "Liste aller Organisationsmitgliedschaften",
     "notSelected": "Keine Organisation ausgewählt",
     "personalWorkspace": "Persönlicher Arbeitsbereich",
     "suggestionsAcceptedLabel": "Genehmigung ausstehend"
@@ -630,10 +634,10 @@
       "actionLink": "Klicken Sie hier, um eine alternative Methode zu verwenden",
       "actionText": "Verwenden Sie eine alternative Verifizierungsmethode",
       "blockButton__backupCode": "Mit Wiederherstellungscode verifizieren",
-      "blockButton__emailCode": "Mit E-Mail-Code verifizieren",
-      "blockButton__passkey": "Verwenden Sie Ihren Passkey",
+      "blockButton__emailCode": "Code per E-Mail an {{identifier}} senden",
+      "blockButton__passkey": "Passkey verwenden",
       "blockButton__password": "Mit Passwort verifizieren",
-      "blockButton__phoneCode": "Mit SMS-Code verifizieren",
+      "blockButton__phoneCode": "SMS-Code an {{identifier}} senden",
       "blockButton__totp": "Mit TOTP verifizieren",
       "getHelp": {
         "blockButton__emailSupport": "E-Mail-Support kontaktieren",
@@ -644,7 +648,7 @@
       "title": "Verifizierung erforderlich"
     },
     "backupCodeMfa": {
-      "subtitle": "Verwenden Sie den Wiederherstellungscode, der Ihnen bei der Registrierung zur Verfügung gestellt wurde.",
+      "subtitle": "Geben Sie den Backup-Code ein, den Sie bei der Einrichtung der Bestätigung in zwei Schritten erhalten haben.",
       "title": "Wiederherstellungscode Verifizierung"
     },
     "emailCode": {
@@ -659,14 +663,27 @@
       "title": "Keine verfügbaren Methoden"
     },
     "passkey": {
-      "blockButton__passkey": "Verwenden Sie Ihren Passkey",
-      "subtitle": "Die Verwendung Ihres Passkeys bestätigt Ihre Identität. Ihr Gerät kann nach Ihrem Fingerabdruck, Gesicht oder Bildschirmsperre fragen.",
-      "title": "Verwenden Sie Ihren Passkey"
+      "blockButton__passkey": "Passkey verwenden",
+      "subtitle": "Bestätigen Sie Ihre Identität mit Ihrem Passkey. Ihr Gerät fragt möglicherweise nach Ihrem Fingerabdruck, der Gesichtserkennung oder der Bildschirmsperre.",
+      "title": "Passkey verwenden"
+    },
+    "passkeyMfa": {
+      "blockButton__passkey": "Passkey verwenden",
+      "subtitle": "Bestätigen Sie Ihre Identität mit Ihrem Passkey. Ihr Gerät fragt möglicherweise nach Ihrem Fingerabdruck, der Gesichtserkennung oder der Bildschirmsperre.",
+      "title": "Passwort-Verifizierung"
     },
     "password": {
       "actionLink": "Passwort zurücksetzen",
       "subtitle": "Geben Sie das Passwort Ihres Okou-Kontos ein, um fortzufahren.",
       "title": "Passwort-Verifizierung"
+    },
+    "passwordCompromised": {
+      "subtitle__saveNewPassword": "Sie können Ihr aktuelles Passwort nicht mehr verwenden. Bestätigen Sie Ihre Identität, um das neue Passwort zu speichern.",
+      "title": "Passwort gefährdet"
+    },
+    "passwordPwned": {
+      "subtitle__saveNewPassword": "Ihr aktuelles Passwort wurde bei einem Datenleck offengelegt. Bestätigen Sie Ihre Identität, um das neue Passwort zu speichern.",
+      "title": "Passwort in einem Datenleck gefunden"
     },
     "phoneCode": {
       "formTitle": "Geben Sie den Code ein, den wir an Ihre Telefonnummer gesendet haben.",
@@ -680,9 +697,25 @@
       "subtitle": "Überprüfen Sie Ihre SMS auf den Verifizierungscode.",
       "title": "SMS-Code (MFA) Verifizierung"
     },
+    "resetPassword": {
+      "formButtonPrimary": "Fortsetzen",
+      "title": "Neues Passwort festlegen"
+    },
+    "resetPasswordAlternativeMethods": {
+      "blockButton__resetPassword": "Passwort zurücksetzen",
+      "label__alternativeMethods": "Oder bestätigen Sie Ihre Identität auf andere Weise"
+    },
+    "resetPasswordCode": {
+      "formTitle": "Code zum Zurücksetzen des Passworts",
+      "resendButton": "Code erneut senden",
+      "subtitle__saveNewPassword_email": "Geben Sie den per E-Mail gesendeten Code ein, um das neue Passwort zu speichern.",
+      "subtitle__saveNewPassword_phone": "Geben Sie den an Ihr Telefon gesendeten Code ein, um das neue Passwort zu speichern.",
+      "title__saveNewPassword_email": "Überprüfen Sie Ihren Posteingang",
+      "title__saveNewPassword_phone": "Schauen Sie auf Ihr Telefon"
+    },
     "totpMfa": {
       "formTitle": "Geben Sie den Code aus Ihrer Authentifikator-App ein.",
-      "subtitle": "Verwenden Sie die Authentifikator-App, die Sie eingerichtet haben.",
+      "subtitle": "Geben Sie den Code aus Ihrer Authentifizierungs-App ein, um fortzufahren.",
       "title": "TOTP-Verifizierung (MFA)"
     }
   },
@@ -698,11 +731,11 @@
       "actionLink": "Hilfe",
       "actionText": "Haben Sie keine davon?",
       "blockButton__backupCode": "Verwenden Sie einen Wiederherstellungscode",
-      "blockButton__emailCode": "Code an {{identifier}} senden",
+      "blockButton__emailCode": "Code per E-Mail an {{identifier}} senden",
       "blockButton__emailLink": "Link senden an {{identifier}}",
-      "blockButton__passkey": "Melden Sie sich mit Ihrem Passkey an",
+      "blockButton__passkey": "Mit Passkey anmelden",
       "blockButton__password": "Melden Sie sich mit Ihrem Passwort an",
-      "blockButton__phoneCode": "Code an {{identifier}} senden",
+      "blockButton__phoneCode": "SMS-Code an {{identifier}} senden",
       "blockButton__totp": "Verwenden Sie Ihre Authentifizierungs-App",
       "getHelp": {
         "blockButton__emailSupport": "Unterstützung per E-Mail",
@@ -719,7 +752,7 @@
       "title": "Überprüfen Sie {{provider}}"
     },
     "backupCodeMfa": {
-      "subtitle": "weiter zu {{applicationName}}",
+      "subtitle": "Geben Sie den Backup-Code ein, den Sie bei der Einrichtung der Bestätigung in zwei Schritten erhalten haben.",
       "title": "Geben Sie einen Wiederherstellungscode ein"
     },
     "emailCode": {
@@ -765,6 +798,10 @@
         "subtitle": "Kehren Sie zum ursprünglichen Tab zurück, um fortzufahren",
         "subtitleNewTab": "Kehren Sie zum neu geöffneten Tab zurück, um fortzufahren",
         "titleNewTab": "In einem anderen Tab angemeldet"
+      },
+      "verifiedTransferable": {
+        "subtitle": "Kehren Sie zum ursprünglichen Tab zurück, um fortzufahren.",
+        "title": "E-Mail-Adresse bestätigt"
       }
     },
     "emailLinkMfa": {
@@ -773,13 +810,17 @@
       "subtitle": "weiter zu {{applicationName}}",
       "title": "Überprüfen Sie Ihren Posteingang"
     },
-    "enterpriseConnections": {},
+    "enterpriseConnections": {
+      "subtitle": "Wählen Sie ein Unternehmenskonto aus, um fortzufahren.",
+      "title": "Wählen Sie ein Konto"
+    },
+    "enterpriseSSO": { "formButtonPrimary": "Mit SSO fortfahren" },
     "forgotPassword": {
-      "formTitle": "Passwort-Code zurücksetzen",
+      "formTitle": "Code zum Zurücksetzen des Passworts",
       "resendButton": "Sie haben keinen Code erhalten? Erneut senden",
       "subtitle": "um Passwort zurückzusetzen",
-      "subtitle_email": "Geben Sie zunächst den an Ihre E-Mail gesendeten Code ein",
-      "subtitle_phone": "Geben Sie zunächst den auf Ihr Mobiltelefon geschickten Code ein",
+      "subtitle_email": "Geben Sie den Code aus der E-Mail ein, um das Passwort zurückzusetzen.",
+      "subtitle_phone": "Geben Sie den an Ihr Telefon gesendeten Code ein, um das Passwort zurückzusetzen.",
       "title": "Passwort zurücksetzen"
     },
     "forgotPasswordAlternativeMethods": {
@@ -794,17 +835,21 @@
       "title": "Anmeldung nicht möglich"
     },
     "passkey": {
-      "subtitle": "Die Verwendung Ihres Passkeys bestätigt, dass Sie es sind. Ihr Gerät kann nach Ihrem Fingerabdruck, Ihrem Gesicht oder der Bildschirmsperre fragen.",
-      "title": "Verwenden Sie Ihren Passkey"
+      "subtitle": "Bestätigen Sie Ihre Identität mit Ihrem Passkey. Ihr Gerät fragt möglicherweise nach Ihrem Fingerabdruck, der Gesichtserkennung oder der Bildschirmsperre.",
+      "title": "Passkey verwenden"
+    },
+    "passkeyMfa": {
+      "subtitle": "Bestätigen Sie Ihre Identität mit Ihrem Passkey. Ihr Gerät fragt möglicherweise nach Ihrem Fingerabdruck, der Gesichtserkennung oder der Bildschirmsperre.",
+      "title": "Passkey verwenden"
     },
     "password": {
       "actionLink": "Verwenden Sie eine andere Methode",
-      "subtitle": "weiter zu {{applicationName}}",
+      "subtitle": "Geben Sie das Passwort für Ihr Konto ein.",
       "title": "Geben Sie Ihr Passwort ein"
     },
-    "passwordCompromised": {},
-    "passwordPwned": { "title": "Passwort kompromittiert" },
-    "passwordUntrusted": {},
+    "passwordCompromised": { "title": "Passwort gefährdet" },
+    "passwordPwned": { "title": "Passwort in einem Datenleck gefunden" },
+    "passwordUntrusted": { "title": "Passwort nicht vertrauenswürdig" },
     "phoneCode": {
       "formTitle": "Bestätigungscode",
       "resendButton": "Code erneut senden",
@@ -817,7 +862,12 @@
       "subtitle": "Um fortzufahren, geben Sie bitte den Bestätigungscode ein, der an Ihre Telefonnummer gesendet wurde",
       "title": "Schauen Sie auf Ihr Telefon"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "Wird geladen…",
+      "retryButton": "Erneut versuchen",
+      "subtitle": "Bitte warten Sie, während wir Ihre Anfrage prüfen.",
+      "title": "Anfrage wird geprüft"
+    },
     "resetPassword": {
       "formButtonPrimary": "Passwort zurücksetzen",
       "requiredMessage": "Es existiert bereits ein Konto mit einer nicht verifizierten E-Mail Adresse. Bitte setzen Sie Ihr Passwort zur Sicherheit zurück.",
@@ -826,6 +876,15 @@
     },
     "resetPasswordMfa": {
       "detailsLabel": "Bevor wir Ihr Passwort zurücksetzen können, müssen wir Ihre Identität überprüfen."
+    },
+    "ssoBypass": {
+      "actionLink": "SSO nicht verfügbar?",
+      "code": {
+        "resendButton": "Code erneut senden",
+        "subtitle": "weiter zu {{applicationName}}",
+        "title": "Überprüfen Sie Ihren Posteingang"
+      },
+      "notice": "Ihre Organisation verlangt Single Sign-on (SSO). Wenn Sie ohne SSO fortfahren, wird dies protokolliert."
     },
     "start": {
       "actionLink": "Registrieren",
@@ -843,14 +902,14 @@
         "subtitle": "Geben Sie Ihre Telefonnummer ein, um einen Bestätigungscode per {{provider}} zu erhalten.",
         "title": "In {{applicationName}} mit {{provider}} einloggen"
       },
-      "subtitle": "weiter zu {{applicationName}}",
+      "subtitle": "Willkommen zurück! Melden Sie sich an, um fortzufahren.",
       "subtitleCombined": "Willkommen zurück! Bitte melden Sie sich an, um fortzufahren",
-      "title": "In {{applicationName}} einloggen",
+      "title": "Bei {{applicationName}} anmelden",
       "titleCombined": "Weiter zu {{applicationName}}"
     },
     "totpMfa": {
       "formTitle": "Bestätigungscode",
-      "subtitle": "Um fortzufahren, geben Sie bitte den Verifizierungscode ein, der von Ihrer Authenticator-App generiert wurde.",
+      "subtitle": "Geben Sie den Code aus Ihrer Authentifizierungs-App ein, um fortzufahren.",
       "title": "Bestätigung in zwei Schritten"
     },
     "web3Solana": {
@@ -868,14 +927,14 @@
     "continue": {
       "actionLink": "Einloggen",
       "actionText": "Haben Sie ein Konto?",
-      "subtitle": "weiter zu {{applicationName}}",
+      "subtitle": "Ergänzen Sie die fehlenden Angaben, um fortzufahren.",
       "title": "Füllen Sie fehlende Felder aus"
     },
     "emailCode": {
       "formSubtitle": "Geben Sie den Bestätigungscode ein, der an Ihre E-Mail-Adresse gesendet wurde",
       "formTitle": "Bestätigungscode",
       "resendButton": "Code erneut senden",
-      "subtitle": "weiter zu {{applicationName}}",
+      "subtitle": "Geben Sie den Code ein, den Sie per E-Mail erhalten haben.",
       "title": "Bestätigen Sie Ihre E-Mail"
     },
     "emailLink": {
@@ -896,7 +955,10 @@
         "title": "E-Mail erfolgreich verifiziert"
       }
     },
-    "enterpriseConnections": {},
+    "enterpriseConnections": {
+      "subtitle": "Wählen Sie ein Unternehmenskonto aus, um fortzufahren.",
+      "title": "Wählen Sie ein Konto"
+    },
     "legalConsent": {
       "checkbox": {
         "label__onlyPrivacyPolicy": "Ich stimme der {{ privacyPolicyLink || link(\"Datenschutzerklärung\") }} zu",
@@ -912,17 +974,22 @@
       "formSubtitle": "Geben Sie den Bestätigungscode ein, der an Ihre Telefonnummer gesendet wurde",
       "formTitle": "Bestätigungscode",
       "resendButton": "Code erneut senden",
-      "subtitle": "weiter zu {{applicationName}}",
+      "subtitle": "Geben Sie den Code ein, den wir an Ihr Telefon gesendet haben.",
       "title": "Verifizieren Sie Ihre Telefonnummer"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "Wird geladen…",
+      "retryButton": "Erneut versuchen",
+      "subtitle": "Bitte warten Sie, während wir Ihre Anfrage prüfen.",
+      "title": "Anfrage wird geprüft"
+    },
     "restrictedAccess": {
       "actionLink": "Mehr erfahren",
       "actionText": "Zugang verweigert?",
       "blockButton__emailSupport": "E-Mail-Support kontaktieren",
       "blockButton__joinWaitlist": "Warteliste beitreten",
-      "subtitle": "Ihr Zugang ist momentan eingeschränkt.",
-      "subtitleWaitlist": "Treten Sie der Warteliste bei, um Benachrichtigungen zu erhalten.",
+      "subtitle": "Registrierungen sind derzeit deaktiviert. Wenn Sie Zugang haben sollten, wenden Sie sich an den Support.",
+      "subtitleWaitlist": "Registrierungen sind derzeit deaktiviert. Tragen Sie sich in die Warteliste ein, um zu erfahren, wann es losgeht.",
       "title": "Zugang verweigert"
     },
     "start": {
@@ -936,8 +1003,8 @@
         "subtitle": "Geben Sie Ihre Telefonnummer ein, um einen Bestätigungscode per {{provider}} zu erhalten.",
         "title": "In {{applicationName}} mit {{provider}} anmelden"
       },
-      "subtitle": "weiter zu {{applicationName}}",
-      "subtitleCombined": "weiter zu {{applicationName}}",
+      "subtitle": "Willkommen! Geben Sie Ihre Daten ein, um loszulegen.",
+      "subtitleCombined": "Willkommen! Geben Sie Ihre Daten ein, um loszulegen.",
       "title": "Erstellen Sie Ihr Konto",
       "titleCombined": "Erstellen Sie Ihr Konto"
     },
@@ -1044,6 +1111,9 @@
       "requireUppercase": "einen Großbuchstaben enthalten",
       "sentencePrefix": "Das Passwort muss"
     },
+    "password_confirmation_attempt_remaining": "Falsches Passwort. Sie haben noch 1 Versuch.",
+    "password_confirmation_attempts_remaining": "Falsches Passwort. Sie haben noch {{remainingAttempts}} Versuche.",
+    "password_confirmation_session_ended": "Ihre Sitzung wurde beendet, da Sie die maximale Anzahl an Versuchen zur Passwortbestätigung erreicht haben. Melden Sie sich erneut an, um fortzufahren.",
     "phone_number_exists": "Diese Telefonnummer ist bereits vergeben. Bitte wählen Sie eine Andere.",
     "session_exists": "Sie sind bereits angemeldet.",
     "web3_missing_identifier": "Eine Web3 Wallet-Erweiterung wurde nicht gefunden. Bitte installieren Sie eine, um fortzufahren.",

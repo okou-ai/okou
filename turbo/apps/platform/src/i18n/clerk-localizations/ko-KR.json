@@ -328,6 +328,8 @@
   "formButtonPrimary": "계속",
   "formButtonPrimary__verify": "확인하기",
   "formFieldAction__forgotPassword": "비밀번호를 잊으셨나요?",
+  "formFieldAction__hidePassword": "비밀번호 숨기기",
+  "formFieldAction__showPassword": "비밀번호 표시",
   "formFieldError__matchingPasswords": "비밀번호가 일치해요.",
   "formFieldError__notMatchingPasswords": "비밀번호가 일치하지 않아요.",
   "formFieldError__verificationLinkExpired": "인증 링크가 만료됐어요. 새 링크를 요청해 주세요.",
@@ -614,12 +616,14 @@
     }
   },
   "organizationSwitcher": {
+    "accountListLabel": "모든 계정 목록",
     "action__closeOrganizationSwitcher": "조직 전환기 닫기",
     "action__createOrganization": "조직 만들기",
     "action__invitationAccept": "참여",
     "action__manageOrganization": "조직 관리",
     "action__openOrganizationSwitcher": "조직 전환기 열기",
     "action__suggestionsAccept": "참여 요청",
+    "membershipListLabel": "모든 조직 멤버십 목록",
     "notSelected": "선택한 조직 없음",
     "personalWorkspace": "개인 워크스페이스",
     "suggestionsAcceptedLabel": "승인 대기"
@@ -633,10 +637,10 @@
       "actionLink": "도움 요청하기",
       "actionText": "이 방법이 없나요?",
       "blockButton__backupCode": "백업 코드 사용",
-      "blockButton__emailCode": "{{identifier}}로 이메일 코드 보내기",
-      "blockButton__passkey": "패스키 사용하기",
+      "blockButton__emailCode": "{{identifier}}로 이메일 인증 코드 보내기",
+      "blockButton__passkey": "패스키 사용",
       "blockButton__password": "비밀번호로 계속",
-      "blockButton__phoneCode": "{{identifier}}로 SMS 코드 보내기",
+      "blockButton__phoneCode": "{{identifier}}로 문자 인증 코드 보내기",
       "blockButton__totp": "인증 앱 사용하기",
       "getHelp": {
         "blockButton__emailSupport": "이메일 지원",
@@ -662,14 +666,27 @@
       "title": "계정을 확인할 수 없어요"
     },
     "passkey": {
-      "blockButton__passkey": "패스키 사용하기",
-      "subtitle": "패스키로 신원을 확인해요. 기기에서 지문, 얼굴 또는 화면 잠금을 요청할 수 있어요.",
+      "blockButton__passkey": "패스키 사용",
+      "subtitle": "패스키로 본인임을 확인합니다. 기기에서 지문 인식, 얼굴 인식 또는 화면 잠금 해제를 요청할 수 있습니다.",
       "title": "패스키 사용"
+    },
+    "passkeyMfa": {
+      "blockButton__passkey": "패스키 사용",
+      "subtitle": "패스키로 본인임을 확인합니다. 기기에서 지문 인식, 얼굴 인식 또는 화면 잠금 해제를 요청할 수 있습니다.",
+      "title": "인증이 필요해요"
     },
     "password": {
       "actionLink": "다른 방법 사용하기",
       "subtitle": "계속하려면 Okou 계정 비밀번호를 입력하세요",
       "title": "인증이 필요해요"
+    },
+    "passwordCompromised": {
+      "subtitle__saveNewPassword": "현재 비밀번호는 더 이상 사용할 수 없습니다. 새 비밀번호를 저장하려면 본인 인증을 완료하세요.",
+      "title": "비밀번호 보안 위험"
+    },
+    "passwordPwned": {
+      "subtitle__saveNewPassword": "유출된 데이터에서 현재 비밀번호가 발견되었습니다. 새 비밀번호를 저장하려면 본인 인증을 완료하세요.",
+      "title": "비밀번호 유출 확인"
     },
     "phoneCode": {
       "formTitle": "인증 코드",
@@ -683,9 +700,25 @@
       "subtitle": "휴대폰으로 전송된 코드를 입력해 주세요",
       "title": "인증이 필요해요"
     },
+    "resetPassword": {
+      "formButtonPrimary": "계속",
+      "title": "새 비밀번호 설정"
+    },
+    "resetPasswordAlternativeMethods": {
+      "blockButton__resetPassword": "비밀번호 재설정",
+      "label__alternativeMethods": "또는 다른 방법으로 인증하세요"
+    },
+    "resetPasswordCode": {
+      "formTitle": "비밀번호 재설정 코드",
+      "resendButton": "코드 재전송",
+      "subtitle__saveNewPassword_email": "새 비밀번호를 저장하려면 이메일로 받은 코드를 입력하세요.",
+      "subtitle__saveNewPassword_phone": "새 비밀번호를 저장하려면 휴대전화로 받은 코드를 입력하세요.",
+      "title__saveNewPassword_email": "이메일을 확인하세요",
+      "title__saveNewPassword_phone": "휴대폰 확인"
+    },
     "totpMfa": {
       "formTitle": "인증 코드",
-      "subtitle": "인증 앱에서 생성된 코드를 입력해 주세요",
+      "subtitle": "계속하려면 인증 앱에 표시된 코드를 입력하세요.",
       "title": "인증이 필요해요"
     }
   },
@@ -701,11 +734,11 @@
       "actionLink": "도움 요청하기",
       "actionText": "이 방법이 없나요?",
       "blockButton__backupCode": "백업 코드 사용하기",
-      "blockButton__emailCode": "{{identifier}}로 이메일 코드 보내기",
+      "blockButton__emailCode": "{{identifier}}로 이메일 인증 코드 보내기",
       "blockButton__emailLink": "{{identifier}}로 이메일 링크 보내기",
       "blockButton__passkey": "패스키로 로그인",
       "blockButton__password": "비밀번호로 로그인",
-      "blockButton__phoneCode": "{{identifier}}로 SMS 코드 보내기",
+      "blockButton__phoneCode": "{{identifier}}로 문자 인증 코드 보내기",
       "blockButton__totp": "인증 앱 사용하기",
       "getHelp": {
         "blockButton__emailSupport": "이메일 지원",
@@ -762,6 +795,10 @@
         "subtitle": "계속하려면 원래 탭으로 돌아가세요",
         "subtitleNewTab": "계속하려면 새로 연 탭으로 돌아가세요",
         "titleNewTab": "다른 탭에서 로그인"
+      },
+      "verifiedTransferable": {
+        "subtitle": "원래 탭으로 돌아가 계속하세요.",
+        "title": "이메일 인증 완료"
       }
     },
     "emailLinkMfa": {
@@ -774,6 +811,7 @@
       "subtitle": "계속할 기업 계정을 선택해 주세요.",
       "title": "기업 계정 선택"
     },
+    "enterpriseSSO": { "formButtonPrimary": "SSO로 계속" },
     "forgotPassword": {
       "formTitle": "비밀번호 재설정 코드",
       "resendButton": "코드 재전송",
@@ -794,7 +832,11 @@
       "title": "로그인할 수 없어요"
     },
     "passkey": {
-      "subtitle": "패스키로 로그인하면 본인 확인이 돼요. 기기에서 지문, 얼굴 또는 화면 잠금을 요청할 수 있어요.",
+      "subtitle": "패스키로 본인임을 확인합니다. 기기에서 지문 인식, 얼굴 인식 또는 화면 잠금 해제를 요청할 수 있습니다.",
+      "title": "패스키 사용"
+    },
+    "passkeyMfa": {
+      "subtitle": "패스키로 본인임을 확인합니다. 기기에서 지문 인식, 얼굴 인식 또는 화면 잠금 해제를 요청할 수 있습니다.",
       "title": "패스키 사용"
     },
     "password": {
@@ -802,8 +844,8 @@
       "subtitle": "계정에 등록된 비밀번호를 입력해 주세요",
       "title": "비밀번호를 입력하세요"
     },
-    "passwordCompromised": { "title": "비밀번호가 유출됐을 수 있어요" },
-    "passwordPwned": { "title": "유출된 비밀번호예요" },
+    "passwordCompromised": { "title": "비밀번호 보안 위험" },
+    "passwordPwned": { "title": "비밀번호 유출 확인" },
     "passwordUntrusted": { "title": "신뢰할 수 없는 비밀번호예요" },
     "phoneCode": {
       "formTitle": "인증 코드",
@@ -817,7 +859,12 @@
       "subtitle": "계속하려면 휴대폰으로 전송된 인증 코드를 입력하세요",
       "title": "휴대폰 확인"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "불러오는 중…",
+      "retryButton": "다시 시도",
+      "subtitle": "요청을 확인하는 동안 잠시 기다려 주세요.",
+      "title": "요청 확인 중"
+    },
     "resetPassword": {
       "formButtonPrimary": "비밀번호 재설정",
       "requiredMessage": "보안을 위해 비밀번호를 재설정해야 해요.",
@@ -826,6 +873,15 @@
     },
     "resetPasswordMfa": {
       "detailsLabel": "비밀번호를 재설정하기 전에 신원을 확인해야 해요."
+    },
+    "ssoBypass": {
+      "actionLink": "SSO를 사용할 수 없나요?",
+      "code": {
+        "resendButton": "코드 재전송",
+        "subtitle": "{{applicationName}}로 계속하려면",
+        "title": "이메일을 확인하세요"
+      },
+      "notice": "조직에서 싱글 사인온(SSO)을 요구합니다. SSO 없이 계속하면 이 작업이 기록됩니다."
     },
     "start": {
       "actionLink": "회원가입",
@@ -849,7 +905,7 @@
     },
     "totpMfa": {
       "formTitle": "인증 코드",
-      "subtitle": "계속하려면 인증 앱에서 생성된 인증 코드를 입력하세요",
+      "subtitle": "계속하려면 인증 앱에 표시된 코드를 입력하세요.",
       "title": "2단계 인증"
     },
     "web3Solana": {
@@ -917,7 +973,12 @@
       "subtitle": "휴대폰으로 전송된 인증 코드를 입력하세요",
       "title": "휴대폰 번호 인증"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "불러오는 중…",
+      "retryButton": "다시 시도",
+      "subtitle": "요청을 확인하는 동안 잠시 기다려 주세요.",
+      "title": "요청 확인 중"
+    },
     "restrictedAccess": {
       "actionLink": "로그인",
       "actionText": "이미 계정이 있나요?",
@@ -1039,6 +1100,9 @@
       "requireUppercase": "대문자",
       "sentencePrefix": "비밀번호에는 다음이 꼭 포함돼야 해요"
     },
+    "password_confirmation_attempt_remaining": "비밀번호가 올바르지 않습니다. 남은 시도 횟수: 1회",
+    "password_confirmation_attempts_remaining": "비밀번호가 올바르지 않습니다. 남은 시도 횟수: {{remainingAttempts}}회",
+    "password_confirmation_session_ended": "비밀번호 확인 시도 횟수 한도에 도달하여 세션이 종료되었습니다. 계속하려면 다시 로그인하세요.",
     "phone_number_exists": "이 전화번호는 이미 사용 중이에요. 다른 번호를 시도해 주세요.",
     "session_exists": "이미 로그인 중이에요.",
     "web3_missing_identifier": "Web3 지갑 확장 프로그램을 찾을 수 없어요. 계속하려면 설치해 주세요.",
