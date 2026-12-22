@@ -185,7 +185,7 @@
     <string name="connector_custom_injection_add">Tambah header atau parameter kueri</string>
     <string name="connector_custom_injection_secret_help">Gunakan {{secret}} di tempat rahasia akun tersimpan harus disisipkan.</string>
     <string name="connector_custom_injection_duplicate_error">Hapus nama header atau parameter kueri yang duplikat.</string>
-    <string name="connector_custom_manual_advanced_notice">Konektor ini menggunakan bidang kredensial lanjutan yang dikonfigurasi di web. Pengaturan autentikasi API Anda saat ini akan dipertahankan kecuali Anda mengganti mode autentikasi.</string>
+    <string name="connector_custom_manual_advanced_notice">Agar bidang kredensial lanjutan dan aturan injeksi tetap tersimpan, biarkan “Autentikasi API” dipilih saat menyimpan.</string>
     <string name="connector_custom_oauth_authorization_url">URL Otorisasi</string>
     <string name="connector_custom_oauth_token_url">URL Token</string>
     <string name="connector_custom_oauth_client_id">ID Klien</string>

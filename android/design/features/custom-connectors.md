@@ -48,9 +48,9 @@ navigation; saving locks exit.
     (`Authorization` / `Bearer {{secret}}` default; target swap with
     `api_key` / `{{secret}}`; case-insensitive header and case-sensitive query
     duplicate detection; removing `{{secret}}` from all rows surfaces an inline
-    error). Advanced multi-field or custom-key definitions created on web
-    display a full-width read-only preservation notice and are preserved
-    losslessly unless the authentication mode changes.
+    error). For advanced definitions such as multiple fields or custom keys,
+    show a full-width read-only notice in place of the injection rows:
+    `To keep advanced credential fields and injection rules, leave API authentication selected when you save.`
   - *Custom OAuth app:* Authorization URL, Token URL, Client ID, Token endpoint
     authentication (`Client secret in request body`, `HTTP Basic authentication`,
     `None (public client)`), masked Client secret with visibility toggle
@@ -116,7 +116,8 @@ action on wide two-pane layouts (omitted for non-owner viewers):
 
 - Verify HTTP API and MCP Streamable HTTP creation/editing across all four
   authentication modes (header/query injection, `{{secret}}` validation,
-  advanced-definition preservation, screenshot-protected Client secret,
+  the advanced credential notice and preservation of fields and injection
+  rules when saving with API authentication, screenshot-protected Client secret,
   optional secret retention vs. re-entry prompt, and breaking OAuth disconnect
   confirmation).
 - Verify catalog `+ New` reachability across empty/populated states, icon

@@ -185,7 +185,7 @@
     <string name="connector_custom_injection_add">헤더 또는 쿼리 매개변수 추가</string>
     <string name="connector_custom_injection_secret_help">저장된 계정 시크릿을 삽입할 위치에 {{secret}}을 사용하세요.</string>
     <string name="connector_custom_injection_duplicate_error">중복된 헤더 또는 쿼리 매개변수 이름을 제거하세요.</string>
-    <string name="connector_custom_manual_advanced_notice">이 커넥터는 웹에서 구성한 고급 자격 증명 필드를 사용합니다. 인증 모드를 바꾸지 않는 한 현재 API 인증 설정이 유지됩니다.</string>
+    <string name="connector_custom_manual_advanced_notice">고급 자격 증명 필드와 삽입 규칙을 유지하려면 ‘API 인증’을 선택한 상태로 저장하세요.</string>
     <string name="connector_custom_oauth_authorization_url">권한 부여 URL</string>
     <string name="connector_custom_oauth_token_url">토큰 URL</string>
     <string name="connector_custom_oauth_client_id">클라이언트 ID</string>

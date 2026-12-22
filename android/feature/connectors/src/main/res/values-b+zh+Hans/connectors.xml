@@ -185,7 +185,7 @@
     <string name="connector_custom_injection_add">添加请求头或查询参数</string>
     <string name="connector_custom_injection_secret_help">在需要插入已保存账号密钥的位置使用 {{secret}}。</string>
     <string name="connector_custom_injection_duplicate_error">请移除重复的请求头或查询参数名称。</string>
-    <string name="connector_custom_manual_advanced_notice">此连接器使用了网页端配置的高级凭据字段。除非切换认证方式，否则现有 API 认证配置会被保留。</string>
+    <string name="connector_custom_manual_advanced_notice">保存时继续使用「API 认证」，即可保留高级凭据字段和注入规则。</string>
     <string name="connector_custom_oauth_authorization_url">授权 URL</string>
     <string name="connector_custom_oauth_token_url">令牌 URL</string>
     <string name="connector_custom_oauth_client_id">客户端 ID</string>

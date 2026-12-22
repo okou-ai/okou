@@ -189,7 +189,7 @@
     <string name="connector_custom_injection_add">Header oder Abfrageparameter hinzufügen</string>
     <string name="connector_custom_injection_secret_help">Verwende {{secret}} an der Stelle, an der das gespeicherte Kontogeheimnis eingesetzt werden soll.</string>
     <string name="connector_custom_injection_duplicate_error">Entferne doppelte Header- oder Abfrageparameternamen.</string>
-    <string name="connector_custom_manual_advanced_notice">Dieser Connector verwendet erweiterte Zugangsdatenfelder aus der Web-App. Deine aktuellen API-Authentifizierungseinstellungen bleiben erhalten, sofern du den Modus nicht änderst.</string>
+    <string name="connector_custom_manual_advanced_notice">Lass beim Speichern „API-Authentifizierung“ ausgewählt, um die erweiterten Felder für Zugangsdaten und die Injektionsregeln beizubehalten.</string>
     <string name="connector_custom_oauth_authorization_url">Autorisierungs-URL</string>
     <string name="connector_custom_oauth_token_url">Token-URL</string>
     <string name="connector_custom_oauth_client_id">Client-ID</string>

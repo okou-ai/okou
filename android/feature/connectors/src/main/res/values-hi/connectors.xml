@@ -189,7 +189,7 @@
     <string name="connector_custom_injection_add">हेडर या क्वेरी पैरामीटर जोड़ें</string>
     <string name="connector_custom_injection_secret_help">जहां सहेजे गए खाते का सीक्रेट डालना हो वहां {{secret}} का उपयोग करें।</string>
     <string name="connector_custom_injection_duplicate_error">डुप्लिकेट हेडर या क्वेरी पैरामीटर नाम हटाएं।</string>
-    <string name="connector_custom_manual_advanced_notice">यह कनेक्टर वेब पर कॉन्फ़िगर किए गए उन्नत क्रेडेंशियल फ़ील्ड का उपयोग करता है। जब तक आप प्रमाणीकरण मोड नहीं बदलते, आपकी वर्तमान API प्रमाणीकरण सेटिंग्स सुरक्षित रहेंगी।</string>
+    <string name="connector_custom_manual_advanced_notice">उन्नत क्रेडेंशियल फ़ील्ड और इंजेक्शन नियमों को बनाए रखने के लिए सहेजते समय “API प्रमाणीकरण” चुना रहने दें।</string>
     <string name="connector_custom_oauth_authorization_url">प्राधिकरण URL</string>
     <string name="connector_custom_oauth_token_url">टोकन URL</string>
     <string name="connector_custom_oauth_client_id">क्लाइंट ID</string>

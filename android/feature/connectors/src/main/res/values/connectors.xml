@@ -201,7 +201,7 @@
     <string name="connector_custom_injection_add">Add header or query parameter</string>
     <string name="connector_custom_injection_secret_help">Use {{secret}} where the saved account secret should be inserted.</string>
     <string name="connector_custom_injection_duplicate_error">Remove duplicate header or query parameter names.</string>
-    <string name="connector_custom_manual_advanced_notice">This connector uses advanced credential fields configured on the web. Your current API authentication settings will be preserved unless you switch authentication modes.</string>
+    <string name="connector_custom_manual_advanced_notice">To keep advanced credential fields and injection rules, leave API authentication selected when you save.</string>
     <string name="connector_custom_oauth_authorization_url">Authorization URL</string>
     <string name="connector_custom_oauth_token_url">Token URL</string>
     <string name="connector_custom_oauth_client_id">Client ID</string>

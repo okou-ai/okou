@@ -185,7 +185,7 @@
     <string name="connector_custom_injection_add">ヘッダーまたはクエリパラメータを追加</string>
     <string name="connector_custom_injection_secret_help">保存したアカウントシークレットを挿入する位置に {{secret}} を使用してください。</string>
     <string name="connector_custom_injection_duplicate_error">重複するヘッダー名またはクエリパラメータ名を削除してください。</string>
-    <string name="connector_custom_manual_advanced_notice">このコネクタは Web で設定された高度な認証情報フィールドを使用しています。認証モードを切り替えない限り、現在の API 認証設定は保持されます。</string>
+    <string name="connector_custom_manual_advanced_notice">高度な認証情報フィールドと挿入ルールを保持するには、「API 認証」を選択したまま保存してください。</string>
     <string name="connector_custom_oauth_authorization_url">認可 URL</string>
     <string name="connector_custom_oauth_token_url">トークン URL</string>
     <string name="connector_custom_oauth_client_id">クライアント ID</string>

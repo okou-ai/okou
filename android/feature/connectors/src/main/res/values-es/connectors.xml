@@ -193,7 +193,7 @@
     <string name="connector_custom_injection_add">Añadir encabezado o parámetro de consulta</string>
     <string name="connector_custom_injection_secret_help">Usa {{secret}} donde deba insertarse el secreto guardado de la cuenta.</string>
     <string name="connector_custom_injection_duplicate_error">Elimina los nombres duplicados de encabezados o parámetros de consulta.</string>
-    <string name="connector_custom_manual_advanced_notice">Este conector usa campos avanzados de credenciales configurados en la web. Se conservará tu configuración actual de autenticación de API salvo que cambies de modo.</string>
+    <string name="connector_custom_manual_advanced_notice">Para conservar los campos avanzados de credenciales y las reglas de inyección, mantén seleccionada la opción «Autenticación de API» al guardar.</string>
     <string name="connector_custom_oauth_authorization_url">URL de autorización</string>
     <string name="connector_custom_oauth_token_url">URL de token</string>
     <string name="connector_custom_oauth_client_id">ID de cliente</string>

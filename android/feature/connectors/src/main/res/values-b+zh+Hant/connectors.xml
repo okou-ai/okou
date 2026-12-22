@@ -185,7 +185,7 @@
     <string name="connector_custom_injection_add">新增標頭或查詢參數</string>
     <string name="connector_custom_injection_secret_help">在需要插入已儲存帳號金鑰的位置使用 {{secret}}。</string>
     <string name="connector_custom_injection_duplicate_error">請移除重複的標頭或查詢參數名稱。</string>
-    <string name="connector_custom_manual_advanced_notice">此連接器使用網頁端設定的進階憑證欄位。除非切換驗證方式，否則現有的 API 驗證設定將會保留。</string>
+    <string name="connector_custom_manual_advanced_notice">儲存時繼續使用「API 驗證」，即可保留進階憑證欄位和注入規則。</string>
     <string name="connector_custom_oauth_authorization_url">授權 URL</string>
     <string name="connector_custom_oauth_token_url">權杖 URL</string>
     <string name="connector_custom_oauth_client_id">用戶端 ID</string>

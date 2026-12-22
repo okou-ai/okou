@@ -193,7 +193,7 @@
     <string name="connector_custom_injection_add">Ajouter un en-tête ou un paramètre de requête</string>
     <string name="connector_custom_injection_secret_help">Utilisez {{secret}} à l’endroit où le secret enregistré du compte doit être inséré.</string>
     <string name="connector_custom_injection_duplicate_error">Supprimez les noms d’en-tête ou de paramètre de requête en double.</string>
-    <string name="connector_custom_manual_advanced_notice">Ce connecteur utilise des champs d’identifiants avancés configurés sur le Web. Vos paramètres d’authentification API actuels seront conservés sauf si vous changez de mode.</string>
+    <string name="connector_custom_manual_advanced_notice">Pour conserver les champs d’identifiants avancés et les règles d’injection, laissez l’option « Authentification API » sélectionnée lors de l’enregistrement.</string>
     <string name="connector_custom_oauth_authorization_url">URL d’autorisation</string>
     <string name="connector_custom_oauth_token_url">URL du jeton</string>
     <string name="connector_custom_oauth_client_id">ID client</string>
