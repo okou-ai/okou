@@ -292,10 +292,35 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         assertDisplayed(text(title), loading)
         text("Close profile").assertDoesNotExist()
 
-        completeWorkspace()
+        authorizeWorkspace()
+        assertDisplayed(text(title), loading)
+        text("Close profile").assertDoesNotExist()
+
+        compose.runOnIdle { app.preferencesResponse.complete(Unit) }
+        waitExists(hasText("Close profile"))
         loading.assertDoesNotExist()
         text("Close profile").assertIsDisplayed().performClick()
         assertDisplayed(text("Settings"), text(title))
+    }
+
+    @Test
+    @Config(application = UnscopedSettingsColdStartApplication::class)
+    fun accountPageShowsReadFailureWhenPreferencesFailAfterAuthorization() {
+        desc("Settings").performClick()
+        val title = str(SettingsR.string.settings_account_security)
+        text(title).performScrollTo().performClick()
+        authorizeWorkspace()
+        compose.runOnIdle {
+            app.preferencesResponse.completeExceptionally(
+                ApiFailure.Http(400, "BAD_REQUEST", null, null),
+            )
+        }
+        val failure = str(UiR.string.chat_list_first_load_failed)
+        waitExists(hasText(failure))
+        assertDisplayed(text(title), text(failure))
+        assertMissing(text("Close profile"), desc(str(R.string.auth_preparing_workspace)))
+        back()
+        text(str(R.string.auth_sign_out)).performScrollTo().assertIsEnabled()
     }
 
     @Test
@@ -408,13 +433,18 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         }
     }
 
-    private fun completeWorkspace() {
+    private fun authorizeWorkspace() {
         compose.runOnIdle {
             app.authorizationResponse.complete(Unit)
             app.membershipsResponse.complete(Unit)
             app.organizationResponse.complete(Unit)
-            app.preferencesResponse.complete(Unit)
         }
+        compose.waitUntil(10_000) { sessionState().opening is OpeningWorkspace.Authorized }
+    }
+
+    private fun completeWorkspace() {
+        authorizeWorkspace()
+        compose.runOnIdle { app.preferencesResponse.complete(Unit) }
         compose.waitUntil(10_000) { sessionState().stage == SessionStage.Ready }
     }
 

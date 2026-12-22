@@ -1,6 +1,8 @@
 package ai.okou.android
 
+import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeAccount
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.preferences.resetApplicationLocale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -64,6 +66,43 @@ class MainActivityTest {
         signOut.assertIsFocused()
         compose.onNodeWithText("Display mode").assertExists()
         compose.runOnIdle { assertTrue(auth.state.value.session?.active == true) }
+    }
+
+    @Test
+    fun confirmedSignOutOpensTheRemainingAccountsWorkspacePicker() {
+        val app = compose.activity.application as TestOkouApplication
+        val auth = app.authentication as TestAuthentication
+        val current = checkNotNull(auth.state.value.session)
+        val other = testAuthenticationState("user-b", "session-b", workspace = null)
+        compose.runOnIdle {
+            auth.signOutAction = { target ->
+                assertEquals(current, target)
+                auth.state.value = other
+            }
+        }
+        compose.openChatListSettings()
+        compose.onNodeWithText("Sign out").performScrollTo().performClick()
+        compose.onNodeWithText(app.getString(R.string.settings_sign_out_body)).assertIsDisplayed()
+        compose.onNode(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntilExactlyOneExists(hasText("Choose your workspace"), 5_000)
+        compose.onNodeWithText("Account and security").assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.auth_signing_out)).assertDoesNotExist()
+        assertEquals(other.session, auth.state.value.session)
+    }
+
+    @Test
+    fun initializationFailureWithoutASessionOffersRetryInsteadOfSignOut() {
+        val app = compose.activity.application as TestOkouApplication
+        val auth = app.authentication as TestAuthentication
+        compose.runOnIdle { auth.state.value = AuthenticationState(failed = true) }
+        compose.onNodeWithText(app.getString(R.string.auth_unavailable)).assertIsDisplayed()
+        compose.onNodeWithText("Sign out").assertDoesNotExist()
+        compose.runOnIdle {
+            auth.initializeAction = { auth.state.value = testAuthenticationState() }
+        }
+        compose.onNodeWithText(app.getString(UiR.string.okou_retry)).performClick()
+        compose.openChatListSettings()
+        compose.onNodeWithText("Account and security").performScrollTo().assertIsDisplayed()
     }
 
     @Test

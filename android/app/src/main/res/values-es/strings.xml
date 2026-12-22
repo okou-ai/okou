@@ -46,7 +46,7 @@
     <string name="updates_permission">Android necesita tu permiso para instalar esta actualización. Permite que Okou instale aplicaciones en Ajustes y vuelve para instalar.</string>
     <string name="updates_open_settings">Abrir Ajustes</string>
     <string name="settings_sign_out_title">¿Cerrar sesión?</string>
-    <string name="settings_sign_out_body">Para volver a usar Okou en este dispositivo, inicia sesión. Los borradores se conservan en esta cuenta.</string>
+    <string name="settings_sign_out_body">Solo se cerrará la sesión de la cuenta actual en este dispositivo. Los borradores se conservan en esta cuenta.</string>
     <string name="composer_skip_attachments_title">¿Omitir los archivos adjuntos que no se subieron?</string>
     <string name="composer_skip_attachments_edit">Volver a editar</string>
     <string name="composer_skip_attachments_send">Continuar con el envío</string>

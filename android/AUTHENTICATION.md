@@ -161,8 +161,14 @@ Push and notification owners reconcile local bindings and tray entries with
 the current session. Only Okou's own sign-out action can attempt authenticated
 push unregistration before Clerk revokes the session.
 
-After the user confirms Okou's sign-out, the waiting screen hides workspace content
-during the Clerk request. A rejected request with the same authorization restores
+Okou's confirmation targets the current user and Clerk session. After push cleanup,
+check that this session is still selected and signed in before passing its ID to
+Clerk. An omitted ID signs out every account. Clerk also signs out the entire client
+when only one signed-in session remains, even if the supplied ID is stale. If
+initialization failed without a session, retry initialization instead.
+
+The waiting screen hides workspace content during the Clerk request. Startup work
+continues under its existing owner. A rejected request with the same authorization restores
 the originating page and shows localized feedback. Losing access retires the
 workspace immediately while the sign-out continues for the same Clerk session.
 When Clerk clears or replaces that session, the app ends the wait and retires

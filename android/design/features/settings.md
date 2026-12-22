@@ -144,13 +144,16 @@ Show the signed-in user's primary email below `Account and security` when
 available. Tapping the row or the email help action opens the same page
 immediately. During [workspace preparation](workspace.md#cold-start-entry-and-readiness),
 show the shared delayed skeleton, or the shared read failure if preparation
-fails. Show Clerk's native profile in place once the workspace is ready so
-edits and account switching wait for access verification. The profile uses
+fails. Keep that loading or error state through access verification and
+preference loading. Show Clerk's native profile in place once the workspace
+is ready for edits and account switching. The profile uses
 the current theme and owns its toolbar, account details and security
 controls. Keep the profile scrollable in short windows and at large font
 sizes. Available actions depend on the account and provider
 configuration. Back navigates within the profile first. Closing the profile
 returns to Settings and restores focus to the initiating row for keyboard users.
+The Settings overview's confirmed [Sign out](workspace.md#sign-out-and-reauthenticate)
+applies only to the current account on this device.
 
 ## Email updates
 

@@ -46,7 +46,7 @@
     <string name="updates_permission">Android benötigt deine Erlaubnis zur Installation. Erlaube Okou in den Einstellungen als Installationsquelle und kehre dann zurück.</string>
     <string name="updates_open_settings">Einstellungen öffnen</string>
     <string name="settings_sign_out_title">Abmelden?</string>
-    <string name="settings_sign_out_body">Um Okou auf diesem Gerät erneut zu nutzen, melde dich wieder an. Entwürfe bleiben bei diesem Konto.</string>
+    <string name="settings_sign_out_body">Du meldest dich auf diesem Gerät nur vom aktuellen Konto ab. Entwürfe bleiben bei diesem Konto.</string>
     <string name="composer_skip_attachments_title">Nicht hochgeladene Anhänge überspringen?</string>
     <string name="composer_skip_attachments_edit">Weiter bearbeiten</string>
     <string name="composer_skip_attachments_send">Trotzdem senden</string>

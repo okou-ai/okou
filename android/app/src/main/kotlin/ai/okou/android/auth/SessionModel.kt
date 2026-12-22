@@ -87,6 +87,7 @@ import kotlinx.coroutines.sync.withLock
 
 enum class SessionStage {
     Restoring,
+    InitializationFailed,
     SignIn,
     ChooseWorkspace,
     LoadingWorkspace,
@@ -810,6 +811,8 @@ class SessionModel(
         }
         retire(retainWorkspaceMemory = !resetWorkspaceMemory)
         when {
+            snapshot.failed && session == null ->
+                publishSessionState(SessionUiState(generation, SessionStage.InitializationFailed))
             snapshot.failed ->
                 publishSessionState(SessionUiState(generation, SessionStage.Unavailable))
             !snapshot.initialized -> publishSessionState(SessionUiState(generation))
@@ -2406,12 +2409,10 @@ class SessionModel(
         if (!acceptsAction(expectedGeneration)) return
         val previous = mutable.value
         if (previous.signingOut || previous.workspaceSwitch?.failed == false) return
-        val session = observed?.session
-        // A rejected sign-out must leave the workspace (including access checks) able to progress.
-        val readingEntry = previous.entryReadFailed && operation?.isActive == true
-        if (!readingEntry && previous.ready == null && previous.opening == null) {
-            retire()
-        }
+        val session = observed?.session ?: return
+        // Supersede an explicit picker recheck. Startup and membership retries belong to
+        // the session and must survive until Clerk actually ends or replaces it.
+        if (previous.checkingWorkspace) retire()
         val request =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 val before = authentication.state.value
@@ -2419,17 +2420,16 @@ class SessionModel(
                     reconcile(before)
                     return@launch
                 }
-                val activeSession = before.session ?: session
                 try {
                     cancelNotificationSwitch()
                     cancelAppEntrySwitch()
                     notificationTaps?.clear()
                     appEntries?.clear()
                     homeScreenSync?.clearAndAwait(this@SessionModel)
-                    if (activeSession != null) notificationReconciler?.clearSession(activeSession)
-                    if (activeSession != null) pushRegistrar?.unregisterForSignOut(activeSession)
+                    notificationReconciler?.clearSession(session)
+                    pushRegistrar?.unregisterForSignOut(session)
                     currentCoroutineContext().ensureActive()
-                    authentication.signOut()
+                    authentication.signOut(session)
                     currentCoroutineContext().ensureActive()
                     try {
                         authenticatedWebProfileStore?.clearAll()
@@ -2438,27 +2438,17 @@ class SessionModel(
                     } catch (_: Exception) {
                         // Pre-open owner check repeats cleanup before any authenticated load.
                     }
-                    // A signed-in request stays pending until Clerk publishes a session change.
-                    if (session == null) {
-                        incomingShares?.clear()
-                        signOutJob = null
-                        reconcile(authentication.state.value, force = true)
-                    }
                 } catch (cancelled: CancellationException) {
-                    if (
-                        activeSession != null &&
-                            !requiredUpdate &&
-                            activeSession.sameSignIn(authentication.state.value.session)
-                    ) {
-                        pushRegistrar?.onSignOutAborted(activeSession)
+                    if (!requiredUpdate && session.sameSignIn(authentication.state.value.session)) {
+                        pushRegistrar?.onSignOutAborted(session)
                     }
                     throw cancelled
                 } catch (_: Exception) {
                     currentCoroutineContext().ensureActive()
                     val current = authentication.state.value
                     reconcile(current)
-                    if (activeSession != null && activeSession.sameSignIn(current.session)) {
-                        pushRegistrar?.onSignOutAborted(activeSession)
+                    if (session.sameSignIn(current.session)) {
+                        pushRegistrar?.onSignOutAborted(session)
                     }
                     if (signOutJob == currentCoroutineContext()[Job]) {
                         signOutJob = null

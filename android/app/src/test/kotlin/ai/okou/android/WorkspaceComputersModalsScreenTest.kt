@@ -6,6 +6,7 @@ import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatComposerModel
@@ -697,7 +698,7 @@ class WorkspaceComputersModalsScreenTest {
                             host = OkouAppHost(settingsContent = { _, _, _, _, _, _ -> }),
                             config =
                                 OkouAppConfig(
-                                    workspaceReady = true,
+                                    sessionStage = SessionStage.Ready,
                                     actionOrgId = identity.workspaceId,
                                     actionUserId = identity.userId,
                                     pendingAppEntry = pendingAppEntry.value,
@@ -865,7 +866,7 @@ class WorkspaceComputersModalsScreenTest {
                             host = OkouAppHost(settingsContent = { _, _, _, _, _, _ -> }),
                             config =
                                 OkouAppConfig(
-                                    workspaceReady = true,
+                                    sessionStage = SessionStage.Ready,
                                     actionOrgId = identity.workspaceId,
                                     actionUserId = identity.userId,
                                 ),

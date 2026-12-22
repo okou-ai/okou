@@ -23,7 +23,7 @@ focus and Back dismisses the keyboard before stepping back inside sign-in.
 
 | Condition                          | Screen and behavior                                                                                                                                                                                                                                   |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| App launch                         | Use Android SplashScreen for brief startup. Restore the signed-in account and renew the session in the background; route to sign-in when authentication is required, or explain a terminal initialization failure.                                      |
+| App launch                         | Use Android SplashScreen for brief startup. Restore the signed-in account and renew the session in the background. If initialization fails without a session, show `Try again`. Route to sign-in when authentication is required. |
 | Active workspace restored          | Apply local appearance and resume the last destination with scoped persisted data while verifying access and syncing in the background.                                                                                                               |
 | Signed in, no active workspace     | Show `Preparing workspace…` and read memberships, pending invitations, and workspace creation eligibility. Always show the picker if pending invitations exist; otherwise auto-select a sole membership, or auto-create and activate the localized default workspace (`My Workspace`) when creation is permitted (converging cleanly if another device creates it concurrently). Otherwise show the picker or empty-access screen. |
 | Pick, join, or create              | Show pending invitations above accessible workspaces, with `Create workspace` (when permitted) and `Sign out` below. Tapping an invitation joins and activates it; tapping a workspace opens it; tapping `Create workspace` creates and activates one. Block duplicate submission while the session settles; on failure return to the picker, place the error below actions, and restore focus to the attempted row. |
@@ -108,9 +108,11 @@ initiating controls to idle without stalling. Revocation stays available.
 
 Confirm `Sign out` from the Settings overview or workspace entry using the
 [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).
-Cancel restores focus to the trigger. Confirming shows progress in the entry
-layout, blocks duplicates, and returns to sign-in once confirmed while keeping
-local drafts scoped to the original account. If sign-out fails and the session
+Cancel restores focus to the trigger. Confirming signs out only the current
+account on this device. Show progress in the entry layout and block duplicates.
+Keep drafts scoped to their original account. Open the remaining account's
+workspace flow if the provider selects one, otherwise return to sign-in.
+If sign-out fails and the session
 remains active, return to the initiating page with inline error feedback.
 Keep any pending workspace access check running so Settings becomes usable
 when verification completes.
@@ -122,8 +124,8 @@ show sign-in or the new account's workspace flow.
 
 ## Verification
 
-- Verify cancellation and failure recovery for the Settings sign-out action
-  and removal of the old workspace when the provider changes the session.
+- Verify cancellation, failure recovery and sign-out with two accounts. Keep
+  the other account signed in and retire the previous workspace on a switch.
 - Verify first sign-in auto-creation (including concurrent race convergence),
   invitation-first picker routing, empty-access recovery, and ongoing backoff
   on membership failures.
