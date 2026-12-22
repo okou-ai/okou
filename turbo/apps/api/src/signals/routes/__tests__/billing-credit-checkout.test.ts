@@ -227,6 +227,30 @@ async function requestCheckout(options: {
   });
 }
 
+async function discountedCreditPreview(
+  source: "account coupon" | "promotion code",
+) {
+  const admin = await proWorkspace();
+  const manual = source === "promotion code";
+  stripeCustomer(admin.orgId ?? "", manual ? undefined : "coupon_loyalty");
+  subscriptionPaymentMethod(SAVED_CARD);
+  if (manual) {
+    creditPromotion();
+  }
+  stripePreview(1500, 500);
+  const preview = await accept(
+    requestCheckout({
+      supportsInAppPreview: true,
+      ...(manual ? { promotionCode: "SAVE" } : {}),
+    }),
+    [200],
+  );
+  if (!("previewToken" in preview.body)) {
+    throw new Error("Expected a credit purchase preview");
+  }
+  return preview.body.previewToken;
+}
+
 async function readStatus() {
   const response = await accept(billingStatusApi().get({ headers }), [200]);
   return response.body;
@@ -468,33 +492,25 @@ describe("POST /api/billing/credit-checkout", () => {
     );
   });
 
-  it("stops before finalization when customer balance masks a missing credit discount", async () => {
-    const admin = await proWorkspace();
-    stripeCustomer(admin.orgId ?? "");
-    subscriptionPaymentMethod(SAVED_CARD);
-    creditPromotion();
-    stripePreview(1500, 500);
-    const preview = await accept(
-      requestCheckout({ supportsInAppPreview: true, promotionCode: "SAVE" }),
-      [200],
-    );
-    if (!("previewToken" in preview.body)) {
-      throw new Error("Expected a credit purchase preview");
-    }
-    // A $5 balance makes the amount due look correct even without the code.
-    stripeSavedBillingInvoice({ amountCents: 1500, payment: "succeeds" });
-    await accept(
-      creditCheckoutApi().confirm({
-        headers,
-        body: { previewToken: preview.body.previewToken },
-      }),
-      [400],
-    );
-    expect(context.mocks.stripe.invoices.del).toHaveBeenCalledOnce();
-    expect(
-      context.mocks.stripe.invoices.finalizeInvoice,
-    ).not.toHaveBeenCalled();
-  });
+  it.each(["account coupon", "promotion code"] as const)(
+    "stops before finalization when customer balance masks a missing %s",
+    async (source) => {
+      const previewToken = await discountedCreditPreview(source);
+      // A $5 balance makes the amount due look correct even without the discount.
+      stripeSavedBillingInvoice({ amountCents: 1500, payment: "succeeds" });
+      await accept(
+        creditCheckoutApi().confirm({
+          headers,
+          body: { previewToken },
+        }),
+        [400],
+      );
+      expect(context.mocks.stripe.invoices.del).toHaveBeenCalledOnce();
+      expect(
+        context.mocks.stripe.invoices.finalizeInvoice,
+      ).not.toHaveBeenCalled();
+    },
+  );
 
   it("rejects a code with no credit discount and never replaces a customer coupon", async () => {
     const admin = await proWorkspace();
@@ -513,32 +529,26 @@ describe("POST /api/billing/credit-checkout", () => {
     ).not.toHaveBeenCalled();
   });
 
-  it.each(["expired code", "removed payment method"])(
-    "rejects a discounted credit quote with an unavailable promotion or card (%s)",
-    async (change) => {
-      const admin = await proWorkspace();
-      stripeCustomer(admin.orgId ?? "");
-      subscriptionPaymentMethod(SAVED_CARD);
-      creditPromotion();
-      stripePreview(1500, 500);
-      const preview = await accept(
-        requestCheckout({ supportsInAppPreview: true, promotionCode: "SAVE" }),
-        [200],
-      );
-      if (!("previewToken" in preview.body)) {
-        throw new Error("Expected a credit purchase preview");
-      }
+  it.each([
+    ["promotion code", "expired code"],
+    ["promotion code", "removed card"],
+    ["account coupon", "removed card"],
+  ] as const)(
+    "rejects a credit quote with %s after a billing change (%s)",
+    async (source, change) => {
+      const previewToken = await discountedCreditPreview(source);
       if (change === "expired code") {
         context.mocks.stripe.promotionCodes.list.mockResolvedValue({
           data: [],
         });
       } else {
         subscriptionPaymentMethod(null);
+        stripeHostedCheckout();
       }
       await accept(
         creditCheckoutApi().confirm({
           headers,
-          body: { previewToken: preview.body.previewToken },
+          body: { previewToken },
         }),
         [400],
       );

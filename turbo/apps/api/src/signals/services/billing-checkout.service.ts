@@ -185,19 +185,22 @@ const creditPurchasePreviewTokenBase = object({
   quantity: number().int().positive(),
   credits: number().int().positive(),
   amountCents: number().int().nonnegative(),
-  discountCents: number().int().nonnegative().optional(),
   currency: string().length(3),
   successUrl: zUrl().optional(),
   cancelUrl: zUrl().optional(),
   expiresAt: iso.datetime(),
 });
 
-// An older API must reject a promotion preview instead of dropping its code.
+// A reader that cannot check the reviewed discount must reject the quote.
+const discountedCreditPurchaseToken = creditPurchasePreviewTokenBase.extend({
+  version: literal(2),
+  discountCents: number().int().nonnegative(),
+});
 const creditPurchasePreviewTokenSchema = creditPurchasePreviewTokenBase
   .extend({ version: literal(1), couponId: string().min(1).nullable() })
+  .or(discountedCreditPurchaseToken.extend({ couponId: string().min(1) }))
   .or(
-    creditPurchasePreviewTokenBase.extend({
-      version: literal(2),
+    discountedCreditPurchaseToken.extend({
       promotionCodeId: string().min(1),
       promotionCode: string().min(1),
     }),
@@ -475,6 +478,22 @@ async function existingCreditCouponId(
   return stripeObjectId(customer.discount?.source.coupon);
 }
 
+function creditPurchaseDiscountSource(
+  couponId: string | null,
+  promotion: Awaited<ReturnType<typeof resolvePurchasePromotion>>,
+) {
+  if (promotion) {
+    return {
+      version: 2 as const,
+      promotionCodeId: promotion.id,
+      promotionCode: promotion.code,
+    };
+  }
+  return couponId
+    ? { version: 2 as const, couponId }
+    : { version: 1 as const, couponId: null };
+}
+
 function creditPurchaseDiscounts(
   source:
     { readonly couponId: string | null } | { readonly promotionCodeId: string },
@@ -580,13 +599,7 @@ export const previewExistingBillingCreditPurchase$ = command(
     const couponId = promotion
       ? null
       : await existingCreditCouponId(stripe, billing.customerId, signal);
-    const discount = promotion
-      ? {
-          version: 2 as const,
-          promotionCodeId: promotion.id,
-          promotionCode: promotion.code,
-        }
-      : { version: 1 as const, couponId };
+    const discount = creditPurchaseDiscountSource(couponId, promotion);
 
     const priceId = activeCustomCreditUnitPriceId();
     if (!priceId) {
@@ -642,7 +655,9 @@ export const previewExistingBillingCreditPurchase$ = command(
       nowDate().getTime() + CREDIT_PURCHASE_PREVIEW_TTL_MS,
     ).toISOString();
     const payload: CreditPurchasePreviewToken = {
-      ...discount,
+      ...(discount.version === 2
+        ? { ...discount, discountCents: purchaseDiscountAmount(invoice) }
+        : discount),
       purchaseId,
       orgId: args.orgId,
       customerId: route.customerId,
@@ -651,7 +666,6 @@ export const previewExistingBillingCreditPurchase$ = command(
       quantity,
       credits,
       amountCents,
-      discountCents: purchaseDiscountAmount(invoice),
       currency: invoice.currency,
       successUrl: args.successUrl,
       cancelUrl: args.cancelUrl,
@@ -681,7 +695,7 @@ async function finalizeCreditPurchaseInvoice(
   // A balance can cover a missing discount and settle at finalization.
   // Check the discount itself while the draft can still be discarded.
   if (
-    preview.discountCents !== undefined &&
+    preview.version === 2 &&
     purchaseDiscountAmount(invoice) !== preview.discountCents
   ) {
     await discardChangedCreditPurchaseInvoice(
@@ -736,7 +750,7 @@ async function createCreditPurchaseInvoice(
   paymentMethod: BillingPurchasePaymentMethod,
   signal: AbortSignal,
 ): Promise<StripeInvoice | null> {
-  if (preview.version === 2) {
+  if ("promotionCodeId" in preview) {
     const promotion = await resolvePurchasePromotion(
       stripe,
       preview.customerId,
