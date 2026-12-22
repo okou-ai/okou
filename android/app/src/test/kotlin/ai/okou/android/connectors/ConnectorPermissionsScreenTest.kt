@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalTestApi::class)
-
 package ai.okou.android.connectors
 
 import ai.okou.android.*

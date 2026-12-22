@@ -329,7 +329,6 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
     }
 
     @Test
-    @OptIn(ExperimentalTestApi::class)
     fun returningToFailedUploadsRetiresOnlyEvictedSources() {
         val wave = encodeVoiceWav(ShortArray(3200), 3200)
         val failed = voiceClip(wave.size.toLong(), AttachmentFailure.UploadFailed)
@@ -386,7 +385,6 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
     }
 
     @Test
-    @OptIn(ExperimentalTestApi::class)
     fun restoredVoiceDraftShowsTheLimitUntilRemovingAClipEnablesSend() {
         val clips = List(2) { restoredVoiceClip().copy(size = MaxVoiceBytes / 2 + 1) }
         withDraft(
@@ -408,7 +406,6 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
     }
 
     @Test
-    @OptIn(ExperimentalTestApi::class)
     fun cancellingSkipNamesTheFailedRecordingAndRetainsTheDraft() {
         val first = restoredVoiceClip()
         val failed =
@@ -432,7 +429,6 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
     }
 
     @Test
-    @OptIn(ExperimentalTestApi::class)
     fun crowdedNewChatKeepsDestinationAndMixedDraftActionsAboveTheKeyboard() {
         val file =
             ChatAttachmentReference(
@@ -506,7 +502,6 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
         }
     }
 
-    @OptIn(ExperimentalTestApi::class)
     @Test
     fun restoringAnOpenFileAfterEvictionDoesNotNavigateToTheUpload() {
         val reference = ChatAttachmentReference("file-1", "archive.bin", "application/octet-stream")

@@ -31,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsEqualTo
@@ -132,7 +131,6 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
     }
 
     @Test
-    @OptIn(ExperimentalTestApi::class)
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun restoredWideFileImageKeepsItsOpeningScopeInsetsAndBackFocus() =
         assertRestoredWideFilePreview(
@@ -165,7 +163,6 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
         )
 
     @Test
-    @OptIn(ExperimentalTestApi::class)
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun restoredWideFileVideoKeepsItsOpeningScopeInsetsAndBackFocus() =
         assertRestoredWideFilePreview(

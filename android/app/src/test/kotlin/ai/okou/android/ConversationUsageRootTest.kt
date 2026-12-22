@@ -8,7 +8,6 @@ import ai.okou.android.chat.ConversationHistorySync
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
@@ -158,7 +157,6 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    @OptIn(ExperimentalTestApi::class)
     fun extraSmallReplyActionsUseCompactPitchCenterGlyphsAndTrimFinishSpacing() {
         ConversationUsageApiFixture(app.fixture)
         openPersonalChat()

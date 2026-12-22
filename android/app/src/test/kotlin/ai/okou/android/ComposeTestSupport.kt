@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.auth.WorkspaceEntryModels
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatRowAction
@@ -436,26 +437,46 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
                 val state = session.uiState.value
                 val models =
                     buildList<ViewModel> {
+                        fun addEntries(entries: WorkspaceEntryModels) {
+                            add(entries.artifacts)
+                            add(entries.chatArtifacts)
+                            add(entries.search)
+                            entries.workflows?.let(::add)
+                            entries.connectors?.let(::add)
+                            entries.computers?.let(::add)
+                            add(entries.settings)
+                            add(entries.instructions)
+                        }
                         add(session)
                         state.ready?.let { ready ->
+                            add(ready.preferences)
                             add(ready.chats)
+                            add(ready.projectExpansion)
                             add(ready.composer)
-                            add(ready.search)
-                            ready.workflows?.let(::add)
-                            ready.connectors?.let(::add)
+                            add(ready.controls)
+                            add(ready.recovery)
+                            addEntries(ready.entries)
                             ready.forYou?.let(::add)
+                            ready.actionCards?.let(::add)
                         }
                         when (val opening = state.opening) {
                             is OpeningWorkspace.CheckingAccess -> opening.draftComposer?.let(::add)
                             is OpeningWorkspace.Cached -> {
                                 add(opening.chats)
+                                add(opening.projectExpansion)
                                 add(opening.draftComposer)
+                                addEntries(opening.entries)
                                 opening.forYou?.let(::add)
                             }
                             is OpeningWorkspace.Authorized -> {
                                 add(opening.chats)
+                                add(opening.projectExpansion)
                                 add(opening.composer)
+                                add(opening.controls)
+                                add(opening.recovery)
+                                addEntries(opening.entries)
                                 opening.forYou?.let(::add)
+                                opening.actionCards?.let(::add)
                             }
                             null -> Unit
                         }
@@ -496,20 +517,24 @@ internal class TestImeController {
     }
 }
 
-internal inline fun withQualifiers(
-    qualifiers: String? = null,
-    noinline recreate: (() -> Unit)? = null,
-    block: () -> Unit,
-) {
+internal inline fun withQualifiers(block: () -> Unit) {
     val original = RuntimeEnvironment.getQualifiers()
     try {
-        if (qualifiers != null) {
-            RuntimeEnvironment.setQualifiers(qualifiers)
-            recreate?.invoke()
-        }
         block()
     } finally {
         RuntimeEnvironment.setQualifiers(original)
+    }
+}
+
+internal inline fun withQualifiers(
+    qualifiers: String,
+    noinline recreate: (() -> Unit)? = null,
+    block: () -> Unit,
+) {
+    withQualifiers {
+        RuntimeEnvironment.setQualifiers(qualifiers)
+        recreate?.invoke()
+        block()
     }
 }
 
@@ -558,7 +583,8 @@ internal fun isColorClose(
 ): Boolean =
     abs(expected.red - actual.red) <= tolerance &&
         abs(expected.green - actual.green) <= tolerance &&
-        abs(expected.blue - actual.blue) <= tolerance
+        abs(expected.blue - actual.blue) <= tolerance &&
+        abs(expected.alpha - actual.alpha) <= tolerance
 
 internal fun assertColorClose(
     actual: Color,
