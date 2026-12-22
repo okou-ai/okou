@@ -404,6 +404,42 @@ test("browser-automatic-recovery-072 Retry live image restores the local stream 
   expect(live.cdp.connections()).toBe(1);
   expect(live.errors.reports).toStrictEqual(reported);
 });
+async function crashDuringRetryDelay() {
+  const live = await online();
+  const { cdp } = live;
+  cdp.frame("!invalid", cdp.pageSession(primary.targetId));
+  await screen.findByText("Reconnecting…");
+  cdp.crash(primary.targetId, "session");
+  const reload = await screen.findByText("Reload", { selector: "button" });
+  expect(reload).toBeDisabled();
+  return live;
+}
+async function reloadAfterClose(live: Live) {
+  const reload = screen.getByText("Reload", { selector: "button" });
+  await waitFor(() => {
+    expect(reload).toBeEnabled();
+  });
+  expect(live.errors.reports).toMatchObject([crashReport]);
+  click(reload);
+  await expectStreamingAt(primary.url);
+}
+test("browser-automatic-recovery-083 Closing Other during a retry delay preserves one crash report for Ledger", async () => {
+  const live = await crashDuringRetryDelay();
+  click(screen.getByLabelText("Close Other"));
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Other")).toBeNull();
+  });
+  await reloadAfterClose(live);
+  expect(live.errors.reports).toMatchObject([crashReport]);
+});
+test("browser-automatic-recovery-084 A rejected close during a retry delay preserves one crash report for Ledger", async () => {
+  const live = await crashDuringRetryDelay();
+  live.cdp.failNext("Target.closeTarget", "Tab is busy");
+  click(screen.getByLabelText("Close Ledger"));
+  await screen.findByText(/The browser action could not be completed/);
+  await reloadAfterClose(live);
+  expect(live.errors.reports).toMatchObject([crashReport]);
+});
 test("browser-automatic-recovery-082 A tab crash during the final retry delay takes precedence over the earlier frame failure at the deadline", async () => {
   const live = await online();
   const image = await nextImage(live, 2);

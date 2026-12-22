@@ -52,6 +52,7 @@ import {
 import type {
   NavigationReceipt,
   ViewerCaptureOptions,
+  ViewerError,
   ViewerTransport,
   WindowSizeSync,
 } from "./viewer/types.ts";
@@ -196,21 +197,26 @@ function createRecoveryIntent(model: ReturnType<typeof createViewerSignals>) {
   const recoveryTarget$ = state<RecoveryTarget | null>(null);
   // Bootstrap's own selections must not renew a spent recovery episode.
   const recoveryIntent$ = state<RecoveryIntent>({ retiredFailure: null });
-  const cancelAutomatic$ = command(({ get, set }) => {
+  const replaceIntent$ = command(({ get, set }, error: ViewerError | null) => {
     // Intent replacement and old-fault retirement are one publication.
     set(recoveryIntent$, {
-      retiredFailure:
-        get(model.imageRecovery$)?.owner ?? get(model.snapshot$).error,
+      retiredFailure: get(model.imageRecovery$)?.owner ?? error,
     });
     set(resetAutomatic$);
     set(recoveryTarget$, null);
   });
+  const cancelAutomatic$ = command(({ get, set }) => {
+    // A tab close can cancel backoff before recovery reports a crash.
+    // Keep a retained crash visible to the per-acquisition check.
+    const error = get(model.snapshot$).error;
+    set(replaceIntent$, error?.kind === "target-crashed" ? null : error);
+  });
   // A visibility retry or an endpoint refresh can rebuild the viewer without
   // a new tab selection, explicit reload or transport change.
   const acquisition$ = state<object>({});
-  const beginAcquisition$ = command(({ set }) => {
+  const beginAcquisition$ = command(({ get, set }) => {
     set(acquisition$, {});
-    set(cancelAutomatic$);
+    set(replaceIntent$, get(model.snapshot$).error);
   });
   return {
     resetAutomatic$,
