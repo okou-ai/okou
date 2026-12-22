@@ -203,12 +203,16 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
 
     @Test
     fun equivalentCustomCronKeepsItsInputAndComparesWithTheLatestPreset() = workflowTest {
-        val cron = "0 9 * * *"
-        val rule = openRule(service.weeklyRule().copy(schedule = cronSchedule(cron)))
+        val cron = "00 09 * * *"
+        val rule = openRule(service.weeklyRule().copy(schedule = cronSchedule("0 8 * * *")))
         model.edit(checkNotNull(rule.editableRule("UTC")))
         val editing = ui.editing as WorkflowEditSession.Rule
         editing.selectFrequency(RuleFrequency.Custom)
         editing.expression.edit { replace(0, length, cron) }
+        assertTrue(editing.draft.canSave)
+        service.setSingleRule(rule.copy(schedule = cronSchedule(cron)))
+        reforeground()
+        assertEquals(cron, editing.expression.text.toString())
         assertFalse(editing.draft.canSave)
         service.setSingleRule(rule.copy(schedule = cronSchedule("0 11 * * *")))
         reforeground()

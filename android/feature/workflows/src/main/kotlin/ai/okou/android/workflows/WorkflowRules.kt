@@ -241,7 +241,7 @@ internal sealed interface WorkflowEdit {
                 when {
                     original.trigger != value.trigger -> true
                     value.trigger == EditableTrigger.Schedule ->
-                        !original.schedule.sameSchedule(value.schedule)
+                        !original.schedule.matchesDraft(value.schedule)
                     value.trigger.source == RuleSource.Calendar ->
                         original.trimmedCalendarId != value.trimmedCalendarId
                     else ->
@@ -481,6 +481,7 @@ internal fun WorkflowAutomationVariant1ScheduleVariant1.calendarPreset(): Schedu
         ScheduleFields(
             time = String.format(Locale.ROOT, "%02d:%02d", hour, minute),
             timezone = timezone,
+            expression = cronExpression,
         )
     return when {
         dayOfMonth == "*" && dayOfWeek == "1-5" -> fields

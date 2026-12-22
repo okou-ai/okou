@@ -58,7 +58,16 @@ internal data class ScheduleFields(
     val valid
         get() = request != null && (once == null || once.instant?.isAfter(Instant.now()) == true)
 
-    fun sameSchedule(other: ScheduleFields): Boolean =
+    // A preset may generate a different spelling from the cron stored by the service.
+    // Custom cron can submit either spelling without changing the confirmed schedule.
+    fun matchesDraft(draft: ScheduleFields): Boolean =
+        sameSchedule(draft) ||
+            (draft.frequency == RuleFrequency.Custom &&
+                draft.request != null &&
+                expression == draft.expression &&
+                timezone == draft.timezone)
+
+    private fun sameSchedule(other: ScheduleFields): Boolean =
         if (request == null) this == other else request == other.request
 
     // The frequency and interval spelling are visible even when the requests are equal.

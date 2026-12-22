@@ -347,6 +347,13 @@ class WorkflowServiceTest {
                     .jsonObject
             assertEquals(submittedCron, schedule.getValue("cronExpression").jsonPrimitive.content)
             assertEquals("Asia/Kathmandu", schedule.getValue("timezone").jsonPrimitive.content)
+
+            val edit = WorkflowEdit.Rule("existing", RuleFields(preset))
+            for (expression in setOf(storedCron, submittedCron)) {
+                val custom = preset.copy(frequency = RuleFrequency.Custom, expression = expression)
+                assertFalse(expression, edit.withSchedule(custom).canSave)
+                assertTrue(expression, edit.withSchedule(custom.copy(timezone = "UTC")).canSave)
+            }
         }
     }
 

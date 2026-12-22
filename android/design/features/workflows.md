@@ -178,8 +178,10 @@ another frequency. An untouched frequency follows its latest confirmed values,
 even if you opened it earlier and saw the defaults. If the current frequency
 has no outstanding edit and a refresh changes the frequency, show the newly
 confirmed schedule with Save disabled.
-Compare only the submitted schedule for `Save` eligibility. Switching from a
-preset to its identical custom cron or changing interval units without
+Compare only the submitted schedule for `Save` eligibility. When switching from
+a preset to custom cron, both the stored expression and the preset's generated
+expression leave Save disabled in the same time zone. For example, a stored
+`00 09 * * *` also matches `0 9 * * *`. Changing interval units without
 changing the duration leaves Save disabled. On refresh, keep the edited interval
 number and unit even if they describe the previous duration. Compare that
 input with the latest confirmed duration. Once the confirmed frequency and
