@@ -8,6 +8,7 @@ import {
   needsOrgSelection$,
   resolveAppAuthUrl,
 } from "./auth.ts";
+import { keepPanelOnNavigation$ } from "./external/feature-switch.ts";
 import { hash, pathname, pushState, replaceState, search } from "./location.ts";
 import { setPageSignal$ } from "./page-signal.ts";
 import { rootSignal$ } from "./root-signal.ts";
@@ -145,10 +146,14 @@ export const replacePathSilently$ = command(
     pathParams?: Parameters<typeof generateRouterPath>[1],
     searchParams?: URLSearchParams,
   ) => {
-    const path = get(routeHref$)(pathnameTemplate, {
-      pathParams,
-      searchParams,
-    });
+    const path = get(routeHref$)(
+      pathnameTemplate,
+      {
+        pathParams,
+        searchParams,
+      },
+      "in-place",
+    );
     replaceState({}, "", path);
     set(internalHistoryState$, {});
     set(publishInPlace$);
@@ -237,14 +242,19 @@ export const pathParams$ = computed((get) => {
   return result ? result.params : undefined;
 });
 
-// Only links between workspace pages inherit an omitted sibling. A saved
-// destination can explicitly name an empty panel. Popstate never uses this.
+// In-place edits keep the current panel. Only the beta carries it to another
+// workspace page. Explicit panel links and browser history own their targets.
 export const routeHref$ = computed((get) => {
   const config = get(internalRouteConfig$);
   const panel = get(currentRoute$)?.syncPanel$ ? get(panelSearchParams$) : null;
   const current = get(pathname$);
   const href = get(panelHref$);
-  return (template: RoutePath, options: NavigateToOptions = {}) => {
+  const keepPanel = get(keepPanelOnNavigation$);
+  return (
+    template: RoutePath,
+    options: NavigateToOptions = {},
+    mode: "navigate" | "in-place" = "navigate",
+  ) => {
     const path = generateRouterPath(template, options.pathParams);
     const params = options.searchParams ?? new URLSearchParams();
     if (
@@ -257,6 +267,7 @@ export const routeHref$ = computed((get) => {
     }
     const inherit =
       panel &&
+      (path === current || mode === "in-place" || keepPanel) &&
       config?.some((route) => {
         return route.path === template && !!route.syncPanel$;
       });

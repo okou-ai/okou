@@ -205,6 +205,7 @@ test.each([
       false,
       {
         many: true,
+        keepPanel: true,
       },
     );
     click(open);
@@ -268,7 +269,10 @@ test.each(["panel", "chat-list"] as const)(
   async (first) => {
     const setWidth = nativeGeometry(180);
     const setMotion = nativeTransitions();
-    const chat = await openBrowserChat(context, "live", false, { many: true });
+    const chat = await openBrowserChat(context, "live", false, {
+      many: true,
+      keepPanel: true,
+    });
     click(chat.open);
     const originalInput = await waitFor(readyBrowserInput);
     await selectLast();
@@ -341,6 +345,7 @@ test("Native tab activation and a provider active-target report have different s
   nativeGeometry(800);
   const { open, cdp } = await openBrowserChat(context, "live", false, {
     many: true,
+    keepPanel: true,
   });
   click(open);
   await waitFor(readyBrowserInput);

@@ -372,6 +372,7 @@ test("chat-navigation-browser-026 Opening a stopped Browser from chat exposes St
 test("a direct Browser stays connected when the main page changes and history only restores the selected window", async () => {
   const { requests, cdp } = await openBrowserChat(context, "live", false, {
     direct: true,
+    keepPanel: true,
   });
   const input = await remoteBrowserInput();
   const query = location.search;

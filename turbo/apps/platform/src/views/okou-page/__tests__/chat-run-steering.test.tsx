@@ -336,7 +336,7 @@ test.each([
     expect(new URLSearchParams(location.search).get("pnl_type")).toBe("queue");
     await expect(
       findFastControl("link", "View computers and devices"),
-    ).resolves.toHaveAttribute("href", "/computers?pnl_type=queue");
+    ).resolves.toHaveAttribute("href", "/computers");
     window.history.back();
     await waitFor(() => {
       expect(queryFastControl("link", "View computers and devices")).toBeNull();
@@ -350,15 +350,13 @@ test.each([
     expect(label).toBeInTheDocument();
     await click(computers);
     await screen.findByRole("heading", { name: "Computer" });
-    expect(location.pathname + location.search).toBe(
-      "/computers?pnl_type=queue",
-    );
-    expect(computers).toBeInTheDocument();
+    expect(location.pathname + location.search).toBe("/computers");
+    expect(computers).not.toBeInTheDocument();
     window.history.back();
     await screen.findByText(status);
     expect(location.pathname + location.search).toBe(
       RUN_PATH + "?pnl_type=queue",
     );
-    expect(computers).toBeInTheDocument();
+    await findFastControl("link", "View computers and devices");
   },
 );

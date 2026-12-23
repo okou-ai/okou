@@ -157,6 +157,7 @@ export async function openBrowserChat(
   options: {
     many?: boolean;
     direct?: boolean;
+    keepPanel?: boolean;
     beforeStart?: () => void;
     initialGrant?: boolean;
     onConnecting?: (url: string, socket: { open(): void }) => void;
@@ -212,7 +213,10 @@ export async function openBrowserChat(
       ? RUN_PATH + "?pnl_type=browser&pnl_threadId=" + RUN_THREAD_ID
       : RUN_PATH,
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.CloudBrowserPanel]: true },
+    featureSwitches: {
+      [FeatureSwitchKey.CloudBrowserPanel]: true,
+      [FeatureSwitchKey.KeepPanelOnNavigation]: options.keepPanel ?? false,
+    },
   });
   const card = await screen.findByTestId("browser-session-card-shell");
   const open = await waitFor(() => {
