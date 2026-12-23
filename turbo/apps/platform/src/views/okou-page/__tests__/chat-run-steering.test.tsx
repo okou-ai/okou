@@ -336,7 +336,7 @@ test.each([
     expect(new URLSearchParams(location.search).get("pnl_type")).toBe("queue");
     await expect(
       findFastControl("link", "View computers and devices"),
-    ).resolves.toHaveAttribute("href", "/computers");
+    ).resolves.toHaveAttribute("href", "/computers?pnl_type=queue");
     window.history.back();
     await waitFor(() => {
       expect(queryFastControl("link", "View computers and devices")).toBeNull();
