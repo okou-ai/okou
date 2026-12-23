@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.DraftReceipt
 import ai.okou.android.api.generated.DraftReceiptSync
 import ai.okou.android.api.httpError
@@ -118,7 +119,7 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
                 draftDocument(listOf(context(webReport)) + body, listOf(file)) +
                     ("sync" to Json.encodeToJsonElement(initial))
             }
-            val commits = mutableListOf<JsonObject>()
+            val commits = mutableListOf<ComposerDraft>()
             service.draftCommit = { target, document ->
                 assertEquals(remote, target)
                 commits += document
