@@ -153,10 +153,8 @@ final class ChatComposerMentionTests: XCTestCase {
   }
 
   func testKeyboardSelectsTheIntendedDesktopAndSendsItsIdentityAfterEditing() async throws {
-    let started = ContinuousClock.now
     let fixture = AttachmentFlowFixture(computerDirectory: { request in
       XCTAssertEqual(request.value(forHTTPHeaderField: "X-Okou-Service-Access"), "1")
-      print("Desktop mention directory response at \(started.duration(to: .now))")
       return ChatHTTPResponse(
         body: """
           {"devices":[
@@ -181,11 +179,9 @@ final class ChatComposerMentionTests: XCTestCase {
     let input = try XCTUnwrap(mentionInputs(in: host.view).first)
     try await focusMentionInput(input)
     let composer = workspace.newComposer
-    print("Desktop mention focused at \(started.duration(to: .now))")
     input.insertText("@mAc")
-    print("Desktop mention inserted at \(started.duration(to: .now))")
-    // Wake XCTest when the editor changes. A separate observation task can be delayed
-    // by native table layout even after the editor receives its suggestions.
+    // Wake XCTest during the change. A separate main-actor task can run too late
+    // while UIKit lays out the menu. Recheck after the setter finishes.
     let deadline = ContinuousClock.now + .seconds(3)
     while composer.editor.mentionSuggestions.isEmpty {
       let changed = XCTestExpectation(description: "Desktop mention suggestions changed")
@@ -193,14 +189,14 @@ final class ChatComposerMentionTests: XCTestCase {
         _ = composer.editor.mentionSuggestions
       } onChange: {
         changed.fulfill()
-        print("Desktop mention notification at \(started.duration(to: .now))")
       }
       let remaining = ContinuousClock.now.duration(to: deadline) / .seconds(1)
       let result = await XCTWaiter.fulfillment(of: [changed], timeout: max(0, remaining))
       try Task.checkCancellation()
-      _ = try XCTUnwrap(result == .completed ? true : nil, mentionState(input, in: host.view))
+      guard result == .completed else {
+        return XCTFail("Desktop mentions \(result). " + mentionState(input, in: host.view))
+      }
     }
-    print("Desktop mention ready at \(started.duration(to: .now))")
     let selectedID = "19000000-0000-4000-8000-000000000004"
     XCTAssertEqual(
       composer.editor.mentionSuggestions.map(\.referenceID),
