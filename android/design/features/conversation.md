@@ -175,6 +175,10 @@ creates no transcript notice.
   If access is revoked while sending, hide the staged image in both the
   bubble and viewer. Wait for fresh access before showing it again.
   Never show the unmarked original while loading or recovering.
+- With a keyboard or D-pad, move focus to the image tile when retrying its
+  thumbnail. If the attachment is no longer actionable on return from the
+  viewer, focus its message until the user moves on. Touch returns only
+  restore the reading position.
 - For [one-run Gmail attachments](conversation-cards.md#one-run-gmail-attachments),
   show the wrapping filename in `bodyMedium` with `This run only` in
   `bodySmall` `OnSurfaceVariant`. Read them together as static text. Omit

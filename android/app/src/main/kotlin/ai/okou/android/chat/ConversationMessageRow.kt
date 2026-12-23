@@ -5,7 +5,9 @@ import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberPendingInteraction
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberEarlierRepliesExpanded
+import ai.okou.android.updateFocusOutline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -303,8 +305,21 @@ private fun OutgoingMessageBubble(
                 attachments.withIndex().none { (index, attachment) ->
                     attachment.matchesAttachmentFocus(returnKey, entry.key, index)
                 }
-        val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-        val messageFocus = remember { FocusRequester() }
+        val shape = RoundedCornerShape(16.dp)
+        var restoredMessageFocus by remember(entry.key) { mutableStateOf(false) }
+        val fallback =
+            if (missingAttachment || restoredMessageFocus) {
+                val inputMode = LocalInputModeManager.current
+                val messageFocus = remember { FocusRequester() }
+                Modifier.focusRequester(messageFocus)
+                    .onFocusChanged { restoredMessageFocus = it.isFocused }
+                    .updateFocusOutline(shape, colors.onSurface)
+                    .focusable()
+                    .onGloballyPositioned {
+                        if (missingAttachment && messageFocus.restoreFocusIfKeyboard(inputMode))
+                            artifactActions?.restored?.invoke()
+                    }
+            } else Modifier
         Surface(
             modifier =
                 (if (hasAttachments) Modifier.widthIn(max = 292.dp) else Modifier)
@@ -313,15 +328,8 @@ private fun OutgoingMessageBubble(
                         if (status == null) Modifier
                         else Modifier.semantics { stateDescription = status },
                     )
-                    .then(
-                        if (missingAttachment)
-                            Modifier.focusRequester(messageFocus).focusable().onGloballyPositioned {
-                                if (!keyboardMode || messageFocus.requestFocus())
-                                    artifactActions?.restored?.invoke()
-                            }
-                        else Modifier,
-                    ),
-            shape = RoundedCornerShape(16.dp),
+                    .then(fallback),
+            shape = shape,
             color = colors.surfaceContainerHigh,
             contentColor = colors.onSurface,
         ) {

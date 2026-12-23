@@ -21,16 +21,20 @@ import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.rememberWorkspaceNavigation
 import ai.okou.android.testHistoryEvent
 import ai.okou.android.testPngBytes
+import ai.okou.android.withKeyboardInput
 import ai.okou.android.withViewModels
 import android.graphics.Color
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -39,7 +43,10 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeLeft
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
@@ -275,6 +282,60 @@ internal class SentAttachmentTest : ActivityFileFixture() {
             }
         }
     }
+
+    @Test
+    fun keyboardRetryReturnsFocusToTheImageWithoutOpeningIt() = compose.withKeyboardInput {
+        withFiles { _, model ->
+            val row = ConversationMessage(message(part))
+            val actions = actions(model) { error("Retry opened the viewer") }
+            compose.setOkouContent { ConversationMessageRow(row, actions) }
+            waitDesc("Try again")
+            val retry = desc("Try again")
+            retry.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            denied.set(false)
+            retry.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
+            retry.assertDoesNotExist()
+            desc(marked.filename).assertIsFocused()
+            assertEquals(listOf(marked.id, marked.id), requests.toList())
+        }
+    }
+
+    @Test
+    fun keyboardReturnKeepsFocusOnTheMessageWhenOnlyTheFilenameRemains() =
+        compose.withKeyboardInput {
+            withFiles { _, model ->
+                denied.set(false)
+                var row by mutableStateOf(ConversationMessage(message(part)))
+                var openedKey: String? = null
+                var restoreKey by mutableStateOf<String?>(null)
+                compose.setOkouContent {
+                    ConversationMessageRow(
+                        row,
+                        ChatArtifactActions(
+                            open = { _, key -> openedKey = key },
+                            restoreKey = restoreKey,
+                            restored = { restoreKey = null },
+                            images = model.inlineImages,
+                            threadId = CHAT_PERSONAL,
+                        ),
+                    )
+                }
+                waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
+                val tile = desc(marked.filename)
+                tile.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                tile.performKeyInput { pressKey(Key.Enter) }
+                compose.runOnIdle {
+                    row = ConversationMessage(message(part.replace("\"marked\"", "null")))
+                    restoreKey = checkNotNull(openedKey)
+                }
+                text(original.filename).assertHasNoClickAction()
+                compose.waitForIdle()
+                assertNull(restoreKey)
+                tag("message_body_${row.message.id}", useUnmergedTree = true).assertIsFocused()
+                assertEquals(listOf(marked.id), requests.toList())
+            }
+        }
 
     private fun showGallery(
         model: ArtifactCatalogModel,

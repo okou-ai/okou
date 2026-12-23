@@ -326,6 +326,7 @@ internal fun ChatAttachmentImage(
         val showLocal = !unavailable && image == null && hasLocal
         val failed =
             interaction != null && !isVideo && !showLocal && remoteState?.status?.failed == true
+        val retryTarget = if (failed) remember { FocusRequester() } else null
         val localAnimated = rememberLocalAnimatedImage(localFile.takeIf { showLocal && !isVideo })
         val isAnimated =
             when {
@@ -350,6 +351,7 @@ internal fun ChatAttachmentImage(
                             .border(1.dp, colors.outlineVariant, shape)
                     else Modifier,
                 )
+                .then(if (retryTarget != null) Modifier.focusRequester(retryTarget) else Modifier)
                 .then(interaction ?: Modifier)
                 .then(
                     if (describe) {
@@ -401,9 +403,13 @@ internal fun ChatAttachmentImage(
                                 .testTag("chat_attachment_animated_badge"),
                     )
                 }
-            } else if (failed && images != null) {
+            } else if (retryTarget != null && images != null) {
+                val inputMode = LocalInputModeManager.current
                 IconButton(
-                    onClick = { images.retryFailedThumbnails(request.source) },
+                    onClick = {
+                        retryTarget.restoreFocusIfKeyboard(inputMode)
+                        images.retryFailedThumbnails(source)
+                    },
                     enabled = LocalDestinationInteractive.current,
                 ) {
                     Icon(
