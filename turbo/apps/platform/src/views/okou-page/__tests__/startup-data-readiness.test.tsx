@@ -10,7 +10,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { setupPage, startPage } from "../../../__tests__/page-helper.ts";
 import { queryBootstrapSkeleton } from "../../../test/bootstrap-skeleton.ts";
-import { mockNow } from "../../../lib/time.ts";
+import { mockMonotonicNow, mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   continuityEventRow,
@@ -485,4 +485,40 @@ test("An Ably reconnect during renewal shares a transport failure and a fresh to
   workspace.renameProject("Back online");
   context.mocks.ably.trigger("threadListChanged");
   await expect(screen.findByText("Back online")).resolves.toBeInTheDocument();
+});
+
+test("Overlapping Ably renewals time out together and the next renewal gets a fresh token", async () => {
+  mockMonotonicNow(0, context.signal);
+  const workspace = fixture();
+  const stalled = context.mocks.deferred<void>();
+  const freshJwt = "mock-ably-jwt.after-timeout.sig";
+  let renewing = false;
+  context.mocks.api(platformRealtimeTokenContract.get, ({ respond, never }) => {
+    if (!renewing) {
+      return respond(200, { token: "mock-ably-jwt.initial.sig" });
+    }
+    if (!stalled.settled()) {
+      stalled.resolve();
+      return never();
+    }
+    return respond(200, { token: freshJwt });
+  });
+
+  await setupPage({ context, ...workspace.pageOptions, path: "/" });
+  expect(screen.getByText("Launch")).toBeInTheDocument();
+
+  renewing = true;
+  const renewal = context.mocks.ably.triggerReauth(context.signal);
+  await stalled.promise;
+  mockMonotonicNow(9999, context.signal);
+  const reconnect = context.mocks.ably.triggerReauth(context.signal);
+  const result = Promise.allSettled([renewal, reconnect]);
+  mockMonotonicNow(10_000, context.signal);
+  await expect(result).resolves.toMatchObject([
+    { status: "rejected", reason: { message: "signal timed out" } },
+    { status: "rejected", reason: { message: "signal timed out" } },
+  ]);
+  await expect(context.mocks.ably.triggerReauth(context.signal)).resolves.toBe(
+    freshJwt,
+  );
 });

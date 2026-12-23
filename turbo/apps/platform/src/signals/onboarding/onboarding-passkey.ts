@@ -10,6 +10,7 @@ import {
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
 import { command, computed, state } from "ccstate";
 import { delay } from "signal-timers";
+import { IN_VITEST } from "../../env.ts";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -162,7 +163,8 @@ function createPasskeyStep() {
         }
 
         set(stage$, "added");
-        await delay(1500, { signal });
+        await delay(IN_VITEST ? 0 : 1500, { signal });
+        signal.throwIfAborted();
         assertCurrent();
         set(finishPasskey$);
       },
