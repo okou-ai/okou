@@ -39,7 +39,7 @@ export type ChatDatabaseQuery<TKey extends ChatDatabaseDataKey> =
     }
   | {
       readonly dataKey: TKey & ChatEventDataKey;
-      readonly consistency: "cache-only";
+      readonly consistency: ChatDatabaseConsistency;
       /** Inclusive through the next terminal event or the cached tail. */
       readonly runFromEventId: string;
     }

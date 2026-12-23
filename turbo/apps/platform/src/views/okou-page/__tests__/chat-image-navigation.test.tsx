@@ -47,11 +47,12 @@ import {
 
 const context = testContext();
 
-function twoImageChat() {
+function twoImageChat(id = crypto.randomUUID()) {
   const names = ["quay.png", "harbor.png"];
   mockAttachmentChat(context, {
     chatEvents: [
       {
+        id,
         role: "user",
         content: "Inspect both stations",
         createdAt: "2026-03-10T01:00:00Z",
@@ -105,7 +106,27 @@ function watchGalleryReads() {
   return requests;
 }
 
-test("a gallery without cached messages stays unavailable without fetching thread history", async () => {
+test("a cold gallery link loads the selected upload and its neighbor without mounting Chat", async () => {
+  const groupId = crypto.randomUUID();
+  twoImageChat(groupId);
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  const params = new URLSearchParams({
+    panel: "image",
+    threadId: ATTACHMENT_THREAD_ID,
+    groupId,
+    imageId: "file:harbor.png",
+  });
+  await setupPage({ context, path: "/artifacts?" + params.toString() });
+  const gallery = await screen.findByTestId("artifact-sidebar");
+  await within(gallery).findByRole("group", { name: "harbor.png preview" });
+  click(await findNamedButton("Previous image artifact", gallery));
+  await within(gallery).findByRole("group", { name: "quay.png preview" });
+  expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
+});
+
+test("a missing gallery stays unavailable after one catch-up", async () => {
   const requests = watchGalleryReads();
   const path =
     "/artifacts?panel=image&threadId=" +
@@ -113,7 +134,7 @@ test("a gallery without cached messages stays unavailable without fetching threa
     "&groupId=missing&imageId=file%3Aquay.png";
   await setupPage({ context, path });
   await screen.findByText("This artifact is no longer available.");
-  expect(requests).toStrictEqual([]);
+  expect(requests).toStrictEqual([ATTACHMENT_THREAD_ID]);
   expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
 });
 

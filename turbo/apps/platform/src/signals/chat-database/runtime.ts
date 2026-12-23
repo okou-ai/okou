@@ -608,6 +608,11 @@ export class ChatDatabaseRuntime {
     const remoteRows = await syncChatEvents(dataKey, this.rootSignal);
     signal.throwIfAborted();
     const cached = await this.readChatEventCache(dataKey, query, signal);
+    if ("runFromEventId" in query) {
+      // Sync has persisted the new rows. Only the ordered cache read knows
+      // where this run ends. Merging the full delta would cross that boundary.
+      return cached;
+    }
     const requestedRemoteRows = remoteRows.filter((row) => {
       return "eventId" in query
         ? row.id === query.eventId

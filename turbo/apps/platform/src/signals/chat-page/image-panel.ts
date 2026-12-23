@@ -28,24 +28,49 @@ export const imageLocation$ = computed((get) => {
     : null;
 });
 
-const readGallery$ = command(
-  async (
-    { get, set },
-    threadId: string,
-    groupId: string,
-    signal: AbortSignal,
-  ) => {
+type ImageLocation = NonNullable<ReturnType<typeof imageLocation$.read>>;
+
+const readGalleryCandidates$ = command(
+  async ({ set }, location: ImageLocation, signal: AbortSignal) => {
+    const { threadId, groupId, imageId } = location;
+    const range = {
+      dataKey: { kind: "chat-event", threadId },
+      runFromEventId: groupId,
+    } as const;
     const rows = await set(
       queryChatEventDatabase$,
-      {
-        dataKey: { kind: "chat-event", threadId },
-        consistency: "cache-only",
-        runFromEventId: groupId,
-      },
+      { ...range, consistency: "cache-only" },
       signal,
     );
     signal.throwIfAborted();
-    const { candidates, shareAvailable } = galleryCandidates(rows, groupId);
+    const cached = galleryCandidates(rows, groupId);
+    if (cached.candidates.has(imageId)) {
+      return cached;
+    }
+    // A link may point past the local cursor even when the anchor is cached.
+    const [synced] = await Promise.allSettled([
+      set(
+        queryChatEventDatabase$,
+        { ...range, consistency: "catch-up" },
+        signal,
+      ),
+    ]);
+    signal.throwIfAborted();
+    return synced.status === "fulfilled"
+      ? galleryCandidates(synced.value, groupId)
+      : null;
+  },
+);
+
+const readGallery$ = command(
+  async ({ get, set }, location: ImageLocation, signal: AbortSignal) => {
+    const gallery = await set(readGalleryCandidates$, location, signal);
+    signal.throwIfAborted();
+    if (!gallery) {
+      return [];
+    }
+    const { candidates, shareAvailable } = gallery;
+    const { threadId } = location;
     const details = createMessageArtifactDetails(threadId, "snapshot");
     set(details.restartRequests$, signal);
     const entries = await Promise.all(
@@ -156,12 +181,7 @@ export const setupImagePanel$ = command(
       },
       { once: true },
     );
-    const gallery = await set(
-      readGallery$,
-      location.threadId,
-      location.groupId,
-      signal,
-    );
+    const gallery = await set(readGallery$, location, signal);
     signal.throwIfAborted();
     set(snapshot$, gallery);
     set(selectGalleryImage$, signal);
