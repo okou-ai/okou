@@ -1976,6 +1976,13 @@
       "title": "允許讀取 Gmail 附件嗎？",
       "unavailable": "無法取得附件。請核對 Gmail 帳戶、寄件者與檔名，附件總大小不得超過 25 MB。"
     },
+    "gmailTrigger": {
+      "authorize": "授權並建立",
+      "create": "建立觸發條件",
+      "created": "已建立 Gmail 觸發條件",
+      "followup": "已建立 Gmail 觸發條件，請確認已啟用並繼續。",
+      "wrongMailbox": "請使用卡片上的 Gmail 信箱授權後重試。"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "已簽到",

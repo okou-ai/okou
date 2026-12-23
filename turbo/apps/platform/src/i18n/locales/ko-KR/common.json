@@ -1976,6 +1976,13 @@
       "title": "Gmail 첨부파일을 읽을까요?",
       "unavailable": "파일을 가져오지 못했습니다. Gmail 계정, 보낸 사람, 파일 이름과 크기(총 25MB 이하)를 확인하세요."
     },
+    "gmailTrigger": {
+      "authorize": "연결 후 만들기",
+      "create": "트리거 만들기",
+      "created": "Gmail 트리거를 만들었습니다",
+      "followup": "Gmail 트리거가 활성화되어 있는지 확인하고 계속하세요.",
+      "wrongMailbox": "표시된 Gmail 계정을 선택하고 다시 시도하세요."
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "출석 완료",

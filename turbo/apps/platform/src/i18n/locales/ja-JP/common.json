@@ -1976,6 +1976,13 @@
       "title": "Gmail の添付ファイルを読み取りますか？",
       "unavailable": "取得できませんでした。Gmail アカウント、送信者、ファイル名、サイズ（合計 25 MB 以内）をご確認ください。"
     },
+    "gmailTrigger": {
+      "authorize": "接続して作成",
+      "create": "トリガーを作成",
+      "created": "Gmail トリガーを作成しました",
+      "followup": "Gmail トリガーが有効になっていることを確認して続けてください。",
+      "wrongMailbox": "表示されている Gmail アカウントを選んで、もう一度お試しください。"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "チェックイン済み",

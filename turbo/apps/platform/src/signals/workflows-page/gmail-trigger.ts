@@ -15,6 +15,9 @@ import {
 } from "../okou-page/settings/connectors.ts";
 
 const gmail$ = connectorCatalogItemBySlug("gmail");
+export const gmailOAuth$ = computed(async (get) => {
+  return oauthDetails(await get(gmail$));
+});
 
 function oauthDetails(connector: PlatformConnectorCatalogStatusItem | null) {
   if (!connector) {
@@ -65,7 +68,7 @@ const loadOptions$ = command(
       mailboxes.some((item) => {
         return item.action !== "use";
       });
-    const oauth = needsAuth ? oauthDetails(await get(gmail$)) : null;
+    const oauth = needsAuth ? await get(gmailOAuth$) : null;
     signal.throwIfAborted();
     return { mailboxes, oauth };
   },
@@ -89,7 +92,15 @@ function mailboxForm() {
       );
     }),
   );
-  const authorize$ = command(
+  const authorize$ = gmailAuthorization(reset$);
+  return { mount$, options$, selectedId$, authorize$ };
+}
+
+export const newGmailTrigger = mailboxForm();
+export const enableGmailTrigger = mailboxForm();
+
+export function gmailAuthorization(reset$ = resetSignal()) {
+  return command(
     async (
       { set },
       selection: GmailSelection,
@@ -130,8 +141,4 @@ function mailboxForm() {
       };
     },
   );
-  return { mount$, options$, selectedId$, authorize$ };
 }
-
-export const newGmailTrigger = mailboxForm();
-export const enableGmailTrigger = mailboxForm();

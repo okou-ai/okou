@@ -1982,6 +1982,13 @@
       "title": "Gmail-Anhänge lesen?",
       "unavailable": "Abruf fehlgeschlagen. Prüfe Gmail-Konto, Absender, Dateinamen und Größe (insgesamt max. 25 MB)."
     },
+    "gmailTrigger": {
+      "authorize": "Verbinden und erstellen",
+      "create": "Auslöser erstellen",
+      "created": "Gmail-Auslöser erstellt",
+      "followup": "Der Gmail-Auslöser wurde erstellt. Prüfe, ob er aktiv ist, und fahre fort.",
+      "wrongMailbox": "Wähle das angezeigte Gmail-Konto und versuche es erneut."
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Eingecheckt",

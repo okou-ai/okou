@@ -2000,6 +2000,13 @@
       "title": "¿Leer los adjuntos de Gmail?",
       "unavailable": "No se pudieron obtener los archivos. Comprueba la cuenta de Gmail, el remitente, los nombres y el tamaño (25 MB en total)."
     },
+    "gmailTrigger": {
+      "authorize": "Conectar y crear",
+      "create": "Crear activador",
+      "created": "Activador de Gmail creado",
+      "followup": "Se creó el activador de Gmail. Verifica que esté activo y continúa.",
+      "wrongMailbox": "Elige la cuenta de Gmail indicada e inténtalo de nuevo."
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Visita registrada",

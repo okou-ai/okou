@@ -12,6 +12,42 @@ import type { ClientDescriptor } from "./types";
 export const workflowAutomationsContract: ClientDescriptor<
   typeof OriginalWorkflowAutomationsContract
 > = {
+  createForMailbox: {
+    method: "POST",
+    path: "/api/workflows/:workflowId/automations/gmail",
+    statuses: {
+      201: true,
+      400: true,
+      401: true,
+      402: true,
+      403: true,
+      404: true,
+      409: true,
+    },
+  },
+  reviewGmailTrigger: {
+    method: "GET",
+    path: "/api/chat-threads/:threadId/events/:sourceEventId/gmail-trigger",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
+  confirmGmailTrigger: {
+    method: "POST",
+    path: "/api/chat-threads/:threadId/events/:sourceEventId/gmail-trigger",
+    statuses: {
+      201: true,
+      400: true,
+      401: true,
+      402: true,
+      403: true,
+      404: true,
+      409: true,
+    },
+  },
   gmailMailboxes: {
     method: "GET",
     path: "/api/workflow-automations/gmail/mailboxes",

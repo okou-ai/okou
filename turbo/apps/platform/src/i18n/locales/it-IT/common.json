@@ -2000,6 +2000,13 @@
       "title": "Leggere gli allegati di Gmail?",
       "unavailable": "Download non riuscito. Verifica l’account Gmail, il mittente, i nomi dei file e le dimensioni (25 MB in totale)."
     },
+    "gmailTrigger": {
+      "authorize": "Collega e crea",
+      "create": "Crea attivatore",
+      "created": "Attivatore Gmail creato",
+      "followup": "L’attivatore Gmail è stato creato. Verifica che sia attivo e continua.",
+      "wrongMailbox": "Scegli l’account Gmail indicato e riprova."
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Check-in fatto",

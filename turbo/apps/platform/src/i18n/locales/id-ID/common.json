@@ -1976,6 +1976,13 @@
       "title": "Baca lampiran Gmail?",
       "unavailable": "File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB)."
     },
+    "gmailTrigger": {
+      "authorize": "Hubungkan dan buat",
+      "create": "Buat pemicu",
+      "created": "Pemicu Gmail dibuat",
+      "followup": "Pemicu Gmail sudah dibuat. Pastikan sudah aktif, lalu lanjutkan.",
+      "wrongMailbox": "Pilih akun Gmail yang tertera dan coba lagi."
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Sudah check in",

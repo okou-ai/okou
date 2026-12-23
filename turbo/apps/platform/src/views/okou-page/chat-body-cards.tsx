@@ -1,3 +1,4 @@
+import { GmailTriggerCard } from "./gmail-trigger-card.tsx";
 import { RemoteBatchContent } from "../permission-allow/remote-batch-content.tsx";
 import { GmailAttachmentCard } from "./gmail-attachment-card.tsx";
 import type { Computed } from "ccstate";
@@ -368,6 +369,9 @@ function renderMarkdownActionCard(
     }
     case "plan-upgrade": {
       return <PlanUpgradeCard signals={card.signals} />;
+    }
+    case "gmail-trigger": {
+      return <GmailTriggerCard signals={card.signals} />;
     }
     case "gmail-attachment": {
       return <GmailAttachmentCard signals={card.signals} />;

@@ -14,7 +14,7 @@ import {
 } from "../../signals/workflows-page/gmail-trigger.ts";
 import { setWorkflowAutomationEnabled$ } from "../../signals/workflows-page/workflows-signals.ts";
 
-function mailboxChoice(
+export function mailboxChoice(
   data: GmailOptions | null,
   id: string | null,
   failed: boolean,

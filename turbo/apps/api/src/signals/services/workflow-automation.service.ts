@@ -234,6 +234,7 @@ export type AutomationResult =
       readonly kind: "bad-request";
       readonly message: string;
     }
+  | { readonly kind: "gmail-mailbox-required"; readonly message: string }
   | {
       readonly kind: "gmail-label-not-found";
     };
@@ -1281,6 +1282,8 @@ export const revealWorkflowWebhookSecret$ = command(
 
 // The route has validated the request and resolved enabled and ownership.
 type CreateAutomationInput = WorkflowAutomationCreateRequest & {
+  readonly requestedEmail?: string;
+  readonly reviewedTriggerId?: string;
   readonly gmailChoice?: GmailTriggerQuery;
   readonly orgId: string;
   readonly member: WorkflowMember;
@@ -1404,6 +1407,7 @@ function workflowThreadCreationCtes(
 }
 
 type InsertEventAutomationResult =
+  | { readonly kind: "already-created" }
   | {
       readonly kind: "ok";
       readonly summary: WorkflowAutomationSummary;
@@ -1501,6 +1505,7 @@ async function insertEventAutomationRowWithThread(
           FROM accepted_binding
           CROSS JOIN (SELECT count(*) FROM inserted_thread_event) AS event_completion)`,
       })
+      .onConflictDoNothing({ target: workflowAutomations.id })
       .returning({
         ...observedAutomationColumns(),
         chatThreadId: sql`(SELECT chat_thread_id FROM accepted_binding)`
@@ -1577,6 +1582,9 @@ const insertEventAutomation$ = command(
           owner,
           eventConnectorId,
         );
+        if (!row && args.automationId) {
+          return { kind: "already-created" };
+        }
         if (!row || !row.chatThreadId) {
           throw new Error("Failed to create workflow automation");
         }
@@ -2406,7 +2414,7 @@ const prepareConnectorEventCreation$ = command(
 );
 
 const gmailSelectionRequired = {
-  kind: "bad-request",
+  kind: "gmail-mailbox-required",
   message:
     "Choose and authorize the Gmail mailbox in the workflow before enabling this trigger.",
 } as const;
@@ -2447,7 +2455,11 @@ const createConnectorEventAutomationForWorkflow$ = command(
       connectorSlug === "gmail"
         ? await set(
             confirmedGmailAccount$,
-            { ...owner, choice: args.input.gmailChoice },
+            {
+              ...owner,
+              choice: args.input.gmailChoice,
+              requestedEmail: args.input.requestedEmail,
+            },
             signal,
           )
         : undefined;
@@ -2486,10 +2498,15 @@ const createConnectorEventAutomationForWorkflow$ = command(
       input: prepared.insertInput,
       confirmedGmailId,
       currentTime: nowDate(),
-      ...(prepared.expectedEventConnectorId === undefined
-        ? {}
-        : { expectedEventConnectorId: prepared.expectedEventConnectorId }),
+      expectedEventConnectorId: prepared.expectedEventConnectorId,
     });
+    if (created.kind === "already-created") {
+      return {
+        kind: "conflict",
+        message:
+          "This trigger was already submitted. Refresh the chat to check its status.",
+      };
+    }
     if (created.kind !== "ok") {
       return {
         kind: "bad-request",
@@ -2784,7 +2801,11 @@ const createEventAutomationForWorkflow$ = command(
       },
       signal,
     );
-    const context = { ...workflow, threadPreparation };
+    const context = {
+      ...workflow,
+      threadPreparation,
+      automationId: input.reviewedTriggerId,
+    };
     const create$ = createByEventType[input.eventType];
     return await set(create$, { context, input }, signal);
   },

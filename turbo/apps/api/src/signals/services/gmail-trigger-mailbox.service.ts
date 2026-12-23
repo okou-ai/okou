@@ -122,6 +122,7 @@ export const confirmedGmailAccount$ = command(
     { set },
     args: Owner & {
       readonly choice?: GmailTriggerQuery;
+      readonly requestedEmail?: string;
       readonly boundId?: string | null;
       readonly editing?: boolean;
     },
@@ -132,12 +133,21 @@ export const confirmedGmailAccount$ = command(
     // The switch can change while Google is open. Never reinterpret a
     // submitted mailbox as the default of a different, legacy session.
     if (!accounts) {
-      return gmailSourceId || gmailConnectionId ? null : undefined;
+      return [gmailSourceId, gmailConnectionId, args.requestedEmail].some(
+        Boolean,
+      )
+        ? null
+        : undefined;
     }
     const { mailboxes, rows } = accounts;
     const id = gmailConnectionId ?? args.boundId ?? mailboxes[0]?.id;
     const ready = mailboxes.find((m) => {
-      return m.id === id && m.action === "use";
+      return (
+        m.id === id &&
+        m.action === "use" &&
+        (!args.requestedEmail ||
+          m.email.toLowerCase() === args.requestedEmail.toLowerCase())
+      );
     });
     if (!ready) {
       return null;

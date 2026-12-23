@@ -1982,6 +1982,13 @@
       "title": "Read Gmail attachments?",
       "unavailable": "Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total)."
     },
+    "gmailTrigger": {
+      "authorize": "Connect and create",
+      "create": "Create trigger",
+      "created": "Gmail trigger created",
+      "followup": "The Gmail trigger is set up. Check that it’s enabled and continue.",
+      "wrongMailbox": "Choose the Gmail account shown here and try again."
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Checked in",

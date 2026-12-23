@@ -2,6 +2,7 @@ import {
   array,
   boolean,
   discriminatedUnion,
+  email,
   iso,
   literal,
   number,
@@ -1805,7 +1806,63 @@ const gmailTriggerMailbox = object({
 });
 export type GmailTriggerMailbox = zInfer<typeof gmailTriggerMailbox>;
 
+const gmailTriggerCard = {
+  path: "/api/chat-threads/:threadId/events/:sourceEventId/gmail-trigger",
+  headers: authHeadersSchema,
+  pathParams: object({ threadId: uuid(), sourceEventId: uuid() }),
+} as const;
+
+const gmailTriggerErrors = {
+  400: apiErrorSchema,
+  401: apiErrorSchema,
+  402: apiErrorSchema,
+  403: apiErrorSchema,
+  404: apiErrorSchema,
+  409: apiErrorSchema,
+};
+
 export const workflowAutomationsContract = c.router({
+  createForMailbox: {
+    method: "POST",
+    path: "/api/workflows/:workflowId/automations/gmail",
+    headers: authHeadersSchema,
+    pathParams: workflowIdParams,
+    body: object({
+      mailbox: email(),
+      eventConfig: gmailAutomationEventConfigSchema,
+    }),
+    responses: { 201: workflowAutomationSummarySchema, ...gmailTriggerErrors },
+    summary: "Create a Gmail trigger only if the requested mailbox matches",
+  },
+  reviewGmailTrigger: {
+    ...gmailTriggerCard,
+    method: "GET",
+    responses: {
+      200: object({
+        sourceUrl: string(),
+        workflowName: string(),
+        eventConfig: gmailAutomationEventConfigSchema,
+        mailbox: email().optional(),
+        mailboxes: array(gmailTriggerMailbox),
+        created: boolean(),
+      }),
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Review the Gmail trigger requested in this chat",
+  },
+  confirmGmailTrigger: {
+    ...gmailTriggerCard,
+    method: "POST",
+    body: object({
+      sourceUrl: string().min(1).max(8192),
+      gmailConnectionId: uuid(),
+      gmailSourceId: uuid().optional(),
+    }),
+    responses: { 201: object({ id: uuid() }), ...gmailTriggerErrors },
+    summary: "Create the reviewed Gmail trigger with the confirmed mailbox",
+  },
   gmailMailboxes: {
     method: "GET",
     path: "/api/workflow-automations/gmail/mailboxes",
