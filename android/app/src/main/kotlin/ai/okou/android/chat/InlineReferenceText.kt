@@ -67,15 +67,23 @@ private val HistoryInlineReference.kind: ReferenceKind
 // A break belongs before the whole reference. Figure spaces (GL) stay with the type.
 // The direction mark anchors the icon on the LTR side of a mixed-direction boundary.
 private const val ReferenceStart = "\u200b\u2066\u200e"
-private const val IconGap = "$ReferenceStart\u2007\u2007\u00a0"
-private const val DividerGap = "\u00a0\u00a0"
+private const val IconGap = "$ReferenceStart\u2007\u2007"
+private const val DividerGap = "\u202f\u202f"
 private const val EndIsolate = '\u2069'
 private const val Decoration = "reference-decoration"
 
 internal class ReferenceMark(val type: String, val painter: Painter) {
     val prefix = IconGap + type.keepTogether() + DividerGap
 
-    fun display(name: String) = prefix + name.keepTogether() + EndIsolate
+    fun display(name: String): String {
+        // Keep the initial name or path component with the type. Let the native line
+        // breaker use spaces and slashes further along instead of splitting later words.
+        val split = name.indexOfAny(charArrayOf(' ', '/'), startIndex = 1)
+        val label =
+            if (split < 0) name.keepTogether()
+            else name.substring(0, split).keepTogether() + name.substring(split)
+        return prefix + label + EndIsolate
+    }
 }
 
 private fun String.keepTogether(): String {

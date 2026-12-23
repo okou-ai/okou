@@ -519,7 +519,8 @@ class StructuredUserMessageTest {
             eventParts(
                 txt("Compare "),
                 proj("Android Core"),
-                txt(" rollout"),
+                txt(" rollout on "),
+                """{"type":"remote_device","deviceId":"$projectId","nameSnapshot":"Mac","chromeProfiles":[{"profileId":"$artifactId","name":"Office"}]}""",
                 id = "77777777-7777-4777-8777-777777777777",
                 seq = 2,
             )
@@ -543,7 +544,7 @@ class StructuredUserMessageTest {
             transcript.messages[0].blocks.userSummaryText(),
         )
         assertEquals(
-            "Compare Android Core rollout",
+            "Compare Android Core rollout on Mac · Office",
             transcript.messages[1].blocks.userSummaryText(),
         )
 
@@ -556,7 +557,9 @@ class StructuredUserMessageTest {
         )
         assertEquals("", browse[0].text)
         assertFalse(browse[0].attachmentOnly)
-        assertEquals("Compare Android Core rollout", browse[1].text)
+        assertEquals("Compare Android Core rollout on Mac · Office", browse[1].text)
+        assertEquals(inlineEvent.id, find("Office").single().id)
+        assertTrue(find(projectId).isEmpty())
         assertEquals(
             "Fix save permission Avoid restoring denied access. Apply Design Spec",
             browse[2].text,

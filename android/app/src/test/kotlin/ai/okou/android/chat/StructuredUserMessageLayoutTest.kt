@@ -294,12 +294,14 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         }
         val layout = rawText("Please review Artifact 周报").textLayoutResult()
         val reference = layout.layoutInput.text.spanStyles.single()
-        val firstGlyph =
+        // The soft break can land on the previous line. Locate the space reserved for
+        // the icon independently of any tracking on invisible format characters.
+        val icon =
             (reference.start until reference.end).first {
-                layout.getBoundingBox(it).width > 0
+                Character.isSpaceChar(layout.layoutInput.text[it])
             }
         assertEquals(2, layout.lineCount)
-        assertEquals(1, layout.getLineForOffset(firstGlyph))
+        assertEquals(1, layout.getLineForOffset(icon))
         assertEquals(1, layout.getLineForOffset(layout.layoutInput.text.text.indexOf('报')))
     }
 

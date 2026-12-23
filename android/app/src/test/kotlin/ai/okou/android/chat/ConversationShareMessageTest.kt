@@ -367,7 +367,16 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 feedbackBlock(
                     "Confirm rollback owner.",
                     artifact,
-                    textBlock("Assign to release lead."),
+                    textBlock("Assign to "),
+                    referenceBlock(
+                        "Mac",
+                        HistoryInlineReference.Computer(
+                            CHAT_PERSONAL,
+                            listOf(
+                                HistoryInlineReference.Profile(CHAT_PERSONAL, "Private profile"),
+                            ),
+                        ),
+                    ),
                 ),
                 runId = "run-6",
                 sourceSeqId = 8L,
@@ -391,7 +400,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             val expectedMuted =
                 if (isSelected) palette.onSecondaryContainer else palette.onSurfaceVariant
 
-            assertSubstringsAbsent("launch-plan.md")
+            assertSubstringsAbsent("launch-plan.md", "Private profile")
             assertStyledText("Ship on Tuesday.", 14.sp, expectedMuted, useUnmergedTree = true)
             assertStyledText(
                 "Check Artifact checklist.md first.",
@@ -399,7 +408,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 expectedForeground,
                 useUnmergedTree = true,
             )
-            text("Assign to release lead.", useUnmergedTree = true).assertIsDisplayed()
+            text("Assign to Computer Mac", useUnmergedTree = true).assertIsDisplayed()
         }
 
         val row = tag("conversation_share_choice_user-feedback")

@@ -488,6 +488,32 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     }
 
     @Test
+    fun selectedUserParagraphCopiesOnlyLiteralProseAndReferenceNames() {
+        val message =
+            HistoryMessage(
+                CHAT_EVENT,
+                HISTORY_RUN,
+                HistoryRole.User,
+                listOf(
+                    HistoryBlock(HistoryBlockKind.Text, "Check "),
+                    HistoryBlock(
+                        HistoryBlockKind.Reference,
+                        "{}",
+                        "Weekly 周报",
+                        inlineReference = HistoryInlineReference.Chat(CHAT_PERSONAL),
+                    ),
+                    HistoryBlock(HistoryBlockKind.Text, " before launch."),
+                ),
+            )
+        val (provider, items) = openReplyMenu(message, "Check Chat Weekly 周报 before launch.")
+        assertNativeOnlyMenu(items)
+        val (_, expanded) = selectAll(provider, items, TextContextMenuKeys.SelectAllKey)
+        resetClipboard()
+        invokeMenuItem(provider, expanded.item(TextContextMenuKeys.CopyKey))
+        assertEquals("Check Weekly 周报 before launch.", awaitClipboardUpdate())
+    }
+
+    @Test
     fun gapAndNoteUseBodyTextAndCopyTheOriginalToken() {
         val name = "Weekly 周报"
         val raw = "@$name"
