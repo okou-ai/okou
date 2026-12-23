@@ -13,6 +13,8 @@ import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.PaneReadFeedback
+import ai.okou.android.PaneReadSnackbarHost
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
@@ -22,6 +24,7 @@ import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.WorkspaceDetailMaxContentWidth
 import ai.okou.android.WorkspaceDetailTopBar
+import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
@@ -118,6 +121,8 @@ fun ConnectorDetails(
     val entry = detail?.entry ?: preview
     val inset = workspaceDetailHorizontalInset(wide)
     val topPadding = workspaceDetailTopPadding(wide)
+    val detailSnackbar = remember { SnackbarHostState() }
+    WorkspaceFeedbackTimeout(detailSnackbar)
     val showSkeleton =
         entry == null &&
             detailFailure == null &&
@@ -132,6 +137,7 @@ fun ConnectorDetails(
                 )
             }
             ConnectorDetailEmptyBody(
+                snackbar = detailSnackbar,
                 detailFailure = detailFailure,
                 detailUnavailable = detailUnavailable,
                 wide = wide,
@@ -446,6 +452,12 @@ fun ConnectorDetails(
             panel != ConnectorPanel.Share &&
             !confirmingDelete &&
             (detailFailure != null || startupRecovery != null)
+    val paneSnackbar = detailSnackbar.takeIf {
+        panel == null && renameEditor == null && !confirmingDelete
+    }
+    if (paneSnackbar != null && entry != null) {
+        PaneReadFeedback(paneSnackbar, announcements, serviceNotices, policyFailureErrors)
+    }
 
     Column(Modifier.fillMaxSize()) {
         if (!wide && onBack != null) {
@@ -472,6 +484,7 @@ fun ConnectorDetails(
         }
         if (earlyEmptyBody) {
             ConnectorDetailEmptyBody(
+                snackbar = paneSnackbar,
                 detailFailure = detailFailure,
                 detailUnavailable = detailUnavailable,
                 wide = wide,
@@ -663,12 +676,10 @@ fun ConnectorDetails(
                         ConnectorDetailSkeleton()
                     }
                 }
-                if (panel == null && renameEditor == null && !confirmingDelete && entry != null) {
-                    ConnectorReadFeedbackHost(
-                        serviceNotices,
-                        announcements,
+                if (paneSnackbar != null) {
+                    PaneReadSnackbarHost(
+                        paneSnackbar,
                         Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
-                        extraErrors = policyFailureErrors,
                     )
                 }
             }
@@ -982,6 +993,7 @@ fun ConnectorDetails(
 
 @Composable
 private fun ConnectorDetailEmptyBody(
+    snackbar: SnackbarHostState?,
     detailFailure: ConnectorReadFailure?,
     detailUnavailable: Boolean,
     wide: Boolean,
@@ -1008,6 +1020,12 @@ private fun ConnectorDetailEmptyBody(
                 )
             startupRecovery != null && !wide -> Box(body) { startupRecovery() }
             showSkeleton -> ConnectorDetailSkeleton(body.padding(top = topPadding))
+        }
+        if (snackbar != null) {
+            PaneReadSnackbarHost(
+                snackbar,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+            )
         }
     }
 }

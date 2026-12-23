@@ -42,7 +42,13 @@ public final class ComputerInput {
 
   public private(set) var format: DesktopFormat
   public private(set) var displays: ComputerDisplays?
-  public private(set) var controlling = false
+  public let clipboard: ViewerClipboard?
+  public private(set) var controlling = false {
+    didSet {
+      guard oldValue != controlling else { return }
+      if controlling { clipboard?.start() } else { clipboard?.close() }
+    }
+  }
   public private(set) var hasVideo = false
   public private(set) var selecting = false
   @ObservationIgnored private var wantsControl: Bool
@@ -55,11 +61,12 @@ public final class ComputerInput {
   private let disconnected: @MainActor @Sendable () -> Void
 
   init(
-    format: DesktopFormat, control: Bool,
+    format: DesktopFormat, control: Bool, clipboard: ViewerClipboard? = nil,
     write: @escaping @Sendable (Data) async throws -> Void,
     disconnected: @escaping @MainActor @Sendable () -> Void
   ) {
     self.format = format
+    self.clipboard = clipboard
     wantsControl = control
     self.write = write
     self.disconnected = disconnected

@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
+import ai.okou.android.completeOnExit
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.rememberArtifactPageState
 import android.os.Build
@@ -138,7 +139,7 @@ class ArtifactLinkPanelTest {
     }
 
     @Test
-    fun linkCopyFailureRetiresQueuedCopyConfirmationBehindAnActiveError() {
+    fun linkCopyFailureRetiresQueuedCopyConfirmationBehindAnActiveError(): Unit =
         ArtifactsTestApi().use { api ->
             val id = "10000000-1000-4000-8000-000000000004"
             val model = model(api)
@@ -175,10 +176,9 @@ class ArtifactLinkPanelTest {
             copyError.assertDoesNotExist()
             copySuccess.assertDoesNotExist()
         }
-    }
 
     @Test
-    fun openingSharePanelCancelsAPendingOverflowCopy() {
+    fun openingSharePanelCancelsAPendingOverflowCopy(): Unit =
         ArtifactsTestApi().use { api ->
             val started = CompletableDeferred<Unit>()
             val cancelled = CompletableDeferred<Unit>()
@@ -188,10 +188,8 @@ class ArtifactLinkPanelTest {
 
                     override suspend fun setClipEntry(clipEntry: ClipEntry?) {
                         started.complete(Unit)
-                        try {
+                        completeOnExit(cancelled) {
                             awaitCancellation()
-                        } finally {
-                            cancelled.complete(Unit)
                         }
                     }
                 }
@@ -206,10 +204,9 @@ class ArtifactLinkPanelTest {
             compose.tag("artifact_share_link_panel").assertIsDisplayed()
             compose.tag("artifact_action_feedback").assertDoesNotExist()
         }
-    }
 
     @Test
-    fun nonInteractiveUnderlayDoesNotPrefetchLinkAccess() {
+    fun nonInteractiveUnderlayDoesNotPrefetchLinkAccess(): Unit =
         ArtifactsTestApi().use { api ->
             val id = "10000000-1000-4000-8000-000000000007"
             val address = "https://app.okou.ai/artifacts/launch.md"
@@ -239,10 +236,9 @@ class ArtifactLinkPanelTest {
             compose.text("Checking access…").assertDoesNotExist()
             assertEquals(1, reads.get())
         }
-    }
 
     @Test
-    fun menuOpenAfterLifecyclePauseRevalidatesInBackgroundWithoutLoading() {
+    fun menuOpenAfterLifecyclePauseRevalidatesInBackgroundWithoutLoading(): Unit =
         ArtifactsTestApi().use { api ->
             val id = "10000000-1000-4000-8000-000000000008"
             val ownerAddress = "https://app.okou.ai/artifacts/launch.md"
@@ -283,7 +279,6 @@ class ArtifactLinkPanelTest {
             }
             compose.text("Share link").assertIsDisplayed()
         }
-    }
 
     private fun setupPrivateWebsite(
         api: ArtifactsTestApi,
@@ -329,51 +324,48 @@ class ArtifactLinkPanelTest {
         clipboard: Clipboard? = null,
         interactive: (() -> Boolean)? = null,
         withFeedback: Boolean = false,
-    ) {
-        compose.setContent {
-            CompositionLocalProvider(
-                LocalClipboard provides (clipboard ?: LocalClipboard.current),
-                LocalDestinationInteractive provides
-                    (interactive?.invoke() ?: LocalDestinationInteractive.current),
-            ) {
-                OkouTheme(dark = false) {
-                    val export =
-                        if (withFeedback) {
-                            val page = rememberArtifactPageState()
-                            rememberArtifactExportControls(
-                                model,
-                                page,
-                                id,
-                                rememberArtifactSaveLauncher(model, page),
-                                null,
-                            )
-                        } else null
-                    Box(Modifier.fillMaxSize()) {
-                        ArtifactLinkControls(
-                            id,
-                            source,
-                            title,
+    ) = compose.setContent {
+        CompositionLocalProvider(
+            LocalClipboard provides (clipboard ?: LocalClipboard.current),
+            LocalDestinationInteractive provides
+                (interactive?.invoke() ?: LocalDestinationInteractive.current),
+        ) {
+            OkouTheme(dark = false) {
+                val export =
+                    if (withFeedback) {
+                        val page = rememberArtifactPageState()
+                        rememberArtifactExportControls(
                             model,
-                            export?.onLinkCopyFeedback ?: {},
-                        ) {
-                            ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
-                        }
-                        if (export != null) {
-                            ArtifactActionFeedback(
-                                export.snackbar,
-                                Modifier.align(Alignment.BottomCenter),
-                            )
-                        }
+                            page,
+                            id,
+                            rememberArtifactSaveLauncher(model, page),
+                            null,
+                        )
+                    } else null
+                Box(Modifier.fillMaxSize()) {
+                    ArtifactLinkControls(
+                        id,
+                        source,
+                        title,
+                        model,
+                        export?.onLinkCopyFeedback ?: {},
+                    ) {
+                        ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
+                    }
+                    if (export != null) {
+                        ArtifactActionFeedback(
+                            export.snackbar,
+                            Modifier.align(Alignment.BottomCenter),
+                        )
                     }
                 }
             }
         }
     }
 
-    private fun awaitMainIdle(condition: () -> Boolean) {
+    private fun awaitMainIdle(condition: () -> Boolean) =
         compose.waitUntil(5_000) {
             shadowOf(Looper.getMainLooper()).idle()
             condition()
         }
-    }
 }

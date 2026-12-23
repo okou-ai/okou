@@ -2,11 +2,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import process from "node:process";
-import {
-  bundleApnsTransport,
-  bundleTaskWorkflow,
-  bundleWorker,
-} from "./worker-modules.mjs";
+import { bundleApnsTransport, bundleWorker } from "./worker-modules.mjs";
 import { workerSchemas } from "./worker-schemas.mjs";
 import { builtins } from "./worker-build-options.mjs";
 
@@ -50,12 +46,7 @@ try {
   }
 
   const apns = await bundleApnsTransport(apiRoot);
-  const tasks = await bundleTaskWorkflow(apiRoot);
-  for (const output of [
-    ...result.outputFiles,
-    ...apns.outputFiles,
-    ...tasks.outputFiles,
-  ]) {
+  for (const output of [...result.outputFiles, ...apns.outputFiles]) {
     await writeFile(output.path, output.contents);
   }
   await writeFile(

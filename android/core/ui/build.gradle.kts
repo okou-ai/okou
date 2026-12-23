@@ -26,14 +26,23 @@ abstract class PrepareBrandFonts : DefaultTask() {
         fileSystem.sync {
             from(sourceFiles)
             into(outputDirectory.dir("font"))
-            rename { if (it == "Geist.ttf") "geist.ttf" else it }
+            rename {
+                when (it) {
+                    "Geist.ttf" -> "geist.ttf"
+                    "GeistMono.ttf" -> "geist_mono.ttf"
+                    else -> it
+                }
+            }
         }
     }
 }
 
 val generateBrandFonts =
     tasks.register<PrepareBrandFonts>("generateBrandFonts") {
-        sourceFiles.from(rootProject.file("../ios/Okou/Resources/Fonts/Geist.ttf"))
+        sourceFiles.from(
+            rootProject.file("../ios/Okou/Resources/Fonts/Geist.ttf"),
+            rootProject.file("../ios/Okou/Resources/Fonts/GeistMono.ttf"),
+        )
         outputDirectory.set(layout.buildDirectory.dir("generated/brand/res"))
     }
 

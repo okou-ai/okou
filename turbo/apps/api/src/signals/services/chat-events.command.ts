@@ -1,4 +1,6 @@
-import type { ApiContinuation } from "../../lib/api-continuation";
+import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
+import type { ChatInputEnqueueCommit } from "./chat-input-enqueue-observation";
+import { publishGetStartedTaskRefresh$ } from "./get-started-task-facts.service";
 import { findBrandGuide } from "@okouai/core/brand-guide-templates";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -9,7 +11,7 @@ import {
 } from "@okouai/db/operations/chat-thread-mutation";
 import { sandboxNodeSources } from "./run-execution-defaults";
 import {
-  workflowAdmissionProgressInsert,
+  workflowTaskSourceEventId,
   workflowTaskQueuedEventInsert,
 } from "./workflow-task-events";
 import { createHash, randomUUID } from "node:crypto";
@@ -22,15 +24,12 @@ import {
   publishCommittedChatThreadEvents$,
 } from "./chat-event-publication.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { apiStartTime$, route$ } from "../context/hono";
+import { apiStartTime$ } from "../context/hono";
 import { db$, writeDb$ } from "../external/db";
 import { cancelRun$ } from "./agent-run-cancellation.service";
 import { notifyBrowserUserActionCallback$ } from "./browser-user-action-callback.service";
 import { touchChatThreadLastMessageAtIndependently$ } from "./chat-event-shared.service";
-import {
-  notifyRunningChatRunOfPendingInput$,
-  pickEnqueuedChatThread$,
-} from "./chat-thread-queue-drain.service";
+import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
 import {
   AUTO_SELECTED_MODEL,
   isAutoSelectedModel,
@@ -115,10 +114,7 @@ import {
 } from "../../lib/generation-template-prompt";
 import { now, nowDate } from "../../lib/time";
 import type { AuthContext } from "../../types/auth";
-import {
-  chatEventsContract,
-  type ProjectFirstInputDestination,
-} from "@okouai/api-contracts/contracts/chat-event-send";
+import type { ProjectFirstInputDestination } from "@okouai/api-contracts/contracts/chat-event-send";
 import { requestIO } from "../context/request-io";
 import { publishThreadListChanged$ } from "../external/realtime";
 import {
@@ -132,7 +128,6 @@ import {
   agentEnvironmentScalarSubquerySql,
   bootstrapEnvironmentRowSchema,
   createAgentRunContextSignals,
-  createAcceptedSendContext,
   materializeBootstrapEnvironmentSnapshot,
   type AgentRunContextSignals,
   preloadAgentRunContext$,
@@ -182,7 +177,7 @@ import {
   hasChatRunSourceAnnotation,
   projectUserMessage,
   repairUserMessageText,
-  userMessagePhysicalFiles,
+  userMessageFileParts,
   withChatRunSourceAnnotation,
   type ChatRunSourceAnnotation,
   withServerSourceAnnotation,
@@ -263,7 +258,6 @@ interface NormalSendRequest {
   readonly orgId: string;
   readonly skipThreadSortTouch?: boolean;
   readonly getStartedWorkflowId?: string;
-  readonly dispatchInRequest?: boolean;
   /**
    * Route-entry time of `POST /api/chat/events`. A run picked by this request
    * for this input is measured from it; other callers omit it.
@@ -700,11 +694,11 @@ interface AttachmentObject {
   readonly owned: PrivateAttachmentRecord | null;
 }
 interface AttachmentLookup {
-  readonly file: ReturnType<typeof userMessagePhysicalFiles>[number];
+  readonly file: ReturnType<typeof userMessageFileParts>[number];
   result?: Awaited<ReturnType<typeof settleIncludingAbort<AttachmentObject>>>;
 }
 interface IncomingAttachmentRecords {
-  readonly files: ReturnType<typeof userMessagePhysicalFiles>;
+  readonly files: ReturnType<typeof userMessageFileParts>;
   readonly voiceIds: readonly string[];
   readonly rows: ReturnType<
     typeof settleIncludingAbort<Map<string, AttachmentRecord>>
@@ -718,7 +712,7 @@ const startIncomingAttachmentRecords$ = command(
     owner: { readonly orgId: string; readonly userId: string },
     signal: AbortSignal,
   ): IncomingAttachmentRecords | undefined => {
-    const files = userMessagePhysicalFiles(userMessage);
+    const files = userMessageFileParts(userMessage);
     const voiceIds = userMessage.parts.flatMap((part) => {
       return part.type === "voice"
         ? part.clips.map((clip) => {
@@ -1756,11 +1750,7 @@ function normalSendFinalWrites(
         normalChatInputWriteGate(after),
       ),
     });
-    writes.push({
-      name: "normal_send_workflow_progress",
-      statement: workflowAdmissionProgressInsert("normal_send_workflow_source"),
-    });
-    after = "normal_send_workflow_progress";
+    after = "normal_send_workflow_source";
   }
   const queue = queuedChatThreadPublicationPlan({
     ...input.queueInput,
@@ -2062,9 +2052,16 @@ const appendNormalSendInput$ = command(
   },
 );
 
-type CommittedSend = Extract<ApiContinuation, { kind: "normal-send" }>;
-type PublishedSend = Omit<CommittedSend, "kind" | "sources" | "lease">;
-interface WebSend extends PublishedSend {
+interface PublishedSend {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly chatThreadId: string;
+  readonly touch: boolean;
+  readonly touchedAt: Date;
+  readonly sortEventId?: string;
+  readonly clientEventId?: string;
+  readonly syncThroughSeqId: number;
+  readonly enqueueCommit: ChatInputEnqueueCommit;
   readonly context: AgentRunContextSignals;
   readonly requestInput: EnqueuedChatInputFacts;
   readonly publishedLease?: PublishedChatThreadLease;
@@ -2098,33 +2095,10 @@ const normalSendThreadTouch$ = command(
     );
   },
 );
-function normalSendPick(input: CommittedSend | WebSend) {
-  if ("requestInput" in input) {
-    return input;
-  }
-  // Only lease identity crosses requests. Older queued sends also enter here.
-  const { orgId, chatThreadId, userId, lease, sources, enqueueCommit } = input;
-  return {
-    orgId,
-    chatThreadId,
-    enqueueCommit,
-    publishedLease: lease
-      ? { ...lease, orgId, userId, chatThreadId }
-      : undefined,
-    context: sources ? createAcceptedSendContext(input, sources) : undefined,
-  };
-}
-
-export const publishEnqueuedNormalSend$ = command(
-  async (
-    { set },
-    input: CommittedSend | WebSend,
-    signal: AbortSignal,
-  ): Promise<void> => {
+const publishEnqueuedNormalSend$ = command(
+  async ({ set }, input: PublishedSend, signal: AbortSignal): Promise<void> => {
     const { syncThroughSeqId } = input;
-    const picked = await settle(
-      set(pickEnqueuedChatThread$, normalSendPick(input), signal),
-    );
+    const picked = await settle(set(pickEnqueuedChatThread$, input, signal));
     signal.throwIfAborted();
     // The pick reobserves active Runs after publication. A busy thread returns
     // none so its running Run is notified; a launch consumes the input and an
@@ -2146,7 +2120,7 @@ export const publishEnqueuedNormalSend$ = command(
         userId: input.userId,
         orgId: input.orgId,
         threadId: input.chatThreadId,
-        ...(syncThroughSeqId !== undefined ? { syncThroughSeqId } : {}),
+        syncThroughSeqId,
       },
       signal,
     );
@@ -2659,7 +2633,7 @@ const captureSendModels$ = command(
 
 const publishPreparedNormalSend$ = command(
   async (
-    { get, set },
+    { set },
     args: NormalSendArgs,
     publication: {
       readonly input: NormalSendInput;
@@ -2678,20 +2652,6 @@ const publishPreparedNormalSend$ = command(
         ? null
         : publication.input.sourceAutonomyBudget,
     );
-    // Only cross-invocation sends need a serializable snapshot. The direct
-    // pick reuses the model graph and the environment captured at enqueue.
-    let sources: CommittedSend["sources"];
-    if (!args.dispatchInRequest) {
-      const [{ providers, rows }, { result: packages }] = await Promise.all([
-        get(context.memberModels$),
-        get(context.executionPackageSources$),
-      ]);
-      signal.throwIfAborted();
-      if (!packages.ok) {
-        throw packages.error;
-      }
-      sources = { providers, rows, packages: packages.value };
-    }
     const committed = await set(
       appendNormalSendInput$,
       args,
@@ -2708,11 +2668,22 @@ const publishPreparedNormalSend$ = command(
     }
     const { createdAt, syncThroughSeqId, enqueueCommit, publishedLease } =
       committed;
+    if (args.getStartedWorkflowId) {
+      requestIO().join(
+        set(
+          publishGetStartedTaskRefresh$,
+          workflowTaskSourceEventId("queued", enqueueCommit.eventId),
+          signal,
+        ),
+      );
+    }
     const send: PublishedSend = {
+      context,
+      requestInput,
+      publishedLease,
       orgId: args.orgId,
       userId: args.userId,
       chatThreadId: thread.threadId,
-      eventId: requestInput.id,
       touch: thread.kind !== "new" && !args.skipThreadSortTouch,
       touchedAt: createdAt,
       sortEventId: args.body.chatThreadSortEventId,
@@ -2720,32 +2691,14 @@ const publishPreparedNormalSend$ = command(
       syncThroughSeqId,
       enqueueCommit,
     };
-    if (args.dispatchInRequest) {
-      // The input is committed. A failed pick must not turn its receipt into
-      // a failed write. Unconsumed inputs remain visible to the queue sweep.
-      const startedAt = performance.now();
-      const result = await settleIncludingAbort(
-        set(
-          publishEnqueuedNormalSend$,
-          { ...send, context, requestInput, publishedLease },
-          signal,
-        ),
-      );
-      signal.throwIfAborted();
-      reportChatEventSideEffect("dispatch", thread.threadId, startedAt, result);
-    } else {
-      requestIO().enqueue({
-        ...send,
-        kind: "normal-send",
-        sources,
-        lease: publishedLease
-          ? {
-              claimId: publishedLease.claimId,
-              queuedAt: publishedLease.queuedAt,
-              claimExpiresAt: publishedLease.claimExpiresAt,
-            }
-          : undefined,
-      });
+    const startedAt = performance.now();
+    const result = await settleIncludingAbort(
+      set(publishEnqueuedNormalSend$, send, signal),
+    );
+    signal.throwIfAborted();
+    reportChatEventSideEffect("dispatch", thread.threadId, startedAt, result);
+    if (!result.ok) {
+      throw result.error;
     }
     return { createdAt };
   },
@@ -3413,9 +3366,6 @@ export const handleSendChatEvent$ = command(
         auth,
         userId: auth.userId,
         orgId: auth.orgId,
-        dispatchInRequest:
-          get(route$).path === chatEventsContract.send.path &&
-          normalSendTriggerSource(auth) === "web",
         requestReceivedAt: get(apiStartTime$),
       },
       signal,

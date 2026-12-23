@@ -185,27 +185,6 @@
       "zoomIn": "Zoom in",
       "zoomOut": "Zoom out"
     },
-    "annotation": {
-      "attach": "Attach marks",
-      "draftOnly": "Marks stay in the draft — you can change them until you send",
-      "inkLabel": "Ink {{color}}",
-      "notePlaceholder": "What should change?",
-      "open": "Annotate",
-      "preparingCopy": "Preparing the marked-up copy of {{filename}}",
-      "redo": "Redo",
-      "removeMark": "Remove mark",
-      "retryCopy": "Retry the marked-up copy of {{filename}}",
-      "subtitle_one": "{{count}} mark",
-      "subtitle_other": "{{count}} marks",
-      "textPlaceholder": "Type here",
-      "tools": {
-        "arrow": "Arrow",
-        "box": "Box",
-        "pen": "Draw",
-        "text": "Text"
-      },
-      "undo": "Undo"
-    },
     "attachments": {
       "cancelUpload": "Cancel upload {{filename}}",
       "download": "Download {{filename}}",
@@ -1990,8 +1969,44 @@
       "wrongMailbox": "Choose the Gmail account shown here and try again."
     },
     "holidayTemplates": {
-      "empty": "Holiday templates are coming soon. You can describe your website below to get started.",
-      "title": "Holiday templates"
+      "aurora": {
+        "description": "Turn the mirrors to light every lantern.",
+        "sample": "Make a mirror puzzle for kids. Reveal a different animal as each lantern lights up.",
+        "title": "Aurora mirrors"
+      },
+      "booth": {
+        "description": "Turn four shots into a vintage photo strip.",
+        "sample": "Make a wedding photo booth. Let guests leave a note for the newlyweds and save a photo strip with the wedding date.",
+        "title": "Christmas photo booth"
+      },
+      "cards": "Make a card",
+      "fill": "Use example",
+      "fireworks": {
+        "description": "Launch fireworks with photos and wishes.",
+        "sample": "Make a New Year countdown over the harbor. At midnight, reveal our team photos and wishes in the fireworks.",
+        "title": "Wish fireworks"
+      },
+      "hint": "What would you like to change?",
+      "open": "Open website",
+      "reference": "Create a website based on {{title}} ({{url}}).",
+      "request": "Your request",
+      "title": "Christmas Studio",
+      "together": {
+        "description": "Write in the snow and light the tree with a friend.",
+        "sample": "Make a snowy playground for my sister and me. When we both hold down the button, light up our childhood home.",
+        "title": "Snow together"
+      },
+      "train": {
+        "description": "Print your wish on a ticket to 2027.",
+        "sample": "Make this a birthday train for my best friend. Show a year of photos at each stop and a birthday letter at the end.",
+        "title": "The last train of 2026"
+      },
+      "tree": {
+        "description": "Hang photos on the tree and add a note.",
+        "sample": "Make a family tree with twelve photos, one for each month. Show a short memory when someone taps a photo.",
+        "title": "Starlit tree"
+      },
+      "tryIt": "Try it"
     },
     "homePage": {
       "getStarted": {
@@ -2402,6 +2417,7 @@
       "keepGoing": "Keep going",
       "keepGoingAt": "Keep going · {{timestamp}}",
       "modelChangedTo": "Model changed to {{model}}",
+      "modelWorkedFor": "{{model}} worked for {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artifact",
       "relatedArtifactCount_other": "{{formattedCount}} artifacts",
       "relatedArtifacts": "Related artifacts",
@@ -6219,6 +6235,9 @@
         "invitationSent": "Invitation sent to {{email}}",
         "invitationUnavailable": "This invitation is no longer available.",
         "left": "You have left the workspace",
+        "logoDecodeFailed": "Could not read the image. Check if the file is damaged.",
+        "logoRejected": "Image upload failed. Choose another image and try again.",
+        "logoUnsupportedType": "Unsupported image format. Use PNG, JPEG, GIF, or WebP.",
         "memberRemoved": "Removed {{email}}",
         "membershipRequestAccepted": "Membership request accepted",
         "membershipRequestRejected": "Membership request rejected",

@@ -26,7 +26,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.Closeable
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -74,9 +73,9 @@ internal fun browserSessionWire(
 }
 
 internal fun browserInputResponse(
+    vararg fields: BrowserUserActionField =
+        arrayOf(browserInputField("name", label = "Display name")),
     state: BrowserUserActionState = BrowserUserActionState.PENDING,
-    fields: List<BrowserUserActionField> =
-        listOf(browserInputField("name", label = "Display name")),
 ) =
     BrowserUserAction(
         requestToken = browserInputRequest.token,
@@ -98,7 +97,7 @@ internal fun browserInputResponse(
         title = "Complete your profile",
         reason = "Enter the requested details to continue.",
         siteOrigin = "https://example.test",
-        fields = fields,
+        fields = fields.asList(),
     )
 
 internal fun browserInputField(
@@ -442,14 +441,6 @@ internal inline fun ComposeTestRule.runWithManualClock(block: () -> Unit) {
         block()
     } finally {
         mainClock.autoAdvance = true
-    }
-}
-
-internal inline fun releaseLatches(vararg latches: CountDownLatch, block: () -> Unit) {
-    try {
-        block()
-    } finally {
-        latches.forEach(CountDownLatch::countDown)
     }
 }
 

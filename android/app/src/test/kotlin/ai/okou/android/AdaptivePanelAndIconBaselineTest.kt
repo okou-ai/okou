@@ -23,8 +23,6 @@ import ai.okou.android.updates.UpdateSheet
 import ai.okou.android.updates.UpdateTransfer
 import ai.okou.android.updates.UpdateUiState
 import ai.okou.android.updates.updateRelease
-import android.os.Looper
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,7 +65,6 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
@@ -91,19 +88,13 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class AdaptivePanelAndIconBaselineTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
 
     @Test
     fun updateSheetUsesSharedSettingsSheetChromeAndTitleLarge() {
@@ -338,8 +329,7 @@ internal class AdaptivePanelAndIconBaselineTest : ComposeRuleFixture {
                 // are only exposed in the unmerged tree because the parent announces the name.
                 val acmeInitials = compose.onAllNodesWithText("A", useUnmergedTree = true)
                 val elanInitial = compose.onAllNodesWithText("É", useUnmergedTree = true)
-                compose.waitUntil("six logo failures and the three fallback initials", 5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
+                waitMainIdle("six logo failures and the three fallback initials", 5_000) {
                     errors.get() >= 6 &&
                         acmeInitials.fetchSemanticsNodes().size == 2 &&
                         elanInitial.fetchSemanticsNodes().size == 1

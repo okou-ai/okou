@@ -7,7 +7,6 @@ import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.projectHistory
 import ai.okou.android.state.DirectoryOpeningRow
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -49,7 +48,6 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -62,17 +60,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w840dp-h820dp", application = TestOkouApplication::class)
-internal class DirectoryReturnFocusTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
 
     @Test
     fun waitsForTheRowAndRestoresItOnlyOnceAcrossLayoutChanges() = compose.withKeyboardInput {
@@ -319,13 +312,11 @@ internal class DirectoryReturnFocusTest : ComposeRuleFixture {
         compose.withKeyboardInput {
             val (rows, transcript) =
                 singleEventTranscript(
-                    HistoryEvent.decode(
-                        historyEventWire(
-                            id = "11111111-1111-4111-8111-111111111111",
-                            seq = 1L,
-                            type = "output.message",
-                            payload = """{"content":"Launch marker 02"}""",
-                        ),
+                    testHistoryEvent(
+                        id = "11111111-1111-4111-8111-111111111111",
+                        seq = 1L,
+                        type = "output.message",
+                        payload = """{"content":"Launch marker 02"}""",
                     ),
                 )
             val missingHitId = "00000000-0000-4000-8000-000000000099"

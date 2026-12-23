@@ -239,3 +239,16 @@ test("connectors-catalog-debounce-001 rapid typing sends only the settled keywor
   await findButton("Connect GitHub");
   expect(requestedKeywords).toStrictEqual(["slack"]);
 });
+
+test("reopening the same directory keyword after leaving mid-search reads the catalog again", async () => {
+  await setupPage({ context, path: "/connectors" });
+  const field = await screen.findByPlaceholderText("Find connectors");
+  fireEvent.change(field, { target: { value: "github" } });
+  window.history.pushState(null, "", "/");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await screen.findByLabelText("Message");
+  window.history.pushState(null, "", "/connectors?keywords=github");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await expect(findButton("Connect GitHub")).resolves.toBeEnabled();
+  expect(screen.getByPlaceholderText("Find connectors")).toHaveValue("github");
+});

@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CommittedSearchInput
-import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouMotion
@@ -352,11 +352,13 @@ internal fun ComposerWorkflowPickerContent(
     catalog: WorkflowRepository,
     pickerState: ComposerSuggestionPickerState,
     refreshOnOpen: Boolean = true,
+    threadId: String? = null,
     select: (ComposerWorkflow) -> Unit,
 ) {
     val interactive = LocalDestinationInteractive.current
     val committedQuery = pickerState.committedQuery
-    if (refreshOnOpen) LaunchedWhenInteractive(catalog) { catalog.refresh() }
+    if (refreshOnOpen)
+        LaunchedWhileInteractive(catalog, threadId) { catalog.showSuggestions(threadId) }
     val state = key(catalog) { catalog.state.collectAsStateWithLifecycle().value }
     val presentation =
         remember(catalog, pickerState, committedQuery) {

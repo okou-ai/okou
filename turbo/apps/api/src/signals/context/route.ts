@@ -1,3 +1,4 @@
+import { requestIO } from "./request-io";
 import type { ClientResponseTransform } from "@okouai/api-contracts/client-transforms/types";
 import { selectClientResponseTransforms } from "@okouai/api-contracts/client-transforms/select";
 import {
@@ -14,24 +15,12 @@ import type { ContentfulStatusCode, StatusCode } from "hono/utils/http-status";
 
 import { monotonicNow, now } from "../../lib/time";
 import { logger } from "../../lib/log";
-import { initHono$, startApiInvocation$, type RequestBodyPolicy } from "./hono";
+import { initHono$, type RequestBodyPolicy } from "./hono";
 import { requestValidation$ } from "./request";
 import { setRootSignal$ } from "./root";
 import { safeSync } from "../utils";
 
 export type SignalRouteHandler<T> = Computed<T> | Command<T, [AbortSignal]>;
-
-/** Each private service request owns a fresh graph without an HTTP context. */
-export function rpcSignalHandler<Args extends unknown[], Result>(
-  handler$: Command<Promise<Result>, [...Args, AbortSignal]>,
-) {
-  return (signal: AbortSignal, ...args: Args) => {
-    const store = createStore();
-    store.set(setRootSignal$, signal);
-    store.set(startApiInvocation$, now());
-    return store.set(handler$, ...args, signal);
-  };
-}
 
 const L = logger("SignalRoute");
 
@@ -166,6 +155,7 @@ export function honoSignalHandler(
       ? store.set(handler$, signal)
       : store.get(handler$));
 
+    await requestIO().finishRequired();
     if (data instanceof Response) {
       return data;
     }

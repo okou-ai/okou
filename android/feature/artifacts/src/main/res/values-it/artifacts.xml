@@ -79,7 +79,6 @@
     <string name="artifact_workspace_link_hint">I membri di %1$s e le persone invitate possono aprire questo link.</string>
     <string name="artifact_workspace_unnamed_hint">I membri dello spazio di lavoro originale e le persone invitate possono aprire questo link.</string>
     <string name="artifact_workspace_role_hint">Scegli un ruolo per sostituire il ruolo precedente dello spazio di lavoro.</string>
-    <string name="artifact_workspace_legacy_hint">Il ruolo precedente dello spazio di lavoro potrebbe consentire le modifiche.</string>
     <string name="artifact_private_from_public_viewer_hint">Solo tu e le persone invitate potete aprire questo link. Gli editor invitati potranno di nuovo apportare modifiche.</string>
     <string name="artifact_public_first_hint">All’inizio il link è di sola lettura, anche per gli editor invitati. Salva prima di scegliere Editor.</string>
     <string name="artifact_workspace_role">Ruolo dei membri</string>

@@ -193,7 +193,7 @@
    *      device pixel appearing at the rim of a filled tile reads as an
    *      antialiasing artifact, not as a state.
    *   2. A mark that overlaps artwork and needs a ring to stay legible against
-   *      whatever is behind it — an annotation pin, a count badge on a preview.
+   *      whatever is behind it — a count badge on a preview.
    *   3. A ring that marks artwork as the product's own and actionable, such as
    *      the account avatar's editable ring, which is never not emphasized.
    *

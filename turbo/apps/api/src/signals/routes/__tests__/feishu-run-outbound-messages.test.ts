@@ -19,7 +19,6 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { integrationsFeishuFileRoutes } from "../integrations-feishu-files";
 import { integrationsFeishuMessageRoutes } from "../integrations-feishu-message";
@@ -258,7 +257,6 @@ async function feishuSender(options: WorkspaceOptions = {}) {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushApiTasksForTest();
     },
     send(body: SendFeishuMessageBody, status: 200 | 400 | 403 | 502 = 200) {
       return accept(

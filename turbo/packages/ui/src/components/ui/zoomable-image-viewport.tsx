@@ -1,9 +1,4 @@
-import {
-  useLayoutEffect,
-  type PointerEventHandler,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { useLayoutEffect, type PointerEventHandler, type Ref } from "react";
 import { TransformComponent } from "react-zoom-pan-pinch";
 import { cn } from "../../lib/utils";
 
@@ -17,7 +12,6 @@ type ZoomableImageViewportProps = {
   readonly imageClassName?: string;
   readonly canvasTestId: string;
   readonly imageTestId: string;
-  readonly overlay?: ReactNode;
   readonly onPointerDown: PointerEventHandler<HTMLDivElement>;
   readonly onLayoutCommit: () => void;
 };
@@ -33,7 +27,6 @@ export function ZoomableImageViewport({
   imageClassName,
   canvasTestId,
   imageTestId,
-  overlay,
   onPointerDown,
   onLayoutCommit,
 }: ZoomableImageViewportProps) {
@@ -77,7 +70,6 @@ export function ZoomableImageViewport({
               imageClassName,
             )}
           />
-          {overlay}
         </div>
       </TransformComponent>
     </div>

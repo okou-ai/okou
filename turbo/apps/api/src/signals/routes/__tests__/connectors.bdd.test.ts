@@ -32,7 +32,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { chatEventsRoutes } from "../chat-events";
@@ -2698,7 +2697,6 @@ describe("connectors BDD", () => {
     expect(base44Re.connectionId).toBe(base44Initial.connectionId);
     expect(slockRe.connectionId).toBe(slockInitial.connectionId);
 
-    await flushApiTasksForTest();
     await expect(
       taskProgress(context, member, "connector"),
     ).resolves.toMatchObject({
@@ -4083,7 +4081,6 @@ describe("connectors BDD", () => {
       "/connectors/github/callback/success",
     );
 
-    await flushApiTasksForTest();
     const after = await connectors.readGithubIntegration(admin);
     expect(after).toMatchObject({
       isConnected: true,
@@ -4272,7 +4269,6 @@ describe("connectors BDD Run flows", () => {
       acceptRunAblyBatchPublish();
       const result = await settleIncludingAbort(async () => {
         await Promise.allSettled([runnerGroupPromise, orgCreatedPromise]);
-        await flushApiTasksForTest();
         const activeRuns = trackedRuns.filter((tracked) => {
           return !tracked.done;
         });
@@ -4313,7 +4309,6 @@ describe("connectors BDD Run flows", () => {
             );
           }
         }
-        await flushApiTasksForTest();
       });
       mockOptionalEnv("RUNNER_DEFAULT_GROUP", previousRunnerGroup);
       clearMockNow();
@@ -4355,7 +4350,6 @@ describe("connectors BDD Run flows", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
       const execution = await runsApi.nextReceivedExecution(runnerGroup);
       const tracked: TrackedConnectorRun = {
         runId: execution.runId,

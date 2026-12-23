@@ -64,8 +64,8 @@ internal fun mentionPanelHeight(anchor: IntRect, appBarHeight: Dp): Int? =
 @Composable
 internal fun currentComposerMentionSource(model: ChatComposerModel): ComposerMentionSource {
     val source = checkNotNull(model.mentionSource)
-    val initial = remember(model) { model.currentMentionSource() }
-    return source.collectAsStateWithLifecycle(initialValue = initial).value
+    val initial = remember(model) { source.current() }
+    return source.changes.collectAsStateWithLifecycle(initialValue = initial).value
 }
 
 @Composable
@@ -128,7 +128,6 @@ internal fun ComposerMentionRows(
             key = {
                 when (val target = it.target) {
                     is ComposerMentionTarget.Chat -> "chat:${target.threadId}"
-                    is ComposerMentionTarget.Computer -> "computer:${target.deviceId}"
                     is ComposerMentionTarget.Project -> "project:${target.projectId}"
                 }
             },

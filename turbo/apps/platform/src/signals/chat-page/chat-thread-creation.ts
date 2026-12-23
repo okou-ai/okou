@@ -1,40 +1,71 @@
-import { command, state } from "ccstate";
-import { createDeferredPromise, type DeferredPromise } from "../utils.ts";
-import { rootSignal$ } from "../root-signal.ts";
+import { command, state, type Command } from "ccstate";
+import { detach, Reason } from "../utils.ts";
+import {
+  finishThreadCreation$,
+  isAwaitingThreadCreation$,
+} from "./optimistic-chat-events.ts";
 
-// The pane can open before POST /chat-threads returns. Its receipt is
-// independent of both message delivery and sidebar event reconciliation.
-const pending$ = state<ReadonlyMap<string, DeferredPromise<void>>>(new Map());
+// The retryable message owns the creation flag. Only a mounted draft has
+// work to resume. A rejected POST never leaves a pending promise behind.
+interface DraftStart {
+  readonly id: string;
+  readonly start$: Command<Promise<void>, [AbortSignal]>;
+  readonly signal: AbortSignal;
+}
 
-export const beginThreadCreation$ = command(({ get, set }, id: string) => {
-  const pending = get(pending$);
-  // A retry of the same client identity completes the original wait.
-  if (pending.has(id)) {
-    return;
-  }
-  const receipt = createDeferredPromise<void>(get(rootSignal$));
-  set(pending$, new Map(pending).set(id, receipt));
-});
+const mounted$ = state<readonly DraftStart[]>([]);
 
-export const confirmThreadCreation$ = command(({ get, set }, id: string) => {
-  const pending = get(pending$);
-  const receipt = pending.get(id);
-  if (!receipt) {
-    return;
-  }
-  const next = new Map(pending);
-  next.delete(id);
-  set(pending$, next);
-  receipt.resolve();
-});
-
-export const waitForThreadCreation$ = command(
-  async ({ get }, id: string, signal: AbortSignal) => {
+export const deferDraftUntilCreated$ = command(
+  (
+    { get, set },
+    id: string,
+    start$: DraftStart["start$"],
+    signal: AbortSignal,
+  ) => {
     signal.throwIfAborted();
-    const receipt = get(pending$).get(id);
-    if (receipt) {
-      await receipt.promise;
-      signal.throwIfAborted();
+    if (!set(isAwaitingThreadCreation$, id)) {
+      return false;
     }
+    const entry = { id, start$, signal };
+    set(mounted$, [...get(mounted$), entry]);
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (get(mounted$).includes(entry)) {
+          set(
+            mounted$,
+            get(mounted$).filter((item) => {
+              return item !== entry;
+            }),
+          );
+        }
+      },
+      { once: true },
+    );
+    return true;
   },
 );
+
+export const confirmThreadCreation$ = command(({ get, set }, id: string) => {
+  if (!set(isAwaitingThreadCreation$, id)) {
+    return;
+  }
+  set(finishThreadCreation$, id);
+  const mounted = get(mounted$);
+  set(
+    mounted$,
+    mounted.filter((entry) => {
+      return entry.id !== id;
+    }),
+  );
+  for (const entry of mounted) {
+    if (entry.id === id && !entry.signal.aborted) {
+      // Ably startup belongs to the pane and must not delay message delivery.
+      detach(
+        set(entry.start$, entry.signal),
+        Reason.Daemon,
+        "created thread draft",
+      );
+    }
+  }
+});

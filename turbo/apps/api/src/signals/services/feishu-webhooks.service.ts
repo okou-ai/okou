@@ -1,3 +1,4 @@
+import { deliverIngress$ } from "./canonical-ingress.service";
 import {
   verifyFeishuEventSignature,
   decryptFeishuEventPayload,
@@ -311,7 +312,11 @@ const admitInboundFeishuMessage$ = command(
     if (!ingress || ingress.status === "processed") {
       return;
     }
-    requestIO().enqueue({ kind: "feishu-ingress", ingressId: ingress.id });
+    await set(
+      deliverIngress$,
+      { kind: "feishu-ingress", ingressId: ingress.id },
+      signal,
+    );
   },
 );
 

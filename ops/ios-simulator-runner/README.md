@@ -49,8 +49,8 @@ before activation. The labels alone do not enforce access control.
    verification, assertions, cancellations and unknown errors after the grant
    cannot trigger a retry.
 5. Linux requires worker and test-step success before the parent imports the
-   result bound to the child ID, parent ID and queue SHA. The gate and publisher
-   accept exactly one producer for each required result. Storage credentials,
+   result bound to the child ID, parent ID and queue SHA. The gate accepts
+   exactly one producer for each required result. Storage credentials,
    signing and releases stay on GitHub. A fresh manual rerun uses hosted capacity.
 
 ## Queue verification
@@ -94,8 +94,8 @@ published results remain bound to the exact queue SHA.
 
 ## Full native mode
 
-With `IOS_MINI_NATIVE=true`, `select-native` offers the complete build before
-the hosted producers start. Changes to package manifests, build configuration,
+With `IOS_MINI_NATIVE=true`, `select-native` offers ordinary queue validation
+before the hosted producers start. Changes to package manifests, build configuration,
 SwiftLint tools, rule sources, fixtures, version pins or lint configuration
 stay hosted. One grant covers the entire job. No grant or a verified
 infrastructure failure selects the original GitHub jobs together, including
@@ -103,9 +103,9 @@ Linux SwiftLint, without a second offer. A compiler, lint or package test
 failure takes precedence over a simultaneous simulator failure.
 
 The worker starts [SwiftLint](../../ios/scripts/ci-swiftlint.sh) while it
-resolves the app's pinned package sources. Package tests, the App build
-followed by simulator tests, and the unsigned device archive run in parallel.
-Debug and Release have separate build roots. The runner's private cache at
+resolves the app's pinned package sources. Package tests run alongside
+the App build and simulator tests. Queued iOS releases use hosted runners.
+The worker never builds a Release archive. Its private cache at
 `~/Library/Caches/okou-ios-native` holds one generation of locked source
 checkouts and Xcode compiler caches. A new job claims that slot inside
 `RUNNER_TEMP` on the same volume. It must match the toolchain and lockfile
@@ -126,12 +126,10 @@ A successful native run can replace the slot. A cold Xcode cache does not
 invalidate the tool. No scan results are cached.
 
 The Linux `build-native-mini` importer checks the exact worker receipt and
-recomputes the inputs for lint, both suites and the archive. It verifies the
-transfer checksum and validates the extracted unsigned archive without any
-publishing credentials.
-The persistent Mac is a trusted compiler for release inputs in this mode.
-The importer cannot establish that a compromised compiler produced honest
-binaries. Keep the machine dedicated and disable routing if its trust changes.
+recomputes the inputs for lint and both test suites. It rejects additional
+files, including device archives. The importer cannot establish that a
+compromised compiler produced honest test results. Keep the machine
+dedicated and disable routing if its trust changes.
 
 ## Stage and verify without routing
 
@@ -181,8 +179,8 @@ parent pin. Check the runner registration, labels and runtime before setting
 and pins whenever either workflow or the guard changes.
 
 After verifying simulator-only routing, enable `IOS_MINI_NATIVE=true` to
-route all four tasks. Check the worker URL from `select-native`, the Linux
-import, publication and the final iOS gate on the same run. Set
+route lint and both test suites. Check the worker URL from `select-native`,
+the Linux import and the final iOS gate on the same run. Set
 `IOS_MINI_NATIVE=false` to return to simulator-only routing.
 Set the ID variable to `0` to keep future dispatches on GitHub. Allow existing
 runs to finish. For a failed worker, follow its URL in the selector log and

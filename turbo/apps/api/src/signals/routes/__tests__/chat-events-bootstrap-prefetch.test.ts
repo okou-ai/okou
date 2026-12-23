@@ -40,7 +40,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -338,7 +337,6 @@ describe("chat-events-bootstrap-prefetch", () => {
         mockOptionalEnv("RUNNER_DEFAULT_GROUP", capturedRunnerGroup);
       }
       context.mocks.ably.publish.mockResolvedValue(undefined);
-      await settleIncludingAbort(flushApiTasksForTest);
 
       const headers = authenticateActor(actor);
       for (const queued of pendingQueuedInputs) {
@@ -378,7 +376,6 @@ describe("chat-events-bootstrap-prefetch", () => {
           });
         }
       }
-      await settleIncludingAbort(flushApiTasksForTest);
     });
 
     mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_bdd_clerk");
@@ -399,7 +396,6 @@ describe("chat-events-bootstrap-prefetch", () => {
           webhookClerkClient.post({ body: "{}", extraHeaders: {} }),
           [200],
         );
-        await flushApiTasksForTest();
         const headers = authenticateActor(actor);
         await accept(
           onboardingCompleteClient.complete({ headers, body: {} }),
@@ -450,7 +446,6 @@ describe("chat-events-bootstrap-prefetch", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
       const events = await listThreadEvents(headers, sent.body.threadId);
       const runId = userMessages(events).find((message) => {
         return (
@@ -497,7 +492,6 @@ describe("chat-events-bootstrap-prefetch", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
       const waiting = await listThreadEvents(headers, sent.body.threadId);
       expect(
         userMessages(waiting).filter((message) => {
@@ -511,7 +505,6 @@ describe("chat-events-bootstrap-prefetch", () => {
         threadId: sent.body.threadId,
         clientEventId,
         async launchedRun() {
-          await flushApiTasksForTest();
           const events = await listThreadEvents(
             authenticateActor(actor),
             sent.body.threadId,
@@ -557,7 +550,6 @@ describe("chat-events-bootstrap-prefetch", () => {
         [200],
       );
       completedRuns.add(target.runId);
-      await flushApiTasksForTest();
     }
 
     return {
@@ -1044,7 +1036,6 @@ describe("chat-events-bootstrap-prefetch", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
 
       const polled = await accept(
         runnersSteerClient.next({

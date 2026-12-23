@@ -2,7 +2,7 @@ import { accessDurations } from "@okouai/api-contracts/validators/computer-acces
 import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import type {
-  RemoteDeviceDirectoryItem,
+  RemoteDirectoryDevice,
   RemoteServicePolicy,
   RemoteServiceChange,
 } from "@okouai/api-contracts/contracts/remote-devices";
@@ -101,7 +101,7 @@ export function serviceSummary(services: RemoteServicePolicy[], time: number) {
   });
 }
 
-type DeviceProps = { readonly device: RemoteDeviceDirectoryItem };
+type DeviceProps = { readonly device: RemoteDirectoryDevice };
 
 export function ServiceChoices({
   device,

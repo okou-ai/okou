@@ -92,6 +92,8 @@ data class ComputerStreamGrant(
 @Serializable
 enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
     @SerialName("desktop") DESKTOP,
+    @SerialName("standalone") STANDALONE,
+    @SerialName("android") ANDROID,
 }
 
 @Serializable
@@ -110,7 +112,6 @@ data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
     val `hostKind`: RemoteDeviceDirectoryDevicesItemConnectionsItemHostKind? = null,
     val `displayName`: String,
     val `lastSeenAt`: String?,
-    val `sshDependencyIds`: List<String>,
 )
 
 @Serializable(with = RemoteDeviceDirectoryDevicesItemSharingSerializer::class)

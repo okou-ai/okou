@@ -253,6 +253,7 @@ fun ArtifactExportFeedback(
                 }
             } else null,
         ),
+        snackbar = snackbar,
     ) {
         if (saveResult?.second == ArtifactSaveResult.Saved) {
             PaneFeedbackResult(snackbar, saveResult, stringResource(R.string.artifact_saved)) {

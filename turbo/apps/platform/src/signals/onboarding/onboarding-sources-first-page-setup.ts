@@ -2,6 +2,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { discardRetiredTaskLink$ } from "../prompt-page/retired-task-link.ts";
 import { OnboardingCapabilitiesPage } from "../../views/onboarding-sources-first/onboarding-capabilities-page.tsx";
+import { onboardingPasskey$ } from "./onboarding-passkey.ts";
 import { startOnboardingCapabilitiesDiscovery$ } from "./onboarding-capabilities.ts";
 import { command, computed, type Command } from "ccstate";
 import { createElement, type ComponentType } from "react";
@@ -188,6 +189,7 @@ function createSourcesFirstPageSetup(
 
     if (config.step === "capabilities") {
       set(startOnboardingCapabilitiesDiscovery$, signal);
+      set(get(onboardingPasskey$).startCheck$, signal);
     }
     // The two plans share the final route, but only the standard plan
     // recommends a task and subscribes to its generation job.

@@ -36,6 +36,7 @@ import {
   listThreadBoundWorkflowAutomations$,
   listWorkspaceWorkflowAutomations$,
   loadWorkflowAutomations$,
+  publishThreadBoundWorkflowAutomationChanged$,
   revealWorkflowWebhookSecret$,
   updateWorkflowAutomation$,
   type AutomationResult,
@@ -433,6 +434,12 @@ const updateAutomationInner$ = command(
     );
     signal.throwIfAborted();
     if (result.kind === "ok") {
+      await set(
+        publishThreadBoundWorkflowAutomationChanged$,
+        { userId: result.summary.ownerUserId, orgId: auth.orgId },
+        result.summary.chatThreadId,
+      );
+      signal.throwIfAborted();
       return { status: 200 as const, body: result.summary };
     }
     return automationErrorResponse(result);

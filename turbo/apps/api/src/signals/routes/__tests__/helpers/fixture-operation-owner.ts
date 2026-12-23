@@ -6,7 +6,7 @@ interface FixtureOperationOwner {
 }
 
 export function createFixtureOperationOwner(
-  teardown: () => Promise<unknown>,
+  teardown?: () => Promise<unknown>,
   options: {
     readonly beforeDrain?: () => void;
     readonly continueAcceptedOperations?: boolean;
@@ -58,7 +58,7 @@ export function createFixtureOperationOwner(
       await Promise.allSettled(pending);
     }
     drained = true;
-    await teardown();
+    await teardown?.();
   });
 
   return { run };

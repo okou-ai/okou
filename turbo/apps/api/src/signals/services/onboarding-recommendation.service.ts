@@ -957,7 +957,7 @@ export function onboardingRecommendationStatus(args: {
   );
 }
 
-/** The Workflow resumes the committed job. Failed or expired jobs use preset prompts. */
+/** The start request executes the committed job. Failed or expired jobs use preset prompts. */
 export const executeOnboardingRecommendationWork$ = command(
   async (
     { set },

@@ -5,6 +5,15 @@ PR updates `ios/version.txt`, `Config/Shared.xcconfig`, the release manifest, an
 its changelog. Merging that PR creates `ios-v<VERSION>` and runs
 `publish-ios-testflight` in `.github/workflows/release-please.yml`.
 
+`check-ios-release` starts when release-please identifies an iOS version.
+It checks the release's iOS routes against the production schema for the
+serving API commit. If they differ or the snapshot points to another commit,
+it waits for the release API to serve traffic. Both the callback domain and
+Apple's CDN must serve the release's Apple App Site Association document.
+Unrelated server builds and deployments can proceed in parallel. The check
+waits up to 20 minutes for changes to propagate. If it fails, verify the
+serving revision and domain association before rerunning the failed jobs.
+
 Like Desktop, publication uses GitHub-hosted macOS and the existing `production`
 environment approval. No local Mac, Apple account password, external beta review,
 or App Store release submission is part of routine publication. The release job
@@ -49,7 +58,7 @@ In the Max & Zoe, Inc. team (`C5UWSXYB67`):
    | `IOS_PROVISIONING_PROFILE_BASE64`           | Base64 of the main app profile with App Group, production APNs, and Apple sign-in |
    | `IOS_NOTIFICATION_EXTENSION_PROFILE_BASE64` | Base64 of the notification extension distribution profile with the same App Group |
    | `IOS_WIDGETS_EXTENSION_PROFILE_BASE64`      | Base64 of the widget extension distribution profile with the same App Group       |
-   | `IOS_SHARE_EXTENSION_PROFILE_BASE64`      | Base64 of the share extension distribution profile with the same App Group       |
+   | `IOS_SHARE_EXTENSION_PROFILE_BASE64`        | Base64 of the share extension distribution profile with the same App Group        |
 
    Before storing the PKCS#12 export, verify it with macOS `security import`
    in a disposable keychain and confirm that it lists the Apple Distribution
@@ -157,10 +166,10 @@ Xcode upload validation still applies to the final distribution build.
 
 [Archive promotion](ARCHIVE_PROMOTION.md) defines the exact input fingerprints,
 prior-test evidence, immutable shared artifact storage/readiness, and release-target
-mapping. Ordinary merge groups run simulator tests and build unsigned Release
-archives. Release-only groups reuse that archive and its tests only after
-verifying matching prior merge-group records; missing records or mixed groups run
-the complete native path. Publication stamps the release version and build
+mapping. Ordinary queue entries run tests without publishing an archive.
+Only a queued iOS release builds and publishes an unsigned Release archive.
+A metadata-only release can reuse verified simulator evidence for identical
+inputs. Missing evidence or mixed changes require fresh tests. Publication stamps the release version and build
 number into the promoted archive's bundle metadata. The
 production job requires `release-testflight.sh --archive <unsigned.xcarchive>`.
 Its export-only `--verify-archive` mode remains available and never uploads.

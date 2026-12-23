@@ -71,12 +71,16 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
         let filename = part.filenameSnapshot, !filename.isEmpty,
         let contentType = part.contentType, !contentType.isEmpty
       else { throw ChatError.invalidContract("Attachment identity or metadata is missing.") }
-      return [
-        ChatMessageAttachment(
-          id: id, filename: filename,
-          contentType: part.annotatedFileId == nil ? contentType : "image/png",
-          renderedFileID: part.annotatedFileId)
-      ]
+      if let rendered = part.annotatedFileId {
+        guard !rendered.isEmpty else { throw ChatError.invalidContract("Missing image ID.") }
+        let dot = filename.lastIndex(of: ".")
+        let stem = dot.flatMap { $0 == filename.startIndex ? nil : String(filename[..<$0]) }
+        return [
+          ChatMessageAttachment(
+            id: rendered, filename: (stem ?? filename) + ".annotated.png", contentType: "image/png")
+        ]
+      }
+      return [ChatMessageAttachment(id: id, filename: filename, contentType: contentType)]
     }
   }
 
@@ -109,6 +113,9 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
     public let deviceId: String?
     public let projectId: String?
     public let artifactId: String?
+    public let workspaceId: String?
+    public let path: String?
+    public let entryKind: String?
     public var isForwardedChat: Bool { type == "chat_thread" && runId != nil }
     public let runId: String?
     public let workflowId: String?
@@ -121,7 +128,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
     public let source: FeedbackSource?
     public let selectedModel: String?
     public let serviceTier: String?
-    public let annotatedFileId: String?
+    fileprivate let annotatedFileId: String?
     public struct VoiceClip: Decodable, Equatable, Sendable {
       public let fileId: String
     }
@@ -141,11 +148,12 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
         workflowId
       case automationBrief, eventId, range, quote, source, selectedModel, serviceTier,
         annotatedFileId
+      case workspaceId, path, entryKind
       case storedNote = "note"
     }
 
     fileprivate static let noteTypes: Set<String> = [
-      "text", "chat_thread", "project", "artifact", "template", "remote_device"
+      "text", "chat_thread", "project", "artifact", "workspace_file", "template", "remote_device"
     ]
     fileprivate static let messageTypes = noteTypes.union([
       "additional_info", "automation", "feedback", "file", "voice", "model", "source"
@@ -168,10 +176,10 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
         if type == "source", !sourceKinds.contains(try fields.decode(String.self, forKey: .kind)) {
           continue
         }
-        if type == "artifact" {
+        if type == "artifact" || type == "workspace_file" {
           let value = try item.singleValueContainer().decode(MessageJSON.self)
-          guard isArtifactMention(value) else {
-            throw ChatError.invalidContract("Invalid structured artifact mention fields.")
+          guard isMention(value) else {
+            throw ChatError.invalidContract("Invalid structured mention fields.")
           }
         }
         parts.append(try Part(from: item))
@@ -185,12 +193,13 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       filenameSnapshot: String? = nil, workflowName: String? = nil,
       kind: String? = nil, href: String? = nil, clientName: String? = nil,
       threadId: String? = nil, deviceId: String? = nil, projectId: String? = nil,
-      artifactId: String? = nil,
+      artifactId: String? = nil, workspaceId: String? = nil, path: String? = nil,
+      entryKind: String? = nil,
       runId: String? = nil,
       workflowId: String? = nil, automationBrief: String? = nil,
       quote: String? = nil, note: [Part]? = nil, source: FeedbackSource? = nil,
       eventId: String? = nil, range: FeedbackRange? = nil,
-      selectedModel: String? = nil, serviceTier: String? = nil, annotatedFileId: String? = nil
+      selectedModel: String? = nil, serviceTier: String? = nil
     ) {
       self.clips = nil
       self.type = type
@@ -208,6 +217,9 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       self.deviceId = deviceId
       self.projectId = projectId
       self.artifactId = artifactId
+      self.workspaceId = workspaceId
+      self.path = path
+      self.entryKind = entryKind
       self.runId = runId
       self.workflowId = workflowId
       self.automationBrief = automationBrief
@@ -218,7 +230,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       self.source = source
       self.selectedModel = selectedModel
       self.serviceTier = serviceTier
-      self.annotatedFileId = annotatedFileId
+      self.annotatedFileId = nil
     }
 
     public var displayText: String {
@@ -226,20 +238,37 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       case "text": text ?? ""
       case "chat_thread", "artifact", "template": titleSnapshot ?? ""
       case "project": nameSnapshot ?? ""
+      case "workspace_file": "@" + (path ?? "")
       case "remote_device": "@" + (nameSnapshot ?? "")
       case "feedback": "\n" + (quote ?? "") + "\n" + (note ?? []).map(\.displayText).joined() + "\n"
       default: ""
       }
     }
 
-    static func isArtifactMention(_ value: MessageJSON) -> Bool {
+    static func isMention(_ value: MessageJSON) -> Bool {
       guard case .object(let fields) = value else { return false }
-      return fields.count == 3 && fields["type"]?.string == "artifact"
-        && fields["titleSnapshot"]?.string?.isEmpty == false
-        && isArtifactIdentity(fields["artifactId"]?.string)
+      switch fields["type"]?.string {
+      case "artifact":
+        return fields.count == 3 && fields["titleSnapshot"]?.string?.isEmpty == false
+          && isMentionIdentity(fields["artifactId"]?.string)
+      case "project":
+        return fields.count == 3 && isMentionIdentity(fields["projectId"]?.string)
+          && (1...120).contains(fields["nameSnapshot"]?.string?.utf16.count ?? 0)
+      case "workspace_file":
+        return fields.count == 4
+          && isValidPath(
+            workspaceId: fields["workspaceId"]?.string, path: fields["path"]?.string,
+            kind: fields["entryKind"]?.string)
+      default: return false
+      }
     }
 
-    private static func isArtifactIdentity(_ value: String?) -> Bool {
+    private static func isValidPath(workspaceId: String?, path: String?, kind: String?) -> Bool {
+      isMentionIdentity(workspaceId) && (1...4096).contains(path?.utf16.count ?? 0)
+        && (kind == "file" || kind == "directory")
+    }
+
+    private static func isMentionIdentity(_ value: String?) -> Bool {
       guard let uuid = value.flatMap(UUID.init(uuidString:)) else { return false }
       if uuid.uuidString == "00000000-0000-0000-0000-000000000000"
         || uuid.uuidString == "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"
@@ -260,7 +289,9 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
         valid = present(titleSnapshot) && identity(threadId) && (runId == nil || identity(runId))
       case "remote_device": valid = present(nameSnapshot) && identity(deviceId)
       case "project": valid = present(nameSnapshot) && identity(projectId)
-      case "artifact": valid = present(titleSnapshot) && Self.isArtifactIdentity(artifactId)
+      case "workspace_file":
+        valid = Self.isValidPath(workspaceId: workspaceId, path: path, kind: entryKind)
+      case "artifact": valid = present(titleSnapshot) && Self.isMentionIdentity(artifactId)
       case "template": valid = present(titleSnapshot)
       case "automation":
         valid = present(workflowName) && (workflowId == nil || identity(workflowId))

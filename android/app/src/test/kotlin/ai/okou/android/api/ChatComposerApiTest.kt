@@ -16,6 +16,7 @@ import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.plainText
+import ai.okou.android.completedEventWire
 import ai.okou.android.historyEventWire
 import java.io.RandomAccessFile
 import java.util.UUID
@@ -136,10 +137,13 @@ class ChatComposerApiTest {
                     )
                     .jsonObject
             val body =
-                JsonObject(
-                    ai.okou.android.chat.plainDraftDocument("hello") +
-                        mapOf("sync" to sync, "sent" to JsonPrimitive(false)),
-                )
+                Json.parseToJsonElement(
+                        """{"draftUserMessage":{"version":1,"parts":[
+                    {"type":"text","text":"hello"},
+                    {"type":"workspace_file","workspaceId":"$CHAT_PROJECT","path":"docs","entryKind":"directory"}
+                ]},"draftAttachments":null,"sync":$sync,"sent":false}""",
+                    )
+                    .jsonObject
             val writes = CopyOnWriteArrayList<JsonObject>()
             fixture.chats.commandResponse = { request ->
                 writes += Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
@@ -294,7 +298,7 @@ class ChatComposerApiTest {
                         payload =
                             """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Release follow-up"}]}}""",
                     ),
-                    historyEventWire(thread = seeded, type = "run.completed", payload = "null"),
+                    completedEventWire(thread = seeded),
                 )
             fixture.chats.setHistoryEvents(seeded, automationRows)
 

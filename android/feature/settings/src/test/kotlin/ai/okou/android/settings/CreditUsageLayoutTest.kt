@@ -2,7 +2,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -18,8 +17,6 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
@@ -29,17 +26,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
-class CreditUsageLayoutTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
 
     @Test
     fun memberViewOmitsTabsOpensBreakdownSheetAndShowsLoadMoreTailFailure() {
@@ -50,37 +41,31 @@ class CreditUsageLayoutTest {
             onOpenChat = { openedChatId = it },
         )
 
-        compose.onNodeWithText("My usage").assertDoesNotExist()
-        compose.onNodeWithText("Team usage").assertDoesNotExist()
-        compose.onNodeWithText("Total credits", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Couldn’t load more").performScrollTo().assertIsDisplayed()
+        text("My usage").assertDoesNotExist()
+        text("Team usage").assertDoesNotExist()
+        text("Total credits", useUnmergedTree = true).assertIsDisplayed()
+        text("Couldn’t load more").performScrollTo().assertIsDisplayed()
 
         // Navigable thread shows breakdown sheet with Open chat button.
-        compose
-            .onNodeWithText("Quarterly forecast", substring = true)
-            .performScrollTo()
-            .performClick()
+        text("Quarterly forecast", substring = true).performScrollTo().performClick()
         assertModelsBreakdown(stacked = false)
-        compose.onNodeWithText("Claude Sonnet 4", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Data Search", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Open chat").performClick()
+        text("Claude Sonnet 4", useUnmergedTree = true).assertIsDisplayed()
+        text("Data Search", useUnmergedTree = true).assertIsDisplayed()
+        text("Open chat").performClick()
         assertEquals("thread-1", openedChatId)
 
         // Unavailable thread opens breakdown sheet without Open chat button.
-        compose
-            .onNodeWithText("Unavailable thread", substring = true)
-            .performScrollTo()
-            .performClick()
-        compose.onNodeWithText("GPT Image 2", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Open chat").assertDoesNotExist()
-        compose.onNodeWithText("Close").performClick()
+        text("Unavailable thread", substring = true).performScrollTo().performClick()
+        text("GPT Image 2", useUnmergedTree = true).assertIsDisplayed()
+        text("Open chat").assertDoesNotExist()
+        text("Close").performClick()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h800dp-392dpi")
     fun stackedBreakdownAmountAlignsWithItsLabelAtFractionalDensity() {
         renderUsage(state = sampleMineState(loadMoreFailed = false), showTeamTab = false)
-        compose.onNodeWithText("Quarterly forecast").performScrollTo().performClick()
+        text("Quarterly forecast").performScrollTo().performClick()
 
         assertModelsBreakdown(stacked = true)
     }
@@ -119,12 +104,10 @@ class CreditUsageLayoutTest {
             showTeamTab = true,
         )
 
-        compose.onNodeWithText("My usage").assertIsDisplayed()
-        compose.onNodeWithText("Team usage").assertIsDisplayed()
-        compose.onNodeWithText("No active billing period.").assertIsDisplayed()
-        compose
-            .onNodeWithText("Team usage appears once a billing period starts.")
-            .assertIsDisplayed()
+        text("My usage").assertIsDisplayed()
+        text("Team usage").assertIsDisplayed()
+        text("No active billing period.").assertIsDisplayed()
+        text("Team usage appears once a billing period starts.").assertIsDisplayed()
     }
 
     @Test
@@ -149,11 +132,8 @@ class CreditUsageLayoutTest {
             }
         renderUsage(state = state, showTeamTab = false)
 
-        compose
-            .onNodeWithText("Nicht verfügbarer Thread", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-        compose.onNodeWithText("Unavailable thread", substring = true).assertDoesNotExist()
+        text("Nicht verfügbarer Thread", substring = true).performScrollTo().assertIsDisplayed()
+        text("Unavailable thread", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -170,8 +150,8 @@ class CreditUsageLayoutTest {
             showTeamTab = false,
         )
 
-        compose.onNodeWithText("Today").assertIsSelected()
-        compose.onNodeWithText("Billing period").assertIsNotSelected()
+        text("Today").assertIsSelected()
+        text("Billing period").assertIsNotSelected()
     }
 
     @Test
@@ -192,8 +172,8 @@ class CreditUsageLayoutTest {
                 }
             }
         }
-        compose.onNodeWithText("Credit usage in “Acme”").assertIsDisplayed()
-        compose.onNodeWithText("Today").assertIsSelected()
+        text("Credit usage in “Acme”").assertIsDisplayed()
+        text("Today").assertIsSelected()
     }
 
     @Test
@@ -266,10 +246,7 @@ class CreditUsageLayoutTest {
                 model.hide()
             }
             compose.waitForIdle()
-            compose
-                .onNodeWithText("Quarterly forecast", substring = true)
-                .performScrollTo()
-                .assertIsDisplayed()
+            text("Quarterly forecast", substring = true).performScrollTo().assertIsDisplayed()
 
             // Rapid re-entry mid-exit flushes leaveSettings() before the rewound page becomes
             // interactive again; CreditUsagePage must re-enter show() and reload instead of
@@ -304,8 +281,7 @@ class CreditUsageLayoutTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun narrowWidthAndLargeTextStackTeamUsageRowsCleanly() {
         renderUsage(state = sampleTeamState(), showTeamTab = true, fontScale = 2f, widthDp = 320)
-        compose
-            .onNodeWithText("Alex Chen")
+        text("Alex Chen")
             .assertHasClickAction()
             .assertTextEquals("Alex Chen", "alex@okou.ai", "120.5")
         compose.assertNoVisualOverflow("Total credits", "Alex Chen", "alex@okou.ai")

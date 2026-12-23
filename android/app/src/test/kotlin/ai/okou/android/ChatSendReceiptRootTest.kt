@@ -63,14 +63,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp",
@@ -390,7 +387,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             CopyOnWriteArrayList(
                 listOf(
                     promptEvent(1, "Start the report"),
-                    historyEventWire(replyId, 2, payload = """{"content":"$reply"}"""),
+                    replyEventWire(replyId, 2, reply),
                     promptEvent(3, steer, id = steerId, run = null),
                 ),
             )
@@ -523,7 +520,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                             provisionalId,
                             payload = replyPayload,
                         ),
-                        historyEventWire(lastEventId, 42, provisionalId, "run.completed", "null"),
+                        completedEventWire(lastEventId, 42, thread = provisionalId),
                     )
                 else emptyList()
             eventRowsResponse(
@@ -797,15 +794,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         id: String = UUID.randomUUID().toString(),
         run: String? = HISTORY_RUN,
         revoke: String? = null,
-    ) =
-        historyEventWire(
-            id,
-            seq,
-            type = "input.prompt",
-            payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
-            run = run,
-            revoke = revoke,
-        )
+    ) = promptEventWire(id, seq, text, run = run, revoke = revoke)
 
     private fun eventRowsResponse(rows: List<String>, lastEventIdJson: String, lastSeqId: Int) =
         jsonResponse(

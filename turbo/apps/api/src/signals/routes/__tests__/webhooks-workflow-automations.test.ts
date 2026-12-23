@@ -30,7 +30,6 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
@@ -505,7 +504,6 @@ describe("POST /api/webhooks/workflow-automations/:token", () => {
           },
         );
         const cleaned = await settleIncludingAbort(async () => {
-          await flushApiTasksForTest();
           if (cleanupState.automationId) {
             await accept(
               automations.delete({
@@ -515,7 +513,6 @@ describe("POST /api/webhooks/workflow-automations/:token", () => {
               }),
               [204, 404],
             );
-            await flushApiTasksForTest();
           }
           for (const runId of acceptedOrder) {
             if (completedRunIds.has(runId)) {
@@ -540,7 +537,6 @@ describe("POST /api/webhooks/workflow-automations/:token", () => {
             );
             completedRunIds.add(runId);
           }
-          await flushApiTasksForTest();
         });
         mockOptionalEnv("RUNNER_DEFAULT_GROUP", previousGroup);
         if (!cleaned.ok) {
@@ -664,7 +660,6 @@ describe("POST /api/webhooks/workflow-automations/:token", () => {
         }),
         [200],
       );
-      await flushApiTasksForTest();
       expect(firstResponse.body).toStrictEqual({
         success: true,
         duplicate: false,
@@ -687,7 +682,6 @@ describe("POST /api/webhooks/workflow-automations/:token", () => {
         }),
         [200],
       );
-      await flushApiTasksForTest();
       expect(retryResponse.body).toStrictEqual({
         success: true,
         duplicate: true,
@@ -723,7 +717,6 @@ describe("POST /api/webhooks/workflow-automations/:token", () => {
           [200],
         ),
       ]);
-      await flushApiTasksForTest();
 
       const sortedConcurrent = concurrentA.body.duplicate
         ? [concurrentB.body, concurrentA.body]

@@ -5,7 +5,7 @@ import {
 } from "./remote-service-permissions.tsx";
 import { openThreadRemote$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 
-import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
+import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { Button } from "@okouai/ui";
 
 import { useLastResolved, useLoadable, useSet } from "ccstate-react";
@@ -32,14 +32,12 @@ export function NodeShortcut({
   threadId,
   time,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
   readonly threadId?: string;
   readonly time: number;
 }) {
   const open = useSet(openThreadRemote$);
-  const paired = device.connections.find((c) => {
-    return c.kind === "desktop";
-  });
+  const paired = device.connections[0];
   const host = useDeviceHost(paired);
   const computers = useLastResolved(computers$);
   const computer = paired && computers?.get(paired.id);

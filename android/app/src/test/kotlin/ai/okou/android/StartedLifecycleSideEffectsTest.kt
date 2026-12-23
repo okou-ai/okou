@@ -61,6 +61,7 @@ import ai.okou.android.chat.RunControlPhase
 import ai.okou.android.chat.RunControlService
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.WorkspaceRenameTarget
+import ai.okou.android.chat.testMailDraftService
 import ai.okou.android.chat.visibleImageState
 import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorMark
@@ -89,7 +90,6 @@ import ai.okou.android.settings.ModelUsageSettings
 import ai.okou.android.settings.PushDiagnosticsSettings
 import android.os.Looper
 import android.webkit.WebView
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -117,11 +117,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.core.view.allViews
 import androidx.lifecycle.Lifecycle
@@ -151,21 +147,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-internal class StartedLifecycleSideEffectsTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
+internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
     @Test
     fun settingsModalDoesNotMountWhileStartedAndStaysMountedAcrossPause() {
         var mounted = false
@@ -199,7 +185,7 @@ internal class StartedLifecycleSideEffectsTest {
             assertTrue(mounted)
             assertEquals(1, mountCount)
         }
-        compose.onNodeWithText("Modal body").assertIsDisplayed()
+        text("Modal body").assertIsDisplayed()
         lifecycle.pauseAndWait()
         compose.runOnIdle {
             assertTrue(mounted)
@@ -225,7 +211,7 @@ internal class StartedLifecycleSideEffectsTest {
     }
 
     @Test
-    fun artifactVisibilityAndChatArtifactSequenceDeferWhileStartedAndResumeOnEntry() {
+    fun artifactVisibilityAndChatArtifactSequenceDeferWhileStartedAndResumeOnEntry(): Unit =
         ChatListApiFixture().use { api ->
             val artifactFixture = ArtifactApiFixture(api).apply { install() }
             val entry =
@@ -254,7 +240,6 @@ internal class StartedLifecycleSideEffectsTest {
                 compose.runOnIdle { assertFalse(model.active) }
             }
         }
-    }
 
     @Test
     fun imageViewerGroupScopesPassiveNeighborPageToStartedLifecycle() {
@@ -327,15 +312,13 @@ internal class StartedLifecycleSideEffectsTest {
         val historyRowReads = AtomicInteger()
         val detailReads = AtomicInteger()
         val runningPrompt =
-            HistoryEvent.decode(
-                historyEventWire(
-                    "10000000-0000-4000-8000-000000000021",
-                    1L,
-                    type = "input.prompt",
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Keep running"}]}}""",
-                    run = HISTORY_RUN,
-                ),
+            testHistoryEvent(
+                "10000000-0000-4000-8000-000000000021",
+                1L,
+                type = "input.prompt",
+                payload =
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Keep running"}]}}""",
+                run = HISTORY_RUN,
             )
         val thread =
             Json.decodeFromString<ChatArchive>(
@@ -466,7 +449,7 @@ internal class StartedLifecycleSideEffectsTest {
         withMailCards(
             testMailDraftService(
                 get = { draft.also { draftReads.incrementAndGet() } },
-                onPart = { _, _ -> png.also { partReads.incrementAndGet() } },
+                part = { _, _, _ -> png.also { partReads.incrementAndGet() } },
             ),
         ) { cards, model ->
             val lifecycle = mountScoped {
@@ -492,7 +475,7 @@ internal class StartedLifecycleSideEffectsTest {
             }
             awaitCondition { draftReads.get() == 1 && partReads.get() == 1 }
             compose.waitUntilAtLeastOneExists(hasContentDescription("Inline chart"), 5_000)
-            val chart = compose.onNodeWithContentDescription("Inline chart").assertIsDisplayed()
+            val chart = desc("Inline chart").assertIsDisplayed()
             lifecycle.pauseAndWait()
             chart.assertIsDisplayed()
             assertEquals(1, partReads.get())
@@ -510,7 +493,7 @@ internal class StartedLifecycleSideEffectsTest {
         var downloadedFile: File? = null
         withMailCards(
             testMailDraftService(
-                onDownloadPart = { _, _, file ->
+                downloadPart = { _, _, file, _ ->
                     downloads.incrementAndGet()
                     file.writeText("Release note")
                     downloadedFile = file
@@ -551,7 +534,7 @@ internal class StartedLifecycleSideEffectsTest {
                 }
             }
             lifecycle.onIdle { assertEquals(0, paths.size) }
-            compose.onNodeWithText("A", useUnmergedTree = true).assertDoesNotExist()
+            text("A", useUnmergedTree = true).assertDoesNotExist()
             lifecycle.resume()
             awaitCondition { "/icon.png" in paths && "/logo.png" in paths }
             lifecycle.pauseAndWait()
@@ -577,7 +560,7 @@ internal class StartedLifecycleSideEffectsTest {
         withHttpsServer({ MockResponse().setResponseCode(500) }) { transport, paths ->
             val logoUrl = transport.server.url("/broken-logo.png").toString()
             val lifecycle = mountScoped { WorkspaceLogo("ws-failed", "Alpha", logoUrl, 32.dp) }
-            val fallback = compose.onNodeWithText("A", useUnmergedTree = true)
+            val fallback = text("A", useUnmergedTree = true)
             lifecycle.onIdle { assertEquals(0, paths.size) }
             fallback.assertDoesNotExist()
             lifecycle.resume()
@@ -649,7 +632,7 @@ internal class StartedLifecycleSideEffectsTest {
     }
 
     @Test
-    fun directConnectorDetailDefersModelClaimWhileStartedAndKeepsOpenAcrossPause() {
+    fun directConnectorDetailDefersModelClaimWhileStartedAndKeepsOpenAcrossPause(): Unit =
         ConnectorApiFixture().use { fixture ->
             compose.withViewModel(
                 "connector model",
@@ -682,7 +665,6 @@ internal class StartedLifecycleSideEffectsTest {
                 awaitCondition { model.isForeground && fixture.overviewRequests.get() > afterOpen }
             }
         }
-    }
 
     @Test
     fun personalInstructionsDefersOpenWhileStartedAndRetainsPanelAcrossPause() {
@@ -742,9 +724,9 @@ internal class StartedLifecycleSideEffectsTest {
                     }
                 }
             }
-        val action = compose.onNodeWithText("Reset action")
-        val popup = compose.onNodeWithTag("workspace_popup")
-        val dialog = compose.onNodeWithText("Delete item?")
+        val action = text("Reset action")
+        val popup = tag("workspace_popup")
+        val dialog = text("Delete item?")
         compose.waitForIdle()
         listOf(action, popup, dialog).forEach { it.assertDoesNotExist() }
         lifecycle.onIdleThenResume {
@@ -958,7 +940,7 @@ internal class StartedLifecycleSideEffectsTest {
                 WorkspaceFeedbackHost(snackbar, Modifier)
                 ObserveCommittedSearchInput(input) { committed += it }
             }
-        val copied = compose.onNodeWithText("Copied")
+        val copied = text("Copied")
         lifecycle.onIdle {
             assertTrue(announcements.contains(42L))
             assertTrue(committed.isEmpty())
@@ -972,10 +954,10 @@ internal class StartedLifecycleSideEffectsTest {
         }
         copied.assertIsDisplayed()
         lifecycle.pauseAndWait()
-        compose.mainClock.advanceTimeBy(6_000)
+        advance(6_000)
         copied.assertIsDisplayed()
         lifecycle.resumeAndWait()
-        compose.mainClock.advanceTimeBy(5_500)
+        advance(5_500)
         copied.assertDoesNotExist()
         compose.runOnIdle { assertNull(resultReceipt) }
     }
@@ -1073,14 +1055,10 @@ internal class StartedLifecycleSideEffectsTest {
             }
         }
 
-    private inline fun withMainScope(block: (CoroutineScope) -> Unit) {
-        val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
-        try {
+    private inline fun withMainScope(block: (CoroutineScope) -> Unit) =
+        withFixtureScope(Job() + Dispatchers.Main.immediate) { scope ->
             block(scope)
-        } finally {
-            scope.cancel()
         }
-    }
 
     private fun withApiScope(block: (ChatListApiFixture, CoroutineScope) -> Unit) =
         ChatListApiFixture().use { api -> withMainScope { block(api, it) } }
@@ -1106,14 +1084,11 @@ internal class StartedLifecycleSideEffectsTest {
     private fun testIdentity() =
         WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
 
-    private fun awaitCondition(condition: () -> Boolean) {
-        compose.waitUntil(5_000) {
-            compose.runOnIdle {
-                shadowOf(Looper.getMainLooper()).idle()
-                condition()
-            }
+    private fun awaitCondition(condition: () -> Boolean) =
+        waitIdle(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            condition()
         }
-    }
 
     private fun testMailDraft(bodyHtml: String, inlineImages: List<MailDraftImage>) =
         MailDraft(
@@ -1135,10 +1110,8 @@ internal class StartedLifecycleSideEffectsTest {
     private fun withMailCards(
         service: MailDraftService,
         block: (ConversationActionCards, MailDraftModel) -> Unit,
-    ) {
-        compose.withViewModelStore { store ->
-            val (cards, mailModel) = compose.runOnUiThread { store.testMailCards(service) }
-            block(cards, mailModel)
-        }
+    ) = compose.withViewModelStore { store ->
+        val (cards, mailModel) = compose.runOnUiThread { store.testMailCards(service) }
+        block(cards, mailModel)
     }
 }

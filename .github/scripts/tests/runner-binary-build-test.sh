@@ -696,4 +696,8 @@ jq -e '(.guestSha256 | keys | sort) == ["guest-alpha", "guest-beta", "guest-gamm
   "${TMPDIR}/per-package-metadata.json" >/dev/null \
   || fail "per-package compile metadata must include all guest binaries"
 
+PATH="${TMPDIR}/bin-per-package:${PATH}" \
+RUNNER_BINARY_ACTUAL_TOOLCHAIN_IMAGE="$RUNNER_BINARY_TOOLCHAIN_IMAGE" \
+  python3 -B "${SCRIPT_DIR}/tests/runner-guest-cache-test.py" "$actual_repo" "$TMPDIR"
+
 echo "runner-binary-build-test: ok"

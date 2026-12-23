@@ -2220,6 +2220,76 @@ data class UpdateWorkflowRequest(
 )
 
 @Serializable
+enum class WorkflowAccessVisibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+}
+
+@Serializable
+enum class WorkflowAccessOrganizationRole {
+    @SerialName("viewer") VIEWER,
+    @SerialName("editor") EDITOR,
+}
+
+@Serializable
+data class WorkflowAccess(
+    val `visibility`: WorkflowAccessVisibility,
+    val `organizationRole`: WorkflowAccessOrganizationRole,
+    val `canEdit`: Boolean,
+    val `canManage`: Boolean,
+)
+
+@Serializable
+enum class UpdateWorkflowAccessRequestVisibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+}
+
+@Serializable
+enum class UpdateWorkflowAccessRequestOrganizationRole {
+    @SerialName("viewer") VIEWER,
+    @SerialName("editor") EDITOR,
+}
+
+@Serializable
+data class UpdateWorkflowAccessRequest(
+    val `visibility`: UpdateWorkflowAccessRequestVisibility,
+    val `organizationRole`: UpdateWorkflowAccessRequestOrganizationRole,
+)
+
+@Serializable
+enum class CreateSkillImportSessionRequestProvider {
+    @SerialName("claudeCode") CLAUDECODE,
+    @SerialName("codex") CODEX,
+}
+
+@Serializable
+data class CreateSkillImportSessionRequest(
+    val `provider`: CreateSkillImportSessionRequestProvider,
+)
+
+@Serializable
+data class SkillImportSessionLimits(
+    val `maxSkillsPerSession`: Long,
+    val `maxInstructionBytes`: Long,
+    val `maxFilesPerSkill`: Long,
+    val `maxFileBytes`: Long,
+    val `maxTotalFileBytes`: Long,
+    val `maxRequestBytes`: Long,
+)
+
+@Serializable
+class SkillImportSession(
+    val `sessionId`: String,
+    val `uploadUrl`: String,
+    val `token`: String,
+    val `expiresAt`: String,
+    val `limits`: SkillImportSessionLimits,
+)
+
+typealias ImportedSkills = List<WorkflowSummary>
+
+@Serializable
 data class WorkspaceWorkflowAutomationsItem(
     val `workflow`: WorkflowSummary,
     val `automation`: WorkflowAutomation,

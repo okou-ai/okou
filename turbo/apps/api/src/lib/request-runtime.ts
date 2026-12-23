@@ -1,4 +1,3 @@
-import type { WakeApiTask } from "./api-continuation";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { R2Bucket } from "@cloudflare/workers-types";
@@ -28,7 +27,7 @@ export interface StorageBindings {
 
 /** Worker request bindings and lifecycle hooks. */
 export interface RequestRuntime {
-  /** Root signal for one HTTP or Workflow invocation. */
+  /** Root signal for one HTTP request. */
   readonly signal: AbortSignal;
   /** Only the private APNs transport may form device-token URLs. */
   readonly apns?: {
@@ -41,7 +40,6 @@ export interface RequestRuntime {
   };
   readonly database: () => ApiDb;
   readonly dbDiagnostics: PgDiagnostics;
-  readonly wakeApiTask?: WakeApiTask;
   readonly traceQuery: (
     name: string,
     execute: (span: RequestQuerySpan) => Promise<unknown>,

@@ -5,6 +5,9 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.instructions.PersonalInstructionsOwner.Connection
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 
 /** A workspace-authorized controller of the application's shared Instructions transaction. */
 class PersonalInstructionsModel(
@@ -13,11 +16,19 @@ class PersonalInstructionsModel(
     private val identity: WorkspaceIdentity,
     authorized: () -> Boolean,
     onFailure: (Exception) -> Unit,
+    realtimeInvalidations: Flow<Unit> = emptyFlow(),
+    foreground: () -> Boolean = { true },
 ) : ViewModel() {
-    private val connection = Connection(service, viewModelScope, authorized, onFailure)
+    private val connection = Connection(service, viewModelScope, authorized, onFailure, foreground)
     private val editor = store.attach(identity, connection)
     val uiState = editor.uiState
     internal val refreshFailureAnnouncement = PaneReadAnnouncements()
+
+    init {
+        viewModelScope.launch {
+            realtimeInvalidations.collect { refreshFromForeground() }
+        }
+    }
 
     fun open(restoring: Boolean = false) = editor.open(connection, restoring)
 

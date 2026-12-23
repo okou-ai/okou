@@ -5,7 +5,17 @@
  * compile-time type checking for request/response shapes.
  */
 import { computed } from "ccstate";
+import {
+  chatThreadDraftContract,
+  chatThreadEventsContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/client/chat-threads";
+import { composerDraftContract } from "@okouai/api-contracts/client/composer-draft";
+import { modelsV2Contract } from "@okouai/api-contracts/client/models";
+import { projectsContract } from "@okouai/api-contracts/client/projects";
+import { workflowsCollectionContract } from "@okouai/api-contracts/client/workflows";
 import type {
+  ClientRoute,
   ClientRouter,
   InitClientArgs,
   InitClientReturn,
@@ -14,10 +24,10 @@ import { getCapturedPreviewBypassForTarget } from "../lib/preview-bypass-cookie.
 import { resolveApiBaseForTarget } from "./api-base.ts";
 import {
   createAuthedContractClient,
-  type AuthTokenProvider,
+  type RequestAuth,
 } from "./api-client-base.ts";
-import { clerk$ } from "./auth.ts";
-import { readClerkToken } from "./clerk-token.ts";
+import { authenticatedSessionKey, clerk$ } from "./auth.ts";
+import { createSessionTokenRefresh, readClerkToken } from "./clerk-token.ts";
 
 /**
  * Type alias for the factory function returned by `get(apiClient$)`.
@@ -32,18 +42,85 @@ export type ApiClientFactory = <T extends ClientRouter>(
 export interface ApiClientOptions {
   readonly apiBase?: "api";
   /** Pin an exchange to its freshly activated session, or make it unauthenticated. */
-  readonly getToken?: AuthTokenProvider;
+  readonly getToken?: (signal?: AbortSignal) => Promise<string | null>;
+  /** Only a custom provider pinned to the active member can opt into refresh. */
+  readonly refreshToken?: (owner: string) => Promise<string | null>;
   /** Capture request auth state before a token read and validate it afterwards. */
   readonly getTokenGuard?: () => () => void;
 }
 
-function createClerkTokenProvider(
-  clerk: Promise<Parameters<typeof readClerkToken>[0]>,
-): AuthTokenProvider {
-  return async (requestSignal) => {
-    const resolvedClerk = await clerk;
-    requestSignal?.throwIfAborted();
-    return await readClerkToken(resolvedClerk, requestSignal);
+// Match exact contract operations, including the cursor-only POST for event
+// catch-up. A new route (even a GET) must be reviewed before it can be replayed.
+const recoverableReads: readonly ClientRoute[] = Object.freeze([
+  chatThreadsContract.indicators,
+  chatThreadsContract.snapshot,
+  chatThreadsContract.events,
+  chatThreadEventsContract.rows,
+  chatThreadEventsContract.snapshot,
+  chatThreadEventsContract.catchUp,
+  projectsContract.snapshot,
+  projectsContract.events,
+  workflowsCollectionContract.composer,
+  workflowsCollectionContract.recent,
+  chatThreadDraftContract.get,
+  composerDraftContract.get,
+  modelsV2Contract.list,
+]);
+
+function createRequestAuth(
+  clerkPromise: ReturnType<typeof clerk$.read>,
+  forceRefresh: ReturnType<typeof createSessionTokenRefresh>,
+  options?: ApiClientOptions,
+) {
+  return async (
+    canRecover: boolean,
+    signal?: AbortSignal,
+  ): Promise<RequestAuth> => {
+    if (options?.getToken && !options.refreshToken) {
+      return { token: await options.getToken(signal) };
+    }
+    const clerk = await clerkPromise;
+    signal?.throwIfAborted();
+    const owner = canRecover ? authenticatedSessionKey(clerk) : null;
+    const read = () => {
+      return options?.getToken
+        ? options.getToken(signal)
+        : readClerkToken(clerk, signal);
+    };
+    const token = await read();
+    if (!owner || !token) {
+      return { token };
+    }
+    const validate = () => {
+      signal?.throwIfAborted();
+      if (authenticatedSessionKey(clerk) !== owner) {
+        throw new DOMException("Authenticated session changed", "AbortError");
+      }
+    };
+    validate();
+    return {
+      token,
+      recovery: {
+        validate,
+        async refresh() {
+          // Clerk often rotates the token while the browser is waiting.
+          const [current] = await Promise.allSettled([read()]);
+          validate();
+          if (current.status === "rejected") {
+            return null;
+          }
+          if (current.value !== token) {
+            return current.value;
+          }
+          if (options?.refreshToken) {
+            return await options.refreshToken(owner);
+          }
+          return await forceRefresh(owner, () => {
+            return readClerkToken(clerk, undefined, { skipCache: true });
+          });
+        },
+      },
+    };
   };
 }
 
@@ -65,11 +142,13 @@ function createClerkTokenProvider(
  * ```
  */
 export const apiClient$ = computed((get) => {
-  const getToken = createClerkTokenProvider(get(clerk$));
+  const clerk = get(clerk$);
+  const forceRefresh = createSessionTokenRefresh();
   return <T extends ClientRouter>(contract: T, options?: ApiClientOptions) => {
     const apiBaseUrl = resolveApiBaseForTarget(options?.apiBase ?? "api");
     return createAuthedContractClient(contract, {
-      getToken: options?.getToken ?? getToken,
+      recoverableReads,
+      getAuth: createRequestAuth(clerk, forceRefresh, options),
       getTokenGuard: options?.getTokenGuard,
       baseUrl: apiBaseUrl,
       clientVersion: __OKOU_APP_VERSION__,

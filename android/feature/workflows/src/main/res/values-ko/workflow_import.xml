@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_import">스킬 가져오기</string>
+    <string name="workflow_copy_prompt">지침 복사</string>
+    <string name="workflow_copy_again">다시 복사</string>
+    <string name="workflow_import_help">컴퓨터에서 선택한 도구에 지침을 붙여넣으세요. 임시 인증 정보가 포함되어 있으므로 본인 세션에서만 사용하세요.</string>
+    <string name="workflow_waiting">지침이 복사되었습니다. 스킬을 기다리는 중…</string>
+    <string name="workflow_session_expired">세션이 만료되었습니다. 새 지침을 복사하세요.</string>
+    <string name="workflow_imported">비공개 워크플로로 가져옴</string>
+    <string name="workflow_copy_failed">지침을 복사할 수 없습니다. 다시 시도하세요.</string>
+    <string name="workflow_import_results_failed">가져온 스킬을 새로고침할 수 없습니다.</string>
+</resources>

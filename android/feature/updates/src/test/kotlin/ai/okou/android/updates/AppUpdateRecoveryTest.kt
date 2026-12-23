@@ -1,13 +1,10 @@
 package ai.okou.android.updates
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -35,12 +32,11 @@ class AppUpdateRecoveryTest {
         createOwner(service, store).use { owner ->
             runCurrent()
             assertEquals(listOf(selected), service.recoveredReleases)
-            owner.requireUpdate(RequiredUpdate(latest.version))
-            runCurrent()
+            requireNow(owner, latest.version)
             assertTrue(owner.required.value)
-            assertEquals(latest.version, owner.state.value.minimum)
-            assertNull(owner.state.value.selectedRelease)
-            assertFalse(owner.state.value.canInstall)
+            assertEquals(latest.version, owner.ui.minimum)
+            assertNull(owner.ui.selectedRelease)
+            assertFalse(owner.ui.canInstall)
             assertEquals(0, service.checks)
             assertEquals(
                 saved.copy(blocked = true, minimum = latest.version, target = null),
@@ -49,17 +45,16 @@ class AppUpdateRecoveryTest {
 
             createOwner(ControlledUpdates(), MemoryUpdateStore(store.record)).use { restarted ->
                 runCurrent()
-                assertTrue(restarted.state.value.required)
-                assertEquals(latest.version, restarted.state.value.minimum)
-                assertNull(restarted.state.value.selectedRelease)
+                assertTrue(restarted.ui.required)
+                assertEquals(latest.version, restarted.ui.minimum)
+                assertNull(restarted.ui.selectedRelease)
             }
 
-            verification.complete(Unit)
-            runCurrent()
+            release(verification)
             assertNull(owner.installationFile(selected))
-            assertEquals(UpdateTransfer.Idle, owner.state.value.transfer)
-            assertEquals(latest, owner.state.value.candidate)
-            assertTrue(owner.state.value.canDownload)
+            assertEquals(UpdateTransfer.Idle, owner.ui.transfer)
+            assertEquals(latest, owner.ui.candidate)
+            assertTrue(owner.ui.canDownload)
             assertEquals(1, service.checks)
             assertTrue(store.record!!.blocked)
             assertEquals(latest.version, store.record!!.minimum)
@@ -83,14 +78,12 @@ class AppUpdateRecoveryTest {
             }
         createOwner(service, store).use { owner ->
             runCurrent()
-            owner.requireUpdate(RequiredUpdate(latest.version))
-            runCurrent()
-            assertEquals(latest, owner.state.value.displayedRelease)
+            requireNow(owner, latest.version)
+            assertEquals(latest, owner.ui.displayedRelease)
             assertFalse(owner.download(latest))
-            verification.complete(Unit)
-            runCurrent()
-            assertNull(owner.state.value.problem)
-            assertTrue(owner.state.value.canDownload)
+            release(verification)
+            assertNull(owner.ui.problem)
+            assertTrue(owner.ui.canDownload)
             assertEquals(0, service.checks)
         }
     }
@@ -116,21 +109,18 @@ class AppUpdateRecoveryTest {
                 }
             createOwner(service, store).use { owner ->
                 runCurrent()
-                owner.requireUpdate(RequiredUpdate("0.13.0"))
-                runCurrent()
-                assertTrue(owner.state.value.required)
-                assertEquals("0.13.0", owner.state.value.minimum)
+                requireNow(owner, "0.13.0")
+                assertTrue(owner.ui.required)
+                assertEquals("0.13.0", owner.ui.minimum)
                 assertEquals(saved, store.record)
 
-                load.complete(Unit)
-                runCurrent()
+                release(load)
                 val minimum = saved.minimum ?: "0.13.0"
                 assertEquals(saved.copy(blocked = true, minimum = minimum), store.record)
-                assertEquals(minimum, owner.state.value.minimum)
-                assertEquals(selected, owner.state.value.selectedRelease)
-                assertFalse(owner.state.value.canInstall)
-                verification.complete(Unit)
-                runCurrent()
+                assertEquals(minimum, owner.ui.minimum)
+                assertEquals(selected, owner.ui.selectedRelease)
+                assertFalse(owner.ui.canInstall)
+                release(verification)
                 assertEquals(File("verified.apk"), owner.installationFile(selected))
                 assertEquals(0, service.checks)
             }
@@ -156,18 +146,14 @@ class AppUpdateRecoveryTest {
                 checkRejection = ApiFailure.Http(403, null, null, null)
             }
         createOwner(service, store).use { owner ->
-            owner.windowStarted()
-            runCurrent()
-            owner.requireUpdate(RequiredUpdate("0.14.0"))
-            runCurrent()
+            startWindow(owner)
+            requireNow(owner, "0.14.0")
             assertEquals(0, service.checks)
-            verification.complete(Unit)
-            runCurrent()
-            assertEquals(UpdateCheck.Failed, owner.state.value.check)
+            release(verification)
+            assertEquals(UpdateCheck.Failed, owner.ui.check)
             assertEquals(1, service.checks)
 
-            save.complete(Unit)
-            runCurrent()
+            release(save)
             assertEquals(
                 saved.copy(blocked = true, minimum = "0.14.0", target = null),
                 store.record,
@@ -186,24 +172,12 @@ class AppUpdateRecoveryTest {
         val store = MemoryUpdateStore().apply { heldLoad = load }
         val service = ControlledUpdates().apply { failCheck = true }
         createOwner(service, store).use { owner ->
-            owner.requireUpdate(RequiredUpdate("0.13.0"))
-            runCurrent()
+            requireNow(owner, "0.13.0")
             load.completeExceptionally(IOException("disk"))
             runCurrent()
-            assertTrue(owner.state.value.required)
-            assertEquals(UpdateProblem.Storage, owner.state.value.problem)
+            assertTrue(owner.ui.required)
+            assertEquals(UpdateProblem.Storage, owner.ui.problem)
             assertEquals(UpdateRecord("0.12.0", blocked = true, minimum = "0.13.0"), store.record)
         }
     }
-
-    private fun TestScope.createOwner(service: ControlledUpdates, store: MemoryUpdateStore) =
-        AppUpdates(
-            service,
-            store,
-            "0.12.0",
-            35,
-            StandardTestDispatcher(testScheduler),
-            now = { 1_000_000L + testScheduler.currentTime },
-            clock = testScheduler.timeSource,
-        )
 }

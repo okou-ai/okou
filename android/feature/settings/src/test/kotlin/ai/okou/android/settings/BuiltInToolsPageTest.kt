@@ -10,9 +10,9 @@ import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.completeOnExit
 import ai.okou.android.feature.settings.R
 import ai.okou.android.monotonicTimeSource
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -42,9 +42,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToKey
@@ -59,16 +56,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
-class BuiltInToolsPageTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
+internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val keyboard =
         object : InputModeManager {
@@ -95,13 +87,13 @@ class BuiltInToolsPageTest {
                 ToolFixture(onCatalog = { if (fail) http400() else listOf(family) }),
                 nowMillis = { now },
             )
-        val row = compose.onNodeWithText("Financial data").assertIsEnabled()
+        val row = text("Financial data").assertIsEnabled()
         compose.runOnIdle {
             now += 600_001L
             fail = true
             model.refresh()
         }
-        val failure = compose.onNodeWithText("Tools are temporarily unavailable.")
+        val failure = text("Tools are temporarily unavailable.")
         failure.assertIsDisplayed()
         row.assertIsEnabled()
         compose.runOnIdle { model.hidePage() }
@@ -125,21 +117,16 @@ class BuiltInToolsPageTest {
         val model = render(service, nowMillis = { now })
         val imageSection = modelPicker().assertIsEnabled()
         val position = imageSection.getUnclippedBoundsInRoot()
-        val progress =
-            compose.onNodeWithContentDescription(
-                compose.activity.getString(R.string.settings_data_tools),
-            )
-        try {
+        val progress = desc(compose.activity.getString(R.string.settings_data_tools))
+        completeOnExit(finishRefresh) {
             compose.runOnIdle {
                 now = 600_001L
                 model.refresh()
             }
             progress.assertIsDisplayed()
             assertEquals(position, imageSection.getUnclippedBoundsInRoot())
-        } finally {
-            finishRefresh.complete(Unit)
         }
-        compose.onNodeWithText("Tools are temporarily unavailable.").assertIsDisplayed()
+        text("Tools are temporarily unavailable.").assertIsDisplayed()
         progress.assertDoesNotExist()
         assertEquals(position, imageSection.getUnclippedBoundsInRoot())
     }
@@ -164,7 +151,7 @@ class BuiltInToolsPageTest {
         saved.assertDoesNotExist()
         generation.assertIsOff().assertIsFocused()
         assertEquals(bounds, picker.assertIsNotEnabled().getUnclippedBoundsInRoot())
-        compose.onNodeWithText(sunburstLabel).assertIsDisplayed()
+        text(sunburstLabel).assertIsDisplayed()
 
         generation.performClick()
         saved.assertDoesNotExist()
@@ -202,7 +189,7 @@ class BuiltInToolsPageTest {
             .assertDoesNotExist()
         picker.performClick()
         selectable(nanoBananaLabel).performClick()
-        compose.onNodeWithText(nanoBananaLabel).assertIsDisplayed()
+        text(nanoBananaLabel).assertIsDisplayed()
         compose.runOnIdle { assertEquals(listOf("google/gemini-nano-banana-3"), imageChanges) }
 
         compose.runOnIdle { acknowledge.complete(Unit) }
@@ -224,18 +211,18 @@ class BuiltInToolsPageTest {
         val model = renderFailingImage(reject)
         val row = modelPicker()
         val before = row.getUnclippedBoundsInRoot()
-        val pending = compose.onNodeWithContentDescription("Saving…")
+        val pending = desc("Saving…")
 
         row.performClick()
         selectable(nanoBananaLabel).performClick()
         pending.assertDoesNotExist()
-        compose.onNodeWithText(nanoBananaLabel).assertIsDisplayed()
+        text(nanoBananaLabel).assertIsDisplayed()
         assertEquals(before, row.assertIsEnabled().getUnclippedBoundsInRoot())
 
         compose.runOnIdle { reject.complete(Unit) }
         compose.waitUntil { compose.runOnIdle { model.state.value.pendingImage == null } }
         pending.assertDoesNotExist()
-        compose.onNodeWithText(sunburstLabel).assertIsDisplayed()
+        text(sunburstLabel).assertIsDisplayed()
         assertEquals(before, row.getUnclippedBoundsInRoot())
         row.performClick()
         selectable(sunburstLabel).assertIsSelected()
@@ -297,14 +284,14 @@ class BuiltInToolsPageTest {
     @Test
     fun replacementCatalogKeepsTheHiddenSavedModelInTheValueOnly() {
         render(ToolFixture("fal-ai/flux-2-pro"))
-        compose.onNodeWithText("FLUX.2 Pro").assertIsDisplayed()
+        text("FLUX.2 Pro").assertIsDisplayed()
         modelPicker().performClick()
         selectable("FLUX.2 Pro").assertDoesNotExist()
     }
 
     private fun http400(): Nothing = throw ApiFailure.Http(400, null, null, null)
 
-    private fun modelPicker() = compose.onNodeWithText("Image generation model")
+    private fun modelPicker() = text("Image generation model")
 
     private fun imageToggle() = compose.onNode(hasText("Image generation") and isToggleable())
 

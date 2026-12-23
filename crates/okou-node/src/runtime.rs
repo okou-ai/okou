@@ -163,6 +163,23 @@ struct DeviceGrant {
     channel: String,
 }
 
+impl DeviceGrant {
+    fn presence_config(&self, api: ApiClient) -> ably_subscriber::SubscribeConfig {
+        // The standalone host can preserve HTTP failures and cancel in-flight
+        // token requests directly with the subscription.
+        let host_id = self.host_id.clone();
+        let generation = self.generation;
+        ably_subscriber::SubscribeConfig::new(
+            Box::new(move || {
+                let api = api.clone();
+                let host_id = host_id.clone();
+                Box::pin(async move { api.realtime_token(&host_id, generation).await })
+            }),
+            self.channel.clone(),
+        )
+    }
+}
+
 impl Host for Device {
     type Grant = DeviceGrant;
     type State = (Vec<String>, HostPermissions);
@@ -269,7 +286,7 @@ impl Host for Device {
         };
         let listen = async {
             let _ = v3_presence::listen(
-                client.config(grant.channel.clone()),
+                grant.presence_config(self.api.clone()),
                 v3_presence::Host::Device(&client),
                 stop.cancelled(),
             )
@@ -305,19 +322,18 @@ impl Host for Device {
                             }
                         }
                     }
-                    _ => {
-                        let checking = request.route == "v3-access";
-                        if let Err(err) = self
-                            .api
-                            .v3_request(&grant.host_id, grant.generation, request)
-                            .await
-                            && checking
-                            && is_fatal_authority(&err)
-                        {
+                    "v3-access" => match self.api.v3_access(&grant.host_id, grant.generation).await
+                    {
+                        Ok(response) => {
+                            let _ = request.reply.send(response);
+                        }
+                        Err(err) if is_fatal_authority(&err) => {
                             self.node.revoke_all();
                             return Err(err.to_string());
                         }
-                    }
+                        Err(_) => {}
+                    },
+                    _ => {}
                 }
             }
             Ok(())
@@ -450,4 +466,48 @@ fn is_fatal_authority(err: &ApiError) -> bool {
             | ApiError::ConnectionInvalid
             | ApiError::UpgradeRequired { .. }
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use httpmock::prelude::*;
+
+    #[tokio::test]
+    async fn presence_token_preserves_http_status_without_response_body() {
+        let server = MockServer::start_async().await;
+        let api = ApiClient::with_token_manager(
+            server.base_url(),
+            Arc::new(TokenManager::static_token("device-token".into()).unwrap()),
+        )
+        .unwrap();
+        let grant = DeviceGrant {
+            host_id: "host".into(),
+            generation: 7,
+            channel: "ch".into(),
+        };
+        let config = grant.presence_config(api);
+        for status in [403, 503] {
+            let response = server
+                .mock_async(|when, then| {
+                    when.method(POST)
+                        .path("/api/node-tunnel/v3/realtime-token")
+                        .header("authorization", "Bearer device-token")
+                        .json_body(serde_json::json!({"hostId":"host", "connectionGeneration":7}));
+                    then.status(status).body("private error body");
+                })
+                .await;
+            let error = (config.get_token)().await.unwrap_err();
+            assert_eq!(
+                error
+                    .downcast_ref::<ably_subscriber::TokenRequestStatus>()
+                    .unwrap()
+                    .0,
+                status
+            );
+            assert!(!error.to_string().contains("private error body"));
+            response.assert_async().await;
+            response.delete_async().await;
+        }
+    }
 }

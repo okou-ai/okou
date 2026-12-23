@@ -1,4 +1,4 @@
-import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
+import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
 import { computed, type Computed } from "ccstate";
 import { and, eq, isNull } from "drizzle-orm";
 import { db$ } from "../external/db";

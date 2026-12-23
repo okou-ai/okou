@@ -252,6 +252,7 @@ test(
     await assert.rejects(cli("select", ref("Shipping"), "missing"));
     assert.equal(await page.getByLabel("Shipping").inputValue(), "x");
     await cli("select", ref("Shipping"), "y");
+    assert.equal(await cli("get", "value", ref("Shipping")), "y");
     await assert.rejects(cli("press", "Control+Enter"));
     await cli("press", "Enter");
     await cli("check", ref("Receipt"));
@@ -313,6 +314,106 @@ test(
     await assert.rejects(cli("click", stale));
     assert.equal(await page.title(), "Checkout");
     assert.equal(await page.locator("output").textContent(), "");
+    await t.test(
+      "read ordinary controls but keep secrets and user edits private",
+      async () => {
+        await page.route("https://shop.test/fields", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<label>Note<input value="Hello"></label>
+            <label>Details<textarea></textarea></label>
+            <label>Passphrase<input type="password" value="secret"></label>
+            <label>Code<input autocomplete="one-time-code" value="123456"></label>
+            <label>Card<input autocomplete="section-billing cc-number" value="1234"></label>
+            <label>Masked<input style="-webkit-text-security:disc" value="1234"></label>`,
+          }),
+        );
+        await page.goto("https://shop.test/fields");
+        snapshot = await cli("snapshot", "-i");
+        assert.equal(await cli("get", "value", ref("Note")), "Hello");
+        await cli("fill", ref("Details"), "Hello 你好");
+        assert.equal(await cli("get", "value", ref("Details")), "Hello 你好");
+        for (const name of ["Passphrase", "Code", "Card", "Masked"])
+          await assert.rejects(cli("get", "value", ref(name)));
+        await page.bringToFront();
+        await page.getByLabel("Note").press("End");
+        await page.getByLabel("Note").press("!");
+        await page.getByLabel("Note").blur();
+        await draft.bringToFront();
+        await assert.rejects(cli("get", "value", ref("Note")));
+        assert.equal(await page.getByLabel("Note").inputValue(), "Hello!");
+      },
+    );
+
+    await t.test(
+      "hit the intended control after scrolling both axes",
+      async () => {
+        await page.route("https://shop.test/scroll", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<button style="position:absolute;top:3000px;left:2600px"
+            onclick="document.title+='!'">Far away</button>
+            <button style="position:absolute;top:2960px;left:2600px"
+            onclick="document.title+='?'">Nearby</button>
+            <button style="position:absolute;top:2920px;left:2600px">Covered</button>
+            <div style="position:absolute;top:2920px;left:2600px;width:160px;height:32px"
+              onclick="document.title='Wrong target'"></div>`,
+          }),
+        );
+        await page.goto("https://shop.test/scroll");
+        snapshot = await cli("snapshot", "-i");
+        await cli("click", ref("Far away"));
+        assert.equal(await page.title(), "!");
+        await cli("click", ref("Nearby"));
+        assert.equal(await page.title(), "!?");
+        await assert.rejects(cli("click", ref("Covered")));
+        assert.equal(await page.title(), "!?");
+      },
+    );
+
+    await t.test(
+      "a lost click is unconfirmed and the press is not replayed",
+      async () => {
+        await page.route("https://shop.test/disappear", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<button onmousedown="document.title+='!';this.remove()">Disappear</button>`,
+          }),
+        );
+        await page.goto("https://shop.test/disappear");
+        snapshot = await cli("snapshot", "-i");
+        await assert.rejects(
+          cli("click", ref("Disappear")),
+          /delivery unconfirmed/,
+        );
+        assert.equal(await page.title(), "!");
+      },
+    );
+
+    await t.test(
+      "confirm a link once even when it replaces the document",
+      async () => {
+        await page.route("https://shop.test/list", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: '<a href="/next" onclick="window.name+=1">View checkout</a>',
+          }),
+        );
+        await page.goto("https://shop.test/list");
+        snapshot = await cli("snapshot", "-i");
+        await cli("click", ref("View checkout"));
+        await page.waitForURL("https://shop.test/next");
+        assert.equal(await page.evaluate(() => window.name), "1");
+        assert.equal(await cli("get", "title"), "Checkout");
+        snapshot = await cli("snapshot", "-i");
+        await cli("fill", ref("Bill"), "88");
+        assert.equal(await page.getByLabel("Bill").inputValue(), "88");
+        assert.equal(
+          await draft.evaluate(() => document.activeElement.value),
+          "Unsent",
+        );
+      },
+    );
     await cli("close");
     await request("release");
     assert.equal(page.isClosed(), false);

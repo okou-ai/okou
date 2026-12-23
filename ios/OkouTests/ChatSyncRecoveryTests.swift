@@ -8,6 +8,34 @@ import XCTest
 
 @MainActor
 final class ChatSyncRecoveryTests: XCTestCase {
+  func testHistoryBatchRunsOncePerForegroundVisitAfterTheListIsReady() async {
+    let fixture = SyncRecoveryFixture()
+    let store = fixture.workspace(cacheDirectory: CacheTestDirectory(owner: self))
+    defer { await store.close().value }
+    let first = expectation(description: "First foreground history batch")
+    let second = expectation(description: "History batch after backgrounding")
+    fixture.state.value.withLock {
+      $0.onHistoryBatch = { count in
+        if count == 1 { first.fulfill() } else { second.fulfill() }
+      }
+    }
+
+    await store.refresh([.startup])
+    store.setPhase(.active)
+    await fulfillment(of: [first], timeout: 3)
+    store.setPhase(.inactive)
+    store.setPhase(.active)
+    await store.refresh([.realtimeGap])
+    XCTAssertEqual(fixture.state.value.withLock { $0.historyBatches }, 1)
+
+    store.setPhase(.background)
+    store.setPhase(.inactive)
+    store.setPhase(.active)
+    await store.resumePendingRefresh()?.value
+    await fulfillment(of: [second], timeout: 3)
+    XCTAssertEqual(fixture.state.value.withLock { $0.historyBatches }, 2)
+  }
+
   func testContinuityGapAndManualRefreshReadChangesAfterAPreservedResume() async {
     let fixture = SyncRecoveryFixture()
     let store = fixture.workspace()
@@ -166,6 +194,8 @@ private final class SyncRecoveryFixture: Sendable {
   struct Values: Sendable {
     var title = "Saved chat"
     var messages = ["Saved answer"]
+    var historyBatches = 0
+    var onHistoryBatch: (@Sendable (Int) -> Void)?
     var listReads = 0
     var listFailures = 0
     var listOffline = false
@@ -219,7 +249,12 @@ private final class SyncRecoveryFixture: Sendable {
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
       case "/api/chat/events/catch-up":
-        return ChatHTTPResponse(body: #"{"events":{},"notFoundThreads":[]}"#)
+        state.value.withLock {
+          $0.historyBatches += 1
+          $0.onHistoryBatch?($0.historyBatches)
+        }
+        return ChatHTTPResponse(
+          body: #"{"events":{"\#(Self.threadID)":[]},"notFoundThreads":[]}"#)
       case "/api/indicators":
         return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
       case "/api/chat-threads/\(Self.threadID)/event-snapshot":
@@ -252,8 +287,11 @@ private final class SyncRecoveryFixture: Sendable {
   }
 
   @MainActor
-  func workspace() -> WorkspaceStore {
-    WorkspaceStore(client: fixture.client, webURL: fixture.baseURL, readRetrySleep: { _ in })
+  func workspace(cacheDirectory: CacheTestDirectory? = nil) -> WorkspaceStore {
+    let cache = cacheDirectory?.cache(
+      scope: ChatCacheScope(apiBaseURL: fixture.baseURL, userID: "user", workspaceID: "workspace"))
+    return WorkspaceStore(
+      client: fixture.client, webURL: fixture.baseURL, cache: cache, readRetrySleep: { _ in })
   }
 }
 

@@ -31,7 +31,6 @@ import {
 } from "./run-model-changes.ts";
 import {
   buildRunWorkFolding,
-  runWorkExpandedKeys$,
   type RunWorkSection,
 } from "./run-work-folding.ts";
 
@@ -57,6 +56,7 @@ export interface ChatThreadRowSignals {
   readonly model$: Computed<ChatThreadRowModel>;
   /** The row's folded run work is open, by the reader or the held position. */
   readonly runWorkExpanded$: Computed<boolean>;
+  readonly toggleRunWorkExpanded$: Command<void, [string]>;
 }
 
 interface ChatThreadRow extends ChatThreadRowSignals {
@@ -302,12 +302,16 @@ function createChatThreadRow(
   const model$ = computed((get) => {
     return get(internalModel$);
   });
+  const expandedKey$ = state<string | null>(null);
+  const toggleRunWorkExpanded$ = command(({ get, set }, key: string) => {
+    set(expandedKey$, get(expandedKey$) === key ? null : key);
+  });
   const runWorkExpanded$ = computed((get): boolean => {
     const section = get(model$).runWorkSection;
     if (section === null) {
       return false;
     }
-    if (get(runWorkExpandedKeys$).has(section.key)) {
+    if (get(expandedKey$) === section.key) {
       return true;
     }
     // A held reading position inside folded work keeps that work open.
@@ -319,7 +323,7 @@ function createChatThreadRow(
       })
     );
   });
-  return { internalModel$, model$, runWorkExpanded$ };
+  return { internalModel$, model$, runWorkExpanded$, toggleRunWorkExpanded$ };
 }
 
 /**

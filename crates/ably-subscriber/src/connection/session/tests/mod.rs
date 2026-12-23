@@ -111,15 +111,3 @@ fn terminal_channel_states_clear_attach_resume_intent() {
 
     assert_eq!(connection_failed_state.attach_mode(), AttachMode::Clean);
 }
-
-#[test]
-fn token_renewal_failure_marks_failed_at_max_attempts() {
-    let timing = TimingConfig::default();
-    let mut state = SessionState::connected(test_conn_state());
-
-    let result = state.record_failed_token_renewal(1, timing.token_renewal_retry_delay);
-
-    assert!(matches!(result, TokenRenewalFailure::Fatal { failures: 1 }));
-    assert_eq!(state.lifecycle.connection, ConnectionLifecycleState::Failed);
-    assert_eq!(state.attach_mode(), AttachMode::Clean);
-}

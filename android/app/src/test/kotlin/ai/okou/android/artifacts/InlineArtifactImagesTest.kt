@@ -9,6 +9,7 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.isAttachmentArchive
 import ai.okou.android.chat.normalizeAttachmentFilename
 import ai.okou.android.jsonResponse
+import ai.okou.android.releaseLatches
 import ai.okou.android.testPngBytes
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -134,12 +135,10 @@ class InlineArtifactImagesTest {
     }
 
     private suspend fun TestScope.whileBlocked(gate: RequestGate, block: suspend () -> Unit) {
-        try {
+        releaseLatches(gate.release) {
             testScheduler.runCurrent()
             gate.started.await()
             block()
-        } finally {
-            gate.release.countDown()
         }
     }
 

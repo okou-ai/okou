@@ -5,7 +5,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.SessionOutputDelta
-import ai.okou.android.historyEventWire
+import ai.okou.android.testHistoryEvent
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
@@ -75,10 +75,7 @@ class RunOutputModelTest {
         owner.model.receive(target, delta(1, "world"))
         assertEquals("Hello world", owner.model.state.value.messages.single().blocks.single().text)
         // Rendering chooses persistence even before the projection's reconcile callback runs.
-        val row =
-            HistoryEvent.decode(
-                historyEventWire(eventId, 1, payload = """{"content":"Saved answer"}"""),
-            )
+        val row = testHistoryEvent(eventId, 1, payload = """{"content":"Saved answer"}""")
         val transcript =
             projectHistory(
                 HistoryCheckpoint(CHAT_PERSONAL, listOf(row), HistoryCursor(row.id, row.seqId)),
@@ -133,10 +130,7 @@ class RunOutputModelTest {
             RunOutputSignal.Delta(delta(1).value.copy(threadId = "other")),
         )
         assertEquals("prefix", owner.model.state.value.messages.single().blocks.single().text)
-        val terminal =
-            HistoryEvent.decode(
-                historyEventWire("terminal", 1, type = "run.completed", payload = "null"),
-            )
+        val terminal = testHistoryEvent("terminal", 1, type = "run.completed", payload = "null")
         owner.persisted(terminal)
         assertNull(owner.model.target.value)
         owner.model.receive(old, delta(1, "terminal late"))
@@ -190,14 +184,12 @@ class RunOutputModelTest {
         assertEquals(42, owner.model.state.value.messages.size)
         assertEquals(RunOutputPhase.Live, owner.model.state.value.phase)
         val revoked =
-            HistoryEvent.decode(
-                historyEventWire(
-                    "revocation",
-                    1,
-                    type = "control.revoke",
-                    revoke = eventId,
-                    payload = "null",
-                ),
+            testHistoryEvent(
+                "revocation",
+                1,
+                type = "control.revoke",
+                revoke = eventId,
+                payload = "null",
             )
         owner.persisted(revoked)
         assertFalse(owner.model.state.value.messages.any { it.id == eventId })
@@ -295,11 +287,7 @@ class RunOutputModelTest {
             "prefix continuation",
             owner.model.state.value.messages.single().blocks.single().text,
         )
-        owner.persisted(
-            HistoryEvent.decode(
-                historyEventWire("terminal", 1, type = "run.completed", payload = "null"),
-            ),
-        )
+        owner.persisted(testHistoryEvent("terminal", 1, type = "run.completed", payload = "null"))
         assertNull(owner.model.target.value)
         assertTrue(owner.current.controlRunIds(owner.model.state.value).isEmpty())
         assertTrue(owner.model.state.value.messages.isEmpty())

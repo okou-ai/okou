@@ -31,7 +31,7 @@ enum FixtureBodyFields {
     case ("POST", "/api/chat-threads/:id/computer-use-host"), ("POST", "/api/chat/events"):
       return
         !(fields["cloudBrowserEnabled"] as? Bool == true && fields["computerUseHostId"] is String)
-        && message(fields["userMessage"] as? Fields, sending: true)
+        && message(fields["userMessage"] as? Fields)
     case ("PATCH", "/api/chat-drafts/composer"), ("PATCH", "/api/chat-threads/:id/composer-draft"),
       ("PUT", "/api/chat-drafts/composer"), ("PUT", "/api/chat-threads/:id/composer-draft"),
       ("PATCH", "/api/chat-threads/:id"):
@@ -60,10 +60,10 @@ enum FixtureBodyFields {
   private static func draft(_ fields: Fields) -> Bool {
     let document = fields["draftUserMessage"] as? Fields
     let attachments = fields["draftAttachments"] as? [Fields] ?? []
-    return (attachments.isEmpty || document != nil) && message(document, sending: false)
+    return (attachments.isEmpty || document != nil) && message(document)
   }
 
-  private static func message(_ document: Fields?, sending: Bool) -> Bool {
+  private static func message(_ document: Fields?) -> Bool {
     let parts = document?["parts"] as? [Fields] ?? []
     let references = parts.filter { part in
       let type = part["type"] as? String
@@ -82,8 +82,6 @@ enum FixtureBodyFields {
         return (range["end"] as? Int ?? 0) > (range["start"] as? Int ?? 0)
       case "source" where part["kind"] as? String == "mcp":
         return !fixtureTrimmedString(part["clientId"] as? String ?? "").isEmpty
-      case "file" where sending:
-        return (part["annotatedFileId"] == nil) == (part["annotations"] == nil)
       default: return true
       }
     }

@@ -43,7 +43,6 @@ import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { authMeRoutes } from "../auth-me";
 import { chatEventsRoutes } from "../chat-events";
@@ -251,10 +250,6 @@ function createRunTracker() {
     initRuntimeMocks();
     context.mocks.ably.publish.mockResolvedValue(undefined);
     const errors: unknown[] = [];
-    const initialFlush = await settleIncludingAbort(flushApiTasksForTest);
-    if (!initialFlush.ok) {
-      errors.push(initialFlush.error);
-    }
     const pendingCompletions: Promise<unknown>[] = [];
     for (const entry of tracked) {
       if (entry.done) {
@@ -297,10 +292,6 @@ function createRunTracker() {
       if (!completed.ok) {
         errors.push(completed.error);
       }
-    }
-    const finalFlush = await settleIncludingAbort(flushApiTasksForTest);
-    if (!finalFlush.ok) {
-      errors.push(finalFlush.error);
     }
     if (errors.length === 1) {
       throw errors[0];
@@ -442,7 +433,6 @@ async function provisionOrg(actor: ApiTestUser): Promise<void> {
     data: { id: actor.orgId, created_by: actor.userId, created_at: now() },
   });
   await accept(webhooksClerkApi.post({ body: "{}", extraHeaders: {} }), [200]);
-  await flushApiTasksForTest();
 }
 
 async function addPersonalClaudeProvider(actor: ApiTestUser): Promise<void> {
@@ -587,7 +577,6 @@ async function setupNativeRunMember(
       }),
       [201],
     );
-    await flushApiTasksForTest();
     const execution = runner.nextAccepted(beforeCount);
     const trackedEntry = tracker.track(
       sender,
@@ -787,7 +776,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
 
       const execution = runner.nextAccepted(beforeCount);
       tracker.track(actor, execution.runId, execution.sandboxToken);
@@ -975,7 +963,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       ]);
       releaseFirst();
       await sending;
-      await flushApiTasksForTest();
 
       const firstExecution = setup.runner.executionFor(firstRunId);
       setup.tracker.track(setup.actor, firstRunId, firstExecution.sandboxToken);
@@ -1611,7 +1598,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         }),
         [200],
       );
-      await flushApiTasksForTest();
       const cancelled = await runs.readThreadRunOutcome(
         setup.actor,
         launched.threadId,

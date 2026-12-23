@@ -25,7 +25,6 @@ import {
 import { mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadDeleteRoutes } from "../chat-threads-delete";
 import { chatThreadGetRoutes } from "../chat-threads-get";
 import { githubOauthRoutes } from "../github-oauth";
@@ -76,6 +75,15 @@ const GITHUB_APP_PRIVATE_KEY_B64 = Buffer.from(
     format: "pem",
   }),
 ).toString("base64");
+
+function expectNoChatAutomationChange() {
+  const topics = context.mocks.ably.publish.mock.calls.map(([topic]) => {
+    return topic;
+  });
+  expect(topics).not.toContainEqual(
+    expect.stringMatching(/^chatThreadAutomationsChanged:/),
+  );
+}
 
 function setupClients() {
   const mocks = createRouteMocks(context);
@@ -503,7 +511,7 @@ describe("okou workflow automations", () => {
     });
   });
 
-  it("workflow-automations-002 lists thread-bound workflow automations", async () => {
+  it("workflow-automations-002 notifies the delivery chat and lists the edited schedule alongside other rules", async () => {
     const { setupOrgWorkflow, asActor, automations } = setupClients();
     const { actor, workflowId, workflowName } = await setupOrgWorkflow({
       tier: "team",
@@ -560,6 +568,30 @@ describe("okou workflow automations", () => {
     expect(loop.body.chatThreadId).toBe(threadId);
     expect(cron.body.chatThreadId).toBe(threadId);
 
+    context.mocks.ably.publish.mockClear();
+    const updated = await accept(
+      automations.update({
+        headers: AUTH_HEADERS,
+        params: { id: cron.body.id },
+        body: {
+          schedule: {
+            type: "cron",
+            cronExpression: "0 10 * * *",
+            timezone: "UTC",
+          },
+        },
+      }),
+      [200],
+    );
+    expect(updated.body).toMatchObject({
+      chatThreadId: threadId,
+      scheduleSummary: "0 10 * * * (UTC)",
+    });
+    const topic = `chatThreadAutomationsChanged:${threadId}`;
+    expect(channelsPublishedTo(context.mocks, topic)).toStrictEqual([
+      `user-org:${actor.userId}:${actor.orgId}:member`,
+    ]);
+
     const listed = await accept(
       automations.listForChatThread({
         headers: AUTH_HEADERS,
@@ -579,7 +611,7 @@ describe("okou workflow automations", () => {
       id: cron.body.id,
       kind: "schedule",
       chatThreadId: threadId,
-      scheduleSummary: "0 9 * * * (UTC)",
+      scheduleSummary: "0 10 * * * (UTC)",
       workflow: { id: workflowId, name: workflowName },
     });
   });
@@ -810,6 +842,7 @@ describe("okou workflow automations", () => {
       },
     });
 
+    context.mocks.ably.publish.mockClear();
     const updated = await accept(
       automations.update({
         headers: AUTH_HEADERS,
@@ -826,6 +859,7 @@ describe("okou workflow automations", () => {
     );
     expect(updated.body).toMatchObject({
       kind: "schedule",
+      chatThreadId: null,
       nextRunAt: "2026-06-22T08:05:00.000Z",
       schedule: {
         type: "once",
@@ -833,6 +867,7 @@ describe("okou workflow automations", () => {
         timezone: "Asia/Shanghai",
       },
     });
+    expectNoChatAutomationChange();
 
     const [listRes, detailRes] = await Promise.all([
       accept(
@@ -2303,6 +2338,11 @@ describe("okou workflow automations", () => {
       [201],
     );
 
+    const threadId = created.body.chatThreadId;
+    if (!threadId) {
+      throw new Error("Expected GitHub automation to bind a chat thread");
+    }
+    context.mocks.ably.publish.mockClear();
     const updated = await accept(
       automations.update({
         headers: AUTH_HEADERS,
@@ -2332,7 +2372,22 @@ describe("okou workflow automations", () => {
       action: "labeled",
       filters: { labels: ["ready-to-merge"] },
     });
+    const topic = `chatThreadAutomationsChanged:${threadId}`;
+    expect(channelsPublishedTo(context.mocks, topic)).toStrictEqual([
+      `user-org:${actor.userId}:${actor.orgId}:member`,
+    ]);
+    const listed = await accept(
+      automations.listForChatThread({
+        headers: AUTH_HEADERS,
+        params: { threadId },
+      }),
+      [200],
+    );
+    expect(listed.body).toMatchObject([
+      { id: created.body.id, eventConfig: updated.body.eventConfig },
+    ]);
 
+    context.mocks.ably.publish.mockClear();
     await accept(
       automations.update({
         headers: AUTH_HEADERS,
@@ -2350,6 +2405,7 @@ describe("okou workflow automations", () => {
       }),
       [400],
     );
+    expectNoChatAutomationChange();
   });
 
   it("workflow-automations-055 creates and updates GitHub workflow run completed automations", async () => {
@@ -2534,7 +2590,6 @@ describe("okou workflow automations execution", () => {
     actors: readonly ApiTestUser[],
     runnerGroup: string,
   ): Promise<void> {
-    await flushApiTasksForTest();
     const cleanedRunIds = new Set<string>();
     for (let round = 0; round < 5; round++) {
       const dispatches = runsApi.receivedDispatches(runnerGroup);
@@ -2559,7 +2614,6 @@ describe("okou workflow automations execution", () => {
               { authorization: `Bearer ${sandboxToken}` },
               [200],
             );
-            await flushApiTasksForTest();
             cleanedAny = true;
           }
           cleanedRunIds.add(runId);
@@ -2698,7 +2752,6 @@ describe("okou workflow automations execution", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
       const before = await accept(
         automations.list({
           headers: AUTH_HEADERS,
@@ -2809,7 +2862,6 @@ describe("okou workflow automations execution", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
 
       mockNow(new Date("2026-06-28T06:10:00.000Z"));
       const updatedInterval = await accept(
@@ -2915,7 +2967,6 @@ describe("okou workflow automations execution", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
       const firstThreadId = firstTrigger.body.chatThreadId;
 
       const firstEvents = await workflowsBdd.readThreadEvents(firstThreadId);
@@ -2933,7 +2984,6 @@ describe("okou workflow automations execution", () => {
         { authorization: `Bearer ${firstExec.sandboxToken}` },
         [200],
       );
-      await flushApiTasksForTest();
 
       asActor(actor);
       await accept(
@@ -2976,7 +3026,6 @@ describe("okou workflow automations execution", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
       const secondThreadId = secondTrigger.body.chatThreadId;
       expect(secondThreadId).not.toBe(firstThreadId);
 

@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.releaseLatches
 import android.graphics.Color
 import coil3.imageLoader
 import java.io.ByteArrayOutputStream
@@ -36,6 +37,11 @@ import org.robolectric.shadows.ShadowSystemClock
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ArtifactsTestApplication::class)
 class ChatResourcesRefreshTest {
+    private inline fun TestScope.runStep(action: () -> Unit) {
+        action()
+        runCurrent()
+    }
+
     @Test
     fun cachedSectionsKeepTheFreshnessDecisionOfTheirCurrentRead() {
         var now = 1_000_000L
@@ -114,7 +120,7 @@ class ChatResourcesRefreshTest {
                     else artifactJsonResponse(UpdatedCommunications)
                 } else null
             }
-            try {
+            releaseLatches(releaseFirst, releaseFollowUp) {
                 val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
                 val catalog = model.observeCatalog(query)
                 model.setActive(true, query)
@@ -122,8 +128,7 @@ class ChatResourcesRefreshTest {
                 val originalStart = checkNotNull(catalog.value.relatedChats.readStart)
                 ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(300))
                 repeat(3) {
-                    changes.emit(ArtifactCatalogChange(list = true))
-                    runCurrent()
+                    runStep { changes.emit(ArtifactCatalogChange(list = true)) }
                 }
                 assertEquals(originalStart, catalog.value.relatedChats.readStart)
                 assertTrue(started.tryReceive().isFailure)
@@ -143,9 +148,6 @@ class ChatResourcesRefreshTest {
                 runCurrent()
                 assertFalse(catalog.value.relatedChats.checking)
                 assertTrue(started.tryReceive().isFailure)
-            } finally {
-                releaseFirst.countDown()
-                releaseFollowUp.countDown()
             }
         }
 
@@ -174,7 +176,7 @@ class ChatResourcesRefreshTest {
                     else -> null
                 }
             }
-            try {
+            releaseLatches(releaseOriginal) {
                 model.setActive(true, ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL))
                 started.awaitPaths(originalPaths)
                 changes.emit(ArtifactCatalogChange(messageThreads = setOf(TEST_CHAT_PERSONAL)))
@@ -197,8 +199,6 @@ class ChatResourcesRefreshTest {
                     emptyList<RelatedChatResource>(),
                     confirmed.relatedChats.confirmed?.rows(),
                 )
-            } finally {
-                releaseOriginal.countDown()
             }
         }
 
@@ -220,13 +220,12 @@ class ChatResourcesRefreshTest {
                     } else artifactJsonResponse(EmptyRelations)
                 } else null
             }
-            try {
+            releaseLatches(releaseDenial) {
                 val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
                 val catalog = model.observeCatalog(query)
                 model.setActive(true, query)
                 started.awaitPaths(paths)
-                changes.emit(ArtifactCatalogChange(list = true))
-                runCurrent()
+                runStep { changes.emit(ArtifactCatalogChange(list = true)) }
 
                 releaseDenial.countDown()
                 val denied = catalog.first {
@@ -246,8 +245,6 @@ class ChatResourcesRefreshTest {
                     emptyList<RelatedChatResource>(),
                     recovered.relatedChats.confirmed?.rows(),
                 )
-            } finally {
-                releaseDenial.countDown()
             }
         }
 
@@ -360,7 +357,7 @@ class ChatResourcesRefreshTest {
                     else -> null
                 }
             }
-            try {
+            releaseLatches(releaseSecond) {
                 val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
                 model.setActive(true, query)
                 val initial =
@@ -375,24 +372,19 @@ class ChatResourcesRefreshTest {
                 startedSecond.receive()
                 authorized = false
                 releaseSecond.countDown()
-                releasedSecond.receive()
-                runCurrent()
+                runStep { releasedSecond.receive() }
 
                 assertEquals(2, catalogRequests)
                 assertEquals(2, model.observeCatalog(query).value.page?.items?.size)
                 model.save("a1") { ByteArrayOutputStream() }
                 runCurrent()
                 assertNull(model.saveResult.value)
-                model.select("a1")
-                runCurrent()
+                runStep { model.select("a1") }
                 assertNull(model.previewStore.renewMediaAccess("a1"))
                 assertEquals(0, artifactDetailRequests)
                 model.setActive(false)
-                model.setActive(true, query)
-                runCurrent()
+                runStep { model.setActive(true, query) }
                 assertEquals(2, catalogRequests)
-            } finally {
-                releaseSecond.countDown()
             }
         }
     }
@@ -530,8 +522,7 @@ class ChatResourcesRefreshTest {
                     model.setActive(true, all)
                     assertEquals("ALL", gateStarted.receive())
                     // Forwarding the same query must leave the original refresh in flight.
-                    model.query(all.copy(), debounce = false)
-                    runCurrent()
+                    runStep { model.query(all.copy(), debounce = false) }
                     val held = model.observeCatalog(all).value
                     assertEquals(listOf("all-1"), held.page?.items?.map { it.id })
                     assertNull(held.initialReadRound)
@@ -548,8 +539,7 @@ class ChatResourcesRefreshTest {
 
             withCatalogGate(api, "all-3") { backStarted ->
                 model.query(all, debounce = false)
-                backStarted.receive()
-                runCurrent()
+                runStep { backStarted.receive() }
                 assertEquals(
                     listOf("all-2"),
                     model.observeCatalog(all).value.page?.items?.map { it.id },
@@ -571,8 +561,7 @@ class ChatResourcesRefreshTest {
 
             withCatalogGate(api, "all-fresh") { started ->
                 model.setActive(true, all)
-                started.receive()
-                runCurrent()
+                runStep { started.receive() }
                 val reentered = model.observeCatalog(all).value
                 assertNull(reentered.catalog)
                 assertNotNull(reentered.initialReadRound)
@@ -685,8 +674,7 @@ class ChatResourcesRefreshTest {
 
             withCatalogGate(api, "all-resumed") { started ->
                 model.resume()
-                started.receive()
-                runCurrent()
+                runStep { started.receive() }
                 val resumed = model.observeCatalog(all).value
                 assertEquals(listOf("all-1"), resumed.page?.items?.map { it.id })
                 assertNull(resumed.initialReadRound)
@@ -711,8 +699,7 @@ class ChatResourcesRefreshTest {
 
             withCatalogGate(api, "chat-art-2") { started ->
                 model.setActive(true, chatQuery)
-                started.receive()
-                runCurrent()
+                runStep { started.receive() }
                 val held = model.observeCatalog(chatQuery).value
                 assertEquals(listOf("chat-art-1"), held.page?.items?.map { it.id })
                 assertNull(held.initialReadRound)
@@ -751,8 +738,7 @@ class ChatResourcesRefreshTest {
             }
             try {
                 model.setActive(true, chatQuery)
-                relationsStarted.receive()
-                runCurrent()
+                runStep { relationsStarted.receive() }
                 val relatedStart =
                     checkNotNull(model.observeCatalog(chatQuery).value.relatedChats.readStart)
                 assertEquals(Duration.ZERO, relatedStart.elapsedNow())
@@ -760,8 +746,7 @@ class ChatResourcesRefreshTest {
                 assertEquals(5.seconds, relatedStart.elapsedNow())
 
                 model.select(previewId)
-                previewStarted.receive()
-                runCurrent()
+                runStep { previewStarted.receive() }
                 val previewStart =
                     checkNotNull(model.observePreview(previewId).value?.readStartedAt)
                 assertEquals(Duration.ZERO, previewStart.elapsedNow())
@@ -888,9 +873,8 @@ class ChatResourcesRefreshTest {
             "/api/chat-threads/$threadId/relations/communications",
         )
 
-    private suspend fun Channel<String>.awaitPaths(expected: Set<String>) {
+    private suspend fun Channel<String>.awaitPaths(expected: Set<String>) =
         assertEquals(expected, List(expected.size) { receive() }.toSet())
-    }
 
     private suspend fun ArtifactCatalogModel.awaitConfirmedResources(query: ArtifactQuery) =
         observeCatalog(query).first {

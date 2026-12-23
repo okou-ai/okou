@@ -88,6 +88,12 @@ class StatusChatsWidgetSnapshotTest {
             chats = chats,
         )
 
+    private fun confirmedThread() =
+        ChatListUiState(
+            threads = listOf(homeSurfaceChat("t1", "10:00:00", title = "Alpha")),
+            confirmedAt = 1_000L,
+        )
+
     @Test
     fun widgetSizeSelectorsMatchStatusChatsAndQuickCaptureBreakpoints() {
         for ((widthDp, heightDp, expected) in
@@ -121,7 +127,7 @@ class StatusChatsWidgetSnapshotTest {
     fun projectSnapshotOrdersPriorityChatsComputesFullCountsFlagsDraftsAndCapsAtTwelve() {
         val projects =
             listOf(
-                homeSurfaceProject("proj-active", archived = false),
+                homeSurfaceProject("proj-active"),
                 homeSurfaceProject("proj-arch", archived = true),
             )
         val threads = buildList {
@@ -131,33 +137,25 @@ class StatusChatsWidgetSnapshotTest {
                 add(
                     homeSurfaceChat(
                         "unread-$sec",
+                        "10:00:${sec}",
                         title = "Unread $sec",
-                        sortAt = "2026-12-17T10:00:${sec}Z",
                     ),
                 )
             }
-            add(homeSurfaceChat("working-1", title = "Working", sortAt = "2026-12-17T11:00:00Z"))
+            add(homeSurfaceChat("working-1", "11:00:00", title = "Working"))
             add(
-                homeSurfaceChat(
-                    "archived-unread",
-                    sortAt = "2026-12-17T12:00:00Z",
-                    archived = true,
-                ),
+                homeSurfaceChat("archived-unread", "12:00:00", archived = true),
             )
-            add(homeSurfaceChat("muted-unread", sortAt = "2026-12-17T12:01:00Z", muted = true))
-            add(homeSurfaceChat("hidden-unread", sortAt = "2026-12-17T12:02:00Z", hidden = true))
+            add(homeSurfaceChat("muted-unread", "12:01:00", muted = true))
+            add(homeSurfaceChat("hidden-unread", "12:02:00", hidden = true))
             add(
-                homeSurfaceChat(
-                    "archived-project-unread",
-                    sortAt = "2026-12-17T12:03:00Z",
-                    projectId = "proj-arch",
-                ),
+                homeSurfaceChat("archived-project-unread", "12:03:00", projectId = "proj-arch"),
             )
             add(
                 homeSurfaceChat(
                     "active-project-recent",
+                    "09:00:00",
                     title = "  ",
-                    sortAt = "2026-12-17T09:00:00Z",
                     projectId = "proj-active",
                 ),
             )
@@ -208,8 +206,7 @@ class StatusChatsWidgetSnapshotTest {
         var refreshCount = 0
         var clock = 1_000L
         val publisher = publisher(store, onChanged = { refreshCount++ }, clock = { clock })
-        val threads =
-            listOf(homeSurfaceChat("t1", title = "Alpha", sortAt = "2026-12-17T10:00:00Z"))
+        val threads = listOf(homeSurfaceChat("t1", "10:00:00", title = "Alpha"))
 
         publisher.publish(identity, ChatListUiState(threads = threads, confirmedAt = null))
         assertEquals(0, store.writeCount)
@@ -364,16 +361,8 @@ class StatusChatsWidgetSnapshotTest {
             ChatListUiState(
                 threads =
                     listOf(
-                        homeSurfaceChat(
-                            "t-untitled",
-                            title = "  ",
-                            sortAt = "2026-12-17T10:00:00Z",
-                        ),
-                        homeSurfaceChat(
-                            "t-explicit",
-                            title = "New chat",
-                            sortAt = "2026-12-17T09:00:00Z",
-                        ),
+                        homeSurfaceChat("t-untitled", "10:00:00", title = "  "),
+                        homeSurfaceChat("t-explicit", "09:00:00", title = "New chat"),
                     ),
                 confirmedAt = 1_000L,
                 indicators =
@@ -454,12 +443,7 @@ class StatusChatsWidgetSnapshotTest {
         val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
         val publisher =
             publisher(store, onChanged = { refreshes += it }, ioDispatcher = Dispatchers.Unconfined)
-        val confirmed =
-            ChatListUiState(
-                threads =
-                    listOf(homeSurfaceChat("t1", title = "Alpha", sortAt = "2026-12-17T10:00:00Z")),
-                confirmedAt = 1_000L,
-            )
+        val confirmed = confirmedThread()
 
         val publishJob =
             launch(start = CoroutineStart.UNDISPATCHED) { publisher.publish(identity, confirmed) }
@@ -494,12 +478,7 @@ class StatusChatsWidgetSnapshotTest {
         val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
         val publisher =
             publisher(store, onChanged = { refreshes += it }, ioDispatcher = Dispatchers.Unconfined)
-        val confirmed =
-            ChatListUiState(
-                threads =
-                    listOf(homeSurfaceChat("t1", title = "Alpha", sortAt = "2026-12-17T10:00:00Z")),
-                confirmedAt = 1_000L,
-            )
+        val confirmed = confirmedThread()
 
         val firstPublish =
             launch(start = CoroutineStart.UNDISPATCHED) { publisher.publish(identity, confirmed) }

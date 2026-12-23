@@ -142,7 +142,7 @@ the interior, nor by the label, because it sits outside the box. The edge is all
 that is left, and a hairline cannot do it: one device pixel appearing at the rim
 of a filled tile reads as an antialiasing artifact, not as a state. The second is
 a mark laid over artwork that needs a ring to stay legible against whatever is
-behind it, such as an annotation pin or a count badge on a preview. The third is
+behind it, such as a count badge on a preview. The third is
 a ring that marks artwork as the product's own and actionable, such as the
 account avatar's editable ring in `settings-tab.tsx`, which carries no selected
 state because it is never not emphasized. Consumers read it through
@@ -1343,15 +1343,6 @@ for these only for a drawing whose strokes are part of the picture. They live in
 the App token layer until multiple product surfaces need them, then promote to
 `@okouai/ui`.
 Adding a third weight is a token change, not a call-site decision.
-
-`--border-width-annotation-box` (2.5px) sits in the same App layer for the same
-reason: an image annotation is the user's drawing on top of a screenshot, so its
-outline is part of the picture rather than product chrome. It is registered
-despite being read from a `style` prop, because the mark's colour is a genuine
-runtime value — the component composes the colour, the system still owns the
-weight. The numbered pin beside it is chrome laid over artwork, not a drawing,
-so it takes the shared `--border-width-emphasis`. Do not collapse the two: a
-drawing tool's weights must be free to move without touching product chrome.
 
 `white` is not white here. `--color-white` is `hsl(var(--white))`, a
 theme-flipped token that resolves to a near-black in Dark, so a drawing that

@@ -1,6 +1,9 @@
 import { reverificationError } from "@clerk/shared/authorization-errors";
 import { isReverificationCancelledError } from "@clerk/shared/error";
-import { registerReverification$ } from "../signals/reverification.ts";
+import {
+  registerReverification$,
+  reverificationHostRefs$,
+} from "../signals/reverification.ts";
 import {
   ClerkProvider as BaseClerkProvider,
   useReverification,
@@ -77,6 +80,7 @@ export function ClerkOptionsProvider({ children }: { children: ReactNode }) {
 
 function ReverificationHost() {
   const register = useSet(registerReverification$);
+  const refs = useGet(reverificationHostRefs$);
   const verify = useReverification((attempt: { prompted: boolean }) => {
     if (attempt.prompted) {
       return Promise.resolve(true);
@@ -88,6 +92,7 @@ function ReverificationHost() {
     if (!node) {
       return;
     }
+    refs.set(verify, mount);
     register(async () => {
       const [outcome] = await Promise.allSettled([verify({ prompted: false })]);
       if (outcome.status === "rejected") {
@@ -106,8 +111,9 @@ function ReverificationHost() {
       return true;
     });
     return () => {
+      refs.delete(verify);
       register(null);
     };
   };
-  return <span hidden ref={mount} />;
+  return <span hidden ref={refs.get(verify) ?? mount} />;
 }

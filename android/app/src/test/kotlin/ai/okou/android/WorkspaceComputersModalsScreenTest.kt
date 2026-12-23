@@ -1,11 +1,11 @@
 package ai.okou.android
 
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatCacheStore
@@ -36,10 +36,10 @@ import ai.okou.android.remotedevices.WorkspaceMemberSummary
 import ai.okou.android.remotedevices.activeCloudChatRowKey
 import ai.okou.android.remotedevices.computerRowKey
 import ai.okou.android.state.ComputersDirectoryScope
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,11 +58,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -82,21 +78,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp", application = TestOkouApplication::class)
+@Config(qualifiers = "en-rUS-w412dp-h900dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class WorkspaceComputersModalsScreenTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
+internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     private fun buildModel(service: RemoteDeviceDirectoryService) =
         RemoteDeviceDirectoryModel(
             service = service,
@@ -105,6 +93,18 @@ class WorkspaceComputersModalsScreenTest {
             snapshotClock = TestTimeSource(),
             onSessionFailure = {},
         )
+
+    @Composable
+    private fun ComputersHub(model: RemoteDeviceDirectoryModel, selected: String? = null) {
+        OkouTheme(false) {
+            WorkspaceHubStandalone(
+                initialType = WorkspaceSearchType.Computers,
+                computers = model,
+                initialComputerId = selected,
+                currentUserId = "user-1",
+            )
+        }
+    }
 
     private fun openSetup(
         service: StubDirectoryService,
@@ -127,8 +127,8 @@ class WorkspaceComputersModalsScreenTest {
                 }
             }
         }
-        compose.onNodeWithTag("computers-directory").performScrollToNode(hasText(action))
-        compose.onNodeWithText(action).performClick()
+        tag("computers-directory").performScrollToNode(hasText(action))
+        text(action).performClick()
     }
 
     @Test
@@ -138,27 +138,19 @@ class WorkspaceComputersModalsScreenTest {
         fun attach() =
             compose.activityRule.scenario.onActivity { activity ->
                 activity.setContent {
-                    OkouTheme(false) {
-                        WorkspaceHubStandalone(
-                            initialType = WorkspaceSearchType.Computers,
-                            computers = model,
-                            currentUserId = "user-1",
-                        )
-                    }
+                    ComputersHub(model)
                 }
             }
         attach()
-        compose
-            .onNodeWithTag("computers-directory")
-            .performScrollToNode(hasText("Connect a computer"))
-        compose.onNodeWithText("Connect a computer").performClick()
-        compose.onNodeWithText("Linux").performClick()
+        tag("computers-directory").performScrollToNode(hasText("Connect a computer"))
+        text("Connect a computer").performClick()
+        text("Linux").performClick()
         compose.runOnIdle { devices = listOf(ownedDevice()) }
         compose.activityRule.scenario.recreate()
         attach()
-        compose.onNodeWithText("Linux").assertIsSelected()
-        compose.onNodeWithText("Check connection").performClick()
-        compose.onNodeWithTag("computer-setup-result-dev-owned").assertExists()
+        text("Linux").assertIsSelected()
+        text("Check connection").performClick()
+        tag("computer-setup-result-dev-owned").assertExists()
     }
 
     @Test
@@ -187,54 +179,47 @@ class WorkspaceComputersModalsScreenTest {
         val model = buildModel(StubDirectoryService(listOf(device)))
         val showDetail = mutableStateOf(true)
         var newChats = 0
-        compose.setContent {
-            OkouTheme(dark = true) {
-                OkouNavDisplay(
-                    backStack = if (showDetail.value) listOf(false, true) else listOf(false),
-                    onBack = { showDetail.value = false },
-                    pauseOnDrag = true,
-                ) { detail ->
-                    if (detail) {
-                        ComputerDetailHost(
-                            model = model,
-                            state = state,
-                            selectedId = device.id,
-                            currentUserId = "user-1",
-                            wide = false,
-                            detailAnnouncements = remember { PaneReadAnnouncements() },
-                            onBack = { showDetail.value = false },
-                            onDeleted = {},
-                            onNewChat = { _, _ ->
-                                newChats++
-                                false
-                            },
-                        )
-                    } else Text("Computers")
-                }
+        compose.setOkouContent(dark = true) {
+            OkouNavDisplay(
+                backStack = if (showDetail.value) listOf(false, true) else listOf(false),
+                onBack = { showDetail.value = false },
+                pauseOnDrag = true,
+            ) { detail ->
+                if (detail) {
+                    ComputerDetailHost(
+                        model = model,
+                        state = state,
+                        selectedId = device.id,
+                        currentUserId = "user-1",
+                        wide = false,
+                        detailAnnouncements = remember { PaneReadAnnouncements() },
+                        onBack = { showDetail.value = false },
+                        onDeleted = {},
+                        onNewChat = { _, _ ->
+                            newChats++
+                            false
+                        },
+                    )
+                } else Text("Computers")
             }
         }
         val labels = listOf("Remote terminal", "System usage", "New chat")
         val colors = labels.associateWith { label ->
-            compose.onNodeWithText(label).assertIsEnabled()
-            compose
-                .onNodeWithText(label, useUnmergedTree = true)
-                .textLayoutResult()
-                .layoutInput
-                .style
-                .color
+            text(label).assertIsEnabled()
+            text(label, useUnmergedTree = true).textLayoutResult().layoutInput.style.color
         }
         compose.runWithManualClock {
-            compose.onNodeWithContentDescription("Back").performClick()
-            compose.mainClock.advanceTimeBy(64)
-            compose.onNodeWithText("Computers").assertExists()
+            desc("Back").performClick()
+            advance(64)
+            text("Computers").assertExists()
             for ((label, color) in colors) {
-                compose.onNodeWithText(label).assertDoesNotExist()
-                compose.onNodeWithText(label, useUnmergedTree = true).assertTextColor(color)
+                text(label).assertDoesNotExist()
+                text(label, useUnmergedTree = true).assertTextColor(color)
             }
-            compose.onNodeWithText("New chat", useUnmergedTree = true).performTouchInput { click() }
-            compose.mainClock.advanceTimeBy(300)
+            text("New chat", useUnmergedTree = true).performTouchInput { click() }
+            advance(300)
         }
-        compose.onNodeWithText("New chat", useUnmergedTree = true).assertDoesNotExist()
+        text("New chat", useUnmergedTree = true).assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, newChats) }
     }
 
@@ -244,23 +229,21 @@ class WorkspaceComputersModalsScreenTest {
         val model =
             buildModel(StubDirectoryService(listOf(device), RemoteDeviceHostLiveState.Offline))
         var selected: Pair<String, String>? = null
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceHubStandalone(
-                    initialType = WorkspaceSearchType.Computers,
-                    initialComputerId = device.id,
-                    computers = model,
-                    currentUserId = "user-1",
-                    onNewComputerChat = { id, name ->
-                        selected = id to name
-                        false
-                    },
-                )
-            }
+        compose.setOkouContent {
+            WorkspaceHubStandalone(
+                initialType = WorkspaceSearchType.Computers,
+                initialComputerId = device.id,
+                computers = model,
+                currentUserId = "user-1",
+                onNewComputerChat = { id, name ->
+                    selected = id to name
+                    false
+                },
+            )
         }
-        compose.onNodeWithText("System usage").assertIsNotEnabled()
-        compose.onNodeWithText("New chat").performScrollTo().performClick()
-        compose.onNodeWithText("Couldn’t open a new chat. Try again.").assertExists()
+        text("System usage").assertIsNotEnabled()
+        text("New chat").performScrollTo().performClick()
+        text("Couldn’t open a new chat. Try again.").assertExists()
         compose.runOnIdle {
             org.junit.Assert.assertEquals(device.id to device.displayName, selected)
         }
@@ -276,22 +259,18 @@ class WorkspaceComputersModalsScreenTest {
             ),
             "Connect a computer",
         )
-        compose.onNodeWithText("Mac").assertIsSelected()
-        compose.onNodeWithText("Copy Mac download link").assertIsDisplayed()
-        compose.onNodeWithText("Mac permissions").assertIsDisplayed()
+        text("Mac").assertIsSelected()
+        assertDisplayed("Copy Mac download link", "Mac permissions")
         compose.runOnIdle { devices = listOf(ownedDevice()) }
-        compose.onNodeWithText("Check connection").performClick()
-        compose
-            .onNodeWithTag("computer-setup-result-dev-owned")
+        text("Check connection").performClick()
+        tag("computer-setup-result-dev-owned")
             .assertTextContains("Offline", substring = true)
             .performClick()
-        compose.onNodeWithTag("computer-setup").assertDoesNotExist()
-        compose.onNodeWithTag("computer-detail").assertIsDisplayed()
-        compose
-            .onNodeWithText("Screen Recording and Accessibility", substring = true)
-            .assertIsDisplayed()
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithTag(computerRowKey("dev-owned")).assertIsDisplayed()
+        tag("computer-setup").assertDoesNotExist()
+        tag("computer-detail").assertIsDisplayed()
+        text("Screen Recording and Accessibility", substring = true).assertIsDisplayed()
+        desc("Back").performClick()
+        tag(computerRowKey("dev-owned")).assertIsDisplayed()
     }
 
     @Test
@@ -302,35 +281,28 @@ class WorkspaceComputersModalsScreenTest {
         openSetup(
             StubDirectoryService(
                 listHandler = {
-                    if (failed) throw ApiFailure.Http(400, null, "Failed", null)
+                    if (failed) throw httpError(400, message = "Failed")
                     listOf(shared)
                 },
             ),
             "Connect",
             largeText = true,
         )
-        compose.onNodeWithText("Linux").performClick()
-        compose
-            .onNodeWithText("curl -fsSL https://node.okou.ai | sh")
-            .performScrollTo()
-            .assertIsDisplayed()
-        compose.onNodeWithText("~/.local/bin/okou-node run").performScrollTo().assertIsDisplayed()
+        text("Linux").performClick()
+        text("curl -fsSL https://node.okou.ai | sh").performScrollTo().assertIsDisplayed()
+        text("~/.local/bin/okou-node run").performScrollTo().assertIsDisplayed()
         compose.runOnIdle { failed = true }
-        compose.onNodeWithText("Check connection").performClick()
+        text("Check connection").performClick()
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
-        compose
-            .onNodeWithText("Couldn’t check the connection. Try again.")
+        text("Couldn’t check the connection. Try again.")
             .assertIsDisplayed()
             .assertTextColor(colors.onSurfaceVariant)
-        compose.onNodeWithText("Linux").assertIsSelected()
+        text("Linux").assertIsSelected()
         compose.runOnIdle { failed = false }
-        compose.onNodeWithText("Check connection").performClick()
-        compose.onNodeWithText("No new computer found.", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Couldn’t check the connection. Try again.").assertDoesNotExist()
-        compose
-            .onNodeWithText("~/.local/bin/okou-node install")
-            .performScrollTo()
-            .assertIsDisplayed()
+        text("Check connection").performClick()
+        text("No new computer found.", substring = true).assertIsDisplayed()
+        text("Couldn’t check the connection. Try again.").assertDoesNotExist()
+        text("~/.local/bin/okou-node install").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -338,25 +310,16 @@ class WorkspaceComputersModalsScreenTest {
     fun fullWorkspaceExplainsTheLimitAndRestoresKeyboardFocusToConnect() =
         compose.withKeyboardInput {
             openSetup(StubDirectoryService(), "Connect")
-            compose
-                .onNodeWithText("You’ve reached the computer limit", substring = true)
-                .assertIsDisplayed()
-            compose.onNodeWithText("Check connection").assertDoesNotExist()
-            compose.onNodeWithText("Close").performClick()
-            compose.onNodeWithText("Connect").assertIsFocused()
+            text("You’ve reached the computer limit", substring = true).assertIsDisplayed()
+            text("Check connection").assertDoesNotExist()
+            text("Close").performClick()
+            text("Connect").assertIsFocused()
         }
 
     private fun attachDetail(model: RemoteDeviceDirectoryModel) {
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                OkouTheme(false) {
-                    WorkspaceHubStandalone(
-                        initialType = WorkspaceSearchType.Computers,
-                        computers = model,
-                        initialComputerId = "dev-owned",
-                        currentUserId = "user-1",
-                    )
-                }
+                ComputersHub(model, selected = "dev-owned")
             }
         }
     }
@@ -375,17 +338,17 @@ class WorkspaceComputersModalsScreenTest {
                 ),
             )
         attachDetail(model)
-        compose.onNodeWithTag("computer-rename-row").performScrollTo().performClick()
-        val input = compose.onNodeWithTag("computer-rename-input")
+        tag("computer-rename-row").performScrollTo().performClick()
+        val input = tag("computer-rename-input")
         input.performTextReplacement("New Mac")
         input.performImeAction()
-        compose.onNodeWithText("Saving…").assertIsNotEnabled()
+        text("Saving…").assertIsNotEnabled()
         input.performTextReplacement("Newer Mac")
         compose.activityRule.scenario.recreate()
         attachDetail(model)
         input.assertTextContains("Newer Mac")
-        reply.completeExceptionally(ApiFailure.Http(500, null, "failure", null))
-        compose.onNodeWithText("Couldn’t save. Your changes are kept.").assertIsDisplayed()
+        reply.completeExceptionally(httpError(500, message = "failure"))
+        text("Couldn’t save. Your changes are kept.").assertIsDisplayed()
         input.assertTextContains("Newer Mac")
         assertEquals(listOf("New Mac"), writes)
     }
@@ -404,19 +367,19 @@ class WorkspaceComputersModalsScreenTest {
                 ),
             )
         attachDetail(model)
-        compose.onNodeWithTag("computer-sharing-row").performScrollTo().performClick()
-        compose.onNodeWithText("Specific members").performClick()
-        compose.onNodeWithText("Alice").performClick()
+        tag("computer-sharing-row").performScrollTo().performClick()
+        text("Specific members").performClick()
+        text("Alice").performClick()
         compose.activityRule.scenario.recreate()
         attachDetail(model)
-        compose.onNodeWithText("Alice").assertIsOn()
-        compose.onNodeWithText("Save").performClick()
-        compose.onNodeWithText("Saving…").assertIsNotEnabled()
+        text("Alice").assertIsOn()
+        text("Save").performClick()
+        text("Saving…").assertIsNotEnabled()
         compose.activityRule.scenario.recreate()
         attachDetail(model)
-        compose.onNodeWithText("Saving…").assertIsNotEnabled()
+        text("Saving…").assertIsNotEnabled()
         reply.complete(Unit)
-        compose.onNodeWithTag("computer-sharing-sheet").assertDoesNotExist()
+        tag("computer-sharing-sheet").assertDoesNotExist()
         assertEquals(listOf(RemoteDeviceSharingAudience.Members(listOf("user-2"))), writes)
     }
 
@@ -433,56 +396,49 @@ class WorkspaceComputersModalsScreenTest {
                             attempts++
                             if (failFirst) {
                                 failFirst = false
-                                throw ApiFailure.Http(500, null, "boom", null)
+                                throw httpError(500, message = "boom")
                             }
                             if (attempts == 2) secondRenameGate.await() else name
                         },
                     ),
                 )
             compose.setContent {
-                OkouTheme(false) {
-                    WorkspaceHubStandalone(
-                        initialType = WorkspaceSearchType.Computers,
-                        computers = model,
-                        initialComputerId = "dev-owned",
-                        currentUserId = "user-1",
-                    )
-                }
+                ComputersHub(model, selected = "dev-owned")
             }
             compose.waitForIdle()
 
-            compose.onNodeWithTag("computer-rename-row").performScrollTo().performClick()
+            tag("computer-rename-row").performScrollTo().performClick()
             compose.waitForIdle()
-            compose.onNodeWithTag("computer-rename-input").performTextClearance()
-            compose.onNodeWithTag("computer-rename-input").performTextInput("Studio Pro")
-            compose.onNodeWithText("Save").performClick()
+            tag("computer-rename-input").performTextClearance()
+            tag("computer-rename-input").performTextInput("Studio Pro")
+            text("Save").performClick()
             compose.waitForIdle()
 
             // Failure keeps the sheet open with inline supporting text, cleared on next edit.
-            compose.onNodeWithTag("computer-rename-sheet").assertIsDisplayed()
-            compose.onNodeWithText("Couldn’t save. Your changes are kept.").assertIsDisplayed()
+            tag("computer-rename-sheet").assertIsDisplayed()
+            text("Couldn’t save. Your changes are kept.").assertIsDisplayed()
 
-            compose.onNodeWithTag("computer-rename-input").performTextInput(" 2")
+            tag("computer-rename-input").performTextInput(" 2")
             compose.waitForIdle()
-            compose.onNodeWithText("Couldn’t save. Your changes are kept.").assertDoesNotExist()
+            text("Couldn’t save. Your changes are kept.").assertDoesNotExist()
 
             // Start a second save, edit the field while it is in flight, and verify the sheet stays
             // open with the newer edit preserved when the save succeeds.
-            compose.onNodeWithText("Save").performClick()
+            text("Save").performClick()
             compose.waitForIdle()
-            compose.onNodeWithTag("computer-rename-input").performTextInput(" Draft")
+            tag("computer-rename-input").performTextInput(" Draft")
             compose.waitForIdle()
             secondRenameGate.complete("Studio Pro 2")
             compose.waitForIdle()
 
-            compose.onNodeWithTag("computer-rename-sheet").assertIsDisplayed()
-            compose.onNodeWithTag("computer-rename-input").assertTextContains("Studio Pro 2 Draft")
+            tag("computer-rename-sheet").assertIsDisplayed()
+            tag("computer-rename-input").assertTextContains("Studio Pro 2 Draft")
 
             // Saving the final edit closes the sheet and restores focus to Rename.
-            compose.onNodeWithText("Save").performClick()
+            text("Save").performClick()
             compose.waitForIdle()
-            compose.onNodeWithTag("computer-rename-sheet").assertDoesNotExist()
-            compose.onNodeWithTag("computer-rename-row").assertIsFocused()
+            tag("computer-rename-sheet").assertDoesNotExist()
+            tag("computer-rename-row").assertIsFocused()
         }
 
     @Test
@@ -497,35 +453,28 @@ class WorkspaceComputersModalsScreenTest {
                         setSharingHandler = { _, _ ->
                             if (failSave) {
                                 failSave = false
-                                throw ApiFailure.Http(503, "REVOCATION_PENDING", "pending", null)
+                                throw httpError(503, "REVOCATION_PENDING", message = "pending")
                             }
                         },
                     ),
                 )
             compose.setContent {
-                OkouTheme(false) {
-                    WorkspaceHubStandalone(
-                        initialType = WorkspaceSearchType.Computers,
-                        computers = model,
-                        initialComputerId = "dev-owned",
-                        currentUserId = "user-1",
-                    )
-                }
+                ComputersHub(model, selected = "dev-owned")
             }
             compose.waitForIdle()
 
-            compose.onNodeWithTag("computer-sharing-row").performScrollTo()
+            tag("computer-sharing-row").performScrollTo()
             compose.mainClock.autoAdvance = false
-            compose.onNodeWithTag("computer-sharing-row").performClick()
-            compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithText("Specific members").performClick()
-            compose.mainClock.advanceTimeByFrame()
-            compose.mainClock.advanceTimeBy(150)
+            tag("computer-sharing-row").performClick()
+            advanceFrame()
+            text("Specific members").performClick()
+            advanceFrame()
+            advance(150)
 
             // Before 250ms, no loading skeleton or spinner flashes.
-            val skeleton = compose.onNodeWithTag("computer-sharing-members-skeleton")
+            val skeleton = tag("computer-sharing-members-skeleton")
             skeleton.assertDoesNotExist()
-            compose.mainClock.advanceTimeBy(150)
+            advance(150)
             compose.mainClock.autoAdvance = true
             skeleton.assertIsDisplayed()
 
@@ -533,27 +482,23 @@ class WorkspaceComputersModalsScreenTest {
                 listOf(WorkspaceMemberSummary("user-2", "alice@okou.ai", "Alice", null, "", false)),
             )
             compose.waitForIdle()
-            compose.onNodeWithText("Alice").assertIsDisplayed().performClick()
-            compose.onNodeWithText("Save").performClick()
+            text("Alice").assertIsDisplayed().performClick()
+            text("Save").performClick()
             compose.waitForIdle()
 
             // Save failure stays inline inside the sheet footer and clears when editing or
             // retrying.
-            compose.onNodeWithTag("computer-sharing-sheet").assertIsDisplayed()
-            compose
-                .onNodeWithText("Still closing previous access. Try again shortly.")
-                .assertIsDisplayed()
+            tag("computer-sharing-sheet").assertIsDisplayed()
+            text("Still closing previous access. Try again shortly.").assertIsDisplayed()
 
-            compose.onNodeWithText("Whole organization").performClick()
+            text("Whole organization").performClick()
             compose.waitForIdle()
-            compose
-                .onNodeWithText("Still closing previous access. Try again shortly.")
-                .assertDoesNotExist()
+            text("Still closing previous access. Try again shortly.").assertDoesNotExist()
 
-            compose.onNodeWithText("Save").performClick()
+            text("Save").performClick()
             compose.waitForIdle()
-            compose.onNodeWithTag("computer-sharing-sheet").assertDoesNotExist()
-            compose.onNodeWithTag("computer-sharing-row").assertIsFocused()
+            tag("computer-sharing-sheet").assertDoesNotExist()
+            tag("computer-sharing-row").assertIsFocused()
         }
 
     @Test
@@ -563,43 +508,31 @@ class WorkspaceComputersModalsScreenTest {
                 buildModel(
                     StubDirectoryService(
                         deleteHandler = {
-                            throw ApiFailure.Http(409, "REVOCATION_PENDING", "pending", null)
+                            throw httpError(409, "REVOCATION_PENDING", message = "pending")
                         },
                     ),
                 )
             compose.setContent {
-                OkouTheme(false) {
-                    WorkspaceHubStandalone(
-                        initialType = WorkspaceSearchType.Computers,
-                        computers = model,
-                        initialComputerId = "dev-owned",
-                        currentUserId = "user-1",
-                    )
-                }
+                ComputersHub(model, selected = "dev-owned")
             }
             compose.waitForIdle()
 
-            compose.onNodeWithTag("computer-delete-row").performScrollTo().performClick()
+            tag("computer-delete-row").performScrollTo().performClick()
             compose.waitForIdle()
-            compose.onNode(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
+            node(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
             compose.waitForIdle()
 
-            compose
-                .onNode(hasText("Delete computer?") and hasAnyAncestor(isDialog()))
-                .assertIsDisplayed()
-            compose
-                .onNode(
+            node(hasText("Delete computer?") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+            node(
                     hasText("Still closing previous access. Try again shortly.") and
                         hasAnyAncestor(isDialog()),
                 )
                 .assertIsDisplayed()
 
-            compose.onNode(hasText("Cancel") and hasAnyAncestor(isDialog())).performClick()
+            node(hasText("Cancel") and hasAnyAncestor(isDialog())).performClick()
             compose.waitForIdle()
-            compose
-                .onNode(hasText("Delete computer?") and hasAnyAncestor(isDialog()))
-                .assertDoesNotExist()
-            compose.onNodeWithTag("computer-delete-row").assertIsFocused()
+            node(hasText("Delete computer?") and hasAnyAncestor(isDialog())).assertDoesNotExist()
+            tag("computer-delete-row").assertIsFocused()
         }
 
     @Test
@@ -607,21 +540,15 @@ class WorkspaceComputersModalsScreenTest {
         val model =
             buildModel(
                 StubDirectoryService(
-                    listHandler = { throw ApiFailure.Http(403, "FORBIDDEN", "denied", null) },
+                    listHandler = { throw httpError(403, "FORBIDDEN", message = "denied") },
                 ),
             )
         compose.setContent {
-            OkouTheme(false) {
-                WorkspaceHubStandalone(
-                    initialType = WorkspaceSearchType.Computers,
-                    computers = model,
-                    currentUserId = "user-1",
-                )
-            }
+            ComputersHub(model)
         }
         compose.waitForIdle()
 
-        compose.onNodeWithText("Couldn’t load computers.").assertIsDisplayed()
+        text("Couldn’t load computers.").assertIsDisplayed()
     }
 
     @Test
@@ -643,38 +570,36 @@ class WorkspaceComputersModalsScreenTest {
                     ),
                 )
             val returnFocus = DirectoryReturnFocus()
-            compose.setContent {
-                OkouTheme(false) {
-                    val position = rememberLazyListState()
-                    val announcements = remember { PaneReadAnnouncements() }
-                    val fallbackFocus = remember { FocusRequester() }
-                    val filterFocus = remember { FocusRequester() }
-                    ComputersCatalogBody(
-                        model = null,
-                        state = directoryState.value,
-                        scope = ComputersDirectoryScope.All,
-                        query = "",
-                        hasPendingInput = false,
-                        currentUserId = "user-1",
-                        computerLimit = 5,
-                        isWorkspaceAdmin = false,
-                        activeChats = activeChats.value,
-                        runningIndicator = {},
-                        position = position,
-                        announcements = announcements,
-                        selectedId = null,
-                        returnFocus = returnFocus,
-                        fallbackFocus = fallbackFocus,
-                        filterFocus = filterFocus,
-                        rowStillPresent = { true },
-                        workspaceReady = true,
-                        onClearQuery = {},
-                        onScope = {},
-                        onSelectDevice = {},
-                        onOpenChat = {},
-                        onManageLimit = { false },
-                    )
-                }
+            compose.setOkouContent {
+                val position = rememberLazyListState()
+                val announcements = remember { PaneReadAnnouncements() }
+                val fallbackFocus = remember { FocusRequester() }
+                val filterFocus = remember { FocusRequester() }
+                ComputersCatalogBody(
+                    model = null,
+                    state = directoryState.value,
+                    scope = ComputersDirectoryScope.All,
+                    query = "",
+                    hasPendingInput = false,
+                    currentUserId = "user-1",
+                    computerLimit = 5,
+                    isWorkspaceAdmin = false,
+                    activeChats = activeChats.value,
+                    runningIndicator = {},
+                    position = position,
+                    announcements = announcements,
+                    selectedId = null,
+                    returnFocus = returnFocus,
+                    fallbackFocus = fallbackFocus,
+                    filterFocus = filterFocus,
+                    rowStillPresent = { true },
+                    workspaceReady = true,
+                    onClearQuery = {},
+                    onScope = {},
+                    onSelectDevice = {},
+                    onOpenChat = {},
+                    onManageLimit = { false },
+                )
             }
             compose.waitForIdle()
 
@@ -690,7 +615,7 @@ class WorkspaceComputersModalsScreenTest {
                 )
             }
             compose.waitForIdle()
-            compose.onNodeWithTag(activeCloudChatRowKey("chat-1")).assertIsFocused()
+            tag(activeCloudChatRowKey("chat-1")).assertIsFocused()
 
             // chat-1 stops running while the refresh finishes: focus transfers to chat-2 instead
             // of getting dropped by a stale activeChats capture on disposal.
@@ -699,7 +624,7 @@ class WorkspaceComputersModalsScreenTest {
                 directoryState.value = directoryState.value.copy(directoryRefreshing = false)
             }
             compose.waitForIdle()
-            compose.onNodeWithTag(activeCloudChatRowKey("chat-2")).assertIsFocused()
+            tag(activeCloudChatRowKey("chat-2")).assertIsFocused()
         }
 
     private fun withComputersApp(
@@ -737,12 +662,7 @@ class WorkspaceComputersModalsScreenTest {
                 }
 
                 override suspend fun historySnapshot(threadId: String) =
-                    throw ApiFailure.Http(
-                        404,
-                        "CHAT_EVENT_SNAPSHOT_NOT_FOUND",
-                        "Not archived",
-                        null,
-                    )
+                    throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", message = "Not archived")
 
                 override suspend fun historyRows(
                     threadId: String,
@@ -772,11 +692,9 @@ class WorkspaceComputersModalsScreenTest {
                                         ChatListModel(
                                             chatService,
                                             historyService = chatService,
-                                            warmingService = chatService,
                                             cache = lease,
                                             projectCache = lease,
                                             historyCache = lease,
-                                            warmingCache = lease,
                                             identity,
                                             { true },
                                             { throw it },
@@ -803,25 +721,23 @@ class WorkspaceComputersModalsScreenTest {
                     }
                 val computers = buildModel(StubDirectoryService())
                 val pendingAppEntry = mutableStateOf<WorkspaceAppEntry?>(null)
-                compose.setContent {
-                    OkouTheme(false) {
-                        OkouApp(
-                            models =
-                                OkouAppModels(
-                                    chats = chats,
-                                    composer = composer,
-                                    computers = computers,
-                                ),
-                            host = OkouAppHost(settingsContent = { _, _, _, _, _, _ -> }),
-                            config =
-                                OkouAppConfig(
-                                    sessionStage = SessionStage.Ready,
-                                    actionOrgId = identity.workspaceId,
-                                    actionUserId = identity.userId,
-                                    pendingAppEntry = pendingAppEntry.value,
-                                ),
-                        )
-                    }
+                compose.setOkouContent {
+                    OkouApp(
+                        models =
+                            OkouAppModels(
+                                chats = chats,
+                                composer = composer,
+                                computers = computers,
+                            ),
+                        host = OkouAppHost(settingsContent = { _, _, _, _, _, _ -> }),
+                        config =
+                            OkouAppConfig(
+                                sessionStage = SessionStage.Ready,
+                                actionOrgId = identity.workspaceId,
+                                actionUserId = identity.userId,
+                                pendingAppEntry = pendingAppEntry.value,
+                            ),
+                    )
                 }
                 compose.waitUntil(timeoutMillis = 5_000) {
                     chats.uiState.value.threads.isNotEmpty() &&
@@ -841,27 +757,24 @@ class WorkspaceComputersModalsScreenTest {
     fun activeCloudChatOpenAndBackRestoresFocusViaOkouAppAndUnrelatedEntryClearsReturnKey() =
         withComputersApp("session-computers-modals", "org-computers-modals") { _, setPendingEntry ->
             // Open Search -> Computers -> active cloud chat -> Back restores focus to row.
-            compose.onNodeWithTag("workspace_search_entry").performClick()
+            tag("workspace_search_entry").performClick()
             compose.waitForIdle()
-            compose.onNodeWithTag("search_directory_Computers").performClick()
+            tag("search_directory_Computers").performClick()
             compose.waitUntil(timeoutMillis = 5_000) {
                 compose
                     .onAllNodesWithTag(activeCloudChatRowKey(CHAT_PERSONAL))
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
-            compose.onNodeWithTag(activeCloudChatRowKey(CHAT_PERSONAL)).performClick()
+            tag(activeCloudChatRowKey(CHAT_PERSONAL)).performClick()
             compose.waitForIdle()
-            compose.onNodeWithContentDescription("Back").performClick()
+            desc("Back").performClick()
             compose.waitForIdle()
-            compose
-                .onNodeWithTag(activeCloudChatRowKey(CHAT_PERSONAL))
-                .assertIsDisplayed()
-                .assertIsFocused()
+            tag(activeCloudChatRowKey(CHAT_PERSONAL)).assertIsDisplayed().assertIsFocused()
 
             // Opening the active cloud chat then navigating to an unrelated new chat
             // clears the Computers return chat key instead of replaying stale focus later.
-            compose.onNodeWithTag(activeCloudChatRowKey(CHAT_PERSONAL)).performClick()
+            tag(activeCloudChatRowKey(CHAT_PERSONAL)).performClick()
             compose.waitForIdle()
             val inbox = AppEntryInbox()
             val request = AppEntryRequest(action = AppEntryAction.NewChat)
@@ -869,16 +782,13 @@ class WorkspaceComputersModalsScreenTest {
             setPendingEntry(WorkspaceAppEntry(request, inbox))
             compose.waitForIdle()
             setPendingEntry(null)
-            compose.onNodeWithContentDescription("Back").performClick()
+            desc("Back").performClick()
             compose.waitForIdle()
-            compose.onNodeWithTag("workspace_search_entry").assertIsDisplayed().performClick()
+            tag("workspace_search_entry").assertIsDisplayed().performClick()
             compose.waitForIdle()
-            compose.onNodeWithTag("search_directory_Computers").performClick()
+            tag("search_directory_Computers").performClick()
             compose.waitForIdle()
-            compose
-                .onNodeWithTag(activeCloudChatRowKey(CHAT_PERSONAL))
-                .assertIsDisplayed()
-                .assertIsNotFocused()
+            tag(activeCloudChatRowKey(CHAT_PERSONAL)).assertIsDisplayed().assertIsNotFocused()
         }
 
     @Test
@@ -887,11 +797,11 @@ class WorkspaceComputersModalsScreenTest {
         withComputersApp("session-computers-wide", "org-computers-wide") { chats, _ ->
             // Open an unrelated regular chat on the right pane, then open Search -> Computers
             // on the left pane.
-            compose.onNodeWithText("Project chat").performClick()
+            text("Project chat").performClick()
             compose.waitForIdle()
-            compose.onNodeWithTag("workspace_search_entry").performClick()
+            tag("workspace_search_entry").performClick()
             compose.waitForIdle()
-            compose.onNodeWithTag("search_directory_Computers").performClick()
+            tag("search_directory_Computers").performClick()
             compose.waitUntil(timeoutMillis = 5_000) {
                 compose
                     .onAllNodesWithTag(computerRowKey("dev-owned"))
@@ -907,10 +817,7 @@ class WorkspaceComputersModalsScreenTest {
                 chats.uiState.value.threads.none { it.id == CHAT_IN_PROJECT }
             }
             compose.waitForIdle()
-            compose
-                .onNodeWithTag(activeCloudChatRowKey(CHAT_PERSONAL))
-                .assertIsDisplayed()
-                .assertIsNotFocused()
-            compose.onNodeWithTag(computerRowKey("dev-owned")).assertIsNotFocused()
+            tag(activeCloudChatRowKey(CHAT_PERSONAL)).assertIsDisplayed().assertIsNotFocused()
+            tag(computerRowKey("dev-owned")).assertIsNotFocused()
         }
 }

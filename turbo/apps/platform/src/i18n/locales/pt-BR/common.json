@@ -186,28 +186,6 @@
       "zoomIn": "Ampliar zoom",
       "zoomOut": "Reduzir zoom"
     },
-    "annotation": {
-      "attach": "Anexar marcações",
-      "draftOnly": "As marcações ficam no rascunho — você pode alterá-las até enviar",
-      "inkLabel": "Cor {{color}}",
-      "notePlaceholder": "O que deve mudar?",
-      "open": "Anotar",
-      "preparingCopy": "Preparando a cópia com marcações de {{filename}}",
-      "redo": "Refazer",
-      "removeMark": "Remover marcação",
-      "retryCopy": "Tentar novamente a cópia com marcações de {{filename}}",
-      "subtitle_one": "{{count}} marcação",
-      "subtitle_many": "{{count}} marcações",
-      "subtitle_other": "{{count}} marcações",
-      "textPlaceholder": "Digite aqui",
-      "tools": {
-        "arrow": "Seta",
-        "box": "Retângulo",
-        "pen": "Desenhar",
-        "text": "Texto"
-      },
-      "undo": "Desfazer"
-    },
     "attachments": {
       "cancelUpload": "Cancelar envio de {{filename}}",
       "download": "Baixar {{filename}}",
@@ -2008,8 +1986,44 @@
       "wrongMailbox": "Escolha a conta do Gmail indicada e tente novamente."
     },
     "holidayTemplates": {
-      "empty": "Os modelos de fim de ano estarão disponíveis em breve. Para começar, descreva seu site abaixo.",
-      "title": "Modelos de fim de ano"
+      "aurora": {
+        "description": "Gire os espelhos para acender as lanternas.",
+        "sample": "Crie um quebra-cabeça de espelhos para crianças. Mostre um animal diferente a cada lanterna acesa.",
+        "title": "Espelhos da aurora"
+      },
+      "booth": {
+        "description": "Transforme quatro fotos em uma tira retrô.",
+        "sample": "Crie uma cabine de casamento para deixar mensagens aos noivos e baixar fotos com a data da cerimônia.",
+        "title": "Cabine de fotos de Natal"
+      },
+      "cards": "Criar cartão",
+      "fill": "Usar exemplo",
+      "fireworks": {
+        "description": "Lance fogos de artifício com fotos e desejos.",
+        "sample": "Crie uma contagem regressiva de Ano-Novo no porto. À meia-noite, mostre as fotos e os desejos da equipe nos fogos de artifício.",
+        "title": "Fogos dos desejos"
+      },
+      "hint": "O que você quer mudar?",
+      "open": "Abrir site",
+      "reference": "Crie um site inspirado em {{title}} ({{url}}).",
+      "request": "Seu pedido",
+      "title": "Oficina de Natal",
+      "together": {
+        "description": "Escrevam na neve e iluminem a árvore juntos.",
+        "sample": "Crie um parque de neve para mim e minha irmã. Quando mantivermos o botão pressionado ao mesmo tempo, ilumine a casa da nossa infância.",
+        "title": "Neve a dois"
+      },
+      "train": {
+        "description": "Imprima seu desejo em uma passagem para 2027.",
+        "sample": "Crie um trem de aniversário com fotos de um ano em cada parada e uma carta no destino.",
+        "title": "O último trem de 2026"
+      },
+      "tree": {
+        "description": "Pendure fotos na árvore e escreva um recado.",
+        "sample": "Pendure doze fotos de família na árvore, uma para cada mês. Mostre uma lembrança curta ao tocar em cada foto.",
+        "title": "Árvore estrelada"
+      },
+      "tryIt": "Experimentar"
     },
     "homePage": {
       "getStarted": {
@@ -2437,6 +2451,7 @@
       "keepGoing": "Continuar",
       "keepGoingAt": "Continuar · {{timestamp}}",
       "modelChangedTo": "Modelo alterado para {{model}}",
+      "modelWorkedFor": "{{model}} trabalhou por {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artefato",
       "relatedArtifactCount_many": "{{formattedCount}} artefatos",
       "relatedArtifactCount_other": "{{formattedCount}} artefatos",
@@ -6277,6 +6292,9 @@
         "invitationSent": "Convite enviado para {{email}}",
         "invitationUnavailable": "Este convite não está mais disponível.",
         "left": "Você saiu do espaço de trabalho",
+        "logoDecodeFailed": "Não foi possível ler a imagem. Verifique se o arquivo está corrompido.",
+        "logoRejected": "Falha ao enviar a imagem. Tente novamente com outra imagem.",
+        "logoUnsupportedType": "Formato de imagem incompatível. Use PNG, JPEG, GIF ou WebP.",
         "memberRemoved": "{{email}} removido",
         "membershipRequestAccepted": "Solicitação de entrada aceita",
         "membershipRequestRejected": "Solicitação de entrada rejeitada",

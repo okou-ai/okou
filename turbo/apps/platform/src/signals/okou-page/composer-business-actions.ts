@@ -1,7 +1,7 @@
 import { command, type Command } from "ccstate";
 import type {
+  UserMessageDocument,
   GenerationTemplateRequest,
-  ImageAnnotation,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { formatUserPresentationTemplateId } from "@okouai/core/presentation-template-selection";
 import type {
@@ -9,7 +9,18 @@ import type {
   DraftSignals,
   RestorableAttachment,
 } from "./chat-draft.ts";
-import type { ComposerTaskChipsSignals } from "./composer-task-chips.ts";
+import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
+import { toast } from "@okouai/ui/components/ui/sonner";
+import { i18n } from "../../i18n/index.ts";
+import { rootSignal$ } from "../root-signal.ts";
+import { pastedTextFile$ } from "../pasted-text.ts";
+import { ROUTES } from "../route-paths.ts";
+import { detachedNavigateTo$ } from "../route.ts";
+import type { ComposerSignals } from "./composer-signals.ts";
+import type {
+  ComposerTask,
+  ComposerTaskChipsSignals,
+} from "./composer-task-chips.ts";
 import type {
   ComposerTemplateAttachment,
   WorkflowComposerSignals,
@@ -157,8 +168,99 @@ export function createComposerTemplatePreviewConfirmation({
   };
 }
 
+export const leaveSlash$ = command(
+  ({ set }, composer: ComposerSignals, restoreEditorFocus?: boolean) => {
+    set(composer.suggestion.clearSlashRange$);
+    set(composer.suggestion.closeSuggestionMenu$, restoreEditorFocus);
+  },
+);
+
+export const startCreationFromSlash$ = command(
+  async (
+    { set },
+    composer: ComposerSignals,
+    task: ComposerTask,
+    signal: AbortSignal,
+  ) => {
+    signal.throwIfAborted();
+    set(leaveSlash$, composer, true);
+    await set(composer.taskChips.home.openCapability$, task, signal);
+  },
+);
+
+export const manageWorkflowsFromSlash$ = command(
+  ({ set }, composer: ComposerSignals) => {
+    // Leave the draft as typed. Navigation cancels its debounced save.
+    set(composer.suggestion.closeSuggestionMenu$);
+    set(detachedNavigateTo$, ROUTES.workflows);
+  },
+);
+
+type FileTransfer =
+  | { kind: "select" | "drop"; files: readonly File[] }
+  | { kind: "paste"; files: readonly File[]; text: string };
+
+function allowUpload(file: File) {
+  if (file.size <= MAX_ATTACHMENT_UPLOAD_BYTES) {
+    return true;
+  }
+  toast.error(
+    i18n.t(
+      ($) => {
+        return $.chat.attachments.fileTooLarge;
+      },
+      { filename: file.name },
+    ),
+  );
+  return false;
+}
+
+function createFileTransferCommand(
+  draft: DraftSignals,
+  editor: WorkflowComposerSignals,
+  saveDraft$: Command<Promise<void>, [AbortSignal]>,
+) {
+  // A synchronous decision lets the DOM preserve native paste and selection
+  // when the text is short or cannot be attached.
+  return command(
+    ({ get, set }, transfer: FileTransfer, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      let files = transfer.files;
+      let text = "";
+      if (transfer.kind === "drop") {
+        set(draft.setDragOver$, false);
+      }
+      if (transfer.kind === "paste") {
+        if (files.length === 0) {
+          const file = set(pastedTextFile$, transfer.text, false);
+          if (!file) {
+            return;
+          }
+          files = [file];
+        } else {
+          text = transfer.text;
+        }
+      }
+      if (text) {
+        set(editor.insertPromptMarkdown$, text);
+      }
+      const root = get(rootSignal$);
+      const uploads = files.filter(allowUpload).map((file) => {
+        return set(draft.uploadAttachment$, file, root);
+      });
+      if (uploads.length === 0 && !text) {
+        return;
+      }
+      // Upload commands insert the chips synchronously. Start one page-owned
+      // save for the batch, while each upload keeps its existing root lifetime.
+      return Promise.all([...uploads, set(saveDraft$, signal)]);
+    },
+  );
+}
+
 export function createComposerDraftActions(
   draft: DraftSignals,
+  editor: WorkflowComposerSignals,
   saveDraft$: Command<Promise<void>, [AbortSignal]>,
 ) {
   const restorePastedAttachments$ = command(
@@ -184,30 +286,45 @@ export function createComposerDraftActions(
       );
     },
   );
-  const confirmAttachmentAnnotations$ = command(
+  const pasteMessage$ = command(
     async (
-      { get, set },
-      attachment: ChatAttachment,
-      annotations: ImageAnnotation | null,
+      { set },
+      payload: {
+        userMessage: UserMessageDocument | undefined;
+        text: string | undefined;
+        attachments: RestorableAttachment[];
+      },
       signal: AbortSignal,
-    ): Promise<void> => {
-      // The marks are stored on this call and the editor closes on it, so the
-      // copy is still uploading while the user can already leave the chat.
-      // Save the marks now, as the missing-copy draft a restore rebuilds, so a
-      // cancelled upload does not take them with it. Either failure stops the
-      // operation; a failed copy is also the chip's to show and retry.
-      const copy = set(attachment.confirmAnnotations$, annotations, signal);
-      await Promise.all([set(saveDraft$, signal), copy]);
+    ) => {
       signal.throwIfAborted();
-      // Then once more to record the finished copy, so a reload does not
-      // flatten and upload it again.
-      if (get(attachment.annotatedFileId$) !== null) {
-        await set(saveDraft$, signal);
+      if (payload.userMessage) {
+        set(editor.insertUserMessage$, payload.userMessage);
+      } else if (payload.text) {
+        set(editor.insertPromptMarkdown$, payload.text);
       }
+      if (payload.attachments.length > 0) {
+        await set(restorePastedAttachments$, payload.attachments, signal);
+        return;
+      }
+      await set(saveDraft$, signal);
     },
   );
+  const removeAttachment$ = command(
+    async ({ set }, attachment: ChatAttachment, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      set(draft.removeAttachment$, attachment);
+      await set(saveDraft$, signal);
+    },
+  );
+  const clearVoiceClips$ = command(async ({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    set(draft.clearVoiceClips$);
+    await set(saveDraft$, signal);
+  });
   return {
-    restorePastedAttachments$,
-    confirmAttachmentAnnotations$,
+    pasteMessage$,
+    transferFiles$: createFileTransferCommand(draft, editor, saveDraft$),
+    removeAttachment$,
+    clearVoiceClips$,
   };
 }

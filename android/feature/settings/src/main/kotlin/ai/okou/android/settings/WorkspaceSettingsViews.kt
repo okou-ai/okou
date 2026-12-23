@@ -347,6 +347,7 @@ fun WorkspaceSettingsFeedback(
             else -> null
         }
     PaneFeedback(
+        snackbar = snackbar,
         errors =
             listOf(
                 refreshError,
@@ -388,8 +389,8 @@ private val SettingsNotice.message: Int
             SettingsNotice.FeatureSwitchSaveFailed -> R.string.settings_feature_switches_save_failed
             SettingsNotice.EmailSubscriptionFailed -> R.string.settings_email_save_failed
             SettingsNotice.ImageModelSaveFailed -> R.string.settings_tool_image_save_failed
-            SettingsNotice.ToolSaveFailed -> R.string.settings_preferences_save_failed
-            SettingsNotice.ToolSaveUnconfirmed -> R.string.settings_tool_save_failed
+            SettingsNotice.ToolSaveFailed -> R.string.settings_tool_save_failed
+            SettingsNotice.ToolSaveUnconfirmed -> R.string.settings_tool_save_unconfirmed
             SettingsNotice.MorningBriefSaveFailed -> R.string.settings_morning_brief_save_failed
             SettingsNotice.SuggestionsSaveFailed -> R.string.settings_suggestions_save_failed
             SettingsNotice.WhatsNewSaveFailed -> R.string.settings_whats_new_save_failed

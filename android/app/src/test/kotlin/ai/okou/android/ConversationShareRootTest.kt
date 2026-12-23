@@ -42,19 +42,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowDialog
 
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w412dp-h780dp",
-    application = ChatListDraftApplication::class,
-)
+@Config(qualifiers = "en-rUS-w412dp-h780dp", application = ChatListDraftApplication::class)
 internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun backFromShareSelectionClosesTheSelectionOnRelease() {
@@ -148,39 +141,26 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun bothPreviewsShowLiteralWorkspacePathsAndCopyDisclosures() =
-        checkWorkspacePreviews(unsupportedNote = false)
-
-    @Test
-    fun bothPreviewsWarnAboutSelectedUnsupportedNotesAlongsideWorkspacePaths() =
-        checkWorkspacePreviews(unsupportedNote = true)
-
-    private fun checkWorkspacePreviews(unsupportedNote: Boolean) {
+    fun bothSharePreviewsShowScopeAndVisibleContentWithUnsupportedNotes() {
         val sharing = ConversationShareApiFixture(app.fixture)
         val path = "Reports/artifacts/ab12cd34ef.pdf"
         val part =
             """{"type":"workspace_file","workspaceId":"$CHAT_PERSONAL","entryKind":"file","path":"$path"}"""
         val skill =
             """{"type":"workspace_skill","workspaceId":"$CHAT_PERSONAL","scope":"workspace","path":"internal/SKILL.md","name":"review"}"""
-        val extra = if (unsupportedNote) """,{"type":"future","data":"hidden"}""" else ""
         val feedback =
-            """{"type":"feedback","quote":"Next steps","note":[{"type":"text","text":"Use "},$skill$extra]}"""
+            """{"type":"feedback","quote":"Next steps","note":[{"type":"text","text":"Use "},$skill,{"type":"future","data":"hidden"}]}"""
         val payload = """{"userMessage":{"version":1,"parts":[$part,$feedback]}}"""
-        app.fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                historyEventWire(SHARE_QUESTION_ID, 1, type = "input.prompt", payload = payload),
-                historyEventWire(SHARE_ANSWER_ID, 2, payload = """{"content":"$SHARE_ANSWER"}"""),
-                historyEventWire(HISTORY_LAST_EVENT, 3, type = "run.completed", payload = "null"),
-            ),
+        app.fixture.setChatHistory(
+            historyEventWire(SHARE_QUESTION_ID, 1, type = "input.prompt", payload = payload),
+            replyEventWire(SHARE_ANSWER_ID, 2, SHARE_ANSWER),
+            completedEventWire(HISTORY_LAST_EVENT, 3),
         )
         openConversation()
         assertShown("@$path", "Use /review")
-        val warning = text(str(R.string.conversation_share_incomplete))
         fun checkPreview() {
             awaitText("Who can view")
             text("Only me").assertIsSelected()
-            if (unsupportedNote) warning.assertIsDisplayed() else warning.assertDoesNotExist()
             assertPreviewMessages(
                 str(R.string.conversation_share_snapshot_hint),
                 "@$path",
@@ -201,7 +181,8 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         tag("conversation_share_choice_$SHARE_QUESTION_ID").performClick()
         review.performClick()
         awaitText("Who can view")
-        warning.assertDoesNotExist()
+        node(hasText("@$path") and inPanel).assertDoesNotExist()
+        node(hasText("Use /review") and inPanel).assertDoesNotExist()
         assertTrue(sharing.creates.isEmpty())
     }
 
@@ -234,17 +215,8 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                     card.archiveJson(),
                     confirmation.archiveJson(),
                     RecoveryApiFixture.input(14),
-                    historyEventWire(
-                        SHARE_ANSWER_ID,
-                        15,
-                        payload = """{"content":"$SHARE_ANSWER"}""",
-                    ),
-                    historyEventWire(
-                        HISTORY_LAST_EVENT,
-                        16,
-                        type = "run.completed",
-                        payload = "null",
-                    ),
+                    replyEventWire(SHARE_ANSWER_ID, 15, SHARE_ANSWER),
+                    completedEventWire(HISTORY_LAST_EVENT, 16),
                 ),
         )
         openConversation()
@@ -265,17 +237,13 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         val card = recapEvent(2)
         app.fixture.setHistoryEvents(
             CHAT_PERSONAL,
-            listOf(prompt, card.archiveJson()) +
-                (3L..18L).map { RecoveryApiFixture.input(it) } +
-                listOf(
-                    recapEvent(19, SHARE_ANSWER).archiveJson(),
-                    historyEventWire(
-                        HISTORY_LAST_EVENT,
-                        20,
-                        type = "run.completed",
-                        payload = "null",
-                    ),
-                ),
+            buildList {
+                add(prompt)
+                add(card.archiveJson())
+                for (seq in 3L..18L) add(RecoveryApiFixture.input(seq))
+                add(recapEvent(19, SHARE_ANSWER).archiveJson())
+                add(completedEventWire(HISTORY_LAST_EVENT, 20))
+            },
         )
         openConversation()
         tag("conversation").performScrollToKey(HistoryEvent.decode(prompt).id)
@@ -293,14 +261,11 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     fun filteringAFailedRunFromShareSelectionKeepsItsNotificationAnchorAvailable() {
         ConversationShareApiFixture(app.fixture)
         val failedRun = "43185000-0000-4000-8000-000000000001"
-        app.fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                RecoveryApiFixture.input(),
-                historyEventWire(SHARE_ANSWER_ID, 2, payload = """{"content":"$SHARE_ANSWER"}"""),
-                historyEventWire(HISTORY_LAST_EVENT, 3, type = "run.completed", payload = "null"),
-                RecoveryApiFixture.failure("provider_request_timeout", seq = 4, run = failedRun),
-            ),
+        app.fixture.setChatHistory(
+            RecoveryApiFixture.input(),
+            replyEventWire(SHARE_ANSWER_ID, 2, SHARE_ANSWER),
+            completedEventWire(HISTORY_LAST_EVENT, 3),
+            RecoveryApiFixture.failure("provider_request_timeout", seq = 4, run = failedRun),
         )
         app.responseGate.countDown()
         val dest =
