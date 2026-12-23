@@ -359,7 +359,11 @@ class WorkflowModel(
                 if (error.isAccessDeniedFailure()) repository.denyAccess()
                 reportSessionFailure(error)
             },
-            changed = { refresh(catalogScope) },
+            changed = {
+                // Results can arrive without a member signal, and leaving cancels the catalog read.
+                repository.invalidateCommands()
+                refresh(catalogScope)
+            },
         )
     private val rulesRead = WorkflowRangeRead()
     private val connectionsRead = WorkflowRangeRead()

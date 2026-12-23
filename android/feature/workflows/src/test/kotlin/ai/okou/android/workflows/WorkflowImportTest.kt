@@ -4,6 +4,7 @@ import ai.okou.android.api.generated.workflows.CreateSkillImportSessionRequestPr
 import ai.okou.android.api.generated.workflows.SkillImportSession
 import ai.okou.android.api.generated.workflows.SkillImportSessionLimits
 import ai.okou.android.api.generated.workflows.WorkflowSummary
+import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility
 import ai.okou.android.api.httpError
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
@@ -253,6 +254,35 @@ internal class WorkflowImportTest : WorkflowModelTestFixture() {
                 }
             }
         }
+    }
+
+    @Test
+    fun leavingBeforeCatalogCatchesUpWithSessionResultsRechecksCommandIds() = workflowTest {
+        val imported = catalogList.single().command
+        val shared =
+            service.summary.copy(
+                id = "shared",
+                visibility = WorkflowSummaryVisibility.PUBLIC,
+                canManage = false,
+                canPublish = false,
+            )
+        service.catalogRead = { listOf(shared) }
+        showDirectory()
+        val imports = model.imports
+        service.startImport = { importSession("active") }
+        imports.open()
+        imports.copy {}
+        val _ = service.holdCatalog()
+        service.results = { summaryList }
+        val watching = watch(imports, "active")
+        assertEquals(setOf(imported.id), imports.progress.value?.imported?.keys)
+        assertEquals(shared.id, commands?.single()?.id)
+        watching.cancelAndJoin()
+        showDirectory(false)
+
+        service.commandRead = { listOf(imported) }
+        recordCommandUse(imported.name)
+        assertEquals(listOf(listOf(imported.id)), service.usageWrites)
     }
 
     @Test
