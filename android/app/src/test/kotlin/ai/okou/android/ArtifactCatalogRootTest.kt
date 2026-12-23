@@ -1344,27 +1344,48 @@ internal class ArtifactCatalogPreviewReturnRootTest : ArtifactCatalogRootTestFix
     }
 
     @Test
-    fun chatResourcesRestartsItsSkeletonDelayWhenTheReadIsReplaced() {
-        val release = CountDownLatch(1)
+    fun chatResourcesRestartsItsSkeletonDelayOnlyWhenTheQueuedReadStarts() {
+        val releaseFirst = CountDownLatch(1)
+        val releaseFollowUp = CountDownLatch(1)
+        val reads = AtomicInteger()
         val fixture = installAndOpen()
-        holdPath("/api/artifacts/catalog", release)
-        releaseLatches(release) {
+        interceptPath("/api/artifacts/catalog") { request, respond ->
+            if (reads.incrementAndGet() == 1) {
+                releaseFirst.waitOrFail()
+                httpStatusResponse(400)
+            } else {
+                releaseFollowUp.waitOrFail()
+                respond(request)
+            }
+        }
+        releaseLatches(releaseFirst, releaseFollowUp) {
             openChatResources(fixture.sourceTitle)
             val catalog = chatCatalog
-            waitMainIdle(5_000) { catalog.value.initialReadRound != null }
+            waitMainIdle(5_000) { reads.get() == 1 }
             manualClock {
                 advance(320)
                 assertTrue(hasSkeletons())
-                val firstRound = catalog.value.initialReadRound
+                val firstRound = checkNotNull(catalog.value.initialReadRound)
                 realtime.invalidate(ChatChanges(artifactThreads = setOf(CHAT_PERSONAL)))
+                shadowOf(Looper.getMainLooper()).idle()
+                advanceFrame()
+                assertSame(firstRound, catalog.value.initialReadRound)
+                assertTrue(hasSkeletons())
+                assertEquals(1, reads.get())
+
+                releaseFirst.countDown()
                 waitMainIdle(5_000) {
                     catalog.value.initialReadRound?.let { it !== firstRound } == true
                 }
                 advanceFrame()
+                assertNull(catalog.value.failedRead)
                 assertFalse(hasSkeletons())
+                advance(320)
+                assertTrue(hasSkeletons())
             }
         }
         awaitText(fixture.summary.title)
+        assertEquals(2, reads.get())
         assertFalse(hasSkeletons())
     }
 
