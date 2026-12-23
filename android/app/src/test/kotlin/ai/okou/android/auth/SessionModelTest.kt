@@ -1041,9 +1041,13 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 composer.pause(project)
                 composer.open(chat)
             }
-            assertEquals("", composer.uiState.value.entry(chat).text)
             reads.clear()
             remote[thread] = "First remote edit"
+            // An explicit notification alone still needs a saved draft or selected history.
+            step { realtime.invalidate(ChatChanges(draftTargets = setOf(CHAT_PERSONAL))) }
+            assertTrue(reads.isEmpty())
+            assertEquals("", composer.uiState.value.entry(chat).text)
+
             step { realtime.invalidate() }
             assertEquals(listOf(thread), reads)
             assertEquals("First remote edit", composer.uiState.value.entry(chat).text)

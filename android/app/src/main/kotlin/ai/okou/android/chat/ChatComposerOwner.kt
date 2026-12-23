@@ -201,16 +201,17 @@ internal class ChatComposerOwner(
     fun draftChanged(connection: Connection, changes: ChatChanges, editor: ComposerTarget?) {
         val state = mutable.value
         // open() reads after restoration and, for New Chat, after context verification.
-        val active =
-            if (editor != null && state.journal != null) serverTarget(state.draftKey(editor))
+        val resyncTarget =
+            if (changes.resync && editor != null && state.journal != null)
+                serverTarget(state.draftKey(editor))
             else null
         val targets =
-            if (changes.resync && active != null) changes.draftTargets + (active.threadId ?: "new")
-            else changes.draftTargets
+            if (resyncTarget == null) changes.draftTargets
+            else changes.draftTargets + (resyncTarget.threadId ?: "new")
         for (id in targets) {
             val target = ServerDraftTarget(id.takeUnless { it == "new" })
             if (
-                target == active ||
+                target == resyncTarget ||
                     target.key in state.journal?.drafts.orEmpty() ||
                     target.threadId == null ||
                     target.threadId == connection.history?.uiState?.value?.thread?.id
