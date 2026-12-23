@@ -413,9 +413,7 @@ private fun OutgoingMessageBubble(
         if (showsSending) {
             // iOS keeps the sending mark 8dp before the bubble, on its first line.
             val lineHeight =
-                with(LocalDensity.current) {
-                    MaterialTheme.typography.userMessageBody.lineHeight.toDp()
-                }
+                LocalDensity.current.messageLineHeight(MaterialTheme.typography.userMessageBody)
             SendingIndicator(
                 Modifier.align(Alignment.TopStart)
                     .offset(

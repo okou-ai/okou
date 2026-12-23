@@ -62,8 +62,8 @@ private fun mentionRowHeight() =
     with(LocalDensity.current) {
         maxOf(
             OkouControl.minimumTarget,
-            OkouTypography.bodyLarge.lineHeight.toDp() +
-                OkouTypography.bodySmall.lineHeight.toDp() +
+            messageLineHeight(OkouTypography.bodyLarge) +
+                messageLineHeight(OkouTypography.bodySmall) +
                 OkouSpace.sm * 2,
         )
     }

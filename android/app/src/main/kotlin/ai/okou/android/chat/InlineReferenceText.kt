@@ -63,6 +63,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -81,6 +82,11 @@ internal val Typography.userMessageBody: TextStyle
                     trim = LineHeightStyle.Trim.None,
                 ),
         )
+
+// With nonlinear font scaling Compose preserves the line-to-font ratio. Converting the
+// line height independently can fit an extra, partially clipped row at 200%.
+internal fun Density.messageLineHeight(style: TextStyle) =
+    style.fontSize.toDp() * (style.lineHeight.value / style.fontSize.value)
 
 internal enum class ReferenceKind(@StringRes val label: Int, @DrawableRes val icon: Int) {
     Chat(R.string.inline_reference_chat, UiR.drawable.okou_ic_chat_bubble),

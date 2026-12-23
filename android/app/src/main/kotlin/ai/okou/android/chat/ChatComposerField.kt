@@ -543,7 +543,7 @@ internal fun ChatComposerField(
     val textStyle = MaterialTheme.typography.userMessageBody.copy(color = colors.onSurface)
     val activeEffectiveMentions = activeController.liveMentions(activeMentions)
     val committedMentionsState = rememberUpdatedState(mentions)
-    val lineHeight = with(LocalDensity.current) { textStyle.lineHeight.toDp() }
+    val lineHeight = LocalDensity.current.messageLineHeight(textStyle)
     val textPadding =
         when {
             compactForIme -> 2.dp

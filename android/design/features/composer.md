@@ -47,6 +47,10 @@ and pane widths.
 | Height cap         | The editor grows to six lines, then scrolls; the text area is also capped at `30%` of pre-IME window height (`48–160dp` at default scale), measuring attachments separately.                                                                                                                                |
 | Actions            | Leading `+` (`20dp` `OnSurface` glyph, `48dp` target, always kept in place and disabled when locked or unready), then the chosen model's mark while open. Trailing: the plain ink mic, then the primary action in a `48dp` circle. Both always show; `Send` is neutral grey while there is nothing to send. |
 
+At large font sizes, count whole lines using the scaled body text and its
+line-height ratio. When the caret reaches the end of a long draft, show
+complete lines up to the top of the editor.
+
 The primary action keeps one place and changes role in it: `Send` (amber
 `PrimaryAction`, ink `arrow-up`), `Stop` while a run is active and the draft is
 empty (`interrupt` fill, a square, then a spinner and `Stopping…` until the

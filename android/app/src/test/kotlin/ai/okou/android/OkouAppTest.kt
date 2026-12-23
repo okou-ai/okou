@@ -99,7 +99,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -856,18 +855,33 @@ internal class OkouAppTest : ActivityComposeFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shortNewChatEditorFitsOneLineAtLargeFontScale() {
-        val density = compose.activity.resources.displayMetrics.density
         setWindowSize(540, 320, beforeContent = true)
         render(fontScale = 2f)
         text("New Message").performClick()
         val input = tag("message_input").assertIsDisplayed()
         input.performTextReplacement("First line\nSecond line")
-        val scaledLineHeight = with(Density(density, fontScale = 2f)) { 24.sp.toDp() }
-        input.assertHeightIsEqualTo(scaledLineHeight + 16.dp)
         val layout = input.textLayoutResult()
         assertEquals(1, layout.lineCount)
+        input.assertHeightIsEqualTo(
+            with(compose.density) { layout.getLineBottom(0).toDp() } + 16.dp,
+        )
         assertEquals("First line Second line".length, layout.getLineEnd(0))
         desc("Send").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h960dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeTextEditorFitsCompleteLinesAtTheHeightCap() {
+        render(fontScale = 2f)
+        compose.onNodeWithText("New Message").performClick()
+        val input = compose.onNodeWithTag("message_input")
+        input.performClick().performTextReplacement("On\nMac\nupdate\nWeekly\n项目进度\nDecember")
+        val layout = input.textLayoutResult()
+        // Three rendered rows fit within the 160dp cap at 200%. A fourth would be clipped.
+        val height = with(compose.density) { layout.getLineBottom(2).toDp() } + 12.dp
+        input.assertHeightIsEqualTo(height).assertIsFocused()
+        compose.onNodeWithContentDescription("Send").assertIsDisplayed().assertIsEnabled()
     }
 
     @Test
