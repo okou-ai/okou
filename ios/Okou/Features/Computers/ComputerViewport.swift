@@ -9,19 +9,6 @@ struct DesktopGeometry {
   let scale: CGFloat
   let anchor: CGPoint
 
-  /// Keep the touch map stable while the keyboard clears the picture.
-  /// Use spare letterbox space for a gap above the shortcut bar.
-  static func fit(_ size: CGSize, in bounds: CGRect, visible: CGRect) -> CGRect {
-    guard size != .zero, !bounds.isEmpty else { return .zero }
-    let full = AVMakeRect(aspectRatio: size, insideRect: bounds)
-    let clearance = OkouSpace.xl
-    guard !visible.isEmpty, full.maxY + clearance > visible.maxY else { return full }
-    var fitted = AVMakeRect(aspectRatio: size, insideRect: visible)
-    // Stop at the visible center so short viewports keep the largest usable picture.
-    fitted.origin.y = max(fitted.minY, visible.maxY - fitted.height - clearance)
-    return fitted
-  }
-
   var video: CGRect {
     let extra = CGSize(width: fitted.width * (scale - 1), height: fitted.height * (scale - 1))
     return CGRect(
@@ -135,8 +122,10 @@ final class DesktopCanvas: UIView {
   required init?(coder: NSCoder) { nil }
 
   var geometry: DesktopGeometry {
-    let full = superview?.bounds ?? bounds
-    let rect = DesktopGeometry.fit(dimensions, in: full, visible: bounds)
+    // The canvas already ends at the keyboard's shortcut bar.
+    let rect: CGRect =
+      dimensions == .zero || bounds.isEmpty
+      ? .zero : AVMakeRect(aspectRatio: dimensions, insideRect: bounds)
     return DesktopGeometry(fitted: rect, scale: scale, anchor: anchor)
   }
 

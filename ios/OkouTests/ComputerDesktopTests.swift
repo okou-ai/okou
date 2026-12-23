@@ -370,31 +370,34 @@ final class ComputerDesktopTests: XCTestCase {
     XCTAssertNotNil(canvas.video.hitTest(lowerTouch), "PiP keeps the last usable picture")
   }
 
-  func testKeyboardPreservesTouchMappingWhileThereIsRoomAboveTheShortcutBar() {
-    let display = CGSize(width: 320, height: 180)
-    let bounds = CGRect(x: 0, y: 0, width: 320, height: 460)
+  func testKeyboardMapsDirectTouchesToTheDesktopCenteredInTheVisibleCanvas() {
+    let viewport = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 460))
+    let canvas = DesktopCanvas(frame: viewport.bounds)
+    viewport.addSubview(canvas)
+    canvas.dimensions = CGSize(width: 320, height: 180)
     let center = CGPoint(x: 0.5, y: 0.5)
-    func desktop(visibleHeight: CGFloat) -> DesktopGeometry {
-      let visible = CGRect(x: 0, y: 0, width: bounds.width, height: visibleHeight)
-      return DesktopGeometry(
-        fitted: DesktopGeometry.fit(display, in: bounds, visible: visible),
-        scale: 1, anchor: center)
-    }
-
     let original = CGPoint(x: 160, y: 230)
-    XCTAssertEqual(desktop(visibleHeight: 460).point(original), center)
-    XCTAssertEqual(desktop(visibleHeight: 340).point(original), center)
-    let shifted = desktop(visibleHeight: 300)
-    XCTAssertEqual(shifted.point(CGPoint(x: 160, y: 190)), center)
-    XCTAssertEqual(shifted.point(CGPoint(x: 0, y: 100)), .zero)
-    XCTAssertNil(shifted.point(CGPoint(x: 160, y: 290)))
-    let tight = desktop(visibleHeight: 210)
-    XCTAssertEqual(tight.point(CGPoint(x: 160, y: 105)), center)
-    XCTAssertNil(tight.point(CGPoint(x: 160, y: 200)))
-    XCTAssertNil(tight.point(original))
-    let reduced = desktop(visibleHeight: 135)
-    XCTAssertEqual(reduced.point(CGPoint(x: 160, y: 67.5)), center)
-    XCTAssertNil(reduced.point(CGPoint(x: 30, y: 60)))
+    XCTAssertEqual(canvas.geometry.point(original), center)
+
+    // Recenter even when the keyboard would not cover the original picture.
+    canvas.frame.size.height = 340
+    XCTAssertEqual(canvas.geometry.point(CGPoint(x: 160, y: 170)), center)
+    canvas.frame.size.height = 300
+    XCTAssertEqual(canvas.geometry.point(CGPoint(x: 160, y: 150)), center)
+    XCTAssertEqual(canvas.geometry.point(CGPoint(x: 0, y: 60)), .zero)
+    XCTAssertNil(canvas.geometry.point(CGPoint(x: 160, y: 59)))
+    XCTAssertNil(canvas.geometry.point(CGPoint(x: 160, y: 241)))
+
+    canvas.frame.size.height = 210
+    XCTAssertEqual(canvas.geometry.point(CGPoint(x: 160, y: 105)), center)
+    XCTAssertNil(canvas.geometry.point(CGPoint(x: 160, y: 200)))
+    XCTAssertNil(canvas.geometry.point(original))
+    canvas.frame.size.height = 135
+    XCTAssertEqual(canvas.geometry.point(CGPoint(x: 160, y: 67.5)), center)
+    XCTAssertNil(canvas.geometry.point(CGPoint(x: 30, y: 60)))
+
+    canvas.frame = viewport.bounds
+    XCTAssertEqual(canvas.geometry.point(original), center)
   }
 
   func testScrollUsesNegotiatedPixelOrWheelEvents() async {
