@@ -243,7 +243,7 @@ internal fun rememberWorkspaceConversationSession(
         (actionableThread?.id
                 ?: provisionalId?.takeIf { it == controlThreadId && !conversationMissing })
             ?.takeIf { detailPaneVisible }
-    val openedShare = chats?.shareVisit?.collectAsStateWithLifecycle()?.value
+    val openedShare = models.sharing?.visit?.collectAsStateWithLifecycle()?.value
     val activeShare = openedShare?.takeIf { workspaceReady && visibleConversationId == it.threadId }
     val shareVisit = activeShare?.takeIf { it.replyId == null }
     val replyShare = activeShare?.takeIf { it.replyId != null }
@@ -992,9 +992,9 @@ internal fun WorkspaceNavigationEffects(
         }
     }
     LaunchedEffect(session.openedShare, session.activeShare) {
-        if (chats != null && session.openedShare != null && session.activeShare == null) {
+        if (session.openedShare != null && session.activeShare == null) {
             chrome.restoreShareFocus = false
-            chats.closeConversationShare(session.openedShare)
+            models.sharing?.close(session.openedShare)
         }
     }
     DisposableEffect(models.defaultModel, session.modelVisible) {
@@ -1452,7 +1452,7 @@ internal fun WorkspaceBackHandlers(
     }
     LiveDestinationBackHandler(
         enabled = session.shareVisit != null,
-        onBack = state.actions::finishShare,
+        onBack = { state.actions.finishShare(session.shareVisit) },
     )
 }
 

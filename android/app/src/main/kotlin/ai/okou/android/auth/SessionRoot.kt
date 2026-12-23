@@ -306,6 +306,7 @@ internal fun SessionRoot(
                                         ?: opened?.projectExpansion
                                         ?: cached?.projectExpansion,
                                 recovery = ready?.recovery,
+                                sharing = ready?.sharing,
                                 artifacts = entries?.artifacts,
                                 chatArtifacts = entries?.chatArtifacts,
                                 workspaceSearch = entries?.search,

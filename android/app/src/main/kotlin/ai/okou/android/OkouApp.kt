@@ -10,6 +10,7 @@ import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ConversationMermaidRenderer
+import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.LocalVoicePlayback
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.RunControlsModel
@@ -61,6 +62,7 @@ internal data class OkouAppModels(
     val controls: RunControlsModel? = null,
     val projectExpansion: ProjectExpansionModel? = null,
     val recovery: AssistantRecoveryModel? = null,
+    val sharing: ConversationSharingModel? = null,
     val artifacts: ArtifactCatalogModel? = null,
     val chatArtifacts: ArtifactCatalogModel? = null,
     val workspaceSearch: WorkspaceSearchModel? = null,
@@ -279,7 +281,6 @@ private fun WorkspaceContentHost(
     )
 
     val session = rememberWorkspaceConversationSession(state)
-    state.platform.activeShare = session.activeShare
     host.conversationDebugVisibility(session.visibleConversationId != null)
 
     WorkspaceHubVisibilityEffects(state)

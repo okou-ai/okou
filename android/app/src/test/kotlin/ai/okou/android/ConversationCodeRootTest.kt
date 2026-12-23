@@ -519,12 +519,12 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             app.responseGate.countDown()
             clickAfter("Personal chat")
             waitExists(thumbnail)
-            waitIdle { ready.chats.canShareConversation(CHAT_PERSONAL) }
+            waitIdle { ready.sharing.canShare(CHAT_PERSONAL) }
 
             // Select Share before the pending thumbnail tap can start its file lookup.
             node(thumbnail).performSemanticsAction(SemanticsActions.OnClick) { click ->
                 assertTrue(click())
-                assertTrue(ready.chats.shareConversation(CHAT_PERSONAL))
+                assertTrue(ready.sharing.open(CHAT_PERSONAL))
             }
             awaitText("Selected: 0")
             compose.runOnIdle { assertNull(ready.composer.draftPreviewVisit) }
