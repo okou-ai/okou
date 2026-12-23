@@ -24,6 +24,9 @@ internal data class ReplySummary(
     val startedAtMillis: Long?,
     val endedAtMillis: Long?,
 ) {
+    /** Without a duration or steps there is nothing to summarize. */
+    fun hasContent(steps: Int): Boolean = steps > 0 || elapsedMillis(startedAtMillis ?: 0L) != null
+
     fun elapsedMillis(now: Long): Long? {
         val start = startedAtMillis ?: return null
         val end = endedAtMillis ?: now.takeIf { phase == ReplyPhase.Replying } ?: return null
@@ -37,6 +40,8 @@ internal data class ConversationCompletion(
     /** The completed user input a follow-up for this row is requested with, when one exists. */
     val followupKey: String? = null,
     val terminalSequence: Long? = null,
+    /** Picks the finish line's phrase, so one run always reads the same way. */
+    val phraseSeed: Int = 0,
     override val turnActions: ConversationTurnActions? = null,
 ) : ConversationTimelineRow {
     override val key = ConversationCompletionKey
@@ -317,6 +322,7 @@ internal fun conversationTurns(
                             last?.key,
                             end,
                             terminalSequence = terminal.sourceSeqId,
+                            phraseSeed = terminal.id.lastOrNull()?.code ?: 0,
                             turnActions = if (actionHost == null) turnActions else null,
                         )
                 }
@@ -351,9 +357,11 @@ private fun List<HistoryMessage>.withFailuresAfterReply(
 
 internal data class WorkDuration(val hours: Long, val minutes: Long, val seconds: Long)
 
+/** As iOS `ConversationWorkHeader`: seconds under a minute, then whole minutes, then hours too. */
 internal fun workDuration(elapsedMillis: Long): WorkDuration {
-    val seconds = elapsedMillis / 1_000 + if (elapsedMillis % 1_000 >= 500) 1 else 0
-    if (seconds < 3_600) return WorkDuration(0, seconds / 60, seconds % 60)
-    val minutes = elapsedMillis / 60_000 + if (elapsedMillis % 60_000 >= 30_000) 1 else 0
+    fun rounded(unit: Long) = (elapsedMillis + unit / 2) / unit
+    val seconds = rounded(1_000).coerceAtLeast(1)
+    if (seconds < 60) return WorkDuration(0, 0, seconds)
+    val minutes = rounded(60_000)
     return WorkDuration(minutes / 60, minutes % 60, 0)
 }

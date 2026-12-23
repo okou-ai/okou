@@ -24,7 +24,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -144,15 +143,20 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         tag("artifact_catalog").assertIsDisplayed()
         awaitSkeleton("artifact_row_skeleton")
         back()
-        desc("Switch workspace", substring = true).assertIsEnabled().performClick()
-        text("Switch workspace").assertIsDisplayed()
+        tag("search_type_All").assertIsSelected()
+        back()
+        // Nothing to list yet, so the switcher waits for the workspaces.
+        val switcher = desc("Switch workspace", substring = true).assertIsNotEnabled()
+        completeWorkspace()
+        switcher.assertIsEnabled().performClick()
+        tag("workspace_popup").assertIsDisplayed()
     }
 
     @Test
     fun projectFormKeepsFocusedInputAndSelectionUntilCreationIsReady() {
         desc("Filter").assertIsEnabled().performClick()
-        text("Inbox").assertIsNotEnabled()
-        text("New Project").assertIsEnabled().performClick()
+        text("Chats").assertIsNotEnabled()
+        text("New project").assertIsEnabled().performClick()
         val name = desc("Project name")
         name.performClick().performTextInput("Startup project")
         val selection = TextRange(2, 7)
@@ -191,7 +195,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
             ViewModelProvider(compose.activity)[SessionModel::class.java]
         }
         desc("Settings").performClick()
-        text(label(SettingsR.string.instructions_title)).performClick()
+        text(label(SettingsR.string.instructions_title)).performScrollTo().performClick()
         val skeleton = desc(label(SettingsR.string.instructions_loading))
         compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
         skeleton.assertIsDisplayed()
@@ -284,7 +288,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         val failure = label(UiR.string.chat_list_first_load_failed)
         compose.waitUntilExactlyOneExists(hasText(failure), 10_000)
         text(failure).assertIsDisplayed()
-        desc(label(R.string.chat_search_loading)).assertDoesNotExist()
+        text(label(R.string.chat_search_messages_loading)).assertDoesNotExist()
         query.assertTextContains("quarterly")
     }
 
@@ -333,23 +337,23 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         tag("workspace_search_entry").performClick()
         val query = tag("chat_search_query")
         query.performTextReplacement("quarterly")
-        val searching = label(R.string.chat_search_loading)
+        val searching = label(R.string.chat_search_messages_loading)
         val loadingChats = label(R.string.chat_loading)
-        compose.waitUntilExactlyOneExists(hasContentDescription(searching), 10_000)
+        compose.waitUntilExactlyOneExists(hasText(searching), 10_000)
 
         failAccessCheck()
         val workspaceFailure = label(R.string.auth_unavailable)
         compose.waitUntilExactlyOneExists(hasText(workspaceFailure), 10_000)
         assertEquals(1, compose.onAllNodesWithText(workspaceFailure).fetchSemanticsNodes().size)
         val searchBarBounds = tag("chat_search_bar").getUnclippedBoundsInRoot()
-        desc(searching).assertDoesNotExist()
-        desc(loadingChats).assertDoesNotExist()
+        text(searching).assertDoesNotExist()
+        text(loadingChats).assertDoesNotExist()
         text(label(UiR.string.chat_list_first_load_failed)).assertIsDisplayed()
 
         tag("search_type_Chats").performScrollTo().performClick().assertIsSelected()
         assertEquals(1, compose.onAllNodesWithText(workspaceFailure).fetchSemanticsNodes().size)
         assertEquals(searchBarBounds, tag("chat_search_bar").getUnclippedBoundsInRoot())
-        desc(loadingChats).assertDoesNotExist()
+        text(loadingChats).assertDoesNotExist()
         text(label(R.string.chat_search_chats_failed)).assertIsDisplayed()
         query.assertTextContains("quarterly")
 

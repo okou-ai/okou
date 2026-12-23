@@ -2,6 +2,8 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.ScopedEntryLifecycleOwner
+import ai.okou.android.designsystem.foundations.OkouLightColors
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.ArtifactImageViewerState
 import android.graphics.Bitmap
@@ -66,7 +68,6 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -570,7 +571,7 @@ class ImageViewerAnimatedTest {
             }
             compose.mainClock.advanceTimeBy(352)
             assertLoading("Loading image…", visible = false)
-            assertPulses()
+            assertShimmers()
             compose.runOnIdle { Snapshot.withMutableSnapshot { open.value = false } }
             compose.mainClock.advanceTimeByFrame()
             skeleton.assertDoesNotExist()
@@ -583,7 +584,7 @@ class ImageViewerAnimatedTest {
         }
 
     @Test
-    fun videoViewerSkeletonPulsesWhenActiveAndStaysStaticWhenAdjacentOrReducedMotion() =
+    fun videoViewerSkeletonShimmersWhenActiveAndStaysStaticWhenAdjacentOrReducedMotion() =
         withMotionSetting("artifact_video_loading_skeleton") {
             val active = mutableStateOf(false)
             compose.setContent {
@@ -609,7 +610,7 @@ class ImageViewerAnimatedTest {
             compose.runOnIdle { Snapshot.withMutableSnapshot { active.value = true } }
             compose.mainClock.advanceTimeBy(352)
             assertLoading(label, visible = false)
-            assertPulses()
+            assertShimmers()
 
             setScale(0f)
             compose.runOnIdle { shadowOf(Looper.getMainLooper()).idle() }
@@ -629,6 +630,7 @@ class ImageViewerAnimatedTest {
     private inner class MotionScope(tag: String) {
         private val resolver = RuntimeEnvironment.getApplication().contentResolver
         val colors = lightColorScheme()
+        private val fill = OkouLightColors.fillHover
         val skeleton = compose.onNodeWithTag(tag)
 
         fun setScale(scale: Float) {
@@ -637,16 +639,20 @@ class ImageViewerAnimatedTest {
 
         fun sampleColor() = skeleton.captureToImage().toPixelMap().let { it[it.width / 2, 4] }
 
-        fun assertPulses() {
-            val firstShade = sampleColor()
-            compose.mainClock.advanceTimeBy(600)
-            assertNotEquals(firstShade, sampleColor())
+        /** The band crosses the skeleton once in every pass of the shared shimmer. */
+        fun assertShimmers() {
+            val shades =
+                List(8) {
+                    compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 8L)
+                    sampleColor()
+                }
+            assertTrue("The skeleton did not change: $shades", shades.toSet().size > 1)
         }
 
         fun assertStatic() {
-            assertEquals(colors.surfaceContainerHigh, sampleColor())
+            assertEquals(fill, sampleColor())
             compose.mainClock.advanceTimeBy(800)
-            assertEquals(colors.surfaceContainerHigh, sampleColor())
+            assertEquals(fill, sampleColor())
         }
     }
 

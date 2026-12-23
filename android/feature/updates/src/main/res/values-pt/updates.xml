@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="updates_title">Atualizações do aplicativo</string>
-    <string name="updates_installed">Versão atual: %1$s</string>
+    <string name="updates_fact_installed">Instalada</string>
+    <string name="updates_fact_available">Disponível</string>
+    <string name="updates_fact_size">Tamanho</string>
     <string name="updates_current">Você está na versão mais recente</string>
     <string name="updates_preparing">Preparando…</string>
     <string name="updates_installing">Instalando…</string>
@@ -13,8 +15,6 @@
     <string name="updates_required_incompatible">Este dispositivo não pode atualizar o Okou</string>
     <string name="updates_newer_android_required">Esta atualização exige uma versão mais recente do Android.</string>
     <string name="updates_required_incompatible_description">Esta versão do Okou não é mais compatível. Atualize o Android e verifique se há uma versão disponível.</string>
-    <string name="updates_required_incompatible_short">Não é possível atualizar</string>
-    <string name="updates_required_short">Atualização necessária</string>
     <string name="updates_ready">Continuar a instalação</string>
     <string name="updates_required">Atualize o Okou para continuar</string>
     <string name="updates_required_description">Esta versão não é mais compatível. Atualize o app para continuar trabalhando.</string>
@@ -22,8 +22,6 @@
     <string name="updates_needed">Nova versão disponível</string>
     <string name="updates_not_needed">Versão atualizada</string>
     <string name="updates_status_check_failed">Falha na verificação</string>
-    <string name="updates_package_size">Pacote: %1$s</string>
-    <string name="updates_version">Nova versão: %1$s</string>
     <string name="updates_error_check">Não foi possível verificar atualizações.</string>
     <string name="updates_error_download">O download não terminou.</string>
     <string name="updates_error_integrity">Não foi possível verificar o pacote.</string>

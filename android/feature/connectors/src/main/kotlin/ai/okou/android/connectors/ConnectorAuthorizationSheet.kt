@@ -7,15 +7,21 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouFormLayout
+import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.RenameFieldError
 import ai.okou.android.RenameTextField
-import ai.okou.android.SettingsRadioRow
+import ai.okou.android.SettingsDivider
+import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.normalizedRenameName
 import ai.okou.android.okouFormFooterAllowance
@@ -29,8 +35,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
@@ -56,7 +62,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.time.TimeMark
@@ -247,12 +252,7 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
             when {
                 account?.status == ConnectorAccountStatus.UpdatePermissions ->
                     R.string.connector_update_permissions
-                account?.status == ConnectorAccountStatus.SetupIncomplete ||
-                    account?.status == ConnectorAccountStatus.SetupUnavailable ->
-                    UiR.string.okou_action_reconnect
-                account != null && !account.status.needsAttention ->
-                    UiR.string.okou_action_reconnect
-                account != null || reauthorizing -> R.string.connector_reauthorize
+                account != null || reauthorizing -> UiR.string.okou_action_reconnect
                 addingAccount -> R.string.connector_add
                 else -> R.string.connector_connect
             }
@@ -647,14 +647,14 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                 step is ConnectorAuthorization.StravaNative ||
                 browserReceipt
         )
-            Text(stringResource(R.string.connector_return_browser), style = connectorBodyType())
+            SettingsSheetDescription(stringResource(R.string.connector_return_browser))
         if (deviceCode != null) {
-            Text(stringResource(R.string.connector_device_code), style = connectorBodyType())
-            SelectionContainer {
+            SettingsSheetDescription(stringResource(R.string.connector_device_code))
+            SelectionContainer(Modifier.padding(horizontal = OkouListDefaults.RowEdge)) {
                 Text(
                     deviceCode,
                     style =
-                        MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
+                        MaterialTheme.typography.titleLarge.copy(fontFamily = OkouMonoFontFamily),
                 )
             }
         }
@@ -677,17 +677,12 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                     }
                 } else {
                     if (methods.size > 1) {
-                        Column(Modifier.fillMaxWidth().selectableGroup()) {
-                            for (item in methods) {
-                                SettingsRadioRow(
-                                    item.label,
-                                    selected = item.id == method.id,
-                                    enabled = canModify,
-                                    supportingText = null,
-                                ) {
-                                    selectedId = item.id
-                                }
-                            }
+                        ConnectorChoices(
+                            methods.map { it.id to it.label },
+                            selected = method.id,
+                            enabled = canModify,
+                        ) {
+                            selectedId = it
                         }
                     }
                     ConnectorMethodFields(
@@ -773,7 +768,7 @@ private fun ConnectorExternalCodeForm(
                 stringResource(connectorActionProblemMessage(problem))
             else -> null
         }
-    Text(stringResource(R.string.connector_external_instructions), style = connectorBodyType())
+    SettingsSheetDescription(stringResource(R.string.connector_external_instructions))
     OkouActionButton(
         stringResource(R.string.connector_open_provider),
         openProvider,
@@ -803,7 +798,7 @@ private fun ConnectorMethodFields(
     googleSecurityWarning: Boolean,
 ) {
     val description = method.description
-    if (!description.isNullOrBlank()) Text(description, style = connectorFeedbackType())
+    if (!description.isNullOrBlank()) SettingsSheetDescription(description)
     when (method.grantKind) {
         ConnectorAuthGrantKind.Manual ->
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -820,32 +815,19 @@ private fun ConnectorMethodFields(
                 }
             }
         ConnectorAuthGrantKind.None ->
-            Text(
-                stringResource(R.string.connector_authorize_no_auth),
-                style = connectorBodyType(),
-            )
+            SettingsSheetDescription(stringResource(R.string.connector_authorize_no_auth))
         else -> {
-            Text(
-                stringResource(R.string.connector_authorize_browser),
-                style = connectorBodyType(),
-            )
-            if (googleSecurityWarning) {
-                Text(
-                    stringResource(R.string.connector_google_warning),
-                    style = connectorFeedbackType(),
-                )
-            }
+            SettingsSheetDescription(stringResource(R.string.connector_authorize_browser))
+            if (googleSecurityWarning)
+                SettingsSheetDescription(stringResource(R.string.connector_google_warning))
             for (option in method.startOptions) {
-                Column(Modifier.fillMaxWidth().selectableGroup()) {
-                    Text(option.label, style = connectorFeedbackType())
-                    for (choice in option.options) {
-                        SettingsRadioRow(
-                            choice.label,
-                            selected = options[option.id] == choice.value,
-                            enabled = enabled,
-                            supportingText = null,
-                            onClick = { onChooseOption(option.id, choice.value) },
-                        )
+                SettingsSection(option.label) {
+                    ConnectorChoices(
+                        option.options.map { it.value to it.label },
+                        selected = options[option.id],
+                        enabled = enabled,
+                    ) {
+                        onChooseOption(option.id, it)
                     }
                 }
             }
@@ -853,14 +835,32 @@ private fun ConnectorMethodFields(
     }
 }
 
+/** One choice of several, as iOS lists it: a card of rows, the chosen one with a checkmark. */
+@Composable
+private fun ConnectorChoices(
+    choices: List<Pair<String, String>>,
+    selected: String?,
+    enabled: Boolean,
+    choose: (String) -> Unit,
+) {
+    Column(Modifier.selectableGroup()) {
+        SettingsGroup {
+            choices.forEachIndexed { index, (value, label) ->
+                if (index > 0) SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                OkouCheckRow(
+                    label,
+                    selected = value == selected,
+                    onClick = { choose(value) },
+                    enabled = enabled,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ConnectorAuthorizationAccount(label: String?) {
-    if (label != null)
-        Text(
-            label,
-            style = connectorFeedbackType(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    if (label != null) SettingsSheetDescription(label)
 }
 
 @Composable

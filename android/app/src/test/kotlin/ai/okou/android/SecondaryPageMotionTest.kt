@@ -308,8 +308,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun wideArtifactSourceChatKeepsBackControlWhileExiting() {
         openHubSummary()
-        awaitSource()
-        tag("artifact_source_conversation").performClick()
+        openSource()
         val backToPreview = desc("Back to artifact preview").assertIsDisplayed()
 
         duringExit(trigger = { backToPreview.performClick() }) {
@@ -342,25 +341,26 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             assertEquals(
                 1,
                 compose
-                    .onAllNodesWithTag("conversation_share_preview", useUnmergedTree = true)
+                    .onAllNodesWithTag("conversation_share_create", useUnmergedTree = true)
                     .fetchSemanticsNodes()
                     .size,
             )
         }
-        tag("conversation_share_preview").assertIsDisplayed()
+        tag("conversation_share_create").assertIsDisplayed()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun phoneHubArtifactKeepsPreviewAndScopeTitleWhileExiting() {
+    fun phoneHubArtifactKeepsPreviewAndTitleWhileExiting() {
         val fixture = openHubSummary(filter = "Files")
         val body = fixture.summaryBody.lineSequence().first().substringAfter(". ")
         awaitText(body, partial = true)
-        tag("artifact_preview_scope_title").assertTextEquals("Files")
+        tag("artifact_preview_title").assertTextEquals(fixture.summary.title)
 
         duringExit(trigger = { desc("Back to artifacts").performClick() }) {
             text(body, substring = true, useUnmergedTree = true).assertExists()
-            tag("artifact_preview_scope_title", useUnmergedTree = true).assertTextEquals("Files")
+            tag("artifact_preview_title", useUnmergedTree = true)
+                .assertTextEquals(fixture.summary.title)
         }
         text(fixture.summary.title).assertIsDisplayed()
     }
@@ -399,7 +399,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         val scrolledOffset = scrollOffset()
         assertTrue("Expected artifact preview to scroll, saw $scrolledOffset", scrolledOffset > 0f)
 
-        tag("artifact_source_conversation").performClick()
+        openSource()
         compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
         desc("Back to artifact preview").performClick()
         awaitText("Section 1: launch readiness note", partial = true)

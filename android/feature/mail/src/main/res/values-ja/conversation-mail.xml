@@ -4,7 +4,7 @@
     <string name="mail_review_batch">一括メール</string>
     <string name="mail_review_no_subject">（件名なし）</string>
     <string name="mail_review_loading">下書きを読み込み中…</string>
-    <string name="mail_review_draft_status">下書き</string>
+    <string name="mail_review_draft_status">下書き · 未送信</string>
     <string name="mail_review_queued">送信待ち</string>
     <string name="mail_review_queued_detail">送信キューに追加されました。送信されると状態が自動的に更新されます。</string>
     <string name="mail_review_sent">送信済み</string>
@@ -26,7 +26,7 @@
     <plurals name="mail_review_bounce_more">
         <item quantity="other">ほか %d 件のアドレスが配信失敗</item>
     </plurals>
-    <string name="mail_review_deleted">削除済み</string>
+    <string name="mail_review_deleted">破棄済み</string>
     <string name="mail_review_unavailable">メールの下書きを利用できません</string>
     <string name="mail_review_read_failed">この下書きを読み込めませんでした。</string>
     <string name="mail_review_load_failed">下書きを読み込めませんでした</string>
@@ -48,7 +48,7 @@
     <plurals name="mail_review_progress">
         <item quantity="other">%2$d 件中 %1$d 件を送信済み</item>
     </plurals>
-    <string name="mail_review_delete_title">メールの下書きを削除しますか？</string>
+    <string name="mail_review_delete_title">この下書きを破棄しますか？</string>
     <string name="mail_review_delete_description">メールアカウントから下書きが削除されます。</string>
     <string name="mail_review_detail_unavailable">下書きの詳細を利用できません。</string>
     <string name="mail_review_inline_image">メール内の画像</string>
@@ -127,4 +127,6 @@
     <plurals name="mail_review_result_skipped">
         <item quantity="other">%d 件をスキップ</item>
     </plurals>
+    <string name="mail_review_status">ステータス</string>
+    <string name="mail_review_message">メッセージ</string>
 </resources>

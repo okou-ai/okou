@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
 import ai.okou.android.chat.ChatComposerModel
@@ -22,6 +21,7 @@ import ai.okou.android.chat.NewProjectChild
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.ThreadResolution
 import ai.okou.android.chat.WorkspaceRenameTarget
+import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.attachmentFocusMessage
 import ai.okou.android.chat.conversationRunControls
 import ai.okou.android.chat.rememberConversationReadVisit
@@ -1144,9 +1144,11 @@ internal fun rememberWorkspaceBackNavigation(
         !directTool && settings != null && settings != SettingsDestination.Instructions
     val searchOwnsFallbackBack =
         hub.searchActive && (listWidth == null || navigation.search == SearchRoute.Open)
+    val searchShowsAll = state.activeHubSearch.type == WorkspaceSearchType.All
     val searchPredictiveBackEnabled =
         isSearchPredictiveBackEnabled(
             searchOwnsFallbackBack = searchOwnsFallbackBack,
+            searchShowsAll = searchShowsAll,
             selectedHubDetail = hub.selectedHubDetail,
             showList = state.showList,
             hasActiveShare = activeShare != null,
@@ -1178,13 +1180,6 @@ internal fun rememberWorkspaceBackNavigation(
         }
     val inlineArtifactStateKey =
         remember(navigation.chatArtifactLink) { navigation.inlineArtifactPageKey() }
-    val openingInlineImage =
-        remember(chatArtifacts, inlineArtifactVisit, inlineArtifactLink, inlineArtifactThreadId) {
-            inlineArtifactVisit?.opensImage
-                ?: (inlineArtifactLink?.let {
-                    chatArtifacts?.knownArtifactKind(it, inlineArtifactThreadId)
-                } == ArtifactKind.Image)
-        }
     fun mainPage(
         destination: WorkspaceTarget,
         draft: ComposerTarget? =
@@ -1211,7 +1206,6 @@ internal fun rememberWorkspaceBackNavigation(
             inlineArtifactLink = inlineArtifactLink,
             inlineArtifactThreadId = inlineArtifactThreadId,
             inlineArtifactVisit = inlineArtifactVisit,
-            openingInlineImage = openingInlineImage,
             draftPreviewVisit = draftPreviewVisit,
             conversationMissing = session.conversationMissing,
             resourcesId = resourcesId,
@@ -1249,9 +1243,6 @@ internal fun rememberWorkspaceBackNavigation(
                         chatArtifacts?.previewStore?.retainedExternalImageId()
                     },
                     activePreviewInitialLink = { chatArtifacts?.previewVisit?.initialLink },
-                    knownArtifactKind = { link, threadId ->
-                        chatArtifacts?.knownArtifactKind(link, threadId)
-                    },
                     mainPage = { mainPage(it) },
                 )
             },
@@ -1410,6 +1401,7 @@ internal fun rememberWorkspaceBackNavigation(
             searchActive = hub.searchActive,
             selectedHubDetail = hub.selectedHubDetail,
             searchOwnsFallbackBack = searchOwnsFallbackBack,
+            searchShowsAll = searchShowsAll,
         )
     return WorkspaceBackNavigation(
         screen = screen,
@@ -1445,6 +1437,7 @@ internal fun WorkspaceBackHandlers(
                     state.actions.closeHubConnectorDetail()
                 WorkspaceFallbackBackStep.CloseHubComputerDetail ->
                     state.actions.closeHubComputerDetail()
+                WorkspaceFallbackBackStep.ShowAllSearch -> state.actions.searchBack()
                 WorkspaceFallbackBackStep.CloseSearch -> state.actions.closeSearch()
                 WorkspaceFallbackBackStep.Back -> state.actions.back(backNavigation.backStep)
             }

@@ -1,19 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_search_workspace">Cari di ruang kerja</string>
-    <string name="chat_search_chats">Cari chat</string>
     <string name="chat_search_messages_hint">Cari pesan</string>
     <string name="chat_search_recent">Chat terbaru</string>
-    <string name="chat_search_empty">Tidak ada chat yang cocok</string>
     <string name="chat_search_messages">Pesan</string>
     <string name="chat_search_workflows">Workflow</string>
     <string name="chat_search_artifacts">Artefak</string>
-    <string name="chat_search_recently_opened">Baru dibuka</string>
     <string name="chat_search_enter_keyword">Masukkan kata kunci untuk mencari</string>
     <string name="chat_search_view_all">Lihat semua</string>
     <string name="chat_search_view_type">Lihat semua: %1$s</string>
     <string name="chat_search_all_types">Cari semua jenis</string>
-    <string name="chat_search_no_messages">Tidak ada pesan yang cocok</string>
     <string name="chat_search_unavailable">Sebagian hasil tidak dapat dimuat</string>
     <string name="chat_search_message_unavailable">Pesan ini sudah tidak tersedia</string>
     <string name="chat_search_preview_scope">Hasil pencarian</string>
@@ -23,26 +18,18 @@
     <string name="chat_search_messages_failed">Tidak dapat mencari pesan</string>
     <string name="chat_search_loading">Sedang mencari…</string>
     <string name="chat_search_chats_failed">Chat untuk sementara tidak dapat dimuat</string>
-    <string name="chat_search_directory_workflows">Milik Anda &amp; bersama</string>
-    <string name="chat_search_directory_connectors">Aplikasi &amp; MCP</string>
-    <string name="chat_search_directory_artifacts">File &amp; situs</string>
-    <plurals name="chat_search_directory_workflow_count">
-        <item quantity="other">%d workflow</item>
-    </plurals>
-    <plurals name="chat_search_directory_connected_count">
-        <item quantity="other">%d terhubung</item>
-    </plurals>
     <string name="chat_search_top_match">Hasil terbaik</string>
     <string name="chat_search_workflow_match">Workflow</string>
     <string name="chat_search_connector_match">Konektor</string>
     <string name="chat_search_count">Hasil: %1$s</string>
     <string name="chat_search_count_at_least">Setidaknya %1$s hasil</string>
-    <string name="connector_search">Cari konektor</string>
     <string name="chat_search_computers">Komputer</string>
-    <string name="computer_search">Cari komputer</string>
-    <string name="chat_search_directory_computers">Cloud &amp; perangkat</string>
     <string name="chat_search_computer_match">Komputer</string>
-    <plurals name="chat_search_directory_computer_count">
-        <item quantity="other">%d komputer</item>
+    <string name="chat_search_messages_loading">Mencari pesan…</string>
+    <string name="chat_search_messages_blank">Temukan pesan dari kata apa pun di dalamnya.</string>
+    <string name="chat_search_no_results_messages">Pesan terbaru mungkin perlu waktu untuk muncul di pencarian.</string>
+    <string name="chat_search_no_results_retry">Coba pencarian lain.</string>
+    <plurals name="chat_search_matches">
+        <item quantity="other">%d hasil</item>
     </plurals>
 </resources>

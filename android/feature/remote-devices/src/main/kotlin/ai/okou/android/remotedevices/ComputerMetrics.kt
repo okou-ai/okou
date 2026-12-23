@@ -1,17 +1,24 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.OkouActionButton
-import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouFormActions
+import ai.okou.android.SettingsDivider
+import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSheet
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouValueRow
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.remotedevices.R
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,38 +28,28 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import java.text.NumberFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** The live system usage of [device], open while its host can still be reached. */
 @Composable
-internal fun ComputerUsageAction(
+internal fun ComputerUsageMonitor(
     device: RemoteDeviceItem,
-    state: RemoteDeviceDirectoryUiState,
     model: RemoteDeviceDirectoryModel,
-    interactive: Boolean,
-    resumed: Boolean,
+    onDismiss: () -> Unit,
 ) {
-    val host = state.resourceHost(device)
-    var open by remember(device.id, model, host, interactive) { mutableStateOf(false) }
-    OkouActionButton(
-        stringResource(R.string.computer_usage),
-        onClick = { open = true },
-        enabled = interactive && resumed && host != null,
-        treatment = OkouActionTreatment.Outline,
-    )
-    if (!open || host == null) return
     val context = LocalContext.current.applicationContext
-    ComputerUsageSheet(onDismiss = { open = false }) { publish ->
+    ComputerUsageSheet(onDismiss) { publish ->
         withContext(Dispatchers.IO) { NodeTransport.install(context) }
         model.observeResources(device.id, publish)
     }
@@ -92,11 +89,41 @@ internal fun ComputerUsageSheet(
         val error = failure
         val current = sample
         when {
+            // A failed read is quiet (iOS OkouLoadErrorRow): one muted sentence, Retry below.
             error != null ->
-                Text(stringResource(error.label), color = MaterialTheme.colorScheme.error)
-            current != null -> ComputerUsageRows(current)
-            else -> OkouCircularProgressIndicator()
+                Text(
+                    stringResource(error.label),
+                    Modifier.padding(vertical = OkouSpace.sm),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            current != null -> SettingsGroup { ComputerUsageRows(current) }
+            else -> MetricLoading()
         }
+    }
+}
+
+/** iOS `OkouLoadingRow`: a small muted spinner and what is happening, until the first sample. */
+@Composable
+private fun MetricLoading() {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = OkouControl.inlineActionHeight).semantics(
+            mergeDescendants = true,
+        ) {},
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OkouCircularProgressIndicator(
+            Modifier.size(OkouIconSize.inline),
+            color = muted,
+            strokeWidth = OkouSpace.two,
+        )
+        Text(
+            stringResource(R.string.computer_viewer_connecting),
+            style = MaterialTheme.typography.bodyMedium,
+            color = muted,
+        )
     }
 }
 
@@ -125,8 +152,11 @@ internal fun ComputerUsageRows(usage: ComputerUsage) {
         stringResource(R.string.computer_cpu),
         usage.cpuPercent?.let { percent.format(it / 100) },
     )
+    MetricDivider()
     MetricRow(stringResource(R.string.computer_memory), capacity(usage.memory))
+    MetricDivider()
     MetricRow(stringResource(R.string.computer_disk), capacity(usage.disk))
+    MetricDivider()
     TrafficRows(usage.download, usage.upload)
 }
 
@@ -138,23 +168,16 @@ internal fun TrafficRows(download: Long?, upload: Long?) {
         resources.getString(R.string.computer_rate, Formatter.formatShortFileSize(context, it))
     }
     MetricRow(stringResource(R.string.computer_download), rate(download))
+    MetricDivider()
     MetricRow(stringResource(R.string.computer_upload), rate(upload))
 }
 
 @Composable
 internal fun MetricRow(label: String, value: String?) {
-    Column(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            value ?: "—",
-            style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
-        )
-    }
+    OkouValueRow(label, value ?: "—")
+}
+
+@Composable
+internal fun MetricDivider() {
+    SettingsDivider(startInset = OkouListDefaults.DividerInset)
 }

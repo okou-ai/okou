@@ -75,6 +75,7 @@ class MemberConfirmationElicitationCardTest {
     private val backend = FakeMemberConfirmationBackend()
     private val request = memberConfirmationFixtureRequest()
     private val inCard = hasAnyAncestor(hasTestTag("elicitation-action-card"))
+    private val openableCard = hasTestTag("elicitation-action-card") and hasClickAction()
     private val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
     private val politeLiveRegion =
         SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
@@ -214,11 +215,13 @@ class MemberConfirmationElicitationCardTest {
         }
         composer.send = { throw ApiFailure.Network(IOException("chat offline")) }
         render { ElicitationActionCard(request) }
-        await("Answer")
-        compose.onNodeWithText("Answer").performClick()
+        compose.waitUntilAtLeastOneExists(openableCard, 5_000)
+        compose.onNode(openableCard).performClick()
         compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
         compose
-            .onNode(hasText("google-drive · share · user@example.com") and inSheet)
+            .onNode(
+                hasText("google-drive · share · user@example.com", substring = true) and inSheet,
+            )
             .assertIsDisplayed()
 
         compose.onNode(hasSetTextAction()).performTextInput("Audit")
@@ -396,11 +399,11 @@ class MemberConfirmationElicitationCardTest {
             }
             composer.send = { throw ApiFailure.Network(IOException("chat offline")) }
             render { ElicitationActionCard(request) }
-            await("Answer")
+            compose.waitUntilAtLeastOneExists(openableCard, 5_000)
 
-            val answer = compose.onNodeWithText("Answer")
-            answer.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            answer.performKeyInput { pressKey(Key.Enter) }
+            val card = compose.onNode(openableCard)
+            card.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            card.performKeyInput { pressKey(Key.Enter) }
             compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
 
             compose.onNode(hasSetTextAction()).performTextInput("Audit")

@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.MailDraftBounceReason as BounceReason
+import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.resolvePalette
 import android.provider.Settings
 import androidx.compose.ui.graphics.toArgb
@@ -38,6 +39,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -252,13 +254,13 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
         withMailFixture(standalone = true) { fixture ->
             openDraft()
             text("Send").assertIsDisplayed().assertIsEnabled()
-            text("Delete").performClick()
-            text("Delete email draft?").assertIsDisplayed()
+            text("Discard").performClick()
+            text("Discard this draft?").assertIsDisplayed()
             onIdle { assertEquals(0, fixture.deletes) }
             text("Cancel").performClick()
-            text("Delete").performClick()
+            text("Discard").performClick()
             confirmDeleteDraft()
-            panelText("Deleted").assertIsDisplayed()
+            panelText("Discarded").assertIsDisplayed()
             onIdle { assertEquals(1, fixture.deletes) }
         }
 
@@ -326,20 +328,23 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     fun draftCardKeepsItsHeightAndLosesItsChevronAndActionWhenDeleted() {
         val draft = mailDraft().copy(to = emptyList(), detailAvailable = false)
         withMailFixture(standalone = true, draft = draft) { fixture ->
-            waitText("Draft")
+            waitText("Draft · not sent")
             val card = compose.onNodeWithTag("mail-review-card")
-            card.assertHeightIsEqualTo(60.dp).assertHasClickAction()
+            // The resource card header's own height belongs to ConversationResourceCard; here it
+            // must keep the touch target and stay the same height once the draft is deleted.
+            card.assertHeightIsAtLeast(48.dp).assertHasClickAction()
+            val cardHeight = card.getUnclippedBoundsInRoot().height
             val chevron =
                 compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
-            chevron.assertWidthIsEqualTo(24.dp).assertHeightIsEqualTo(24.dp)
-            val tint = resolvePalette(OkouColorPalette.DEFAULT, false).onSurfaceVariant
+            chevron.assertWidthIsEqualTo(16.dp).assertHeightIsEqualTo(16.dp)
+            val tint = okouColors(dark = false).trailingValue
             assertTrue(
-                "Mail chevron should render in OnSurfaceVariant",
+                "Mail chevron should render in the shared trailing colour",
                 tint.toArgb() in chevron.captureToImage().toPixelMap().buffer,
             )
             onIdle { fixture.replaceFirstDraft(draft.copy(status = MailDraftStatus.DELETED)) }
-            waitText("Deleted")
-            card.assertHeightIsEqualTo(60.dp).assertHasNoClickAction().assert(isFocusable())
+            waitText("Discarded")
+            card.assertHeightIsEqualTo(cardHeight).assertHasNoClickAction().assert(isFocusable())
             chevron.assertDoesNotExist()
             assertTextNotShown("No recipients")
         }
@@ -349,12 +354,12 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     fun queuedDraftShowsItsStatusAcrossCardBatchAndDetailAndCanBeChecked() {
         val queued = mailDraft().copy(status = MailDraftStatus.QUEUED)
         withMailFixture(queued) { fixture ->
-            waitDisplayed(mailCard and hasText("Queued"))
+            waitDisplayed(mailCard and hasText("Queued to send"))
             openBatch()
-            batchRowText("Queued").assertIsDisplayed().performClick()
-            panelText("Queued").assertIsDisplayed()
+            batchRowText("Queued to send").assertIsDisplayed().performClick()
+            panelText("Queued to send").assertIsDisplayed()
             text(QUEUED_NOTICE).assertIsDisplayed().assert(politeLiveRegion)
-            assertTextNotShown("Send", "Delete")
+            assertTextNotShown("Send", "Discard")
             onIdle { fixture.setFirstDraft(queued.copy(status = MailDraftStatus.SENT)) }
             text("Check status").performClick()
             waitNode(hasText("Sent") and inPanel)
@@ -372,9 +377,9 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             batchRowText(draft.subject).performClick()
             text("Send").assertIsEnabled()
             fixture.stageFirst(draft.copy(status = MailDraftStatus.QUEUED), fixture.gate())
-            waitNode(hasText("Queued") and inPanel)
+            waitNode(hasText("Queued to send") and inPanel)
             text("Check status").assertIsDisplayed()
-            assertTextNotShown("Send", "Delete")
+            assertTextNotShown("Send", "Discard")
             scrollDisplayedText(REVIEW_BODY)
         }
     }
@@ -389,7 +394,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
                 "Couldn’t confirm whether this email was sent. Check status before taking further action."
             waitText(message)
             text(message).assertIsDisplayed().assert(politeLiveRegion)
-            assertTextNotShown("Send", "Delete")
+            assertTextNotShown("Send", "Discard")
             onIdle { fixture.setFirstDraft(draft.copy(status = MailDraftStatus.QUEUED)) }
             text("Check status").performClick()
             waitText(QUEUED_NOTICE)
@@ -397,7 +402,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             assertTextNotShown(message, "Send")
             onIdle { fixture.replaceFirstDraft(draft) }
             text("Send").assertIsEnabled()
-            text("Delete").assertIsEnabled()
+            text("Discard").assertIsEnabled()
             assertTextNotShown("Check status")
             onIdle { assertEquals(listOf(firstMailId), fixture.sends) }
         }
@@ -560,15 +565,15 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             val sendButton = node(hasText("Send") and inPanel and hasClickAction())
             sendButton.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             sendButton.assertIsFocused().performClick()
-            assertPendingAction("Sending…", "Delete", focused = true)
+            assertPendingAction("Sending…", "Discard", focused = true)
             sendRead.complete(Unit)
             waitText("Couldn’t complete the action. Check the draft and try again.")
             onIdle { fixture.firstDraftReadGate = deleteRead }
-            text("Delete").performClick()
+            text("Discard").performClick()
             confirmDeleteDraft()
-            assertPendingAction("Deleting…", "Send", focused = false)
+            assertPendingAction("Discarding…", "Send", focused = false)
             deleteRead.complete(Unit)
-            waitNode(hasText("Deleted") and inPanel)
+            waitNode(hasText("Discarded") and inPanel)
         }
     }
 
@@ -634,13 +639,14 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             panelText("Bounced").assertIsDisplayed().assertTextColor(colors.error)
             scrollDisplayedText("Open in Gmail")
-            assertTextNotShown("Send", "Delete")
+            assertTextNotShown("Send", "Discard")
             clickBack()
             node(card and hasText("Bounced")).assertIsDisplayed()
             node(card and hasText("Sent")).assertDoesNotExist()
+            // The card keeps every detail line in the supporting style, as iOS `ChatCardHeader`.
             compose
                 .onNode(hasText("Bounced") and hasAnyAncestor(mailCard), useUnmergedTree = true)
-                .assertTextColor(colors.error)
+                .assertTextColor(colors.onSurfaceVariant)
         }
     }
 
@@ -654,7 +660,9 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             node(campaignCard and hasText("1 email") and hasText("Bounced")).assertIsDisplayed()
             node(campaignCard and hasText("1 of 1 sent")).assertDoesNotExist()
             openBatch()
-            compose.onAllNodes(inPanel and hasText("Bounced")).assertCountEquals(1)
+            compose
+                .onAllNodes(inPanel and hasText("Bounced") and hasText("Status").not())
+                .assertCountEquals(1)
             panelText("1 of 1 sent").assertDoesNotExist()
         }
     }
@@ -700,7 +708,7 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             waitText("cc@example.com · Mailbox full")
             scrollDisplayedText("bcc@example.com · Domain not found")
             scrollDisplayedText("Open in Outlook")
-            assertTextNotShown("Send", "Delete")
+            assertTextNotShown("Send", "Discard")
             clickBack()
             clickBack()
             node(

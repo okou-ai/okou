@@ -2,7 +2,6 @@
 <resources>
     <string name="conversation_share_snapshot_hint">選択したメッセージ、添付ファイル、リンクされた成果物のスナップショットを共有します。新しいメッセージは含まれません。</string>
     <string name="conversation_share_incomplete">リンクにはプレビューに表示されない内容が含まれる場合があります。</string>
-    <string name="conversation_share_title">会話を共有</string>
     <string name="conversation_share_all">すべて選択</string>
     <string name="conversation_share_clear">すべて解除</string>
     <string name="conversation_share_preview">プレビュー</string>
@@ -21,4 +20,6 @@
     <string name="conversation_share_failed">リンクを作成できませんでした。選択内容は保持されています。</string>
     <string name="conversation_share_unconfirmed">リンクの作成を確認できませんでした。「リンクを作成」で元のリクエストを確認できます。</string>
     <string name="conversation_share_access_changed">アクセス範囲が変わりました。リンクを開けるユーザーを確認してください。</string>
+    <string name="conversation_share_action">共有</string>
+    <string name="conversation_share_only_selected">選択したメッセージのみが含まれます</string>
 </resources>

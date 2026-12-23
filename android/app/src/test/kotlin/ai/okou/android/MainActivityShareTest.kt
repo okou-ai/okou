@@ -19,9 +19,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextRange
@@ -212,15 +214,15 @@ internal class MainActivityShareTest : ComposeRuleFixture {
     @Test
     fun warmShareFromSettingsNavigatesToNewChatAndRetainsSingleSessionModel() {
         withActivity { scenario ->
-            waitMainText("New chat", timeoutMillis = 5_000)
+            waitMainText("New Message", timeoutMillis = 5_000)
             val initialSession = scenario.sessionModel()
             waitMainNode(hasContentDescription("Settings"), 5_000)
             desc("Settings").performClick()
-            text("Display mode").assertExists()
+            text("Appearance").assertExists()
 
             submitShare("Shared while in Settings")
             waitMainNode(hasSetTextAction() and hasText("Shared while in Settings"), 5_000)
-            text("Display mode").assertDoesNotExist()
+            text("Appearance").assertDoesNotExist()
             assertSame(initialSession, scenario.sessionModel())
         }
     }
@@ -230,8 +232,8 @@ internal class MainActivityShareTest : ComposeRuleFixture {
         // Hold the input before history can confirm it ahead of the send response.
         app.fixture.beforeCreateReturn = { app.sendGate.await() }
         withActivity(releaseSendGate = false) { scenario ->
-            waitMainText("New chat", timeoutMillis = 5_000)
-            text("New chat").performClick()
+            waitMainText("New Message", timeoutMillis = 5_000)
+            text("New Message").performClick()
             node(hasSetTextAction()).performTextInput("First question")
             waitMainNode(hasContentDescription("Send") and isEnabled(), 5_000)
             desc("Send").performClick()
@@ -317,7 +319,7 @@ internal class MainActivityShareTest : ComposeRuleFixture {
             submitShare("First", listOf(uri))
             scenario.awaitReadyAttachment()
             desc("Switch workspace", substring = true).performClick()
-            text("Switch workspace").assertIsDisplayed()
+            waitMainNode(hasTestTag("workspace_popup"), 5_000)
             val composer = checkNotNull(scenario.readyComposer())
             scenario.onActivity {
                 val key = composer.uiState.value.attachments(ComposerTarget()).single().key
@@ -336,7 +338,7 @@ internal class MainActivityShareTest : ComposeRuleFixture {
                 hasSetTextAction() and hasText("Second wide share", substring = true),
                 5_000,
             )
-            text("Switch workspace").assertDoesNotExist()
+            compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
             assertComposerSelectionEnd("First\n\nSecond wide share".length)
             assertNull(checkNotNull(scenario.readyComposer()).draftPreviewVisit)
         }

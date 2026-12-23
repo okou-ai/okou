@@ -1,7 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouActionButton
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.ChatCardButton
+import ai.okou.android.designsystem.components.content.ChatCardButtonEmphasis
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
@@ -42,12 +44,14 @@ internal fun GmailAttachmentCard(modifier: Modifier = Modifier) {
         modifier = modifier,
         description = R.string.gmail_attachment_hint,
         testTag = "gmail-attachment-card",
+        icon = UiR.drawable.okou_ic_mail,
     ) {
         ConversationActionButtons {
-            OkouActionButton(
+            ChatCardButton(
                 label = stringResource(R.string.gmail_attachment_choose_file),
                 onClick = { onPickAttachment?.invoke() },
                 modifier = Modifier.testTag("gmail-attachment-choose-file"),
+                emphasis = ChatCardButtonEmphasis.Primary,
                 enabled = onPickAttachment != null,
             )
         }

@@ -33,7 +33,9 @@ import ai.okou.android.jsonResponse
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
+import android.text.format.Formatter
 import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -81,6 +83,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -478,7 +481,10 @@ internal class PackageOpenConfirmationTest {
 
             // Closing the preview sheet deletes MailPartPreview's temp file; the staged copy stays
             // readable.
-            compose.onNodeWithText(str(UiR.string.updates_close)).performClick()
+            compose.runOnIdle {
+                val sheet = checkNotNull(ShadowDialog.getLatestDialog())
+                (sheet as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+            }
             compose.waitUntil(5_000) {
                 compose.runOnIdle {
                     shadowOf(Looper.getMainLooper()).idle()
@@ -609,15 +615,14 @@ internal class PackageOpenConfirmationTest {
                 previewTarget = ComposerTarget(),
             )
 
-            // 1. Draft PDF card shows PDF type summary and opens native viewer directly from
+            // 1. Draft PDF card says its size, as on iOS, and opens native viewer directly from
             // staged file.
             compose
                 .onNodeWithContentDescription("Proposal.pdf")
                 .assert(
-                    SemanticsMatcher("stateDescription contains PDF") { node ->
-                        node.config
-                            .getOrNull(SemanticsProperties.StateDescription)
-                            ?.contains("PDF") == true
+                    SemanticsMatcher("stateDescription is the size") { node ->
+                        node.config.getOrNull(SemanticsProperties.StateDescription) ==
+                            Formatter.formatShortFileSize(compose.activity, 4096L)
                     },
                 )
                 .performClick()

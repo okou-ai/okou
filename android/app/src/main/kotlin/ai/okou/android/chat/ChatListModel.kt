@@ -143,7 +143,6 @@ data class ChatListUiState(
     val threads: List<ConfirmedChat> = emptyList(),
     val listPhase: ChatReadPhase = ChatReadPhase.Idle,
     val listReadFailure: ChatListReadFailure? = null,
-    internal val listReadStartedAt: Long? = null,
     internal val listSkeletonStartedAt: TimeMark? = null,
     val listRetryProgressVisible: Boolean = false,
     internal val listRefreshFailureOrder: Long? = null,
@@ -155,9 +154,7 @@ data class ChatListUiState(
     val indicatorsPhase: ChatReadPhase = ChatReadPhase.Idle,
     internal val indicatorsNonRetryableFailure: Boolean = false,
     internal val indicatorsConfirmedAt: Long? = null,
-    internal val indicatorsReadStartedAt: Long? = null,
     internal val indicatorsSkeletonStartedAt: TimeMark? = null,
-    internal val indicatorsRetryProgressVisible: Boolean = false,
     internal val indicatorsRefreshFailureOrder: Long? = null,
     val filter: ChatListFilter = ChatListFilter.Inbox,
     val pendingRowActions: Map<String, ChatRowAction> = emptyMap(),
@@ -228,23 +225,6 @@ private fun ChatListUiState.canMoveProject(thread: ConfirmedChat): Boolean {
 
 internal val ChatListUiState.displayUnreadAt: Map<String, String>?
     get() = indicators?.unreadAt ?: cachedUnread?.unreadAt
-
-private val ChatListUiState.unreadConfirmedAt: Long?
-    get() = indicatorsConfirmedAt ?: cachedUnread?.confirmedAt
-
-private fun cacheWasStaleAtReadStart(confirmedAt: Long?, startedAt: Long?): Boolean =
-    confirmedAt != null && startedAt != null && contentReadCacheIsStale(confirmedAt, startedAt)
-
-private val ChatListUiState.listReadStartedStale: Boolean
-    get() = cacheWasStaleAtReadStart(confirmedAt, listReadStartedAt)
-
-internal val ChatListUiState.listRefreshProgressVisible: Boolean
-    get() = listReadStartedStale || listRetryProgressVisible
-
-internal val ChatListUiState.indicatorsRefreshProgressVisible: Boolean
-    get() =
-        cacheWasStaleAtReadStart(unreadConfirmedAt, indicatorsReadStartedAt) ||
-            indicatorsRetryProgressVisible
 
 internal val ChatListUiState.waitingForUnreadIndicators: Boolean
     get() {
@@ -329,6 +309,7 @@ internal fun ChatListUiState.projectUnreadChatIds(
     }
 }
 
+/** What a chat's menu offers, in iOS `ChatThreadMenu`'s order. */
 internal fun ChatListUiState.rowActions(
     thread: ConfirmedChat,
     group: ChatListGroup? = null,
@@ -354,13 +335,15 @@ internal fun ChatListUiState.rowActions(
             }
         }
     }
-    if (displayUnreadAt != null && thread.muted != true) {
-        add(if (isUnread(thread.id)) ChatRowAction.MarkRead else ChatRowAction.MarkUnread)
-    }
     if (source != null) {
         add(ChatRowAction.Rename)
         if (canMoveProject(thread)) add(ChatRowAction.MoveProject)
         add(if (thread.muted == true) ChatRowAction.Unmute else ChatRowAction.Mute)
+    }
+    if (displayUnreadAt != null && thread.muted != true) {
+        add(if (isUnread(thread.id)) ChatRowAction.MarkRead else ChatRowAction.MarkUnread)
+    }
+    if (source != null) {
         add(if (thread.archived) ChatRowAction.Unarchive else ChatRowAction.Archive)
         add(ChatRowAction.Delete)
     }
@@ -829,9 +812,7 @@ class ChatListModel(
             value == ChatListFilter.Unread &&
                 (state.indicators == null ||
                     state.indicatorsPhase == ChatReadPhase.Failed ||
-                    state.indicatorsConfirmedAt?.let {
-                        contentReadCacheIsStale(it, wallMillis())
-                    } == true)
+                    state.indicatorsConfirmedAt?.let(::isCacheStale) == true)
         ) {
             refreshIndicators()
         }
@@ -1420,9 +1401,10 @@ class ChatListModel(
             val state = mutable.value
             if (state.projectsPhase == ChatReadPhase.Failed) refreshMetadata()
             refreshDraftIndex()
-        } else {
+        } else if (mutable.value.source == ChatListSource.Network || listRefreshJob == null) {
             endListReadScope()
         }
+        // The first read goes on: every other page offers these chats, such as in the @ panel.
     }
 
     internal fun listPaneVisibilityChanged(visible: Boolean) {
@@ -1462,7 +1444,6 @@ class ChatListModel(
                                 state.listPhase
                             else settledListPhase(state),
                         listReadFailure = null,
-                        listReadStartedAt = null,
                         listSkeletonStartedAt =
                             state.listSkeletonStartedAt.takeIf {
                                 listRefresh == null && state.listPhase == ChatReadPhase.Loading
@@ -1472,10 +1453,8 @@ class ChatListModel(
                             if (indicatorRefresh == null) state.indicatorsPhase
                             else if (state.indicators != null) ChatReadPhase.Ready
                             else ChatReadPhase.Idle,
-                        indicatorsReadStartedAt = null,
                         indicatorsSkeletonStartedAt =
                             state.indicatorsSkeletonStartedAt.takeIf { indicatorRefresh == null },
-                        indicatorsRetryProgressVisible = false,
                     )
         }
         listRefresh?.cancel()
@@ -1543,6 +1522,26 @@ class ChatListModel(
         pendingListRead ?: ListReadBatch().also { pendingListRead = it }
 
     fun refreshList() = requestListRead()
+
+    /**
+     * Retry, asked for from a failure notice: read again now instead of waiting out the backoff.
+     * The failure count restarts one short of the notice, so if this attempt fails too, it returns.
+     */
+    internal fun retryListReads() {
+        if (!current() || !remoteAccessVerified()) return
+        listRetry?.cancel()
+        listRetry = null
+        listRetryAt = null
+        listRetryIndex = 0
+        listFailures = listRetryProgressThreshold - 1
+        requestListRead()
+        refreshMetadata()
+        indicatorRetryAt = null
+        indicatorRetryIndex = 0
+        indicatorFailures = listRetryProgressThreshold - 1
+        indicatorsRetry?.stopRetrying()
+        requestIndicators(immediate = true)
+    }
 
     internal suspend fun resolveThread(threadId: String): ThreadResolution {
         fun findThread(): ConfirmedChat? =
@@ -1678,7 +1677,6 @@ class ChatListModel(
                 listPhase = ChatReadPhase.Loading,
                 listReadFailure =
                     previous.listReadFailure?.takeIf { it == ChatListReadFailure.Retrying },
-                listReadStartedAt = previous.listReadStartedAt ?: wallMillis(),
                 listSkeletonStartedAt =
                     previous.listSkeletonStartedAt
                         ?: markContentReadStart(monotonicTimeSource(monotonicMillis)),
@@ -1715,7 +1713,6 @@ class ChatListModel(
                     resetListReadFailures()
                     failed.copy(
                         listReadFailure = ChatListReadFailure.NeedsRetry,
-                        listReadStartedAt = null,
                         listSkeletonStartedAt = null,
                         listRetryProgressVisible = false,
                         listRefreshFailureOrder =
@@ -1735,13 +1732,21 @@ class ChatListModel(
                         listRetryProgressVisible =
                             state.confirmedAt != null &&
                                 (state.listRetryProgressVisible ||
-                                    listFailures >= listRetryProgressThreshold ||
-                                    state.listReadStartedStale),
+                                    listFailures >= listRetryProgressThreshold),
+                        // Say so once per streak; the retries go on underneath.
+                        listRefreshFailureOrder =
+                            if (
+                                listFailures == listRetryProgressThreshold &&
+                                    feedbackScope != null &&
+                                    feedbackScope === visibleListFeedbackScope &&
+                                    state.hasUsableList
+                            )
+                                nextPaneFeedbackOrder()
+                            else state.listRefreshFailureOrder,
                     )
                 } else {
                     state.copy(
                         listPhase = settledListPhase(state),
-                        listReadStartedAt = null,
                         listSkeletonStartedAt = null,
                     )
                 }
@@ -1852,7 +1857,6 @@ class ChatListModel(
                 source = ChatListSource.Network,
                 listPhase = ChatReadPhase.Ready,
                 listReadFailure = null,
-                listReadStartedAt = null,
                 listSkeletonStartedAt = null,
                 listRetryProgressVisible = false,
                 listRefreshFailureOrder = null,
@@ -2030,7 +2034,6 @@ class ChatListModel(
                 indicatorsPhase = ChatReadPhase.Loading,
                 indicatorsNonRetryableFailure = false,
                 // Write verification can take over the active indicator read during backoff.
-                indicatorsReadStartedAt = previous.indicatorsReadStartedAt ?: wallMillis(),
                 indicatorsSkeletonStartedAt =
                     previous.indicatorsSkeletonStartedAt
                         ?: markContentReadStart(monotonicTimeSource(monotonicMillis)),
@@ -2071,11 +2074,18 @@ class ChatListModel(
                             indicatorFailures = failures
                             indicatorRetryIndex = retryIndex
                             val state = mutable.value
+                            // Only Unread depends on this read; the other lists stay as they are.
                             if (
-                                failures >= listRetryProgressThreshold &&
-                                    !state.indicatorsRetryProgressVisible
+                                failures == listRetryProgressThreshold &&
+                                    state.filter == ChatListFilter.Unread &&
+                                    state.hasUsableList &&
+                                    feedbackScope != null &&
+                                    feedbackScope === visibleListFeedbackScope
                             )
-                                mutable.value = state.copy(indicatorsRetryProgressVisible = true)
+                                mutable.value =
+                                    state.copy(
+                                        indicatorsRefreshFailureOrder = nextPaneFeedbackOrder(),
+                                    )
                         },
                         fetch = ::fetch,
                     ) ?: fetch()
@@ -2098,9 +2108,7 @@ class ChatListModel(
                             indicators = reconciled,
                             indicatorsPhase = ChatReadPhase.Ready,
                             indicatorsConfirmedAt = unreadConfirmedAt,
-                            indicatorsReadStartedAt = null,
                             indicatorsSkeletonStartedAt = null,
-                            indicatorsRetryProgressVisible = false,
                             indicatorsRefreshFailureOrder = null,
                             cachedUnread = null,
                             readIntents = state.readIntents - settledVisible,
@@ -2129,14 +2137,8 @@ class ChatListModel(
                     state.copy(
                         indicatorsPhase = ChatReadPhase.Failed,
                         indicatorsNonRetryableFailure = retryDelay == null,
-                        indicatorsReadStartedAt =
-                            state.indicatorsReadStartedAt.takeIf {
-                                resumeListIndicators
-                            },
                         indicatorsSkeletonStartedAt =
                             state.indicatorsSkeletonStartedAt.takeIf { resumeListIndicators },
-                        indicatorsRetryProgressVisible =
-                            resumeListIndicators && indicatorFailures >= listRetryProgressThreshold,
                         indicatorsRefreshFailureOrder =
                             if (
                                 retryDelay == null &&

@@ -332,7 +332,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
 
     private fun openFocusedInput(draft: String? = null): SemanticsNodeInteraction {
         (compose.activity.application as ComposerRootApplication).contextGate.countDown()
-        compose.onNode(hasText("New chat") and hasClickAction()).performClick()
+        compose.onNode(hasText("New Message") and hasClickAction()).performClick()
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
         return compose.onNodeWithTag("message_input").assertIsDisplayed().apply {
@@ -444,9 +444,9 @@ internal class ChatComposerReceiveContentPreparingTest {
         try {
             compose.waitUntil(10_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                compose.onAllNodes(hasText("New chat")).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(hasText("New Message")).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("New chat").performClick()
+            compose.onNodeWithText("New Message").performClick()
             val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
             input.performClick()
 

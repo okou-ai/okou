@@ -25,8 +25,13 @@ import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.okouFoldTurn
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.okouAnimateContentSize
+import ai.okou.android.pageGround
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberConnectorEditorDiscardConfirmation
@@ -58,7 +63,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -78,7 +82,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -257,7 +260,7 @@ internal fun CustomConnectorEditorScreen(
     Column(
         modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .pageGround(MaterialTheme.colorScheme.background)
             .testTag("custom-connector-editor"),
     ) {
         WorkspaceDetailTopBar(
@@ -512,9 +515,8 @@ internal fun CustomConnectorEditorScreen(
                 }
             },
             controls = {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 12.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = inset, vertical = OkouSpace.sm),
                     verticalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap),
                 ) {
                     Box(Modifier.fillMaxWidth().okouAnimateContentSize()) {
@@ -667,7 +669,8 @@ private fun CustomConnectorIconRow(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            val shape = RoundedCornerShape(12.dp)
+            // Themed as iOS `OkouLogoTile`: hover fill, hairline, corner 27 % of the tile.
+            val shape = RoundedCornerShape(56.dp * 0.27f)
             Surface(
                 onClick = onPick,
                 modifier =
@@ -678,13 +681,17 @@ private fun CustomConnectorIconRow(
                         .testTag("custom-connector-icon-pick"),
                 enabled = enabled,
                 shape = shape,
-                color = colors.surfaceContainerLow,
-                border = BorderStroke(1.dp, colors.outlineVariant),
+                color = LocalOkouColors.current.fillHover,
+                border = BorderStroke(OkouSpace.hairline, LocalOkouColors.current.tokens.border),
             ) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     when {
                         iconLoading ->
-                            OkouCircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                            OkouCircularProgressIndicator(
+                                Modifier.size(22.dp),
+                                color = colors.onSurfaceVariant,
+                                strokeWidth = 2.dp,
+                            )
                         hasIcon ->
                             CustomConnectorMark(
                                 id = session.editingId ?: "draft",
@@ -835,17 +842,7 @@ private fun CustomConnectorManualAuthSection(
         )
         session.injections.forEachIndexed { index, row ->
             key(row.id) {
-                Column(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant,
-                                RoundedCornerShape(12.dp),
-                            )
-                            .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+                ConnectorFieldGroup {
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1336,15 +1333,23 @@ private fun CustomConnectorOAuthSection(
                 Modifier.padding(horizontal = 4.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // A value to copy, drawn like iOS's code surface: the hover fill, hairline, 8dp corner.
+            val redirectShape = RoundedCornerShape(OkouRadius.small)
             Row(
                 modifier =
                     Modifier.fillMaxWidth()
+                        .background(LocalOkouColors.current.fillHover, redirectShape)
                         .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                            RoundedCornerShape(12.dp),
+                            OkouSpace.hairline,
+                            LocalOkouColors.current.tokens.border,
+                            redirectShape,
                         )
-                        .padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+                        .padding(
+                            start = OkouSpace.md,
+                            top = OkouSpace.xs,
+                            bottom = OkouSpace.xs,
+                            end = OkouSpace.xs,
+                        ),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1391,7 +1396,7 @@ private fun CustomConnectorOAuthSection(
                         painter = painterResource(UiR.drawable.okou_ic_chevron_right),
                         contentDescription = null,
                         tint = contentColor,
-                        modifier = Modifier.size(16.dp).rotate(if (expanded) 90f else 0f),
+                        modifier = Modifier.size(16.dp).okouFoldTurn(expanded),
                     )
                     Text(
                         text = stringResource(R.string.connector_custom_oauth_options),
@@ -1403,17 +1408,7 @@ private fun CustomConnectorOAuthSection(
             if (expanded) {
                 val publicClient =
                     session.oauthClientAuth == CustomConnectorOAuthTokenEndpointAuthMethod.None
-                Column(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant,
-                                RoundedCornerShape(12.dp),
-                            )
-                            .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+                ConnectorFieldGroup {
                     Box(Modifier.fillMaxWidth()) {
                         SettingsMenuTrigger(
                             enabled = enabled && !publicClient,

@@ -3,7 +3,7 @@
     <string name="workflow_add_automation">自動化を追加</string>
     <string name="workflow_automations">自動化</string>
     <string name="workflow_last_run">前回の実行 · %1$s</string>
-    <string name="workflow_view_rule">ルールを表示</string>
+    <string name="workflow_view_rule">自動化を表示</string>
     <string name="workflow_run_now">今すぐ実行</string>
     <string name="workflow_queueing">キューに追加中</string>
     <string name="workflow_queued">キューに追加しました</string>
@@ -13,8 +13,8 @@
     <string name="workflow_calendar_id">カレンダー ID</string>
     <string name="workflow_chat">チャット</string>
     <string name="workflow_chat_finished">チャットの実行が終了</string>
-    <string name="workflow_connect_provider">このルールを有効にするには %1$s を接続してください。</string>
-    <string name="workflow_create_uncertain">作成を確認できませんでした。エディタを閉じてルールを確認してから、やり直してください。</string>
+    <string name="workflow_connect_provider">この自動化を有効にするには %1$s を接続してください。</string>
+    <string name="workflow_create_uncertain">作成を確認できませんでした。エディタを閉じて自動化を確認してから、やり直してください。</string>
     <string name="workflow_daily">毎日</string>
     <string name="workflow_daily_schedule">毎日 %1$s</string>
     <string name="workflow_edit_automation">自動化を編集</string>
@@ -48,7 +48,7 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">手順</string>
     <string name="workflow_instructions_heading">ワークフローの手順</string>
-    <string name="workflow_rules_load_failed">トリガールールを読み込めませんでした。</string>
+    <string name="workflow_rules_load_failed">自動化を読み込めませんでした。</string>
     <string name="workflow_mail_from_contains">送信者に %1$s を含む</string>
     <string name="workflow_mail_field_body">本文</string>
     <string name="workflow_mail_field_cc">Cc</string>
@@ -77,7 +77,7 @@
     <string name="workflow_name">表示名</string>
     <string name="workflow_name_required">表示名を入力してください。</string>
     <string name="workflow_field_too_long">%1$s文字以内で入力してください。</string>
-    <string name="workflow_connect_to_save">このルールを保存するには %1$s に接続してください。</string>
+    <string name="workflow_connect_to_save">この自動化を保存するには %1$s に接続してください。</string>
     <string name="workflow_needs_connection">接続が必要</string>
     <string name="workflow_new">新規</string>
     <string name="workflow_next_run">次回の実行 · %1$s</string>
@@ -91,10 +91,10 @@
     <string name="workflow_pause">一時停止</string>
     <string name="workflow_paused">自動化は一時停止中</string>
     <string name="workflow_purpose">目的</string>
-    <string name="workflow_resume_provider">%1$s を接続すると、このルールが再開されます。</string>
+    <string name="workflow_resume_provider">%1$s を接続すると、この自動化が再開されます。</string>
     <string name="workflow_refresh_failed">更新できませんでした。最後に読み込んだデータを表示しています。</string>
     <string name="workflow_rule_paused">一時停止中</string>
-    <string name="workflow_rule_stays_paused">有効にするまで、このルールは一時停止のままです。</string>
+    <string name="workflow_rule_stays_paused">有効にするまで、この自動化は一時停止のままです。</string>
     <string name="workflow_rule_timezone">タイムゾーン · %1$s</string>
     <string name="workflow_schedule">スケジュール</string>
     <string name="workflow_scope_filter">ワークフローの範囲で絞り込む</string>
@@ -108,19 +108,19 @@
     <string name="workflow_time">時刻</string>
     <string name="workflow_transcript">Google Meet の文字起こしが完了</string>
     <string name="workflow_trigger">トリガー</string>
-    <string name="workflow_trigger_rules">トリガールール</string>
+    <string name="workflow_trigger_rules">あなたの自動化</string>
     <string name="workflow_unavailable">ワークフローを利用できません</string>
     <string name="workflow_use_in_chat">チャットで使う</string>
     <string name="workflow_view_connection">接続を表示</string>
     <string name="workflow_webhook">Webhook を受信</string>
-    <string name="workflow_rule_id">ルール ID</string>
+    <string name="workflow_rule_id">自動化 ID</string>
     <string name="workflow_weekday_schedule">平日 %1$s</string>
     <string name="workflow_weekdays">平日</string>
     <plurals name="workflow_enabled_count">
         <item quantity="other">%d件の自動化が有効</item>
     </plurals>
-    <string name="workflow_rule_change_failed">このルールを変更できませんでした。</string>
-    <string name="workflow_rule_network_failed">このルールを変更できませんでした。接続を確認して、もう一度お試しください。</string>
+    <string name="workflow_rule_change_failed">この自動化を変更できませんでした。</string>
+    <string name="workflow_rule_network_failed">この自動化を変更できませんでした。接続を確認して、もう一度お試しください。</string>
     <string name="workflow_write_conflict">保存中にこのワークフローが更新されました。編集内容は保持されています。</string>
     <string name="workflow_catalog_refresh_failed">ワークフロー一覧を更新できませんでした。読み込み済みのワークフローを表示しています。</string>
     <string name="workflow_rule_checking">結果を確認しています…</string>

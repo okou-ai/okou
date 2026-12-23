@@ -35,9 +35,22 @@ internal class ChatModelPickerState(
             selectedId != null ||
             catalog == null ||
             catalog.choices.any { it.canSelect }
+
     val choices =
         catalog?.choices?.takeIf { thread != null || defaults.record != null && draftReady }
+
+    /** The chosen model can no longer answer, so a send would fail until another is picked. */
+    val needsAttention =
+        selectionKnown && catalog != null && selectedId != null && choice?.canSelect != true
+
     val enabled = visible && choices != null && (thread != null || draftEditable)
+    /** A failed catalog still opens the sheet, which says so; a submitted choice does not. */
+    val opens =
+        enabled ||
+            visible &&
+                catalog == null &&
+                defaults.catalogUnavailable &&
+                (thread != null || draftEditable)
 
     @Composable
     fun label(): String =

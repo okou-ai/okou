@@ -14,12 +14,12 @@ import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.WorkflowTab
-import android.app.TimePickerDialog
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -30,14 +30,12 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.serialization.json.JsonNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowDialog
 
 internal fun testWorkflowDetail(
     id: String = "wf-1",
@@ -218,20 +216,14 @@ class WorkflowHostUiTest {
             }
 
             compose.onNodeWithText("09:00").performClick()
-            var dialog: TimePickerDialog? = null
-            compose.runOnIdle {
-                dialog = ShadowDialog.getLatestDialog() as TimePickerDialog
-                assertTrue(checkNotNull(dialog).isShowing)
-            }
+            val picker = compose.onNode(isDialog())
+            picker.assertIsDisplayed()
 
             compose.runOnIdle { writing.value = true }
-            compose.runOnIdle { assertFalse(checkNotNull(dialog).isShowing) }
+            picker.assertDoesNotExist()
 
             compose.runOnIdle { writing.value = false }
-            compose.runOnIdle {
-                assertSame(dialog, ShadowDialog.getLatestDialog())
-                assertFalse(checkNotNull(dialog).isShowing)
-            }
+            picker.assertDoesNotExist()
         } finally {
             store.clear()
         }

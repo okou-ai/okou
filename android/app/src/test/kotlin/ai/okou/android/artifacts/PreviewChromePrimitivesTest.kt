@@ -402,12 +402,6 @@ class PreviewChromePrimitivesTest {
         compose.setContent {
             InteractiveTheme {
                 ArtifactReadingPreviewFrame(
-                    header =
-                        ArtifactReadingPreviewHeader(
-                            UiR.drawable.okou_ic_description,
-                            "Release Notes",
-                            "Document",
-                        ),
                     wide = false,
                     saveResult = saveResult.value,
                     sharing = sharing.value,

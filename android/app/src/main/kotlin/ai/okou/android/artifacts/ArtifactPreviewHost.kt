@@ -7,6 +7,7 @@ import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.rememberReadOnlyPreviewMarkdown
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.visibleChat
@@ -15,7 +16,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
-import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 
 @Composable
 internal fun ChatArtifactSequence(
@@ -48,10 +49,12 @@ internal fun ChatArtifactSequence(
     }
     val page = rememberArtifactPageState()
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    if (LocalDestinationInteractive.current) {
-        LifecycleResumeEffect(model, visit) {
+    if (LocalDestinationInteractive.current && rememberDestinationActivated(model, visit)) {
+        // A page under the finger is only paused. Letting its file go there would drop a picture to
+        // its fallback in mid-pull and read it again afterwards.
+        LifecycleStartEffect(model, visit) {
             model.setActive(true, showCatalog = false)
-            onPauseOrDispose { model.setActive(false) }
+            onStopOrDispose { model.setActive(false) }
         }
     }
     ArtifactPreviewSequence(

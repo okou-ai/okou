@@ -4,6 +4,7 @@ import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
+import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
@@ -11,6 +12,8 @@ import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.settings.R
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.TimezonePicker
@@ -20,20 +23,14 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +38,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
@@ -144,7 +140,7 @@ fun ProactiveSettingsPage(
     val canSelect = actionsEnabled && needsTimezone && current?.pending?.timezoneToWrite == null
     val select: (String) -> Unit = { preferences?.selectTimezone(it, missingOnServer = true) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        ProactiveDetail(stringResource(R.string.settings_proactive_scope, workspace))
+        SettingsDetailStatus(stringResource(R.string.settings_proactive_scope, workspace))
         SettingsGroup {
             if (morning.loading)
                 ProactiveSettingPlaceholder(
@@ -160,7 +156,7 @@ fun ProactiveSettingsPage(
                     focusFor(ProactiveSetting.MorningBrief),
                 )
             if (showSuggestions) {
-                HorizontalDivider()
+                SettingsDivider()
                 if (suggestions.loading)
                     ProactiveSettingPlaceholder(
                         rememberContentPresentationSkeleton(
@@ -176,7 +172,7 @@ fun ProactiveSettingsPage(
                     )
                 }
             }
-            if (needsTimezone) HorizontalDivider()
+            if (needsTimezone) SettingsDivider()
             TimezonePicker(
                 current?.timezone.takeIf { needsTimezone },
                 select.takeIf { canSelect },
@@ -185,15 +181,13 @@ fun ProactiveSettingsPage(
                 awaitFallbackFocus =
                     actionsEnabled && (morning.loading || (showSuggestions && suggestions.loading)),
             )
+            // Beside the rows it is about: under the card it would start below the fold.
             if (current != null && (needsTimezone || current.timezoneScheduleUpdatePending)) {
-                TimezoneScheduleFeedback(
-                    current,
-                    Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp),
-                )
+                TimezoneScheduleFeedback(current, Modifier.padding(bottom = OkouSpace.md))
             }
             for (source in forYouSourceRows) {
                 key(source.setting) {
-                    HorizontalDivider()
+                    SettingsDivider()
                     val owner = model?.get(source.setting)
                     val read = owner?.state?.collectAsStateWithLifecycle()?.value ?: pending
                     val state = if (startupReadFailed) read.copy(readFailed = true) else read
@@ -217,7 +211,7 @@ fun ProactiveSettingsPage(
             }
         }
         if (suggestions.readFailed && suggestions.confirmed == null) {
-            ProactiveDetail(stringResource(R.string.settings_proactive_read_failed))
+            SettingsDetailStatus(stringResource(R.string.settings_proactive_read_failed))
         }
     }
 }
@@ -266,11 +260,11 @@ private fun SuggestionsRow(
                         null -> R.string.settings_suggestions_detail
                     }
                 Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).selectableGroup(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SettingsSheetDescription(stringResource(note))
-                    Column(Modifier.fillMaxWidth().selectableGroup()) {
+                    SettingsGroup {
                         SettingsChoiceRow(
                             stringResource(R.string.settings_suggestions_enable_both),
                             selected = partial == null && state.enabled == true,
@@ -281,6 +275,7 @@ private fun SuggestionsRow(
                             },
                             modifier = position("enable"),
                         )
+                        SettingsDivider(startInset = OkouListDefaults.DividerInset)
                         SettingsChoiceRow(
                             stringResource(R.string.settings_suggestions_disable_both),
                             selected = partial == null && state.enabled == false,
@@ -335,36 +330,18 @@ private fun ProactiveSettingState.detail(default: Int): Int =
     }
 
 @Composable
-private fun ProactiveDetail(text: String) {
-    Text(
-        text,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium,
-    )
-}
-
-@Composable
 private fun ProactiveSettingPlaceholder(visible: Boolean) {
     val label = stringResource(R.string.settings_proactive_loading)
-    Row(
-        Modifier.fillMaxWidth()
-            .heightIn(min = 72.dp)
-            .alpha(if (visible) 1f else 0f)
-            .semantics {
-                if (visible) {
-                    contentDescription = label
-                    liveRegion = LiveRegionMode.Polite
-                }
+    SettingsRowPlaceholder(
+        Modifier.alpha(if (visible) 1f else 0f).semantics {
+            if (visible) {
+                contentDescription = label
+                liveRegion = LiveRegionMode.Polite
             }
-            .padding(ListItemDefaults.ContentPadding),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        OkouSkeletonBlock(Modifier.size(20.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OkouSkeletonBlock(Modifier.width(96.dp).height(14.dp))
-            OkouSkeletonBlock(Modifier.width(164.dp).height(14.dp))
-        }
-        OkouSkeletonBlock(Modifier.width(52.dp).height(32.dp), cornerRadius = 16.dp)
-    }
+        },
+        leading = true,
+        trailing = {
+            OkouSkeletonBlock(Modifier.size(width = 52.dp, height = 32.dp), cornerRadius = 16.dp)
+        },
+    )
 }

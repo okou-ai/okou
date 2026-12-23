@@ -14,11 +14,11 @@ import ai.okou.android.artifacts.ChatArtifactResources
 import ai.okou.android.artifacts.ConfirmedArtifactCatalog
 import ai.okou.android.artifacts.ImageViewerToolbar
 import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ChatModelSubtitle
 import ai.okou.android.chat.ComposerWorkflowCatalog
 import ai.okou.android.chat.ComposerWorkflowPickerContent
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
+import ai.okou.android.chat.ConversationProjectSubtitle
 import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryCheckpoint
@@ -31,8 +31,9 @@ import ai.okou.android.chat.rememberComposerSuggestionPickerState
 import ai.okou.android.connectors.ConnectorDetails
 import ai.okou.android.connectors.ConnectorDirectorySkeleton
 import ai.okou.android.connectors.ConnectorUiState
-import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.settings.EffectiveFeatureSwitches
 import ai.okou.android.settings.FeatureSwitchContent
 import ai.okou.android.settings.FeatureSwitchRolloutStage
@@ -129,6 +130,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -162,7 +164,7 @@ class WorkspaceChromeAndSkeletonTest {
             OkouTheme(false) {
                 WorkspaceDetailTopBar(
                     title = "Release notes",
-                    subtitle = { ChatModelSubtitle(model = null, project = "Project Alpha") },
+                    subtitle = { ConversationProjectSubtitle(project = "Project Alpha") },
                     modifier = Modifier.testTag("detail_top_bar"),
                     onBack = {},
                     horizontalInset = if (wideInset) 28.dp else 12.dp,
@@ -172,7 +174,7 @@ class WorkspaceChromeAndSkeletonTest {
                             Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
                         }
                         IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
-                            Icon(painterResource(MediaR.drawable.okou_ic_more_vert), "Action two")
+                            Icon(painterResource(UiR.drawable.okou_ic_more_vert), "Action two")
                         }
                     },
                 )
@@ -188,7 +190,8 @@ class WorkspaceChromeAndSkeletonTest {
 
         title.assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         subtitle.assertIsDisplayed()
-        assertEquals(22.sp, title.textLayoutResult().layoutInput.style.fontSize)
+        // The iOS inline navigation title: Headline, 17 sp.
+        assertEquals(17.sp, title.textLayoutResult().layoutInput.style.fontSize)
 
         val backTouch = back.fetchSemanticsNode().touchBoundsInRoot
         assertEquals(12.dp, with(compose.density) { backTouch.left.toDp() })
@@ -259,10 +262,12 @@ class WorkspaceChromeAndSkeletonTest {
         compose.setContent {
             OkouTheme(false) {
                 Column(Modifier.fillMaxSize()) {
+                    // The bar draws no divider by default; a page that asks for one gets one.
                     WorkspaceDetailTopBar(
                         title = "Settings",
                         modifier = Modifier.testTag("settings_top_bar"),
                         onBack = {},
+                        showDivider = true,
                     )
                     SettingsPage(rememberScrollState()) {
                         Text("Account", Modifier.testTag("settings_body"))
@@ -785,6 +790,8 @@ class WorkspaceChromeAndSkeletonTest {
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             val row = compose.onNode(hasText("Origin chat") and hasClickAction())
             val rowPixels = row.captureToImage().toPixelMap()
+            // The row's leading tile is the iOS logo tile: the `state-hover` fill
+            // (surfaceVariant) inside a hairline edge.
             val leadingBounds =
                 colorBoundingBox(
                     rowPixels,
@@ -794,8 +801,11 @@ class WorkspaceChromeAndSkeletonTest {
                 )
             val placeholder = compose.onNodeWithTag("artifact_row_skeleton")
             val placeholderPixels = placeholder.captureToImage().toPixelMap()
+            // The skeleton block shimmers (never to the full page colour), so find it as the run
+            // of pixels unlike the card's fill across its middle row and down its middle column,
+            // clear of the card's rounded corners; its text bars start past this leading area.
             val placeholderLeading =
-                colorBoundingBox(
+                crossBoundingBox(
                     placeholderPixels,
                     0 until
                         minOf(
@@ -803,16 +813,16 @@ class WorkspaceChromeAndSkeletonTest {
                             placeholderPixels.width,
                         ),
                     0 until placeholderPixels.height,
-                    colors.surfaceContainerHigh.toArgb(),
+                    colors.surfaceContainerLow.toArgb(),
                 )
-            assertEquals(40, with(compose.density) { leadingBounds.width.toDp().value.toInt() })
-            assertEquals(
-                40,
-                with(compose.density) { leadingBounds.height.toDp().value.toInt() },
-            )
-            assertEquals(placeholderLeading.left, leadingBounds.left)
-            assertEquals(placeholderLeading.width, leadingBounds.width)
-            assertEquals(placeholderLeading.height, leadingBounds.height)
+            val tile = with(compose.density) { OkouControl.logoTile.roundToPx() }
+            val edge = with(compose.density) { ceil(OkouSpace.hairline.toPx()).toInt() }
+            assertEquals(tile, placeholderLeading.width)
+            assertEquals(tile, placeholderLeading.height)
+            // The tile's fill sits inside its hairline edge; the placeholder block has none.
+            assertTrue(leadingBounds.width in tile - 2 * edge..tile)
+            assertTrue(leadingBounds.height in tile - 2 * edge..tile)
+            assertTrue(abs(placeholderLeading.left - leadingBounds.left) <= edge)
         }
     }
 
@@ -826,14 +836,11 @@ class WorkspaceChromeAndSkeletonTest {
             }
         }
 
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val workflowPixels =
             compose.onNodeWithTag("workflow_skeleton_host").captureToImage().toPixelMap()
         val cardCenterX = workflowPixels.width / 2
-        assertEquals(
-            colors.surfaceContainerLow.toArgb(),
-            workflowPixels[cardCenterX, 1].toArgb(),
-        )
+        // The card's own white fill, right under its hairline edge.
+        assertEquals(Color.White.toArgb(), workflowPixels[cardCenterX, 1].toArgb())
     }
 
     @Test
@@ -1053,10 +1060,10 @@ class WorkspaceChromeAndSkeletonTest {
     }
 
     @Test
-    fun fullScreenMediaStartupFallbackUsesSurfaceAndNonMediaStaysTransparent() {
+    fun everyStartupFallbackPaintsItsOwnGround() {
         compose.setContent {
             OkouTheme(false) {
-                Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.background(StartupFallbackBackdrop)) {
                     StartupFallbackArtifactDetailHost(
                         "image_startup_host",
                         "img-1",
@@ -1077,7 +1084,7 @@ class WorkspaceChromeAndSkeletonTest {
         }
 
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        assertNotEquals(colors.surface.toArgb(), colors.surfaceContainerLow.toArgb())
+        assertNotEquals(colors.surface.toArgb(), StartupFallbackBackdrop.toArgb())
 
         val imagePixels = compose.onNodeWithTag("image_startup_host").captureToImage().toPixelMap()
         assertEquals(
@@ -1097,10 +1104,13 @@ class WorkspaceChromeAndSkeletonTest {
 
         val docPixels = compose.onNodeWithTag("doc_startup_host").captureToImage().toPixelMap()
         assertEquals(
-            colors.surfaceContainerLow.toArgb(),
+            colors.surface.toArgb(),
             docPixels[docPixels.width / 2, docPixels.height - 4].toArgb(),
         )
     }
+
+    // A backdrop no palette role uses, so it shows wherever a page leaves its ground unpainted.
+    private val StartupFallbackBackdrop = Color.Magenta
 
     @Composable
     private fun StartupFallbackArtifactDetailHost(
@@ -1155,6 +1165,25 @@ class WorkspaceChromeAndSkeletonTest {
     }
 
     private data class PixelBox(val left: Int, val top: Int, val width: Int, val height: Int)
+
+    private fun crossBoundingBox(
+        pixels: PixelMap,
+        xs: IntRange,
+        ys: IntRange,
+        groundArgb: Int,
+    ): PixelBox {
+        val midY = (ys.first + ys.last) / 2
+        val across = xs.filter { pixels[it, midY].toArgb() != groundArgb }
+        assertTrue("Expected pixels unlike the ground across the middle", across.isNotEmpty())
+        val midX = (across.first() + across.last()) / 2
+        val down = ys.filter { pixels[midX, it].toArgb() != groundArgb }
+        return PixelBox(
+            across.first(),
+            down.first(),
+            across.last() - across.first() + 1,
+            down.last() - down.first() + 1,
+        )
+    }
 
     private fun colorBoundingBox(
         pixels: PixelMap,

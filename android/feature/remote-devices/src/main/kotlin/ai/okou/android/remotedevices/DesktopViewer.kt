@@ -1,40 +1,50 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.OkouActionButton
-import ai.okou.android.OkouActionTreatment
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.actions.OkouFloatingControlDefaults
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.remotedevices.R
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.AndroidEmbeddedExternalSurface
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,7 +60,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -61,6 +70,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -70,7 +80,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.first
@@ -80,9 +92,28 @@ internal class DesktopZoom {
     var scale by mutableFloatStateOf(1f)
     var translation by mutableStateOf(Offset.Zero)
 
+    private var viewport = IntSize.Zero
+    private var aspect = 1f
+
     fun fit() {
         scale = 1f
         translation = Offset.Zero
+    }
+
+    /**
+     * iOS `toggleZoom`: twice the size around the pointer, or the whole display again. [pointer] is
+     * a share of the display's width and height.
+     */
+    fun toggle(pointer: Pair<Float, Float>) {
+        if (scale > 1f) return fit()
+        val width = minOf(viewport.width.toFloat(), viewport.height * aspect)
+        val height = width / aspect
+        val center =
+            Offset(
+                viewport.width / 2f + (pointer.first - 0.5f) * width,
+                viewport.height / 2f + (pointer.second - 0.5f) * height,
+            )
+        transform(viewport, aspect, center, factor = 2f)
     }
 
     fun transform(
@@ -92,6 +123,8 @@ internal class DesktopZoom {
         pan: Offset = Offset.Zero,
         factor: Float = 1f,
     ) {
+        viewport = size
+        this.aspect = aspect
         val next = (scale * factor).coerceIn(1f, 5f)
         val focus = center - Offset(size.width / 2f, size.height / 2f)
         val offset = focus + (translation - focus) * (next / scale) + pan
@@ -129,18 +162,13 @@ internal fun DesktopViewer(
             else -> R.string.computer_viewer_watching
         }
     if (!fullscreen) {
-        topBar(stringResource(status)) {
-            ViewerIcon(
-                UiR.drawable.okou_ic_fullscreen,
-                R.string.computer_viewer_fullscreen,
-                toggleFullscreen,
-                enabled = controls != null,
-            )
-        }
+        topBar(stringResource(status)) {}
     }
     Column(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val portrait = maxHeight >= 420.dp && maxHeight > maxWidth
+            // iOS sizes the trackpad to 28% of the height, kept within 100–232 dp.
+            val touchpadHeight = (maxHeight * 0.28f).coerceIn(100.dp, 232.dp)
             Column(Modifier.fillMaxSize()) {
                 val spec = display
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -148,8 +176,11 @@ internal fun DesktopViewer(
                         DesktopSurface(session, spec, controls?.takeIf { controlling }, zoom)
                     }
                     if (controls == null) {
+                        // As iOS: the screen area stays the media scrim while it connects, its
+                        // text and spinner in the media foreground.
+                        val okou = LocalOkouColors.current
                         Box(
-                            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+                            Modifier.fillMaxSize().background(okou.mediaScrim),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (target.selected == 0) {
@@ -159,17 +190,22 @@ internal fun DesktopViewer(
                                             R.string.computer_viewer_display_removed
                                         else R.string.computer_viewer_display_waiting,
                                     ),
-                                    modifier = Modifier.padding(24.dp),
+                                    modifier = Modifier.padding(OkouSpace.xxl),
+                                    color = okou.mediaForeground,
                                     textAlign = TextAlign.Center,
                                 )
-                            } else ViewerConnecting()
+                            } else ViewerConnecting(okou.mediaForeground)
                         }
                     }
                     if (fullscreen) {
+                        // The controls float over the picture as one flat capsule, Android's
+                        // stand-in for the iOS material bar (same surface as OkouFloatingSurface).
                         Surface(
-                            Modifier.align(Alignment.TopEnd).padding(8.dp),
-                            shape = MaterialTheme.shapes.large,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            Modifier.align(Alignment.TopEnd).padding(OkouSpace.sm),
+                            shape = OkouFloatingControlDefaults.shape,
+                            color = OkouFloatingControlDefaults.containerColor,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = OkouFloatingControlDefaults.edge,
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (catalog?.showChoices == true)
@@ -183,8 +219,50 @@ internal fun DesktopViewer(
                         }
                     }
                 }
+                if (controls != null && !fullscreen) {
+                    // iOS desktop tools: equal columns of a glyph over a caption, between the
+                    // picture and the trackpad.
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = OkouSpace.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val zoomed = zoom.scale > 1f
+                        ViewerTool(
+                            if (zoomed) UiR.drawable.okou_ic_zoom_out
+                            else UiR.drawable.okou_ic_zoom_in,
+                            if (zoomed) R.string.computer_viewer_fit
+                            else R.string.computer_viewer_zoom,
+                            { zoom.toggle(controls.pointer) },
+                        )
+                        ViewerTool(
+                            R.drawable.ic_keyboard,
+                            R.string.computer_viewer_keyboard,
+                            { keyboard = !keyboard },
+                            enabled = controlling,
+                        )
+                        // iOS turns the session to landscape here, which leaves the picture alone
+                        // on the screen; full screen does that in any orientation.
+                        ViewerTool(
+                            UiR.drawable.okou_ic_fullscreen,
+                            R.string.computer_viewer_fullscreen,
+                            toggleFullscreen,
+                        )
+                        ViewerTool(
+                            if (controlling) UiR.drawable.okou_ic_lock
+                            else R.drawable.ic_desktop_windows,
+                            if (controlling) R.string.computer_viewer_watching
+                            else R.string.computer_viewer_take,
+                            { session.setControl(!controlling) },
+                        )
+                    }
+                }
                 if (portrait && !fullscreen && controls != null && controlling && !keyboard) {
-                    DesktopTouchpad(controls, Modifier.weight(0.7f).fillMaxWidth().padding(16.dp))
+                    DesktopTouchpad(
+                        controls,
+                        Modifier.fillMaxWidth()
+                            .padding(horizontal = OkouSpace.lg, vertical = OkouSpace.sm)
+                            .height(touchpadHeight),
+                    )
                 }
             }
             if (keys != null) {
@@ -192,37 +270,8 @@ internal fun DesktopViewer(
             }
         }
         if (controls != null && !fullscreen) {
-            Row(
-                Modifier.fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                ViewerIcon(
-                    R.drawable.ic_keyboard,
-                    R.string.computer_viewer_keyboard,
-                    { keyboard = !keyboard },
-                    enabled = controlling,
-                )
-                ViewerIcon(
-                    R.drawable.ic_fit_screen,
-                    R.string.computer_viewer_fit,
-                    zoom::fit,
-                    enabled = zoom.scale > 1f,
-                )
-                OkouActionButton(
-                    label =
-                        stringResource(
-                            if (controlling) R.string.computer_viewer_watching
-                            else R.string.computer_viewer_take,
-                        ),
-                    onClick = { session.setControl(!controlling) },
-                    treatment =
-                        if (controlling) OkouActionTreatment.Outline
-                        else OkouActionTreatment.Primary,
-                )
-                if (keys != null) {
+            if (keys != null) {
+                ViewerKeyStrip {
                     Shortcut("Esc") { keys.send(0xff1b) }
                     Shortcut("Tab") { keys.send(0xff09) }
                     Shortcut("←") { keys.send(0xff51) }
@@ -246,7 +295,7 @@ internal fun DesktopSurface(
     Box(
         Modifier.fillMaxSize()
             .clipToBounds()
-            .background(Color.Black)
+            .background(LocalOkouColors.current.mediaScrim)
             .semantics { contentDescription = label }
             .onSizeChanged { zoom.transform(it, display.aspect) }
             .pointerInput(Unit) {
@@ -303,9 +352,13 @@ internal fun DesktopSurface(
 private fun DesktopTouchpad(input: DesktopInput, modifier: Modifier) {
     val label = stringResource(R.string.computer_viewer_touchpad)
     val help = stringResource(R.string.computer_viewer_touchpad_help)
+    // iOS `ComputerTrackpad`: a nested-fill pad at the card radius with a quiet glyph and help. The
+    // fill is close to the ground, so a 1 dp edge shows where the pad ends.
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         modifier
-            .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.extraLarge)
+            .background(LocalOkouColors.current.tokens.nestedFill, MaterialTheme.shapes.large)
+            .border(OkouFloatingControlDefaults.edge, MaterialTheme.shapes.large)
             .clearAndSetSemantics {
                 contentDescription = "$label. $help"
                 onClick {
@@ -337,17 +390,57 @@ private fun DesktopTouchpad(input: DesktopInput, modifier: Modifier) {
                     } while (event.changes.any { it.pressed })
                 }
             }
-            .padding(16.dp),
+            .padding(OkouSpace.md),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.sm, Alignment.CenterVertically),
     ) {
-        Text(label, style = MaterialTheme.typography.titleSmall)
+        Icon(
+            painterResource(R.drawable.ic_desktop_windows),
+            contentDescription = null,
+            modifier = Modifier.size(OkouIconSize.large),
+            tint = muted,
+        )
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = muted)
         Text(
             help,
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = muted,
         )
+    }
+}
+
+/** One desktop tool, as iOS draws it: a 20 dp glyph over a caption, sharing the row's width. */
+@Composable
+private fun RowScope.ViewerTool(
+    @DrawableRes icon: Int,
+    @StringRes label: Int,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+) {
+    // iOS `tool`: a plain button, a 20 dp glyph 4 dp over a caption, in an equal column.
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.weight(1f).heightIn(min = OkouControl.minimumTarget),
+        enabled = enabled,
+        shape = MaterialTheme.shapes.small,
+        colors =
+            ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+        contentPadding = PaddingValues(vertical = OkouSpace.xs),
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
+        ) {
+            Icon(painterResource(icon), null, Modifier.size(OkouIconSize.standard))
+            Text(
+                stringResource(label),
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

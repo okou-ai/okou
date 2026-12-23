@@ -10,6 +10,8 @@ import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.committedSearchText
 import ai.okou.android.contentFade
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.searchClearAction
 import android.graphics.RectF
@@ -616,6 +618,7 @@ fun PreviewFindToolbarHost(
         if (find.canFind) {
             { find.open(restoreTriggerFocus = inputModeManager.inputMode == InputMode.Keyboard) }
         } else null
+    PreviewPullLock(find.isOpen)
     Box(Modifier.fillMaxWidth().contentFade(target = find.isOpen, resetKey = resetKey)) {
         if (find.isOpen && find.mode != null) {
             PreviewFindBar(
@@ -943,7 +946,7 @@ fun PreviewFindBar(
                     }
                 }
             }
-            HorizontalDivider(color = colors.outlineVariant)
+            HorizontalDivider(thickness = OkouSpace.hairline, color = colors.outlineVariant)
         }
     }
 }
@@ -968,7 +971,7 @@ private fun FindNavigationButton(
         Icon(
             painterResource(icon),
             stringResource(label),
-            Modifier.size(24.dp),
+            Modifier.size(OkouIconSize.large),
         )
     }
 }

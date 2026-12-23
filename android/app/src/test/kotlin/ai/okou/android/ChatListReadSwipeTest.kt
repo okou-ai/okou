@@ -6,6 +6,7 @@ import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
@@ -59,18 +60,19 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         )
         val outgoing = chatNode(MENU_CHAT_A)
         val neighbor = chatNode(MENU_CHAT_B)
-        assertEquals(FontWeight.SemiBold, titleWeight("Chat A"))
+        // As on iOS, an unread title is Medium, and Mark read fills the reveal in its sky blue.
+        assertEquals(FontWeight.Medium, titleWeight("Chat A"))
         val listBounds = chatList().bounds()
         val outgoingBounds = outgoing.bounds()
         val original = neighbor.bounds().top
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val armed = colors.primary.toArgb()
-        val surfaceLuminance = colors.surface.luminance()
+        val colors = okouColors(dark = false)
+        val armed = colors.swipeReadState.toArgb()
+        val surfaceLuminance = colors.tokens.sidebar.luminance()
 
         compose.runWithManualClock {
             outgoing.performTouchInput {
-                down(center)
-                moveTo(center + Offset(96.dp.toPx(), 0f))
+                down(centerLeft + Offset(8.dp.toPx(), 0f))
+                moveTo(centerLeft + Offset((8 + FULL_DRAG_DP).dp.toPx(), 0f))
             }
             compose.waitForIdle()
             compose.mainClock.advanceTimeBy(180)
@@ -135,12 +137,12 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         val neighbor = chatNode(MENU_CHAT_B)
         val listBounds = chatList().bounds()
         val outgoingBounds = outgoing.bounds()
-        val armed = resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary.toArgb()
+        val armed = okouColors(dark = false).swipeReadState.toArgb()
 
         val positions = compose.runWithManualClockResult {
             outgoing.performTouchInput {
-                down(center)
-                moveTo(center - Offset(96.dp.toPx(), 0f))
+                down(centerRight - Offset(8.dp.toPx(), 0f))
+                moveTo(centerRight - Offset((8 + FULL_DRAG_DP).dp.toPx(), 0f))
             }
             compose.waitForIdle()
             compose.mainClock.advanceTimeBy(180)
@@ -181,10 +183,10 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         val neighbor = chatNode(MENU_CHAT_B)
         val outgoingBounds = outgoing.bounds()
         val originalTop = neighbor.bounds().top
-        assertTrue(originalTop > outgoingBounds.bottom)
-        val expectedTop =
-            if (remainingPin == null) outgoingBounds.top
-            else originalTop - (outgoingBounds.bottom - outgoingBounds.top)
+        // As on iOS, no line parts the pins from the rest; the pin on each row marks them. Their
+        // boundary takes no space, kept or closed, so the neighbor takes the outgoing pin's place.
+        assertEquals(outgoingBounds.bottom, originalTop)
+        val expectedTop = outgoingBounds.top
 
         val positions = swipeRightAndTrackNextRow()
         assertTrue(
@@ -212,7 +214,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             performRowAction = markReadOnSwipe(uiState),
         )
         val pinRow = chatNode(MENU_CHAT_C)
-        val target = pinRow.bounds().bottom
+        val target = pinRow.bounds().bottom + projectsDivider()
         val positions = swipeRightAndTrackNextRow()
         assertSmoothClose(positions, target)
         chatNode(MENU_CHAT_A).assertDoesNotExist()
@@ -241,8 +243,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         val headerTop = target - list.bounds().top
         val positions = swipeRightAndTrackNextRow {
             list.performTouchInput {
-                val start = Offset(centerX, (headerTop + 4.dp).toPx())
-                swipe(start, start + Offset(96.dp.toPx(), 0f), durationMillis = 48)
+                val start = Offset(20.dp.toPx(), (headerTop + 4.dp).toPx())
+                swipe(start, start + Offset(FULL_DRAG_DP.dp.toPx(), 0f), durationMillis = 48)
             }
             compose.runOnIdle {
                 assertTrue("Departing header opened $destinations", destinations.isEmpty())
@@ -251,7 +253,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         }
         assertSmoothClose(positions, target)
         header.assertDoesNotExist()
-        projectActionNode().assertDoesNotExist()
+        emptyProjectLine().assertDoesNotExist()
     }
 
     @Test
@@ -280,7 +282,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         }
         text("Research").assertIsDisplayed()
         chatNode(MENU_CHAT_A).assertIsDisplayed()
-        assertEquals(FontWeight.SemiBold, titleWeight("Unread child"))
+        assertEquals(FontWeight.Medium, titleWeight("Unread child"))
     }
 
     @Test
@@ -293,7 +295,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             chatNode(MENU_CHAT_A).swipeRight()
             compose.mainClock.advanceTimeBy(64)
             empty.assertDoesNotExist()
-            compose.mainClock.advanceTimeBy(250)
+            // The row leaves over the inbox's 250 ms; the empty state follows it.
+            compose.mainClock.advanceTimeBy(300)
             chatNode(MENU_CHAT_A).assertDoesNotExist()
             empty.assertIsDisplayed()
         }
@@ -311,6 +314,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             performRowAction = markReadOnSwipe(uiState),
         )
         val original = boundsOf(MENU_CHAT_A)
+        val end = original.bottom + projectsDivider()
         val positions = swipeRightAndTrackNextRow {
             chatNode(MENU_CHAT_A).assertDoesNotExist()
             uiState.update {
@@ -326,11 +330,11 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                 )
             }
         }
-        assertTrue("Header should close before sync: $positions", positions.min() < original.bottom)
-        assertTrue("Extra unread row: $positions", positions.max() <= original.bottom)
-        assertEquals(original.bottom, positions.last())
+        assertTrue("Header should close before sync: $positions", positions.min() < end)
+        assertTrue("Extra unread row: $positions", positions.max() <= end)
+        assertEquals(end, positions.last())
         assertEquals(original, chatNode(MENU_CHAT_C).displayedBounds())
-        projectActionNode().assertDoesNotExist()
+        emptyProjectLine().assertDoesNotExist()
     }
 
     @Test
@@ -401,8 +405,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         val restingStart = boundsOf(MENU_CHAT_A).left
         compose.runWithManualClock {
             chatNode(MENU_CHAT_A).performTouchInput {
-                down(center)
-                moveTo(center + Offset(96.dp.toPx(), 0f))
+                down(centerLeft + Offset(8.dp.toPx(), 0f))
+                moveTo(centerLeft + Offset((8 + FULL_DRAG_DP).dp.toPx(), 0f))
             }
             compose.waitForIdle()
             compose.mainClock.advanceTimeBy(48)
@@ -475,13 +479,13 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         val restingStart = row.bounds().left
         val neighborTop = neighbor.bounds().top
         assertEquals(
-            if (initiallyUnread) FontWeight.SemiBold else FontWeight.Normal,
+            if (initiallyUnread) FontWeight.Medium else FontWeight.Normal,
             titleWeight("Chat A"),
         )
         compose.runWithManualClock {
             row.performTouchInput {
-                down(center)
-                moveTo(center + Offset(96.dp.toPx(), 0f))
+                down(centerLeft + Offset(8.dp.toPx(), 0f))
+                moveTo(centerLeft + Offset((8 + FULL_DRAG_DP).dp.toPx(), 0f))
             }
             compose.mainClock.advanceTimeBy(48)
             val releaseStart = row.bounds().left
@@ -493,7 +497,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             compose.mainClock.advanceTimeBy(32)
             assertEquals(listOf(MENU_CHAT_A to expectedAction), requests)
             assertEquals(
-                if (initiallyUnread) FontWeight.Normal else FontWeight.SemiBold,
+                if (initiallyUnread) FontWeight.Normal else FontWeight.Medium,
                 titleWeight("Chat A"),
             )
             compose.mainClock.advanceTimeBy(64)
@@ -522,8 +526,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         val restingStart = header.bounds().left
         compose.runWithManualClock {
             header.performTouchInput {
-                down(center)
-                moveTo(center + Offset(96.dp.toPx(), 0f))
+                down(centerLeft + Offset(8.dp.toPx(), 0f))
+                moveTo(centerLeft + Offset((8 + FULL_DRAG_DP).dp.toPx(), 0f))
             }
             compose.mainClock.advanceTimeBy(48)
             val releaseStart = header.bounds().left
@@ -551,8 +555,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         val restingStart = header.bounds().left
         compose.runWithManualClock {
             header.performTouchInput {
-                down(center)
-                moveTo(center + Offset(96.dp.toPx(), 0f))
+                down(centerLeft + Offset(8.dp.toPx(), 0f))
+                moveTo(centerLeft + Offset((8 + FULL_DRAG_DP).dp.toPx(), 0f))
             }
             compose.waitForIdle()
             compose.mainClock.advanceTimeBy(48)
@@ -573,9 +577,16 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         val target = boundsOf(MENU_CHAT_A).top
         chatNode(MENU_CHAT_A).performSemanticsAction(SemanticsActions.OnLongClick)
         text("Mark as read").assertIsDisplayed()
+        val start = boundsOf(MENU_CHAT_B).top
         compose.runWithManualClock {
             text("Mark as read").performClick()
-            compose.mainClock.advanceTimeBy(32)
+            // As on iOS, the row leaves in place while the next one moves up over 250 ms; it never
+            // slides out as a swipe does.
+            compose.mainClock.advanceTimeBy(128)
+            val during = boundsOf(MENU_CHAT_B).top
+            assertTrue("Expected a move: $start -> $during -> $target", during in target..start)
+            assertTrue("Expected a move: $start -> $during -> $target", during != start)
+            compose.mainClock.advanceTimeBy(200)
             chatNode(MENU_CHAT_A).assertDoesNotExist()
             assertEquals(target, boundsOf(MENU_CHAT_B).top)
         }

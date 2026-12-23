@@ -2,27 +2,29 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.rememberReducedMotion
 import ai.okou.android.rememberSystemTimeFormatRevision
 import android.content.res.Resources
 import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MinimumInteractiveTopAlignmentLine
-import androidx.compose.material3.SuggestionChip
-import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,20 +35,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -99,30 +103,19 @@ internal fun ConversationReplySummary(
         when {
             elapsedLabel != null && stepLabel != null ->
                 stringResource(UiR.string.artifact_metadata, elapsedLabel, stepLabel)
-            elapsedLabel != null -> elapsedLabel
-            stepLabel != null -> stepLabel
-            else ->
-                stringResource(
-                    when (summary.phase) {
-                        ReplyPhase.Unknown,
-                        ReplyPhase.Replying -> R.string.conversation_work_ongoing
-                        ReplyPhase.Continued,
-                        ReplyPhase.Completed,
-                        ReplyPhase.Failed,
-                        ReplyPhase.Stopped -> R.string.conversation_turn_done
-                    },
-                )
+            else -> elapsedLabel ?: stepLabel ?: return
         }
-    val (icon, phaseLabelId) =
+    // iOS `ConversationWorkHeader` leads with one hourglass whatever the phase; the phase stays in
+    // the label and the state description.
+    val icon = UiR.drawable.okou_ic_hourglass
+    val phaseLabelId =
         when (summary.phase) {
-            ReplyPhase.Unknown ->
-                UiR.drawable.okou_ic_chat_bubble to R.string.conversation_reply_summary
-            ReplyPhase.Continued ->
-                UiR.drawable.okou_ic_schedule to R.string.conversation_turn_continued
-            ReplyPhase.Replying -> R.drawable.ic_manufacturing to R.string.conversation_replying
-            ReplyPhase.Completed -> R.drawable.ic_check_circle to R.string.conversation_turn_done
-            ReplyPhase.Failed -> R.drawable.ic_error to R.string.history_run_failed
-            ReplyPhase.Stopped -> R.drawable.ic_stop to R.string.history_cancelled
+            ReplyPhase.Unknown -> R.string.conversation_reply_summary
+            ReplyPhase.Continued -> R.string.conversation_turn_continued
+            ReplyPhase.Replying -> R.string.conversation_replying
+            ReplyPhase.Completed -> R.string.conversation_turn_done
+            ReplyPhase.Failed -> R.string.history_run_failed
+            ReplyPhase.Stopped -> R.string.history_cancelled
         }
     val phaseLabel = stringResource(phaseLabelId)
     val summaryTag = modifier.testTag("conversation_reply_summary")
@@ -166,23 +159,32 @@ private fun ReplySummaryLabel(
         Icon(
             painterResource(icon),
             null,
-            Modifier.size(16.dp),
+            Modifier.size(OkouIconSize.inline),
             tint = foreground,
         )
+        // iOS `ConversationWorkHeader`: subheadline in muted-foreground, and one chevron that turns
+        // to point down while the work is open.
         Text(
             label,
             Modifier.weight(1f, fill = false),
             color = foreground,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
         )
         if (expanded != null) {
+            val reduced = rememberReducedMotion()
+            val turn by
+                animateFloatAsState(
+                    if (expanded) 1f else 0f,
+                    if (reduced) snap() else OkouMotion.disclosure(),
+                    label = "work-disclosure",
+                )
+            val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
             Icon(
-                painterResource(
-                    if (expanded) UiR.drawable.okou_ic_expand_more
-                    else UiR.drawable.okou_ic_chevron_right,
-                ),
+                painterResource(UiR.drawable.okou_ic_chevron_right),
                 null,
-                Modifier.size(16.dp),
+                Modifier.size(OkouIconSize.inline).graphicsLayer {
+                    rotationZ = 90f * turn * direction
+                },
                 tint = foreground,
             )
         }
@@ -191,16 +193,18 @@ private fun ReplySummaryLabel(
 
 @Composable
 internal fun ConversationReplyTimeline(content: @Composable ColumnScope.() -> Unit) {
-    val line = MaterialTheme.colorScheme.outlineVariant
+    // iOS work history: a 1dp `divider` rule at 80 % under the avatar's centre, the steps indented
+    // by the avatar's width.
+    val line = LocalOkouColors.current.tokens.divider.copy(alpha = 0.8f)
     Column(
         Modifier.fillMaxWidth()
             .padding(top = 4.dp, bottom = 16.dp)
             .drawBehind {
-                val inset = 8.dp.toPx()
+                val inset = (ReplyAvatarSize / 2).toPx()
                 val x = if (layoutDirection == LayoutDirection.Ltr) inset else size.width - inset
-                drawLine(line, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                drawLine(line, Offset(x, 0f), Offset(x, size.height), OkouSpace.one.toPx())
             }
-            .padding(start = 20.dp),
+            .padding(start = ReplyAvatarSize + ReplyBodyInset),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         content = content,
     )
@@ -212,84 +216,85 @@ internal val ConversationActivityEndInset = 2.dp
 
 @Composable
 internal fun ConversationCompletionRow(
-    followup: ConversationFollowup?,
+    completedAtMillis: Long?,
+    phraseSeed: Int,
     modifier: Modifier = Modifier,
-    completedAtMillis: Long? = null,
-    followupModifier: Modifier = Modifier,
-    onFollowup: ((String) -> Unit)?,
 ) {
-    Layout(
-        modifier = modifier.fillMaxWidth().testTag(ConversationCompletionKey),
-        content = {
-            ConversationFinishMark(completedAtMillis)
-            if (followup != null && onFollowup != null) {
-                SuggestionChip(
-                    onClick = { onFollowup(followup.prompt) },
-                    label = {
-                        Text(followup.prompt, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    },
-                    modifier = followupModifier.testTag("conversation_followup"),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    icon = {
-                        Icon(
-                            painterResource(UiR.drawable.okou_ic_lightbulb),
-                            contentDescription = null,
-                            modifier = Modifier.size(SuggestionChipDefaults.IconSize),
-                        )
-                    },
-                )
-            }
-        },
-    ) { measurables, constraints ->
-        val itemConstraints = constraints.copy(minWidth = 0, minHeight = 0)
-        val finish = measurables.first().measure(itemConstraints)
-        val chip = measurables.getOrNull(1)?.measure(itemConstraints)
-        val finishRowHeight = maxOf(finish.height, 24.dp.roundToPx())
-        val finishTop = (finishRowHeight - finish.height + 1) / 2
-        val finishBottom = finishTop + finish.height
-        // The native chip centers its outline inside the minimum touch target.
-        val touchInset = chip?.get(MinimumInteractiveTopAlignmentLine)?.coerceAtLeast(0) ?: 0
-        val chipTop = finishBottom + 24.dp.roundToPx() - touchInset
-        val visibleBottomGap = ConversationCompletionEndInset.roundToPx()
-        val height =
-            if (chip == null) {
-                finishBottom + visibleBottomGap
-            } else {
-                chipTop + chip.height + (visibleBottomGap - touchInset).coerceAtLeast(0)
-            }
-        layout(finish.width, constraints.constrainHeight(height)) {
-            finish.placeRelative(0, finishTop)
-            chip?.placeRelative(0, chipTop)
-        }
-    }
+    ConversationFinishMark(
+        completedAtMillis,
+        phraseSeed,
+        modifier
+            .testTag(ConversationCompletionKey)
+            .padding(top = OkouSpace.two, bottom = ConversationCompletionEndInset),
+    )
 }
 
+/** iOS finished row: the label at the leading edge, then a rule to the end. */
 @Composable
-private fun ConversationFinishMark(completedAtMillis: Long?) {
-    val colors = MaterialTheme.colorScheme
-    val time = completedAtMillis?.let { completionTimeLabel(it) }
-    Row(
-        Modifier.fillMaxWidth().testTag("conversation_finish_row"),
-        horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        HorizontalDivider(Modifier.width(18.dp), color = colors.outlineVariant)
-        Icon(
-            painterResource(UiR.drawable.okou_logomark),
-            contentDescription = null,
-            modifier = Modifier.size(16.dp).testTag("conversation_finish_mark"),
-            tint = colors.onSurfaceVariant,
-        )
-        if (time != null) {
-            Text(
-                time,
-                Modifier.weight(1f, fill = false).testTag("conversation_finish_time"),
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.bodySmall,
+private fun ConversationFinishMark(
+    completedAtMillis: Long?,
+    phraseSeed: Int,
+    modifier: Modifier = Modifier,
+) {
+    val label =
+        if (completedAtMillis == null) stringResource(R.string.conversation_turn_done)
+        else {
+            val phrases = stringArrayResource(R.array.conversation_finish_phrases)
+            val phrase = phrases[phraseSeed.mod(phrases.size)]
+            String.format(
+                LocalConfiguration.current.locales[0],
+                phrase,
+                completionTimeLabel(completedAtMillis),
             )
         }
-        HorizontalDivider(Modifier.width(18.dp), color = colors.outlineVariant)
+    ConversationDivider(
+        label,
+        modifier.padding(start = ReplyBodyInset),
+        labelModifier = Modifier.testTag("conversation_finish_mark"),
+    )
+}
+
+/** iOS puts a new calendar day on a centred label between two rules. */
+@Composable
+internal fun ConversationDayDivider(label: String, modifier: Modifier = Modifier) {
+    ConversationDivider(
+        label,
+        modifier.testTag("conversation_day"),
+        labelModifier = Modifier.semantics { heading() },
+        centered = true,
+    )
+}
+
+/**
+ * iOS `ConversationDivider`: serif italic subheadline and a 1dp `divider` rule at 40 %. The label
+ * is muted-foreground at 80 % where iOS uses 50 %, the lightest step that keeps 4.5:1 on the page.
+ */
+@Composable
+private fun ConversationDivider(
+    label: String,
+    modifier: Modifier,
+    labelModifier: Modifier,
+    centered: Boolean = false,
+) {
+    val rule = LocalOkouColors.current.tokens.divider.copy(alpha = 0.4f)
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(if (centered) OkouSpace.md else OkouSpace.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (centered) HorizontalDivider(Modifier.weight(1f), OkouSpace.one, rule)
+        Text(
+            label,
+            // Unweighted, so the rule takes whatever width the label leaves.
+            labelModifier,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+            style =
+                MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = FontFamily.Serif,
+                    fontStyle = FontStyle.Italic,
+                ),
+        )
+        HorizontalDivider(Modifier.weight(1f), OkouSpace.one, rule)
     }
 }
 
@@ -315,12 +320,6 @@ internal fun formatWorkDuration(resources: Resources, duration: WorkDuration): S
                 duration.minutes,
             )
         duration.hours > 0 -> resources.getString(R.string.conversation_work_hours, duration.hours)
-        duration.minutes > 0 && duration.seconds > 0 ->
-            resources.getString(
-                R.string.conversation_work_minutes_seconds,
-                duration.minutes,
-                duration.seconds,
-            )
         duration.minutes > 0 ->
             resources.getString(R.string.conversation_work_minutes, duration.minutes)
         else -> resources.getString(R.string.conversation_work_seconds, duration.seconds)

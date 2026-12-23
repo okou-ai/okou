@@ -14,8 +14,10 @@ import ai.okou.android.openChatListSettings
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -131,25 +133,25 @@ class AuthenticatedWebRoutingTest {
         awaitChatList()
         compose.openChatListSettings()
         compose.onNodeWithText("Account and security").performScrollTo().performClick()
-        compose.waitUntilExactlyOneExists(hasText("Manage account on Web"), 10_000)
+        compose.waitUntilExactlyOneExists(hasText("Manage account on web"), 10_000)
         val expectedUrl =
             BuildConfig.WEB_ORIGIN.toHttpUrl()
                 .newBuilder()
                 .addQueryParameter("settings", "preference")
                 .build()
 
-        compose.onNodeWithText("Manage account on Web").performScrollTo().performClick()
-        assertAuthenticatedWebLaunched(expectedUrl, "Manage account on Web")
+        compose.onNodeWithText("Manage account on web").performScrollTo().performClick()
+        assertAuthenticatedWebLaunched(expectedUrl, "Manage account on web")
 
         app.inAppAuthWebSupported = false
-        compose.onNodeWithText("Manage account on Web").performScrollTo().performClick()
+        compose.onNodeWithText("Manage account on web").performScrollTo().performClick()
         assertCustomTabLaunched(expectedUrl.toString())
     }
 
     @Test
     fun computersManageLimitOpensAuthenticatedWebActivityWithCloudComputersTitle() {
         awaitChatList()
-        compose.onNodeWithContentDescription("Search workspace").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("search_type_Computers"), 10_000)
         compose.onNodeWithTag("search_type_Computers").performScrollTo().performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("cloud-manage-limit"), 10_000)
@@ -169,7 +171,9 @@ class AuthenticatedWebRoutingTest {
             "[Workspace console]($firstPartyUrl)\n\n[External guide]($externalUrl)\n\n$planUrl"
         awaitChatList()
         compose.onNodeWithText("Personal chat").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Compare plans"), 10_000)
+        val planCard =
+            hasTestTag("conversation_handoff") and hasText("Compare plans on Web", substring = true)
+        compose.waitUntilExactlyOneExists(planCard, 10_000)
 
         compose.onNodeWithText("Workspace console").performFirstLinkClick()
         assertAuthenticatedWebLaunched(firstPartyUrl.toHttpUrl(), "")
@@ -177,8 +181,11 @@ class AuthenticatedWebRoutingTest {
         compose.onNodeWithText("External guide").performFirstLinkClick()
         assertCustomTabLaunched(externalUrl)
 
-        compose.onNodeWithText("Compare plans").performClick()
-        assertAuthenticatedWebLaunched(planUrl.toHttpUrl(), "Upgrade workspace plan")
+        compose.onNode(planCard).performScrollTo().performClick()
+        val comparePlans = hasText("Compare plans on Web") and hasAnyAncestor(isDialog())
+        compose.waitUntilExactlyOneExists(comparePlans, 10_000)
+        compose.onNode(comparePlans).performClick()
+        assertAuthenticatedWebLaunched(planUrl.toHttpUrl(), "Upgrade workspace")
     }
 
     @Test
@@ -191,7 +198,7 @@ class AuthenticatedWebRoutingTest {
                 .setBody("[Workspace settings]($firstPartyUrl)\n\n[External docs]($externalUrl)")
         }
         awaitChatList(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Search workspace").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("search_type_Artifacts"), 10_000)
         compose.onNodeWithTag("search_type_Artifacts").performScrollTo().performClick()
         compose.waitUntilExactlyOneExists(hasText(fixture.summary.title), 10_000)
@@ -214,7 +221,7 @@ class AuthenticatedWebRoutingTest {
             )
         }
         awaitChatList(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Search workspace").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("search_type_Artifacts"), 10_000)
         compose.onNodeWithTag("search_type_Artifacts").performScrollTo().performClick()
         compose.waitUntilExactlyOneExists(hasText(fixture.site.title), 10_000)

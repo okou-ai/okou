@@ -1,10 +1,10 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.OkouMotion
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsApiFixture
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.state.SettingsDestination
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -181,7 +181,7 @@ class WorkspaceSettingsVisibilityTest {
                 // mounted, active reads stop immediately, and loaded rows stay intact without
                 // page-local retainLivePageContent.
                 applyOnIdle { activeDestination.value = null }
-                compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)
+                compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis / 3L)
                 shadowOf(Looper.getMainLooper()).idle()
                 assertEquals(1, mountedCount)
                 assertEquals(ModelUsageRange.Last7Days, model.creditUsage.state.value.myRange)
@@ -202,7 +202,7 @@ class WorkspaceSettingsVisibilityTest {
 
                 // Finish exit animation: once the Settings scene unmounts, leaveSettings() resets
                 // transient tab/range state cleanly.
-                compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 100L)
+                compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis.toLong() + 100L)
                 awaitCondition("CreditUsage exit unmounts and resets") {
                     mountedCount == 0 &&
                         model.creditUsage.state.value.myRange == ModelUsageRange.Today &&
@@ -228,7 +228,7 @@ class WorkspaceSettingsVisibilityTest {
 
                 val modelCallsBeforeExit = fixture.modelUsageReads.size
                 applyOnIdle { activeDestination.value = null }
-                compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)
+                compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis / 3L)
                 shadowOf(Looper.getMainLooper()).idle()
                 assertEquals(1, mountedCount)
                 assertEquals(ModelUsageRange.Last7Days, model.modelUsage.state.value.selectedRange)
@@ -243,7 +243,7 @@ class WorkspaceSettingsVisibilityTest {
                 )
                 assertEquals(modelCallsBeforeExit, fixture.modelUsageReads.size)
 
-                compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 100L)
+                compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis.toLong() + 100L)
                 awaitCondition("ModelUsage exit unmounts and resets") {
                     mountedCount == 0 &&
                         model.modelUsage.state.value.selectedRange == ModelUsageRange.Today &&
@@ -333,12 +333,12 @@ class WorkspaceSettingsVisibilityTest {
                 // Today before CreditUsagePage re-enters show(), and settling must not wipe the
                 // new visit.
                 applyOnIdle { activeDestination.value = null }
-                compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)
+                compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis / 3L)
                 shadowOf(Looper.getMainLooper()).idle()
                 assertEquals(1, mountedCount)
 
                 applyOnIdle { activeDestination.value = SettingsDestination.CreditUsage }
-                compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 100L)
+                compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis.toLong() + 100L)
                 awaitCondition("Rewound CreditUsage resets to Today and reloads") {
                     model.creditUsage.state.value.myRange == ModelUsageRange.Today &&
                         model.creditUsage.state.value.myData.value != null
@@ -352,10 +352,10 @@ class WorkspaceSettingsVisibilityTest {
                     model.creditUsage.state.value.myRange == ModelUsageRange.BillingPeriod
                 }
                 applyOnIdle { activeDestination.value = null }
-                compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)
+                compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis / 3L)
                 shadowOf(Looper.getMainLooper()).idle()
                 applyOnIdle { activeDestination.value = SettingsDestination.Overview }
-                compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 100L)
+                compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis.toLong() + 100L)
                 awaitCondition("Overview re-entry resets prior CreditUsage cleanly") {
                     mountedCount == 1 &&
                         model.creditUsage.state.value.myRange == ModelUsageRange.Today &&

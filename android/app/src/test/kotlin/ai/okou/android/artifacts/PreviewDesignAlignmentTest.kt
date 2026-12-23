@@ -18,7 +18,6 @@ import ai.okou.android.chat.FullCodePage
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.withKeyboardInput
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -323,7 +322,7 @@ class PreviewDesignAlignmentTest {
         }
 
     @Test
-    fun chatArtifactLinkPreviewPopulatesCenteredScopeTitleAcrossEntryTypes() =
+    fun chatArtifactLinkPreviewNamesItsFileAcrossEntryTypes() =
         withArtifactCatalog { fixture, model ->
             val linkState = mutableStateOf(fixture.summary.id)
             val threadState = mutableStateOf<String?>(null)
@@ -336,22 +335,23 @@ class PreviewDesignAlignmentTest {
                     threadId = threadState.value,
                 )
             }
-            val title = tag("artifact_preview_scope_title")
-            title.assertIsDisplayed().assertTextEquals(string(ArtifactsR.string.artifact_title))
+            val title = tag("artifact_preview_title")
+            waitForTextOnMain(fixture.summary.title)
+            title.assertIsDisplayed().assertTextEquals(fixture.summary.title)
 
             compose.runOnIdle { threadState.value = CHAT_PERSONAL }
-            title.assertTextEquals(string(R.string.artifact_scope_reply_content))
+            waitForTextOnMain(fixture.summary.title)
 
             compose.runOnIdle {
                 linkState.value =
                     ChatAttachmentReference("att-1", "report.txt", "text/plain")
                         .attachmentPreviewId()
             }
-            title.assertTextEquals(string(R.string.chat_attachments))
+            title.assertTextEquals("report.txt")
         }
 
     @Test
-    fun documentLinkedArtifactOverlaySetsArtifactsScopeTitle() =
+    fun documentLinkedArtifactOverlayIsNamedByItsFile() =
         withArtifactCatalog(
             customize = { api ->
                 val previous = api.commandResponse
@@ -374,9 +374,7 @@ class PreviewDesignAlignmentTest {
             waitForTextOnMain("Checklist")
             compose.onNodeWithText("Checklist").performFirstLinkClick()
             waitForTextOnMain("Check the release notes")
-            tag("artifact_preview_scope_title")
-                .assertIsDisplayed()
-                .assertTextEquals(string(ArtifactsR.string.artifact_title))
+            tag("artifact_preview_title").assertIsDisplayed().assertTextEquals("checklist.md")
         }
 
     @Test
@@ -434,7 +432,7 @@ class PreviewDesignAlignmentTest {
     }
 
     @Test
-    fun imageViewerToolbarShowsOverflowMenuWhenOnlyShareIsProvided() {
+    fun imageViewerToolbarPutsShareInTheBarAndDropsAnEmptyMenu() {
         var shared = false
         setInteractiveContent {
             ImageViewerToolbar(
@@ -448,16 +446,16 @@ class PreviewDesignAlignmentTest {
                 onShare = { shared = true },
                 onSource = null,
                 links = null,
-                scopeTitle = "Images",
+                title = "Images",
             )
         }
-        desc(string(MediaR.string.artifact_image_actions)).assertIsDisplayed().performClick()
-        text(string(MediaR.string.artifact_share_image)).assertIsDisplayed().performClick()
+        desc(string(MediaR.string.artifact_image_actions)).assertDoesNotExist()
+        desc(string(MediaR.string.artifact_share_image)).assertIsDisplayed().performClick()
         assertTrue(shared)
     }
 
     @Test
-    fun narrowInlineImageFrameShowsShortLoadingCaptionAndFullStateDescription() {
+    fun loadingInlineImageShowsNoWordsAndDescribesItsState() {
         ChatListApiFixture().use { api ->
             val gate = CountDownLatch(1)
             val previous = api.commandResponse
@@ -485,15 +483,8 @@ class PreviewDesignAlignmentTest {
                         )
                     }
                 }
-                val shortLoading = string(R.string.inline_image_loading_short)
                 val fullLoading = string(MediaR.string.artifact_image_loading)
-                compose.waitUntil(5_000) {
-                    compose
-                        .onAllNodes(hasText(shortLoading), useUnmergedTree = true)
-                        .fetchSemanticsNodes()
-                        .size == 1
-                }
-                compose.onNodeWithText(shortLoading, useUnmergedTree = true).assertIsDisplayed()
+                waitOne(hasTestTag("inline_image_loading"))
                 compose.onNodeWithText(fullLoading, useUnmergedTree = true).assertDoesNotExist()
                 desc("Diagram")
                     .assert(
@@ -621,12 +612,7 @@ class PreviewDesignAlignmentTest {
                                 ),
                             position = rememberScrollState(),
                             wide = false,
-                            sourceChat = null,
-                            restoreSourceFocus = false,
-                            onSourceFocusRestored = {},
-                            onSource = {},
                             chrome = ViewerPageChrome(),
-                            onBrowserLaunchFailure = null,
                             modifier = Modifier.size(360.dp, 480.dp),
                         )
                     }
@@ -818,10 +804,9 @@ class PreviewDesignAlignmentTest {
             showVisit("missing-pdf", "Missing PDF", ArtifactKind.Pdf, sourceUnavailable)
             clickMenuSource(moreActions, expectedCount = 2)
 
-            // Missing Document: keeps inline source conversation action.
+            // Missing Document: the same menu keeps it.
             showVisit("missing-doc", "Missing doc", ArtifactKind.File, sourceUnavailable)
-            tag("artifact_source_conversation").assertIsDisplayed().performClick()
-            assertEquals(3, openedSources.size)
+            clickMenuSource(moreActions, expectedCount = 3)
 
             // Authorized metadata + file-reference 403 keeps View source conversation consistently
             // across Image and Document (matching Presentation and ArtifactPreviewRootTest).
@@ -829,8 +814,7 @@ class PreviewDesignAlignmentTest {
             clickMenuSource(imageActions, expectedCount = 4)
 
             showVisit("denied-ref-doc", "Denied ref doc", ArtifactKind.File, accessDenied)
-            tag("artifact_source_conversation").assertIsDisplayed().performClick()
-            assertEquals(5, openedSources.size)
+            clickMenuSource(moreActions, expectedCount = 5)
 
             // Catalog-level 403 clears metadata and hides View source conversation across modes.
             showVisit("denied-img", "Denied photo", ArtifactKind.Image, imageUnavailable)
@@ -838,7 +822,8 @@ class PreviewDesignAlignmentTest {
             compose.onNodeWithText(viewSource).assertDoesNotExist()
 
             showVisit("denied-doc", "Denied doc", ArtifactKind.File, accessDenied)
-            tag("artifact_source_conversation").assertDoesNotExist()
+            desc(moreActions).assertDoesNotExist()
+            compose.onNodeWithText(viewSource).assertDoesNotExist()
         }
     }
 

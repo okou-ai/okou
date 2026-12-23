@@ -8,10 +8,15 @@ the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmatio
 
 Promote a trusted single-draft or enabled batch link in its own top-level
 paragraph to a full-width
-[conversation resource card](conversation-cards.md#conversation-resource-cards)
-with a mail icon or provider mark. Single drafts show the subject, recipients
-and status. Batches use a 40dp tile with the shared provider logo or a mail
-icon for mixed or unavailable providers. Pair the batch title with `Review N drafts`
+[conversation resource card](conversation-cards.md#conversation-resource-cards).
+As iOS `ChatCardSummary`, a single draft leads with a `16dp` `mail` glyph in
+`OnSurfaceVariant` (no tile or provider mark) and ends with a `16dp`
+`OnSurfaceVariant` chevron; it shows the subject, recipients and status, and
+every detail line (recipients, status, `Bounced` included) stays `bodyMedium`
+`OnSurfaceVariant`, the review panel carrying status colour. Batches use a 40dp tile with the shared provider logo or a mail
+icon for mixed or unavailable providers. The tile is the iOS `OkouLogoTile`: the neutral
+`fillHover` ground, an `outlineVariant` hairline, and a corner 27 % of its
+size, so provider marks of any shape line up. Pair the batch title with `Review N drafts`
 while all members are drafts, then show delivery progress. Wrap the summary
 below the title when they no longer fit together.
 Keep links inside prose, lists, quotes, and tables inline while opening the
@@ -39,7 +44,8 @@ As an explicit manual-retry exception to
 Gmail times out while reading a single draft:
 
 - Show `Couldn’t load draft` (`OnSurface`) and `Gmail took too long to respond.`
-  (`OnSurfaceVariant`) with a filled primary `Try again` button on both the
+  (`OnSurfaceVariant`) with a filled primary `Try again` button (amber with an
+  ink label, as the iOS compact primary) on both the
   single-draft conversation card and the single-draft review panel. On the card,
   place `Try again` below the clickable card header inside the same card surface
   so opening the review panel and retrying stay separate targets and wrap
@@ -54,15 +60,25 @@ Gmail times out while reading a single draft:
   presentation with no manual retry button. An unconfirmed write lock continues
   to take precedence over read-timeout presentation.
 
+## Review panel
+
+Group one draft as iOS does, in inset sections on the grouped ground: a status
+row when the draft is more than a draft (`Sent` with a check, `Bounced` in
+`Error`, `Queued` muted), then key-value rows for `From` (with the provider),
+`To`, `Cc`, `Bcc`, `Subject` and `Status`, omitting empty ones, then the body
+under a `Message` heading, then the attachments, and last `Open in Gmail` /
+`Open in Outlook` as an external link row. A batch lists its drafts as rows of
+one section below the `Select all ready` section.
+
 ## Reviewed Gmail sends
 
 With `_googleOAuthRemediation` enabled, confirm each selected draft in order
 when the selection includes Gmail. Keep the normal Send footer while submitting.
 For a Google approval, replace the actions in that same pinned footer with the
 message, title and description, plus the sender, recipients and subject for a
-batch. Keep the text scrollable. Use the returned labels for a text denial, a
-primary one-time approval and a More actions menu only for the persistent
-scopes Google offers. Keep the buttons in place and disabled while answering.
+batch. Keep the text scrollable. Use the returned labels for an outlined
+destructive denial (red label, as iOS draws Deny), a primary one-time approval
+and a More actions menu only for the persistent scopes Google offers. Keep the buttons in place and disabled while answering.
 
 A decline leaves the draft editable. A new prompt requires a fresh decision.
 Closing the review stops further dispatch. On return within ten minutes, restore
@@ -111,7 +127,7 @@ full-batch counts (bounced sent emails appear under `All` and `Sent`).
   checkbox, activation, or chevron) without blocking other streamed rows.
   Preserve already-delivered rows if the stream fails or ends early, and cancel
   active streams on panel dismissal or lifecycle pause. Empty states: `No drafts
-  left` when `Drafts` has no remaining unsent items, `No matching emails`
+left` when `Drafts` has no remaining unsent items, `No matching emails`
   otherwise. Two-line batch and attachment rows use `>= 72dp` height, `12dp`
   corners, `ListItem` padding, `12dp` gaps, `bodyLarge` title, `bodyMedium`
   `OnSurfaceVariant` subtitle, and `24dp` end chevron.
@@ -125,12 +141,13 @@ full-batch counts (bounced sent emails appear under `All` and `Sent`).
   Automatically deselect any draft that stops being ready.
 - **Pinned batch footer:** Visible whenever drafts remain, a bulk action is
   running, a bulk outcome notice is shown, or a capability check failed. Places
-  secondary `Discard` `TextButton` before filled `Send` / `Send N` (enabled
-  when `>= 1` ready draft is selected and idle).
+  an outlined destructive `Discard` (red label, as iOS draws a destructive
+  role) before filled `Send` / `Send N` (enabled when `>= 1` ready draft is
+  selected and idle).
 - **Bulk Send:** Confirms in the
   [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
   previewing up to 3 emails + remaining count (`Each email will be sent
-  separately.` for multiple drafts). Re-verifies batch-send availability before
+separately.` for multiple drafts). Re-verifies batch-send availability before
   submitting (closing without sending if disabled, showing a temporary notice
   if the check fails). Announces partial outcomes politely (`sent`, `queued`,
   `already deleted`, `failed`, `couldn’t be confirmed`, `not sent`, `skipped`,
@@ -141,7 +158,7 @@ full-batch counts (bounced sent emails appear under `All` and `Sent`).
   deletes selected drafts sequentially with live progress (preserving Outlook
   post-delete verification), and stops early on provider rate limits or
   auth/session failures. Per-row outcomes: `Failed` (`Error`), `Outcome
-  unknown`, `Rate limited`, `No recipients` (`OnSurfaceVariant`).
+unknown`, `Rate limited`, `No recipients` (`OnSurfaceVariant`).
 
 ## Single draft review, attachments, and writes
 
@@ -183,23 +200,28 @@ visible; Back returns to the batch at the same scroll position and row focus
 - **Reconnect:** When the provider account requires reconnection, open the
   connector reconnect panel exclusively (keeping verification alive if
   navigating away) and refresh the draft on verified success.
-- **Send, Delete, and status checks:** Pinned footer places `Delete`
-  `TextButton` before filled `Send` (`8dp` gaps). Re-read the draft before
+- **Send, Delete, and status checks:** Pinned footer places an outlined
+  destructive `Delete` (red label) before filled `Send` (`8dp` gaps). Re-read the draft before
   writing and show any changed content (including replaced Gmail drafts) for
   review before proceeding. Delete requires confirmation; Outlook deletes
   verify by reading back the original draft before showing deleted. Show
   `Sending…` / `Deleting…` from preflight through resolution, locking both
   writes while in progress, queued, or unconfirmed.
   - `Queued` drafts display `Queued to send shortly. Status updates
-    automatically once sent.` with `Check status` (restoring writes if the
+automatically once sent.` with `Check status` (restoring writes if the
     draft returns to `Draft`).
   - Uncertain send/delete outcomes keep the panel open with `Check status` and
     announce e.g. `Couldn’t confirm whether this draft was deleted. Check status
-    before taking further action.`.
+before taking further action.`.
   - Use `OnSurfaceVariant` for pending, unconfirmed, read-failure, rate-limit,
     and temporary send rejection notices (preserving the draft and waiting for
     explicit action or fresh invalidation before re-reading); use `Error` for
-    confirmed write failures needing attention.
+    confirmed write failures needing attention and for `Bounced` / `Failed`
+    deliveries in the panel. As iOS status rows, a `Sent` detail notice is
+    `success` green and a `Reconnect` status stays `OnSurfaceVariant`.
+  - An unavailable inline image uses the neutral `fillHover` ground with an
+    `outlineVariant` hairline at the small `8dp` shape (iOS
+    `OkouPictureLoading`).
 
 ## Verification
 
@@ -214,6 +236,10 @@ visible; Back returns to the batch at the same scroll position and row focus
 - Verify bounce recipient expansion (`All N recipients bounced` vs. partial
   lists), batch filtering/pagination/selection persistence, bulk Send partial
   outcomes, and sequential bulk Discard (including Outlook post-delete checks).
+- Verify amber only on `Send`, `Try again` and the one-time Google approval:
+  outlined red `Delete` / `Discard` / denial, muted card details and
+  `Reconnect`, green `Sent` in the panel, the `16dp` card glyph and chevron,
+  and the neutral logo tile, in light and dark themes.
 - Verify draft content rendering, selection `Quote`, CID image reload on Gmail
   draft replacement, full-screen vs. panel attachment preview, `Check status`
   reconciliation, and `320dp` / `200%` wrapping in light and dark themes.

@@ -4,6 +4,7 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.WorkspacePageDirection
+import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.retainLivePageContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -19,12 +20,28 @@ class ReadOnlyPreviewMarkdown(
 
 private data object RootDocumentPage
 
-private fun ArtifactDocumentOverlay.usesImageTransition(): Boolean =
-    when (this) {
-        is ArtifactDocumentOverlay.Diagram -> !initiallyExpanded
-        is ArtifactDocumentOverlay.Visit -> visit.opensImage && !initiallyExpanded
-        is ArtifactDocumentOverlay.FullCode -> false
-    }
+/**
+ * A diagram or a linked file rises over the document as its own preview. Archive entries, tables
+ * and a code block's reader are levels inside the open one.
+ */
+internal fun previewOverlayTransition(
+    from: Any,
+    to: Any,
+    stackDirection: WorkspacePageDirection?,
+): WorkspacePageTransition? {
+    val direction =
+        stackDirection
+            ?: WorkspacePageDirection.Push.takeIf {
+                from is ArtifactDocumentOverlay && to is ArtifactDocumentOverlay
+            }
+            ?: return null
+    val moving = if (direction == WorkspacePageDirection.Push) to else from
+    return artifactPreviewTransition(
+        direction,
+        inside =
+            moving !is ArtifactDocumentOverlay.Visit && moving !is ArtifactDocumentOverlay.Diagram,
+    )
+}
 
 @Composable
 fun PreviewOverlayHost(
@@ -66,29 +83,7 @@ fun PreviewOverlayHost(
         },
         onBack = backHandler,
         pauseOnDrag = true,
-        transition = { from, to, stackDirection ->
-            val direction =
-                stackDirection
-                    ?: WorkspacePageDirection.Push.takeIf {
-                        from is ArtifactDocumentOverlay && to is ArtifactDocumentOverlay
-                    }
-                    ?: return@OkouNavDisplay null
-            val image =
-                if (direction == WorkspacePageDirection.Push) {
-                    when (to) {
-                        is ArtifactDocumentOverlay -> to.usesImageTransition()
-                        is ZipEntryOverlay -> to.usesImageTransition(settled = false)
-                        else -> false
-                    }
-                } else {
-                    when (from) {
-                        is ArtifactDocumentOverlay -> from.usesImageTransition()
-                        is ZipEntryOverlay -> from.usesImageTransition(settled = true)
-                        else -> false
-                    }
-                }
-            artifactPreviewTransition(direction, image)
-        },
+        transition = ::previewOverlayTransition,
     ) { entry ->
         when (entry) {
             is SqliteTableOverlay -> {

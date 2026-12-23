@@ -21,6 +21,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -69,7 +71,7 @@ internal class ReplyPreviewTest {
         val expected = clips + chart + archive
         ChatListApiFixture().use { api ->
             showReply(api, earlier, latest)
-            compose.onNodeWithText("Frames").performClick()
+            card("Frames").performClick()
             val (images, imageKey) = awaitVisit(expected, 6)
             assertTrue(images.entries.take(6).all { it.isVideo })
             assertTrue(images.entries[6].isImage)
@@ -81,7 +83,7 @@ internal class ReplyPreviewTest {
             assertFalse(table.consumeInitialAutoPlay(5))
             assertTrue(linkKey.startsWith("link/latest/"))
 
-            compose.onNodeWithText("Fast").performClick()
+            card("Fast").performClick()
             val (footer, footerKey) = awaitVisit(expected, 5)
             assertEquals("Fast", footer.entries[5].description)
             assertEquals("earlier", artifactCardFocusTurn(footerKey))
@@ -169,14 +171,14 @@ internal class ReplyPreviewTest {
         val chart = "/artifacts/frames0001.png"
         ChatListApiFixture().use { api ->
             showReply(api, "Preparing", "[Frames]($chart) [Clip]($clip)")
-            compose.onNodeWithText("Clip").performClick()
+            card("Clip").performClick()
             val (_, key) = awaitVisit(listOf(chart, clip), 1)
             compose.runOnIdle {
                 replies += reply("final", "Ready")
                 restoreKey = key
             }
             compose.onNodeWithText("Ready").assertExists()
-            compose.onNodeWithText("Clip").assertIsFocused()
+            card("Clip").assertIsFocused()
             compose.onNodeWithTag("message_latest").assertDoesNotExist()
         }
     }
@@ -187,16 +189,16 @@ internal class ReplyPreviewTest {
         val excerpt = "$clip#t=30"
         ChatListApiFixture().use { api ->
             showReply(api, "[Full recording]($clip)", "[Excerpt]($excerpt)")
-            compose.onNodeWithText("Excerpt").performClick()
+            card("Excerpt").performClick()
             val (_, key) = awaitVisit(listOf(excerpt), 0)
 
             compose.runOnIdle {
                 replies += reply("final", "Ready")
                 restoreKey = key
             }
-            compose.onNodeWithText("Full recording").assertIsFocused()
+            card("Full recording").assertIsFocused()
             compose.onNodeWithTag("message_latest").assertDoesNotExist()
-            compose.onNodeWithText("Full recording").performClick()
+            card("Full recording").performClick()
             awaitVisit(listOf(clip), 0)
         }
     }
@@ -208,22 +210,28 @@ internal class ReplyPreviewTest {
         ChatListApiFixture().use { api ->
             showReply(api, "Preparing", "[First]($first) [Second]($second)")
             val clips = listOf(first, second)
-            compose.onNodeWithText("First").performClick()
+            card("First").performClick()
             val (_, firstKey) = awaitVisit(clips, 0)
-            compose.onNodeWithText("Second").performClick()
+            card("Second").performClick()
             val (_, secondKey) = awaitVisit(clips, 1)
 
             assertTrue(firstKey != secondKey)
             compose.runOnIdle { restoreKey = firstKey }
-            compose.onNodeWithText("First").assertIsFocused()
+            card("First").assertIsFocused()
             compose.runOnIdle { restoreKey = secondKey }
-            compose.onNodeWithText("Second").assertIsFocused()
+            card("Second").assertIsFocused()
         }
     }
 
+    /** The result card named [name]; a picture or video tile carries its name unseen. */
+    private fun card(name: String) =
+        compose.onNode(
+            (hasText(name) or hasContentDescription("Preview $name")) and hasClickAction(),
+        )
+
     private fun tapClipAndAppend(next: HistoryMessage) {
-        val card = compose.onNodeWithText("Clip").fetchSemanticsNode()
-        val tap = checkNotNull(card.config[SemanticsActions.OnClick].action)
+        val opener = card("Clip").fetchSemanticsNode()
+        val tap = checkNotNull(opener.config[SemanticsActions.OnClick].action)
         compose.runOnIdle {
             assertTrue(tap())
             replies += next
@@ -242,7 +250,7 @@ internal class ReplyPreviewTest {
             assertEquals("latest", imageFocusReply(key))
 
             compose.onNodeWithText("Download").assertIsDisplayed()
-            compose.onNodeWithText("Clip").performClick()
+            card("Clip").performClick()
             awaitVisit(listOf(archive, chart, clip), 2)
         }
     }
@@ -290,8 +298,8 @@ internal class ReplyPreviewTest {
         val row = "| [Clip]($clip) |"
         ChatListApiFixture().use { api ->
             showReply(api, "Preparing", row, streaming = true)
-            val card = compose.onNodeWithText("Clip").fetchSemanticsNode()
-            val tap = checkNotNull(card.config[SemanticsActions.OnClick].action)
+            val opener = card("Clip").fetchSemanticsNode()
+            val tap = checkNotNull(opener.config[SemanticsActions.OnClick].action)
             // The next chunk and the tap arrive before the next composition.
             compose.runOnIdle {
                 replies =
@@ -299,7 +307,10 @@ internal class ReplyPreviewTest {
                 assertTrue(tap())
             }
             awaitVisit(listOf(clip), 0)
-            compose.waitUntilExactlyOneExists(hasText("Frames"), 5_000)
+            compose.waitUntilExactlyOneExists(
+                hasText("Frames") or hasContentDescription("Preview Frames"),
+                5_000,
+            )
             compose.onNodeWithText("Clip").performFirstLinkClick()
             awaitVisit(listOf(clip, chart), 0)
         }

@@ -30,8 +30,10 @@ explanatory footer:
    local checks on entry and foreground return without triggering registration
    or sending pushes).
 3. **`Recent push records` group:** Shows `Registration result` and `Push
-   handling` separated by a divider (`bodyLarge` title, `bodyMedium` localized
-   time and outcome stacking under the shared rule; `No record` with no
+handling` separated by a divider (`bodyLarge` title, `bodyMedium` localized
+   time at the trailing edge in `trailingValue`, a step lighter than the title
+   as iOS draws a row's value, and the outcome below, stacking under the shared
+   rule; `No record` with no
    fabricated time when absent; preserving foreground skips and historical
    failures in `OnSurfaceVariant`; process-local and cleared on session change).
 
@@ -55,11 +57,13 @@ single-select `FilterChip` opening the maintainer choice panel).
   or uncertain outcome, keep confirmed values, re-enable controls, and show
   `Couldn’t confirm the feature switch changes.` (refresh failure with cache
   shows `Couldn’t refresh feature switches. Showing the last loaded feature
-  switches.`).
+switches.`).
 - **`Reset all` & disabling debug access:** Place `Reset all` in the top bar
-  overflow menu; confirm with the workspace name explaining it clears member
-  and shared workspace overrides regardless of active search/filter (without
-  turning every switch off; do not invent per-item reset or scope badges).
+  overflow menu as a destructive item (`Error` label); confirm with the
+  workspace name explaining it clears member and shared workspace overrides
+  regardless of active search/filter (without turning every switch off; do not
+  invent per-item reset or scope badges), with a destructive confirm button,
+  as iOS confirms an action that cannot be undone.
   Require confirmation before turning debug access off, exiting cleanly to
   Settings Overview once confirmed disabled.
 

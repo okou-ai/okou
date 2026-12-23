@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -70,14 +71,14 @@ class WorkspaceChooserRootTest {
         compose.withKeyboardInput(recreate = true) {
             waitAvatar(CURRENT_WORKSPACE)
             compose.onNodeWithContentDescription("Settings").performClick()
-            val trigger =
-                compose.onNode(hasText(CURRENT_WORKSPACE) and hasText("Current workspace"))
+            // The row under the Workspace header, not the option in its menu.
+            val trigger = compose.onNode(hasText(CURRENT_WORKSPACE) and !isSelectable())
             trigger.focusAndEnter()
 
             val current = awaitCurrentOption()
             val target = option(TARGET_WORKSPACE)
             current.assertIsDisplayed().assertIsFocused().assertIsSelected()
-            option("Workspace 0").assertDoesNotExist()
+            option("Workspace 0").assertIsNotDisplayed()
             current.press(Key.DirectionDown)
             target.assertIsFocused().assertIsNotSelected()
             current.assertIsSelected()
@@ -130,7 +131,7 @@ class WorkspaceChooserRootTest {
                 val message = label(R.string.auth_switch_workspace_failed)
                 waitText(message)
                 compose.onNodeWithText(message).assertIsDisplayed()
-                option("Workspace 47").assertDoesNotExist()
+                option("Workspace 47").assertIsNotDisplayed()
                 current.assertIsSelected()
                 target.assertIsFocused().press(Key.Enter)
 

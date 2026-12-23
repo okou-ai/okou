@@ -296,10 +296,12 @@ class ConversationTurnsTest {
     }
 
     @Test
-    fun workDurationCarriesSecondsAndMinutesAtRoundedBoundaries() {
+    fun workDurationCountsSecondsUnderAMinuteThenWholeMinutes() {
+        assertEquals(WorkDuration(0, 0, 1), workDuration(200))
         assertEquals(WorkDuration(0, 0, 46), workDuration(46_000))
         assertEquals(WorkDuration(0, 1, 0), workDuration(59_500))
-        assertEquals(WorkDuration(0, 1, 24), workDuration(84_000))
+        assertEquals(WorkDuration(0, 1, 0), workDuration(84_000))
+        assertEquals(WorkDuration(0, 2, 0), workDuration(90_000))
         assertEquals(WorkDuration(1, 0, 0), workDuration(3_599_500))
         assertEquals(WorkDuration(2, 0, 0), workDuration(7_170_000))
         assertEquals(WorkDuration(2, 5, 0), workDuration(7_490_000))
@@ -428,7 +430,6 @@ class ConversationTurnsTest {
             replying = false,
             completion = null,
             summarizeRun = summarizeRun,
-            nextModelNotice = null,
         )
 
     private fun ConversationMessage.workIds() = work.map { it.id }

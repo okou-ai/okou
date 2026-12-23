@@ -3,12 +3,14 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.restoreFocusIfKeyboard
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +38,6 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 
 private const val TriggerFocusPrefix = "trigger_source_"
 
@@ -111,10 +112,11 @@ internal fun ConversationTriggerSource(
                         if (name == null)
                             stringResource(R.string.conversation_trigger_external_unknown)
                         else stringResource(R.string.conversation_trigger_external, name)
-                    label to UiR.drawable.okou_ic_chat_bubble
+                    label to (source.mark()?.icon ?: UiR.drawable.okou_ic_chat_bubble)
                 }
             }
         }
+    val tinted = (origin as? HistoryTriggerOrigin.Integration)?.source?.mark()?.tinted ?: true
     val navigable = destination != null && links != null
     val currentNavigable by rememberUpdatedState(navigable)
     val inputMode = LocalInputModeManager.current
@@ -135,19 +137,27 @@ internal fun ConversationTriggerSource(
             role = Role.Button,
             endAligned = true,
         ) { foreground ->
-            TriggerSourceLabel(icon, label, foreground, trailingChevron = true)
+            TriggerSourceLabel(
+                icon,
+                tinted,
+                label,
+                foreground,
+                opens =
+                    if (origin is HistoryTriggerOrigin.Integration) UiR.drawable.okou_ic_open_in_new
+                    else UiR.drawable.okou_ic_chevron_right,
+            )
         }
     } else {
         val staticFocus =
             if (restore || focused || heldNavigableFocus) Modifier.focusable() else Modifier
         TriggerSourceLabel(
             icon,
+            tinted,
             label,
             MaterialTheme.colorScheme.onSurfaceVariant,
-            trailingChevron = false,
+            opens = null,
             modifier =
-                Modifier.heightIn(min = 28.dp)
-                    .testTag(key)
+                Modifier.testTag(key)
                     .focusRequester(focus)
                     .onFocusChanged { if (!currentNavigable) focused = it.isFocused }
                     .then(staticFocus),
@@ -169,31 +179,59 @@ internal fun ConversationTriggerSource(
     }
 }
 
+private data class SourceMark(@DrawableRes val icon: Int, val tinted: Boolean = false)
+
+/**
+ * The app a message came from, as iOS `UserMessageAnnotation` marks it: in the app's own colors,
+ * except the single-color GitHub and Slack marks, which take the label's color.
+ */
+private fun ChatResourceOrigin.External.mark(): SourceMark? =
+    when (kind) {
+        "slack" -> SourceMark(R.drawable.message_source_slack, tinted = true)
+        "github" -> SourceMark(R.drawable.message_source_github, tinted = true)
+        "discord" -> SourceMark(R.drawable.message_source_discord)
+        "wechat" -> SourceMark(R.drawable.message_source_wechat)
+        "feishu",
+        "lark" -> SourceMark(R.drawable.message_source_feishu)
+        "teams" -> SourceMark(R.drawable.message_source_teams)
+        "telegram" -> SourceMark(R.drawable.message_source_telegram)
+        // The same kind carries WhatsApp, which has no mark of its own.
+        "agentphone" -> if (isWhatsApp()) null else SourceMark(R.drawable.message_source_agentphone)
+        else -> null
+    }
+
+/** iOS `UserMessageAnnotation.label`: a caption that says where the message came from. */
 @Composable
 private fun TriggerSourceLabel(
     @DrawableRes icon: Int,
+    tinted: Boolean,
     label: String,
     foreground: Color,
-    trailingChevron: Boolean,
+    @DrawableRes opens: Int?,
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        modifier.padding(horizontal = OkouSpace.six, vertical = OkouSpace.xs),
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.six, Alignment.End),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(icon), null, Modifier.size(16.dp), tint = foreground)
+        Icon(
+            painterResource(icon),
+            null,
+            Modifier.size(OkouIconSize.reference),
+            tint = if (tinted) foreground else Color.Unspecified,
+        )
         SingleLineTriggerText(
             label,
-            MaterialTheme.typography.bodyMedium,
+            MaterialTheme.typography.labelMedium,
             foreground,
             Modifier.weight(1f, fill = false),
         )
-        if (trailingChevron)
+        if (opens != null)
             Icon(
-                painterResource(UiR.drawable.okou_ic_chevron_right),
+                painterResource(opens),
                 null,
-                Modifier.size(16.dp),
+                Modifier.size(OkouIconSize.accessory),
                 tint = foreground,
             )
     }

@@ -249,7 +249,7 @@ class ArtifactTarPreviewTest {
             )
             .performClick()
         compose.waitUntilExactlyOneExists(hasText(saveLabel), 5_000)
-        compose.onNodeWithText(shareLabel).assertIsDisplayed()
+        compose.onNodeWithContentDescription(shareLabel).assertIsDisplayed()
     }
 
     private fun assertArchiveExportWithoutOpen() {

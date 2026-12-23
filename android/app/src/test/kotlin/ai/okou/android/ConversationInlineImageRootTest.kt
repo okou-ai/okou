@@ -148,14 +148,18 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun failedThumbnailDecodeShowsTheOriginalActionInsideTheSameFrame() {
+    fun failedThumbnailDecodeKeepsTheFrameAndOpensTheOriginal() {
         val fixture = installInlineImage(configure = { invalidReadyThumbnail = true })
         val fallback = noThumbnailImage(fixture.readyAlt)
         awaitOne(fallback)
         val frame = compose.onNode(fallback).getUnclippedBoundsInRoot()
-        assertEquals(240.dp, frame.width)
-        assertEquals(216.dp, frame.height)
-        compose.onNodeWithText("View original", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(200.dp, frame.width)
+        assertEquals(180.dp, frame.height)
+        // The frame shows the picture glyph alone; its state and action are for TalkBack.
+        compose
+            .onNodeWithTag("inline_image_placeholder", useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose.onNodeWithText("View original", useUnmergedTree = true).assertDoesNotExist()
         compose.onNode(fallback).performClick()
         awaitOne(viewerImage(fixture.readyAlt))
         awaitOriginalRequest(fixture)
@@ -203,8 +207,8 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val image = hasContentDescription(fixture.readyAlt)
         awaitAny(loadedImage(fixture.readyAlt))
         val frame = compose.onNode(image).getUnclippedBoundsInRoot()
-        assertEquals(240.dp, frame.width)
-        assertEquals(216.dp, frame.height)
+        assertEquals(200.dp, frame.width)
+        assertEquals(180.dp, frame.height)
         assertEquals(listOf(fixture.readyReference), fixture.references.toList())
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
         assertTrue(fixture.originals.isEmpty())
@@ -217,7 +221,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
             compose.onNode(image).assertIsDisplayed().performClick()
             awaitOne(viewer)
             compose.onNode(viewer).assertIsDisplayed()
-            compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Reply content")
+            compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
             assertTrue(fixture.originals.isEmpty())
         }
         awaitOriginalRequest(fixture)
@@ -257,7 +261,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val pager = compose.onNodeWithTag("image_viewer_pager")
         fun awaitImage(name: String) {
             awaitOne(viewerImage(name))
-            compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Reply content")
+            compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
         }
         awaitImage("First chart")
         pager.performTouchInput { swipeLeft() }
@@ -267,7 +271,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         back()
         awaitOne(first and isFocused())
 
-        val card = hasText("List chart") and hasClickAction()
+        val card = hasContentDescription("Preview List chart") and hasClickAction()
         compose.onNode(card).performScrollTo().performClick()
         awaitImage("List chart")
         val actions =
@@ -434,7 +438,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         fixture.deniedExternalFilename = filename
         compose.onNode(loaded).performClick()
         awaitOne(viewerImage(filename))
-        compose.onNodeWithTag("artifact_preview_title").assertDoesNotExist()
+        compose.onNodeWithTag("artifact_preview_title").assertTextEquals(filename)
         back()
         awaitOne(loaded)
         assertEquals(frame, compose.onNode(loaded).getUnclippedBoundsInRoot())
@@ -445,6 +449,9 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     }
 
     @Test
+    // At phone width the table's image column stays narrower than the 200dp standalone tile, so
+    // the two placements request different thumbnail sizes.
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun differentExternalThumbnailSizesReuseTheSamePersistentBytes() {
         val filename = "shared-evidence.png"
         val url = app.fixture.server.url("/inline-thumbnail/$filename")
@@ -568,9 +575,12 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     @Config(qualifiers = "en-rUS-w360dp-h890dp")
     fun keepsLinkedImagesInsideTheirScrollableTableCell() {
         val fixture = installInlineImage {
+            // A long word holds its column at the widest floor, which takes the table past the
+            // page.
+            val source = "staging-baseline-".repeat(20)
             "| Evidence | Note | Source | Owner |\n| --- | --- | --- | --- |\n" +
                 "| [![$readyAlt](/artifacts/$readyReference)]" +
-                "(https://example.com/report) | Passed | Staging | Mei |"
+                "(https://example.com/report) | Passed | $source | Mei |"
         }
         val loaded = loadedImage(fixture.readyAlt)
         awaitAny(loaded)

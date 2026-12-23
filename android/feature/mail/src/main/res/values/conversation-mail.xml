@@ -4,8 +4,8 @@
     <string name="mail_review_batch">Batch email</string>
     <string name="mail_review_no_subject">(No subject)</string>
     <string name="mail_review_loading">Loading email draft…</string>
-    <string name="mail_review_draft_status">Draft</string>
-    <string name="mail_review_queued">Queued</string>
+    <string name="mail_review_draft_status">Draft · not sent</string>
+    <string name="mail_review_queued">Queued to send</string>
     <string name="mail_review_queued_detail">Queued to send shortly. Status updates automatically once sent.</string>
     <string name="mail_review_sent">Sent</string>
     <string name="mail_review_bounced">Bounced</string>
@@ -29,7 +29,7 @@
         <item quantity="one">%d more bounced address</item>
         <item quantity="other">%d more bounced addresses</item>
     </plurals>
-    <string name="mail_review_deleted">Deleted</string>
+    <string name="mail_review_deleted">Discarded</string>
     <string name="mail_review_unavailable">Email draft unavailable</string>
     <string name="mail_review_read_failed">Couldn’t load this draft.</string>
     <string name="mail_review_load_failed">Couldn’t load draft</string>
@@ -62,7 +62,7 @@
         <item quantity="one">Review %d draft</item>
         <item quantity="other">Review %d drafts</item>
     </plurals>
-    <string name="mail_review_delete_title">Delete email draft?</string>
+    <string name="mail_review_delete_title">Discard this draft?</string>
     <string name="mail_review_delete_description">This removes the draft from your mail account.</string>
     <string name="mail_review_detail_unavailable">Draft details are unavailable.</string>
     <string name="mail_review_inline_image">Email image</string>
@@ -149,4 +149,6 @@
         <item quantity="one">%d skipped</item>
         <item quantity="other">%d skipped</item>
     </plurals>
+    <string name="mail_review_status">Status</string>
+    <string name="mail_review_message">Message</string>
 </resources>

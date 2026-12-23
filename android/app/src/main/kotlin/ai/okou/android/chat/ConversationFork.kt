@@ -112,6 +112,7 @@ internal fun ConversationForkHost(
                 ?.let { SettingsSheetFeedback(it, manageTimeout = false) },
         scroll = SettingsSheetScroll.None,
         contentHandlesHorizontalPadding = true,
+        containerColor = MaterialTheme.colorScheme.background,
     ) {
         val textPadding = Modifier.padding(horizontal = SettingsSheetSidePadding)
         Row(

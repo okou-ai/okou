@@ -534,7 +534,9 @@ class NativeRealtimeTest {
             }
             reveal("Native follow-up")
             reveal(app.getString(R.string.conversation_processing))
-            assertFalse(device.hasObject(label(app.getString(R.string.controls_stop_failed))))
+            assertFalse(
+                device.hasObject(label(app.getString(R.string.conversation_stop_unconfirmed))),
+            )
             assertEquals(
                 activeRun,
                 interrupted.get()!!.getValue("interruptsRunId").jsonPrimitive.content,
@@ -595,8 +597,8 @@ class NativeRealtimeTest {
                     it.id == RecoveryApiFixture.FAILURE && it.status == "run.failed"
                 } == true
             }
-            reveal(app.getString(R.string.recovery_retry))
-            text(app.getString(R.string.recovery_retry)).click()
+            reveal(app.getString(UiR.string.okou_retry))
+            text(app.getString(UiR.string.okou_retry)).click()
             condition { recovery.inputs.size == 1 }
             assertEquals(
                 "continue",

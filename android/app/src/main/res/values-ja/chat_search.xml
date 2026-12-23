@@ -1,19 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_search_workspace">ワークスペースを検索</string>
-    <string name="chat_search_chats">チャットを検索</string>
     <string name="chat_search_messages_hint">メッセージを検索</string>
     <string name="chat_search_recent">最近のチャット</string>
-    <string name="chat_search_empty">一致するチャットがありません</string>
     <string name="chat_search_messages">メッセージ</string>
     <string name="chat_search_workflows">ワークフロー</string>
     <string name="chat_search_artifacts">成果物</string>
-    <string name="chat_search_recently_opened">最近開いたチャット</string>
     <string name="chat_search_enter_keyword">キーワードを入力して検索</string>
     <string name="chat_search_view_all">すべて表示</string>
     <string name="chat_search_view_type">%1$sをすべて表示</string>
     <string name="chat_search_all_types">すべての種類を検索</string>
-    <string name="chat_search_no_messages">一致するメッセージはありません</string>
     <string name="chat_search_unavailable">一部の結果を読み込めませんでした</string>
     <string name="chat_search_message_unavailable">このメッセージは表示できません</string>
     <string name="chat_search_preview_scope">検索結果</string>
@@ -23,26 +18,18 @@
     <string name="chat_search_messages_failed">メッセージを検索できませんでした</string>
     <string name="chat_search_loading">検索中…</string>
     <string name="chat_search_chats_failed">チャットを一時的に読み込めません</string>
-    <string name="chat_search_directory_workflows">自分用・共有</string>
-    <string name="chat_search_directory_connectors">アプリ・MCP</string>
-    <string name="chat_search_directory_artifacts">ファイル・サイト</string>
-    <plurals name="chat_search_directory_workflow_count">
-        <item quantity="other">%d 件のワークフロー</item>
-    </plurals>
-    <plurals name="chat_search_directory_connected_count">
-        <item quantity="other">%d 件接続済み</item>
-    </plurals>
     <string name="chat_search_top_match">最も一致する結果</string>
     <string name="chat_search_workflow_match">ワークフロー</string>
     <string name="chat_search_connector_match">コネクター</string>
     <string name="chat_search_count">結果 %1$s 件</string>
     <string name="chat_search_count_at_least">少なくとも %1$s 件の結果</string>
-    <string name="connector_search">コネクターを検索</string>
     <string name="chat_search_computers">コンピュータ</string>
-    <string name="computer_search">コンピュータを検索</string>
-    <string name="chat_search_directory_computers">クラウド・デバイス</string>
     <string name="chat_search_computer_match">コンピュータ</string>
-    <plurals name="chat_search_directory_computer_count">
-        <item quantity="other">%d 台のコンピュータ</item>
+    <string name="chat_search_messages_loading">メッセージを検索中…</string>
+    <string name="chat_search_messages_blank">含まれる言葉でメッセージを探せます。</string>
+    <string name="chat_search_no_results_messages">最近のメッセージが検索結果に表示されるまで時間がかかる場合があります。</string>
+    <string name="chat_search_no_results_retry">別のキーワードで検索してください。</string>
+    <plurals name="chat_search_matches">
+        <item quantity="other">%d 件の一致</item>
     </plurals>
 </resources>

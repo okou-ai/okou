@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The page ground (`background`), so launch and a page's first frame share one color. -->
+    <color name="okou_window_background">#FFFFFF</color>
+    <bool name="okou_window_light_bars">true</bool>
+</resources>

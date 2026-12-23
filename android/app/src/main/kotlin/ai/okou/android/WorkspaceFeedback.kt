@@ -13,7 +13,7 @@ import ai.okou.android.chat.ChatUndoPhase
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.DeleteProjectDialog
 import ai.okou.android.chat.ProjectDeleteFeedback
-import ai.okou.android.chat.RenameListItemSheet
+import ai.okou.android.chat.RenameListItemDialog
 import ai.okou.android.chat.RenameStatus
 import ai.okou.android.chat.RunControlIntent
 import ai.okou.android.chat.RunControlKind
@@ -24,14 +24,14 @@ import ai.okou.android.chat.canDeleteProject
 import ai.okou.android.chat.canRenameProject
 import ai.okou.android.chat.hasUsableList
 import ai.okou.android.chat.label
-import ai.okou.android.chat.liveRunsIncluding
 import ai.okou.android.chat.needsProjectsToConfirmEmptyInbox
 import ai.okou.android.chat.recoversInBackground
 import ai.okou.android.chat.rowActions
-import ai.okou.android.chat.runIdsFor
 import ai.okou.android.chat.visibleQueueIds
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -124,27 +124,11 @@ private fun conversationControlErrors(
     if (failures.isEmpty()) return emptyList()
     val read =
         remember(history, threadId) { history.observe(threadId) }.collectAsStateWithLifecycle()
-    val outputRuns =
-        if (failures.any { it.value.kind == RunControlKind.Interrupt }) {
-            val output = history.output.state.collectAsStateWithLifecycle()
-            remember(output, threadId) {
-                derivedStateOf(structuralEqualityPolicy()) { output.value.runIdsFor(threadId) }
-            }
-        } else null
     val errors by
-        remember(state, read, outputRuns, failures, threadId) {
+        remember(state, read, failures, threadId) {
             derivedStateOf(structuralEqualityPolicy()) {
                 val controlsState = state.value
                 val historyState = read.value
-                val current =
-                    outputRuns?.value?.let { streamed ->
-                        historyState
-                            .takeIf { it.thread?.id == threadId }
-                            ?.transcript
-                            ?.liveRunsIncluding(streamed)
-                            ?.lastOrNull()
-                            ?.takeUnless { it in controlsState.settledRuns[threadId].orEmpty() }
-                    }
                 val queue =
                     if (failures.any { it.value.kind == RunControlKind.Revoke })
                         controlsState.visibleQueueIds(historyState, threadId)
@@ -153,8 +137,8 @@ private fun conversationControlErrors(
                     val intent = receipt.value
                     receipt to
                         when (intent.kind) {
-                            RunControlKind.Interrupt ->
-                                R.string.controls_stop_failed.takeIf { intent.targetId == current }
+                            // ConversationStopNotice keeps a failed stop in view instead.
+                            RunControlKind.Interrupt -> null
                             RunControlKind.Revoke ->
                                 R.string.conversation_skip_failed.takeIf {
                                     intent.targetId in queue
@@ -205,7 +189,6 @@ internal fun WorkspaceChatFeedback(
     val deleteProject = list.projects.firstOrNull { it.id == confirmingProjectDelete }
     if (deleteProject != null && showChatList) {
         DeleteProjectDialog(
-            projectName = deleteProject.name,
             enabled = list.canDeleteProject(deleteProject.id),
             dismiss = dismissProjectDelete,
             confirm = { confirmProjectDelete(deleteProject.id) },
@@ -381,7 +364,7 @@ internal fun WorkspaceChatFeedback(
             listOfNotNull(
                     list.listRefreshFailureOrder
                         ?.takeIf { hasUsableContent }
-                        ?.let { it to R.string.chat_search_saved_chats },
+                        ?.let { it to R.string.chat_sync_failed },
                     list.indicatorsRefreshFailureOrder
                         ?.takeIf { hasUsableContent }
                         ?.let { it to R.string.chat_refresh_failed },
@@ -421,13 +404,13 @@ internal fun WorkspaceChatFeedback(
                 },
                 refreshError?.let { (order, messageId) ->
                     PaneFeedbackError(order) {
-                        val message = stringResource(messageId)
-                        LaunchedEffect(chats, listSnackbar, order, message) {
-                            try {
-                                listSnackbar.showFeedbackFailure(message)
-                            } finally {
-                                chats.dismissListRefreshFailure(order)
-                            }
+                        PaneFeedbackRetry(
+                            listSnackbar,
+                            order,
+                            stringResource(messageId),
+                            retry = chats::retryListReads,
+                        ) {
+                            chats.dismissListRefreshFailure(order)
                         }
                     }
                 },
@@ -455,6 +438,40 @@ internal fun WorkspaceChatFeedback(
                 onFocusedUndo = onFocusedListUndo,
             ),
     )
+}
+
+/**
+ * A read that keeps failing under content that stays on screen. The notice waits for the reader: it
+ * offers [retry] and a close button rather than timing out, and stays up behind a dialog.
+ */
+@Composable
+internal fun PaneFeedbackRetry(
+    snackbar: SnackbarHostState,
+    receipt: Any,
+    message: String,
+    retry: () -> Unit,
+    onDismissed: () -> Unit,
+) {
+    val content =
+        rememberUpdatedState(
+            ChatFeedbackContent(
+                message,
+                actionLabel = stringResource(R.string.recovery_retry),
+                enabled = true,
+                showDismiss = true,
+                icon = UiR.drawable.okou_ic_circle_alert,
+            ),
+        )
+    val latestRetry = rememberUpdatedState(retry)
+    val acknowledge = rememberUpdatedState(onDismissed)
+    LaunchedEffect(snackbar, receipt) {
+        try {
+            val result = snackbar.showFeedbackVisuals(ChatFeedbackSnackbar(content))
+            if (result == SnackbarResult.ActionPerformed) latestRetry.value()
+        } finally {
+            acknowledge.value()
+        }
+    }
 }
 
 @Composable
@@ -496,7 +513,7 @@ private fun WorkspaceRenameForm(
                     failure != null -> RenameStatus.Rejected
                     else -> RenameStatus.Editing
                 }
-            RenameListItemSheet(
+            RenameListItemDialog(
                 editor = editor,
                 confirmedName =
                     (list.threads.firstOrNull { it.id == id } ?: thread).title.orEmpty(),
@@ -528,7 +545,7 @@ private fun WorkspaceRenameForm(
                     rejection != null -> RenameStatus.Rejected
                     else -> RenameStatus.Editing
                 }
-            RenameListItemSheet(
+            RenameListItemDialog(
                 editor = editor,
                 confirmedName = project.name,
                 confirmedEventId = list.projectList.confirmedRenameIds[id],

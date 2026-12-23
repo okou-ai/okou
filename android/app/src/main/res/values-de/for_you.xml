@@ -1,43 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="for_you">Für dich</string>
-    <string name="for_you_directions">Was möchtest du tun?</string>
     <string name="for_you_write">Eigene Richtung vorgeben</string>
-    <string name="for_you_hide_editor">Editor schließen</string>
-    <string name="for_you_feedback">Feedback</string>
-    <string name="for_you_feedback_title">War dieser Vorschlag hilfreich?</string>
-    <string name="for_you_feedback_done">Das habe ich schon erledigt</string>
-    <string name="for_you_feedback_not_planned">Das habe ich nicht vor</string>
-    <string name="for_you_feedback_dismiss">Diesen Vorschlag ausblenden</string>
-    <string name="for_you_automation_paused">%1$s wurde pausiert</string>
-    <string name="for_you_automation_recovery">Okou versucht, die Automatisierung automatisch wieder zu aktivieren.</string>
-    <string name="for_you_enable">Wieder aktivieren</string>
-    <string name="for_you_action_processing">In Bearbeitung…</string>
-    <string name="for_you_dismiss_reminder">Hinweis ausblenden</string>
-    <string name="for_you_previous">Vorherige Karte</string>
-    <string name="for_you_next">Nächste Karte</string>
-    <string name="for_you_position_description">Karte %1$d von %2$d</string>
-    <string name="for_you_empty">Zurzeit nichts Neues</string>
+    <string name="for_you_feedback_title">Sag Okou, warum. Das prägt die nächsten Vorschläge.</string>
+    <string name="for_you_feedback_done">Fertig</string>
+    <string name="for_you_feedback_not_planned">Mache ich nicht</string>
+    <string name="for_you_feedback_dismiss">Nur ausblenden</string>
+    <string name="for_you_automation_paused">Automatisierung pausiert</string>
+    <string name="for_you_automation_recovery">Ein automatischer Wiederherstellungsversuch ist geplant.</string>
+    <string name="for_you_enable">Aktivieren</string>
+    <string name="for_you_empty">Alles erledigt</string>
     <string name="for_you_read_failed">Für dich konnte nicht geladen werden</string>
     <string name="for_you_chat_failed">Dieser Chat konnte nicht geöffnet werden</string>
     <string name="for_you_action_failed">Die Aktion konnte nicht abgeschlossen werden</string>
     <string name="for_you_pending_action">Wiederhole die letzte Aktion, um das Ergebnis zu bestätigen</string>
     <string name="for_you_automation_enabled">Automatisierung aktiviert</string>
-    <string name="for_you_empty_detail">Neue Vorschläge und Hinweise zu Automatisierungen erscheinen hier.</string>
+    <string name="for_you_empty_detail">Okou bringt dir den nächsten Vorschlag hierher, sobald etwas deine Zeit wert ist.</string>
     <string name="for_you_source">Quelle ansehen</string>
     <string name="for_you_source_named">Quelle ansehen · %1$s</string>
     <string name="for_you_note">Was hast du im Sinn?</string>
     <string name="for_you_later">Später</string>
     <string name="for_you_feedback_less">Weniger davon</string>
     <string name="for_you_loading">Vorschläge werden geladen</string>
-    <string name="for_you_position">%1$d / %2$d</string>
     <string name="for_you_draft_option">Entwurf im bestehenden Chat vorbereiten</string>
     <string name="for_you_new_option">In einem neuen Chat senden</string>
     <plurals name="for_you_unread"><item quantity="one">%s ungelesene Karte</item><item quantity="other">%s ungelesene Karten</item></plurals>
-    <plurals name="for_you_automation_failures"><item quantity="one">Nach %d Fehler in Folge pausiert.</item><item quantity="other">Nach %d Fehlern in Folge pausiert.</item></plurals>
+    <plurals name="for_you_automation_failures"><item quantity="one">Wir haben diese Automatisierung pausiert, nachdem %d Ausführung in Folge nicht erfolgreich war. So kannst du in Ruhe prüfen, was passiert ist, bevor sie wieder läuft.</item><item quantity="other">Wir haben diese Automatisierung pausiert, nachdem %d Ausführungen in Folge nicht erfolgreich waren. So kannst du in Ruhe prüfen, was passiert ist, bevor sie wieder läuft.</item></plurals>
     <string name="for_you_credit_expiry_week">Gekaufte Credits verfallen innerhalb von 7 Tagen</string>
     <string name="for_you_credit_expiry_last_day">Gekaufte Credits verfallen innerhalb von 24 Stunden</string>
     <string name="for_you_credit_expiry_acknowledge">Verstanden</string>
     <string name="for_you_credit_expiry_acknowledge_failed">Die Erinnerung an den Ablauf der Credits konnte nicht bestätigt werden</string>
     <string name="for_you_credit_expiry_balance">Dein verfallendes Guthaben beträgt %1$s Credits. Nutze es bis %2$s.</string>
+    <string name="for_you_subtitle">Von Okou für dich ausgewählt</string>
+    <string name="for_you_back_to_chats">Zurück zu den Chats</string>
+    <string name="for_you_dismiss">Ausblenden</string>
+    <string name="for_you_automation_system">Systemmeldung</string>
+    <string name="for_you_automation_paused_on">Pausiert am %1$s</string>
 </resources>

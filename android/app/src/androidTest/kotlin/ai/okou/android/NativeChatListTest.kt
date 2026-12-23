@@ -39,7 +39,7 @@ import org.junit.runners.model.MultipleFailureException
 @RunWith(AndroidJUnit4::class)
 class NativeChatListTest {
     @Test
-    fun emptyProjectKeepsItsOwnActionAndFilteredEmptyReturnsToInbox() =
+    fun emptyProjectStartsAChatFromItsMenuAndFilteredEmptyReturnsToAllChats() =
         runNativeCase("android-list-empty-failure") {
             val auth = preserveAuth()
             val previousService = app.chatService
@@ -54,14 +54,12 @@ class NativeChatListTest {
 
             launchMainAndTrackReadyJobs()
             val projectName = "Research"
-            val projectAction = app.getString(R.string.composer_new_project)
-            val projectUnavailable = app.pkgText(R.string.chat_project_empty)
             text(projectName).click()
-            text(projectAction)
-            assertTrue(device.waitGone(projectUnavailable))
+            text(R.string.chat_project_empty)
             assertFalse(device.hasObject(app.pkgText(R.string.chat_empty)))
             takeScreenshot().writeToTestStorage("android-list-empty-project")
-            text(projectAction).click()
+            text(projectName).longClick()
+            text(UiR.string.composer_new).click()
             assertTrue(device.waitGone(chatListRegion(app)))
             text(projectName)
             desc(UiR.string.okou_back).click()
@@ -80,8 +78,8 @@ class NativeChatListTest {
                 if (filter == R.string.chat_archived) {
                     takeScreenshot().writeToTestStorage("android-list-empty-archived")
                 }
-                text(R.string.chat_back_to_inbox).click()
-                text(projectAction)
+                text(R.string.chat_show_all).click()
+                text(R.string.chat_project_empty)
             }
         }
 
@@ -138,15 +136,14 @@ class NativeChatListTest {
             assertTrue(requested.await(10, TimeUnit.SECONDS))
             assertTrue(!device.hasObject(app.pkgText("Personal chat")))
 
-            val syncing = app.pkgDesc(R.string.chat_syncing)
-            assertFalse(device.hasObject(syncing))
             release.countDown()
-            assertTrue(device.waitCondition { hasObject(syncing) })
+            // The third failed read says so over the rows it keeps, and offers another.
+            text(R.string.chat_refresh_failed)
             text("Research")
-            assertFalse(device.hasObject(app.pkgText(UiR.string.okou_retry)))
             fail.set(false)
+            text(UiR.string.okou_retry).click()
             text(R.string.chat_empty_unread)
-            assertTrue(device.waitGone(syncing))
+            assertTrue(device.waitGone(app.pkgText(R.string.chat_refresh_failed)))
         }
 
     private class CachedHome(
@@ -350,7 +347,7 @@ class NativeChatListTest {
                     },
                 )
             }
-            assertNotNull(device.waitObject(By.desc(app.getString(R.string.chat_loading))))
+            assertNotNull(device.waitObject(By.text(app.getString(R.string.chat_loading))))
             takeScreenshot().writeToTestStorage("android-list-loading")
             device.openChatListSettings(app)
             text(R.string.settings)
@@ -360,39 +357,24 @@ class NativeChatListTest {
             device.awaitChatList(app)
             revealText("Research")
             takeScreenshot().writeToTestStorage("android-list-home")
-            click(UiSelector().description(app.getString(R.string.chat_search_workspace)))
+            click(UiSelector().description(app.getString(R.string.chat_search_short)))
             awaitIme(scenario, visible = true) {
                 "Expected workspace search IME visibility to be true"
             }
-            val directoryEntries =
-                listOf(
-                        R.string.chat_search_directory_workflows,
-                        R.string.chat_search_directory_connectors,
-                        R.string.chat_search_directory_artifacts,
-                    )
-                    .map { id ->
-                        checkNotNull(
-                            device.waitObject(app.pkgSelector().textContains(app.getString(id))),
-                        )
-                    }
-            val recents = text(R.string.chat_search_recent)
-            assertTrue(
-                directoryEntries.all { it.visibleBounds.bottom <= recents.visibleBounds.top },
-            )
+            text(R.string.chat_search_recent)
             assertTrue(
                 "Blank workspace search made catalog requests: $searchRequests",
                 searchRequests.isEmpty(),
             )
             takeScreenshot().writeToTestStorage("android-list-search")
-            checkNotNull(
-                    generateSequence(directoryEntries.last()) { it.parent }
-                        .firstOrNull { it.isClickable },
-                )
-                .click()
+            text(R.string.chat_search_artifacts).click()
             awaitIme(scenario, visible = false) {
                 "Expected workspace search IME visibility to be false"
             }
             assertTrue(device.waitCondition { "/api/artifacts/catalog" in searchRequests })
+            // Back returns to the search page first.
+            click(UiSelector().description(app.getString(UiR.string.okou_back)))
+            text(R.string.chat_search_recent)
             click(UiSelector().description(app.getString(UiR.string.okou_back)))
             device.awaitChatList(app)
             revealText("Research")
@@ -450,7 +432,7 @@ class NativeChatListTest {
             assertTrue(device.waitGone(By.text("Hello history")))
             revealText("Personal chat")
             text("Personal chat").longClick()
-            val renameChat = app.getString(R.string.chat_rename)
+            val renameChat = app.getString(R.string.chat_rename_confirm)
             text(renameChat)
             text(R.string.chat_archive)
             takeScreenshot().writeToTestStorage("android-chat-row-menu")
@@ -589,7 +571,7 @@ class NativeChatListTest {
                 revealText("Personal chat")
                 assertTrue(rowEvents.size == 2)
                 assertNotNull(
-                    device.findObject(By.desc(app.getString(R.string.chat_search_workspace))),
+                    device.findObject(By.desc(app.getString(R.string.chat_search_short))),
                 )
                 takeScreenshot().writeToTestStorage("android-list-home-large-text")
             } finally {

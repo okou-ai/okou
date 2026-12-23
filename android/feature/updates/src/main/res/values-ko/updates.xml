@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="updates_title">앱 업데이트</string>
-    <string name="updates_installed">현재 버전: %1$s</string>
+    <string name="updates_fact_installed">현재 버전</string>
+    <string name="updates_fact_available">새 버전</string>
+    <string name="updates_fact_size">크기</string>
     <string name="updates_current">최신 버전입니다</string>
     <string name="updates_preparing">준비 중…</string>
     <string name="updates_installing">설치 중…</string>
@@ -13,8 +15,6 @@
     <string name="updates_required_incompatible">이 기기에서는 Okou를 업데이트할 수 없습니다</string>
     <string name="updates_newer_android_required">이 업데이트에는 더 최신 버전의 Android가 필요합니다.</string>
     <string name="updates_required_incompatible_description">이 버전의 Okou는 더 이상 지원되지 않습니다. Android를 업데이트한 후 사용 가능한 버전을 확인하세요.</string>
-    <string name="updates_required_incompatible_short">업데이트할 수 없음</string>
-    <string name="updates_required_short">업데이트 필요</string>
     <string name="updates_ready">설치 계속</string>
     <string name="updates_required">계속하려면 Okou를 업데이트하세요</string>
     <string name="updates_required_description">이 버전은 더 이상 지원되지 않습니다. 작업을 계속하려면 업데이트하세요.</string>
@@ -22,8 +22,6 @@
     <string name="updates_needed">새 버전 사용 가능</string>
     <string name="updates_not_needed">최신 버전</string>
     <string name="updates_status_check_failed">확인 실패</string>
-    <string name="updates_package_size">패키지: %1$s</string>
-    <string name="updates_version">새 버전: %1$s</string>
     <string name="updates_error_check">업데이트를 확인할 수 없습니다.</string>
     <string name="updates_error_download">다운로드를 완료하지 못했습니다.</string>
     <string name="updates_error_integrity">설치 파일을 확인할 수 없습니다.</string>

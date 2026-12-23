@@ -183,7 +183,7 @@ internal class ChatDraftAttachmentLayoutTest {
                 }
             waitExists(hasContentDescription("To text"))
             desc("To text").performClick()
-            text("Transcribing…").assertIsDisplayed()
+            text("Preparing text…").assertIsDisplayed()
             val editor = tag("message_input")
             fun height() = editor.fetchSemanticsNode().boundsInRoot.height
             val before = height()
@@ -197,10 +197,10 @@ internal class ChatDraftAttachmentLayoutTest {
                 editor.assertIsEnabled()
                 text(lines).assertIsDisplayed()
                 compose
-                    .onNode(hasContentDescription("Delete voice draft") and isEnabled())
+                    .onNode(hasContentDescription("Remove voice draft") and isEnabled())
                     .assertDoesNotExist()
                 compose.mainClock.advanceTimeBy(300)
-                desc("Delete voice draft").assertDoesNotExist()
+                desc("Remove voice draft").assertDoesNotExist()
                 val expanded = height()
                 assertTrue(
                     "Editor height $before -> $growing -> $expanded",
@@ -215,7 +215,7 @@ internal class ChatDraftAttachmentLayoutTest {
     }
 
     @Test
-    fun voicePanelResizesFromTheEditorAndRetiresRemovedActionsImmediately() {
+    fun voiceDraftsResizeFromTheEditorAndRetireRemovedActionsImmediately() {
         val clip = restoredVoiceClip()
         val clips = mutableStateOf(listOf(clip))
         withDraft { model ->
@@ -224,20 +224,16 @@ internal class ChatDraftAttachmentLayoutTest {
                     CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
                         Box(Modifier.height(320.dp), contentAlignment = Alignment.BottomStart) {
                             Box(Modifier.testTag("clips")) {
-                                rememberVoicePanel(null, clips.value, false).VoiceComposerPanel(
-                                    null,
-                                    model,
-                                    clips.value,
-                                    true,
-                                    null,
-                                ) {}
+                                ComposerSlot(clips.value.takeIf { it.isNotEmpty() }) {
+                                    VoiceDrafts(null, model, it, enabled = true, source = null)
+                                }
                             }
                         }
                     }
                 }
             }
             fun bounds() = tag("clips").fetchSemanticsNode().boundsInRoot
-            val delete = desc("Delete voice draft")
+            val delete = desc("Remove voice draft")
             val full = bounds()
             delete.assertIsDisplayed()
             compose.runWithManualClock {
@@ -257,7 +253,7 @@ internal class ChatDraftAttachmentLayoutTest {
                 show(false)
                 assertIntermediate("closing")
                 compose
-                    .onNode(hasContentDescription("Delete voice draft") and isEnabled())
+                    .onNode(hasContentDescription("Remove voice draft") and isEnabled())
                     .assertDoesNotExist()
                 compose.mainClock.advanceTimeBy(300)
                 delete.assertDoesNotExist()
@@ -299,37 +295,30 @@ internal class ChatDraftAttachmentLayoutTest {
                         LocalVoicePlayback provides playback,
                     ) {
                         Box(Modifier.width(if (narrow.value) 320.dp else 360.dp).testTag("clips")) {
-                            val clips = listOf(current.value)
-                            rememberVoicePanel(input, clips, false).VoiceComposerPanel(
+                            VoiceDrafts(
                                 input,
                                 model,
-                                clips,
-                                true,
-                                null,
-                            ) {}
+                                listOf(current.value),
+                                enabled = true,
+                                source = null,
+                            )
                         }
                     }
                 }
             }
-            fun bounds() =
-                listOf(
-                        tag("clips"),
-                        compose.onNodeWithText("01 s", useUnmergedTree = true),
-                        desc("Play voice message"),
-                        desc("To text"),
-                        desc("Delete voice draft"),
-                    )
-                    .map { it.assertIsDisplayed().getUnclippedBoundsInRoot() }
+            fun bounds() = tag("voice-clip").assertIsDisplayed().getUnclippedBoundsInRoot()
             val uploading = bounds()
+            desc("Uploading recording…").assertIsDisplayed()
             current.value = clip.copy(failure = AttachmentFailure.UploadFailed)
-            text("Upload failed · Try again").assertIsEnabled().assertHasClickAction()
+            desc("Retry voice recording").assertIsEnabled().assertHasClickAction()
             assertEquals(uploading, bounds())
             current.value = clip.copy(reference = voiceReference(clip.key))
+            desc("Play voice recording").assertIsEnabled()
             assertEquals(uploading, bounds())
             narrow.value = true
             val ready = bounds()
             current.value = clip.copy(failure = AttachmentFailure.UploadFailed)
-            text("Try again").assertIsDisplayed().assertHasClickAction()
+            desc("Retry voice recording").assertIsDisplayed().assertHasClickAction()
             assertEquals(ready, bounds())
         }
     }
@@ -366,26 +355,27 @@ internal class ChatDraftAttachmentLayoutTest {
                     hasContentDescription(document.filename) and
                         SemanticsMatcher.expectValue(
                             SemanticsProperties.StateDescription,
-                            "Choose file again",
+                            "Upload failed",
                         ),
                 )
-                text("Upload failed · Try again").assertHasClickAction()
-                val play = compose.onAllNodesWithContentDescription("Play voice message")
+                // The missing document asks for its file; the recording can upload again.
+                waitExists(hasText("Choose file again"))
+                val retry = desc("Retry voice recording").assertIsEnabled()
+                val play = desc("Play voice recording")
                 val convert = compose.onAllNodesWithContentDescription("To text")
-                play[0].assertIsEnabled()
+                play.assertIsEnabled()
                 convert[0].assertIsEnabled()
 
                 compose.runOnIdle { interactive.value = false }
                 compose.waitForIdle()
                 assertTrue(local.delete())
                 compose.runOnIdle { interactive.value = true }
-                waitExists(hasText("Upload failed"))
-                text("Upload failed").assertHasNoClickAction()
-                play[0].assertIsNotEnabled()
+                waitExists(hasContentDescription("Retry voice recording") and isNotEnabled())
+                retry.assertIsNotEnabled()
                 convert[0].assertIsNotEnabled()
-                play[1].assertIsEnabled()
+                play.assertIsEnabled()
                 convert[1].assertIsEnabled()
-                compose.onAllNodesWithContentDescription("Delete voice draft")[0].assertIsEnabled()
+                compose.onAllNodesWithContentDescription("Remove voice draft")[0].assertIsEnabled()
                 desc("Send").assertIsEnabled()
             }
         }
@@ -404,7 +394,7 @@ internal class ChatDraftAttachmentLayoutTest {
             waitExists(hasText(limit))
             text(limit).assertIsDisplayed()
             desc("Send").assertIsNotEnabled()
-            compose.onAllNodesWithContentDescription("Delete voice draft")[0].performClick()
+            compose.onAllNodesWithContentDescription("Remove voice draft")[0].performClick()
             text(limit).assertDoesNotExist()
             desc("Send").assertIsEnabled()
             compose.runOnIdle {
@@ -430,7 +420,7 @@ internal class ChatDraftAttachmentLayoutTest {
             desc("Send").assertIsEnabled().performClick()
             text("Voice message · Clip 2 of 2").assertIsDisplayed()
             text("Return to editing").performClick()
-            text("Upload failed").assertIsDisplayed()
+            text("Upload failed").performScrollTo().assertIsDisplayed()
             compose.runOnIdle {
                 assertEquals(draft.attachments, model.uiState.value.attachments(target))
             }
@@ -472,7 +462,7 @@ internal class ChatDraftAttachmentLayoutTest {
                         }
                     }
                 }
-            val name = "Attachment count 1, Voice message 4"
+            val name = "Attachment count 5"
             waitExists(hasContentDescription(name))
             val summary = desc(name).assertIsDisplayed()
             val top = tag("viewport").getUnclippedBoundsInRoot().top
@@ -482,7 +472,12 @@ internal class ChatDraftAttachmentLayoutTest {
             desc("Send").assertIsDisplayed()
             summary.performClick()
             waitExists(hasText("Done"))
-            compose.onAllNodesWithContentDescription("Delete voice draft").assertCountEquals(4)
+            val clips = tag("voice-drafts").assertIsDisplayed()
+            clips.performScrollToIndex(3)
+            compose
+                .onAllNodesWithContentDescription("Remove voice draft")
+                .onLast()
+                .assertIsDisplayed()
             desc(file.filename).assertIsDisplayed()
             text("Done").performClick()
             waitExists(hasContentDescription(name))
@@ -528,7 +523,9 @@ internal class ChatDraftAttachmentLayoutTest {
                 waitExists(hasText("Preview unavailable"))
                 compose.runOnIdle { assertTrue(opened.isEmpty()) }
 
-                text("Close").performClick()
+                compose
+                    .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+                    .performSemanticsAction(SemanticsActions.Dismiss)
                 file.performClick()
                 compose.waitUntil(5_000) { compose.runOnIdle { opened.isNotEmpty() } }
                 compose.runOnIdle { assertEquals(listOf(reference), opened) }
@@ -548,7 +545,7 @@ internal class ChatDraftAttachmentLayoutTest {
         withAttachment(oversized, fontScale = 2f) {
             val filename = compose.onNodeWithText("cover.png", useUnmergedTree = true)
             val status = compose.onNodeWithText("File exceeds 512 MiB", useUnmergedTree = true)
-            assertFalse(status.textLayoutResult().hasVisualOverflow)
+            assertFalse(status.textLayoutResult().multiParagraph.didExceedMaxLines)
             assertTrue(
                 filename.getUnclippedBoundsInRoot().bottom <= status.getUnclippedBoundsInRoot().top,
             )

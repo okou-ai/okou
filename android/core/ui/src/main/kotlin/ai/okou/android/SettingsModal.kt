@@ -1,6 +1,9 @@
 package ai.okou.android
 
-import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.components.navigationandsearch.OkouNavigationBackButton
+import ai.okou.android.designsystem.components.navigationandsearch.OkouSheetDefaults
+import ai.okou.android.designsystem.components.navigationandsearch.OkouSheetDragHandle
+import ai.okou.android.designsystem.components.navigationandsearch.OkouTopAppBar
 import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import android.view.WindowManager.LayoutParams.MATCH_PARENT
 import androidx.activity.compose.BackHandler
@@ -22,18 +25,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -48,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -58,11 +58,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -80,7 +75,14 @@ import androidx.core.view.WindowCompat
 // Dialogs and full-screen panels have no sheet expansion to wait for.
 val LocalSettingsSheetExpanded = compositionLocalOf { true }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * A sheet, or a centred dialog in a wide window: Material's `ModalBottomSheet` (drag, scrim, Back
+ * and predictive Back) with Okou's sheet chrome ([OkouSheetDragHandle], the theme's 28 dp corners
+ * and the grouped background). A [fullScreen] modal insets its content on that ground;
+ * [pageOwnsGround] leaves both to the content, for a page that paints its own ([pageGround]).
+ * [forceDark] draws the whole modal in the dark Okou theme, as iOS forces the remote session viewer
+ * dark.
+ */
 @Composable
 fun SettingsModal(
     onDismiss: () -> Unit,
@@ -90,9 +92,44 @@ fun SettingsModal(
     snackbar: (@Composable (width: Dp, above: Boolean) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     secure: Boolean = false,
+    forceDark: Boolean = false,
+    pageOwnsGround: Boolean = false,
+    containerColor: Color = OkouSheetDefaults.containerColor,
     content: @Composable (centered: Boolean) -> Unit,
 ) {
     if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
+    val modal: @Composable () -> Unit = {
+        SettingsModalPresentation(
+            onDismiss,
+            dismissible,
+            fullScreen,
+            confirmDismiss,
+            snackbar,
+            onBack,
+            secure,
+            pageOwnsGround,
+            containerColor,
+            content,
+        )
+    }
+    if (forceDark && !LocalOkouDarkMode.current) OkouTheme(dark = true, content = modal)
+    else modal()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsModalPresentation(
+    onDismiss: () -> Unit,
+    dismissible: Boolean,
+    fullScreen: Boolean,
+    confirmDismiss: (() -> Boolean)?,
+    snackbar: (@Composable (width: Dp, above: Boolean) -> Unit)?,
+    onBack: (() -> Unit)?,
+    secure: Boolean,
+    pageOwnsGround: Boolean,
+    containerColor: Color,
+    content: @Composable (centered: Boolean) -> Unit,
+) {
     val resumed = rememberDestinationResumed()
     val window = currentWindowSizeDp()
     val securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
@@ -149,12 +186,12 @@ fun SettingsModal(
                 if (fullScreen) Modifier.fillMaxSize()
                 else Modifier.padding(horizontal = 24.dp).widthIn(max = 460.dp).fillMaxWidth(),
                 shape = if (fullScreen) RectangleShape else MaterialTheme.shapes.extraLarge,
-                color =
-                    if (fullScreen) MaterialTheme.colorScheme.surface
-                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                // A page with its own ground may move, and shows the window beneath it then.
+                color = if (fullScreen && pageOwnsGround) Color.Transparent else containerColor,
+                contentColor = contentColorFor(OkouSheetDefaults.containerColor),
             ) {
                 val body: @Composable () -> Unit = {
-                    if (fullScreen) {
+                    if (fullScreen && !pageOwnsGround) {
                         Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
                             content(true)
                         }
@@ -208,11 +245,14 @@ fun SettingsModal(
                     },
             sheetState = sheetState,
             sheetGesturesEnabled = dismissible,
+            shape = OkouSheetDefaults.shape,
+            containerColor = containerColor,
+            contentColor = contentColorFor(OkouSheetDefaults.containerColor),
             dragHandle = {
-                if (snackbar == null) BottomSheetDefaults.DragHandle()
+                if (snackbar == null) OkouSheetDragHandle()
                 else
                     BoxWithConstraints {
-                        BottomSheetDefaults.DragHandle()
+                        OkouSheetDragHandle()
                         snackbar(maxWidth, true)
                     }
             },
@@ -323,7 +363,6 @@ private class SettingsModalSnackbarPosition(
 
 val CompactPanelDividerThickness = 1.dp
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CompactPanelTopAppBar(
     title: String,
@@ -333,35 +372,19 @@ fun CompactPanelTopAppBar(
     titleFocus: FocusRequester? = null,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        TopAppBar(
+        OkouTopAppBar(
+            title,
             modifier = Modifier.testTag("compact-panel-top-app-bar"),
-            title = {
-                Text(
-                    title,
-                    Modifier.then(
-                            if (titleFocus != null) Modifier.focusRequester(titleFocus).focusable()
-                            else Modifier,
-                        )
-                        .semantics { heading() },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
+            titleModifier =
+                if (titleFocus != null) Modifier.focusRequester(titleFocus).focusable()
+                else Modifier,
             navigationIcon = {
                 val focus = if (backFocus == null) Modifier else Modifier.focusRequester(backFocus)
-                IconButton(
-                    back,
-                    focus.size(48.dp),
-                    enabled = backEnabled,
-                ) {
-                    Icon(
-                        painterResource(R.drawable.okou_ic_arrow_back),
-                        stringResource(R.string.okou_back),
-                    )
-                }
+                OkouNavigationBackButton(back, focus.size(48.dp), enabled = backEnabled)
             },
             // The modal already applies the window insets to the panel.
             windowInsets = WindowInsets(0),
+            containerColor = OkouSheetDefaults.containerColor,
         )
         HorizontalDivider(
             Modifier.testTag("compact-panel-divider"),

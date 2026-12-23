@@ -3,11 +3,16 @@ package ai.okou.android.artifacts
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LatestCopyJob
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouTextStyles
 import ai.okou.android.chat.ConversationBlockHeader
 import ai.okou.android.chat.codeHighlight
 import ai.okou.android.chat.pagerAwareHorizontalScroll
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
@@ -27,8 +32,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,7 +65,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -73,8 +77,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private val StructuredTableHorizontalPadding = 12.dp
-internal val StructuredTableCellPadding =
-    PaddingValues(horizontal = StructuredTableHorizontalPadding, vertical = 8.dp)
+// iOS's CSV reader pads every cell by 12 pt on all sides.
+internal val StructuredTableCellPadding = PaddingValues(StructuredTableHorizontalPadding)
 private val StructuredTableMinimumColumnWidth = 64.dp
 private val StructuredTableMaximumColumnWidth = 240.dp
 
@@ -141,6 +145,7 @@ private fun ArtifactTablePreview(
     val rows = table.rows
     if (rows.firstOrNull().isNullOrEmpty()) return
     val colors = MaterialTheme.colorScheme
+    val okouColors = LocalOkouColors.current
     val interactiveActive = active && LocalDestinationInteractive.current
     val totalDataRows = (rows.size - 1).coerceAtLeast(0)
     val hasSortableRows = totalDataRows > 1
@@ -185,12 +190,14 @@ private fun ArtifactTablePreview(
                 headerExtraWidth = if (hasSortableRows) TableHeaderSortIndicatorWidth else 0.dp,
             )
         val gridWidth = widths.fold(0.dp, Dp::plus)
+        // iOS `OkouMarkdownTableStyle`: a gray-400 hairline at the 8dp corner, the header on the
+        // selected layer and every second row on the hover layer, with no cell dividers.
         Surface(
             modifier = Modifier.width(minOf(gridWidth, maxWidth)).testTag("artifact_csv_table"),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(OkouRadius.small),
             color = colors.background,
             contentColor = colors.onSurface,
-            border = BorderStroke(1.dp, colors.outlineVariant),
+            border = BorderStroke(OkouSpace.hairline, okouColors.tokens.gray400),
         ) {
             Column {
                 DisableSelection {
@@ -220,9 +227,8 @@ private fun ArtifactTablePreview(
                         cellTagPrefix = "artifact_csv_header_",
                     )
                     for ((dataIndex, row) in display.rows.withIndex()) {
-                        HorizontalDivider(color = colors.outlineVariant)
                         Row(
-                            if (dataIndex % 2 == 1) Modifier.background(colors.surfaceContainerLow)
+                            if (dataIndex % 2 == 1) Modifier.background(okouColors.fillHover)
                             else Modifier,
                         ) {
                             for ((column, value) in row.withIndex()) {
@@ -239,7 +245,6 @@ private fun ArtifactTablePreview(
                     }
                 }
                 if (display.emptyFilter) {
-                    HorizontalDivider(color = colors.outlineVariant)
                     DisableSelection {
                         Text(
                             text = stringResource(R.string.artifact_find_no_matching_rows),
@@ -329,7 +334,9 @@ private fun ArtifactCodePreview(
     selectionActive: () -> Boolean = { false },
 ) {
     val colors = MaterialTheme.colorScheme
-    val background = colors.surfaceContainerLow
+    // iOS `OkouCodeBlockStyle` (web `.wmde-markdown pre`): the hover layer, a hairline and the
+    // small corner, so code reads as a quiet block rather than another card.
+    val background = LocalOkouColors.current.fillHover
     BindPreviewFindMode(
         find = find,
         enabled = active && find != null && displayText.isNotEmpty(),
@@ -383,8 +390,9 @@ private fun ArtifactCodePreview(
         if (activeFind != null && findState.query == findQuery) findState.matches.ranges
         else emptyList()
     val activeMatchIndex = activeFind?.activeMatchIndex ?: 0
+    val okou = LocalOkouColors.current
     val shownText =
-        remember(baseText, currentMatches, activeMatchIndex, colors) {
+        remember(baseText, currentMatches, activeMatchIndex, colors, okou) {
             if (currentMatches.isEmpty()) {
                 baseText
             } else {
@@ -394,8 +402,8 @@ private fun ArtifactCodePreview(
                     activeIndex = activeMatchIndex,
                     matchBackground = colors.secondaryContainer,
                     matchForeground = colors.onSecondaryContainer,
-                    activeBackground = colors.primary,
-                    activeForeground = colors.onPrimary,
+                    activeBackground = okou.primaryAction,
+                    activeForeground = okou.onPrimaryAction,
                 )
             }
         }
@@ -425,10 +433,10 @@ private fun ArtifactCodePreview(
     }
     Surface(
         modifier = modifier.fillMaxWidth().testTag(previewTag),
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(OkouRadius.small),
         color = background,
         contentColor = colors.onSurface,
-        border = BorderStroke(1.dp, colors.outlineVariant),
+        border = BorderStroke(OkouSpace.hairline, colors.outlineVariant),
     ) {
         Column {
             DisableSelection {
@@ -438,17 +446,23 @@ private fun ArtifactCodePreview(
                     onCopy = copy,
                     extraAction = {
                         val interactive = active && LocalDestinationInteractive.current
+                        // A toggle's on state is the neutral selected layer, never amber.
                         IconToggleButton(
                             checked = wrapLines,
                             onCheckedChange = { wrapLines = it },
                             enabled = interactive,
                             modifier =
                                 if (interactive) Modifier else Modifier.clearAndSetSemantics {},
+                            colors =
+                                IconButtonDefaults.iconToggleButtonColors(
+                                    checkedContainerColor = colors.secondaryContainer,
+                                    checkedContentColor = colors.onSecondaryContainer,
+                                ),
                         ) {
                             Icon(
                                 painterResource(R.drawable.ic_wrap_text),
                                 stringResource(R.string.artifact_wrap_lines),
-                                Modifier.size(24.dp),
+                                Modifier.size(OkouIconSize.large),
                             )
                         }
                     },
@@ -462,7 +476,7 @@ private fun ArtifactCodePreview(
                     Modifier.fillMaxWidth()
                         .then(scrolling)
                         .diffBackgrounds(diff, navigation) { textLayout }
-                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                        .padding(start = OkouSpace.md, end = OkouSpace.md, bottom = OkouSpace.md)
                         .testTag(sourceTag),
                 ) {
                     Text(
@@ -470,13 +484,14 @@ private fun ArtifactCodePreview(
                         modifier = Modifier.bringIntoViewRequester(bringIntoView),
                         softWrap = wrapLines,
                         onTextLayout = { textLayout = it },
+                        // iOS `OkouCodeBlockStyle`: Body mono at 85 % on a 1.45 line.
                         style =
-                            MaterialTheme.typography.bodyMedium.copy(
-                                color = colors.onSurface,
-                                fontFamily = FontFamily.Monospace,
-                                textDirection = TextDirection.Ltr,
-                                textAlign = TextAlign.Start,
-                            ),
+                            OkouTextStyles.code
+                                .copy(textDirection = TextDirection.Ltr)
+                                .copy(
+                                    color = colors.onSurface,
+                                    textAlign = TextAlign.Start,
+                                ),
                     )
                 }
             }

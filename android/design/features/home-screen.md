@@ -77,6 +77,9 @@ A stateless, resizable launcher bar for fast capture. Because it shows no
 account or private conversation data, it is allowed on both the home screen and
 lock screen.
 
+The Okou mark is always the brand's amber (`#FFA500`), as on iOS: it does not
+follow Dynamic Color. The other glyphs take the widget's color roles.
+
 | Size                      | Layout and controls                                                                     |
 | ------------------------- | --------------------------------------------------------------------------------------- |
 | `2×1` (`110 × 40dp`)      | Compact pill: `New chat` primary button + `Voice input`.                                |

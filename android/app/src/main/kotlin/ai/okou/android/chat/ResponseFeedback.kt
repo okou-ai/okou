@@ -12,6 +12,8 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.api.generated.ChatResponseFeedbackRating as Rating
 import ai.okou.android.api.generated.ChatResponseFeedbackRequestReasonsItem as Reason
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.okouFormFooterAllowance
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -74,6 +76,7 @@ internal fun ReplyFeedbackButtons(
         restore = active && editing && inputMode.inputMode == InputMode.Keyboard
     }
     val colors = MaterialTheme.colorScheme
+    val glyph = LocalOkouColors.current.placeholder
     val dimmed = state.readPhase == ChatReadPhase.Failed || state.pending != null
     Row {
         for (rating in Rating.entries) {
@@ -87,7 +90,7 @@ internal fun ReplyFeedbackButtons(
                 if (!editing && state.pending == (runId to rating))
                     stringResource(UiR.string.settings_saving)
                 else null
-            val iconSize = Modifier.size(IconButtonDefaults.extraSmallIconSize)
+            val iconSize = Modifier.size(OkouIconSize.inline)
             IconToggleButton(
                 checked = checked,
                 onCheckedChange = { if (canInvoke()) model.rate(runId, rating) },
@@ -104,14 +107,14 @@ internal fun ReplyFeedbackButtons(
                         },
                 colors =
                     IconButtonDefaults.iconToggleButtonColors(
-                        contentColor = colors.onSurfaceVariant,
+                        contentColor = glyph,
                         disabledContainerColor =
                             if (checked) colors.secondaryContainer else Color.Unspecified,
                         disabledContentColor =
                             when {
                                 dimmed -> Color.Unspecified
                                 checked -> colors.onSecondaryContainer
-                                else -> colors.onSurfaceVariant
+                                else -> glyph
                             },
                         checkedContainerColor = colors.secondaryContainer,
                         checkedContentColor = colors.onSecondaryContainer,

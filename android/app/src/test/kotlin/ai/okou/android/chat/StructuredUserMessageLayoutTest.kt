@@ -4,6 +4,7 @@ import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
+import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
@@ -11,6 +12,7 @@ import ai.okou.android.historyEventWire
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,11 +21,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -36,6 +42,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -48,7 +55,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.width
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -170,12 +176,7 @@ class StructuredUserMessageLayoutTest {
             .onNodeWithText("Follow up on Triage", useUnmergedTree = true)
             .assertIsDisplayed()
             .assertHasNoClickAction()
-        compose
-            .onNodeWithText(
-                compose.activity.getString(R.string.voice_message),
-                useUnmergedTree = true,
-            )
-            .assertIsDisplayed()
+        compose.onNodeWithTag("voice-clip", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -267,7 +268,7 @@ class StructuredUserMessageLayoutTest {
             .onNodeWithText("insufficient_credits", substring = true, useUnmergedTree = true)
             .assertDoesNotExist()
         compose
-            .onNodeWithTag("message_delivery_indicator", useUnmergedTree = true)
+            .onNodeWithTag("message_delivery_failure", useUnmergedTree = true)
             .assertIsDisplayed()
         compose
             .onNode(
@@ -346,16 +347,17 @@ class StructuredUserMessageLayoutTest {
         val label = "Event trigger · $title"
         val labelBounds =
             compose.onNodeWithText(label, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        // Leading 8dp action padding + 16dp icon + 8dp gap = 32dp; trailing 8dp gap + 16dp chevron
-        // = 24dp.
-        assertEquals(32.dp, labelBounds.left - sourceBounds.left)
-        assertEquals(24.dp, bubbleBounds.right - labelBounds.right)
+        // Leading 8dp action padding + 6dp caption inset + 16dp icon + 6dp gap = 36dp; trailing 6dp
+        // gap + 16dp chevron + 6dp inset = 28dp.
+        assertEquals(36.dp, labelBounds.left - sourceBounds.left)
+        assertEquals(28.dp, bubbleBounds.right - labelBounds.right)
         for (text in listOf(label, body)) {
             val layout = compose.onNodeWithText(text, useUnmergedTree = true).textLayoutResult()
             assertEquals(1, layout.lineCount)
             assertTrue(layout.isLineEllipsized(0))
-            assertEquals(if (text == label) 14.sp else 16.sp, layout.layoutInput.style.fontSize)
-            assertEquals(if (text == label) 20.sp else 24.sp, layout.layoutInput.style.lineHeight)
+            val style = if (text == label) OkouTypography.labelMedium else OkouTypography.bodyLarge
+            assertEquals(style.fontSize, layout.layoutInput.style.fontSize)
+            assertEquals(style.lineHeight, layout.layoutInput.style.lineHeight)
         }
         source.performTouchInput { down(Offset(right - 2f, centerY)) }
         compose.runOnIdle { assertEquals(null, opened) }
@@ -372,8 +374,62 @@ class StructuredUserMessageLayoutTest {
         compose.onNode(hasTestTag(sourceTag) and hasClickAction()).assertDoesNotExist()
         val staticBounds = source.getUnclippedBoundsInRoot()
         assertEquals(bubbleBounds.right, staticBounds.right)
-        assertTrue(staticBounds.height in 28.dp..47.dp)
+        // iOS `UserMessageAnnotation`: a 16dp line with 4dp above and below.
+        assertEquals(24.dp, staticBounds.height)
         compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun messageSourceMarksKeepTheAppsOwnColorsAsOnIos() {
+        // Kind, the solid colors of its mark, and whether the mark takes the label's color instead.
+        val marks =
+            listOf(
+                Triple("discord", listOf(0xFF5865F2), false),
+                Triple("wechat", listOf(0xFF07C160), false),
+                Triple("feishu", listOf(0xFF00D6B9), false),
+                Triple("telegram", listOf(0xFF2AABEE, 0xFFFFFFFF), false),
+                Triple("agentphone", listOf(0xFF34C759, 0xFFFFFFFF), false),
+                Triple("teams", emptyList<Long>(), false),
+                Triple("slack", emptyList<Long>(), true),
+                Triple("github", emptyList<Long>(), true),
+            )
+        val shown = mutableStateOf(marks.first().first)
+        var label = Color.Unspecified
+        compose.setContent {
+            OkouTheme(dark = false) {
+                label = MaterialTheme.colorScheme.onSurfaceVariant
+                Column(Modifier.background(Color.White)) {
+                    ConversationTriggerSource(
+                        messageId = shown.value,
+                        origin =
+                            HistoryTriggerOrigin.Integration(
+                                ChatResourceOrigin.External(shown.value, null, null),
+                            ),
+                        links = null,
+                    )
+                }
+            }
+        }
+        for ((kind, solids, tinted) in marks) {
+            compose.runOnIdle { shown.value = kind }
+            compose.waitForIdle()
+            val image = compose.onNodeWithTag("trigger_source_$kind").captureToImage()
+            // The mark leads the row in a 16 dp slot.
+            val slot = with(compose.density) { 16.dp.roundToPx() }
+            val pixels = image.toPixelMap()
+            val colors =
+                (0 until slot).flatMap { x -> (0 until image.height).map { y -> pixels[x, y] } }
+            fun chroma(color: Color) =
+                maxOf(color.red, color.green, color.blue) -
+                    minOf(color.red, color.green, color.blue)
+            if (tinted) {
+                assertTrue(kind, colors.any { it.toArgb() == label.toArgb() })
+                assertTrue(kind, colors.all { chroma(it) < 0.05f })
+            } else {
+                assertTrue(kind, colors.any { chroma(it) > 0.3f })
+            }
+            for (solid in solids) assertTrue(kind, colors.any { it.toArgb() == solid.toInt() })
+        }
     }
 
     @Test
@@ -413,8 +469,8 @@ class StructuredUserMessageLayoutTest {
         val label = "Scheduled trigger · $title"
         val labelBounds =
             compose.onNodeWithText(label, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(32.dp, sourceBounds.right - labelBounds.right)
-        assertEquals(24.dp, labelBounds.left - bubbleBounds.left)
+        assertEquals(36.dp, sourceBounds.right - labelBounds.right)
+        assertEquals(28.dp, labelBounds.left - bubbleBounds.left)
 
         compose.runOnIdle { available.value = false }
         val staticBounds = source.getUnclippedBoundsInRoot()

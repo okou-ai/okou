@@ -1,50 +1,40 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.chat.BrowserUserActionField as Field
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.currentWindowSizeDp
+import ai.okou.android.designsystem.components.selectionandinput.OkouTimePickerDialog
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.browser.R as BrowserR
-import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
-import ai.okou.android.rememberSystemTimeFormatRevision
-import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerColors
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DatePickerState
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimeInput
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TimePickerState
-import androidx.compose.material3.isInputValid
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 
@@ -102,19 +92,27 @@ fun ConversationDateTimeActions(
 ) {
     var picker by remember { mutableStateOf<BrowserPicker?>(null) }
     LaunchedEffect(enabled) { if (!enabled) picker = null }
+    // Neutral outline controls (the web's outline button), not amber text: choosing a value is
+    // not a commit.
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
     ) {
         if (date != null) {
-            TextButton({ picker = BrowserPicker.Date }, enabled = enabled) {
-                Text(stringResource(BrowserR.string.browser_input_choose_date))
-            }
+            OkouActionButton(
+                label = stringResource(BrowserR.string.browser_input_choose_date),
+                onClick = { picker = BrowserPicker.Date },
+                enabled = enabled,
+                treatment = OkouActionTreatment.Outline,
+            )
         }
         if (time != null) {
-            TextButton({ picker = BrowserPicker.Time }, enabled = enabled) {
-                Text(stringResource(BrowserR.string.browser_input_choose_time))
-            }
+            OkouActionButton(
+                label = stringResource(BrowserR.string.browser_input_choose_time),
+                onClick = { picker = BrowserPicker.Time },
+                enabled = enabled,
+                treatment = OkouActionTreatment.Outline,
+            )
         }
         if (clear != null) BrowserClearButton(enabled, clear)
     }
@@ -140,6 +138,7 @@ fun ConversationDateTimeActions(
                             },
                     )
                 }
+            val dateColors = browserDatePickerColors()
             DatePickerDialog(
                 onDismissRequest = { picker = null },
                 confirmButton = {
@@ -152,64 +151,73 @@ fun ConversationDateTimeActions(
                 },
                 dismissButton = { BrowserPickerCancel { picker = null } },
                 properties = properties,
+                colors = dateColors,
             ) {
                 DatePicker(
                     state = dateState,
                     title = null,
                     headline = null,
                     showModeToggle = false,
+                    colors = dateColors,
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                 )
             }
         }
         BrowserPicker.Time -> {
-            val context = LocalContext.current
             val initialTime = browserLocalTime(time.orEmpty())
-            val timeFormatRevision = rememberSystemTimeFormatRevision()
-            val is24Hour =
-                remember(context, timeFormatRevision) { DateFormat.is24HourFormat(context) }
-            val window = currentWindowSizeDp()
-            val fontScale = LocalDensity.current.fontScale
-            val timeState =
-                remember(is24Hour) {
-                    TimePickerState(initialTime?.hour ?: 0, initialTime?.minute ?: 0, is24Hour)
-                }
-            OkouConfirmationDialog(
+            OkouTimePickerDialog(
                 title = stringResource(BrowserR.string.browser_input_choose_time),
-                confirm = stringResource(BrowserR.string.browser_input_picker_confirm),
+                hour = initialTime?.hour ?: 0,
+                minute = initialTime?.minute ?: 0,
                 onDismiss = { picker = null },
-                onConfirm = {
-                    pickTime(BrowserClockTime(timeState.hour, timeState.minute, 0, 0).canonical())
+                onPick = { hour, minute ->
+                    pickTime(BrowserClockTime(hour, minute, 0, 0).canonical())
                     picker = null
                 },
-                confirmEnabled = timeState.isInputValid,
                 secure = secure,
-            ) {
-                BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    val compact =
-                        maxWidth < 280.dp || isShortWindowHeight(window.height) || fontScale >= 1.5f
-                    if (compact) TimeInput(timeState) else TimePicker(timeState)
-                }
-            }
+            )
         }
         null -> Unit
     }
 }
 
+/**
+ * The picker's selection in ink, as iOS tints system pickers with its neutral accent: amber is kept
+ * for a primary commit, and Material's tonal (amber or blue) containers become neutral fills.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun browserDatePickerColors(): DatePickerColors {
+    val colors = MaterialTheme.colorScheme
+    return DatePickerDefaults.colors(
+        selectedDayContainerColor = colors.onSurface,
+        selectedDayContentColor = colors.surface,
+        todayDateBorderColor = colors.onSurface,
+        todayContentColor = colors.onSurface,
+        selectedYearContainerColor = colors.onSurface,
+        selectedYearContentColor = colors.surface,
+        currentYearContentColor = colors.onSurface,
+    )
+}
+
 @Composable
 private fun BrowserPickerConfirm(enabled: Boolean, confirm: () -> Unit) {
-    TextButton(
+    // The same dialog actions as the shared time picker.
+    OkouActionButton(
+        label = stringResource(BrowserR.string.browser_input_picker_confirm),
         onClick = confirm,
-        modifier = Modifier.heightIn(min = 48.dp),
+        modifier = Modifier.heightIn(min = OkouControl.minimumTarget),
         enabled = enabled,
-    ) {
-        Text(stringResource(BrowserR.string.browser_input_picker_confirm))
-    }
+        treatment = OkouActionTreatment.Text,
+    )
 }
 
 @Composable
 private fun BrowserPickerCancel(cancel: () -> Unit) {
-    TextButton(onClick = cancel, modifier = Modifier.heightIn(min = 48.dp)) {
-        Text(stringResource(UiR.string.settings_cancel))
-    }
+    OkouActionButton(
+        label = stringResource(UiR.string.settings_cancel),
+        onClick = cancel,
+        modifier = Modifier.heightIn(min = OkouControl.minimumTarget),
+        treatment = OkouActionTreatment.Text,
+    )
 }

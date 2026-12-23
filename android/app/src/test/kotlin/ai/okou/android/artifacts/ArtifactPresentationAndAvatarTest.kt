@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Dp
@@ -220,16 +221,16 @@ class ArtifactPresentationAndAvatarTest {
             val restoration = StateRestorationTester(compose)
             restoration.setContent { SlidesSequenceHost(env, backLabel = UiR.string.okou_back) }
 
-            val moreActions = waitForMoreActions()
+            waitForMoreActions()
             compose.onNodeWithContentDescription(env.slides.title).assertIsFocused()
 
-            clickOpenInBrowser(moreActions)
+            clickOpenInBrowser()
             env.lifecycle.setLifecycle(Lifecycle.State.STARTED)
             restoration.emulateSavedInstanceStateRestore()
             compose.onNodeWithContentDescription(env.slides.title).assertIsNotFocused()
 
             env.lifecycle.setLifecycle(Lifecycle.State.RESUMED)
-            moreActions.assertIsFocused()
+            browserAction().assertIsFocused()
         }
 
     @Test
@@ -314,7 +315,7 @@ class ArtifactPresentationAndAvatarTest {
 
                 waitForNode(hasText("Source unavailable"))
                 assertNull(model.observePreview(slidesId).value?.item)
-                compose.onNodeWithTag("artifact_preview_title").assertDoesNotExist()
+                compose.onNodeWithTag("artifact_preview_title").assertTextEquals(slides.title)
                 assertPresentationFillsViewport()
             }
         }
@@ -349,7 +350,7 @@ class ArtifactPresentationAndAvatarTest {
             restoration.setContent { SlidesSequenceHost(env) }
 
             val moreActions = waitForMoreActions()
-            clickOpenInBrowser(moreActions)
+            clickOpenInBrowser()
 
             denySlidesDetail(env.api, env.slides.id)
             compose.runOnIdle {
@@ -382,7 +383,7 @@ class ArtifactPresentationAndAvatarTest {
                 compose.setContent { SlidesSequenceHost(env) }
 
                 val moreActions = waitForMoreActions()
-                clickOpenInBrowser(moreActions)
+                clickOpenInBrowser()
 
                 denySlidesDetail(env.api, env.slides.id) {
                     refreshStarted.countDown()
@@ -395,7 +396,7 @@ class ArtifactPresentationAndAvatarTest {
                     env.model.resume()
                 }
                 compose.waitUntil(5_000) { compose.runOnIdle { refreshStarted.count == 0L } }
-                moreActions.assertIsFocused()
+                browserAction().assertIsFocused()
 
                 val back = compose.onNodeWithContentDescription("Back to artifacts")
                 if (moveFocus) back.requestFocusAndAssert()
@@ -429,13 +430,13 @@ class ArtifactPresentationAndAvatarTest {
             assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.height)
             assertPresentationFillsViewport()
 
-            val intent = clickOpenInBrowser(moreActions)
+            val intent = clickOpenInBrowser()
             assertEquals(loaded.info?.browserUrl?.toString(), intent.dataString)
             assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
 
             env.lifecycle.setLifecycle(Lifecycle.State.STARTED)
             env.lifecycle.setLifecycle(Lifecycle.State.RESUMED)
-            moreActions.assertIsFocused()
+            browserAction().assertIsFocused()
             assertNull(shadowOf(compose.activity).nextStartedActivity)
 
             denySlidesDetail(env.api, env.slides.id)
@@ -1115,10 +1116,17 @@ class ArtifactPresentationAndAvatarTest {
         return compose.onNode(matcher)
     }
 
-    private fun clickOpenInBrowser(moreActions: SemanticsNodeInteraction): Intent {
-        moreActions.performClick()
-        // More actions can appear for sharing before the preview grant supplies the browser URL.
-        val action = hasText("Open in browser") and hasAnyAncestor(hasTestTag("workspace_popup"))
+    private fun browserAction() =
+        compose.onNode(
+            hasContentDescription("Open in browser") and
+                hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
+        )
+
+    private fun clickOpenInBrowser(): Intent {
+        // The bar can appear for sharing before the preview grant supplies the browser URL.
+        val action =
+            hasContentDescription("Open in browser") and
+                hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
         waitForNode(action)
         compose.onNode(action).assertIsEnabled().performClick()
         return checkNotNull(shadowOf(compose.activity).nextStartedActivity).also {

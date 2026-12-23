@@ -1,10 +1,16 @@
 package ai.okou.android.settings
 
 import ai.okou.android.LocalOkouDarkMode
+import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonLine
+import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.feature.settings.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
@@ -27,7 +33,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -110,6 +115,7 @@ internal fun ModelUsageContent(
         role = Role.RadioButton,
         label = { stringResource(it.labelRes) },
         modifier = Modifier.fillMaxWidth(),
+        ground = LocalOkouColors.current.groupedBackground,
         onSelect = onSelectRange,
     )
 
@@ -145,7 +151,7 @@ internal fun ModelUsageContent(
 
             SettingsGroup {
                 ModelUsageSummaryHeader(totals = usage.totals, locale = locale)
-                HorizontalDivider()
+                SettingsDivider(startInset = OkouListDefaults.DividerInset)
                 Box(Modifier.fillMaxWidth().padding(16.dp)) {
                     when {
                         noBillingPeriod -> {
@@ -185,9 +191,12 @@ internal fun ModelUsageContent(
             if (hasUsage) {
                 SettingsSection(stringResource(R.string.settings_model_usage_by_model)) {
                     SettingsGroup {
+                        val dividerInset =
+                            if (settingsDetailsStacked()) OkouListDefaults.DividerInset
+                            else OkouListDefaults.RowEdge + UsageDotSize + UsageDotGap
                         series.forEachIndexed { index, entry ->
                             key(entry.model.modelKey) {
-                                if (index > 0) HorizontalDivider()
+                                if (index > 0) SettingsDivider(startInset = dividerInset)
                                 val isHighlighted =
                                     activeHighlightedModelKey == entry.model.modelKey
                                 ModelUsageModelRow(
@@ -310,6 +319,10 @@ private fun UsageMetricBlock(
     }
 }
 
+/** A model's colour dot and its gap to the name: the rows' divider starts on the names' edge. */
+private val UsageDotSize = 10.dp
+private val UsageDotGap = 12.dp
+
 @Composable
 private fun ModelUsageModelRow(
     item: ModelUsageModelSummary,
@@ -337,7 +350,12 @@ private fun ModelUsageModelRow(
     val rowModifier =
         Modifier.fillMaxWidth()
             .updateFocusOutline(shape, colors.onSurface)
-            .then(if (highlighted) Modifier.background(colors.surfaceContainer) else Modifier)
+            // The web's selected state layer, visible on the white grouped row in both themes.
+            .then(
+                if (highlighted) {
+                    Modifier.background(LocalOkouColors.current.tokens.stateSelected)
+                } else Modifier,
+            )
             .semantics(mergeDescendants = true) { selected = highlighted }
             .clickable(
                 interactionSource = null,
@@ -354,7 +372,7 @@ private fun ModelUsageModelRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(Modifier.size(10.dp).background(dotColor, CircleShape))
+                Box(Modifier.size(UsageDotSize).background(dotColor, CircleShape))
                 Text(
                     item.label,
                     modifier = Modifier.weight(1f),
@@ -386,9 +404,9 @@ private fun ModelUsageModelRow(
         Row(
             rowModifier,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(UsageDotGap),
         ) {
-            Box(Modifier.size(10.dp).background(dotColor, CircleShape))
+            Box(Modifier.size(UsageDotSize).background(dotColor, CircleShape))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     item.label,
@@ -433,7 +451,6 @@ private fun ModelUsageModelRow(
 
 @Composable
 private fun ModelUsageSkeleton(visible: Boolean) {
-    val blockColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val stacked = settingsDetailsStacked()
     val loadingLabel = stringResource(R.string.settings_refreshing_model_usage)
     val semantics =
@@ -451,13 +468,11 @@ private fun ModelUsageSkeleton(visible: Boolean) {
                     UsageMetricSkeletonBlock(
                         valueWidth = 104.dp,
                         supportingWidth = 132.dp,
-                        blockColor = blockColor,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     UsageMetricSkeletonBlock(
                         valueWidth = 72.dp,
                         supportingWidth = 110.dp,
-                        blockColor = blockColor,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -469,43 +484,24 @@ private fun ModelUsageSkeleton(visible: Boolean) {
                     UsageMetricSkeletonBlock(
                         valueWidth = 104.dp,
                         supportingWidth = 132.dp,
-                        blockColor = blockColor,
                         modifier = Modifier.weight(1f),
                     )
                     UsageMetricSkeletonBlock(
                         valueWidth = 72.dp,
                         supportingWidth = 110.dp,
-                        blockColor = blockColor,
                         modifier = Modifier.weight(1f),
                     )
                 }
             }
-            HorizontalDivider()
+            SettingsDivider(startInset = OkouListDefaults.DividerInset)
             Box(Modifier.fillMaxWidth().padding(16.dp)) {
-                Box(
-                    Modifier.fillMaxWidth()
-                        .height(180.dp)
-                        .background(blockColor, RoundedCornerShape(12.dp)),
+                OkouSkeletonBlock(
+                    Modifier.fillMaxWidth().height(200.dp),
+                    cornerRadius = OkouRadius.control,
                 )
             }
         }
-        SettingsGroup {
-            Column(
-                Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Box(
-                    Modifier.width(148.dp)
-                        .height(14.dp)
-                        .background(blockColor, RoundedCornerShape(8.dp)),
-                )
-                Box(
-                    Modifier.width(184.dp)
-                        .height(12.dp)
-                        .background(blockColor, RoundedCornerShape(6.dp)),
-                )
-            }
-        }
+        SettingsGroup { SettingsRowPlaceholder() }
     }
 }
 
@@ -513,22 +509,18 @@ private fun ModelUsageSkeleton(visible: Boolean) {
 private fun UsageMetricSkeletonBlock(
     valueWidth: Dp,
     supportingWidth: Dp,
-    blockColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(
-            Modifier.width(84.dp).height(12.dp).background(blockColor, RoundedCornerShape(6.dp)),
+    val typography = MaterialTheme.typography
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OkouSkeletonLine(typography.labelMedium.lineHeight, barModifier = Modifier.width(84.dp))
+        OkouSkeletonLine(
+            typography.headlineSmall.lineHeight,
+            barModifier = Modifier.width(valueWidth),
         )
-        Box(
-            Modifier.width(valueWidth)
-                .height(24.dp)
-                .background(blockColor, RoundedCornerShape(8.dp)),
-        )
-        Box(
-            Modifier.width(supportingWidth)
-                .height(12.dp)
-                .background(blockColor, RoundedCornerShape(6.dp)),
+        OkouSkeletonLine(
+            typography.bodySmall.lineHeight,
+            barModifier = Modifier.width(supportingWidth),
         )
     }
 }

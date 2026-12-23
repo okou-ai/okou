@@ -98,7 +98,7 @@ class ConversationHistoryModel(
     private val unavailable = MutableStateFlow<Set<String>>(emptySet())
     internal val unavailableThreads: StateFlow<Set<String>> = unavailable.asStateFlow()
     private val observed = KeyedStateStore<String, ConversationUiState>(::snapshotFor)
-    val output = RunOutputModel({ mutable.value }, authorized, ::invalidate)
+    val output = RunOutputModel(scope, { mutable.value }, authorized, ::invalidate)
     internal val runUsage = runUsageService?.let {
         ConversationRunUsageStore(
             it,
@@ -460,6 +460,12 @@ class ConversationHistoryModel(
     fun refresh() {
         refreshHistory()
         refreshDetail()
+    }
+
+    /** Reads now, even while a failing read waits for its next attempt. */
+    fun retry() {
+        job?.cancel()
+        refresh()
     }
 
     private fun refreshHistory(liveVisit: ConversationReadSession? = null) {

@@ -552,7 +552,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         awaitSource()
         val body = fixture.summaryBody.lineSequence().first().substringAfter(". ")
         if (awaitBody) awaitText(body, partial = true)
-        tag("artifact_source_conversation").performClick()
+        openSource()
         return fixture to body
     }
 

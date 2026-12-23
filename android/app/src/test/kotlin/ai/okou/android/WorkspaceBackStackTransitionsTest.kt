@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.chat.ChatChanges
@@ -433,22 +432,13 @@ internal class WorkspaceBackStackTransitionsTest {
         val external = linkReturn(artifact = RetainedExternalImagePreview)
         assertNull(linkReturnPage(external))
         val resolvedExt =
-            linkReturnPage(
-                external,
-                externalId = { "https://img.example/1.png" },
-                kind = { _, _ -> ArtifactKind.Image },
-            )
+            linkReturnPage(external, externalId = { "https://img.example/1.png" })
                 as WorkspaceDetailPage.InlineArtifact
         assertEquals("https://img.example/1.png", resolvedExt.link)
-        assertTrue(resolvedExt.opensImage)
 
         val mermaid = linkReturn(artifact = MermaidChatImageSource)
         assertNull(
-            linkReturnPage(
-                mermaid,
-                activeLink = { MermaidChatImageSource },
-                kind = { _, _ -> ArtifactKind.Image },
-            ),
+            linkReturnPage(mermaid, activeLink = { MermaidChatImageSource }),
         )
         val visit =
             ArtifactPreviewVisit(
@@ -528,7 +518,6 @@ internal class WorkspaceBackStackTransitionsTest {
                 if (inline) "artifact://1" else null,
                 if (inline) "chat-1" else null,
                 null,
-                false,
                 if (inline) draft else null,
                 missing,
                 resId,
@@ -558,6 +547,15 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
         )
         assertFalse(searchPredictiveBack(wide = false, find = true))
+        // Search's own exit follows the gesture only from its first page.
+        assertFalse(
+            searchPredictiveBack(
+                wide = true,
+                find = true,
+                guards = WorkspaceWorkflowGuards(editing = true, writing = false, dirty = false),
+                all = false,
+            ),
+        )
         assertFalse(
             searchPredictiveBack(
                 wide = true,
@@ -576,7 +574,8 @@ internal class WorkspaceBackStackTransitionsTest {
             search: Boolean,
             hub: HubDetailKind?,
             owns: Boolean,
-        ) = assertEquals(expected, resolveFallbackBackStep(code, search, hub, owns))
+            all: Boolean = true,
+        ) = assertEquals(expected, resolveFallbackBackStep(code, search, hub, owns, all))
         checkStep(
             WorkspaceFallbackBackStep.CloseCodeReader,
             code = true,
@@ -604,6 +603,22 @@ internal class WorkspaceBackStackTransitionsTest {
             search = true,
             hub = null,
             owns = true,
+        )
+        checkStep(
+            WorkspaceFallbackBackStep.ShowAllSearch,
+            code = false,
+            search = true,
+            hub = null,
+            owns = true,
+            all = false,
+        )
+        checkStep(
+            WorkspaceFallbackBackStep.CloseHubConnectorDetail,
+            code = false,
+            search = true,
+            hub = HubDetailKind.Connector,
+            owns = true,
+            all = false,
         )
         checkStep(
             WorkspaceFallbackBackStep.Back,
@@ -653,6 +668,7 @@ internal class WorkspaceBackStackTransitionsTest {
                 searchActive = true,
                 selectedHubDetail = HubDetailKind.Computer,
                 searchOwnsFallbackBack = true,
+                searchShowsAll = false,
             ),
         )
     }
@@ -862,7 +878,6 @@ internal class WorkspaceBackStackTransitionsTest {
         hasArtifacts: Boolean = true,
         externalId: () -> String? = { null },
         activeLink: () -> String? = { null },
-        kind: (String, String) -> ArtifactKind? = { _, _ -> null },
     ) =
         resolveLinkReturnPage(
             entry,
@@ -872,7 +887,6 @@ internal class WorkspaceBackStackTransitionsTest {
             true,
             externalId,
             activeLink,
-            kind,
             mainPage,
         )
 
@@ -898,9 +912,11 @@ internal class WorkspaceBackStackTransitionsTest {
         wide: Boolean,
         find: Boolean,
         guards: WorkspaceWorkflowGuards? = null,
+        all: Boolean = true,
     ) =
         isSearchPredictiveBackEnabled(
             searchOwnsFallbackBack = true,
+            searchShowsAll = all,
             selectedHubDetail = null,
             showList = true,
             hasActiveShare = false,

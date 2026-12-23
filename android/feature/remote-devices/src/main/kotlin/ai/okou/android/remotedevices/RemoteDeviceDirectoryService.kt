@@ -322,6 +322,7 @@ private fun ComputerUseHostStatus.toPresence(): RemoteDeviceHostPresence =
                 ComputerUseHostStatusStatus.OFFLINE -> RemoteDeviceHostLiveState.Offline
             },
         lastSeenAt = lastSeenAt,
+        osVersion = osVersion,
     )
 
 private fun RemoteDeviceDuration.toWireExpiresIn():

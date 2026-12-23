@@ -105,8 +105,8 @@ class ConnectorPermissionsScreenTest {
                     "Idle disabled Apply must not remain focusable as a pending control",
                     SemanticsActions.RequestFocus in applyConfig,
                 )
-                desc("More actions").performClick()
-                text("Reset to defaults").assertIsDisplayed().assertIsNotEnabled()
+                tag(PERMS_LIST).performScrollToNode(hasText("Reset"))
+                text("Reset").assertIsDisplayed().assertIsNotEnabled()
             }
         }
 
@@ -166,7 +166,7 @@ class ConnectorPermissionsScreenTest {
                 compose.onAllNodesWithText("Ask each time").fetchSemanticsNodes().isNotEmpty(),
             )
             absent("Apply", "Cancel")
-            desc("More actions").assertDoesNotExist()
+            absent("Reset")
             assertTrue(fixture.firewallReads.isEmpty())
         }
 
@@ -192,7 +192,7 @@ class ConnectorPermissionsScreenTest {
             text("Couldn’t load permissions.").polite()
             absent(CONNECT_PROMPT, "Apply")
             shown(CAL_READ)
-            desc("More actions").assertDoesNotExist()
+            absent("Reset")
         }
 
     @Test
@@ -244,8 +244,8 @@ class ConnectorPermissionsScreenTest {
             awaitClick(CAL_WRITE)
             compose.onNode(hasText("Deny") and hasAnyAncestor(isPopup())).performClick()
             applyAndAwaitSave(fixture, model, 1, "patch")
-            desc("More actions").performClick()
-            text("Reset to defaults").assertIsEnabled().performClick()
+            tag(PERMS_LIST).performScrollToNode(hasText("Reset"))
+            text("Reset").assertIsEnabled().performClick()
             applyAndAwaitSave(fixture, model, 2, "replace")
             assertTrue(
                 compose

@@ -19,6 +19,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 internal const val VoiceCaptureSeconds = 60
+
+/** How often a recording reports its level, and so how far apart the live waveform's bars are. */
+internal const val VoiceLevelMillis = 60L
 internal const val VoiceSampleRate = 16_000
 internal const val VoiceHeaderBytes = 44
 internal const val VoiceBytesPerSecond = VoiceSampleRate * 2
@@ -165,7 +168,7 @@ internal class VoiceRecorder(private val dictationOnly: Boolean = false) {
                         )
                     }
                     size += count
-                    if (now - lastUpdate >= 60) {
+                    if (now - lastUpdate >= VoiceLevelMillis) {
                         var peak = 0
                         for (i in previous until size) peak = maxOf(peak, abs(samples[i].toInt()))
                         progress(((now - start) / 1000).toInt(), sqrt(peak / 32768f))

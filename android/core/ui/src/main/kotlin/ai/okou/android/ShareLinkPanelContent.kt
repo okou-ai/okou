@@ -1,9 +1,12 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
+import ai.okou.android.designsystem.components.listsandrows.OkouInsetGroup
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionNote
 import ai.okou.android.state.rememberSettingsChoiceFocus
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,10 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,12 +28,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-val ShareLinkTextInset = 16.dp
+/** Text on the sheet starts where the row text in its cards does. */
+val ShareLinkTextInset = OkouListDefaults.RowEdge
 
 data class ShareLinkChoice<T>(
     val value: T,
@@ -74,35 +75,32 @@ fun <T> ShareLinkChoiceGroup(
     onSelect: (T) -> Unit,
     rowModifier: (T) -> Modifier = { Modifier },
 ) {
-    Text(
-        stringResource(title),
-        Modifier.padding(horizontal = ShareLinkTextInset, vertical = 8.dp).semantics { heading() },
-        style = MaterialTheme.typography.titleSmall,
-    )
-    Column(Modifier.fillMaxWidth().selectableGroup()) {
-        choices.forEach { (value, label, hint) ->
-            SettingsRadioRow(
-                stringResource(label),
-                selected = selected == value,
-                enabled = enabled,
-                supportingText = hint,
-                modifier = rowModifier(value),
-                onClick = { onSelect(value) },
-            )
+    SettingsSection(stringResource(title)) {
+        SettingsGroup {
+            Column(Modifier.fillMaxWidth().selectableGroup()) {
+                choices.forEachIndexed { index, (value, label, hint) ->
+                    if (index > 0) SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                    OkouCheckRow(
+                        stringResource(label),
+                        selected = selected == value,
+                        onClick = { onSelect(value) },
+                        modifier = rowModifier(value),
+                        detail = hint,
+                        enabled = enabled,
+                    )
+                }
+            }
         }
     }
 }
 
+/** The link itself, whole, in a white card of the sheet. */
 @Composable
 fun ConfirmedShareLink(url: String) {
-    Surface(
-        Modifier.fillMaxWidth().padding(horizontal = ShareLinkTextInset),
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
+    OkouInsetGroup {
         Text(
             url,
-            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.padding(OkouListDefaults.RowContentPadding),
             style = MaterialTheme.typography.bodyMedium,
         )
     }
@@ -110,12 +108,7 @@ fun ConfirmedShareLink(url: String) {
 
 @Composable
 fun ShareLinkNote(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        modifier.padding(horizontal = ShareLinkTextInset),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    OkouSectionNote(text, modifier)
 }
 
 @Composable

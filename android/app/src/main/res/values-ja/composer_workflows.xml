@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="composer_workflow_references">参照</string>
     <string name="composer_workflow_title">ワークフロー</string>
     <string name="composer_workflow_search">ワークフローを検索</string>
     <string name="composer_workflow_recent">最近使用した項目</string>

@@ -177,7 +177,7 @@ class ArtifactPreviewFindBarTest {
                                 onSave = null,
                                 onShare = null,
                                 onSource = null,
-                                scopeTitle = "Artifacts",
+                                title = "Artifacts",
                                 imageActions = false,
                                 onFind = onFind,
                             )

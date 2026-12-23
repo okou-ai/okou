@@ -161,7 +161,7 @@ class SettingsFeedbackRootTest {
             compose.mainClock.autoAdvance = false
             row.performKeyInput { pressKey(Key.Enter) }
             compose.mainClock.advanceTimeBy(128)
-            text("Manage account on Web").assertExists()
+            text("Manage account on web").assertExists()
             pressBack()
             compose.mainClock.autoAdvance = true
             row.assertIsFocused()
@@ -186,7 +186,7 @@ class SettingsFeedbackRootTest {
     fun accountSecurityUsesCustomTabsAndShowsBrowserFailureOnItsPage() {
         openSettings()
         openSection("Account and security")
-        val action = "Manage account on Web"
+        val action = "Manage account on web"
         await(action)
         val url =
             BuildConfig.WEB_ORIGIN.toHttpUrl()
@@ -224,7 +224,7 @@ class SettingsFeedbackRootTest {
                 shadowOf(Looper.getMainLooper()).idle()
                 started.count == 0L
             }
-            openSection("Model accounts")
+            openSection("Subscriptions")
             awaitClick("Connect account")
             awaitShown("ChatGPT", "Claude")
             absent("Google AI")
@@ -243,7 +243,7 @@ class SettingsFeedbackRootTest {
     @Test
     fun accountRemovedWhileAwayClosesItsDisconnectConfirmationOnRefresh() {
         openSettings()
-        openSection("Model accounts")
+        openSection("Subscriptions")
         val more = hasContentDescription("More actions for ChatGPT, work@example.com")
         awaitNode(more)
         compose.onNode(more).performScrollTo().performClick()
@@ -310,7 +310,7 @@ class SettingsFeedbackRootTest {
             }
         }
         openSettings()
-        openSection("Model accounts")
+        openSection("Subscriptions")
         awaitClick("Connect account")
         awaitShown("ChatGPT", "Claude")
         absent("Google AI")
@@ -343,7 +343,7 @@ class SettingsFeedbackRootTest {
         awaitShown("Disconnect Claude account?")
         assertTrue(linked.get())
         compose.onNode(hasText("Disconnect") and hasAnyAncestor(isDialog())).performClick()
-        await("No model accounts connected")
+        await("No subscriptions connected")
         assertFalse(linked.get())
         awaitIdle("The failed catalog refresh keeps the last confirmed model") {
             val current = models.state.value
@@ -403,13 +403,14 @@ class SettingsFeedbackRootTest {
                 else -> previous(request)
             }
         }
-        val retry = hasText("Retry", ignoreCase = false)
+        val retry = hasText("Try again", ignoreCase = false)
         try {
             openRecoveryFailure("unsupported_model", selectedModel = "auto")
-            await("Change model")
+            await("Switch model")
             compose.onNode(retry).assertDoesNotExist()
-            text("Change model").performClick()
+            text("Switch model").performClick()
             tag("model-picker").assertIsDisplayed()
+            tag("chat-model-list").performClick()
             awaitClick("Replacement model")
             compose.waitUntil("Model selection request started", 10_000) { saving.count == 0L }
             compose
@@ -455,7 +456,7 @@ class SettingsFeedbackRootTest {
     @Test
     fun rejectedAccountSwitchShowsOneNoticeUntilAnOrdinaryRefresh() {
         openSettings()
-        openSection("Model accounts")
+        openSection("Subscriptions")
         val account = "work@example.com"
         await(account)
         val settings = settingsModel()
@@ -472,14 +473,14 @@ class SettingsFeedbackRootTest {
         compose.mainClock.advanceTimeBy(5_000)
         absent(rejected, refresh)
         clickBack()
-        openSection("Model accounts")
+        openSection("Subscriptions")
         awaitShown(refresh)
         compose.mainClock.advanceTimeBy(5_000)
         absent(refresh)
         shown(account)
         clickBack()
         app.failAccounts.set(false)
-        openSection("Model accounts")
+        openSection("Subscriptions")
         shown(account)
         absent(refresh)
     }
@@ -490,7 +491,7 @@ class SettingsFeedbackRootTest {
         app.settings.onlyGoogleAi = true
         withKeyboard {
             openRecoveryFailure("reconnect_required")
-            await("Open Model accounts")
+            await("Open Subscriptions")
             val settingsModel = settingsModel()
             compose.waitUntil("Conversation debug switch read settles", 10_000) {
                 shadowOf(Looper.getMainLooper()).idle()
@@ -499,25 +500,25 @@ class SettingsFeedbackRootTest {
             }
             val readsBefore = app.settings.featureSwitchReads.get()
             tag("message_input").performTextInput("Draft to preserve")
-            text("Open Model accounts").performClick()
+            text("Open Subscriptions").performClick()
             await("google-personal@example.com")
-            absent("No model accounts connected")
+            absent("No subscriptions connected")
             shown("Google AI")
             assertEquals(readsBefore, app.settings.featureSwitchReads.get())
             clickBack()
-            val openAction = text("Open Model accounts").assertIsDisplayed().assertIsNotFocused()
+            val openAction = text("Open Subscriptions").assertIsDisplayed().assertIsNotFocused()
             shown("Draft to preserve")
             absent("Default model")
             openAction.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             openAction.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
             await("google-personal@example.com")
             pressBack()
-            awaitNode(hasText("Open Model accounts") and isFocused())
+            awaitNode(hasText("Open Subscriptions") and isFocused())
             shown("Draft to preserve")
             clickBack()
             awaitNode(hasContentDescription("Settings"))
             compose.openChatListSettings()
-            openSection("Model accounts")
+            openSection("Subscriptions")
             await("google-personal@example.com")
             clickBack()
             shown("Default model")
@@ -579,9 +580,10 @@ class SettingsFeedbackRootTest {
         await("google-personal@example.com")
         absent("google-work@example.com")
         compose.openChatListSettings()
-        openSection("Model accounts")
+        openSection("Subscriptions")
         await("google-work@example.com")
-        text("google-work@example.com").assertIsEnabled().performClick()
+        // One card per account puts the second Google AI account below the fold.
+        text("google-work@example.com").performScrollTo().assertIsEnabled().performClick()
         awaitIdle("Google AI account switch confirmed") {
             app.settings.activeGoogleAiAccount == SettingsApiFixture.alternateGoogleAiAccount
         }

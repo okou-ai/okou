@@ -7,6 +7,7 @@
     <string name="settings_tools">工具</string>
     <string name="settings_my_okou">我的 Okou</string>
     <string name="settings_about">关于</string>
+    <string name="settings_support">客服</string>
     <string name="artifact_today">今天</string>
     <string name="artifact_yesterday">昨天</string>
     <string name="artifact_link_current_access">当前可见范围 · %1$s</string>
@@ -21,7 +22,7 @@
     <string name="chat_more_actions">更多操作</string>
     <string name="chat_rename_save_failed">未能保存，修改已保留。</string>
     <string name="chat_search_all">全部</string>
-    <string name="chat_search_no_results">没有匹配的结果</string>
+    <string name="chat_search_no_results">没有结果</string>
     <string name="connector_accounts_failed">暂时无法读取账号。</string>
     <string name="instructions_save">保存</string>
     <string name="settings_saving">正在保存…</string>
@@ -83,4 +84,10 @@
     <string name="okou_access_only_me">仅自己</string>
     <string name="okou_access_who_can_access">谁可以访问</string>
     <string name="okou_action_reconnect">重新连接</string>
+    <string name="okou_action_select">确定</string>
+    <string name="conversation_action_done">完成</string>
+    <string name="conversation_approval_waiting">等待你确认</string>
+    <string name="conversation_approval_loading">正在加载请求…</string>
+    <string name="conversation_approval_continues">确认后聊天将继续。</string>
+    <string name="conversation_action_cancel_request">取消请求</string>
 </resources>

@@ -4,19 +4,24 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.SegmentedRowPosition
-import ai.okou.android.WorkspaceToolDirectoryMedia
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.feature.artifacts.R
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Icon
@@ -42,6 +47,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -171,6 +177,9 @@ fun ArtifactZipArchiveBody(
         LaunchedWhenInteractive(returnFocusKey, filterQuery) { currentOnReturnFocusConsumed() }
     }
     val colors = MaterialTheme.colorScheme
+    val okouColors = LocalOkouColors.current
+    val sectionHeaderStyle =
+        MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             zipArchiveSummaryText(index),
@@ -179,11 +188,9 @@ fun ArtifactZipArchiveBody(
             color = colors.onSurfaceVariant,
         )
         if (index.allEncrypted) {
-            Text(
+            PreviewStatusBanner(
                 stringResource(R.string.artifact_zip_all_encrypted_notice),
-                modifier = Modifier.testTag("artifact_zip_all_encrypted_notice"),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
+                textModifier = Modifier.testTag("artifact_zip_all_encrypted_notice"),
             )
         }
         if (activeFind != null && filterSettled && filteredGroups.isEmpty()) {
@@ -215,17 +222,19 @@ fun ArtifactZipArchiveBody(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        // iOS `okouSectionHeader()`: 15sp medium in the text colour, with the
+                        // folder as a quiet mark before it.
                         Icon(
                             painterResource(UiR.drawable.okou_ic_folder),
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(OkouIconSize.inline),
+                            tint = okouColors.quietMark,
                         )
                         if (activeHighlightQuery.isBlank()) {
                             Text(
                                 group.directoryPath,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.onSurfaceVariant,
+                                style = sectionHeaderStyle,
+                                color = colors.onSurface,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -246,8 +255,8 @@ fun ArtifactZipArchiveBody(
                                 }
                             Text(
                                 highlightedDir,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.onSurfaceVariant,
+                                style = sectionHeaderStyle,
+                                color = colors.onSurface,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -275,12 +284,17 @@ fun ArtifactZipArchiveBody(
                                         .focusRequester(focusRequester)
                                         .testTag("artifact_zip_entry_${entry.index}"),
                                 applyRowPadding = false,
+                                // iOS archive row: a muted 20dp glyph in the 28dp leading slot, a
+                                // 17sp name over a muted 13sp size, and a muted 16dp chevron.
                                 leadingContent = {
-                                    WorkspaceToolDirectoryMedia {
+                                    Box(
+                                        Modifier.width(OkouListDefaults.LeadingSlot),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
                                         Icon(
                                             painterResource(entry.iconRes()),
                                             contentDescription = null,
-                                            modifier = Modifier.size(20.dp),
+                                            modifier = Modifier.size(OkouIconSize.standard),
                                             tint = colors.onSurfaceVariant,
                                         )
                                     }
@@ -290,15 +304,12 @@ fun ArtifactZipArchiveBody(
                                         zipEntrySubtitle(entry),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
                                     )
                                 },
                                 trailingContent = {
-                                    Icon(
-                                        painterResource(UiR.drawable.okou_ic_chevron_right),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(24.dp),
-                                        tint = colors.onSurfaceVariant,
-                                    )
+                                    OkouRowChevron()
                                 },
                             ) {
                                 if (activeHighlightQuery.isBlank()) {
@@ -306,6 +317,7 @@ fun ArtifactZipArchiveBody(
                                         entry.filename,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodyLarge,
                                     )
                                 } else {
                                     val highlightedName =
@@ -326,6 +338,7 @@ fun ArtifactZipArchiveBody(
                                         highlightedName,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodyLarge,
                                     )
                                 }
                             }

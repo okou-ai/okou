@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.ContentEmpty
+import ai.okou.android.ContentEmptyIcon
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedback
@@ -20,24 +21,36 @@ import ai.okou.android.PaneReadFeedbackHost
 import ai.okou.android.PaneReadNotice
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceSearchGroupHeading
-import ai.okou.android.WorkspaceToolDirectoryRow
-import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouInsetGroup
+import ai.okou.android.designsystem.components.listsandrows.OkouListItem
+import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
+import ai.okou.android.designsystem.components.listsandrows.okouRowClickable
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.remotedevices.R
+import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberLocalActivityDates
+import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.ComputersDirectoryScope
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -47,23 +60,28 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -77,6 +95,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
@@ -87,8 +106,11 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
@@ -145,36 +167,32 @@ internal fun computersReturnRowPosition(
     showCloudCard: Boolean,
     key: String,
     activeChats: List<ActiveCloudChat> = emptyList(),
-    showEmptyActiveChats: Boolean = false,
-    showActiveChatsScopeHint: Boolean = false,
     showConnect: Boolean = false,
 ): RowPosition? {
     var offset = 0
+    if (sections != null) {
+        if (showConnect && key == SetupEntryKey) return RowPosition(key, offset)
+        if (sections.mine.isNotEmpty() || showConnect) {
+            offset++ // section-mine heading, or the empty state that takes its place
+            val mineIndex = sections.mine.indexOfFirst { computerRowKey(it.id) == key }
+            if (mineIndex >= 0) return RowPosition(key, offset + mineIndex)
+            offset += sections.mine.size
+        } else if (sections.shared.isEmpty()) {
+            offset++ // computers-empty
+        }
+        if (sections.shared.isNotEmpty()) {
+            offset++ // section-shared heading
+            val sharedIndex = sections.shared.indexOfFirst { computerRowKey(it.id) == key }
+            if (sharedIndex >= 0) return RowPosition(key, offset + sharedIndex)
+            offset += sections.shared.size
+        }
+    } else {
+        offset++ // the skeleton, the failure or the recovery that takes the computers' place
+    }
     if (showCloudCard) {
         offset += 2 // CloudComputersItemKey + section-active-chats heading
-        if (activeChats.isNotEmpty()) {
-            val chatIndex = activeChats.indexOfFirst { activeCloudChatRowKey(it.id) == key }
-            if (chatIndex >= 0) return RowPosition(key, offset + chatIndex)
-            offset += activeChats.size
-        } else if (showEmptyActiveChats) {
-            offset++ // cloud-active-chats-empty
-        }
-        if (showActiveChatsScopeHint) {
-            offset++ // cloud-scope-hint
-        }
-    }
-    if (sections == null) return null
-    if (showConnect && key == SetupEntryKey) return RowPosition(key, offset)
-    if (sections.mine.isNotEmpty() || showConnect) {
-        offset++ // section-mine heading
-        val mineIndex = sections.mine.indexOfFirst { computerRowKey(it.id) == key }
-        if (mineIndex >= 0) return RowPosition(key, offset + mineIndex)
-        offset += sections.mine.size
-    }
-    if (sections.shared.isNotEmpty()) {
-        offset++ // section-shared heading
-        val sharedIndex = sections.shared.indexOfFirst { computerRowKey(it.id) == key }
-        if (sharedIndex >= 0) return RowPosition(key, offset + sharedIndex)
+        val chatIndex = activeChats.indexOfFirst { activeCloudChatRowKey(it.id) == key }
+        if (chatIndex >= 0) return RowPosition(key, offset + chatIndex)
     }
     return null
 }
@@ -236,6 +254,10 @@ fun ComputersCatalogBody(
             model != null &&
             model.sessionSwitches.collectAsStateWithLifecycle().value["computers"] == true
     val connect: () -> Unit = { model?.openComputerSetup() }
+    val sessionsOn =
+        model != null &&
+            model.sessionSwitches.collectAsStateWithLifecycle().value["computers"] == true
+    val sessions = rememberComputerSessions(model, enabled = sessionsOn)
     val visibleDevices =
         remember(sections) {
             if (sections == null) emptyList() else sections.mine + sections.shared
@@ -291,8 +313,6 @@ fun ComputersCatalogBody(
             showCloudCard = showCloudCard,
             key = key,
             activeChats = activeChats,
-            showEmptyActiveChats = showEmptyActiveChats,
-            showActiveChatsScopeHint = showActiveChatsScopeHint,
             showConnect = showConnect,
         )
     }
@@ -337,6 +357,7 @@ fun ComputersCatalogBody(
                 modifier =
                     viewport
                         .fillMaxWidth()
+                        .pageBottomInset()
                         .padding(horizontal = 16.dp)
                         .testTag("computers-directory"),
                 layout = ContentIllustrationLayout.Viewport,
@@ -344,11 +365,12 @@ fun ComputersCatalogBody(
             return@directoryContent
         }
 
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        val bottomInset = rememberPageBottomInset()
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(bottomInset.modifier)) {
             val bottomPadding =
                 if (!showCloudCard && sections?.isEmpty == true) workspaceSearchEmptyBottomPadding
                 else workspaceHubListBottomPadding
-            val bodyHeight = (maxHeight - bottomPadding).coerceAtLeast(0.dp)
+            val bodyHeight = (maxHeight - bottomPadding - bottomInset.height).coerceAtLeast(0.dp)
 
             @Composable
             fun focusableRowModifier(rowKey: String, stillPresent: () -> Boolean): Modifier =
@@ -370,8 +392,164 @@ fun ComputersCatalogBody(
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag("computers-directory"),
                 state = position,
-                contentPadding = PaddingValues(bottom = bottomPadding),
+                contentPadding = bottomInset.contentPadding(bottom = bottomPadding),
             ) {
+                when {
+                    sections == null && startupRecovery != null -> {
+                        item(key = "computers-recovery") {
+                            Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
+                        }
+                    }
+                    sections == null &&
+                        directory.directoryFailure != null &&
+                        !directory.directoryRefreshing -> {
+                        item(key = "computers-failure") {
+                            ComputersReadFailure(
+                                failure = directory.directoryFailure,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                layout = ContentIllustrationLayout.Section,
+                            )
+                        }
+                    }
+                    sections == null -> {
+                        // Its room is held before it shows: were the cloud card first in the list,
+                        // the list would stay on it as the computers arrive above.
+                        item(key = "computers-skeleton") {
+                            ComputersDirectorySkeleton(
+                                topOffset = OkouSpace.sm,
+                                visible = showDirectorySkeleton,
+                            )
+                        }
+                    }
+                    sections.isEmpty -> {
+                        item(key = if (showConnect) SetupEntryKey else "computers-empty") {
+                            val emptyLayout =
+                                if (showCloudCard) ContentIllustrationLayout.Section
+                                else ContentIllustrationLayout.Viewport
+                            when {
+                                query.isNotEmpty() ->
+                                    ComputersDirectoryEmpty(
+                                        title = R.string.computers_empty_search,
+                                        viewportHeight = bodyHeight,
+                                        layout = emptyLayout,
+                                        action = UiR.string.chat_search_clear,
+                                        onAction = onClearQuery,
+                                    )
+                                scope == ComputersDirectoryScope.SharedWithMe ->
+                                    ComputersDirectoryEmpty(
+                                        title = R.string.computers_empty_shared,
+                                        icon = UiR.drawable.okou_ic_computer,
+                                        viewportHeight = bodyHeight,
+                                        layout = emptyLayout,
+                                        action = R.string.computers_show_all,
+                                        onAction = {
+                                            onScope(ComputersDirectoryScope.All)
+                                            filterFocus.requestFocus()
+                                        },
+                                    )
+                                else ->
+                                    ComputersDirectoryEmpty(
+                                        title = R.string.computers_empty_mine,
+                                        detail = R.string.computers_empty_detail,
+                                        icon = UiR.drawable.okou_ic_computer,
+                                        picture = { ComputerSetupPicture(linux = false) },
+                                        viewportHeight = bodyHeight,
+                                        layout = emptyLayout,
+                                        action =
+                                            R.string.computers_setup_title.takeIf { showConnect },
+                                        primaryAction = true,
+                                        modifier = focusableRowModifier(SetupEntryKey) { true },
+                                        onAction = connect,
+                                    )
+                            }
+                        }
+                    }
+                    else -> {
+                        if (sections.mine.isNotEmpty() || showConnect) {
+                            item(key = SetupEntryKey) {
+                                val quota =
+                                    computerLimit
+                                        ?.takeIf { query.isEmpty() }
+                                        ?.let { limit ->
+                                            stringResource(
+                                                R.string.computers_quota_value,
+                                                directory.linkedComputerCount,
+                                                limit,
+                                            )
+                                        }
+                                ComputersSectionHeading(
+                                    title = stringResource(R.string.computers_scope_mine),
+                                    trailingLabel = quota,
+                                    topPadding = OkouSpace.sm,
+                                    action =
+                                        if (showConnect) {
+                                            {
+                                                ConnectComputerButton(
+                                                    onClick = connect,
+                                                    modifier =
+                                                        focusableRowModifier(SetupEntryKey) {
+                                                            true
+                                                        },
+                                                )
+                                            }
+                                        } else null,
+                                )
+                            }
+                            items(
+                                sections.mine,
+                                key = { computerRowKey(it.id) },
+                            ) { device ->
+                                ComputerCard(
+                                    device = device,
+                                    state = directory,
+                                    sessions = sessions.takeIf { sessionsOn },
+                                    now = now,
+                                    dates = dates,
+                                    selected = selectedId == device.id,
+                                    rowModifier = rowModifier(device),
+                                    onOpen = { onSelectDevice(device) },
+                                    modifier =
+                                        Modifier.padding(
+                                            start = OkouSpace.lg,
+                                            end = OkouSpace.lg,
+                                            bottom = OkouSpace.ten,
+                                        ),
+                                )
+                            }
+                        }
+                        if (sections.shared.isNotEmpty()) {
+                            item(key = "section-shared") {
+                                WorkspaceSearchGroupHeading(
+                                    stringResource(R.string.computers_scope_shared),
+                                    Modifier.padding(horizontal = 16.dp),
+                                    topPadding = OkouSpace.sm,
+                                )
+                            }
+                            items(
+                                sections.shared,
+                                key = { computerRowKey(it.id) },
+                            ) { device ->
+                                ComputerCard(
+                                    device = device,
+                                    state = directory,
+                                    sessions = sessions.takeIf { sessionsOn },
+                                    now = now,
+                                    dates = dates,
+                                    selected = selectedId == device.id,
+                                    rowModifier = rowModifier(device),
+                                    onOpen = { onSelectDevice(device) },
+                                    modifier =
+                                        Modifier.padding(
+                                            start = OkouSpace.lg,
+                                            end = OkouSpace.lg,
+                                            bottom = OkouSpace.ten,
+                                        ),
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (showCloudCard) {
                     item(key = CloudComputersItemKey) {
                         CloudComputersCard(
@@ -392,7 +570,7 @@ fun ComputersCatalogBody(
                         ComputersSectionHeading(
                             title = stringResource(R.string.computers_cloud_active_chats),
                             trailingLabel = activeChats.size.toString(),
-                            topPadding = 12.dp,
+                            topPadding = OkouSpace.xxl,
                         )
                     }
                     if (activeChats.isNotEmpty()) {
@@ -416,13 +594,7 @@ fun ComputersCatalogBody(
                                         runningIndicator(index)
                                     }
                                 },
-                                trailingContent = {
-                                    Icon(
-                                        painterResource(UiR.drawable.okou_ic_chevron_right),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                },
+                                trailingContent = { OkouRowChevron() },
                             ) {
                                 Text(
                                     chat.title,
@@ -453,157 +625,16 @@ fun ComputersCatalogBody(
                         }
                     }
                 }
-
-                when {
-                    sections == null && startupRecovery != null -> {
-                        item(key = "computers-recovery") {
-                            Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
-                        }
-                    }
-                    sections == null &&
-                        directory.directoryFailure != null &&
-                        !directory.directoryRefreshing -> {
-                        item(key = "computers-failure") {
-                            ComputersReadFailure(
-                                failure = directory.directoryFailure,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                layout = ContentIllustrationLayout.Section,
-                            )
-                        }
-                    }
-                    sections == null -> {
-                        if (showDirectorySkeleton) {
-                            item(key = "computers-skeleton") {
-                                ComputersDirectorySkeleton(
-                                    topOffset = if (showCloudCard) 12.dp else 8.dp,
-                                )
-                            }
-                        }
-                    }
-                    sections.isEmpty -> {
-                        item(key = if (showConnect) SetupEntryKey else "computers-empty") {
-                            val emptyLayout =
-                                if (showCloudCard) ContentIllustrationLayout.Section
-                                else ContentIllustrationLayout.Viewport
-                            when {
-                                query.isNotEmpty() ->
-                                    ComputersDirectoryEmpty(
-                                        title = R.string.computers_empty_search,
-                                        viewportHeight = bodyHeight,
-                                        layout = emptyLayout,
-                                        action = UiR.string.chat_search_clear,
-                                        onAction = onClearQuery,
-                                    )
-                                scope == ComputersDirectoryScope.SharedWithMe ->
-                                    ComputersDirectoryEmpty(
-                                        title = R.string.computers_empty_shared,
-                                        viewportHeight = bodyHeight,
-                                        layout = emptyLayout,
-                                        action = R.string.computers_show_all,
-                                        onAction = {
-                                            onScope(ComputersDirectoryScope.All)
-                                            filterFocus.requestFocus()
-                                        },
-                                    )
-                                else ->
-                                    ComputersDirectoryEmpty(
-                                        title = R.string.computers_empty_mine,
-                                        viewportHeight = bodyHeight,
-                                        layout = emptyLayout,
-                                        action =
-                                            R.string.computers_setup_title.takeIf { showConnect },
-                                        modifier = focusableRowModifier(SetupEntryKey) { true },
-                                        onAction = connect,
-                                    )
-                            }
-                        }
-                    }
-                    else -> {
-                        if (sections.mine.isNotEmpty() || showConnect) {
-                            item(key = SetupEntryKey) {
-                                val quota =
-                                    computerLimit
-                                        ?.takeIf { query.isEmpty() }
-                                        ?.let { limit ->
-                                            stringResource(
-                                                R.string.computers_quota_value,
-                                                directory.linkedComputerCount,
-                                                limit,
-                                            )
-                                        }
-                                ComputersSectionHeading(
-                                    title = stringResource(R.string.computers_scope_mine),
-                                    trailingLabel = quota,
-                                    topPadding = if (showCloudCard) 12.dp else 8.dp,
-                                    action =
-                                        if (showConnect) {
-                                            {
-                                                ConnectComputerButton(
-                                                    onClick = connect,
-                                                    modifier =
-                                                        focusableRowModifier(SetupEntryKey) {
-                                                            true
-                                                        },
-                                                )
-                                            }
-                                        } else null,
-                                )
-                            }
-                            itemsIndexed(
-                                sections.mine,
-                                key = { _, it -> computerRowKey(it.id) },
-                            ) { index, device ->
-                                ComputerDirectoryRow(
-                                    device = device,
-                                    presence = directory.presenceFor(device),
-                                    hasUpdate = directory.hasAvailableUpdate(device),
-                                    updating = directory.isUpdating(device),
-                                    now = now,
-                                    dates = dates,
-                                    selected = selectedId == device.id,
-                                    segmented = SegmentedRowPosition(index, sections.mine.size),
-                                    modifier = rowModifier(device),
-                                    onClick = { onSelectDevice(device) },
-                                )
-                            }
-                        }
-                        if (sections.shared.isNotEmpty()) {
-                            item(key = "section-shared") {
-                                WorkspaceSearchGroupHeading(
-                                    stringResource(R.string.computers_scope_shared),
-                                    Modifier.padding(horizontal = 16.dp),
-                                    topPadding =
-                                        if (sections.mine.isEmpty() && !showCloudCard) 8.dp
-                                        else 12.dp,
-                                )
-                            }
-                            itemsIndexed(
-                                sections.shared,
-                                key = { _, it -> computerRowKey(it.id) },
-                            ) { index, device ->
-                                ComputerDirectoryRow(
-                                    device = device,
-                                    presence = null,
-                                    hasUpdate = false,
-                                    updating = false,
-                                    now = now,
-                                    dates = dates,
-                                    selected = selectedId == device.id,
-                                    segmented = SegmentedRowPosition(index, sections.shared.size),
-                                    modifier = rowModifier(device),
-                                    onClick = { onSelectDevice(device) },
-                                )
-                            }
-                        }
-                    }
-                }
             }
 
             key(scope, query) {
                 PaneReadFeedbackHost(
                     notices = notices,
                     announcements = announcements,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                    modifier =
+                        Modifier.align(Alignment.BottomCenter)
+                            .pageBottomInset()
+                            .padding(bottom = 8.dp),
                     retainOrders = null,
                     extraErrors = { snackbar ->
                         val receipt = browserUnavailable
@@ -626,6 +657,8 @@ fun ComputersCatalogBody(
             }
         }
     }
+
+    if (model != null) ComputerSessionHost(model, state, sessions)
 
     if (model != null && state.setup != null && showConnect) {
         ComputerSetupSheet(
@@ -665,17 +698,20 @@ private fun CloudComputersCard(
     val available = usage?.available?.takeIf { it >= 0 }
     val showManageLimit = isWorkspaceAdmin && hasFiniteLimit
 
-    Surface(
+    // A large card on the white page: a themed Material outlined card at the iOS card radius,
+    // the page colour inside a hairline, as iOS cards stand on it.
+    OutlinedCard(
         modifier =
             Modifier.fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                .padding(start = OkouSpace.lg, end = OkouSpace.lg, top = OkouSpace.xxl)
                 .testTag("cloud-computers-section"),
-        shape = RoundedCornerShape(16.dp),
-        color = colors.surfaceContainerLow,
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
+        border = BorderStroke(OkouSpace.hairline, colors.outlineVariant),
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().padding(OkouSpace.lg),
+            verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 FlowRow(
@@ -694,7 +730,7 @@ private fun CloudComputersCard(
                         Icon(
                             painterResource(R.drawable.ic_cloud),
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(OkouIconSize.standard),
                             tint = colors.onSurfaceVariant,
                         )
                         Text(
@@ -710,6 +746,9 @@ private fun CloudComputersCard(
                                 Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                     .testTag("cloud-manage-limit"),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            // A text action is ink, never the amber reserved for a commit.
+                            colors =
+                                ButtonDefaults.textButtonColors(contentColor = colors.onSurface),
                         ) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -719,7 +758,7 @@ private fun CloudComputersCard(
                                 Icon(
                                     painterResource(UiR.drawable.okou_ic_open_in_new),
                                     contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(OkouIconSize.inline),
                                 )
                             }
                         }
@@ -752,20 +791,23 @@ private fun CloudComputersCard(
                         color = colors.onSurfaceVariant,
                     )
                     if (hasFiniteLimit && usage.available == 0) {
+                        // A status line in the flow (iOS OkouBanner .status): a hairline card at
+                        // chat radius, a 16 dp muted glyph and one footnote sentence; no tint.
                         Surface(
                             modifier = Modifier.fillMaxWidth().testTag("cloud-busy-callout"),
-                            shape = RoundedCornerShape(12.dp),
-                            color = colors.surfaceContainerHigh,
+                            shape = MaterialTheme.shapes.medium,
+                            color = colors.surface,
+                            border = BorderStroke(OkouSpace.hairline, colors.outlineVariant),
                         ) {
                             Row(
-                                Modifier.fillMaxWidth().padding(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                Modifier.fillMaxWidth().padding(OkouSpace.md),
+                                horizontalArrangement = Arrangement.spacedBy(OkouSpace.ten),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
                                     painterResource(UiR.drawable.okou_ic_schedule),
                                     contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(OkouIconSize.inline),
                                     tint = colors.onSurfaceVariant,
                                 )
                                 Text(
@@ -805,6 +847,7 @@ private fun CloudConcurrencyKpis(
     available: Int?,
 ) {
     val colors = MaterialTheme.colorScheme
+    val okou = LocalOkouColors.current
     val typography = MaterialTheme.typography
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -814,14 +857,14 @@ private fun CloudConcurrencyKpis(
                 CloudConcurrencyMetric(
                     label = stringResource(R.string.computers_cloud_working_for_you),
                     count = mine,
-                    dotColor = colors.primary,
+                    dotColor = okou.running,
                 ),
             )
             add(
                 CloudConcurrencyMetric(
                     label = stringResource(R.string.computers_cloud_other_members),
                     count = others,
-                    dotColor = colors.secondary,
+                    dotColor = okou.quietMark,
                 ),
             )
             if (available != null) {
@@ -829,7 +872,7 @@ private fun CloudConcurrencyKpis(
                     CloudConcurrencyMetric(
                         label = stringResource(R.string.computers_cloud_available_now),
                         count = available,
-                        dotColor = colors.surfaceVariant,
+                        dotColor = okou.fillSelected,
                         dotBorderColor = colors.outlineVariant,
                     ),
                 )
@@ -911,8 +954,8 @@ private fun CloudLegendDot(
     borderColor: Color?,
 ) {
     Box(
-        Modifier.size(8.dp).background(color, CircleShape).let {
-            if (borderColor != null) it.border(1.dp, borderColor, CircleShape) else it
+        Modifier.size(OkouSpace.sm).background(color, CircleShape).let {
+            if (borderColor != null) it.border(OkouSpace.hairline, borderColor, CircleShape) else it
         },
     )
 }
@@ -952,19 +995,21 @@ private fun CloudConcurrencyBar(
     others: Int,
     available: Int,
 ) {
-    val colors = MaterialTheme.colorScheme
+    // The iOS meter's capsule: working for you in the running sky, other members in the quiet
+    // grey, and what is free left as the neutral track.
+    val okou = LocalOkouColors.current
     Canvas(
         modifier =
             Modifier.fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(colors.surfaceVariant)
+                .height(OkouControl.meterHeight)
+                .clip(CircleShape)
+                .background(okou.fillSelected)
                 .testTag("cloud-concurrency-bar"),
     ) {
         val segments = buildList {
-            if (mine > 0) add(mine to colors.primary)
-            if (others > 0) add(others to colors.secondary)
-            if (available > 0) add(available to colors.surfaceVariant)
+            if (mine > 0) add(mine to okou.running)
+            if (others > 0) add(others to okou.quietMark)
+            if (available > 0) add(available to okou.fillSelected)
         }
         if (segments.isEmpty()) return@Canvas
         val bounds =
@@ -1002,7 +1047,10 @@ private fun CloudConcurrencySkeleton() {
                 }
             }
         }
-        OkouSkeletonBlock(Modifier.fillMaxWidth().height(8.dp), cornerRadius = 4.dp)
+        OkouSkeletonBlock(
+            Modifier.fillMaxWidth().height(OkouControl.meterHeight),
+            cornerRadius = OkouControl.meterHeight / 2,
+        )
     }
 }
 
@@ -1018,7 +1066,7 @@ private fun ConnectComputerButton(onClick: () -> Unit, modifier: Modifier) {
             Icon(
                 painterResource(UiR.drawable.okou_ic_add),
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(OkouIconSize.inline),
             )
         },
     )
@@ -1065,6 +1113,110 @@ private fun ComputersSectionHeading(
     }
 }
 
+/**
+ * iOS's computer card: its picture, name and status open its page, the sessions it offers start
+ * from here, and what the agent may do on its own stands under them. The page is white, so the card
+ * carries a hairline.
+ */
+@Composable
+private fun ComputerCard(
+    device: RemoteDeviceItem,
+    state: RemoteDeviceDirectoryUiState,
+    sessions: ComputerSessions?,
+    now: Instant,
+    dates: LocalActivityDates,
+    selected: Boolean,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    rowModifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val presence = state.presenceFor(device)
+    val status = remoteDeviceStatusLine(device, presence, dates)
+    val access = remoteDeviceActiveAccessText(device, now, dates)
+    val updating = state.isUpdating(device)
+    OkouInsetGroup(
+        modifier,
+        color = if (selected) LocalOkouColors.current.fillSelected else colors.surface,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(OkouSpace.hairline, colors.outlineVariant),
+    ) {
+        Column(
+            Modifier.padding(OkouSpace.md),
+            verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
+        ) {
+            Row(
+                rowModifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(role = Role.Button, onClick = onOpen)
+                    .semantics(mergeDescendants = true) { if (selected) this.selected = true }
+                    .heightIn(min = OkouControl.minimumTarget),
+                horizontalArrangement = Arrangement.spacedBy(OkouSpace.md),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ComputerPicture(device, ComputerRowPictureWidth)
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
+                ) {
+                    Text(
+                        device.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (status != null) {
+                        RemoteDeviceStatusText(
+                            text = status,
+                            dotColor = remoteDeviceStatusDotColor(device, presence),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    if (updating || state.hasAvailableUpdate(device)) {
+                        Text(
+                            stringResource(
+                                if (updating) R.string.computers_updating
+                                else R.string.computers_update_available,
+                            ),
+                            // Status, not a commit: ink for news, muted while it runs.
+                            color = if (updating) colors.onSurfaceVariant else colors.onSurface,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                OkouRowChevron()
+            }
+            if (sessions != null) {
+                ComputerSessionActions(device, state, sessions, enabled = true)
+            }
+            if (access != null) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable(onClick = onOpen),
+                    horizontalArrangement = Arrangement.spacedBy(OkouSpace.six),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_shield_check),
+                        contentDescription = null,
+                        modifier = Modifier.size(OkouIconSize.inline),
+                        tint = colors.onSurfaceVariant,
+                    )
+                    Text(
+                        access,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A computer as one row of a sheet's grouped card. */
 @Composable
 internal fun ComputerDirectoryRow(
     device: RemoteDeviceItem,
@@ -1073,39 +1225,19 @@ internal fun ComputerDirectoryRow(
     updating: Boolean,
     now: Instant,
     dates: LocalActivityDates,
-    selected: Boolean,
-    segmented: SegmentedRowPosition,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val dotColor =
-        if (device.sharedWithMe) null
-        else
-            when (presence?.state) {
-                RemoteDeviceHostLiveState.Online -> colors.primary
-                RemoteDeviceHostLiveState.Offline -> colors.onSurfaceVariant
-                else -> null
-            }
+    val dotColor = remoteDeviceStatusDotColor(device, presence)
     val summary = remoteDeviceSummaryText(device, presence, now, dates)
     val showUpdateBadge = !device.sharedWithMe && (updating || hasUpdate)
 
-    WorkspaceToolDirectoryRow(
-        title = device.displayName,
-        selected = selected,
-        onClick = onClick,
-        modifier = modifier,
-        segmented = segmented,
-        leading = {
-            Icon(
-                painterResource(
-                    if (device.sharedWithMe) UiR.drawable.okou_ic_group
-                    else UiR.drawable.okou_ic_computer,
-                ),
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-        },
+    // iOS `ComputerLabel`: the computer's own picture leads the row, without a tile.
+    OkouListItem(
+        modifier = modifier.fillMaxWidth().okouRowClickable(enabled = true, onClick = onClick),
+        leadingContent = { ComputerPicture(device, ComputerRowPictureWidth) },
+        trailingContent = { OkouRowChevron() },
         supportingContent =
             if (summary.isNotEmpty() || showUpdateBadge) {
                 {
@@ -1124,7 +1256,8 @@ internal fun ComputerDirectoryRow(
                                     if (updating) R.string.computers_updating
                                     else R.string.computers_update_available,
                                 ),
-                                color = if (updating) colors.onSurfaceVariant else colors.primary,
+                                // Status, not a commit: ink for news, muted while it runs.
+                                color = if (updating) colors.onSurfaceVariant else colors.onSurface,
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1133,32 +1266,59 @@ internal fun ComputerDirectoryRow(
                     }
                 }
             } else null,
-    )
+    ) {
+        Text(device.displayName)
+    }
 }
 
 @Composable
-private fun ComputersDirectorySkeleton(topOffset: Dp) {
+private fun ComputersDirectorySkeleton(topOffset: Dp, visible: Boolean) {
     val label = stringResource(R.string.computers_loading)
     val type = MaterialTheme.typography
-    val count = 3
     Column(
-        Modifier.fillMaxWidth().padding(top = topOffset).semantics { contentDescription = label },
+        Modifier.fillMaxWidth()
+            .padding(start = OkouSpace.lg, end = OkouSpace.lg, top = topOffset)
+            .then(
+                if (visible) Modifier.semantics { contentDescription = label }
+                else Modifier.alpha(0f).clearAndSetSemantics {},
+            ),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.ten),
     ) {
-        repeat(count) { index ->
-            WorkspaceToolDirectoryRowSkeleton(
-                modifier = Modifier.testTag("computers-directory-skeleton-row"),
-                segmented = SegmentedRowPosition(index, count),
-                supportingContent = {
-                    WorkspaceToolDirectorySkeletonLine(
-                        type.bodyMedium.lineHeight,
-                        Modifier.width(156.dp),
-                    )
-                },
+        repeat(3) {
+            OkouInsetGroup(
+                Modifier.testTag("computers-directory-skeleton-row"),
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.large,
+                border = BorderStroke(OkouSpace.hairline, MaterialTheme.colorScheme.outlineVariant),
             ) {
-                WorkspaceToolDirectorySkeletonLine(
-                    type.bodyLarge.lineHeight,
-                    Modifier.width(108.dp),
-                )
+                Column(
+                    Modifier.padding(OkouSpace.md),
+                    verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(OkouSpace.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OkouSkeletonBlock(
+                            Modifier.width(ComputerRowPictureWidth)
+                                .aspectRatio(COMPUTER_PICTURE_RATIO),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.xs)) {
+                            WorkspaceToolDirectorySkeletonLine(
+                                type.titleMedium.lineHeight,
+                                Modifier.width(108.dp),
+                            )
+                            WorkspaceToolDirectorySkeletonLine(
+                                type.bodySmall.lineHeight,
+                                Modifier.width(156.dp),
+                            )
+                        }
+                    }
+                    OkouSkeletonBlock(
+                        Modifier.fillMaxWidth().height(OkouControl.minimumTarget),
+                        cornerRadius = OkouRadius.control,
+                    )
+                }
             }
         }
     }
@@ -1190,9 +1350,15 @@ private fun ComputersDirectoryEmpty(
     viewportHeight: Dp,
     layout: ContentIllustrationLayout,
     modifier: Modifier = Modifier,
+    detail: Int? = null,
+    @DrawableRes icon: Int = ContentEmptyIcon,
+    picture: (@Composable () -> Unit)? = null,
     action: Int? = null,
+    primaryAction: Boolean = false,
     onAction: () -> Unit = {},
 ) {
+    // As iOS: an empty state's recovery is an outline action; connecting the first computer is
+    // the page's one commit and takes the primary fill.
     val recovery: (@Composable () -> Unit)? =
         if (action == null) null
         else {
@@ -1201,7 +1367,9 @@ private fun ComputersDirectoryEmpty(
                     label = stringResource(action),
                     modifier = modifier,
                     onClick = onAction,
-                    treatment = OkouActionTreatment.Text,
+                    treatment =
+                        if (primaryAction) OkouActionTreatment.Primary
+                        else OkouActionTreatment.Outline,
                 )
             }
         }
@@ -1210,6 +1378,9 @@ private fun ComputersDirectoryEmpty(
         viewportHeight = viewportHeight,
         modifier = Modifier.padding(horizontal = 16.dp),
         illustrationLayout = layout,
+        supportingText = detail,
+        icon = icon,
+        picture = picture,
         action = recovery,
     )
 }
@@ -1246,8 +1417,8 @@ internal fun RemoteDeviceStatusText(
         }
     val inlineContent =
         remember(dotColor, density) {
-            val dotWidth = with(density) { 12.dp.toSp() }
-            val dotHeight = with(density) { 7.dp.toSp() }
+            val dotWidth = with(density) { (OkouSpace.six + OkouSpace.six).toSp() }
+            val dotHeight = with(density) { OkouSpace.six.toSp() }
             mapOf(
                 dotId to
                     InlineTextContent(
@@ -1258,7 +1429,7 @@ internal fun RemoteDeviceStatusText(
                         ),
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                            Box(Modifier.size(7.dp).background(dotColor, CircleShape))
+                            Box(Modifier.size(OkouSpace.six).background(dotColor, CircleShape))
                         }
                     },
             )
@@ -1273,3 +1444,18 @@ internal fun RemoteDeviceStatusText(
         overflow = overflow,
     )
 }
+
+/**
+ * iOS `ComputerStatus`: a 6 dp dot, status green when the computer is online and muted in every
+ * other state; the text beside it always names the state. Shared computers show no dot.
+ */
+@Composable
+internal fun remoteDeviceStatusDotColor(
+    device: RemoteDeviceItem,
+    presence: RemoteDeviceHostPresence?,
+): Color? =
+    when {
+        device.sharedWithMe -> null
+        presence?.state == RemoteDeviceHostLiveState.Online -> LocalOkouColors.current.success
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }

@@ -9,6 +9,7 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationShareChrome
 import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.rememberWorkspacePageState
 import androidx.activity.ComponentActivity
@@ -34,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -291,7 +293,7 @@ internal class WorkspacePageMotionTest {
     }
 
     @Test
-    fun imageOpeningAndInterruptedCloseRemainCenteredInLtr() {
+    fun aPreviewRisesOverItsSourceAndAnInterruptedOneLeavesDownward() {
         val preview = mutableStateOf(false)
         compose.setContent {
             OkouTheme(false) {
@@ -302,14 +304,13 @@ internal class WorkspacePageMotionTest {
                         artifactPreviewTransition(
                             if (opening) WorkspacePageDirection.Push
                             else WorkspacePageDirection.Pop,
-                            openingImage = true,
                         )
                     },
-                ) { image ->
+                ) { opened ->
                     Box(
                         Modifier.fillMaxSize()
-                            .background(if (image) Color.Blue else Color.Red)
-                            .testTag(if (image) "viewer" else "source")
+                            .background(if (opened) Color.Blue else Color.Red)
+                            .testTag(if (opened) "viewer" else "source")
                             .clickable {},
                     )
                 }
@@ -318,22 +319,21 @@ internal class WorkspacePageMotionTest {
         compose.runWithManualClock {
             assertEquals(Color.Red, pixels("viewport").center())
             compose.runOnIdle { preview.value = true }
-            val opening = transitionFrame("viewport") { it.blue in 0.05f..0.95f }
-            assertEquals(Color.Red, opening[0, opening.height / 2])
-            assertEquals(Color.Red, opening[opening.width - 1, opening.height / 2])
+            // The page covers the middle on its way up, while its source still shows above it.
+            val opening = transitionFrame("viewport") { it.blue > 0.95f }
+            assertEquals(0f, opening[opening.width / 2, 0].blue)
+            assertEquals(Color.Blue, opening[0, opening.height - 1])
+            assertEquals(Color.Blue, opening[opening.width - 1, opening.height - 1])
             compose.onNodeWithTag("source").assertDoesNotExist()
 
             compose.runOnIdle { preview.value = false }
             compose.mainClock.advanceTimeByFrame()
             compose.onNodeWithTag("viewer").assertDoesNotExist()
-            val reversing = pixels("viewport").center().blue
-            assertTrue(
-                "Expected the live opening to reverse, saw $reversing",
-                reversing in 0.05f..0.95f,
-            )
             compose.mainClock.advanceTimeBy(48)
-            assertTrue(pixels("viewport").center().blue < reversing)
-            compose.mainClock.advanceTimeBy(OkouMotion.Short4.toLong())
+            val leaving = pixels("viewport")
+            assertEquals(0f, leaving[leaving.width / 2, 0].blue)
+            assertEquals(Color.Blue, leaving[leaving.width / 2, leaving.height - 1])
+            compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis.toLong())
             assertEquals(Color.Red, pixels("viewport").center())
         }
     }
@@ -428,6 +428,8 @@ internal class WorkspacePageMotionTest {
             compose.runOnIdle {
                 scale.floatValue = 0f
                 search.selectType(WorkspaceSearchType.Artifacts)
+                // The held clock does not deliver a write made outside of composition by itself.
+                Snapshot.sendApplyNotifications()
             }
             compose.mainClock.advanceTimeBy(32)
             artifacts.assertIsSelected()
@@ -580,13 +582,12 @@ internal class WorkspacePageMotionTest {
                     listState = listState,
                     undoReturnFocus = undoReturnFocus,
                     newChat = {},
-                    showInbox = {},
+                    selectFilter = {},
                     selectedChatId = null,
                     wide = false,
                     newChatEnabled = true,
                     chatActionsEnabled = true,
                     cachedRowsOpen = false,
-                    startupSyncStale = false,
                     startupPending = false,
                     startupRecovery = null,
                     feedback = {},

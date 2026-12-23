@@ -87,7 +87,8 @@ internal class WorkspaceSearchPredictiveBackTest {
     @Test
     fun cancelKeepsSelectionFocusAndScrollWhileHomeFadesInAsPixels() {
         render(open = false)
-        val collapsed = compose.onNodeWithTag("entry").getUnclippedBoundsInRoot()
+        // Home draws no field; its empty slot is where the search field grows from.
+        val collapsed = fieldSlotBounds()
         open()
         query.performTextReplacement("launch agenda")
         query.performTextInputSelection(TextRange(2, 6))
@@ -126,7 +127,7 @@ internal class WorkspaceSearchPredictiveBackTest {
             drag(0.26f)
             back { backCancelled() }
             step()
-            compose.onNodeWithTag("entry", useUnmergedTree = true).assertExists()
+            compose.onNodeWithTag("avatar", useUnmergedTree = true).assertExists()
             query.performTouchInput { click() }
         }
         query.assertIsFocused()
@@ -142,7 +143,7 @@ internal class WorkspaceSearchPredictiveBackTest {
             val home = awaitHomeAfterRelease()
             assertTrue("Release $release moved to $home", home.width <= release.width + 1.dp)
             assertEquals(1, closes)
-            compose.onNodeWithTag("entry").performTouchInput { click() }
+            compose.onNodeWithTag("avatar").performTouchInput { click() }
             compose.runOnIdle { assertEquals(1, homePresses) }
             step(280)
             assertEquals(Color.Red, bodyPixel())
@@ -323,13 +324,17 @@ internal class WorkspaceSearchPredictiveBackTest {
 
     private fun queryBounds() = query.getUnclippedBoundsInRoot()
 
+    private fun fieldSlotBounds() =
+        compose.onNodeWithTag("workspace_search_field").getUnclippedBoundsInRoot()
+
     private fun back(action: DirectNavigationEventInput.() -> Unit) = compose.runOnIdle {
         input.action()
     }
 
     private fun completeAndAssertClosed() {
         back { backCompleted() }
-        compose.onNodeWithTag("entry").assertIsDisplayed()
+        compose.onNodeWithTag("avatar").assertIsDisplayed()
+        query.assertDoesNotExist()
         assertEquals(1, closes)
     }
 
@@ -392,20 +397,20 @@ internal class WorkspaceSearchPredictiveBackTest {
                                 widthDp = viewport.width,
                                 listWidth = null,
                                 transition = it,
-                                avatar = null,
+                                avatar = {
+                                    Box(
+                                        Modifier.size(24.dp)
+                                            .clickable { homePresses++ }
+                                            .testTag("avatar"),
+                                    )
+                                },
                                 searchBack = {},
-                                field = { mod, live ->
-                                    if (live)
-                                        BasicTextField(
-                                            remember { TextFieldState() },
-                                            mod.testTag("query"),
-                                        )
-                                    else
-                                        Box(
-                                            mod.height(24.dp)
-                                                .clickable { homePresses++ }
-                                                .testTag("entry"),
-                                        )
+                                // The toolbar composes the field only for the search state.
+                                field = { mod, _ ->
+                                    BasicTextField(
+                                        remember { TextFieldState() },
+                                        mod.testTag("query"),
+                                    )
                                 },
                                 actions = {},
                                 liveSearch = searching,
@@ -456,8 +461,8 @@ internal class WorkspaceSearchPredictiveBackTest {
     private fun awaitHomeAfterRelease(): DpRect {
         repeat(5) {
             step()
-            if (compose.onAllNodesWithTag("entry").fetchSemanticsNodes().isNotEmpty()) {
-                return compose.onNodeWithTag("entry").getUnclippedBoundsInRoot()
+            if (compose.onAllNodesWithTag("avatar").fetchSemanticsNodes().isNotEmpty()) {
+                return fieldSlotBounds()
             }
         }
         error("Home did not become live after Back")

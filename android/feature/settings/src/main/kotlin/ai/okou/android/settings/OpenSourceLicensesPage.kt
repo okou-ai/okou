@@ -6,41 +6,43 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.ObserveCommittedSearchInput
-import ai.okou.android.OkouSegmentedItem
+import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.PreserveReturnRowPosition
-import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.SettingsDetailRow
+import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouGroupedItem
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.feature.settings.R
+import ai.okou.android.pageBottomInset
+import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.rememberDirectoryReturnFocus
 import ai.okou.android.state.rememberLicenseDetailId
 import ai.okou.android.state.rememberLicenseSearchInput
+import ai.okou.android.topScrollEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -56,9 +58,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
 @Stable
@@ -107,7 +107,10 @@ fun OpenSourceLicensesReadStatus(failed: Boolean) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val frame = Modifier.widthIn(max = 720.dp).fillMaxWidth()
         if (failed) {
-            ContentReadFailure(R.string.settings_licenses_unavailable, frame.fillMaxSize())
+            ContentReadFailure(
+                R.string.settings_licenses_unavailable,
+                frame.fillMaxSize().pageBottomInset(),
+            )
         } else {
             val visible = rememberPreparationSkeleton(preparing = true)
             Box(frame.padding(16.dp)) { SettingsPlaceholder(visible = visible) }
@@ -166,12 +169,18 @@ fun OpenSourceLicensesList(visit: OpenSourceLicensesVisit, open: () -> Unit) {
                     },
                 modifier = Modifier.padding(horizontal = 16.dp).focusRequester(searchFocus),
             )
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                val viewport = maxHeight
+            val bottomInset = rememberPageBottomInset()
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).then(bottomInset.modifier)) {
+                val viewport = maxHeight - bottomInset.height
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .topScrollEdge(
+                                LocalOkouColors.current.groupedBackground,
+                                visit.position,
+                            ),
                     state = visit.position,
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    contentPadding = bottomInset.contentPadding(bottom = 24.dp),
                 ) {
                     if (entries.isEmpty()) {
                         item {
@@ -186,7 +195,8 @@ fun OpenSourceLicensesList(visit: OpenSourceLicensesVisit, open: () -> Unit) {
                     itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
                         OpenSourceLicenseRow(
                             entry,
-                            SegmentedRowPosition(index, entries.size),
+                            index,
+                            entries.size,
                             modifier =
                                 if (entry.id == returnRow?.key)
                                     Modifier.focusRequester(rowFocus)
@@ -208,7 +218,8 @@ fun OpenSourceLicensesList(visit: OpenSourceLicensesVisit, open: () -> Unit) {
 @Composable
 private fun OpenSourceLicenseRow(
     entry: OpenSourceLicenseEntry,
-    position: SegmentedRowPosition,
+    index: Int,
+    count: Int,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
@@ -216,18 +227,15 @@ private fun OpenSourceLicenseRow(
     val supporting =
         entry.version?.let { stringResource(UiR.string.artifact_metadata, it, licenses) }
             ?: licenses
-    OkouSegmentedItem(
-        position = position,
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 72.dp),
-        supportingContent = {
-            Text(supporting, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        },
-        trailingContent = {
-            Icon(painterResource(UiR.drawable.okou_ic_chevron_right), null, Modifier.size(24.dp))
-        },
-        content = { Text(entry.name) },
-    )
+    OkouGroupedItem(index, count, Modifier.padding(horizontal = OkouControl.pageInset)) {
+        SettingsRow(
+            entry.name,
+            leading = null,
+            modifier = modifier,
+            supportingText = supporting,
+            onClick = onClick,
+        )
+    }
 }
 
 @Composable
@@ -258,14 +266,14 @@ fun OpenSourceLicenseDetail(
                     else R.string.settings_license_source,
                 ),
                 (if (isMaven) entry.coordinates else entry.sources).joinToString("\n"),
-                valueFontFamily = FontFamily.Monospace,
+                valueFontFamily = OkouMonoFontFamily,
             )
         }
         entry.projectUrl?.let { url ->
-            HorizontalDivider()
+            SettingsDivider(startInset = OkouListDefaults.DividerInset)
             SettingsRow(
                 stringResource(R.string.settings_license_website),
-                leading = {},
+                leading = null,
                 onClick = settingsWebClick(url, snackbar),
                 trailingIcon = UiR.drawable.okou_ic_open_in_new,
             )

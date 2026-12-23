@@ -169,7 +169,32 @@ data class ViewerPageChrome(
     val startupLoading: Boolean? = null,
     val edgeOverlay: (@Composable BoxScope.() -> Unit)? = null,
     val onFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
+    val recovery: ViewerRecovery = ViewerRecovery.None,
 )
+
+/** What a page that cannot show its file offers instead: read it again, or hand the file on. */
+@Stable
+data class ViewerRecovery(
+    val retry: (() -> Unit)? = null,
+    val openWith: (() -> Unit)? = null,
+    val openWithEnabled: Boolean = true,
+) {
+    companion object {
+        val None = ViewerRecovery()
+    }
+}
+
+/** Whether reading again could help; a file that was refused or deleted stays that way. */
+val ArtifactProblem?.canRetry: Boolean
+    get() =
+        when (this) {
+            null,
+            ArtifactProblem.Temporary,
+            ArtifactProblem.Unavailable -> true
+            ArtifactProblem.Denied,
+            ArtifactProblem.Missing,
+            ArtifactProblem.Unsupported -> false
+        }
 
 @Immutable
 data class ViewerPagingFocus(

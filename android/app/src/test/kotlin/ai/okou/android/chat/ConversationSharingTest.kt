@@ -42,7 +42,6 @@ class ConversationSharingTest {
         picker.prepare()
         assertEquals(expected, picker.settled().rows.map { it.message.id })
         picker.toggle(card.id)
-        picker.review()
         picker.create()
         assertEquals(ConversationSharePanel.Link, picker.settled().panel)
         assertEquals(listOf(card.id), service.attempts.last().eventIds)
@@ -163,8 +162,7 @@ class ConversationSharingTest {
         visit.prepare()
         assertEquals(listOf(question.id, reply.id), visit.settled().rows.map { it.message.id })
         visit.toggleAll()
-        visit.review()
-        // A revocation and an arrival while the preview is open cannot change what gets published.
+        // A revocation and an arrival while choosing cannot change what gets published.
         history = transcript(reply, message(10, HistoryRole.User).copy(runId = "next"))
         visit.create()
         val refreshed = visit.settled()
@@ -172,7 +170,6 @@ class ConversationSharingTest {
         assertEquals(setOf(reply.id), refreshed.selected)
         assertNull(refreshed.panel)
         assertEquals(emptyList<CreateConversationShareRequest>(), service.attempts)
-        visit.review()
         visit.create()
         assertEquals(ConversationSharePanel.Link, visit.settled().panel)
         assertEquals(listOf(reply.id), service.attempts.single().eventIds)
@@ -210,7 +207,6 @@ class ConversationSharingTest {
         visit.prepare()
         val _ = visit.settled()
         visit.toggle(prompt.id)
-        visit.review()
         visit.create()
         val unconfirmed = visit.settled()
         assertEquals(ConversationShareProblem.Unconfirmed, unconfirmed.problem)
@@ -219,14 +215,14 @@ class ConversationSharingTest {
         visit.selectAudience(ConversationShareVisibilityAudience.PUBLIC)
         visit.backFromPanel()
         assertEquals(ConversationShareVisibilityAudience.PRIVATE, visit.state.value.audience)
-        assertEquals(ConversationSharePanel.Review, visit.state.value.panel)
+        assertNull(visit.state.value.panel)
         service.failBeforeCreate = false
         service.rejectSize = true
         visit.create()
         val oversized = visit.settled()
         assertEquals(ConversationShareProblem.TooLarge, oversized.problem)
         assertEquals(setOf(prompt.id), oversized.selected)
-        assertEquals(ConversationSharePanel.Review, oversized.panel)
+        assertNull(oversized.panel)
         assertEquals(2, service.attempts.size)
         assertEquals(service.attempts[0], service.attempts[1])
 
@@ -234,9 +230,8 @@ class ConversationSharingTest {
         visit.create()
         assertEquals(ConversationShareProblem.TooLarge, visit.settled().problem)
         assertEquals(2, service.attempts.size)
-        visit.backFromPanel()
         visit.toggle(prompt.id)
-        assertNull(visit.state.value.panel)
+        assertNull(visit.state.value.problem)
         assertEquals(emptySet<String>(), visit.state.value.selected)
     }
 
@@ -374,7 +369,6 @@ class ConversationSharingTest {
         visit.prepare()
         val _ = visit.settled()
         visit.toggleAll()
-        visit.review()
         visit.create()
         return visit to checkNotNull(visit.settled().link)
     }

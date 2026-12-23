@@ -4,18 +4,15 @@
     <string name="voice_message">Mensagem de voz</string>
     <string name="voice_recording">Gravando</string>
     <string name="voice_time">%1$02d / %2$d s</string>
-    <string name="voice_seconds">%1$02d s</string>
     <string name="voice_text">Em texto</string>
     <string name="voice_release_draft">Solte para salvar o rascunho</string>
     <string name="voice_release_text">Solte para transcrever</string>
     <string name="voice_release_send">Solte para enviar</string>
-    <string name="voice_stop">Parar e salvar o rascunho de voz</string>
-    <string name="voice_play">Reproduzir mensagem de voz</string>
-    <string name="voice_pause">Pausar mensagem de voz</string>
-    <string name="voice_delete">Excluir rascunho de voz</string>
+    <string name="voice_play">Reproduzir gravação de voz</string>
+    <string name="voice_pause">Pausar gravação de voz</string>
+    <string name="voice_delete">Remover rascunho de voz</string>
     <string name="voice_clip">Clipe %1$d de %2$d</string>
-    <string name="voice_converting">Transcrevendo…</string>
-    <string name="voice_dismiss">Fechar</string>
+    <string name="voice_converting">Preparando o texto…</string>
     <string name="voice_permission">Permita o acesso ao microfone para gravar.</string>
     <string name="voice_hold_again">Pressione o microfone novamente e segure.</string>
     <string name="voice_record_failed">Falha ao gravar. Tente novamente.</string>
@@ -29,4 +26,10 @@
     <string name="dictation_no_speech">Nenhuma fala detectada.</string>
     <string name="dictation_failed">Falha na transcrição.</string>
     <string name="dictation_changed">O texto mudou.</string>
+    <string name="voice_discard">Descartar gravação</string>
+    <string name="voice_send_recording">Enviar gravação</string>
+    <string name="voice_transcribe">Transcrever gravação</string>
+    <string name="voice_uploading">Enviando a gravação…</string>
+    <string name="voice_loading">Carregando gravação de voz</string>
+    <string name="voice_retry">Tentar novamente a gravação de voz</string>
 </resources>

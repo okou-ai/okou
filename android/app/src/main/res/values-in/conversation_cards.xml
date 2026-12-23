@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="result_slides">Slide</string>
+    <string name="result_document">Dokumen</string>
+    <string name="result_spreadsheet">Spreadsheet</string>
+    <string name="result_preview">Pratinjau %1$s</string>
+    <string name="result_loading_preview">Memuat pratinjau</string>
+    <string name="result_load_preview">Ketuk untuk memuat pratinjau</string>
+    <string name="result_download_preview">Ketuk untuk mengunduh pratinjau</string>
+    <string name="result_retry_preview">Coba pratinjau lagi</string>
+    <string name="result_unavailable">Tidak tersedia lagi</string>
+    <string name="result_deliverables">Hasil</string>
+    <string name="result_deliverables_count">Hasil (%1$d)</string>
+    <string name="result_view_all">Lihat semua</string>
+    <plurals name="result_images">
+        <item quantity="other">%1$d gambar</item>
+    </plurals>
+    <string name="result_denied">Tidak ada akses</string>
+    <string name="approval_permissions_requested">Izin yang diminta</string>
+    <string name="approval_connector_permissions">Izin %1$s</string>
+    <string name="approval_permission_request">Permintaan izin</string>
+    <string name="approval_service">Layanan</string>
+    <string name="approval_permission">Izin</string>
+    <string name="approval_endpoint">Endpoint</string>
+    <string name="approval_member">Anggota</string>
+</resources>

@@ -181,4 +181,10 @@
     <string name="artifact_table_sorted_ascending">आरोही क्रम में क्रमबद्ध</string>
     <string name="artifact_table_sorted_descending">अवरोही क्रम में क्रमबद्ध</string>
     <string name="artifact_table_not_sorted">क्रमबद्ध नहीं</string>
+    <string name="artifact_details">जानकारी</string>
+    <string name="artifact_details_kind">प्रकार</string>
+    <string name="artifact_details_created">बनाया गया</string>
+    <string name="artifact_details_access">ऐक्सेस</string>
+    <string name="artifact_details_source">मूल बातचीत</string>
+    <string name="artifact_website_no_cover">इस वेबसाइट के लिए कोई झलक उपलब्ध नहीं है</string>
 </resources>

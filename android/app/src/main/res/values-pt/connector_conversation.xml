@@ -2,7 +2,6 @@
 <resources>
     <string name="chat_connector_member_approval">Aprovar conta do conector</string>
     <string name="chat_connector_member_scope">A aprovação se aplica a esta conta em todos os chats deste espaço de trabalho.</string>
-    <string name="chat_connector_review_permissions">Revisar permissões do conector</string>
     <string name="chat_connector_permission_count">Permissões solicitadas: %1$d</string>
     <string name="chat_connector_review">Revisar</string>
     <string name="chat_connector_currently_allowed">Permitido no momento</string>

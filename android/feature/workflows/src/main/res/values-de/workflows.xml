@@ -3,7 +3,7 @@
     <string name="workflow_add_automation">Automatisierung hinzufügen</string>
     <string name="workflow_automations">Automatisierungen</string>
     <string name="workflow_last_run">Letzte Ausführung · %1$s</string>
-    <string name="workflow_view_rule">Regel ansehen</string>
+    <string name="workflow_view_rule">Automatisierung ansehen</string>
     <string name="workflow_run_now">Jetzt ausführen</string>
     <string name="workflow_queueing">Wird eingereiht</string>
     <string name="workflow_queued">Zur Warteschlange hinzugefügt</string>
@@ -13,8 +13,8 @@
     <string name="workflow_calendar_id">Kalender-ID</string>
     <string name="workflow_chat">Chat</string>
     <string name="workflow_chat_finished">Chat-Ausführung beendet</string>
-    <string name="workflow_connect_provider">Verbinde %1$s, um die Regel zu aktivieren.</string>
-    <string name="workflow_create_uncertain">Erstellung konnte nicht bestätigt werden. Schließe den Editor und prüfe die Regeln, bevor du es erneut versuchst.</string>
+    <string name="workflow_connect_provider">Verbinde %1$s, um die Automatisierung zu aktivieren.</string>
+    <string name="workflow_create_uncertain">Erstellung konnte nicht bestätigt werden. Schließe den Editor und prüfe deine Automatisierungen, bevor du es erneut versuchst.</string>
     <string name="workflow_daily">Täglich</string>
     <string name="workflow_daily_schedule">Täglich um %1$s</string>
     <string name="workflow_edit_automation">Automatisierung bearbeiten</string>
@@ -48,7 +48,7 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">Anweisungen</string>
     <string name="workflow_instructions_heading">Workflow-Anweisungen</string>
-    <string name="workflow_rules_load_failed">Auslöseregeln konnten nicht geladen werden.</string>
+    <string name="workflow_rules_load_failed">Automatisierungen konnten nicht geladen werden.</string>
     <string name="workflow_mail_from_contains">Absender enthält %1$s</string>
     <string name="workflow_mail_field_body">Nachrichtentext</string>
     <string name="workflow_mail_field_cc">Cc</string>
@@ -77,7 +77,7 @@
     <string name="workflow_name">Anzeigename</string>
     <string name="workflow_name_required">Gib einen Anzeigenamen ein.</string>
     <string name="workflow_field_too_long">Verwende höchstens %1$s Zeichen.</string>
-    <string name="workflow_connect_to_save">Zum Speichern dieser Regel ist eine Verbindung mit %1$s erforderlich.</string>
+    <string name="workflow_connect_to_save">Zum Speichern dieser Automatisierung ist eine Verbindung mit %1$s erforderlich.</string>
     <string name="workflow_needs_connection">Verbindung erforderlich</string>
     <string name="workflow_new">Neu</string>
     <string name="workflow_next_run">Nächste Ausführung · %1$s</string>
@@ -91,10 +91,10 @@
     <string name="workflow_pause">Pausieren</string>
     <string name="workflow_paused">Automatisierungen pausiert</string>
     <string name="workflow_purpose">Zweck</string>
-    <string name="workflow_resume_provider">Verbinde %1$s, um diese Regel fortzusetzen.</string>
+    <string name="workflow_resume_provider">Verbinde %1$s, um diese Automatisierung fortzusetzen.</string>
     <string name="workflow_refresh_failed">Aktualisierung fehlgeschlagen. Die zuletzt geladenen Daten werden angezeigt.</string>
     <string name="workflow_rule_paused">Pausiert</string>
-    <string name="workflow_rule_stays_paused">Die Regel bleibt pausiert, bis du sie aktivierst.</string>
+    <string name="workflow_rule_stays_paused">Die Automatisierung bleibt pausiert, bis du sie aktivierst.</string>
     <string name="workflow_rule_timezone">Zeitzone · %1$s</string>
     <string name="workflow_schedule">Zeitplan</string>
     <string name="workflow_scope_filter">Nach Workflow-Bereich filtern</string>
@@ -108,20 +108,20 @@
     <string name="workflow_time">Uhrzeit</string>
     <string name="workflow_transcript">Google-Meet-Transkript verfügbar</string>
     <string name="workflow_trigger">Auslöser</string>
-    <string name="workflow_trigger_rules">Auslöseregeln</string>
+    <string name="workflow_trigger_rules">Deine Automatisierungen</string>
     <string name="workflow_unavailable">Workflow nicht verfügbar</string>
     <string name="workflow_use_in_chat">Im Chat verwenden</string>
     <string name="workflow_view_connection">Verbindungen ansehen</string>
     <string name="workflow_webhook">Webhook empfangen</string>
-    <string name="workflow_rule_id">Regel-ID</string>
+    <string name="workflow_rule_id">Automatisierungs-ID</string>
     <string name="workflow_weekday_schedule">Werktags um %1$s</string>
     <string name="workflow_weekdays">Werktags</string>
     <plurals name="workflow_enabled_count">
         <item quantity="one">%d Automatisierung aktiv</item>
         <item quantity="other">%d Automatisierungen aktiv</item>
     </plurals>
-    <string name="workflow_rule_change_failed">Diese Regel konnte nicht geändert werden.</string>
-    <string name="workflow_rule_network_failed">Diese Regel konnte nicht geändert werden. Prüfe deine Verbindung und versuche es erneut.</string>
+    <string name="workflow_rule_change_failed">Diese Automatisierung konnte nicht geändert werden.</string>
+    <string name="workflow_rule_network_failed">Diese Automatisierung konnte nicht geändert werden. Prüfe deine Verbindung und versuche es erneut.</string>
     <string name="workflow_write_conflict">Dieser Workflow wurde während des Speicherns geändert. Deine Änderungen bleiben erhalten.</string>
     <string name="workflow_catalog_refresh_failed">Das Workflow-Verzeichnis konnte nicht aktualisiert werden. Geladene Workflows werden angezeigt.</string>
     <string name="workflow_rule_checking">Ergebnis wird überprüft…</string>

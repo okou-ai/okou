@@ -3,7 +3,6 @@
     <string name="artifact_scope_reply_content">Reply content</string>
     <string name="artifact_scope_message_attachments">Message attachments</string>
     <string name="artifact_scope_unsent_images">Unsent images</string>
-    <string name="artifact_search">Search artifacts</string>
     <string name="artifact_return_list">Back to artifacts</string>
     <string name="artifact_return_preview">Back to artifact preview</string>
     <string name="artifact_select_prompt">Select an artifact to preview it</string>

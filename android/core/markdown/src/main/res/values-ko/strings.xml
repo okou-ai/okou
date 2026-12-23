@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_code_generic">코드</string>
-    <string name="conversation_mermaid_show_source">소스 보기</string>
-    <string name="conversation_mermaid_hide_source">소스 숨기기</string>
     <string name="conversation_mermaid_unavailable">이 다이어그램을 표시할 수 없습니다</string>
     <string name="conversation_mermaid_diagram">Mermaid 다이어그램</string>
     <string name="conversation_mermaid_open">Mermaid 다이어그램 열기</string>
@@ -17,4 +14,7 @@
     <string name="conversation_table">표</string>
     <string name="conversation_task_completed">완료됨</string>
     <string name="conversation_task_incomplete">미완료</string>
+    <string name="conversation_mermaid_caption">다이어그램</string>
+    <string name="conversation_mermaid_source">다이어그램 소스</string>
+    <string name="conversation_mermaid_copy_source">다이어그램 소스 복사</string>
 </resources>

@@ -8,6 +8,7 @@
     <string name="settings_tools">Tools</string>
     <string name="settings_my_okou">My Okou</string>
     <string name="settings_about">About</string>
+    <string name="settings_support">Support</string>
     <string name="artifact_today">Today</string>
     <string name="artifact_yesterday">Yesterday</string>
     <string name="artifact_link_current_access">Current access · %1$s</string>
@@ -23,7 +24,7 @@
     <string name="chat_more_actions" tools:ignore="UnusedResources">More actions</string>
     <string name="chat_rename_save_failed" tools:ignore="UnusedResources">Couldn’t save. Your changes are kept.</string>
     <string name="chat_search_all" tools:ignore="UnusedResources">All</string>
-    <string name="chat_search_no_results" tools:ignore="UnusedResources">No matching results</string>
+    <string name="chat_search_no_results" tools:ignore="UnusedResources">No results</string>
     <string name="connector_accounts_failed" tools:ignore="UnusedResources">Couldn’t load accounts.</string>
     <string name="instructions_save" tools:ignore="UnusedResources">Save</string>
     <string name="settings_saving" tools:ignore="UnusedResources">Saving…</string>
@@ -85,4 +86,10 @@
     <string name="okou_access_only_me" tools:ignore="UnusedResources">Only me</string>
     <string name="okou_access_who_can_access" tools:ignore="UnusedResources">Who can access</string>
     <string name="okou_action_reconnect" tools:ignore="UnusedResources">Reconnect</string>
+    <string name="okou_action_select">Select</string>
+    <string name="conversation_action_done">Done</string>
+    <string name="conversation_approval_waiting">Waiting for your confirmation</string>
+    <string name="conversation_approval_loading">Loading request…</string>
+    <string name="conversation_approval_continues">The chat will continue after confirmation.</string>
+    <string name="conversation_action_cancel_request">Cancel request</string>
 </resources>

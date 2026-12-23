@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -24,10 +25,12 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -37,6 +40,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -130,28 +134,63 @@ class ModelAccountQuotaUiTest {
             )
         setAccountContent { state }
 
-        listOf("5-hour quota", "80%", "Weekly quota", "60%", "Fable weekly quota", "45%").forEach {
-            compose.onNodeWithText(it).assertIsDisplayed()
-        }
-        compose.onAllNodesWithText("Resets", substring = true).assertCountEquals(3)
+        // Each allowance reads as one element: its name, what is left, and when it resets.
+        listOf(
+                Triple("5-hour limit", "80% remaining", 0.8f),
+                Triple("Weekly limit", "60% remaining", 0.6f),
+                Triple("Fable weekly limit", "45% remaining", 0.45f),
+            )
+            .forEach { (label, left, fraction) ->
+                compose
+                    .onNode(hasText(label) and hasText(left) and hasText("Resets", true))
+                    .assertIsDisplayed()
+                    .assertRangeInfoEquals(ProgressBarRangeInfo(fraction, 0f..1f))
+            }
 
-        val shortBar =
-            compose.onNodeWithContentDescription("5-hour quota").getUnclippedBoundsInRoot()
-        val weeklyBar =
-            compose.onNodeWithContentDescription("Weekly quota").getUnclippedBoundsInRoot()
-        val fableBar =
-            compose.onNodeWithContentDescription("Fable weekly quota").getUnclippedBoundsInRoot()
-        val fableLabel = compose.onNodeWithText("Fable weekly quota").getUnclippedBoundsInRoot()
+        val shortBar = compose.onNodeWithText("5-hour limit").getUnclippedBoundsInRoot()
+        val weeklyBar = compose.onNodeWithText("Weekly limit").getUnclippedBoundsInRoot()
+        val fableBar = compose.onNodeWithText("Fable weekly limit").getUnclippedBoundsInRoot()
 
-        assertTrue(shortBar.right <= weeklyBar.left)
-        assertTrue(fableLabel.top >= shortBar.bottom)
-        assertTrue(fableLabel.top >= weeklyBar.bottom)
+        // As iOS draws allowances: one full-width meter per row, shortest window first.
+        assertTrue(shortBar.bottom <= weeklyBar.top)
+        assertTrue(fableBar.top >= weeklyBar.bottom)
+        assertEquals(shortBar.left, weeklyBar.left)
         assertEquals(shortBar.left, fableBar.left)
+        assertEquals(shortBar.right, weeklyBar.right)
         assertEquals(weeklyBar.right, fableBar.right)
     }
 
     @Test
-    fun fourQuotaWindowsRenderInTwoByTwoGridAndStackAtNarrowLargeFont() {
+    fun resetTimesCountDownWithinADayAndNameTheWeekdayAfterIt() {
+        val deviceZone = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+        try {
+            assertResetLabels()
+        } finally {
+            TimeZone.setDefault(deviceZone)
+        }
+    }
+
+    private fun assertResetLabels() {
+        val state = mutableStateOf(claudeState(weekly = null))
+        setAccountContent { state.value }
+        fun assertReset(resetAt: String, label: String) {
+            compose.runOnIdle {
+                state.value = claudeState(fiveHour(20.0, resetAt), weekly = null)
+            }
+            compose.onNodeWithText(label).assertIsDisplayed()
+        }
+
+        assertReset("2025-12-06T05:46:00Z", "Resets soon")
+        assertReset("2025-12-06T05:47:00Z", "Resets soon")
+        assertReset("2025-12-06T07:57:40Z", "Resets in 2 hr, 11 min")
+        assertReset("2025-12-09T12:00:00Z", "Resets Tue 12:00 PM")
+        // Past a week a weekday would name the wrong day.
+        assertReset("2025-12-20T12:00:00Z", "Resets Dec 20, 12:00 PM")
+    }
+
+    @Test
+    fun fourQuotaWindowsStackFullWidthAtWideAndNarrowLargeFont() {
         val width = mutableIntStateOf(360)
         val fontScale = mutableFloatStateOf(1.0f)
         val state =
@@ -189,30 +228,24 @@ class ModelAccountQuotaUiTest {
         }
 
         val labels =
-            listOf("5-hour quota", "Weekly quota", "Fable weekly quota", "Sonnet weekly quota")
-        val wideBars = labels.map {
-            compose.onNodeWithContentDescription(it).getUnclippedBoundsInRoot()
+            listOf("5-hour limit", "Weekly limit", "Fable weekly limit", "Sonnet weekly limit")
+        val wideBars = labels.map { compose.onNodeWithText(it).getUnclippedBoundsInRoot() }
+        wideBars.zipWithNext().forEach { (prev, next) -> assertTrue(prev.bottom <= next.top) }
+        wideBars.drop(1).forEach { bar ->
+            assertEquals(wideBars[0].left, bar.left)
+            assertEquals(wideBars[0].right, bar.right)
         }
-        val fableLabelWide = compose.onNodeWithText("Fable weekly quota").getUnclippedBoundsInRoot()
-        assertTrue(wideBars[0].right <= wideBars[1].left)
-        assertTrue(wideBars[2].right <= wideBars[3].left)
-        assertTrue(fableLabelWide.top >= wideBars[0].bottom)
-        assertEquals(wideBars[0].left, wideBars[2].left)
-        assertEquals(wideBars[1].right, wideBars[3].right)
 
         compose.runOnIdle {
             width.intValue = 320
             fontScale.floatValue = 2.0f
         }
-        val stackedBars = labels.map {
-            compose.onNodeWithContentDescription(it).getUnclippedBoundsInRoot()
-        }
-        val stackedLabels = labels.map { compose.onNodeWithText(it).getUnclippedBoundsInRoot() }
+        val stackedBars = labels.map { compose.onNodeWithText(it).getUnclippedBoundsInRoot() }
         stackedBars.drop(1).forEach { bar ->
             assertEquals(stackedBars[0].left, bar.left)
             assertEquals(stackedBars[0].right, bar.right)
         }
-        stackedLabels.zipWithNext().forEach { (prev, next) -> assertTrue(prev.bottom <= next.top) }
+        stackedBars.zipWithNext().forEach { (prev, next) -> assertTrue(prev.bottom <= next.top) }
         labels.forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
     }
 
@@ -228,9 +261,9 @@ class ModelAccountQuotaUiTest {
             )
         setAccountContent { state.value }
 
-        compose.onNodeWithText("80%").assertIsDisplayed()
-        compose.onNodeWithText("60%").assertIsDisplayed()
-        compose.onAllNodesWithText("0%").assertCountEquals(1)
+        compose.onNodeWithText("80% remaining").assertIsDisplayed()
+        compose.onNodeWithText("60% remaining").assertIsDisplayed()
+        compose.onAllNodesWithText("Limit reached").assertCountEquals(1)
 
         compose.runOnIdle {
             state.value =
@@ -240,9 +273,9 @@ class ModelAccountQuotaUiTest {
                     modelWindows = listOf(modelWindow("fable", "Fable", 45.0)),
                 )
         }
-        compose.onAllNodesWithText("0%").assertCountEquals(3)
-        compose.onNodeWithText("80%").assertDoesNotExist()
-        compose.onNodeWithText("55%").assertDoesNotExist()
+        compose.onAllNodesWithText("Limit reached").assertCountEquals(3)
+        compose.onNodeWithText("80% remaining").assertDoesNotExist()
+        compose.onNodeWithText("55% remaining").assertDoesNotExist()
     }
 
     @Test
@@ -250,20 +283,17 @@ class ModelAccountQuotaUiTest {
         val state = mutableStateOf(claudeState(fiveHour = fiveHour(25.0), weekly = weekly(50.0)))
         setAccountContent { state.value }
 
-        val shortDual =
-            compose.onNodeWithContentDescription("5-hour quota").getUnclippedBoundsInRoot()
-        val weeklyDual =
-            compose.onNodeWithContentDescription("Weekly quota").getUnclippedBoundsInRoot()
-        assertTrue(shortDual.right <= weeklyDual.left)
-        compose.onNodeWithText("Fable weekly quota").assertDoesNotExist()
+        val shortDual = compose.onNodeWithText("5-hour limit").getUnclippedBoundsInRoot()
+        val weeklyDual = compose.onNodeWithText("Weekly limit").getUnclippedBoundsInRoot()
+        assertTrue(shortDual.bottom <= weeklyDual.top)
+        compose.onNodeWithText("Fable weekly limit").assertDoesNotExist()
 
         compose.runOnIdle {
             state.value =
                 claudeState(fiveHour = null, weekly = weekly(50.0), modelWindows = emptyList())
         }
-        compose.onNodeWithContentDescription("5-hour quota").assertDoesNotExist()
-        val weeklySingle =
-            compose.onNodeWithContentDescription("Weekly quota").getUnclippedBoundsInRoot()
+        compose.onNodeWithText("5-hour limit").assertDoesNotExist()
+        val weeklySingle = compose.onNodeWithText("Weekly limit").getUnclippedBoundsInRoot()
         assertEquals(shortDual.left, weeklySingle.left)
         assertEquals(weeklyDual.right, weeklySingle.right)
     }

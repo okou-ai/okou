@@ -1,9 +1,9 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouMonoFontFamily
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
@@ -1144,7 +1144,8 @@ private fun renderMarkdownNode(
             }
 
             override fun visit(node: StrongEmphasis) {
-                pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
+                // Web and iOS set strong text in semibold, the heading weight.
+                pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold))
                 visitChildren(node)
                 pop()
             }
@@ -1156,10 +1157,14 @@ private fun renderMarkdownNode(
             }
 
             override fun visit(node: Code) {
-                pushStyle(SpanStyle(fontFamily = FontFamily.Monospace))
+                // Web `.wmde-markdown code`: 85 % monospace; the chip is drawn behind the span.
+                pushStyle(InlineCodeStyle)
                 val start = length
                 append(node.literal)
                 pop()
+                if (node.literal.isNotEmpty()) {
+                    addStringAnnotation(ConversationInlineCodeAnnotation, "", start, length)
+                }
                 if (showColors && isExactHexRgbColor(node.literal)) {
                     addStringAnnotation(ConversationColorAnnotation, node.literal, start, length)
                 }
@@ -1174,7 +1179,7 @@ private fun renderMarkdownNode(
             }
 
             private fun code(text: String) {
-                builder.pushStyle(SpanStyle(fontFamily = FontFamily.Monospace))
+                builder.pushStyle(SpanStyle(fontFamily = OkouMonoFontFamily))
                 builder.append(text)
                 builder.pop()
                 builder.append("\n")
@@ -1442,9 +1447,14 @@ private fun renderMarkdownNode(
     )
 }
 
+/** Marks an inline code span, so the text that shows it can draw the web's code chip. */
+const val ConversationInlineCodeAnnotation = "conversation-inline-code"
+
+private val InlineCodeStyle = SpanStyle(fontFamily = OkouMonoFontFamily, fontSize = 0.85.em)
+
 private fun SafeHtmlKind.spanStyle(): SpanStyle =
     when (this) {
-        SafeHtmlKind.Bold -> SpanStyle(fontWeight = FontWeight.Bold)
+        SafeHtmlKind.Bold -> SpanStyle(fontWeight = FontWeight.SemiBold)
         SafeHtmlKind.Italic -> SpanStyle(fontStyle = FontStyle.Italic)
         SafeHtmlKind.Strikethrough -> SpanStyle(textDecoration = TextDecoration.LineThrough)
         SafeHtmlKind.Superscript ->
@@ -1452,7 +1462,7 @@ private fun SafeHtmlKind.spanStyle(): SpanStyle =
         SafeHtmlKind.Subscript ->
             SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.75.em)
         SafeHtmlKind.Keyboard ->
-            SpanStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium)
+            SpanStyle(fontFamily = OkouMonoFontFamily, fontWeight = FontWeight.Medium)
     }
 
 private fun Node.imageDescription(): String =

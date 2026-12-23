@@ -7,6 +7,7 @@
     <string name="settings_tools">Alat</string>
     <string name="settings_my_okou">Okou saya</string>
     <string name="settings_about">Tentang</string>
+    <string name="settings_support">Dukungan</string>
     <string name="artifact_today">Hari ini</string>
     <string name="artifact_yesterday">Kemarin</string>
     <string name="artifact_link_current_access">Akses saat ini · %1$s</string>
@@ -21,7 +22,7 @@
     <string name="chat_more_actions">Tindakan lainnya</string>
     <string name="chat_rename_save_failed">Tidak dapat menyimpan. Perubahan Anda masih tersimpan di formulir.</string>
     <string name="chat_search_all">Semua</string>
-    <string name="chat_search_no_results">Tidak ada hasil yang cocok</string>
+    <string name="chat_search_no_results">Tidak ada hasil</string>
     <string name="connector_accounts_failed">Akun tidak dapat dimuat.</string>
     <string name="instructions_save">Simpan</string>
     <string name="settings_saving">Menyimpan…</string>
@@ -83,4 +84,10 @@
     <string name="okou_access_only_me">Hanya saya</string>
     <string name="okou_access_who_can_access">Siapa yang dapat mengakses</string>
     <string name="okou_action_reconnect">Hubungkan ulang</string>
+    <string name="okou_action_select">Pilih</string>
+    <string name="conversation_action_done">Selesai</string>
+    <string name="conversation_approval_waiting">Menunggu konfirmasi Anda</string>
+    <string name="conversation_approval_loading">Memuat permintaan…</string>
+    <string name="conversation_approval_continues">Chat akan dilanjutkan setelah konfirmasi.</string>
+    <string name="conversation_action_cancel_request">Batalkan permintaan</string>
 </resources>

@@ -4,7 +4,7 @@
     <string name="mail_review_batch">Lot d’e-mails</string>
     <string name="mail_review_no_subject">(Sans objet)</string>
     <string name="mail_review_loading">Chargement du brouillon…</string>
-    <string name="mail_review_draft_status">Brouillon</string>
+    <string name="mail_review_draft_status">Brouillon · non envoyé</string>
     <string name="mail_review_queued">En file d’attente</string>
     <string name="mail_review_queued_detail">En file d’attente pour envoi prochain. Le statut se mettra à jour automatiquement une fois envoyé.</string>
     <string name="mail_review_sent">Envoyé</string>
@@ -32,7 +32,7 @@
         <item quantity="many">%d autres adresses non remises</item>
         <item quantity="other">%d autres adresses non remises</item>
     </plurals>
-    <string name="mail_review_deleted">Supprimé</string>
+    <string name="mail_review_deleted">Ignoré</string>
     <string name="mail_review_unavailable">Brouillon indisponible</string>
     <string name="mail_review_read_failed">Impossible de charger ce brouillon.</string>
     <string name="mail_review_load_failed">Impossible de charger le brouillon</string>
@@ -56,7 +56,7 @@
         <item quantity="many">%1$d sur %2$d envoyés</item>
         <item quantity="other">%1$d sur %2$d envoyés</item>
     </plurals>
-    <string name="mail_review_delete_title">Supprimer le brouillon d’e-mail ?</string>
+    <string name="mail_review_delete_title">Ignorer ce brouillon ?</string>
     <string name="mail_review_delete_description">Le brouillon sera supprimé de votre compte de messagerie.</string>
     <string name="mail_review_detail_unavailable">Les détails du brouillon sont indisponibles.</string>
     <string name="mail_review_inline_image">Image de l’e-mail</string>
@@ -167,4 +167,6 @@
         <item quantity="many">%d ignorés</item>
         <item quantity="other">%d ignorés</item>
     </plurals>
+    <string name="mail_review_status">Statut</string>
+    <string name="mail_review_message">Message</string>
 </resources>

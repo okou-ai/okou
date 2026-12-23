@@ -203,7 +203,7 @@ class WorkspaceFeedbackTimingTest {
         }
 
     @Test
-    fun snackbarResizeKeepsBottomAnchoredAndMessageTopAligned() {
+    fun snackbarResizeKeepsBottomAnchoredAndMessageBetweenRestingOffsets() {
         val snackbar = SnackbarHostState()
         val scale = mutableFloatStateOf(1f)
         val longMessage = "Could not refresh this workspace.\nCheck your connection.\nTry again."
@@ -244,6 +244,9 @@ class WorkspaceFeedbackTimingTest {
         val tallHeight = tallBounds.bottom - tallBounds.top
         val restingBottom = tallBounds.bottom
         val restingTopOffset = longText.getUnclippedBoundsInRoot().top - tallBounds.top
+        // iOS centres a one-line message in the 48 dp row and insets taller text by 2 dp, so each
+        // message has its own resting offset; while resizing, the message stays between the two.
+        var startTopOffset = restingTopOffset
 
         compose.withManualClock {
             fun sampleTransition(
@@ -254,6 +257,7 @@ class WorkspaceFeedbackTimingTest {
             ): List<Dp> {
                 compose.runOnIdle { content.value = content.value.copy(message = message) }
                 compose.waitForIdle()
+                val offsets = mutableListOf<Dp>()
                 return buildList {
                     repeat(6) {
                         compose.mainClock.advanceTimeByFrame()
@@ -266,15 +270,25 @@ class WorkspaceFeedbackTimingTest {
                         )
                         val offset = textNode.getUnclippedBoundsInRoot().top - bounds.top
                         assertTrue(
-                            "Message should stay top-aligned while $phase: expected ~$restingTopOffset, saw $offset",
-                            (!requireNonNegativeTop || offset >= 0.dp) &&
-                                abs(offset.value - restingTopOffset.value) <= 2f,
+                            "Message should not move above the surface while $phase: saw $offset",
+                            !requireNonNegativeTop || offset >= 0.dp,
                         )
+                        offsets += offset
                     }
                 }
                     .also {
                         compose.mainClock.advanceTimeBy(300)
                         compose.waitForIdle()
+                        val settled = surface.getUnclippedBoundsInRoot()
+                        val endTopOffset = textNode.getUnclippedBoundsInRoot().top - settled.top
+                        val low = minOf(startTopOffset, endTopOffset).value - 2f
+                        val high = maxOf(startTopOffset, endTopOffset).value + 2f
+                        assertTrue(
+                            "Message should stay between its resting offsets while $phase: " +
+                                "$startTopOffset -> $endTopOffset, saw $offsets",
+                            offsets.all { it.value in low..high },
+                        )
+                        startTopOffset = endTopOffset
                     }
             }
 

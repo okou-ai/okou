@@ -13,8 +13,8 @@ import ai.okou.android.chat.ConversationActionCardStores
 import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.browserSessionWire
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.jsonResponse
-import ai.okou.android.resolvePalette
 import ai.okou.android.withViewModelStore
 import android.content.Context
 import android.content.Intent
@@ -44,9 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -809,7 +807,7 @@ class AuthenticatedWebScreenTest {
     @Test
     @Config(qualifiers = "en-rUS-w768dp-h720dp-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun supportedCardRenders24dpChevronLaunchesAuthenticatedWebActivityAndRefreshesOnResume() {
+    fun supportedCardRendersChevronLaunchesAuthenticatedWebActivityAndRefreshesOnResume() {
         val reads = AtomicInteger(0)
         ChatListApiFixture().use { api ->
             api.commandResponse = { request ->
@@ -866,15 +864,18 @@ class AuthenticatedWebScreenTest {
                     }
                 }
 
-                compose.waitUntilAtLeastOneExists(hasText("Initial browser"), 5_000)
-                val colors = resolvePalette(OkouColorPalette.DEFAULT, false)
-                val trailingIcon =
-                    compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
-                trailingIcon.assertWidthIsEqualTo(24.dp).assertHeightIsEqualTo(24.dp)
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Initial browser", substring = true),
+                    5_000,
+                )
                 assertTrue(
-                    "In-app trailing chevron should render in OnSurfaceVariant",
-                    colors.onSurfaceVariant.toArgb() in
-                        trailingIcon.captureToImage().toPixelMap().buffer,
+                    "In-app trailing chevron should render in the shared trailing colour",
+                    OkouLightColors.trailingValue.toArgb() in
+                        compose
+                            .onNodeWithTag("browser-session-card")
+                            .captureToImage()
+                            .toPixelMap()
+                            .buffer,
                 )
 
                 compose.onNodeWithTag("browser-session-card").performClick()
@@ -907,7 +908,10 @@ class AuthenticatedWebScreenTest {
                 // BrowserSessionCard's LifecycleResumeEffect refresh.
                 compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
                 compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-                compose.waitUntilAtLeastOneExists(hasText("Refreshed browser"), 5_000)
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Refreshed browser", substring = true),
+                    5_000,
+                )
                 assertEquals(2, reads.get())
             }
         }
@@ -915,7 +919,7 @@ class AuthenticatedWebScreenTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w768dp-h720dp-mdpi")
-    fun mismatchedOriginCardFallsBackTo20dpOpenInNewAndCustomTabs() {
+    fun mismatchedOriginCardFallsBackToCustomTabs() {
         val previewUrl = "https://pr-42-app.vm6.ai/browsers/$CHAT_PERSONAL"
 
         compose.setContent {
@@ -939,10 +943,6 @@ class AuthenticatedWebScreenTest {
             }
         }
 
-        compose
-            .onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
-            .assertWidthIsEqualTo(20.dp)
-            .assertHeightIsEqualTo(20.dp)
         compose.onNodeWithTag("browser-session-card").performClick()
         assertEquals(previewUrl, shadowOf(compose.activity).nextStartedActivity.dataString)
     }

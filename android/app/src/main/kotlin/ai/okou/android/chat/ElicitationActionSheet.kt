@@ -1,13 +1,17 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.okouFormFooterAllowance
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
@@ -45,12 +49,7 @@ internal fun ElicitationActionSheet(
     val locked = entry == FollowupState.Sending
     val submit = stringResource(R.string.elicitation_submit)
     val submitting = stringResource(UiR.string.okou_action_submitting)
-    val questionLabels =
-        ChatQuestionAnswerLabels(
-            yes = stringResource(R.string.elicitation_yes),
-            no = stringResource(R.string.elicitation_no),
-            skipped = stringResource(R.string.elicitation_skipped),
-        )
+    val questionLabels = elicitationAnswerLabels()
     SettingsSheet(
         title = payload.title ?: stringResource(R.string.elicitation_answer),
         onDismiss = onDismiss,
@@ -63,24 +62,40 @@ internal fun ElicitationActionSheet(
         actions = {
             OkouFormFooter(
                 statusLabels = elicitationFormStatusLabels,
-                status = { if (!locked) ElicitationStatus(entry) },
+                status = {
+                    if (!locked) elicitationNote(entry)?.let { ConversationActionNote(it) }
+                },
             ) {
-                OkouFormActions(
-                    cancelLabel = stringResource(UiR.string.settings_cancel),
-                    confirmLabel = if (locked) submitting else submit,
-                    confirm = { model.submit(request, labels = questionLabels) },
-                    cancel = onDismiss,
-                    confirmEnabled = entry.canSend,
-                    cancelEnabled = !locked,
-                    confirmLayoutLabels = listOf(submit, submitting),
-                    confirmPending = locked,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.xs)) {
+                    // Declining and cancelling answer the request too, so they close the form.
+                    OkouFormActions(
+                        cancelLabel = stringResource(R.string.elicitation_decline_answer),
+                        confirmLabel = if (locked) submitting else submit,
+                        confirm = { model.submit(request, labels = questionLabels) },
+                        cancel = {
+                            onDismiss()
+                            model.decline(request, labels = questionLabels)
+                        },
+                        confirmEnabled = entry.canSend,
+                        cancelEnabled = entry.canSend,
+                        confirmLayoutLabels = listOf(submit, submitting),
+                        confirmPending = locked,
+                    )
+                    OkouActionButton(
+                        label = stringResource(UiR.string.conversation_action_cancel_request),
+                        onClick = {
+                            onDismiss()
+                            model.cancelRequest(request)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = entry.canSend,
+                        treatment = OkouActionTreatment.Text,
+                    )
+                }
             }
         },
     ) {
-        payload.source?.let { ConversationActionText(it) }
-        payload.toolContext?.let { ConversationActionText(it) }
-        ConversationActionText(payload.message)
+        ElicitationQuestion(payload)
         LaunchedEffect(editor.validationAttempt) {
             if (editor.validationAttempt == 0) return@LaunchedEffect
             val firstInvalid =

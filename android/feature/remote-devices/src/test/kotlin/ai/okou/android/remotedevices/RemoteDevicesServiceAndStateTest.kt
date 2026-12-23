@@ -44,52 +44,32 @@ class RemoteDevicesServiceAndStateTest {
         val sections = ComputersCatalogSections(mine = listOf(owned), shared = listOf(shared))
         val chats = listOf(ActiveCloudChat("chat-1", "Build"), ActiveCloudChat("chat-2", "Test"))
 
-        // Cloud card (0), My active chats heading (1), chat-1 (2), chat-2 (3), scope hint (4),
-        // My devices heading (5), dev-1 (6), Shared with me heading (7), dev-2 (8).
-        assertEquals(
-            RowPosition(activeCloudChatRowKey("chat-2"), 3),
+        // My computers heading (0), dev-1 (1), Shared with me heading (2), dev-2 (3), cloud card
+        // (4), My active chats heading (5), chat-1 (6), chat-2 (7).
+        fun position(key: String) =
             computersReturnRowPosition(
                 sections = sections,
                 showCloudCard = true,
-                key = activeCloudChatRowKey("chat-2"),
+                key = key,
                 activeChats = chats,
-                showEmptyActiveChats = false,
-                showActiveChatsScopeHint = true,
-            ),
-        )
+            )
+        for ((key, index) in
+            listOf(
+                computerRowKey("dev-1") to 1,
+                computerRowKey("dev-2") to 3,
+                activeCloudChatRowKey("chat-1") to 6,
+                activeCloudChatRowKey("chat-2") to 7,
+            )) {
+            assertEquals(RowPosition(key, index), position(key))
+        }
+        // While the computers load or fail, one row stands above the cloud section.
         assertEquals(
-            RowPosition(computerRowKey("dev-1"), 6),
+            RowPosition(activeCloudChatRowKey("chat-1"), 3),
             computersReturnRowPosition(
-                sections = sections,
+                sections = null,
                 showCloudCard = true,
-                key = computerRowKey("dev-1"),
+                key = activeCloudChatRowKey("chat-1"),
                 activeChats = chats,
-                showEmptyActiveChats = false,
-                showActiveChatsScopeHint = true,
-            ),
-        )
-        assertEquals(
-            RowPosition(computerRowKey("dev-2"), 8),
-            computersReturnRowPosition(
-                sections = sections,
-                showCloudCard = true,
-                key = computerRowKey("dev-2"),
-                activeChats = chats,
-                showEmptyActiveChats = false,
-                showActiveChatsScopeHint = true,
-            ),
-        )
-        // With empty active chats + no scope hint: cloud card (0), heading (1), empty (2),
-        // My devices heading (3), dev-1 (4).
-        assertEquals(
-            RowPosition(computerRowKey("dev-1"), 4),
-            computersReturnRowPosition(
-                sections = sections,
-                showCloudCard = true,
-                key = computerRowKey("dev-1"),
-                activeChats = emptyList(),
-                showEmptyActiveChats = true,
-                showActiveChatsScopeHint = false,
             ),
         )
     }
@@ -101,13 +81,13 @@ class RemoteDevicesServiceAndStateTest {
         val state = RemoteDeviceDirectoryUiState(devices = listOf(shared))
         val key = computerRowKey(shared.id)
         val all = computersCatalogSections(state, ComputersDirectoryScope.All, "")
-        // Cloud and active chats headings, My devices with Connect, then Shared with me.
+        // My computers with Connect, then Shared with me.
         assertEquals(
-            RowPosition(key, 4),
+            RowPosition(key, 2),
             computersReturnRowPosition(all, true, key, showConnect = true),
         )
         assertEquals(
-            RowPosition(key, 3),
+            RowPosition(key, 1),
             computersReturnRowPosition(all, true, key, showConnect = false),
         )
     }

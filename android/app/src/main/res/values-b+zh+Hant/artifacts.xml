@@ -3,7 +3,6 @@
     <string name="artifact_scope_reply_content">回覆內容</string>
     <string name="artifact_scope_message_attachments">訊息附件</string>
     <string name="artifact_scope_unsent_images">待傳送圖片</string>
-    <string name="artifact_search">搜尋成果</string>
     <string name="artifact_return_list">返回成果列表</string>
     <string name="artifact_return_preview">返回成果預覽</string>
     <string name="artifact_select_prompt">選擇成果查看詳情</string>

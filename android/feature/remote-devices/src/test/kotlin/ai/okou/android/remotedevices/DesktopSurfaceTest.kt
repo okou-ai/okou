@@ -115,6 +115,19 @@ internal class DesktopSurfaceTest {
     }
 
     @Test
+    fun zoomDoublesAroundThePointerAndThenFitsAgain() {
+        val zoom = DesktopZoom()
+        zoom.transform(IntSize(200, 100), 2f)
+        zoom.toggle(0.75f to 0.5f)
+        assertEquals(2f, zoom.scale)
+        // The pointer, a quarter of the width right of the centre, stays where it was.
+        assertEquals(Offset(-50f, 0f), zoom.translation)
+        zoom.toggle(0.5f to 0.5f)
+        assertEquals(1f, zoom.scale)
+        assertEquals(Offset.Zero, zoom.translation)
+    }
+
+    @Test
     fun committedTextPrecedesReturnEvenWhenTheObserverHasNotRun() = runTest {
         val input = DesktopInput(DisplaySpec(320, 180, Avc), true)
         val keys = DesktopKeys(input)

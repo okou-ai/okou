@@ -7,6 +7,7 @@
     <string name="settings_tools">도구</string>
     <string name="settings_my_okou">내 Okou</string>
     <string name="settings_about">앱 정보</string>
+    <string name="settings_support">지원</string>
     <string name="artifact_today">오늘</string>
     <string name="artifact_yesterday">어제</string>
     <string name="artifact_link_current_access">현재 공개 범위 · %1$s</string>
@@ -21,7 +22,7 @@
     <string name="chat_more_actions">추가 작업</string>
     <string name="chat_rename_save_failed">저장하지 못했습니다. 변경 사항은 유지됩니다.</string>
     <string name="chat_search_all">전체</string>
-    <string name="chat_search_no_results">일치하는 결과가 없습니다</string>
+    <string name="chat_search_no_results">결과 없음</string>
     <string name="connector_accounts_failed">계정을 불러오지 못했습니다.</string>
     <string name="instructions_save">저장</string>
     <string name="settings_saving">저장 중…</string>
@@ -83,4 +84,10 @@
     <string name="okou_access_only_me">나만</string>
     <string name="okou_access_who_can_access">액세스 권한</string>
     <string name="okou_action_reconnect">다시 연결</string>
+    <string name="okou_action_select">선택</string>
+    <string name="conversation_action_done">완료</string>
+    <string name="conversation_approval_waiting">확인 대기 중</string>
+    <string name="conversation_approval_loading">요청 불러오는 중…</string>
+    <string name="conversation_approval_continues">확인 후 채팅이 계속됩니다.</string>
+    <string name="conversation_action_cancel_request">요청 취소</string>
 </resources>

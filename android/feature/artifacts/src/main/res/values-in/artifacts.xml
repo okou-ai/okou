@@ -173,4 +173,10 @@
     <string name="artifact_table_sorted_ascending">Diurutkan naik</string>
     <string name="artifact_table_sorted_descending">Diurutkan turun</string>
     <string name="artifact_table_not_sorted">Tidak diurutkan</string>
+    <string name="artifact_details">Detail</string>
+    <string name="artifact_details_kind">Jenis</string>
+    <string name="artifact_details_created">Dibuat</string>
+    <string name="artifact_details_access">Akses</string>
+    <string name="artifact_details_source">Percakapan sumber</string>
+    <string name="artifact_website_no_cover">Pratinjau tidak tersedia untuk situs web ini</string>
 </resources>

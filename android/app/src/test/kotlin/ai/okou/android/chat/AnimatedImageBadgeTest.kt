@@ -12,6 +12,7 @@ import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.allowAnimatedImage
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.uploadedAttachmentVideoPosterKey
+import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
 import ai.okou.android.testPngBytes
@@ -21,6 +22,7 @@ import android.graphics.drawable.Animatable
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -313,17 +315,22 @@ internal class AnimatedImageBadgeTest {
             OkouTheme(dark = false) {
                 CompositionLocalProvider(LocalDestinationInteractive provides true) {
                     Box(Modifier.width(320.dp).padding(16.dp)) {
-                        ChatMessageAttachments(
-                            messageId = "msg-anim",
-                            attachments = listOf(gifAttachment, webpAttachment, staticAttachment),
-                            actions = actions,
-                            localFiles =
-                                mapOf(
-                                    gifAttachment.id to gifFile,
-                                    webpAttachment.id to webpFile,
-                                    staticAttachment.id to staticFile,
-                                ),
-                        )
+                        // Neighbouring pictures of one message stack, so each is its own here.
+                        Column {
+                            listOf(
+                                    gifAttachment to gifFile,
+                                    webpAttachment to webpFile,
+                                    staticAttachment to staticFile,
+                                )
+                                .forEach { (attachment, file) ->
+                                    ChatMessageAttachments(
+                                        messageId = "msg-${attachment.id}",
+                                        attachments = listOf(attachment),
+                                        actions = actions,
+                                        localFiles = mapOf(attachment.id to file),
+                                    )
+                                }
+                        }
                     }
                 }
             }
@@ -790,7 +797,7 @@ internal class AnimatedImageBadgeTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
-    fun centersOneSentImageAtFourByThreeAcrossWidths() {
+    fun oneSentImageKeepsTheTranscriptTileAtTheTrailingEdgeAcrossWidths() {
         val width = mutableStateOf(400.dp)
         val image = ChatAttachmentReference("image", "Rollout diagram.png", "image/png")
         val entry =
@@ -802,14 +809,19 @@ internal class AnimatedImageBadgeTest {
         }
 
         val attachment = compose.onNodeWithContentDescription(image.filename)
-        attachment.assertWidthIsEqualTo(240.dp).assertHeightIsEqualTo(180.dp)
-        val wide = attachment.getUnclippedBoundsInRoot()
-        val group = compose.onNodeWithTag("chat-message-attachments").getUnclippedBoundsInRoot()
-        assertEquals(10.dp, wide.left - group.left)
-        assertEquals(10.dp, group.right - wide.right)
-
+        val group = compose.onNodeWithTag("chat-message-attachments")
+        fun assertTile() {
+            attachment
+                .assertWidthIsEqualTo(OkouControl.mediaTileWidth)
+                .assertHeightIsEqualTo(OkouControl.cardMediaHeight)
+            assertEquals(
+                group.getUnclippedBoundsInRoot().right,
+                attachment.getUnclippedBoundsInRoot().right,
+            )
+        }
+        assertTile()
         compose.runOnIdle { width.value = 240.dp }
-        attachment.assertWidthIsEqualTo(172.dp).assertHeightIsEqualTo(129.dp)
+        assertTile()
     }
 
     private fun withInlineImages(

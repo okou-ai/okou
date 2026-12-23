@@ -8,13 +8,11 @@
     <string name="conversation_browser_allow_failed">クラウドブラウザへのアクセスを許可できませんでした。</string>
     <string name="conversation_browser_allowed">クラウドブラウザへのアクセスを許可しました</string>
     <string name="conversation_browser_session_title">クラウドブラウザ</string>
-    <string name="conversation_browser_session_live">実行中</string>
     <string name="conversation_browser_session_stopped">停止中</string>
     <string name="conversation_browser_session_authorization">承認が必要です</string>
     <string name="conversation_browser_session_read_failed">ブラウザの詳細を読み込めませんでした。</string>
     <string name="conversation_browser_session_loading">ブラウザの詳細を読み込み中…</string>
     <string name="browser_input_title">ブラウザーへの入力リクエスト</string>
-    <string name="browser_input_enter">入力する</string>
     <string name="browser_input_apply">入力を反映</string>
     <string name="browser_input_expired">このブラウザーへの入力リクエストは期限切れです。</string>
     <string name="browser_input_write_failed">リクエストを更新できませんでした。もう一度お試しください。</string>
@@ -46,4 +44,8 @@
     <string name="browser_input_choose_date">日付を選ぶ</string>
     <string name="browser_input_choose_time">時刻を選ぶ</string>
     <string name="browser_input_picker_confirm">選択</string>
+    <string name="browser_input_website">ウェブサイト</string>
+    <string name="browser_input_private_note">入力内容はブラウザのフォームに直接入力され、チャットには送信されません。</string>
+    <string name="browser_input_requested">入力項目</string>
+    <string name="conversation_browser_session_open">ライブ · ビューアを開く</string>
 </resources>

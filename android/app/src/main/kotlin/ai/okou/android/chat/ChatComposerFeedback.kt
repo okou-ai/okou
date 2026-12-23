@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.state.JournalEditor
 import ai.okou.android.state.rememberJournalEditor
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -112,7 +114,13 @@ internal fun ChatComposerFeedbackBlocks(
         Modifier.fillMaxWidth()
             .heightIn(max = maxHeight)
             .verticalScroll(scrollState)
-            .padding(start = 12.dp, top = 8.dp, end = 4.dp, bottom = 4.dp)
+            // Text starts where the open composer surface starts its text (iOS: 18 dp).
+            .padding(
+                start = OkouComposerSurfaceDefaults.openTextInset,
+                top = 8.dp,
+                end = 4.dp,
+                bottom = 4.dp,
+            )
             .testTag("composer_feedback_blocks"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -214,7 +222,7 @@ internal fun ChatComposerFeedbackBlocks(
                                             if (layoutDirection == LayoutDirection.Ltr) stroke / 2f
                                             else size.width - stroke / 2f
                                         drawLine(
-                                            color = colors.outlineVariant,
+                                            color = colors.onSurfaceVariant,
                                             start = Offset(x, 0f),
                                             end = Offset(x, size.height),
                                             strokeWidth = stroke,
@@ -254,7 +262,7 @@ internal fun ChatComposerFeedbackBlocks(
                                 Icon(
                                     painter = painterResource(UiR.drawable.okou_ic_close),
                                     contentDescription = removeLabel,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(OkouIconSize.inline),
                                 )
                             }
                         }
@@ -352,7 +360,7 @@ private fun BlockTextField(
                     Text(
                         text = placeholder,
                         modifier = Modifier.clearAndSetSemantics {},
-                        color = colors.onSurfaceVariant,
+                        color = LocalOkouColors.current.placeholder,
                         style = textStyle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

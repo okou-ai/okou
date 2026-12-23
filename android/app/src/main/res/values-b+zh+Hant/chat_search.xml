@@ -1,19 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_search_workspace">搜尋工作區</string>
-    <string name="chat_search_chats">搜尋聊天</string>
     <string name="chat_search_messages_hint">搜尋訊息</string>
     <string name="chat_search_recent">最近聊天</string>
-    <string name="chat_search_empty">沒有相符的聊天</string>
     <string name="chat_search_messages">訊息</string>
     <string name="chat_search_workflows">工作流程</string>
     <string name="chat_search_artifacts">成果</string>
-    <string name="chat_search_recently_opened">最近開啟</string>
     <string name="chat_search_enter_keyword">輸入關鍵字開始搜尋</string>
     <string name="chat_search_view_all">查看全部</string>
     <string name="chat_search_view_type">查看全部%1$s</string>
     <string name="chat_search_all_types">搜尋所有類型</string>
-    <string name="chat_search_no_messages">沒有符合的訊息</string>
     <string name="chat_search_unavailable">部分搜尋結果暫時無法使用</string>
     <string name="chat_search_message_unavailable">此訊息已無法查看</string>
     <string name="chat_search_preview_scope">搜尋結果</string>
@@ -23,26 +18,18 @@
     <string name="chat_search_messages_failed">暫時無法搜尋訊息</string>
     <string name="chat_search_loading">正在搜尋</string>
     <string name="chat_search_chats_failed">暫時無法載入聊天</string>
-    <string name="chat_search_directory_workflows">個人與共享</string>
-    <string name="chat_search_directory_connectors">應用程式與 MCP</string>
-    <string name="chat_search_directory_artifacts">檔案與網站</string>
-    <plurals name="chat_search_directory_workflow_count">
-        <item quantity="other">%d 個工作流程</item>
-    </plurals>
-    <plurals name="chat_search_directory_connected_count">
-        <item quantity="other">%d 個已連線</item>
-    </plurals>
     <string name="chat_search_top_match">直接符合</string>
     <string name="chat_search_workflow_match">工作流程</string>
     <string name="chat_search_connector_match">連接器</string>
     <string name="chat_search_count">%1$s 筆結果</string>
     <string name="chat_search_count_at_least">至少 %1$s 筆結果</string>
-    <string name="connector_search">搜尋連接器</string>
     <string name="chat_search_computers">電腦</string>
-    <string name="computer_search">搜尋電腦</string>
-    <string name="chat_search_directory_computers">雲端電腦與裝置</string>
     <string name="chat_search_computer_match">電腦</string>
-    <plurals name="chat_search_directory_computer_count">
-        <item quantity="other">%d 台電腦</item>
+    <string name="chat_search_messages_loading">正在搜尋訊息…</string>
+    <string name="chat_search_messages_blank">用訊息裡的任意詞語查找。</string>
+    <string name="chat_search_no_results_messages">最近的訊息可能需要一點時間才會出現在搜尋結果中。</string>
+    <string name="chat_search_no_results_retry">換個關鍵字試試。</string>
+    <plurals name="chat_search_matches">
+        <item quantity="other">%d 個匹配</item>
     </plurals>
 </resources>

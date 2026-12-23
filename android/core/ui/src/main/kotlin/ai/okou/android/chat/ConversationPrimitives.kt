@@ -4,6 +4,10 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LatestCopyJob
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
@@ -19,10 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
@@ -34,6 +37,9 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
@@ -50,6 +56,10 @@ val LocalConversationCopy = compositionLocalOf<ConversationCopyActions?> { null 
 fun rememberConversationCopyJob(): LatestCopyJob =
     LocalConversationCopy.current?.job ?: remember { LatestCopyJob() }
 
+/**
+ * The slim header of a code or data block, iOS `OkouCodeBlockStyle`'s: 32 dp tall, the label in
+ * medium caption muted text 12 dp in, and its actions ([CodeIconButton]) at the trailing edge.
+ */
 @Composable
 fun ConversationBlockHeader(
     label: String,
@@ -60,21 +70,28 @@ fun ConversationBlockHeader(
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp, end = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Modifier.fillMaxWidth()
+            .heightIn(min = OkouControl.codeHeaderHeight)
+            .padding(start = OkouSpace.md),
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label,
             Modifier.weight(1f),
             color = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
         )
         extraAction()
         if (onCopy != null) CodeIconButton(UiR.drawable.okou_ic_content_copy, copyLabel, onCopy)
     }
 }
 
+/**
+ * A code block's header action, as the transcript's copy glyph: a 16 dp `placeholder` (gray-600)
+ * glyph centred in a 48 × 32 dp slot with an unbounded ripple. Passive pages keep the glyph in its
+ * slot without exposing the action.
+ */
 @Composable
 fun CodeIconButton(
     @DrawableRes icon: Int,
@@ -83,24 +100,30 @@ fun CodeIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    if (LocalDestinationInteractive.current) {
-        IconButton(
-            onClick,
-            modifier,
-            enabled = enabled,
-        ) {
-            Icon(painterResource(icon), stringResource(description), Modifier.size(24.dp))
-        }
-    } else {
-        // Keep the same 48dp button slot and icon visual on passive pages without exposing actions.
-        Box(modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            Icon(
-                painterResource(icon),
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = LocalContentColor.current.copy(alpha = if (enabled) 1f else 0.38f),
-            )
-        }
+    val slot =
+        modifier.size(width = OkouControl.minimumTarget, height = OkouControl.codeHeaderHeight)
+    val label = stringResource(description)
+    val interactive = LocalDestinationInteractive.current
+    Box(
+        if (interactive) {
+            slot
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = null,
+                    indication = ripple(bounded = false, radius = OkouControl.codeHeaderHeight / 2),
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .semantics { contentDescription = label }
+        } else slot,
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(icon),
+            contentDescription = null,
+            modifier = Modifier.size(OkouIconSize.inline),
+            tint = LocalOkouColors.current.placeholder.copy(alpha = if (enabled) 1f else 0.38f),
+        )
     }
 }
 

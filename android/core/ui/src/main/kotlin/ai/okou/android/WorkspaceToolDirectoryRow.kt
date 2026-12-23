@@ -1,18 +1,25 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.components.identity.OkouLogoTileCornerRatio
+import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
@@ -22,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -30,14 +36,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 
-private val mediaShape = RoundedCornerShape(12.dp)
-private val trailingSize = 24.dp
+private val mediaSize = OkouControl.logoTile
+private val mediaShape = RoundedCornerShape(mediaSize * OkouLogoTileCornerRatio)
+private val trailingSize = OkouIconSize.inline
 
 data class SegmentedRowPosition(val index: Int, val count: Int)
 
+/**
+ * Segmented rows take iOS's grouped row surface (`groupedRow`: white in light, #1C1C1E in dark) so
+ * they read as grouped cards on the grouped ground, as iOS lists draw them.
+ */
 @Composable
 fun workspaceSegmentedListItemColors(): ListItemColors {
-    val container = MaterialTheme.colorScheme.surfaceContainerLow
+    val container = LocalOkouColors.current.groupedRow
     return ListItemDefaults.segmentedColors(
         containerColor = container,
         disabledContainerColor = container,
@@ -102,6 +113,7 @@ fun OkouSegmentedItem(
                 overlineContent = overlineContent,
                 supportingContent = supportingContent,
                 trailingContent = trailingContent,
+                verticalAlignment = Alignment.CenterVertically,
                 colors = colors,
                 content = content,
             )
@@ -115,6 +127,7 @@ fun OkouSegmentedItem(
                 overlineContent = overlineContent,
                 supportingContent = supportingContent,
                 trailingContent = trailingContent,
+                verticalAlignment = Alignment.CenterVertically,
                 colors = colors,
                 content = content,
             )
@@ -147,6 +160,7 @@ fun OkouSegmentedItem(
         overlineContent = overlineContent,
         supportingContent = supportingContent,
         trailingContent = trailingContent,
+        verticalAlignment = Alignment.CenterVertically,
         colors = workspaceSegmentedListItemColors(),
         content = content,
     )
@@ -167,10 +181,10 @@ fun WorkspaceToolDirectoryRow(
     supportingContent: @Composable (() -> Unit)? = null,
 ) {
     val trailing: @Composable () -> Unit = {
-        Icon(
-            painterResource(trailingIcon),
-            contentDescription = null,
-            modifier = Modifier.size(trailingSize),
+        OkouRowChevron(
+            color =
+                if (enabled) LocalOkouColors.current.trailingValue else LocalContentColor.current,
+            icon = trailingIcon,
         )
     }
     if (segmented != null) {
@@ -243,7 +257,10 @@ fun WorkspaceToolDirectoryRowSkeleton(
     content: @Composable () -> Unit,
 ) {
     val leadingPlaceholder: @Composable () -> Unit = {
-        OkouSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp)
+        OkouSkeletonBlock(
+            Modifier.size(mediaSize),
+            cornerRadius = mediaSize * OkouLogoTileCornerRatio,
+        )
     }
     if (segmented != null) {
         OkouSegmentedItem(
@@ -279,10 +296,20 @@ fun WorkspaceToolDirectorySkeletonLine(
     )
 }
 
+/**
+ * The iOS `OkouLogoTile` look at `logoTile` size: a partner mark on a quiet square tile
+ * (`state-hover` fill, hairline border), its corner 27 % of its size like an app icon's, so logos
+ * of any shape line up. Unlike the shared tile it keeps its content's semantics, which some rows
+ * announce.
+ */
 @Composable
 fun WorkspaceToolDirectoryMedia(content: @Composable () -> Unit) {
+    val okou = LocalOkouColors.current
     Box(
-        Modifier.size(40.dp).clip(mediaShape).background(MaterialTheme.colorScheme.surfaceVariant),
+        Modifier.size(mediaSize)
+            .clip(mediaShape)
+            .background(okou.fillHover)
+            .border(OkouSpace.hairline, okou.tokens.border, mediaShape),
         contentAlignment = Alignment.Center,
     ) {
         content()

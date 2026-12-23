@@ -7,6 +7,7 @@ import ai.okou.android.ProactiveSettingsApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
 import ai.okou.android.releaseLatches
@@ -117,7 +118,8 @@ class ProactiveSettingsPageTest {
                 val morning = waitForNode(switchMatcher("Morning Brief"))
                 morning.assertIsOff()
                 val bounds = morning.getUnclippedBoundsInRoot()
-                assertEquals(24.dp, bounds.left)
+                // iOS inset-grouped cards sit 16dp from a phone's edges.
+                assertEquals(OkouControl.pageInset, bounds.left)
                 assertTrue(bounds.bottom - bounds.top >= 72.dp)
             }
         }

@@ -5,7 +5,7 @@
 Shared adaptive single-choice panel used from Settings (`Default model`), Chat
 Options (`Model`), the conversation app bar, and failed-reply recovery. Lists
 eligible models for the workspace member: plan-restricted models appear
-disabled with `Requires a different plan`; models whose linked subscription
+disabled with `Plan restricted`; models whose linked subscription
 needs repair remain selectable with `Reconnect required`. Hide the Model entry
 once `Okou` is confirmed as the sole selectable option and selected (keeping it
 visible when a specific model is saved so the user can switch back to `Okou`).
@@ -23,12 +23,12 @@ A superseded response cannot change the selection or
 restore unavailable choices. Keep explicit draft and conversation settings
 independent of the member default.
 
-| Area             | Specification                                                                                                                                                                                          |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Model options    | Flat ungrouped radio rows (`>= 56dp` / `>= 72dp`, `12dp` corners, `ListItem` padding, leading `20dp` monochrome provider mark `Okou`/`OpenAI`/`Anthropic`/`Google Gemini`, `12dp` gap, `bodyLarge` title, `bodyMedium` supporting text, trailing `RadioButton`, `SecondaryContainer` selected fill). Built-in `Okou` shows `Okou chooses an available model` and omits the Advanced group. |
-| Advanced group   | `8dp` below model rows, `1dp` divider, `8dp` top padding (omitted for `Okou`), animating panel height cleanly when appearing/disappearing.                                                             |
-| Reasoning effort | Native discrete Material 3 `Slider` across server-supported effort values (`Reasoning effort` + current value above track; first/last endpoints below; label-only when 1 value; preview while dragging, commit on release/tap/key). |
-| Fast mode        | Shown only for eligible subscription-backed models with a positive server multiplier (`When on, uses X× as much of your ChatGPT subscription as standard mode`). Row-owned `Switch` (`>= 72dp`, `16dp` below effort). |
+| Area             | Specification                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Model form       | One grouped card, as on iOS: a `Model` row that opens the model list, then a `Thinking effort` picker and a `Speed` picker when the chosen model supports them, with dividers on the text inset. Built-in `Okou` shows the `Model` row alone. |
+| Model list       | A second page of the panel. One grouped card per company under a header with its monochrome mark, `Okou` first and without a header; `OkouCheckRow`s with a trailing check and no selected fill. Built-in `Okou` shows `Okou chooses an available model`. Choosing a model returns to the form. |
+| Thinking effort  | A value picker over the server-supported effort values. |
+| Speed            | `Standard` or `Fast`, shown only for eligible subscription-backed models with a positive server multiplier. The note under the card gives the cost (`Fast mode uses X× your ChatGPT subscription allowance.`). |
 
 Selecting a model keeps the panel open, resets to standard mode when switching
 models (restoring prior supported effort when returning to a prior model), and
@@ -36,10 +36,10 @@ reverts only failed saves with a panel or source Snackbar. If an account change
 resets the default while a save is pending, keep the edit visible and roll back
 to the latest confirmed selection if the save fails. A late successful save
 must also respect a newer server selection after disconnect, regardless of
-which response reaches the device first. If focused Fast mode
-disappears on model change, move focus to the selected model or Back.
+which response reaches the device first. If a focused
+picker disappears on model change, move focus to the `Model` row or Back.
 
-## Model accounts and quota
+## Subscriptions and limits
 
 Display personal workspace linked subscriptions in **ChatGPT**, **Claude**,
 then **Google AI** order. Show Google AI when adding is enabled or an account
@@ -49,24 +49,27 @@ Direct recovery uses the conversation's last known value and never waits for
 or starts a switch read.
 Existing Google AI accounts remain manageable even before eligibility is
 known or when adding is disabled. Keep cold skeletons limited to ChatGPT and Claude.
-Lead each provider heading with a `16dp` monochrome
-provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
+Lead each provider heading with a `20dp` monochrome provider mark (iOS
+`providerMark`: `OpenAI`, `Anthropic`, `Google`) in `OnSurfaceVariant`
 (`8dp` gap, merged accessibility heading).
 
-- **Account cards:** One `SurfaceContainerLow` card per provider with dividers
-  between accounts. Headers and details share `SurfaceContainerLow` in every
-  selection state ([color exceptions](../shared/foundations.md#color-exceptions)).
-  Show email or workspace name in `OnSurface` (when both are absent, omit the
-  visible name line rather than showing `Account N` or a UUID, keeping a
-  numbered TalkBack description so multiple hidden accounts stay distinct),
-  optional `OnSurfaceVariant` plan / `Reconnect required` supporting line (with
-  disabled radio and independent `Reconnect` action when repair is
-  needed), and a trailing Material 3 `RadioButton` in a `24dp` slot (swapping
-  to a `20dp` `Primary` spinner announcing `Switching…` while switching;
-  `Couldn’t switch model accounts.` on failure).
-- **Account actions:** Keep the radio row separate from a trailing `48dp`
-  horizontal More button. Give each button an account-specific accessible
-  name. Use the [shared action menu, adaptive panel and confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).
+- **Account cards:** One borderless grouped card per provider on the grouped
+  ground, with dividers between accounts. Headers and details share the card in
+  every selection state ([color exceptions](../shared/foundations.md#color-exceptions)).
+  Show email or workspace name in `bodyLarge` Medium `OnSurface` (iOS: the
+  account's email in body medium; when both are absent, omit the visible name
+  line rather than showing `Account N` or a UUID, keeping a numbered TalkBack
+  description so multiple hidden accounts stay distinct). Under it, the plan
+  is a quiet capsule (`labelMedium` on `nested-fill`, `6dp` × `1dp` padding)
+  and `Reconnect required` is `bodyMedium` `Error`, the iOS "Sign-in expired"
+  (with a disabled row and independent `Reconnect` action when repair is
+  needed). A trailing check on the active account sits in a `24dp` slot (swapping
+  to a `20dp` `OnSurfaceVariant` spinner announcing `Switching…` while
+  switching; `Couldn’t switch accounts.` on failure). Android keeps the
+  row itself as the way to choose the active account, where iOS uses a menu item.
+- **Account actions:** Keep the choice row separate from a trailing `48dp`
+  `⋮` overflow button (a `20dp` `ellipsis-vertical` in `OnSurfaceVariant`,
+  Android's overflow where iOS draws `•••`). Give each button an account-specific accessible name. Use the [shared action menu, adaptive panel and confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).
   Offer `Reconnect` and `Disconnect` in the menu. Confirm disconnection
   with the account name (provider when hidden) and impact on future runs.
   Disconnecting leaves the provider subscription intact.
@@ -76,15 +79,16 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
 - **Empty & refresh:** Display cached accounts/quotas immediately and refresh
   on open, foreground return and confirmed changes. After a confirmed change,
   refresh the available models and default selection together. When returning
-  from Model accounts to Settings or directly to Chat, refresh both values
+  from Subscriptions to Settings or directly to Chat, refresh both values
   even if the app missed a change notification from another device. Keep
   the last authorized selection through a failed refresh, even after reopening
   the app, until a successful refresh updates it. A newer account change still
   triggers a refresh if an earlier read fails. Never infer the default from
   the list of available models.
-- **Connect account:** In the illustrated empty state, `Connect account` opens
-  the provider picker. In a populated list, end each eligible provider card
-  with a full-width `Connect account` row, even before its first account.
+- **Connect account:** In the empty state, `Connect account` opens
+  the provider picker (rows led by `20dp` provider marks). In a populated
+  list, end each eligible provider card with a full-width `Connect account`
+  row, even before its first account.
   Use a leading `add` icon, no chevron and one tap target for the entire row.
   Include the provider in the accessible name. At ten accounts for that
   provider, keep the row disabled and show `You’ve reached the 10-account limit.`
@@ -99,21 +103,29 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
   For Claude and Google AI use a labeled
   sensitive field for the authorization code or final redirect URL respectively.
   Keep secrets out of saved state. Confirm only on a successful server receipt.
+  While the session starts, show a small `OnSurfaceVariant` spinner beside a
+  `bodyMedium` `OnSurfaceVariant` line (iOS `OkouLoadingRow`).
   Use the panel Snackbar for browser launch failures. Keep rejected input in
   the focused field with a supporting error. For Claude also offer
   `Restart sign-in` in the browser action slot because a rejected grant can
   end that session. Allow restarting expired authorization for each provider.
-- **Quota windows:** Determinate `4dp` Material 3 `LinearProgressIndicator`
-  (`Primary` fill / `SecondaryContainer` track) with tabular percentage and
-  renewal time in `bodyMedium` (single window spans full width; multiple
-  windows use two columns ordinarily—odd trailing window full-width—stacking
-  vertically at narrow width or large text). Show overall shorter + weekly
-  windows (a zero overall weekly window implies `0%` in shorter and
-  model-scoped weekly windows, while a zero model-scoped weekly window leaves
-  overall windows intact; model-scoped windows display `%1$s weekly quota`).
-  Show `Quota temporarily unavailable` when missing (reserving `0%` for
-  confirmed zero); display provider credits separately using
-  [shared read-only stacking](../shared/components.md#read-only-detail-cards).
+- **Limits:** One full-width `OkouUsageMeter` per window, shortest first, as on
+  iOS: the name in `bodyLarge` (`5-hour limit`, `Weekly limit`, `Fable weekly
+  limit`), what is left in tabular `bodyMedium` (`64% remaining`, `Limit
+  reached` at zero), a `6dp` (`OkouControl.meterHeight`) round-capped bar on a
+  `nested-fill` track, and the reset time in `bodySmall`. The bar is
+  `OnSurface`, the status orange at `<= 25%` and `Error` at zero, and the words
+  take the bar's color. Each meter reads as one element with its progress.
+  - A reset under a day away counts down (`Resets in 2 hr, 10 min`, refreshed
+    each minute, `Resets soon` in the last one); within a week it names the
+    weekday and time (`Resets Tue 12:00 PM`); later it names the date.
+  - Show overall shorter + weekly windows (a zero overall weekly window implies
+    `Limit reached` in shorter and model-scoped weekly windows, while a zero
+    model-scoped weekly window leaves overall windows intact).
+  - Show the window's name with `Usage unavailable` when its value is missing
+    (reserving `Limit reached` for confirmed zero); display provider credits
+    separately using
+    [shared read-only stacking](../shared/components.md#read-only-detail-cards).
 - **Usage resets:** For eligible healthy accounts with `>= 1` remaining reset
   credit, show `Resets available`, aligned count, tabular expiration time
   (`Error` Medium when `<= 24h` remain, `OnSurfaceVariant` beyond `24h` per
@@ -129,21 +141,21 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
 
 ## Model usage
 
-Shown under `Models` directly below `Model accounts` (`20dp` `monitoring` icon)
+Shown under `Models` directly below `Subscriptions` (`20dp` `monitoring` icon)
 only when subscription token usage is enabled for the active workspace (reusing
 the workspace's cached visibility on Settings open so cold start issues no
 usage reads; if confirmed disabled while viewing, clear snapshots, exit to
-Settings Overview, hide the row, and focus `Model accounts`).
+Settings Overview, hide the row, and focus `Subscriptions`).
 
 - **Scope, filters & cache:** Child Settings page querying usage in the
   member's confirmed Settings time zone (re-reading automatically if time zone
-  changes). Lead with `bodyMedium` `OnSurfaceVariant` workspace scope and a
+  changes). Lead with `bodySmall` `OnSurfaceVariant` workspace scope and a
   single-select `FilterChip` strip (`Today` default, `Yesterday`, `Last 24
-  hours`, `Last 7 days`, `Billing period`, resetting to `Today` on leaving
+hours`, `Last 7 days`, `Billing period`, resetting to `Today` on leaving
   Settings). Backed by the
   [ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
   keyed by range and time zone (`Couldn’t refresh model usage. Showing the last
-  loaded usage.` on refresh failure).
+loaded usage.` on refresh failure).
 - **Summary KPIs & stacked bar chart:** Inside one Settings group card, show
   total tokens and cache hit rate (`headlineSmall` Medium tabular figures with
   `bodySmall` `In · Out · Cache` and cache ratio lines, formatted to 1 decimal
@@ -156,17 +168,19 @@ Settings Overview, hide the row, and focus `Model accounts`).
   at `320dp` / `200%`, RTL-mirrored bar order).
   - Support tap, horizontal drag scrubbing (without blocking vertical scroll),
     and keyboard Left/Right/Enter/Space/Escape bucket selection, revealing an
-    animated inline `SurfaceContainer` detail strip (`12dp` corners) with
-    interval label, totals, cache rate, `close` button, and up to 4 models +
-    overflow (or `No usage in this interval.`).
+    animated inline `nested-fill` detail strip (`14dp` corners, iOS
+    `nestedFill`) with interval label, totals, cache rate, `close` button, and
+    up to 4 models + overflow (or `No usage in this interval.`).
 - **`By model` breakdown:** Ordered by descending total tokens; each row shows
   a `10dp` swatch, wrapping model label (including ` (Fast)`), `In · Out ·
-  Cache`, total tokens, and `Cache <rate>` (stacking via the shared rule).
-  Tapping a row toggles segment highlight in the chart.
+Cache`, total tokens, and `Cache <rate>` (stacking via the shared rule).
+  Tapping a row toggles segment highlight in the chart; the highlighted row
+  takes the `state-selected` layer, which reads on the white card in both
+  themes.
 - **Empty states:** Show `No active billing period for subscription token
-  usage.` when `Billing period` has no active period, or `No subscription token
-  usage in this time range.` when totals are zero—omitting the chart and `By
-  model` card in both cases.
+usage.` when `Billing period` has no active period, or `No subscription token
+usage in this time range.` when totals are zero—omitting the chart and `By
+model` card in both cases.
 
 ## Credit balance
 
@@ -183,9 +197,9 @@ confirmed access loss).
   breakdown rows with `10dp` circular swatches and end-aligned tabular credits
   using [shared read-only stacking](../shared/components.md#read-only-detail-cards)
   (showing zero only when confirmed).
-  - *Personal usage pack:* Show `Purchased credits` and `Bonus credits` with the
+  - _Personal usage pack:_ Show `Purchased credits` and `Bonus credits` with the
     earliest expiration date beneath each category when active grants exist.
-  - *Workspace balance (administrators):* Distinguish `Team plan`, `Pro plan`,
+  - _Workspace balance (administrators):_ Distinguish `Team plan`, `Pro plan`,
     `Free plan`, `Promotional`, and `Pay as you go` separately with their
     category descriptions (distinguishing current-plan vs. previous-plan
     leftover credits). When auto-recharge is enabled or paused after consecutive
@@ -193,31 +207,32 @@ confirmed access loss).
     divider (`On` with its configured recharge threshold and amount when
     present, or `Paused` in `Error` Medium when paused after consecutive payment
     failures).
-- **Credit additions:** Whenever active credit grants exist, place a `Credit
-  additions` section inside the owning card below a divider. Each row displays
+- **Credit additions:** Whenever active credit grants exist, they follow the
+  balance they belong to as their own `Credit additions` card, one row per
+  grant. Each row displays
   the source label and added credits (`+amount`) on the primary line, issue date
   with expiration date (or `Never expires` for non-expiring top-ups) and
   `<remaining> left` on the secondary line (stacking cleanly under the shared
   read-only stacking rule), and an optional supporting note (`<amount> credits
-  covered a previous overdraft.`) when an earlier overdraft was offset.
+covered a previous overdraft.`) when an earlier overdraft was offset.
 - **Member balances (administrators):** In multi-member workspaces (more than
-  one confirmed member), append a navigable `Member balances` row (`group` icon)
-  to the bottom of the Personal usage pack card. Tapping pushes a read-only
+  one confirmed member), a navigable `Member balances` row (`group` icon) has
+  its own card after the personal ones. Tapping pushes a read-only
   `Member balances` child page showing one Settings group card per workspace
   member (including zero-balance members): `40dp` circular monogram avatar
   (using the registered categorical palette and contrast ink), member name and
   email (omitting duplicate email), `headlineSmall` Medium tabular balance,
   proportional segmented bar with `Purchased · Bonus` summary (or `No active
-  usage pack credits` at zero), and—when the member has active grants—a
-  row-owned expandable `Credit additions` disclosure row (`expand_more` rotating
-  in place with smooth height animation). Confirmed loss of administrator access
+usage pack credits` at zero), and—when the member has active grants—a
+  row-owned expandable `Credit additions` disclosure row (a `16dp` `expand_more`
+  that turns on the same spring as the rows open). Confirmed loss of administrator access
   clears cached member balances, exits `Member balances` back to `Credit
-  balance`, and hides administrator cards.
+balance`, and hides administrator cards.
 - **Cache & refresh:** Restore persisted personal usage-pack and administrator
   workspace balance snapshots immediately, keep administrator member balances
   and the member directory strictly in the ten-minute memory cache, refresh on
   open and foreground return, and show `Couldn’t refresh the balance. Showing
-  the last loaded balance.` in a Snackbar only when cached page content remains
+the last loaded balance.` in a Snackbar only when cached page content remains
   visible on refresh failure.
 
 ## Credit usage
@@ -229,59 +244,69 @@ to Settings Overview.
 - **Scope, tabs & filters:** Lead with `Credit usage in “<workspace>”`. For
   administrators, show a Material 3 `PrimaryTabRow` switching between `My usage`
   and `Team usage` (omitting tabs for non-administrators; confirmed loss of
-  administrator access clears team snapshots and returns to `My usage`). Below
-  tabs, show the shared single-select `FilterChip` strip (`Today`, `Yesterday`,
-  `Last 24 hours`, `Last 7 days`, `Billing period`), defaulting independently to
-  `Today` on `My usage` and `Billing period` on `Team usage` and resetting on
-  leaving Settings. Backed by the
+  administrator access clears team snapshots and returns to `My usage`). The
+  tab row has no band of its own on the grouped ground (transparent container)
+  and draws its selected label and indicator in `OnSurface` (unselected
+  `OnSurfaceVariant`); iOS uses a segment control here, Android keeps tabs.
+  Below tabs, show the shared single-select `FilterChip` strip (`Today`,
+  `Yesterday`, `Last 24 hours`, `Last 7 days`, `Billing period`), defaulting
+  independently to `Today` on `My usage` and `Billing period` on `Team usage`
+  and resetting on leaving Settings. Backed by the
   [ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
   keyed by tab, range, and confirmed Settings time zone (`Couldn’t refresh
-  credit usage. Showing the last loaded usage.` on refresh failure).
+credit usage. Showing the last loaded usage.` on refresh failure).
 - **Summary & kind legend:** Inside one Settings group card, lead with
   `headlineSmall` Medium tabular total credits, thread or member count, and a
   wrapping legend (stacking vertically under the shared read-only rule) of `8dp`
   swatches for the five usage categories (`Models`, `Images`, `Videos`,
   `Connectors`, `Other`) using the registered 12-color categorical palette.
 - **Usage rows & automatic paging:**
-  - *My usage:* Separate rows by `1dp` dividers; each row shows a `40 × 40dp`
-    `chat_bubble` icon tile (`12dp` corners, `SurfaceContainerHigh`), thread
+  - _My usage:_ Separate rows by `1dp` dividers; each row shows a `40 × 40dp`
+    `message-square` logo tile (iOS `OkouLogoTile`: `state-hover` fill, hairline
+    `OutlineVariant` edge, corners `27%` of its size), thread
     title (`(untitled)` when unnamed, `Unavailable thread` in `OnSurfaceVariant`
     when non-navigable), localized date and tabular credits (stacking via the
     shared read-only rule), and a `6dp` full-pill relative-magnitude stacked
-    kind bar. Load additional pages automatically near the scroll tail without
-    pagination buttons, showing `Couldn’t load more` at the tail after bounded
-    failure.
-  - *Team usage (administrators):* One row per member showing a `40dp` circular
+    kind bar on a `nested-fill` track. Load additional pages automatically near
+    the scroll tail without pagination buttons (a small `OnSurfaceVariant`
+    spinner while loading), showing `Couldn’t load more` at the tail after
+    bounded failure.
+  - _Team usage (administrators):_ One row per member showing a `40dp` circular
     monogram avatar, member name and email, tabular credits, and the same `6dp`
     relative-magnitude stacked kind bar.
 - **Breakdown detail panel:** Tapping any thread or member row opens the
   [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
-  displaying `Total credits`, a divider, and grouped category and provider rows
-  using the same formatting rules as
+  displaying a `Total credits` card, then one card of provider rows per category
+  under the category's name and total, using the same formatting rules as
   [conversation credit usage](conversation.md#credit-usage). Navigable threads
   include an `Open chat` action that closes Settings into that chat (failing
   closed with feedback if the chat is no longer accessible).
 - **Empty states:** Show `No usage in this billing period.` or `No usage in this
-  time range.` with `Credits you spend in threads show up here.` (`Credits your
-  team spends in threads show up here.` on `Team usage`), or `No active billing
-  period.` with `Team usage appears once a billing period starts.` when `Team
-  usage` has no active billing period.
+time range.` with `Credits you spend in threads show up here.` (`Credits your
+team spends in threads show up here.` on `Team usage`), or `No active billing
+period.` with `Team usage appears once a billing period starts.` when `Team
+usage` has no active billing period. Each is the iOS empty state below the
+  filters, not a card: the `history` glyph on a soft circle, the title and the
+  description centred.
 
 ## Verification
 
-- Verify Model panel provider marks, `Okou` Advanced-group hiding, discrete
-  effort slider, conditional Fast mode multiplier copy, and focus fallback.
-- Verify Model accounts switching spinner, hidden-identity TalkBack labels,
-  overall vs. model-scoped weekly quota propagation, `< 24h` reset expiry
+- Verify Model panel company groups, the form for `Okou` alone, the effort
+  picker, conditional Speed with its cost note, and focus fallback.
+- Verify Subscriptions switching spinner, hidden-identity TalkBack labels,
+  overall vs. model-scoped weekly limit propagation, `< 24h` reset expiry
   `Error` highlight, and idempotent reset confirmation.
+- Compare a limit meter at `80%`, `20%` and `0%` with iOS `OkouUsageMeter` in
+  both themes: ink, orange and red fills on the nested track, the words colored
+  with their bar, and TalkBack still reading each window's progress.
 - Tap the trailing space on a `Connect account` row and verify the provider.
   Check the disabled row and its explanation at ten, another provider still
   available, and recovery after disconnecting one account.
 - Verify the empty picker, gated Google AI, repair, browser
   return, cancellation, expiry, code rejection, and removing a standby,
-  active or last account. Check independent menu and radio targets at
+  active or last account. Check independent menu and row targets at
   `320dp` with large text and both themes.
-- Disconnect the last account elsewhere while Model accounts is open. Return
+- Disconnect the last account elsewhere while Subscriptions is open. Return
   to Settings and verify the new default, including after a failed save.
   Check that a late refresh cannot overwrite a newer confirmed edit or
   restore an unavailable model when the picker and periodic refresh overlap.

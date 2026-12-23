@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="result_slides">Folien</string>
+    <string name="result_document">Dokument</string>
+    <string name="result_spreadsheet">Tabelle</string>
+    <string name="result_preview">Vorschau von %1$s</string>
+    <string name="result_loading_preview">Vorschau wird geladen</string>
+    <string name="result_load_preview">Tippen, um die Vorschau zu laden</string>
+    <string name="result_download_preview">Tippen, um die Vorschau herunterzuladen</string>
+    <string name="result_retry_preview">Vorschau erneut laden</string>
+    <string name="result_unavailable">Nicht mehr verfügbar</string>
+    <string name="result_deliverables">Ergebnisse</string>
+    <string name="result_deliverables_count">Ergebnisse (%1$d)</string>
+    <string name="result_view_all">Alle anzeigen</string>
+    <plurals name="result_images">
+        <item quantity="one">%1$d Bild</item>
+        <item quantity="other">%1$d Bilder</item>
+    </plurals>
+    <string name="result_denied">Kein Zugriff</string>
+    <string name="approval_permissions_requested">Angeforderte Berechtigungen</string>
+    <string name="approval_connector_permissions">%1$s-Berechtigungen</string>
+    <string name="approval_permission_request">Berechtigungsanfrage</string>
+    <string name="approval_service">Dienst</string>
+    <string name="approval_permission">Berechtigung</string>
+    <string name="approval_endpoint">Endpunkt</string>
+    <string name="approval_member">Mitglied</string>
+</resources>

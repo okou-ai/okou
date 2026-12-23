@@ -17,7 +17,7 @@
     <string name="recovery_account">Modellkonto</string>
     <string name="recovery_reset_time">Nutzung wird zurückgesetzt</string>
     <string name="recovery_reset_title">Nutzung zurücksetzen</string>
-    <string name="recovery_open_model_accounts">Modellkonten öffnen</string>
+    <string name="recovery_open_model_accounts">Abonnements öffnen</string>
     <string name="recovery_open_claude">Claude öffnen</string>
     <string name="recovery_open_credits">Guthaben anzeigen</string>
     <string name="recovery_change_model">Modell wechseln</string>

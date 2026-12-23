@@ -11,6 +11,9 @@ import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionFileOperation as FileOperation
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.selectionandinput.OkouChoiceIndicator
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.okouAnimateContentSize
 import android.content.ActivityNotFoundException
@@ -138,6 +141,7 @@ internal fun BrowserInputField(
                     (edit as? BrowserFieldEdit.Check)?.checked ?: field.control.checked == true,
                     enabled,
                     modifier = focusModifier,
+                    indicator = OkouChoiceIndicator.Switch,
                 ) {
                     change(BrowserFieldEdit.Check(it))
                 }
@@ -188,10 +192,11 @@ internal fun BrowserInputField(
         field.description
             ?.takeIf { it.isNotBlank() }
             ?.let {
+                // A control's explanation reads as an iOS section note: footnote, muted.
                 Text(
                     it,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
         if (inlineIssue != null) {
@@ -326,6 +331,7 @@ private fun BrowserSelect(
                 checked,
                 enabled && !option.disabled && (!field.isRequired || !option.empty || checked),
                 modifier = if (option.index == focusIndex) modifier else Modifier,
+                indicator = OkouChoiceIndicator.Checkmark,
             ) {
                 val mutableSelected =
                     selected.filterTo(linkedSetOf()) { idx -> idx in enabledIndexes }
@@ -401,6 +407,7 @@ private fun BrowserRadio(
                 selected = current == option.index,
                 enabled = enabled && !option.disabled,
                 modifier = if (option.index == focusIndex) modifier else Modifier,
+                indicator = OkouChoiceIndicator.Checkmark,
             ) {
                 change(BrowserFieldEdit.Radio(option.index))
             }
@@ -494,9 +501,9 @@ private fun BrowserColorControls(
 private fun BrowserSwatch(hex: String, selected: Boolean = false) {
     val fill = Color(0xff000000 or hex.drop(1).toLong(16))
     Box(
-        Modifier.size(24.dp)
+        Modifier.size(OkouIconSize.large)
             .background(MaterialTheme.colorScheme.outline, CircleShape)
-            .padding(1.dp)
+            .padding(OkouSpace.one)
             .background(fill, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
@@ -505,7 +512,7 @@ private fun BrowserSwatch(hex: String, selected: Boolean = false) {
             Icon(
                 painterResource(UiR.drawable.okou_ic_check),
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(OkouIconSize.toolbarMark),
                 tint = if (luminance / 0.05f >= 1.05f / luminance) Color.Black else Color.White,
             )
         }
@@ -566,7 +573,7 @@ private fun BrowserFileField(
             BrowserR.string.browser_input_file_limits,
             if (allowMultiple) BrowserFileCountLimit else 1,
         ),
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     if (shown.isEmpty())

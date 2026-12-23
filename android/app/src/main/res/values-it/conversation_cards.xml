@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="result_slides">Slide</string>
+    <string name="result_document">Documento</string>
+    <string name="result_spreadsheet">Foglio di calcolo</string>
+    <string name="result_preview">Anteprima di %1$s</string>
+    <string name="result_loading_preview">Caricamento anteprima</string>
+    <string name="result_load_preview">Tocca per caricare l’anteprima</string>
+    <string name="result_download_preview">Tocca per scaricare l’anteprima</string>
+    <string name="result_retry_preview">Riprova anteprima</string>
+    <string name="result_unavailable">Non più disponibile</string>
+    <string name="result_deliverables">Risultati</string>
+    <string name="result_deliverables_count">Risultati (%1$d)</string>
+    <string name="result_view_all">Mostra tutto</string>
+    <plurals name="result_images">
+        <item quantity="one">%1$d immagine</item>
+        <item quantity="many">%1$d di immagini</item>
+        <item quantity="other">%1$d immagini</item>
+    </plurals>
+    <string name="result_denied">Nessun accesso</string>
+    <string name="approval_permissions_requested">Autorizzazioni richieste</string>
+    <string name="approval_connector_permissions">Autorizzazioni di %1$s</string>
+    <string name="approval_permission_request">Richiesta di autorizzazione</string>
+    <string name="approval_service">Servizio</string>
+    <string name="approval_permission">Autorizzazione</string>
+    <string name="approval_endpoint">Endpoint</string>
+    <string name="approval_member">Membro</string>
+</resources>

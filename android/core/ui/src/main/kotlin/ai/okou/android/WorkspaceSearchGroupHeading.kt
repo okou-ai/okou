@@ -20,7 +20,8 @@ fun WorkspaceSearchGroupHeading(
     Text(
         label,
         modifier.padding(top = topPadding, bottom = bottomPadding).semantics { heading() },
+        // iOS okouSectionHeader: subheadline medium in the text colour.
         style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.onSurface,
     )
 }

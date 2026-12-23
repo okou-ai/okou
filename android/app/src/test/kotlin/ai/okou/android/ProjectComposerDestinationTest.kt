@@ -74,20 +74,20 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         get() = desc("Send")
 
     private val newProject
-        get() = text("New Project")
+        get() = text("New project")
 
     private val useThisName
         get() = text("Use this name")
 
     private val projectNameInput
-        get() = node(hasSetTextAction() and hasAnyAncestor(hasTestTag("create_project_sheet")))
+        get() = node(hasSetTextAction() and hasAnyAncestor(isDialog()))
 
     private fun jsonError(status: Int, code: String, message: String) =
         jsonResponse("""{"error":{"code":"$code","message":"$message"}}""").setResponseCode(status)
 
     private fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
 
-    private fun startComposer(open: (() -> Unit)? = { text("New chat").performClick() }) {
+    private fun startComposer(open: (() -> Unit)? = { text("New Message").performClick() }) {
         app.contextGate.countDown()
         if (open != null) open()
         captureOwners()
@@ -97,7 +97,9 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     private fun openProjectDraft(name: String) {
         waitExists(hasText(name))
         text(name).performSemanticsAction(SemanticsActions.OnLongClick)
-        text("New chat in this Project").assertIsDisplayed().performClick()
+        node(hasText("New chat") and hasAnyAncestor(hasTestTag("workspace_popup")))
+            .assertIsDisplayed()
+            .performClick()
     }
 
     private fun openNewProjectEditor() {
@@ -166,8 +168,8 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
 
     private fun deleteProjectFromList(name: String) {
         chatListRow(name).performSemanticsAction(SemanticsActions.OnLongClick)
-        text("Delete Project").performClick()
-        text("Delete Project").performClick()
+        text("Delete project").performClick()
+        text("Delete project").performClick()
     }
 
     private fun assertEditorPreserved(draft: String, selection: TextRange, editorId: Int? = null) {
@@ -177,15 +179,16 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         assertEquals(selection, node.config[SemanticsProperties.TextSelectionRange])
     }
 
-    private fun assertDestination(name: String) {
+    /** Null for a chat outside every project, which names no place to send to. */
+    private fun assertDestination(name: String?) {
         tag("composer_destination")
-            .assertContentDescriptionEquals("Send to $name")
+            .assertContentDescriptionEquals(name?.let { "Send to $it" } ?: "No project")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
         input.assert(
             SemanticsMatcher.expectValue(
                 SemanticsProperties.ContentDescription,
-                listOf("Message. Send to $name"),
+                listOf(name?.let { "Message. Send to $it" } ?: "Message"),
             ),
         )
         val targetBounds = hint.assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -200,10 +203,10 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         startComposer()
         val draft = "Shared workspace draft"
         input.performTextReplacement(draft)
-        val welcome = text(app.getString(R.string.conversation_welcome))
+        val welcome = tag("new_chat_greeting")
         val welcomeBounds = welcome.getUnclippedBoundsInRoot()
         val cardBounds = card.getUnclippedBoundsInRoot()
-        assertDestination("Outside Projects")
+        assertDestination(null)
 
         back.performClick()
         waitExists(hasText("Research"))
@@ -213,7 +216,11 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         projectRow.performTouchInput { swipe(center, center - Offset(96.dp.toPx(), 0f)) }
         projectRow.assert(collapsed)
         input.assertDoesNotExist()
-        projectRow.performTouchInput { swipe(center, center + Offset(96.dp.toPx(), 0f)) }
+        // A full swipe starts the project's chat, as a full iOS swipe commits its first action.
+        projectRow.performTouchInput {
+            val start = centerLeft + Offset(8.dp.toPx(), 0f)
+            swipe(start, start + Offset(300.dp.toPx(), 0f))
+        }
         assertDestination("Research")
         input.assertTextContains(draft)
         assertEquals(welcomeBounds, welcome.getUnclippedBoundsInRoot())
@@ -281,7 +288,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
 
         dismissLatestDialog()
         projectNameInput.assertDoesNotExist()
-        assertDestination("Outside Projects")
+        assertDestination(null)
 
         openNewProjectEditor()
         assertEquals("", projectNameText())
@@ -316,7 +323,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         compose.runOnIdle { app.incomingShares.submit(IncomingShare(text = "Shared note")) }
         waitExists(hasText("Shared note"))
         projectNameInput.assertDoesNotExist()
-        assertDestination("Outside Projects")
+        assertDestination(null)
 
         back.performClick()
         openProjectDraft("Research")
@@ -349,7 +356,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             .assertTouchHeightIsEqualTo(48.dp, 0.5.dp)
             .performSemanticsAction(SemanticsActions.OnClick)
         waitExists(hasText("Research"))
-        val outside = text("Outside Projects").getUnclippedBoundsInRoot()
+        val outside = text("Outside projects").getUnclippedBoundsInRoot()
         val create = newProject.getUnclippedBoundsInRoot()
         val research = text("Research").getUnclippedBoundsInRoot()
         assertTrue(outside.top < create.top && create.top < research.top)
@@ -423,8 +430,8 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         notice.assertDoesNotExist()
         send.assertIsNotEnabled()
         hint.assertIsEnabled().performTouchInput { click() }
-        text("Outside Projects").performClick()
-        assertDestination("Outside Projects")
+        text("Outside projects").performClick()
+        assertDestination(null)
         input.assertTextContains(prompt)
         send.assertIsEnabled()
     }
@@ -486,12 +493,12 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
                 .onNodeWithContentDescription(current.getString(R.string.voice_record))
                 .assertIsDisplayed()
                 .assertIsEnabled()
-            send.assertDoesNotExist()
-            messageDelivery(eventId, "Sending…").assertIsDisplayed()
+            send.assertIsNotEnabled()
+            assertSlowSendShown(eventId)
             input.assertIsEnabled().performTextReplacement("Newer draft")
             send.assertIsNotEnabled()
             awaitConversation { checks.size == 2 }
-            messageDelivery(eventId, "Sending…").assertIsDisplayed()
+            assertSlowSendShown(eventId)
             compose
                 .onAllNodes(hasText("Original first message"), useUnmergedTree = true)
                 .assertCountEquals(1)
@@ -649,7 +656,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             checkNotNull(
                 editor?.uiState?.value?.entry(ComposerTarget(projectId = CHAT_PROJECT))?.pending,
             )
-        messageDelivery(pending.eventId, "Sending…").assertIsDisplayed()
+        assertSlowSendShown(pending.eventId)
         hint.assertDoesNotExist()
         input.assertContentDescriptionEquals("Message")
         text("Research").assertIsDisplayed()
@@ -715,16 +722,16 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         assertDestination("Research")
         releaseLatches(releaseDelete) {
             deleteProjectFromList("Research")
-            text("Delete Project?").assertDoesNotExist()
+            text("Delete project?").assertDoesNotExist()
             chatListRow("Research").assertDoesNotExist()
-            assertDestination("Outside Projects")
+            assertDestination(null)
             assertEditorPreserved(draft, selection, editorId)
             compose.waitUntil(10_000) { deleteStarted.count == 0L }
         }
         val inListFeedback = hasAnyAncestor(hasTestTag("chat_list_feedback"))
-        waitExists(hasText("Couldn’t delete the Project.") and inListFeedback)
+        waitExists(hasText("Couldn’t delete the project.") and inListFeedback)
         chatListRow("Research").assertIsDisplayed()
-        assertDestination("Outside Projects")
+        assertDestination(null)
         assertEditorPreserved(draft, selection, editorId)
 
         openProjectDraft("Research")
@@ -736,7 +743,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         compose.onNode(sheetSecondProject).performClick()
         assertDestination(LongProjectName)
         deleteProjectFromList(LongProjectName)
-        assertDestination("Outside Projects")
+        assertDestination(null)
         assertEditorPreserved(draft, selection, secondEditorId)
     }
 }

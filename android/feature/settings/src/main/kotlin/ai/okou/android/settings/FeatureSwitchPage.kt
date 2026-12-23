@@ -4,17 +4,16 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFilterChip
-import ai.okou.android.SettingsChoicePanel
-import ai.okou.android.SettingsChoiceRow
+import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
-import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.feature.settings.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
@@ -23,13 +22,8 @@ import ai.okou.android.searchClearAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -72,6 +66,7 @@ fun FeatureSwitchToolbar(
                                     WorkspaceMenuItem(
                                         stringResource(R.string.settings_feature_switches_reset),
                                         enabled = canChange,
+                                        destructive = true,
                                     ) {
                                         dismiss()
                                         confirm = true
@@ -83,7 +78,7 @@ fun FeatureSwitchToolbar(
             ) { trigger, open ->
                 IconButton(onClick = open, modifier = trigger) {
                     Icon(
-                        painterResource(UiR.drawable.okou_ic_more_horiz),
+                        painterResource(UiR.drawable.okou_ic_more_vert),
                         stringResource(UiR.string.chat_more_actions),
                     )
                 }
@@ -100,6 +95,8 @@ fun FeatureSwitchToolbar(
                 model.resetAll()
             },
             confirmEnabled = canChange,
+            // Clearing every override cannot be undone: a destructive verb, as iOS confirms it.
+            destructive = true,
         ) {
             Text(stringResource(R.string.settings_feature_switches_reset_body, workspace))
         }
@@ -153,7 +150,6 @@ fun FeatureSwitchContent(
     val maintainers = catalog.items.map { it.maintainer }.distinct().sorted()
     val selectedMaintainer = maintainer.takeIf { it in maintainers }
     val all = stringResource(R.string.settings_feature_switches_all_maintainers)
-    val maintainerTitle = stringResource(R.string.settings_feature_switches_maintainer)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         WorkspaceSearchInput(
             input,
@@ -161,58 +157,53 @@ fun FeatureSwitchContent(
             onClear = searchClearAction(inputFocus) { input.clearText() },
             modifier = Modifier.focusRequester(inputFocus),
         )
-        SettingsTrigger(
-            content = { dismiss ->
-                SettingsChoicePanel(
-                    maintainerTitle,
-                    dismiss,
-                    selectedMaintainer ?: "",
-                    { it.isEmpty() || it in maintainers },
-                ) { focus ->
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .selectableGroup(),
-                    ) {
-                        SettingsChoiceRow(
-                            all,
-                            selectedMaintainer == null,
-                            true,
-                            {
-                                maintainer = null
-                                dismiss()
-                            },
-                            focus(""),
-                        )
-                        maintainers.forEach { owner ->
-                            SettingsChoiceRow(
-                                owner,
-                                selectedMaintainer == owner,
-                                true,
-                                {
-                                    maintainer = owner
+        // A filter chip opening a themed menu of maintainers, the selected one checked.
+        Box {
+            SettingsMenuTrigger(
+                menu = { expanded, dismiss ->
+                    WorkspaceMenu(
+                        expanded = expanded,
+                        items =
+                            listOf(
+                                WorkspaceMenuItem(
+                                    all,
+                                    selected = selectedMaintainer == null,
+                                    key = "",
+                                ) {
+                                    maintainer = null
                                     dismiss()
                                 },
-                                focus(owner),
-                            )
-                        }
-                    }
-                }
-            },
-        ) { modifier, open ->
-            OkouFilterChip(
-                selected = selectedMaintainer != null,
-                onClick = open,
-                label = {
-                    Text(
-                        stringResource(
-                            R.string.settings_feature_switches_maintainer_value,
-                            selectedMaintainer ?: all,
-                        ),
+                            ) +
+                                maintainers.map { owner ->
+                                    WorkspaceMenuItem(
+                                        owner,
+                                        selected = selectedMaintainer == owner,
+                                        key = owner,
+                                    ) {
+                                        maintainer = owner
+                                        dismiss()
+                                    }
+                                },
+                        close = dismiss,
+                        showSelectedOnOpen = true,
                     )
                 },
-                modifier = modifier,
-            )
+            ) { modifier, open ->
+                OkouFilterChip(
+                    selected = selectedMaintainer != null,
+                    onClick = open,
+                    label = {
+                        Text(
+                            stringResource(
+                                R.string.settings_feature_switches_maintainer_value,
+                                selectedMaintainer ?: all,
+                            ),
+                        )
+                    },
+                    modifier = modifier,
+                    grouped = true,
+                )
+            }
         }
     }
     val needle = query.trim()
@@ -238,11 +229,11 @@ fun FeatureSwitchContent(
             SettingsGroup {
                 items.forEachIndexed { index, item ->
                     key(item.key) {
-                        if (index > 0) HorizontalDivider()
+                        if (index > 0) SettingsDivider(startInset = OkouListDefaults.DividerInset)
                         val pending = state.pending as? FeatureSwitchChange.Toggle
                         SettingsSwitchRow(
                             item.key,
-                            leading = {},
+                            leading = null,
                             checked =
                                 if (pending?.key == item.key) pending.enabled else item.enabled,
                             onCheckedChange =

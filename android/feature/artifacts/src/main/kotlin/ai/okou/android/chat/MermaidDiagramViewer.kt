@@ -133,7 +133,7 @@ fun ChatDiagramViewer(
                 },
                 onSource = null,
                 links = null,
-                scopeTitle = description.takeIf { it.isNotBlank() },
+                title = description.takeIf { it.isNotBlank() },
             )
         },
     ) { _, zoom, viewer, _, modifier, animationScale ->

@@ -60,10 +60,3 @@ internal fun historyModelChange(
 
 internal val HistoryModelSelection.fast: Boolean
     get() = serviceTier == ChatArchiveChatThreadsItemServiceTier.PRIORITY
-
-internal fun HistoryTranscript.activeModelChange(chat: ConfirmedChat): HistoryModelChange? {
-    if (execution != HistoryExecution.Running && execution != HistoryExecution.Queued) return null
-    val runId = activeRunId ?: return null
-    val captured = messages.firstOrNull { it.runId == runId && it.isDeliveredInput() }?.runModel
-    return historyModelChange(captured, HistoryModelSelection(chat.selectedModel, chat.serviceTier))
-}

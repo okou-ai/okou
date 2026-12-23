@@ -13,7 +13,6 @@ import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonBody
 import ai.okou.android.jsonResponse
-import ai.okou.android.releaseLatches
 import ai.okou.android.releaseLatchesResult
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -241,7 +240,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
-    fun aDelayedFollowupStaysVisibleAtTheEndOfTheConversation() {
+    fun aDelayedFollowupReachesTheComposerWithoutMovingTheConversation() {
         val inputId = eventId(1)
         val prompt = "Review the checklist"
         val longReply =
@@ -258,34 +257,29 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             )
         }
         val conversation = compose.onNodeWithTag("conversation")
-        releaseLatches(response) {
-            val _ = openConversation {}
-            val finishGroup = compose.onNodeWithTag("conversation_finish_row").assertIsDisplayed()
-            val viewport = conversation.getUnclippedBoundsInRoot()
-            assertEquals(20f, (viewport.bottom - finishGroup.getBoundsInRoot().bottom).value, 1f)
-            compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
-        }
+        val finishRow = compose.onNodeWithTag("conversation_finish_mark")
+        val settled =
+            releaseLatchesResult(response) {
+                val _ = openConversation {}
+                val finishGroup = finishRow.assertIsDisplayed()
+                val viewport = conversation.getUnclippedBoundsInRoot()
+                assertEquals(
+                    20f,
+                    (viewport.bottom - finishGroup.getBoundsInRoot().bottom).value,
+                    1f,
+                )
+                compose.runOnIdle { assertNull(composerLink.followup) }
+                finishGroup.getUnclippedBoundsInRoot()
+            }
 
-        val action = hasText(prompt) and hasClickAction()
-        compose.waitUntilExactlyOneExists(action, 5_000)
-        val suggestion = compose.onNode(action).assertIsDisplayed()
-        val viewport = conversation.getUnclippedBoundsInRoot()
-        assertEquals(20f, (viewport.bottom - suggestion.getBoundsInRoot().bottom).value, 1f)
-        val bounds = suggestion.getUnclippedBoundsInRoot()
-        val finishRow = compose.onNodeWithTag("conversation_finish_row").getUnclippedBoundsInRoot()
-        assertTrue(
-            "Expected follow-up $bounds below the finish row $finishRow",
-            bounds.top >= finishRow.bottom,
-        )
-        assertTrue(
-            "Expected follow-up $bounds inside the conversation viewport $viewport",
-            bounds.top >= viewport.top && bounds.bottom <= viewport.bottom,
-        )
+        awaitSuggestion(prompt)
+        compose.onNodeWithText(prompt).assertDoesNotExist()
+        assertEquals(settled, finishRow.getUnclippedBoundsInRoot())
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
-    fun reentryLaysOutTheCachedFollowupBeforeTheReadVisitAttaches() {
+    fun reentryOffersTheCachedFollowupBeforeTheReadVisitAttaches() {
         val prompt = "Review the checklist"
         fixture.setHistoryEvents(
             CHAT_PERSONAL,
@@ -308,18 +302,18 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 )
         }
         attachVisit()
-        val action = hasText(prompt) and hasClickAction()
-        compose.waitUntilExactlyOneExists(action, 5_000)
+        awaitSuggestion(prompt)
         compose.runOnIdle {
             model.history.endVisit(checkNotNull(visit.value))
             visit.value = null
             showing.value = false
         }
         compose.onNodeWithTag("conversation").assertDoesNotExist()
+        compose.runOnIdle { assertNull(composerLink.followup) }
 
         compose.runOnIdle { showing.value = true }
-        val finish = compose.onNodeWithTag("conversation_finish_row")
-        compose.onNode(action).assertIsDisplayed()
+        val finish = compose.onNodeWithTag("conversation_finish_mark")
+        compose.runOnIdle { assertEquals(prompt, composerLink.followup) }
         val firstLayout = finish.getUnclippedBoundsInRoot()
         attachVisit()
 
@@ -358,17 +352,12 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 """{"userEventId":"$key","followup":{"prompt":"$prompt","kind":"email"},"status":"available"}""",
             )
         }
-        var inserted: String? = null
         val reply = compose.onNodeWithText("The announcement is drafted.")
         val conversation = compose.onNodeWithTag("conversation")
         val beforeSuggestion =
             releaseLatchesResult(secondResponse) {
-                val model = openConversation { inserted = it }
-                val first = hasText("Draft the announcement") and hasClickAction()
-                compose.waitUntilExactlyOneExists(first, 5_000)
-                conversation.performScrollToIndex(0)
-                compose.onNode(first).assertIsDisplayed().performClick()
-                compose.runOnIdle { assertEquals("Draft the announcement", inserted) }
+                val model = openConversation {}
+                awaitSuggestion("Draft the announcement")
 
                 compose.runOnIdle {
                     fixture.setHistoryEvents(CHAT_PERSONAL, firstTurn + secondTurn)
@@ -377,9 +366,8 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 compose.waitUntilExactlyOneExists(hasText("The announcement is drafted."), 5_000)
                 compose.waitUntil("the new key is requested", 5_000) { requested.size == 2 }
                 compose.onNodeWithTag("conversation_finish_mark").assertExists()
-                compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
                 // The previous key's suggestion never stands in while the current key is pending.
-                compose.onNodeWithText("Draft the announcement").assertDoesNotExist()
+                compose.runOnIdle { assertNull(composerLink.followup) }
                 conversation.performScrollToIndex(0)
                 val atEnd = reply.getUnclippedBoundsInRoot()
                 val density = compose.activity.resources.displayMetrics.density
@@ -390,12 +378,9 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                     assertEquals(8f, (it.bottom - atEnd.bottom).value, 1f)
                 }
             }
-        val second = hasText("Schedule the launch") and hasClickAction()
-        compose.waitUntilExactlyOneExists(second, 5_000)
+        awaitSuggestion("Schedule the launch")
         compose.onNodeWithTag("conversation_finish_mark").assertExists()
         assertEquals(beforeSuggestion, reply.getUnclippedBoundsInRoot())
-        conversation.performScrollToIndex(0)
-        compose.onNode(second).assertIsDisplayed()
         assertEquals(listOf(eventId(1), eventId(4)), requested.toList())
     }
 
@@ -737,6 +722,13 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             ),
         )
 
+    private val composerLink = ConversationComposerLink()
+
+    private fun awaitSuggestion(prompt: String) =
+        compose.waitUntil("the composer is offered $prompt", 5_000) {
+            compose.runOnIdle { composerLink.followup == prompt }
+        }
+
     private fun openConversation(
         readVisit: State<ConversationReadSession?>? = null,
         showing: State<Boolean>? = null,
@@ -744,13 +736,15 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
     ): ChatListModel = openRoute { model, list ->
         OkouTheme {
             if (showing?.value != false) {
-                ConversationRoute(
-                    model.history,
-                    CHAT_PERSONAL,
-                    list,
-                    readVisit = readVisit,
-                    onFollowup = onFollowup,
-                )
+                CompositionLocalProvider(LocalConversationComposerLink provides composerLink) {
+                    ConversationRoute(
+                        model.history,
+                        CHAT_PERSONAL,
+                        list,
+                        readVisit = readVisit,
+                        onFollowup = onFollowup,
+                    )
+                }
             }
         }
     }

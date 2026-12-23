@@ -218,8 +218,8 @@ class ConnectorAccountNamingUiTest {
                 dismissAccountSheet()
                 compose.onNodeWithContentDescription("Back").performClick()
                 openConnectorRow("connector-gmail")
-                waitText("Connect account")
-                compose.onNodeWithText("Connect account").performScrollTo().performClick()
+                waitText("Connect")
+                compose.onNodeWithText("Connect").performScrollTo().performClick()
                 waitText("Continue to provider")
                 compose.onNodeWithText("Continue to provider").performClick()
                 waitText("Check authorization")
@@ -325,7 +325,7 @@ class ConnectorAccountNamingUiTest {
             fixture.removeAccount(CONNECTOR_GMAIL_ACCOUNT)
             pauseAndResume(model)
             waitGoneTag(NAMING_UI_SHEET_TAG)
-            waitText("Connect account")
+            waitText("Connect")
             compose.onNodeWithText("This account is no longer available.").assertDoesNotExist()
 
             // Remote deletion returning HTTP 404 on Save closes naming with no leaked error banner.
@@ -338,7 +338,7 @@ class ConnectorAccountNamingUiTest {
             sheetButton("Save").performClick()
 
             waitGoneTag(NAMING_UI_SHEET_TAG)
-            waitText("Connect account")
+            waitText("Connect")
             compose.onNodeWithText("This account is no longer available.").assertDoesNotExist()
             compose
                 .onNodeWithText("Couldn’t complete this action. Check the account and try again.")
@@ -689,8 +689,8 @@ class ConnectorAccountNamingUiTest {
 
     private fun connectGmailToNaming(fixture: ConnectorApiFixture) {
         openConnectorRow("connector-gmail")
-        waitText("Connect account")
-        compose.onNodeWithText("Connect account").performScrollTo().performClick()
+        waitText("Connect")
+        compose.onNodeWithText("Connect").performScrollTo().performClick()
         waitText("Continue to provider")
         compose.onNodeWithText("Continue to provider").performClick()
         waitText("Check authorization")
@@ -701,8 +701,8 @@ class ConnectorAccountNamingUiTest {
 
     private fun connectCustomToNaming() {
         openConnectorRow(ConnectorTarget.Custom(NAMING_UI_CUSTOM_ID).rowKey)
-        waitText("Connect account")
-        compose.onNodeWithText("Connect account").performScrollTo().performClick()
+        waitText("Connect")
+        compose.onNodeWithText("Connect").performScrollTo().performClick()
         compose.waitUntilAtLeastOneExists(
             hasTestTag(NAMING_UI_INPUT_TAG) and hasSetTextAction(),
             10_000,

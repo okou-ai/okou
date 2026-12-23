@@ -2,7 +2,6 @@
 <resources>
     <string name="chat_connector_member_approval">コネクタアカウントを承認</string>
     <string name="chat_connector_member_scope">この承認は、このワークスペースのすべてのチャットでこのアカウントに適用されます。</string>
-    <string name="chat_connector_review_permissions">コネクタの権限を確認</string>
     <string name="chat_connector_permission_count">リクエストされた権限：%1$d 件</string>
     <string name="chat_connector_review">確認</string>
     <string name="chat_connector_currently_allowed">現在許可されています</string>

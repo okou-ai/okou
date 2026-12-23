@@ -54,7 +54,6 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -236,8 +235,9 @@ class WorkspaceComputersModalsScreenTest {
                 )
             }
         }
-        compose.onNodeWithText("System usage").assertIsNotEnabled()
-        compose.onNodeWithText("New chat").performScrollTo().performClick()
+        compose.onNodeWithTag("computer-manage").performClick()
+        compose.onNodeWithText("System usage").assertDoesNotExist()
+        compose.onNodeWithText("New chat").performClick()
         compose.onNodeWithText("Couldn’t open a new chat. Try again.").assertExists()
         compose.runOnIdle {
             org.junit.Assert.assertEquals(device.id to device.displayName, selected)
@@ -321,7 +321,7 @@ class WorkspaceComputersModalsScreenTest {
         }
 
     @Test
-    fun renameSheetShowsInlineErrorClearsOnEditPreservesInFlightEditsAndRestoresFocus() =
+    fun renameDialogShowsInlineErrorClearsOnEditPreservesInFlightEditsAndRestoresFocus() =
         compose.withKeyboardInput {
             var failFirst = true
             val secondRenameGate = CompletableDeferred<String>()
@@ -351,22 +351,24 @@ class WorkspaceComputersModalsScreenTest {
             }
             compose.waitForIdle()
 
-            compose.onNodeWithTag("computer-rename-row").performScrollTo().performClick()
+            compose.onNodeWithTag("computer-manage").performClick()
+            compose.onNodeWithText("Rename computer").performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("computer-rename-input").performTextClearance()
             compose.onNodeWithTag("computer-rename-input").performTextInput("Studio Pro")
             compose.onNodeWithText("Save").performClick()
             compose.waitForIdle()
 
-            // Failure keeps the sheet open with inline supporting text, cleared on next edit.
-            compose.onNodeWithTag("computer-rename-sheet").assertIsDisplayed()
+            // Failure keeps the dialog open with inline supporting text, cleared on next edit.
+            compose.onNodeWithTag("computer-rename-input").assertIsDisplayed()
             compose.onNodeWithText("Couldn’t save. Your changes are kept.").assertIsDisplayed()
 
             compose.onNodeWithTag("computer-rename-input").performTextInput(" 2")
             compose.waitForIdle()
             compose.onNodeWithText("Couldn’t save. Your changes are kept.").assertDoesNotExist()
 
-            // Start a second save, edit the field while it is in flight, and verify the sheet stays
+            // Start a second save, edit the field while it is in flight, and verify the dialog
+            // stays
             // open with the newer edit preserved when the save succeeds.
             compose.onNodeWithText("Save").performClick()
             compose.waitForIdle()
@@ -375,14 +377,14 @@ class WorkspaceComputersModalsScreenTest {
             secondRenameGate.complete("Studio Pro 2")
             compose.waitForIdle()
 
-            compose.onNodeWithTag("computer-rename-sheet").assertIsDisplayed()
+            compose.onNodeWithTag("computer-rename-input").assertIsDisplayed()
             compose.onNodeWithTag("computer-rename-input").assertTextContains("Studio Pro 2 Draft")
 
-            // Saving the final edit closes the sheet and restores focus to Rename.
+            // Saving the final edit closes the dialog and restores focus to the menu it came from.
             compose.onNodeWithText("Save").performClick()
             compose.waitForIdle()
-            compose.onNodeWithTag("computer-rename-sheet").assertDoesNotExist()
-            compose.onNodeWithTag("computer-rename-row").assertIsFocused()
+            compose.onNodeWithTag("computer-rename-input").assertDoesNotExist()
+            compose.onNodeWithTag("computer-manage").assertIsFocused()
         }
 
     @Test
@@ -418,7 +420,7 @@ class WorkspaceComputersModalsScreenTest {
             compose.mainClock.autoAdvance = false
             compose.onNodeWithTag("computer-sharing-row").performClick()
             compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithText("Specific members").performClick()
+            compose.onNodeWithText("Selected members").performClick()
             compose.mainClock.advanceTimeByFrame()
             compose.mainClock.advanceTimeBy(150)
 
@@ -443,7 +445,7 @@ class WorkspaceComputersModalsScreenTest {
                 .onNodeWithText("Still closing previous access. Try again shortly.")
                 .assertIsDisplayed()
 
-            compose.onNodeWithText("Whole organization").performClick()
+            compose.onNodeWithText("Workspace").performClick()
             compose.waitForIdle()
             compose
                 .onNodeWithText("Still closing previous access. Try again shortly.")
@@ -478,13 +480,14 @@ class WorkspaceComputersModalsScreenTest {
             }
             compose.waitForIdle()
 
-            compose.onNodeWithTag("computer-delete-row").performScrollTo().performClick()
+            compose.onNodeWithTag("computer-manage").performClick()
+            compose.onNodeWithText("Delete computer").performClick()
             compose.waitForIdle()
             compose.onNode(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
             compose.waitForIdle()
 
             compose
-                .onNode(hasText("Delete computer?") and hasAnyAncestor(isDialog()))
+                .onNode(hasText("Delete Mac Studio?") and hasAnyAncestor(isDialog()))
                 .assertIsDisplayed()
             compose
                 .onNode(
@@ -496,9 +499,9 @@ class WorkspaceComputersModalsScreenTest {
             compose.onNode(hasText("Cancel") and hasAnyAncestor(isDialog())).performClick()
             compose.waitForIdle()
             compose
-                .onNode(hasText("Delete computer?") and hasAnyAncestor(isDialog()))
+                .onNode(hasText("Delete Mac Studio?") and hasAnyAncestor(isDialog()))
                 .assertDoesNotExist()
-            compose.onNodeWithTag("computer-delete-row").assertIsFocused()
+            compose.onNodeWithTag("computer-manage").assertIsFocused()
         }
 
     @Test
@@ -584,7 +587,7 @@ class WorkspaceComputersModalsScreenTest {
                     activeCloudChatRowKey("chat-1"),
                     InputMode.Keyboard,
                     keyboardOnly = false,
-                    previousIndex = 2,
+                    previousIndex = 4,
                     rowOffset = 0,
                 )
             }
@@ -719,7 +722,7 @@ class WorkspaceComputersModalsScreenTest {
                 // Open Search -> Computers -> active cloud chat -> Back restores focus to row.
                 compose.onNodeWithTag("workspace_search_entry").performClick()
                 compose.waitForIdle()
-                compose.onNodeWithTag("search_directory_Computers").performClick()
+                compose.onNodeWithTag("search_type_Computers").performScrollTo().performClick()
                 compose.waitUntil(timeoutMillis = 5_000) {
                     compose
                         .onAllNodesWithTag(activeCloudChatRowKey(CHAT_PERSONAL))
@@ -749,7 +752,7 @@ class WorkspaceComputersModalsScreenTest {
                 compose.waitForIdle()
                 compose.onNodeWithTag("workspace_search_entry").assertIsDisplayed().performClick()
                 compose.waitForIdle()
-                compose.onNodeWithTag("search_directory_Computers").performClick()
+                compose.onNodeWithTag("search_type_Computers").performScrollTo().performClick()
                 compose.waitForIdle()
                 compose
                     .onNodeWithTag(activeCloudChatRowKey(CHAT_PERSONAL))
@@ -889,7 +892,7 @@ class WorkspaceComputersModalsScreenTest {
                 compose.waitForIdle()
                 compose.onNodeWithTag("workspace_search_entry").performClick()
                 compose.waitForIdle()
-                compose.onNodeWithTag("search_directory_Computers").performClick()
+                compose.onNodeWithTag("search_type_Computers").performScrollTo().performClick()
                 compose.waitUntil(timeoutMillis = 5_000) {
                     compose
                         .onAllNodesWithTag(computerRowKey("dev-owned"))

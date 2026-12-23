@@ -173,4 +173,10 @@
     <string name="artifact_table_sorted_ascending">오름차순 정렬됨</string>
     <string name="artifact_table_sorted_descending">내림차순 정렬됨</string>
     <string name="artifact_table_not_sorted">정렬 안 됨</string>
+    <string name="artifact_details">세부정보</string>
+    <string name="artifact_details_kind">종류</string>
+    <string name="artifact_details_created">만든 날짜</string>
+    <string name="artifact_details_access">액세스</string>
+    <string name="artifact_details_source">원본 대화</string>
+    <string name="artifact_website_no_cover">이 웹사이트에 사용할 수 있는 미리보기가 없습니다</string>
 </resources>

@@ -5,6 +5,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -81,6 +82,7 @@ fun RenameTextField(
     supportReferences: List<String>,
     modifier: Modifier = Modifier,
     showLabel: Boolean = false,
+    placeholder: String? = null,
     submit: (() -> Unit)? = null,
     inputTransformation: InputTransformation? = null,
 ) {
@@ -103,6 +105,7 @@ fun RenameTextField(
         showLabel = showLabel,
         readOnly = readOnly,
         textStyle = inputStyle,
+        placeholder = placeholder?.let { { Text(it) } },
         supportingText = message,
         supportingReferences = supportReferences,
         isError = hasError,

@@ -14,19 +14,28 @@ import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.SegmentedRowPosition
+import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.okouFoldTurn
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.formatRemainingDuration
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.okouAnimateContentSize
+import ai.okou.android.pageBottomInset
+import ai.okou.android.pageGround
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberExpiryClock
+import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.searchClearAction
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -37,13 +46,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
@@ -59,7 +70,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
@@ -117,50 +127,18 @@ internal fun ConnectorPermissionsScreen(
     }
 
     LiveDestinationBackHandler(enabled = canApply || saving, onBack = ::close)
-    Column(Modifier.fillMaxSize().testTag("connector-permissions-screen")) {
+    Column(
+        Modifier.fillMaxSize()
+            .pageGround(LocalOkouColors.current.groupedBackground)
+            .testTag("connector-permissions-screen"),
+    ) {
         WorkspaceDetailTopBar(
             stringResource(R.string.connector_permissions),
             modifier = Modifier.testTag("connector-permissions-top-bar"),
             onBack = ::close,
             backEnabled = !saving,
             wrapTitle = true,
-            actions =
-                if (!editable) null
-                else
-                    ({
-                        Box {
-                            SettingsMenuTrigger(
-                                enabled = !saving,
-                                menu = { menuExpanded, dismiss ->
-                                    WorkspaceMenu(
-                                        expanded = menuExpanded,
-                                        items =
-                                            if (!menuExpanded) emptyList()
-                                            else
-                                                listOf(
-                                                    WorkspaceMenuItem(
-                                                        stringResource(
-                                                            R.string.connector_permissions_reset,
-                                                        ),
-                                                        enabled = canReset,
-                                                    ) {
-                                                        dismiss()
-                                                        model.resetPermissions()
-                                                    },
-                                                ),
-                                        close = dismiss,
-                                    )
-                                },
-                            ) { trigger, open ->
-                                IconButton(open, modifier = trigger, enabled = !saving) {
-                                    Icon(
-                                        painterResource(UiR.drawable.okou_ic_more_horiz),
-                                        stringResource(UiR.string.chat_more_actions),
-                                    )
-                                }
-                            }
-                        }
-                    }),
+            containerColor = LocalOkouColors.current.groupedBackground,
         )
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             if (ready) {
@@ -175,6 +153,8 @@ internal fun ConnectorPermissionsScreen(
                     change = { permissions, choice ->
                         model?.editPermissions(permissions, choice)
                     },
+                    reset = if (editable) model::resetPermissions else null,
+                    resetEnabled = canReset && !saving,
                     readFeedback = { ConnectorReadFeedbackHost(notices, announcements) },
                     footer =
                         if (!editable) null
@@ -204,15 +184,18 @@ internal fun ConnectorPermissionsScreen(
                         Modifier.widthIn(max = 720.dp)
                             .fillMaxWidth()
                             .let { if (unavailable) it else it.fillMaxSize() }
+                            .pageBottomInset()
                             .padding(horizontal = 16.dp),
                     )
-                } else {
-                    Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(16.dp)) {
-                        ConnectorSkeleton(
-                            stringResource(R.string.connector_loading_permissions),
-                            rows = 3,
-                            visible = rememberContentReadSkeleton(read.startedAt),
-                        )
+                } else if (rememberContentReadSkeleton(read.startedAt)) {
+                    Box(Modifier.widthIn(max = 720.dp).padding(16.dp)) {
+                        SettingsGroup {
+                            ConnectorSkeleton(
+                                stringResource(R.string.connector_loading_permissions),
+                                rows = 3,
+                                visible = true,
+                            )
+                        }
                     }
                 }
             }
@@ -253,6 +236,8 @@ private fun ConnectorPermissionList(
     grantAccessLost: Boolean,
     editingEnabled: Boolean,
     change: (List<String>, ConnectorFirewallChoice) -> Unit,
+    reset: (() -> Unit)?,
+    resetEnabled: Boolean,
     readFeedback: @Composable () -> Unit,
     footer: (@Composable () -> Unit)?,
 ) {
@@ -305,34 +290,62 @@ private fun ConnectorPermissionList(
                     .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp)
                     .focusRequester(searchFocus),
         )
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val viewport = maxHeight
+        val bottomInset = rememberPageBottomInset()
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).then(bottomInset.modifier)) {
+            val viewport = maxHeight - bottomInset.height
             val inlineFooter = isShortWindowHeight() || viewport < 240.dp
-            Column(Modifier.fillMaxSize()) {
+            val pinnedFooter = footer.takeUnless { inlineFooter }
+            Column(
+                // A pinned footer keeps the gesture bar clear; otherwise the list runs under it.
+                if (pinnedFooter != null) Modifier.fillMaxSize().pageBottomInset()
+                else Modifier.fillMaxSize(),
+            ) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(
                         state = list,
                         modifier = Modifier.fillMaxSize().testTag("connector-permissions-list"),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                        contentPadding =
+                            if (pinnedFooter != null)
+                                PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                            else bottomInset.contentPadding(bottom = 12.dp, horizontal = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                     ) {
                         item("permission-scope") {
-                            Text(
-                                stringResource(
-                                    when {
-                                        grantAccessLost -> R.string.connector_permissions_failed
-                                        readOnly -> R.string.connector_permissions_read_only
-                                        else -> R.string.connector_permissions_scope
+                            // As iOS's first row: what the policies cover on the row text's edge,
+                            // and Reset at the end of the same line.
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .heightIn(min = OkouControl.minimumTarget)
+                                    .padding(start = OkouSpace.lg, end = OkouSpace.xs),
+                                horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    stringResource(
+                                        when {
+                                            grantAccessLost -> R.string.connector_permissions_failed
+                                            readOnly -> R.string.connector_permissions_read_only
+                                            else -> R.string.connector_permissions_scope
+                                        },
+                                    ),
+                                    Modifier.weight(1f).let { modifier ->
+                                        if (grantAccessLost) {
+                                            modifier.semantics {
+                                                liveRegion = LiveRegionMode.Polite
+                                            }
+                                        } else modifier
                                     },
-                                ),
-                                Modifier.padding(bottom = 12.dp).let { modifier ->
-                                    if (grantAccessLost) {
-                                        modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                                    } else modifier
-                                },
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                if (reset != null)
+                                    OkouActionButton(
+                                        stringResource(R.string.connector_permissions_reset),
+                                        reset,
+                                        enabled = resetEnabled,
+                                        treatment = OkouActionTreatment.Text,
+                                    )
+                            }
                         }
                         when {
                             query.isNotEmpty() && filtered.isEmpty() && !showOther ->
@@ -347,7 +360,7 @@ private fun ConnectorPermissionList(
                                                 label =
                                                     stringResource(UiR.string.chat_search_clear),
                                                 onClick = clearSearch,
-                                                treatment = OkouActionTreatment.Text,
+                                                treatment = OkouActionTreatment.Outline,
                                             )
                                         },
                                     )
@@ -449,11 +462,15 @@ private fun ConnectorPermissionList(
                         }
                         if (inlineFooter && footer != null) item("permission-actions") { footer() }
                     }
-                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)) {
+                    Box(
+                        Modifier.align(Alignment.BottomCenter)
+                            .pageBottomInset()
+                            .padding(bottom = 8.dp),
+                    ) {
                         readFeedback()
                     }
                 }
-                if (!inlineFooter && footer != null) footer()
+                pinnedFooter?.invoke()
             }
         }
     }
@@ -507,10 +524,12 @@ private fun PermissionGroupHeader(
                 },
             supportingContent = { Text(stringResource(summary)) },
             trailingContent = {
+                // iOS's fold chevron: 16dp in the quiet mark grey.
                 Icon(
                     painterResource(UiR.drawable.okou_ic_expand_more),
                     null,
-                    modifier = Modifier.rotate(if (expanded) 180f else 0f),
+                    modifier = Modifier.size(OkouIconSize.inline).okouFoldTurn(expanded, 180f),
+                    tint = LocalOkouColors.current.quietMark,
                 )
             },
         ) {
@@ -533,7 +552,7 @@ private fun PermissionGroupHeader(
                 ) { trigger, open ->
                     IconButton(open, modifier = trigger, enabled = editingEnabled) {
                         Icon(
-                            painterResource(UiR.drawable.okou_ic_more_horiz),
+                            painterResource(UiR.drawable.okou_ic_more_vert),
                             stringResource(R.string.connector_permissions_group_actions, title),
                         )
                     }
@@ -622,7 +641,8 @@ private fun ConnectorPermissionFooter(
     cancel: () -> Unit,
     apply: () -> Unit,
 ) {
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    // iOS `ComposerConnectorPermissions`' bottom bar: Cancel and Apply on the page colour with
+    // 16dp × 8dp padding and no rule above.
     val applyLabel = stringResource(R.string.connector_permissions_apply)
     val savingLabel = stringResource(UiR.string.settings_saving)
     val saving = status == ConnectorPermissionSave.Saving

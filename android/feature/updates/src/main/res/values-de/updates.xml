@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="updates_title">App-Updates</string>
-    <string name="updates_installed">Aktuelle Version: %1$s</string>
+    <string name="updates_fact_installed">Installiert</string>
+    <string name="updates_fact_available">Verfügbar</string>
+    <string name="updates_fact_size">Größe</string>
     <string name="updates_current">Du verwendest die neueste Version</string>
     <string name="updates_preparing">Vorbereitung…</string>
     <string name="updates_installing">Installation…</string>
@@ -13,8 +15,6 @@
     <string name="updates_required_incompatible">Okou kann auf diesem Gerät nicht aktualisiert werden</string>
     <string name="updates_newer_android_required">Dieses Update erfordert eine neuere Android-Version.</string>
     <string name="updates_required_incompatible_description">Diese Version von Okou wird nicht mehr unterstützt. Aktualisiere Android und suche dann erneut nach einer verfügbaren Version.</string>
-    <string name="updates_required_incompatible_short">Aktualisierung nicht möglich</string>
-    <string name="updates_required_short">Update erforderlich</string>
     <string name="updates_ready">Installation fortsetzen</string>
     <string name="updates_required">Aktualisiere Okou, um fortzufahren</string>
     <string name="updates_required_description">Diese Version wird nicht mehr unterstützt. Aktualisiere die App, um weiterzuarbeiten.</string>
@@ -22,8 +22,6 @@
     <string name="updates_needed">Update verfügbar</string>
     <string name="updates_not_needed">Auf dem neuesten Stand</string>
     <string name="updates_status_check_failed">Prüfung fehlgeschlagen</string>
-    <string name="updates_package_size">Paket: %1$s</string>
-    <string name="updates_version">Neue Version: %1$s</string>
     <string name="updates_error_check">Updates konnten nicht geprüft werden.</string>
     <string name="updates_error_download">Der Download wurde nicht abgeschlossen.</string>
     <string name="updates_error_integrity">Das Paket konnte nicht überprüft werden.</string>

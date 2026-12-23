@@ -8,13 +8,11 @@
     <string name="conversation_browser_allow_failed">Tidak dapat mengizinkan akses browser cloud.</string>
     <string name="conversation_browser_allowed">Akses browser cloud diizinkan</string>
     <string name="conversation_browser_session_title">Browser Cloud</string>
-    <string name="conversation_browser_session_live">Aktif</string>
     <string name="conversation_browser_session_stopped">Dihentikan</string>
     <string name="conversation_browser_session_authorization">Otorisasi diperlukan</string>
     <string name="conversation_browser_session_read_failed">Tidak dapat memuat detail browser.</string>
     <string name="conversation_browser_session_loading">Memuat detail browser…</string>
     <string name="browser_input_title">Permintaan input browser</string>
-    <string name="browser_input_enter">Masukkan data</string>
     <string name="browser_input_apply">Terapkan input</string>
     <string name="browser_input_expired">Permintaan input browser ini telah kedaluwarsa.</string>
     <string name="browser_input_write_failed">Permintaan tidak dapat diperbarui. Coba lagi.</string>
@@ -46,4 +44,8 @@
     <string name="browser_input_choose_date">Pilih tanggal</string>
     <string name="browser_input_choose_time">Pilih waktu</string>
     <string name="browser_input_picker_confirm">Pilih</string>
+    <string name="browser_input_website">Situs web</string>
+    <string name="browser_input_private_note">Nilai diisi langsung ke formulir browser dan tidak pernah dikirim ke chat.</string>
+    <string name="browser_input_requested">Input yang diminta</string>
+    <string name="conversation_browser_session_open">Aktif · Buka tampilan</string>
 </resources>

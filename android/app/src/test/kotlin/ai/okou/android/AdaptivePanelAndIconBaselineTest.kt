@@ -1,20 +1,27 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.AndroidUpdates
+import ai.okou.android.auth.AccountAvatar
+import ai.okou.android.auth.NativeAccount
 import ai.okou.android.auth.SessionEntryScreen
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.SessionUiState
 import ai.okou.android.auth.WorkspaceChooser
+import ai.okou.android.auth.WorkspaceHeaderLabel
 import ai.okou.android.auth.WorkspaceLogo
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.chat.ChatArtifactActions
-import ai.okou.android.chat.ConnectorOptionRow
 import ai.okou.android.chat.MessageArtifactCard
 import ai.okou.android.chat.ReplyArtifact
 import ai.okou.android.connectors.ConnectorAccountPolicyRow
-import ai.okou.android.connectors.ConnectorChevron
 import ai.okou.android.connectors.ConnectorMemberPolicy
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouActionRow
+import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
+import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.okouTypography
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.MemberColorTheme
 import ai.okou.android.preferences.PaletteSelectionSheet
@@ -27,10 +34,12 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -49,18 +58,19 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -99,9 +109,12 @@ class AdaptivePanelAndIconBaselineTest {
         val sheet = tag("update-sheet").assertIsDisplayed().bounds()
         tag("compact-panel-top-app-bar").assertDoesNotExist()
         val heading = text("App updates").assertIsDisplayed()
-        assertEquals(16f, (heading.bounds().left - sheet.left).value, 1f)
+        // The title starts on the row text's edge, 16 dp inside the sheet's 16 dp content edge.
+        assertEquals(32f, (heading.bounds().left - sheet.left).value, 1f)
         assertUpdateSheetActions(sheet, bottomInset = 22f)
-        assertTextStyle(heading, 22.sp, 28.sp, FontWeight.Normal)
+        // The sheet heading takes the shared top bar's titleMedium (iOS inline title).
+        val title = okouTypography(GeistFontFamily).titleMedium
+        assertTextStyle(heading, title.fontSize, title.lineHeight, title.fontWeight)
     }
 
     @Test
@@ -119,20 +132,19 @@ class AdaptivePanelAndIconBaselineTest {
         assertEquals(bar.left, divider.left)
         assertEquals(bar.right, divider.right)
         text("App updates").assertIsDisplayed()
-        val installed = text("Current version: 0.12.0").assertIsDisplayed().bounds()
-        assertEquals(16f, (installed.left - sheet.left).value, 1f)
+        // The facts are a card's rows: 16 dp inside the card, which sits 16 dp inside the sheet.
+        val installed = unmergedText("Installed").assertIsDisplayed().bounds()
+        assertEquals(32f, (installed.left - sheet.left).value, 1f)
         assertUpdateSheetActions(sheet, bottomInset = 12f)
-        compose.onNode(hasContentDescription("Package: ", substring = true)).assertIsDisplayed()
+        unmergedText("Available").assertIsDisplayed()
     }
 
     @Test
-    fun settingsChoiceAndRadioRowsUseUnifiedMaterial3ListGeometry() {
+    fun settingsChoiceAndCheckRowsUseUnifiedMaterial3ListGeometry() {
         var expectedOnSurface = Color.Unspecified
-        var expectedOnSurfaceVariant = Color.Unspecified
         var expectedDisabled = Color.Unspecified
         setOkouContent {
             expectedOnSurface = MaterialTheme.colorScheme.onSurface
-            expectedOnSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
             expectedDisabled = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
             Column(Modifier.width(360.dp)) {
                 SettingsChoiceRow(
@@ -152,34 +164,31 @@ class AdaptivePanelAndIconBaselineTest {
                     leading = { Icon(painterResource(R.drawable.ic_create_new_folder), null) },
                     selectable = false,
                 )
-                SettingsRadioRow(
+                OkouCheckRow(
                     "Single-line model",
                     selected = true,
-                    enabled = true,
-                    supportingText = null,
-                    modifier = Modifier.testTag("radio-single"),
                     onClick = {},
+                    modifier = Modifier.testTag("check-single"),
                 )
-                SettingsRadioRow(
+                OkouCheckRow(
                     "Two-line model",
                     selected = false,
-                    enabled = true,
-                    supportingText = "Balances quality and speed",
-                    modifier = Modifier.testTag("radio-two-line"),
                     onClick = {},
+                    modifier = Modifier.testTag("check-two-line"),
+                    detail = "Balances quality and speed",
                 )
-                ConnectorOptionRow(
+                OkouActionRow(
                     "Enabled option with a long wrapping headline to span full width",
+                    UiR.drawable.okou_ic_images,
                     onClick = {},
                     modifier = Modifier.testTag("option-enabled"),
-                    supportingText = "Ready",
                 )
-                ConnectorOptionRow(
+                OkouActionRow(
                     "Disabled option",
+                    UiR.drawable.okou_ic_folder,
                     onClick = {},
                     modifier = Modifier.testTag("option-disabled"),
                     enabled = false,
-                    supportingText = "Preparing",
                 )
             }
         }
@@ -191,39 +200,53 @@ class AdaptivePanelAndIconBaselineTest {
                 .assertRole(Role.RadioButton)
                 .bounds()
         val selectableLabel = unmergedText("Selectable choice")
-        assertRowGeometry(selectableRow, selectableLabel.bounds(), 56f, 52f, 52f)
-        assertTextStyle(selectableLabel, 16.sp, 24.sp, FontWeight.Normal)
+        // 15 dp above and below the 28 dp leading slot; the title 12 dp after it.
+        assertRowGeometry(selectableRow, selectableLabel.bounds(), 58f, 56f, 52f)
+        val body = OkouTypography.bodyLarge
+        assertTextStyle(selectableLabel, body.fontSize, body.lineHeight, FontWeight.Normal)
 
         val actionRow = tag("choice-action").assertIsDisplayed().assertRole(Role.Button).bounds()
-        assertRowGeometry(actionRow, unmergedText("Action choice").bounds(), 56f, 52f, 16f)
+        assertRowGeometry(actionRow, unmergedText("Action choice").bounds(), 58f, 56f, 16f)
 
-        val radioSingleLabel = unmergedText("Single-line model")
-        assertRowGeometry(tag("radio-single").bounds(), radioSingleLabel.bounds(), 56f, 16f)
-        assertTextStyle(radioSingleLabel, 16.sp, 24.sp, FontWeight.Normal)
+        val checkSingleLabel = unmergedText("Single-line model")
+        assertRowGeometry(tag("check-single").bounds(), checkSingleLabel.bounds(), 56f, 16f)
+        assertTextStyle(checkSingleLabel, body.fontSize, body.lineHeight, FontWeight.Normal)
 
-        assertTrue(tag("radio-two-line").bounds().height >= 72.dp)
-        assertTextStyle(unmergedText("Balances quality and speed"), 14.sp, 20.sp)
+        assertTrue(tag("check-two-line").bounds().height >= 72.dp)
+        val supporting = OkouTypography.bodySmall
+        assertTextStyle(
+            unmergedText("Balances quality and speed"),
+            supporting.fontSize,
+            supporting.lineHeight,
+        )
 
         val enabledOption = tag("option-enabled").bounds()
         val enabledTitle = "Enabled option with a long wrapping headline to span full width"
-        assertTrue(enabledOption.height >= 72.dp)
-        assertRowGeometry(enabledOption, unmergedText(enabledTitle).bounds(), null, 52f, 52f)
+        val enabledLabel = unmergedText(enabledTitle).bounds()
+        // As on iOS, 48 dp is the row's only vertical inset: two lines of text fit inside it.
+        // Text that wraps keeps the icon's 28 dp slot and the 12 dp gap after it.
+        assertTrue(enabledLabel.height > 40.dp)
+        assertTrue(enabledOption.height >= 48.dp)
+        assertTrue(enabledLabel.top >= enabledOption.top)
+        assertTrue(enabledLabel.bottom <= enabledOption.bottom)
+        assertRowGeometry(enabledOption, enabledLabel, null, 56f)
         assertTextColors(expectedOnSurface, enabledTitle)
-        assertTextColors(expectedOnSurfaceVariant, "Ready")
-        assertTextColors(expectedDisabled, "Disabled option", "Preparing")
+        assertTextColors(expectedDisabled, "Disabled option")
     }
 
     @Test
-    fun workspaceEntryAndChooserShareFortyDpAvatarRowBaseline() {
+    fun workspaceEntryProviderRowsAndChooserAvatarRowBaseline() {
         val workspaces =
             listOf(
                 WorkspaceMembership("org-a", "Acme Workspace", "org:member"),
                 WorkspaceMembership("org-b", "Beta Workspace", "org:member"),
             )
-        var groupSurfaceColor = 0
+        var providerFillColor = 0
+        var body = TextStyle.Default
         val showChooser = mutableStateOf(false)
         setOkouContent {
-            groupSurfaceColor = MaterialTheme.colorScheme.surfaceContainerLow.toArgb()
+            providerFillColor = LocalOkouColors.current.tokens.card.toArgb()
+            body = MaterialTheme.typography.bodyLarge
             if (!showChooser.value) {
                 SessionEntryScreen(
                     SessionUiState(1L, SessionStage.ChooseWorkspace, memberships = workspaces),
@@ -243,33 +266,66 @@ class AdaptivePanelAndIconBaselineTest {
             }
         }
 
-        fun assertWorkspaceRow(selected: Boolean): SemanticsNodeInteraction {
-            val row = text("Acme Workspace").assertIsDisplayed()
-            if (selected) row.assertIsSelected()
-            val labelNode = unmergedText("Acme Workspace")
-            assertRowGeometry(row.bounds(), labelNode.bounds(), 60f, 68f, 52f)
-            assertTextStyle(
-                labelNode,
-                size = 16.sp,
-                lineHeight = if (selected) null else 24.sp,
-                weight = if (selected) null else FontWeight.Normal,
-            )
-            return row
-        }
-
-        val rowPixels = assertWorkspaceRow(selected = false).pixels()
+        // Sign-in lists each workspace as an iOS provider row: its own 56 dp button on the card
+        // fill, a 32 dp logo 16 dp in, the name 12 dp after it in medium Body, and a chevron.
+        val entryRow = text("Acme Workspace").assertIsDisplayed().assertRole(Role.Button)
+        val entryLabel = unmergedText("Acme Workspace")
+        assertRowGeometry(entryRow.bounds(), entryLabel.bounds(), 56f, 60f, 44f)
+        assertTextStyle(entryLabel, body.fontSize, body.lineHeight, FontWeight.Medium)
+        assertTextStyle(unmergedText("A"), size = 16.sp)
+        val betaRow = text("Beta Workspace").assertIsDisplayed().bounds()
+        assertEquals(12f, (betaRow.top - entryRow.bounds().bottom).value, 1f)
+        val entryPixels = entryRow.pixels()
         assertEquals(
-            groupSurfaceColor,
-            rowPixels[rowPixels.width / 2, rowPixels.height - 2].toArgb(),
+            providerFillColor,
+            entryPixels[entryPixels.width / 2, entryPixels.height - 4].toArgb(),
         )
 
+        // The switcher is a menu, as on iOS: 48 dp rows with the 28 dp logo, the name in the menus'
+        // label style 12 dp after it, and the check at the end.
         compose.runOnIdle { showChooser.value = true }
-        assertWorkspaceRow(selected = true)
+        val chooserRow = text("Acme Workspace").assertIsDisplayed().assertIsSelected()
+        val chooserLabel = unmergedText("Acme Workspace")
+        assertRowGeometry(chooserRow.bounds(), chooserLabel.bounds(), 48f, 52f)
+        assertTrue((chooserRow.bounds().right - chooserLabel.bounds().right).value >= 36f)
+        assertTextStyle(chooserLabel, OkouTypography.labelLarge.fontSize)
+    }
+
+    @Test
+    fun theHeaderHoldsTheWorkspaceNamesPlaceAndAFailedPhotoLeavesTheInitial() {
+        val name = mutableStateOf<String?>(null)
+        MockWebServer().use { server ->
+            repeat(3) { server.enqueue(httpStatusResponse(404)) }
+            server.start()
+            val account =
+                NativeAccount(
+                    "user-a",
+                    "ada@okou.test",
+                    "Ada",
+                    server.url("/photo.png").toString(),
+                )
+            setOkouContent {
+                Column {
+                    Row { WorkspaceHeaderLabel("org-a", name.value, null, 48.dp) }
+                    AccountAvatar(account, 48.dp)
+                }
+            }
+            val placeholder = tag("workspace_name_placeholder").assertIsDisplayed().bounds()
+            assertEquals(112f, (placeholder.right - placeholder.left).value, 1f)
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodesWithText("A", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.runOnIdle { name.value = "Beta Workspace" }
+            tag("workspace_name_placeholder").assertDoesNotExist()
+        }
     }
 
     @OptIn(DelicateCoilApi::class)
     @Test
-    fun workspaceLogoFailureRendersSixteenSpInitialAtListAndToolbarSizes() {
+    fun workspaceLogoFailureFallsBackToTheWorkspacesOwnMark() {
         val app = compose.activity.application
         val originalLoader = SingletonImageLoader.get(app)
         val errors = AtomicInteger(0)
@@ -294,7 +350,7 @@ class AdaptivePanelAndIconBaselineTest {
                 val standard =
                     listOf(
                         LogoCase("logo-list-named", "org-1", "/named-list.png", name = "Acme"),
-                        LogoCase("logo-list-blank", "org-2", "/blank-list.png"),
+                        LogoCase("logo-list-blank", "org-1", "/blank-list.png"),
                         LogoCase(
                             "logo-toolbar-named",
                             "org-3",
@@ -302,17 +358,19 @@ class AdaptivePanelAndIconBaselineTest {
                             "Acme",
                             48.dp,
                         ),
-                        LogoCase("logo-toolbar-blank", "org-4", "/blank-toolbar.png", size = 48.dp),
+                        LogoCase("logo-toolbar-blank", "org-3", "/blank-toolbar.png", size = 48.dp),
                     )
                 val scaled =
                     listOf(
                         LogoCase("logo-scaled-named", "org-5", "/scaled-named.png", name = "Élan"),
-                        LogoCase("logo-scaled-blank", "org-6", "/scaled-blank.png"),
+                        LogoCase("logo-scaled-blank", "org-5", "/scaled-blank.png"),
                     )
                 val urls =
                     (standard + scaled).associate { it.tag to server.url(it.path).toString() }
 
+                var neutralTile = Color.Unspecified
                 setOkouContent {
+                    neutralTile = LocalOkouColors.current.fillHover
                     Column {
                         RenderLogos(standard, urls)
                         val largeFont = Density(LocalDensity.current.density, fontScale = 2f)
@@ -334,6 +392,11 @@ class AdaptivePanelAndIconBaselineTest {
                 }
                 compose.waitForIdle()
 
+                // The mark is the workspace's texture, as iOS falls back, not the neutral tile.
+                val mark = tag("logo-list-blank").pixels()
+                assertTrue(
+                    mark[mark.width / 2, mark.height / 2].toArgb() != neutralTile.toArgb(),
+                )
                 for ((named, blank) in
                     listOf(
                         "logo-list-named" to "logo-list-blank",
@@ -344,7 +407,8 @@ class AdaptivePanelAndIconBaselineTest {
                 val scaledNamed = tag("logo-scaled-named").pixels()
                 val scaledBlank = tag("logo-scaled-blank").pixels()
                 assertTrue(pixelDiffCount(scaledNamed, scaledBlank) > 10)
-                // Capped fallback glyph stays clear of the top and bottom 2px border of the circle.
+                // The initial keeps its size at a large font scale, clear of the tile's top and
+                // bottom.
                 val midX = scaledBlank.width / 2
                 assertEquals(scaledBlank[midX, 1].toArgb(), scaledNamed[midX, 1].toArgb())
                 assertEquals(
@@ -358,15 +422,44 @@ class AdaptivePanelAndIconBaselineTest {
     }
 
     @Test
+    fun workspaceLogoWaitsOnTheNeutralTileUntilTheWorkspaceIsKnown() {
+        var neutralTile = Color.Unspecified
+        setOkouContent {
+            neutralTile = LocalOkouColors.current.fillHover
+            Column {
+                Box(Modifier.testTag("unknown")) { WorkspaceLogo("org-1", null, null, 40.dp) }
+                Box(Modifier.testTag("known")) {
+                    WorkspaceLogo("org-1", "workspace-1234abcd", null, 40.dp)
+                }
+                Box(Modifier.testTag("round")) {
+                    WorkspaceLogo("org-1", "workspace-1234abcd", null, 40.dp, CircleShape)
+                }
+            }
+        }
+        val unknown = tag("unknown").pixels()
+        val known = tag("known").pixels()
+        val round = tag("round").pixels()
+        val middle = unknown.width / 2
+        assertEquals(neutralTile.toArgb(), unknown[middle, middle].toArgb())
+        assertTrue(known[middle, middle].toArgb() != neutralTile.toArgb())
+        // Round marks keep the same artwork and only lose the rounded square's corners.
+        assertEquals(known[middle, middle].toArgb(), round[middle, middle].toArgb())
+        val corner = unknown.width / 9
+        assertTrue(known[corner, corner].toArgb() != round[corner, corner].toArgb())
+    }
+
+    @Test
     fun trailingDisclosureIconsMatchThreeMaterial3HostTiers() {
         val policy = ConnectorMemberPolicy(allowed = true, enabled = true, expiresAt = null)
         val policyTitle = "Connector account with a long wrapping headline for bounds"
         val directoryHeading = "Workspace directory row with a long wrapping headline for bounds"
         val wrappingArtifactTitle = "Quarterly release notes document with wrapping headline text"
         val artifactTitle = mutableStateOf(wrappingArtifactTitle)
+        var trailingValue = Color.Unspecified
         setOkouContent {
+            trailingValue = LocalOkouColors.current.trailingValue
             Column(Modifier.width(360.dp)) {
-                Box(Modifier.testTag("connector-chevron")) { ConnectorChevron() }
+                Box(Modifier.testTag("row-chevron")) { OkouRowChevron() }
                 SettingsRow(
                     "Appearance",
                     leading = { SettingsIcon(SettingsR.drawable.ic_palette) },
@@ -415,34 +508,29 @@ class AdaptivePanelAndIconBaselineTest {
             }
         }
 
-        tag("connector-chevron").assertWidthIsEqualTo(24.dp).assertHeightIsEqualTo(24.dp)
+        tag("row-chevron")
+            .assertWidthIsEqualTo(OkouIconSize.inline)
+            .assertHeightIsEqualTo(OkouIconSize.inline)
         for ((rowTag, content, endInset) in
             listOf(
-                Triple("settings-row", unmergedText("System"), 52f),
-                Triple("directory-row", unmergedText(directoryHeading), 52f),
-                Triple("directory-skeleton", tag("directory-skeleton-line", true), 52f),
-                Triple("outlined-selection", unmergedText("GitHub"), 48f),
-                Triple("artifact-card-host", unmergedText(wrappingArtifactTitle), 44f),
+                Triple("settings-row", unmergedText("System"), 36f),
+                Triple("directory-row", unmergedText(directoryHeading), 44f),
+                Triple("directory-skeleton", tag("directory-skeleton-line", true), 44f),
+                Triple("outlined-selection", unmergedText("GitHub"), 44f),
+                // A result opens like a link: no chevron, only the card's own padding.
+                Triple("artifact-card-host", unmergedText(wrappingArtifactTitle), 16f),
             )) {
             assertRowGeometry(tag(rowTag).bounds(), content.bounds(), end = endInset)
         }
 
         val policyRow =
             tag("connector-policy-row").assert(hasText(policyTitle)).assert(hasText("Allow always"))
-        assertRowGeometry(policyRow.bounds(), unmergedText(policyTitle).bounds(), null, 16f, 52f)
+        assertRowGeometry(policyRow.bounds(), unmergedText(policyTitle).bounds(), null, 16f, 44f)
 
         compose.runOnIdle { artifactTitle.value = "Release notes" }
-        tag("artifact-card-host").assertWidthIsEqualTo(360.dp).assertHeightIsEqualTo(60.dp)
-        assertTextStyle(unmergedText("Release notes"), size = 14.sp, weight = FontWeight.SemiBold)
-        val chevron =
-            tag("resource-card-trailing-icon", useUnmergedTree = true)
-                .assertWidthIsEqualTo(24.dp)
-                .assertHeightIsEqualTo(24.dp)
-        val tint = resolvePalette(OkouColorPalette.DEFAULT, false).onSurfaceVariant
-        assertTrue(
-            "Artifact chevron should render in OnSurfaceVariant",
-            tint.toArgb() in chevron.pixels().buffer,
-        )
+        tag("artifact-card-host").assertWidthIsEqualTo(360.dp).assertHeightIsAtLeast(48.dp)
+        assertTextStyle(unmergedText("Release notes"), size = 16.sp, weight = FontWeight.Medium)
+        assertTrue(trailingValue.toArgb() in tag("row-chevron").pixels().buffer)
     }
 
     @Test
@@ -474,26 +562,28 @@ class AdaptivePanelAndIconBaselineTest {
 
         val frame = viewport.bounds()
         val art = image.assertIsDisplayed().bounds()
-        assertEquals(130f, (art.bottom - art.top).value, 1f)
-        assertTrue(art.right - art.left <= 160.dp)
+        // iOS's empty state: a 24 dp glyph on a 52 dp circle, not an illustration.
+        assertEquals(52f, (art.bottom - art.top).value, 1f)
+        assertEquals(52f, (art.right - art.left).value, 1f)
         val textBounds = label.bounds()
         assertEquals(16.dp, textBounds.top - art.bottom)
         val illustratedStyle = label.textLayoutResult().layoutInput.style
         assertEquals(OkouTypography.titleMedium.fontSize, illustratedStyle.fontSize)
-        assertEquals(OkouTypography.titleMedium.lineHeight, illustratedStyle.lineHeight)
+        assertEquals(22.sp, illustratedStyle.lineHeight)
         assertEquals(OkouTypography.titleMedium.letterSpacing, illustratedStyle.letterSpacing)
         assertEquals(FontWeight.Medium, illustratedStyle.fontWeight)
-        val spareTop = art.top - frame.top - 16.dp
-        val spareBottom = frame.bottom - textBounds.bottom - 16.dp
-        assertEquals((spareTop * 1.5f).value, spareBottom.value, 1.dp.value)
+        // The group is centred in the page, as iOS places it.
+        val spareTop = art.top - frame.top
+        val spareBottom = frame.bottom - textBounds.bottom
+        assertEquals(spareTop.value, spareBottom.value, 1f)
 
+        // The mark never shrinks: it keeps its size while it fits, then leaves the text alone.
         compose.runOnIdle { height.value = 178.dp }
         val compactArt = image.assertIsDisplayed().bounds()
-        assertEquals(91f, (compactArt.bottom - compactArt.top).value, 1f)
-        assertTrue(compactArt.right - compactArt.left <= 112.dp)
-        assertEquals(12.dp, label.bounds().top - compactArt.bottom)
+        assertEquals(52f, (compactArt.bottom - compactArt.top).value, 1f)
+        assertEquals(16.dp, label.bounds().top - compactArt.bottom)
 
-        compose.runOnIdle { height.value = 122.dp }
+        compose.runOnIdle { height.value = 110.dp }
         image.assertDoesNotExist()
         val fallback = label.assertIsDisplayed().bounds()
         val shortFrame = viewport.bounds()
@@ -538,7 +628,9 @@ class AdaptivePanelAndIconBaselineTest {
     private fun assertUpdateSheetActions(sheet: DpRect, bottomInset: Float) {
         val closeBounds = text("Close").assertIsDisplayed().bounds()
         val primaryBounds = text("Download update").assertIsDisplayed().bounds()
-        assertEquals(16f, (closeBounds.left - sheet.left).value, 1f)
+        // The pair keeps its natural widths at the end of the sheet, the action last.
+        assertTrue((closeBounds.left - sheet.left).value > 16f)
+        assertTrue(closeBounds.right < primaryBounds.left)
         assertEquals(16f, (sheet.right - primaryBounds.right).value, 1f)
         assertEquals(bottomInset, (sheet.bottom - closeBounds.bottom).value, 1f)
     }

@@ -66,6 +66,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/** Long enough for the no-bounce disclosure spring to come to rest. */
+private const val DisclosureSettleMillis = 600L
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -333,7 +336,7 @@ class OkouOutlinedTextFieldTest {
                 }
             }
 
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 64L)
+            compose.mainClock.advanceTimeBy(DisclosureSettleMillis)
             compose.waitForIdle()
             val settledHeight = field.getUnclippedBoundsInRoot().height
             assertTrue(
@@ -380,7 +383,7 @@ class OkouOutlinedTextFieldTest {
                 }
             }
 
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 64L)
+            compose.mainClock.advanceTimeBy(DisclosureSettleMillis)
             compose.waitForIdle()
             assertEquals(120.dp, box.getUnclippedBoundsInRoot().height)
             assertTrue(
@@ -463,7 +466,7 @@ class OkouOutlinedTextFieldTest {
             }
             drawFrame()
             val snappedHeight = surface.getUnclippedBoundsInRoot().height
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 64L)
+            compose.mainClock.advanceTimeBy(DisclosureSettleMillis)
             compose.waitForIdle()
             val settledHeight = surface.getUnclippedBoundsInRoot().height
             assertTrue(
@@ -480,7 +483,7 @@ class OkouOutlinedTextFieldTest {
         val setting = Settings.Global.ANIMATOR_DURATION_SCALE
         val saved = Settings.Global.getString(resolver, setting)
         val open = mutableStateOf(false)
-        val colors = lightColorScheme(primary = Color.Red, surface = Color.White)
+        val colors = lightColorScheme(onSurfaceVariant = Color.Red, surface = Color.White)
         val inActivity = compose.onNodeWithTag("activity_progress")
         val inDialog = compose.onNodeWithTag("dialog_progress")
         try {
@@ -512,7 +515,8 @@ class OkouOutlinedTextFieldTest {
             val still = inActivity.captureToImage()
             val pixels = still.toPixelMap()
             val mid = pixels.width / 2
-            assertEquals(colors.primary, pixels[pixels.width - 2, mid])
+            // The spinner is iOS's muted system spinner, `onSurfaceVariant`, not ink `primary`.
+            assertEquals(colors.onSurfaceVariant, pixels[pixels.width - 2, mid])
             assertEquals(colors.surface, pixels[5, 5])
             inActivity.assert(
                 SemanticsMatcher.expectValue(

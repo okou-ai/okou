@@ -1,10 +1,12 @@
 package ai.okou.android.settings
 
 import ai.okou.android.LaunchedWhenInteractive
-import ai.okou.android.SettingsDetailRow
+import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.feature.settings.R
 import ai.okou.android.push.NotificationPostResult
 import ai.okou.android.push.PushDiagnosticSnapshot
@@ -21,7 +23,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -79,9 +80,10 @@ fun PushDiagnosticsSettings(diagnostics: PushDiagnostics, foregroundRevision: In
 internal fun PushDiagnosticsContent(device: DevicePushStatus?, events: PushDiagnosticSnapshot) {
     val checking = stringResource(UiR.string.chat_project_checking)
     SettingsSection(stringResource(R.string.settings_push_diagnostics)) {
+        // iOS value rows: one row each, the state a step lighter at the trailing edge.
         SettingsGroup {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SettingsDetailRow(
+            SettingsCardBlock {
+                SettingsValueLine(
                     stringResource(R.string.settings_push_diagnostics_play_services),
                     device?.let {
                         stringResource(
@@ -90,7 +92,10 @@ internal fun PushDiagnosticsContent(device: DevicePushStatus?, events: PushDiagn
                         )
                     } ?: checking,
                 )
-                SettingsDetailRow(
+            }
+            SettingsDivider(startInset = OkouListDefaults.DividerInset)
+            SettingsCardBlock {
+                SettingsValueLine(
                     stringResource(R.string.settings_push_diagnostics_app_permission),
                     device?.let {
                         stringResource(
@@ -99,7 +104,10 @@ internal fun PushDiagnosticsContent(device: DevicePushStatus?, events: PushDiagn
                         )
                     } ?: checking,
                 )
-                SettingsDetailRow(
+            }
+            SettingsDivider(startInset = OkouListDefaults.DividerInset)
+            SettingsCardBlock {
+                SettingsValueLine(
                     stringResource(R.string.settings_push_diagnostics_channel),
                     device?.let { stringResource(it.channel) } ?: checking,
                 )
@@ -113,7 +121,7 @@ internal fun PushDiagnosticsContent(device: DevicePushStatus?, events: PushDiagn
                 events.registration?.timeMillis,
                 events.registration?.outcome?.label(),
             )
-            HorizontalDivider()
+            SettingsDivider(startInset = OkouListDefaults.DividerInset)
             DiagnosticEventRow(
                 stringResource(R.string.settings_push_diagnostics_receipt),
                 events.receipt?.timeMillis,
@@ -149,10 +157,11 @@ private fun DiagnosticEventRow(title: String, timeMillis: Long?, label: Int?) {
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(title, Modifier.weight(1f), style = typography.bodyLarge)
+                // The row's value at its trailing edge, a step lighter than the title (iOS).
                 Text(
                     time,
                     Modifier.weight(1f),
-                    color = muted,
+                    color = LocalOkouColors.current.trailingValue,
                     style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                     textAlign = TextAlign.End,
                 )

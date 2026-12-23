@@ -594,8 +594,8 @@ class CustomConnectorEditorUiTest {
             compose.waitUntilAtLeastOneExists(hasTestTag(rowTag), 10_000)
             compose.onNodeWithTag(rowTag).performClick()
             compose.waitUntilAtLeastOneExists(hasTestTag("connector-detail"), 10_000)
-            compose.waitUntilAtLeastOneExists(hasText("Connect account"), 10_000)
-            compose.onNodeWithText("Connect account").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Connect"), 10_000)
+            compose.onNodeWithText("Connect").performClick()
             compose.waitUntilAtLeastOneExists(hasTestTag("connector-sheet"), 10_000)
 
             val continueButton =

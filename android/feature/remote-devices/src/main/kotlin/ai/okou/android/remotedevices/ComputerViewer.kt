@@ -1,14 +1,22 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.SettingsModal
 import ai.okou.android.WorkspaceDetailTopBar
-import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.designsystem.components.actions.OkouFloatingControlDefaults
+import ai.okou.android.designsystem.components.selectionandinput.OkouSegment
+import ai.okou.android.designsystem.components.selectionandinput.OkouSegmentControl
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.remotedevices.R
+import ai.okou.android.pageBottomInset
+import ai.okou.android.pageGround
 import ai.okou.android.rememberDestinationResumed
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -16,16 +24,23 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,29 +51,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.core.view.SoftwareKeyboardControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val ComputerMode.label: Int
     @StringRes
     get() =
-        if (this == ComputerMode.Desktop) R.string.chat_remote_service_desktop
+        if (this == ComputerMode.Desktop) R.string.computer_viewer_desktop
         else R.string.computer_viewer_terminal
 
 private val ComputerMode.icon: Int
@@ -66,86 +81,103 @@ private val ComputerMode.icon: Int
     get() =
         if (this == ComputerMode.Desktop) R.drawable.ic_desktop_windows else R.drawable.ic_terminal
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * The remote session a page has open. It belongs to the page and not to the computer's card, so a
+ * list can scroll or refresh under the viewer.
+ */
+internal class ComputerSessions {
+    val viewer = ComputerViewerState()
+    var deviceId by mutableStateOf<String?>(null)
+        private set
+
+    fun open(device: RemoteDeviceItem, mode: ComputerMode) {
+        deviceId = device.id
+        viewer.open(mode)
+    }
+}
+
+@Composable
+internal fun rememberComputerSessions(
+    model: RemoteDeviceDirectoryModel?,
+    enabled: Boolean,
+): ComputerSessions {
+    val interactive = enabled && LocalDestinationInteractive.current
+    return remember(model, interactive) { ComputerSessions() }
+}
+
+/** The sessions the computer offers now. While its first check runs they are listed but wait. */
+internal fun RemoteDeviceDirectoryUiState.offeredSessions(
+    device: RemoteDeviceItem,
+): List<ComputerMode> =
+    ComputerMode.entries.filter { mode ->
+        sessionHost(device, mode) != null ||
+            (mode.supportedBy(device) &&
+                device.connections.any {
+                    mode.supportedBy(it) &&
+                        (presenceByHostId[it.id]?.state ?: RemoteDeviceHostLiveState.Checking) ==
+                            RemoteDeviceHostLiveState.Checking
+                })
+    }
+
+/**
+ * iOS `ComputerActions`: Desktop and Terminal share the card's width, stacked at large font sizes.
+ * Desktop is filled in ink and Terminal in the neutral fill. A computer that offers neither draws
+ * nothing.
+ */
 @Composable
 internal fun ComputerSessionActions(
     device: RemoteDeviceItem,
     state: RemoteDeviceDirectoryUiState,
-    model: RemoteDeviceDirectoryModel,
+    sessions: ComputerSessions,
     enabled: Boolean,
-    onNewChat: (suspend (String, String) -> Boolean)?,
+    modifier: Modifier = Modifier,
 ) {
-    val modes = ComputerMode.entries.filter { it.supportedBy(device) }
-    val showMacHelp =
-        device.canManage &&
-            device.software?.product == RemoteDeviceSoftwareProduct.DESKTOP &&
-            state.presenceFor(device)?.state == RemoteDeviceHostLiveState.Offline
-    val usage =
-        device.supportsTunnelV3 && device.supportsResources && device.connections.isNotEmpty()
-    val chat = onNewChat?.takeIf { device.connections.isNotEmpty() }
-    if (modes.isEmpty() && !showMacHelp && !usage && chat == null) return
-    val switches by model.sessionSwitches.collectAsStateWithLifecycle()
-    LaunchedWhenInteractive(model, device.id, enabled = enabled) { model.refreshSessionSwitches() }
-    if (switches["computers"] != true) return
-    if (showMacHelp) MacPermissionHelp(Modifier.padding(top = 16.dp))
-    if (modes.isEmpty() && !usage && chat == null) return
-    val interactive = enabled && LocalDestinationInteractive.current
-    val viewer = remember(model, device.id, interactive) { ComputerViewerState() }
-    val resumed = rememberDestinationResumed()
-    var chatFailed by remember(viewer) { mutableStateOf(false) }
-    var openingChat by remember(viewer) { mutableStateOf(false) }
-    FlowRow(
-        Modifier.fillMaxWidth().padding(top = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        modes.forEachIndexed { index, mode ->
-            OkouActionButton(
-                label = stringResource(mode.label),
-                enabled =
-                    interactive &&
-                        resumed &&
-                        !openingChat &&
-                        state.sessionHost(device, mode) != null,
-                treatment =
-                    if (index == 0) OkouActionTreatment.Primary else OkouActionTreatment.Outline,
-                leadingIcon = { Icon(painterResource(mode.icon), null, Modifier.size(18.dp)) },
-                onClick = { viewer.open(mode) },
-            )
+    val modes = state.offeredSessions(device)
+    if (modes.isEmpty()) return
+    val ready = enabled && LocalDestinationInteractive.current && rememberDestinationResumed()
+    val button: @Composable (ComputerMode, Modifier) -> Unit = { mode, m ->
+        ComputerModeButton(
+            mode = mode,
+            filled = mode == ComputerMode.Desktop,
+            enabled = ready && state.sessionHost(device, mode) != null,
+            onClick = { sessions.open(device, mode) },
+            modifier = m,
+        )
+    }
+    if (LocalDensity.current.fontScale > 1.3f) {
+        Column(
+            modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+        ) {
+            modes.forEach { button(it, Modifier.fillMaxWidth()) }
         }
-        if (usage) ComputerUsageAction(device, state, model, interactive && !openingChat, resumed)
-        if (chat != null) {
-            key(viewer) {
-                val scope = rememberCoroutineScope()
-                OkouActionButton(
-                    stringResource(R.string.computer_new_chat),
-                    enabled = interactive && resumed && !openingChat,
-                    pending = openingChat,
-                    treatment = OkouActionTreatment.Outline,
-                    onClick = {
-                        openingChat = true
-                        chatFailed = false
-                        scope.launch {
-                            try {
-                                chatFailed = !chat(device.id, device.displayName)
-                            } finally {
-                                openingChat = false
-                            }
-                        }
-                    },
-                )
-            }
+    } else {
+        Row(
+            modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+        ) {
+            modes.forEach { button(it, Modifier.weight(1f)) }
         }
     }
-    if (chatFailed)
-        Text(stringResource(R.string.computer_chat_failed), color = MaterialTheme.colorScheme.error)
+}
 
+/** Shows the session that [sessions] has open, over the page that hosts it. */
+@Composable
+internal fun ComputerSessionHost(
+    model: RemoteDeviceDirectoryModel,
+    state: RemoteDeviceDirectoryUiState,
+    sessions: ComputerSessions,
+) {
+    val viewer = sessions.viewer
+    val resumed = rememberDestinationResumed()
     val page = key(viewer) { viewer.page.collectAsStateWithLifecycle().value } ?: return
     val mode = page.attempt.mode
-    if (mode !in modes) {
+    val device = state.deviceById(sessions.deviceId)
+    if (device == null || !mode.supportedBy(device)) {
         LaunchedEffect(viewer) { viewer.close() }
         return
     }
+    val modes = ComputerMode.entries.filter { it.supportedBy(device) }
     val alternate = modes.firstOrNull { it != mode }
     key(page.attempt) {
         SettingsModal(
@@ -153,6 +185,9 @@ internal fun ComputerSessionActions(
             onBack = viewer::back,
             fullScreen = true,
             secure = true,
+            // iOS draws the remote session dark whatever the system appearance.
+            forceDark = true,
+            pageOwnsGround = true,
         ) {
             ComputerViewer(
                 model,
@@ -196,46 +231,64 @@ private fun ComputerViewer(
                 ComputerMode.Desktop -> DesktopSession(attempt.desktop)
             }
         }
+    // iOS `ComputerSessionView` header: the computer's name over the session status, the session
+    // tools at the trailing edge, and the Desktop / Terminal switch as a segmented control below.
     val topBar: @Composable (String, @Composable RowScope.() -> Unit) -> Unit = { status, actions ->
         val imeVisible = WindowInsets.isImeVisible
         val view = LocalView.current
         WorkspaceDetailTopBar(
-            title = stringResource(mode.label),
+            title = device.displayName,
+            titleStyle = MaterialTheme.typography.titleMedium,
             onBack = {
                 // Termlib owns a native editor, so target the viewer window for both input paths.
                 if (imeVisible) SoftwareKeyboardControllerCompat(view).hide() else viewer.back()
             },
-            subtitle = {
-                Text(
-                    listOf(status, device.displayName)
-                        .filter(String::isNotBlank)
-                        .joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
+            subtitle =
+                status.takeIf(String::isNotBlank)?.let {
+                    {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
+            showDivider = alternate == null,
             actions = {
                 actions()
-                val switch = alternate?.let {
-                    WorkspaceMenuItem(
-                        label = stringResource(it.label),
-                        icon = it.icon,
-                        enabled = canSwitch,
-                    ) {
-                        viewer.open(it)
-                    }
-                }
+                // The mode switch is the segmented control below, not a menu item.
                 ViewerMenu(
-                    switch,
+                    switch = null,
                     (session as? DesktopSession)?.takeIf { active != null },
                     onResolution = { viewer.open(ComputerMode.Desktop, it) },
                 )
             },
         )
+        if (alternate != null) {
+            OkouSegmentControl(
+                options =
+                    ComputerMode.entries
+                        .filter { it == mode || it == alternate }
+                        .map {
+                            OkouSegment(
+                                it,
+                                stringResource(it.label),
+                                enabled = it == mode || canSwitch,
+                            )
+                        },
+                selection = mode,
+                onSelect = { if (it != mode) viewer.open(it) },
+                modifier = Modifier.padding(horizontal = OkouSpace.lg, vertical = OkouSpace.sm),
+            )
+        }
     }
-    Column(Modifier.fillMaxSize()) {
+    // As on iOS, the session stands on the dark page ground, which runs behind the system bars
+    // around the picture or terminal.
+    Column(
+        Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background).pageBottomInset(),
+    ) {
         if (page is ComputerViewerState.Recovery) {
             topBar("") {}
             ViewerError(
@@ -289,12 +342,13 @@ private fun ViewerError(
     reconnect: () -> Unit,
 ) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(OkouSpace.xl),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.md, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
             stringResource(failure.label),
+            style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
         )
         OkouActionButton(
@@ -326,9 +380,56 @@ internal fun ViewerIcon(
     }
 }
 
+/** A quiet spinner where the session will appear; over the remote picture it takes [color]. */
 @Composable
-internal fun ViewerConnecting() {
+internal fun ViewerConnecting(color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        OkouCircularProgressIndicator()
+        // iOS `ProgressView()` at its regular size, tinted like the content around it.
+        OkouCircularProgressIndicator(
+            Modifier.size(OkouIconSize.standard),
+            color = color,
+            strokeWidth = OkouSpace.two,
+        )
+    }
+}
+
+/**
+ * One session button: a Material button at the control radius, a 16 dp glyph 6 dp before a
+ * subheadline-medium label. The neutral one carries a 1 dp edge, as its fill is close to the card's
+ * own. Disabled reads at half opacity, as on iOS.
+ */
+@Composable
+private fun ComputerModeButton(
+    mode: ComputerMode,
+    filled: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val container = if (filled) colors.onSurface else LocalOkouColors.current.groupedBackground
+    val content = if (filled) colors.surface else colors.onSurface
+    Button(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = OkouControl.minimumTarget),
+        enabled = enabled,
+        shape = RoundedCornerShape(OkouRadius.control),
+        colors =
+            ButtonDefaults.buttonColors(
+                containerColor = container,
+                contentColor = content,
+                disabledContainerColor = container.copy(alpha = 0.5f),
+                disabledContentColor = content.copy(alpha = 0.5f),
+            ),
+        border = if (filled) null else OkouFloatingControlDefaults.edge,
+        contentPadding = PaddingValues(horizontal = OkouSpace.md, vertical = OkouSpace.sm),
+    ) {
+        Icon(painterResource(mode.icon), null, Modifier.size(OkouIconSize.inline))
+        Spacer(Modifier.width(OkouSpace.six))
+        Text(
+            stringResource(mode.label),
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            textAlign = TextAlign.Center,
+        )
     }
 }

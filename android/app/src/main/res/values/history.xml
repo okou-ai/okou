@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="history_syncing">Syncing messages…</string>
     <string name="history_loading">Loading conversation…</string>
     <string name="history_failed">Couldn’t load this conversation.</string>
     <string name="history_empty">No messages yet</string>

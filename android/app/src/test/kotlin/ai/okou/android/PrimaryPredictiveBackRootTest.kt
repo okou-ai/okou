@@ -91,7 +91,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     @Test
     fun newChatReturnsToTheList() {
         val back = startBack()
-        compose.onNodeWithText("New chat").performClick()
+        compose.onNodeWithText("New Message").performClick()
         compose.onNodeWithText("New chat").assertIsDisplayed()
         back.dragCommit()
         compose.onNodeWithTag("chat_list").assertIsDisplayed()
@@ -306,8 +306,8 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
 
     @Test
     fun openingShareDuringBackFromAFindMatchRetiresTheOldGesture() {
-        val back = openChatActionDuringBackFromMatch("Share conversation")
-        val selection = compose.onNodeWithText("Selected: 0").assertIsDisplayed()
+        val back = openChatActionDuringBackFromMatch("Share chat")
+        val selection = compose.onNodeWithText("0 selected").assertIsDisplayed()
         back.commit()
         selection.assertIsDisplayed()
 

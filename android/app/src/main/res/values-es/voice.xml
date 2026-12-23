@@ -4,18 +4,15 @@
     <string name="voice_message">Mensaje de voz</string>
     <string name="voice_recording">Grabando</string>
     <string name="voice_time">%1$02d / %2$d s</string>
-    <string name="voice_seconds">%1$02d s</string>
     <string name="voice_text">A texto</string>
     <string name="voice_release_draft">Suelta para guardar el borrador</string>
     <string name="voice_release_text">Suelta para transcribir</string>
     <string name="voice_release_send">Suelta para enviar</string>
-    <string name="voice_stop">Detener y guardar el borrador de voz</string>
-    <string name="voice_play">Reproducir mensaje de voz</string>
-    <string name="voice_pause">Pausar mensaje de voz</string>
-    <string name="voice_delete">Eliminar borrador de voz</string>
+    <string name="voice_play">Reproducir grabación de voz</string>
+    <string name="voice_pause">Pausar grabación de voz</string>
+    <string name="voice_delete">Quitar borrador de voz</string>
     <string name="voice_clip">Clip %1$d de %2$d</string>
-    <string name="voice_converting">Transcribiendo…</string>
-    <string name="voice_dismiss">Cerrar</string>
+    <string name="voice_converting">Preparando el texto…</string>
     <string name="voice_permission">Permite el acceso al micrófono para grabar.</string>
     <string name="voice_hold_again">Vuelve a mantener pulsado el micrófono.</string>
     <string name="voice_record_failed">No se pudo grabar. Inténtalo de nuevo.</string>
@@ -29,4 +26,10 @@
     <string name="dictation_no_speech">No se detectó voz.</string>
     <string name="dictation_failed">Error al transcribir.</string>
     <string name="dictation_changed">El texto cambió.</string>
+    <string name="voice_discard">Descartar grabación</string>
+    <string name="voice_send_recording">Enviar grabación</string>
+    <string name="voice_transcribe">Transcribir grabación</string>
+    <string name="voice_uploading">Subiendo grabación…</string>
+    <string name="voice_loading">Cargando grabación de voz</string>
+    <string name="voice_retry">Reintentar grabación de voz</string>
 </resources>

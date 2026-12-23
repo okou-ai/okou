@@ -2,26 +2,22 @@
 <resources>
     <string name="conversation_queue_count">排队（%1$d）</string>
     <string name="conversation_queue_empty">暂无排队项</string>
-    <string name="conversation_run_queued">排队中</string>
-    <string name="conversation_welcome">今天想推进什么？</string>
-    <string name="conversation_welcome_detail">把想做的事告诉 Okou。</string>
+    <string name="conversation_run_queued">排队中…</string>
     <string name="conversation_jump_latest">回到最新</string>
     <string name="conversation_new_reply">有新回复</string>
     <string name="conversation_view_progress">查看进度</string>
-    <string name="conversation_processing">正在处理</string>
+    <string name="conversation_processing">正在思考…</string>
     <string name="conversation_reply_summary">回复摘要</string>
     <string name="conversation_turn_continued">已由下一轮接续</string>
     <string name="conversation_replying">正在回复</string>
     <string name="conversation_turn_done">已完成</string>
     <string name="conversation_replies_expanded">已展开</string>
     <string name="conversation_replies_collapsed">已折叠</string>
-    <string name="conversation_work_ongoing">正在工作</string>
     <string name="conversation_work_elapsed">已工作 %1$s</string>
     <string name="conversation_work_total">共工作 %1$s</string>
     <string name="conversation_work_seconds">%1$d 秒</string>
     <string name="conversation_work_minutes">%1$d 分钟</string>
     <string name="conversation_work_hours">%1$d 小时</string>
-    <string name="conversation_work_minutes_seconds">%1$d 分钟 %2$d 秒</string>
     <string name="conversation_work_hours_minutes">%1$d 小时 %2$d 分钟</string>
     <plurals name="conversation_reply_steps">
         <item quantity="other">%d 个步骤</item>
@@ -92,4 +88,50 @@
     <string name="response_feedback_submit">提交反馈</string>
     <string name="response_feedback_load_failed">无法加载反馈。</string>
     <string name="response_feedback_save_failed">无法保存反馈。</string>
+    <string-array name="conversation_taglines">
+        <item>欢迎回来。</item>
+        <item>下一步怎么走？</item>
+        <item>见到你真好。</item>
+        <item>在想些什么？</item>
+        <item>准备开始了吗？</item>
+        <item>想做点什么？</item>
+        <item>今天我们做点什么？</item>
+    </string-array>
+    <string-array name="conversation_taglines_named">
+        <item>欢迎回来，%1$s。</item>
+        <item>下一步怎么走，%1$s？</item>
+        <item>见到你真好，%1$s。</item>
+        <item>在想些什么，%1$s？</item>
+        <item>%1$s，今天再赢一局？</item>
+        <item>准备开工了吗，%1$s？</item>
+        <item>%1$s 上线了。</item>
+        <item>位置给你留着呢，%1$s。</item>
+        <item>让今天过得有价值，%1$s。</item>
+        <item>咖啡好了，%1$s。</item>
+        <item>就知道你会回来，%1$s。</item>
+        <item>在忙什么呢，%1$s？</item>
+        <item>今天有什么新想法，%1$s？</item>
+        <item>来得正好，%1$s。</item>
+        <item>今天我们做点什么，%1$s？</item>
+        <item>还是老样子，%1$s？</item>
+    </string-array>
+    <string-array name="conversation_finish_phrases">
+        <item>%1$s已收尾</item>
+        <item>全部搞定 — %1$s</item>
+        <item>%1$s交付完成</item>
+        <item>%1$s已完工，随时待命</item>
+        <item>顺利收官 — %1$s</item>
+        <item>任务完成，%1$s</item>
+        <item>%1$s收工</item>
+        <item>大功告成 — %1$s</item>
+    </string-array>
+    <string name="conversation_run_paused">运行已暂停，可随时继续。</string>
+    <string name="conversation_reply_more">更多回复操作</string>
+    <string name="conversation_delivery_retry">检查并重试</string>
+    <string name="conversation_stop_unconfirmed">尚未确认已停止。</string>
+    <string name="conversation_stop_check">查看状态</string>
+    <string name="conversation_stop_again">再次停止</string>
+    <string name="conversation_load_failed">无法加载聊天</string>
+    <string name="conversation_load_failed_detail">请检查网络后重试，你的草稿仍然保留。</string>
+    <string name="conversation_share_chat">分享对话</string>
 </resources>

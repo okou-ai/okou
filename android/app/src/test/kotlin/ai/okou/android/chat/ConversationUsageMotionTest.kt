@@ -238,12 +238,12 @@ class ConversationUsageMotionTest {
                 }
             }
         }
-        compose.waitUntilAtLeastOneExists(hasText("Show source"), 10_000)
-        val card = compose.onNodeWithTag("conversation_code_card")
+        compose.waitUntilAtLeastOneExists(hasText("Diagram source"), 10_000)
+        val card = compose.onNodeWithTag("conversation_diagram")
         val collapsedHeight = card.getUnclippedBoundsInRoot().height
 
         compose.runWithManualClock {
-            compose.onNodeWithText("Show source").performClick()
+            compose.onNodeWithText("Diagram source").performClick()
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
             val snappedHeight = card.getUnclippedBoundsInRoot().height

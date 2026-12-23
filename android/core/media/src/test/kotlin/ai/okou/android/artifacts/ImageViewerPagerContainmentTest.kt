@@ -31,6 +31,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -126,6 +127,7 @@ class ImageViewerPagerContainmentTest {
         }
 
         compose.waitForIdle()
+        compose.onNodeWithTag("artifact_preview_count").assertTextEquals("1 / 2")
         compose.mainClock.autoAdvance = false
         try {
             compose.onNodeWithTag("image_viewer_pager").performTouchInput {
@@ -157,6 +159,7 @@ class ImageViewerPagerContainmentTest {
 
         assertEquals(1, pager.currentPage)
         assertEquals(1, pager.settledPage)
+        compose.onNodeWithTag("artifact_preview_count").assertTextEquals("2 / 2")
         compose
             .onNode(
                 hasTestTag("artifact_image_transform") and hasContentDescription("Second image"),

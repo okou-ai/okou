@@ -1,5 +1,7 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.WorkspacePageDirection
+import ai.okou.android.WorkspacePageMotion
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.io.File
@@ -13,6 +15,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import okio.ByteString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -48,12 +51,33 @@ class PreviewOverlayStackTest {
     }
 
     @Test
-    fun imageTransitionUsesTheOpenedEntryOnPushAndTheSettledEntryOnBack() = runTest {
+    fun aLinkedFileRisesAsItsOwnPreviewAndAnArchiveEntryIsPushedInsideTheOpenOne() = runTest {
         val stack = newStack()
-        val layer = stack.open("a.pdf" to byteArrayOf(1), "b.png" to byteArrayOf(2))
-        stack.prepareEntry(layer, 1)
-        assertFalse(layer.usesImageTransition(settled = false))
-        assertTrue(layer.usesImageTransition(settled = true))
+        val entry = stack.open("a.pdf" to byteArrayOf(1), "b.png" to byteArrayOf(2))
+        val linked =
+            ArtifactDocumentOverlay.Visit(
+                openerArtifactId = "document",
+                openerRevision = ByteString.EMPTY,
+                openingFocus = "link",
+                visit = ArtifactPreviewVisit(null, listOf(ArtifactPreviewEntry("b", "b.pdf")), 0),
+                initiallyExpanded = false,
+            )
+        fun motion(moving: Any) =
+            WorkspacePageDirection.entries
+                .map { direction ->
+                    val push = direction == WorkspacePageDirection.Push
+                    previewOverlayTransition(
+                            if (push) "page" else moving,
+                            if (push) moving else "page",
+                            direction,
+                        )!!
+                        .motion
+                }
+                .distinct()
+                .single()
+        assertEquals(WorkspacePageMotion.Preview, motion(linked))
+        assertEquals(WorkspacePageMotion.Standard, motion(entry))
+        assertNull(previewOverlayTransition("page", entry, null))
         stack.clear()
     }
 

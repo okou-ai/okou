@@ -6,7 +6,7 @@ Host the connector catalog inside the `Connectors` category of
 [Workspace search](workspace-search.md) using the shared search bar (matching
 service name, slug, custom connector endpoint/prefix templates, or saved
 account names/emails/usernames/IDs),
-[segmented directory rows](../shared/components.md#tool-directories-and-actions),
+catalog cards (see [Catalog cards](#catalog-cards)),
 and [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
 Include user-managed custom HTTP and MCP connectors alongside built-in services
 while excluding integration-managed custom connectors (such as Feishu) from the
@@ -46,26 +46,60 @@ updates and account changes confirmed in conversations or mail review.
   empty shows `No custom connectors yet` with `Discover connectors` (resetting
   scope to `All`).
 
+### Catalog cards
+
+Follow iOS `ComposerConnectorDirectory`. Each connector is a Material 3
+`OutlinedCard` themed as iOS `OkouSurfaceStyle`: `card` fill, hairline
+`border` edge, `20dp` corners, `8dp` apart on the `16dp` page edge. The whole
+card opens the connector; a two-pane layout marks the open connector with the
+`secondaryContainer` fill and selected semantics.
+
+- Content: `16dp` leading, `6dp` trailing and `12dp` vertical padding, with
+  `12dp` gaps. A `44dp` logo tile (iOS `OkouLogoTile`: `fillHover` fill,
+  hairline edge, corners at 27 % of the tile) holds a `24dp` mark. Next comes
+  the name in `bodyLarge` Medium on one line, then up to two `bodySmall`
+  supporting lines: the description, or the custom protocol · target. Last,
+  in a `48dp` column, is a `16dp` chevron (`trailingValue`) once the connector has
+  an account, or a `20dp` plus while it has none. The mark only names the state:
+  the whole card opens the connector either way.
+- Connected state: words in `bodySmall`, with no dot. Use supporting text
+  while the accounts work and the shared attention label (a `warning` glyph
+  before ink words) when any account needs attention, as iOS's "Reconnect
+  required".
+- Section headings (`Connected`, `Custom`, `Recommended`, `Discover`) follow
+  iOS `okouSectionHeader()`: `bodyMedium` Medium in `onSurface`, `8dp` above
+  their cards, `20dp` above a following group.
+- Loading shows three skeleton cards whose lines start where the real name does.
+  Empty states use the shared empty layout with an outlined action.
+- In-flow status notes follow iOS `OkouBanner`: a hairline outline at `16dp`
+  corners, `12dp × 8dp` padding. A failed read is supporting text, never
+  `Error`.
+
 ## Service detail and accounts
 
 Display service purpose (or, for custom connectors, protocol + target summary
 and concise workspace access label: `Only me`, `Workspace · Can view`, or
-`Workspace · Can edit`), linked accounts, `Permissions` navigation row (when
-a built-in service has firewall rules; omitted for custom connectors), and
-primary account action (`Connect account` for first account, `Add account`
-thereafter). Direct opens from a workflow use
+`Workspace · Can edit`), linked accounts, and the hero card's actions: `Connect` (filled amber) for the
+first account or `Add account` (outlined) thereafter, and outlined
+`Permissions` when a built-in service has firewall rules (omitted for custom
+connectors). The layout follows iOS `ComposerConnectorDetail`. Direct opens from a workflow use
 [250ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back).
 
-| Region                 | Specification                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Service mark and title | Catalog: `40 × 40dp` (`12dp` corners, `20dp` mark, `12dp` gap). Detail: `48 × 48dp` (`12dp` corners, `24dp` mark, `12dp` gap). Invert only brand marks designated for dark inversion; `150ms` fade on first load; reserve slot on error. Custom connectors render their validated PNG icon or deterministic monogram circle using the registered [monogram typography](../shared/foundations.md#registered-typography-exceptions) and [categorical color palette](../shared/foundations.md#color-exceptions). |
-| Detail groups          | `headlineSmall` title, `bodyLarge` description or custom protocol · target (`bodyMedium` access label when custom); separate accounts and permissions with `1dp` `OutlineVariant` border and `16dp` spacing (`8dp` above primary account action).                                                                                                                                                                                                                                                             |
-| Account row            | `bodyLarge` name, `bodyMedium` identifier and status (`4dp` gap), `24dp` trailing chevron. Use `Error` with text for `Reauthorization required`, `Permission update required`, `Setup incomplete`, and `Setup unavailable`.                                                                                                                                                                                                                                                                                   |
+| Region                 | Specification                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Service mark and title | Catalog: `44 × 44dp` logo tile with a `24dp` mark. Detail: `64 × 64dp` logo tile with a `36dp` mark. Both tiles use iOS `OkouLogoTile`: `fillHover` fill, hairline edge, corners at 27 % of the tile. Invert only brand marks designated for dark inversion; `150ms` fade on first load; reserve slot on error. Custom connectors render their validated PNG icon or deterministic monogram circle using the registered [monogram typography](../shared/foundations.md#registered-typography-exceptions) and [categorical color palette](../shared/foundations.md#color-exceptions). |
+| Hero card              | Material 3 `OutlinedCard` themed as iOS `OkouSurfaceStyle` (`card` fill, hairline `border`, `20dp` corners), `20dp` padding, centred, `12dp` between groups. Inside: the tile; the name in iOS Title 3 (`20sp` SemiBold) over the description or custom protocol · target and access label in `onSurfaceVariant` (`4dp` gap); then the actions, `8dp` below, side by side at equal widths `8dp` apart, stacked above `1.3×` font scale, each with a `16dp` glyph (`plug` for `Connect`, `plus` for `Add account`, `shield-check` for `Permissions`). A custom connector's overflow menu sits at the card's top end on wide layouts.                                                               |
+| Accounts               | An `Accounts` heading (iOS `okouSectionHeader()`) `16dp` below the hero, shown only when accounts exist or their read is pending or failed. Below it, one card of the same style holds Material 3 list items with hairline dividers inset `16dp`.                                                                                                                                                                                                                                                                                                                                    |
+| Account row            | Material 3 list item: `bodyLarge` name on one line; `bodySmall` identifier and status (`2dp` gap); trailing chevron. Use the shared attention label (a `warning` glyph before ink words) for `Reconnect required`, `Permission update required`, `Setup incomplete`, and `Setup unavailable`.                                                                                                                                                                                                                                                                                               |
 
-- **Account panel:** Shows distinct identifier, connection status (with urgent
-  repair action above policy when attention is required: `Update permissions`,
-  `Reauthorize`, or `Reconnect`), [Access policy row](#access-policy-row),
-  divider, proactive `Reconnect` for healthy `Connected` accounts when
+- **Facts card:** After the accounts, once their read settles, a card of the same
+  style lists `Status`, the full `Category` name, and `Sign in with`, as iOS
+  `ComposerConnectorDetail.facts`: label leading, value trailing.
+- **Account panel:** The account's actions are rows in grouped cards on the
+  sheet's ground, without chevrons, the destructive one in red. Shows distinct identifier, connection status (with urgent
+  repair action above policy when attention is required: `Update permissions`
+  or `Reconnect`), [Access policy row](#access-policy-row),
+  proactive `Reconnect` for healthy `Connected` accounts when
   supported, `Rename` (trimmed nonblank `<= 255` chars), and
   `Disconnect account` (shared destructive confirmation explaining impact on
   chats and automations; removing the last account leaves service detail open).
@@ -78,7 +112,7 @@ thereafter). Direct opens from a workflow use
   Snackbar in the open panel or service detail.
 - **Custom connector editing, sharing, and deletion:** When viewing a
   user-managed custom connector that the signed-in member can edit (creators and
-  workspace editors), expose a `More` (`more_horiz`, `48 × 48dp`) overflow menu
+  workspace editors), expose a `More` (`⋮`, `ellipsis-vertical`, `48 × 48dp`) overflow menu
   as the trailing `TopAppBar` action on phone and trailing header action on wide
   two-pane layouts (omitted for non-owner viewers).
   - _Edit:_ Available to creators and workspace editors; pushes the full-pane
@@ -113,7 +147,8 @@ directly (with predictive Back); dirty edits confirm discard on Back and hub
 navigation; saving locks exit.
 
 - **Type & identity:** Choose `HTTP API` or `MCP · Streamable HTTP` on create
-  (immutable on edit). Optional `56 × 56dp` icon picker (system photo picker
+  (immutable on edit). Optional `56 × 56dp` icon picker (themed as the logo
+  tile: `fillHover` fill, hairline edge, 27 % corners; system photo picker
   images only, accepting PNG, JPEG, or WebP up to `2 MB` and `32 × 32` to
   `4096 × 4096 px`, normalized into a square icon and removable; saving leaves
   an unchanged icon intact and clears a removed icon) and `Display name`
@@ -139,8 +174,9 @@ navigation; saving locks exit.
     configuration changes; optional on edit to keep the saved secret when
     credentials and endpoints stay unchanged, otherwise displaying an inline
     re-entry prompt `Enter the client secret to save these OAuth changes.`),
-    whitespace/newline Scopes, read-only workspace OAuth callback URL with
-    clipboard copy feedback, and compact inline collapsible `OAuth options`
+    whitespace/newline Scopes, read-only workspace OAuth callback URL (on the
+    `fillHover` code surface, hairline edge, `8dp` corners) with clipboard copy
+    feedback, and compact inline collapsible `OAuth options`
     (`16dp` rotating chevron matching [Foundations](../shared/foundations.md#icons);
     `PKCE` locked to `S256` for public clients; optional `Resource`, `Audience`,
     `Access type`, `Prompt` while preserving any additional custom
@@ -148,7 +184,11 @@ navigation; saving locks exit.
 - **Validation, save & concurrency:** Edited required or over-limit fields show
   inline supporting errors on blur (matching
   [Editing and saving](../shared/state-and-feedback.md#editing-and-saving)).
-  Bordered status notices span the full available width. Breaking edits to
+  Bordered status notices span the full available width. Injection rows, the
+  open `OAuth options` group and the Basic Auth helper are field groups:
+  Material 3 `OutlinedCard` with the `card` fill, hairline `border`, `16dp`
+  corners, `12dp` padding and `12dp` between fields. The pinned
+  `Cancel`/`Save` bar has no rule above it. Breaking edits to
   existing OAuth connectors confirm disconnecting existing workspace OAuth
   accounts before submitting, and edits refresh account overview and detail
   status after save. Failed creation shows
@@ -165,7 +205,8 @@ navigation; saving locks exit.
 ### Access policy row
 
 Transparent Material 3 `ListItem` labeled `Access policy` opening the anchored
-`244dp` menu (`24dp` trailing `expand_more`, restoring row focus on close).
+`244dp` menu (`16dp` `onSurfaceVariant` trailing `expand_more`, as iOS
+`ConnectorAccountPolicyMenu`'s chevron, restoring row focus on close).
 Supporting text shows `Allow always`, `Deny`, `Access expired` (server-confirmed
 expiry, still allowing menu changes without reconnecting), or localized time
 remaining (`Allowed · 7 days remaining`, rounding up to the next minute).
@@ -183,19 +224,22 @@ or denied); without a saved account, read catalog defaults read-only with an
 explanation that connecting an account enables editing.
 
 - **Search & grouped list:** Shared local search filters names and descriptions
-  into a flat list (shared empty state + `Clear search`). Otherwise show
+    into a flat list (shared empty state + outlined `Clear search`). The scope
+  note above the list is `bodySmall` supporting text with a text `Reset` at the
+  end of its row. The page and its top bar share the `GroupedBackground` ground. Otherwise show
   [segmented list groups](../shared/components.md#list-rows-and-segmented-lists)
   in catalog category order (omitting empty groups, trailing `Other` group),
   ordering rules by base name then suffix (`read` first), expanding a sole
-  category and collapsing multiple categories, with effective group policy and
-  a `48dp` `more_horiz` batch menu per group (`All permissions` header when
+  category and collapsing multiple categories (`16dp` `quietMark` fold
+  chevron), with effective group policy and
+  a `48dp` `⋮` (`ellipsis-vertical`) batch menu per group (`All permissions` header when
   uncategorized with `> 1` rule). Show `Other endpoints` in its own section
   outside named-rule batch actions when supported. Unify identical permission
   names across HTTP and MCP routes.
 - **Draft staging & Apply:** Stage individual edits, batch edits, and
-  top-bar-overflow `Reset to defaults` in one local draft (`Ask each time` for
+  `Reset` (every rule back to its default) in one local draft (`Ask each time` for
   catalog default; localized remaining time for active grants). Pinned bottom
-  `Cancel` / `Apply` (`1dp` divider; scrolls with content below `480dp` or
+  `Cancel` / `Apply` (no rule above, as iOS's bottom bar; scrolls with content below `480dp` or
   `< 240dp` available height) with animated wrapping save-error status `8dp`
   above actions and refresh-failure Snackbars overlaid above the list.
 - **Save semantics:** Enable `Apply` on difference from confirmed grants (or
@@ -208,11 +252,11 @@ explanation that connecting an account enables editing.
 
 ## Authorization
 
-Connect, Add, Reconnect, Reauthorize, and Update permissions open one
+Connect, Add, Reconnect, and Update permissions open one
 [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 headed by action, service, and known account name. Single methods open
-directly; multiple built-in methods show `>= 56dp` whole-row `RadioButton`
-choices; repairs use the account's original method. Custom connectors use the
+directly; multiple built-in methods are one card of
+choice rows with a trailing check (`OkouCheckRow`), as every single choice; repairs use the account's original method. Custom connectors use the
 same panel for `Custom OAuth app`, `Automatic`, `API authentication`, and
 `No authentication` modes.
 
@@ -261,7 +305,7 @@ closing and reopening a modal:
   with no required-field error when blank). `Skip`, Back, and outside dismissal
   close the panel immediately without sending a rename request, leaving the
   newly connected account available in service detail.
-- **Exclusions:** Skip this substep for reconnect, reauthorize, or
+- **Exclusions:** Skip this substep for reconnect or
   permission-update repairs, conversation authorization cards or mail draft
   recovery, and deduplicated authorizations that resolve to an already-named
   account.
@@ -307,6 +351,14 @@ closing and reopening a modal:
   automatic field focus, on-blur inline validation, full-width status banners,
   draft/changes-kept save failure copy, owner vs. editor vs. viewer `More`
   gating, dirty Back and wide-hub discard guards, and `320dp` / `200%` wrapping.
+- Verify the iOS-aligned look in light and dark:
+  - catalog cards: `44dp` tile, `8dp` gaps, `16dp` edge, attention text in
+    `warning`;
+  - the detail hero card: `64dp` tile, Title 3 name, equal-width
+    `Connect`/`Add account` and `Permissions`, stacked above `1.3×` font
+    scale;
+  - the accounts card, with inset hairline dividers;
+  - no red on a failed read.
 - Verify Firewall Permissions read-only vs. editable modes, category batch
-  menus vs. overflow `Reset to defaults`, staged apply/reset semantics,
+  menus vs. the scope row's `Reset`, staged apply/reset semantics,
   predictive Back vs. discard guard, and `320dp` / `200%` wrapping.

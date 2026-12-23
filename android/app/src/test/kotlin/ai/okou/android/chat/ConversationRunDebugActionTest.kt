@@ -76,7 +76,7 @@ class ConversationRunDebugActionTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun debugActionAppearsLeftmostBeforeCopyShareAndUsageWithCompactPitch() {
+    fun moreActionStandsAfterCopyAndShareAndBeforeUsageWithCompactPitch() {
         val reply = sampleReply()
         val usage = sampleUsageResult()
         compose.setContent {
@@ -102,10 +102,10 @@ class ConversationRunDebugActionTest {
         val actionsBounds =
             compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
         val debugButton =
-            compose.onNode(hasContentDescription("View run logs") and hasClickAction())
+            compose.onNode(hasContentDescription("More reply actions") and hasClickAction())
         val debugGlyph =
             compose.onNode(
-                hasContentDescription("View run logs") and !hasClickAction(),
+                hasContentDescription("More reply actions") and !hasClickAction(),
                 useUnmergedTree = true,
             )
         val copyButton = compose.onNode(hasContentDescription("Copy reply") and hasClickAction())
@@ -121,18 +121,19 @@ class ConversationRunDebugActionTest {
 
         assertEquals(32.dp, debugBounds.right - debugBounds.left)
         assertEquals(32.dp, debugBounds.bottom - debugBounds.top)
-        assertEquals(20.dp, debugGlyphBounds.right - debugGlyphBounds.left)
-        assertEquals(20.dp, debugGlyphBounds.bottom - debugGlyphBounds.top)
-        assertEquals(replyBounds.left.value, debugGlyphBounds.left.value, 1f)
-        assertEquals(32f, (copyBounds.left - debugBounds.left).value, 1f)
+        // iOS `MessageActionBar`: 16dp glyphs in the 32dp pitch.
+        assertEquals(16.dp, debugGlyphBounds.right - debugGlyphBounds.left)
+        assertEquals(16.dp, debugGlyphBounds.bottom - debugGlyphBounds.top)
+        assertEquals((replyBounds.left - 8.dp).value, copyBounds.left.value, 1f)
         assertEquals(32f, (shareBounds.left - copyBounds.left).value, 1f)
-        assertEquals(0f, (usageBounds.left - shareBounds.right).value, 1f)
+        assertEquals(32f, (debugBounds.left - shareBounds.left).value, 1f)
+        assertEquals(0f, (usageBounds.left - debugBounds.right).value, 1f)
         assertEquals(32.dp, actionsBounds.bottom - actionsBounds.top)
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun debugActionAlignsFlushWithStartEdgeInRtl() {
+    fun copyActionAlignsWithTheReplyTextInRtl() {
         val reply = sampleReply()
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -154,29 +155,25 @@ class ConversationRunDebugActionTest {
         }
 
         val replyBounds = compose.onNodeWithText(SAMPLE_TEXT).getUnclippedBoundsInRoot()
-        val debugButton =
-            compose
-                .onNode(hasContentDescription("View run logs") and hasClickAction())
-                .getUnclippedBoundsInRoot()
-        val debugGlyph =
+        val copyGlyph =
             compose
                 .onNode(
-                    hasContentDescription("View run logs") and !hasClickAction(),
+                    hasContentDescription("Copy reply") and !hasClickAction(),
                     useUnmergedTree = true,
                 )
                 .getUnclippedBoundsInRoot()
-        val copyButton =
+        val moreButton =
             compose
-                .onNode(hasContentDescription("Copy reply") and hasClickAction())
+                .onNode(hasContentDescription("More reply actions") and hasClickAction())
                 .getUnclippedBoundsInRoot()
 
-        assertEquals(replyBounds.right.value, debugGlyph.right.value, 1f)
-        assertEquals(32f, (debugButton.right - copyButton.right).value, 1f)
+        assertEquals(replyBounds.right.value, copyGlyph.right.value, 1f)
+        assertTrue(moreButton.right < copyGlyph.left)
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun debugActionWrapsCleanlyAt320dpAnd200PercentFontScale() {
+    fun moreActionWrapsCleanlyAt320dpAnd200PercentFontScale() {
         val reply = sampleReply()
         val usage = sampleUsageResult(totalCredits = 123_456L)
         compose.setContent {
@@ -204,7 +201,7 @@ class ConversationRunDebugActionTest {
         val controls =
             listOf(
                 compose
-                    .onNode(hasContentDescription("View run logs") and hasClickAction())
+                    .onNode(hasContentDescription("More reply actions") and hasClickAction())
                     .assertIsDisplayed()
                     .getUnclippedBoundsInRoot(),
                 compose
@@ -263,8 +260,10 @@ class ConversationRunDebugActionTest {
             }
         }
 
-        val button = compose.onNode(hasContentDescription("View run logs") and hasClickAction())
+        val button =
+            compose.onNode(hasContentDescription("More reply actions") and hasClickAction())
         button.assertIsDisplayed().performClick()
+        compose.onNodeWithText("View run logs").performClick()
         val intent = opened.single()
         assertEquals(Intent.ACTION_VIEW, intent.action)
         assertEquals("https://debug.okou.ai/runs/$SAMPLE_RUN_ID", intent.dataString)
@@ -274,6 +273,7 @@ class ConversationRunDebugActionTest {
 
         compose.runOnIdle { failure = ActivityNotFoundException("No browser") }
         button.performClick()
+        compose.onNodeWithText("View run logs").performClick()
         assertEquals(1, unavailableCount)
     }
 

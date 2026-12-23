@@ -1,73 +1,69 @@
 package ai.okou.android.settings
 
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.OkouHaptic
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.SettingsChoiceFocus
+import ai.okou.android.SettingsDivider
+import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
-import ai.okou.android.SettingsRadioRow
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
-import ai.okou.android.SettingsSwitchRow
+import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionNote
+import ai.okou.android.designsystem.components.listsandrows.OkouValueRow
+import ai.okou.android.designsystem.components.selectionandinput.OkouValuePicker
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.settings.R
+import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberOkouHaptics
+import ai.okou.android.state.rememberModelPickerPage
 import ai.okou.android.state.rememberSettingsChoiceFocus
-import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderState
+import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
-import kotlin.math.roundToInt
 import kotlin.time.TimeMark
 
 @Composable
@@ -76,6 +72,19 @@ fun DefaultModelSetting(
     snackbar: SnackbarHostState,
     onFeedbackInOverlay: (Boolean) -> Unit,
     fallbackFocus: FocusRequester? = null,
+) {
+    // The row leaves once the read says there is nothing to choose: the rows below glide up.
+    Column(Modifier.okouAnimateContentSize()) {
+        DefaultModelContent(model, snackbar, onFeedbackInOverlay, fallbackFocus)
+    }
+}
+
+@Composable
+private fun DefaultModelContent(
+    model: DefaultModelSettings?,
+    snackbar: SnackbarHostState,
+    onFeedbackInOverlay: (Boolean) -> Unit,
+    fallbackFocus: FocusRequester?,
 ) {
     val title = stringResource(R.string.settings_default_model)
     val auto = stringResource(R.string.settings_auto_model)
@@ -126,21 +135,14 @@ fun DefaultModelSetting(
             value = value,
             onClick = open,
         )
-        HorizontalDivider()
+        SettingsDivider()
     }
 }
 
 @Composable
 private fun DefaultModelUnavailableRow(title: String, value: String?, status: String? = null) {
     val placeholder: @Composable () -> Unit = {
-        Box(
-            Modifier.width(64.dp)
-                .height(12.dp)
-                .background(
-                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                    RoundedCornerShape(4.dp),
-                ),
-        )
+        OkouSkeletonBlock(Modifier.width(64.dp).height(12.dp), cornerRadius = OkouRadius.inline)
     }
     SettingsRow(
         title,
@@ -153,7 +155,7 @@ private fun DefaultModelUnavailableRow(title: String, value: String?, status: St
         supportingText = status,
         enabled = false,
     )
-    HorizontalDivider()
+    SettingsDivider()
 }
 
 @Composable
@@ -185,6 +187,12 @@ private fun DefaultModelSheet(
     )
 }
 
+/** The two pages of iOS's model sheet: the settings form, and the list its Model row opens. */
+enum class ModelPickerPage {
+    Settings,
+    Models,
+}
+
 @Composable
 fun ModelPickerSheet(
     title: String,
@@ -202,17 +210,33 @@ fun ModelPickerSheet(
 ) {
     val focusedModel = rememberSettingsChoiceFocus()
     val backFocus = remember { FocusRequester() }
+    var page by rememberModelPickerPage()
     SettingsSheet(
-        title = title,
+        page = page,
+        pageDepth = { it.ordinal },
+        title =
+            if (page == ModelPickerPage.Models) stringResource(R.string.settings_model_list)
+            else title,
         onDismiss = dismiss,
         modifier = Modifier.testTag("model-picker"),
         animateSize = true,
         fullScreenInShortWindow = true,
         showBack = true,
+        onBack = { page = ModelPickerPage.Settings }.takeIf { page == ModelPickerPage.Models },
         backFocus = backFocus,
-        feedback = snackbar?.let { SettingsSheetFeedback(it, manageTimeout = false) },
-    ) {
+        // The form can be a single row, too short to hold a notice of its own.
+        feedback =
+            snackbar?.let {
+                SettingsSheetFeedback(
+                    it,
+                    SettingsSheetFeedbackPlacement.OutsidePanel,
+                    manageTimeout = false,
+                )
+            },
+    ) { shown ->
         ModelPickerContent(
+            page = shown,
+            openPage = { page = it },
             choices = choices,
             selectedId = selectedId,
             effort = effort,
@@ -228,8 +252,15 @@ fun ModelPickerSheet(
     }
 }
 
+/**
+ * iOS `ChatModelPickerView`. The form shows the model, its thinking effort and its speed as value
+ * rows, so several companies' models never crowd it; picking a model returns to the form. A choice
+ * is saved as soon as it is made, so the sheet needs no Done.
+ */
 @Composable
 fun ModelPickerContent(
+    page: ModelPickerPage,
+    openPage: (ModelPickerPage) -> Unit,
     choices: List<DefaultModelChoice>?,
     selectedId: String?,
     effort: ModelEffort?,
@@ -243,37 +274,11 @@ fun ModelPickerContent(
     catalogUnavailable: Boolean = false,
     catalogReadStartedAt: TimeMark? = null,
 ) {
-    val selected = choices?.firstOrNull { it.id == selectedId }
-    val advancedModel = selected?.takeIf { it.canSelect }
-    val showEffort = advancedModel != null && advancedModel.efforts.isNotEmpty()
-    val showEffortSlider = advancedModel != null && advancedModel.efforts.size > 1
-    val fastMultiplier = advancedModel?.fastMultiplier
-    val selectedFocus = remember { FocusRequester() }
-    var effortFocused by remember { mutableStateOf(false) }
-    var fastFocused by remember { mutableStateOf(false) }
-    // Capture focus before Compose detaches a hidden control.
-    val restoreFocus =
-        (!showEffortSlider && effortFocused) || (fastMultiplier == null && fastFocused)
-    LaunchedWhenInteractive(showEffortSlider, fastMultiplier != null, restoreFocus) {
-        if (restoreFocus) {
-            effortFocused = false
-            fastFocused = false
-            val selectedAvailable =
-                choices != null && (selectedId == null || selected?.canSelect == true)
-            if (!selectedAvailable || !selectedFocus.requestFocus()) backFocus.requestFocus()
-        }
-    }
-    fun activateModel(id: String?) {
-        // A pointer activation can select a row without a keyboard focus event.
-        focusedModel.value = id.orEmpty()
-        select(id)
-    }
+    val haptics = rememberOkouHaptics()
     if (catalogUnavailable)
-        Text(
+        OkouSectionNote(
             stringResource(UiR.string.chat_list_first_load_failed),
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     if (choices == null) {
         if (!catalogUnavailable)
@@ -282,205 +287,221 @@ fun ModelPickerContent(
             )
         return
     }
-    SettingsChoiceFocus(
-        focusedModel,
-        initialKey = advancedModel?.id.orEmpty(),
-        isAvailable = { id ->
-            id.isEmpty() || choices.any { it.id == id && it.canSelect }
-        },
-        revealOnOpen = true,
-    ) { optionFocus ->
-        fun rowFocus(id: String?, enabled: Boolean = true): Modifier {
-            val position = optionFocus(id.orEmpty())
-            return if (id == selectedId && enabled) position.focusRequester(selectedFocus)
-            else position
-        }
-        Column(Modifier.fillMaxWidth().selectableGroup()) {
-            SettingsRadioRow(
-                stringResource(R.string.settings_auto_model),
-                selected = selectionKnown && selectedId == null,
-                enabled = true,
-                supportingText = stringResource(R.string.settings_auto_model_detail),
-                modifier = rowFocus(null),
-                leading = {
-                    SettingsIcon(modelProviderIcon(ModelProvider.BUILT_IN))
+    when (page) {
+        ModelPickerPage.Settings ->
+            ModelForm(
+                choices.firstOrNull { it.id == selectedId },
+                selectedId,
+                effort,
+                fast,
+                selectionKnown,
+                openModels = { openPage(ModelPickerPage.Models) },
+                selectEffort = {
+                    haptics(OkouHaptic.Selection)
+                    selectEffort(it)
                 },
-                onClick = { activateModel(null) },
+                selectFast = {
+                    haptics(OkouHaptic.Selection)
+                    selectFast(it)
+                },
+                backFocus = backFocus,
             )
-            for (choice in choices) {
-                key(choice.id) {
-                    SettingsRadioRow(
-                        choice.label,
-                        selected = choice.id == selected?.id,
-                        enabled = choice.canSelect,
-                        supportingText =
-                            when {
-                                !choice.canSelect ->
-                                    stringResource(R.string.settings_model_plan_restricted)
-                                choice.reconnectRequired ->
-                                    stringResource(UiR.string.settings_account_reconnect)
-                                else -> null
-                            },
-                        modifier = rowFocus(choice.id, choice.canSelect),
-                        leading = { SettingsIcon(modelProviderIcon(choice.provider)) },
-                        onClick = { activateModel(choice.id) },
-                    )
-                }
+        ModelPickerPage.Models ->
+            ModelList(choices, selectedId, selectionKnown, focusedModel) { id ->
+                // A pointer activation can select a row without a keyboard focus event.
+                focusedModel.value = id.orEmpty()
+                haptics(OkouHaptic.Selection)
+                select(id)
+                openPage(ModelPickerPage.Settings)
             }
-        }
-    }
-    if (advancedModel != null && (showEffort || fastMultiplier != null)) {
-        HorizontalDivider()
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (showEffort) {
-                EffortControl(
-                    advancedModel,
-                    effort,
-                    selectEffort,
-                    Modifier.onFocusChanged { effortFocused = it.isFocused },
-                )
-            }
-            fastMultiplier?.let { multiplier ->
-                val usage = multiplier.toBigDecimal()
-                val value =
-                    NumberFormat.getNumberInstance(
-                            LocalLocale.current.platformLocale,
-                        )
-                        .apply {
-                            maximumFractionDigits = usage.scale().coerceAtLeast(0)
-                        }
-                        .format(usage)
-                SettingsSwitchRow(
-                    stringResource(R.string.settings_model_fast),
-                    leading = {},
-                    checked = fast,
-                    onCheckedChange = selectFast,
-                    modifier = Modifier.onFocusChanged { fastFocused = it.isFocused },
-                    supportingText =
-                        stringResource(
-                            R.string.settings_model_fast_usage,
-                            value,
-                        ),
-                )
-            }
-        }
     }
 }
 
 @Composable
-private fun EffortControl(
-    model: DefaultModelChoice,
-    current: ModelEffort?,
-    select: (ModelEffort) -> Unit,
-    modifier: Modifier = Modifier,
+private fun ModelForm(
+    selected: DefaultModelChoice?,
+    selectedId: String?,
+    effort: ModelEffort?,
+    fast: Boolean,
+    selectionKnown: Boolean,
+    openModels: () -> Unit,
+    selectEffort: (ModelEffort) -> Unit,
+    selectFast: (Boolean) -> Unit,
+    backFocus: FocusRequester,
 ) {
-    val efforts = model.efforts
-    val selectedIndex =
-        efforts.indexOf(current).takeIf { it >= 0 }
-            ?: efforts.indexOf(model.defaultEffort).coerceAtLeast(0)
-    var dragPreview by remember(model.id, efforts) { mutableStateOf<Int?>(null) }
-    val index = dragPreview ?: selectedIndex
-    val label = stringResource(R.string.settings_model_effort)
-    val value = stringResource(efforts[index].title)
-    val twoPositions = efforts.size == 2
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-
-    fun commit(target: Int): Boolean {
-        dragPreview = null
-        if (target == selectedIndex) return false
-        select(efforts[target])
-        return true
+    val model = selected?.takeIf { it.canSelect }
+    val efforts = model?.efforts.orEmpty()
+    val fastMultiplier = model?.fastMultiplier
+    val modelFocus = remember { FocusRequester() }
+    var effortFocused by remember { mutableStateOf(false) }
+    var speedFocused by remember { mutableStateOf(false) }
+    // With a hardware keyboard the form opens on its first row, and a pick comes back to it.
+    val inputMode = LocalInputModeManager.current
+    var placed by remember { mutableStateOf(false) }
+    LaunchedWhenInteractive(placed) {
+        if (placed && inputMode.inputMode == InputMode.Keyboard) modelFocus.requestFocus()
     }
-
-    Column {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Text(value, style = MaterialTheme.typography.bodyMedium)
+    // Capture focus before Compose detaches a hidden control.
+    val restoreFocus = efforts.isEmpty() && effortFocused || fastMultiplier == null && speedFocused
+    LaunchedWhenInteractive(efforts.isEmpty(), fastMultiplier == null, restoreFocus) {
+        if (restoreFocus) {
+            effortFocused = false
+            speedFocused = false
+            if (!modelFocus.requestFocus()) backFocus.requestFocus()
         }
-        if (efforts.size > 1) {
-            // Reset gesture state on a model change while keeping native focus and indication.
-            val slider =
-                remember(model.id, efforts) {
-                    SliderState(
-                        value = selectedIndex.toFloat(),
-                        steps = efforts.size - 2,
-                        trackRange = 0f..efforts.lastIndex.toFloat(),
+    }
+    SettingsGroup {
+        OkouValueRow(
+            stringResource(R.string.settings_model_row),
+            value =
+                when {
+                    !selectionKnown -> null
+                    selectedId == null -> stringResource(R.string.settings_auto_model)
+                    else -> selected?.label ?: selectedId
+                },
+            modifier =
+                Modifier.focusRequester(modelFocus)
+                    .onGloballyPositioned { placed = true }
+                    .testTag("chat-model-list"),
+            detail =
+                when {
+                    selected == null -> null
+                    !selected.canSelect -> stringResource(R.string.settings_model_plan_restricted)
+                    selected.reconnectRequired ->
+                        stringResource(UiR.string.settings_account_reconnect)
+                    else -> null
+                },
+            onClick = openModels,
+        )
+        if (model != null && efforts.isNotEmpty()) {
+            SettingsDivider(startInset = OkouListDefaults.DividerInset)
+            OkouValuePicker(
+                label = stringResource(R.string.settings_model_effort),
+                options = efforts,
+                selected = effort.takeIf { it in efforts } ?: model.defaultEffort ?: efforts[0],
+                optionLabel = { stringResource(it.title) },
+                onSelect = selectEffort,
+                modifier =
+                    Modifier.onFocusChanged { effortFocused = it.isFocused }
+                        .testTag("chat-model-effort"),
+                contentPadding = OkouListDefaults.RowContentPadding,
+            )
+        }
+        if (fastMultiplier != null) {
+            SettingsDivider(startInset = OkouListDefaults.DividerInset)
+            OkouValuePicker(
+                label = stringResource(R.string.settings_model_speed),
+                options = listOf(false, true),
+                selected = fast,
+                optionLabel = {
+                    stringResource(
+                        if (it) R.string.settings_model_speed_fast
+                        else R.string.settings_model_speed_standard,
                     )
-                }
-            val interactionSource = remember { MutableInteractionSource() }
-            val latestCommit by key(slider) { rememberUpdatedState(::commit) }
-            // Material 3 calls its finish handler for both a released and a canceled drag.
-            LaunchedEffect(slider) {
-                interactionSource.interactions.collect { interaction ->
-                    when (interaction) {
-                        is DragInteraction.Stop -> {
-                            val _ = dragPreview?.let(latestCommit)
+                },
+                onSelect = selectFast,
+                modifier =
+                    Modifier.onFocusChanged { speedFocused = it.isFocused }
+                        .testTag("chat-model-speed"),
+                contentPadding = OkouListDefaults.RowContentPadding,
+            )
+        }
+    }
+    if (fastMultiplier != null) {
+        val usage = fastMultiplier.toBigDecimal()
+        val value =
+            NumberFormat.getNumberInstance(LocalLocale.current.platformLocale)
+                .apply { maximumFractionDigits = usage.scale().coerceAtLeast(0) }
+                .format(usage)
+        OkouSectionNote(stringResource(R.string.settings_model_fast_usage, value))
+    }
+}
+
+/** Okou's own models first and without a header, then each company's under its mark. */
+@Composable
+private fun ModelList(
+    choices: List<DefaultModelChoice>,
+    selectedId: String?,
+    selectionKnown: Boolean,
+    focusedModel: MutableState<String?>,
+    pick: (String?) -> Unit,
+) {
+    SettingsChoiceFocus(
+        focusedModel,
+        initialKey = choices.firstOrNull { it.id == selectedId && it.canSelect }?.id.orEmpty(),
+        isAvailable = { id -> id.isEmpty() || choices.any { it.id == id && it.canSelect } },
+        revealOnOpen = true,
+    ) { optionFocus ->
+        Column(Modifier.selectableGroup()) {
+            for (provider in ModelProvider.entries) {
+                val models = choices.filter { it.provider == provider }
+                val builtIn = provider == ModelProvider.BUILT_IN
+                if (!builtIn && models.isEmpty()) continue
+                key(provider) {
+                    if (!builtIn)
+                        OkouSectionHeader(
+                            stringResource(provider.sectionTitle),
+                            Modifier.padding(
+                                top = OkouSpace.xl,
+                                bottom = OkouListDefaults.HeaderSpacing,
+                            ),
+                            leading = {
+                                Icon(
+                                    painterResource(modelProviderIcon(provider)),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(OkouIconSize.inline),
+                                )
+                            },
+                        )
+                    SettingsGroup {
+                        if (builtIn)
+                            OkouCheckRow(
+                                stringResource(R.string.settings_auto_model),
+                                selected = selectionKnown && selectedId == null,
+                                onClick = { pick(null) },
+                                modifier = optionFocus(""),
+                                detail = stringResource(R.string.settings_auto_model_detail),
+                            )
+                        models.forEachIndexed { index, choice ->
+                            key(choice.id) {
+                                if (builtIn || index > 0)
+                                    SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                                OkouCheckRow(
+                                    choice.label,
+                                    selected = choice.id == selectedId,
+                                    onClick = { pick(choice.id) },
+                                    modifier = optionFocus(choice.id),
+                                    detail =
+                                        when {
+                                            !choice.canSelect ->
+                                                stringResource(
+                                                    R.string.settings_model_plan_restricted,
+                                                )
+                                            choice.reconnectRequired ->
+                                                stringResource(
+                                                    UiR.string.settings_account_reconnect,
+                                                )
+                                            else -> null
+                                        },
+                                    enabled = choice.canSelect,
+                                )
+                            }
                         }
-                        is DragInteraction.Cancel -> dragPreview = null
                     }
                 }
-            }
-            SideEffect { slider.value = index.toFloat() }
-            Slider(
-                state = slider,
-                interactionSource = interactionSource,
-                onValueChange = {
-                    val target = it.roundToInt()
-                    if (slider.isDragging) dragPreview = target else commit(target)
-                },
-                modifier =
-                    modifier
-                        .fillMaxWidth()
-                        // Material 3 uses continuous input when the range has zero interior ticks.
-                        .onPreviewKeyEvent { event ->
-                            if (!twoPositions) return@onPreviewKeyEvent false
-                            val target =
-                                when (event.key) {
-                                    Key.DirectionLeft,
-                                    Key.NumPadDirectionLeft -> if (rtl) 1 else 0
-                                    Key.DirectionRight,
-                                    Key.NumPadDirectionRight -> if (rtl) 0 else 1
-                                    Key.PageUp,
-                                    Key.NumPadPageUp -> 0
-                                    Key.PageDown,
-                                    Key.NumPadPageDown -> 1
-                                    else -> return@onPreviewKeyEvent false
-                                }
-                            if (
-                                event.type == KeyEventType.KeyDown &&
-                                    event.nativeKeyEvent.repeatCount == 0
-                            ) {
-                                commit(target)
-                            }
-                            true
-                        }
-                        .semantics {
-                            contentDescription = label
-                            stateDescription = value
-                            if (twoPositions) {
-                                setProgress { requested ->
-                                    when {
-                                        requested > index -> commit(1)
-                                        requested < index -> commit(0)
-                                        else -> false
-                                    }
-                                }
-                            }
-                        },
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                val style = MaterialTheme.typography.labelMedium
-                val color = MaterialTheme.colorScheme.onSurfaceVariant
-                Text(stringResource(efforts.first().title), style = style, color = color)
-                Text(stringResource(efforts.last().title), style = style, color = color)
             }
         }
     }
 }
+
+private val ModelProvider.sectionTitle: Int
+    get() =
+        when (this) {
+            ModelProvider.BUILT_IN -> R.string.settings_auto_model
+            ModelProvider.CODEX -> R.string.settings_model_provider_codex
+            ModelProvider.CLAUDE -> R.string.settings_model_provider_claude
+            ModelProvider.ANTIGRAVITY -> R.string.settings_account_provider_google_ai
+        }
 
 private val ModelEffort.title: Int
     get() =

@@ -1,14 +1,13 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentEmpty
+import ai.okou.android.ContentEmptyIcon
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedback
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalCalendarDay
-import ai.okou.android.OkouActionButton
-import ai.okou.android.OkouActionTreatment
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchGroupHeading
@@ -18,10 +17,13 @@ import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.WorkspaceToolFilterButton
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.artifacts.R
+import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberLocalActivityDates
+import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.workspaceHubListBottomPadding
@@ -32,13 +34,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -181,7 +181,7 @@ fun ArtifactCatalogBody(
         if (page == null && failure != null) {
             ArtifactInitialReadFailure(
                 failure,
-                Modifier.fillMaxWidth().weight(1f),
+                Modifier.fillMaxWidth().weight(1f).pageBottomInset(),
             )
             return@Column
         }
@@ -196,16 +196,17 @@ fun ArtifactCatalogBody(
                 key(query) {
                     rememberArtifactCatalogSkeleton(current, preparing = model == null)
                 }
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+        val bottomInset = rememberPageBottomInset()
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).then(bottomInset.modifier)) {
             val empty = page?.items?.isEmpty() == true && page.nextCursor == null
             val bottomPadding =
                 if (empty) workspaceSearchEmptyBottomPadding else workspaceHubListBottomPadding
-            val viewport = (maxHeight - bottomPadding).coerceAtLeast(0.dp)
+            val viewport = (maxHeight - bottomPadding - bottomInset.height).coerceAtLeast(0.dp)
             LazyColumn(
                 modifier =
                     Modifier.fillMaxSize().align(Alignment.TopCenter).testTag("artifact_list"),
                 state = position,
-                contentPadding = PaddingValues(bottom = bottomPadding),
+                contentPadding = bottomInset.contentPadding(bottom = bottomPadding),
             ) {
                 if (showSkeleton) {
                     val count = 4
@@ -302,7 +303,10 @@ fun ArtifactCatalogBody(
                     }
                 }
             }
-            ArtifactRefreshFeedback(refreshSnackbar, Modifier.align(Alignment.BottomCenter))
+            ArtifactRefreshFeedback(
+                refreshSnackbar,
+                Modifier.align(Alignment.BottomCenter).pageBottomInset(),
+            )
         }
     }
 }
@@ -387,7 +391,7 @@ private fun ArtifactThumbnail(
         Icon(
             painterResource(item.kind.icon()),
             null,
-            Modifier.size(20.dp),
+            Modifier.size(OkouIconSize.standard),
         )
     }
 }
@@ -458,15 +462,14 @@ private fun ArtifactEmpty(
         if (!hasKeyword && !filtered) null
         else {
             {
-                OkouActionButton(
+                // iOS `OkouEmptyState` offers its recovery as a compact outline action.
+                PreviewOutlineButton(
                     label =
                         stringResource(
                             if (hasKeyword) R.string.artifact_clear_keyword
                             else R.string.artifact_show_all,
                         ),
                     onClick = if (hasKeyword) onClear else onShowAll,
-                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                    treatment = OkouActionTreatment.Text,
                 )
             }
         }
@@ -474,6 +477,7 @@ private fun ArtifactEmpty(
         label,
         viewportHeight,
         modifier = Modifier.padding(horizontal = 16.dp),
+        icon = if (hasKeyword || filtered) ContentEmptyIcon else UiR.drawable.okou_ic_layers,
         action = recovery,
     )
 }

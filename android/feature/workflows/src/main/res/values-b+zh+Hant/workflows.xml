@@ -3,7 +3,7 @@
     <string name="workflow_add_automation">新增自動化</string>
     <string name="workflow_automations">自動化</string>
     <string name="workflow_last_run">上次執行 · %1$s</string>
-    <string name="workflow_view_rule">查看規則</string>
+    <string name="workflow_view_rule">查看自動化</string>
     <string name="workflow_run_now">立即執行</string>
     <string name="workflow_queueing">正在加入佇列</string>
     <string name="workflow_queued">已加入佇列</string>
@@ -14,7 +14,7 @@
     <string name="workflow_chat">聊天</string>
     <string name="workflow_chat_finished">聊天執行結束</string>
     <string name="workflow_connect_provider">連線 %1$s 後才能啟用。</string>
-    <string name="workflow_create_uncertain">無法確認是否已新增。請離開編輯並查看現有規則。</string>
+    <string name="workflow_create_uncertain">無法確認是否已新增。請離開編輯並查看現有自動化。</string>
     <string name="workflow_daily">每天</string>
     <string name="workflow_daily_schedule">每天 %1$s</string>
     <string name="workflow_edit_automation">編輯自動化</string>
@@ -48,7 +48,7 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">說明</string>
     <string name="workflow_instructions_heading">工作流說明</string>
-    <string name="workflow_rules_load_failed">暫時無法載入觸發規則。</string>
+    <string name="workflow_rules_load_failed">暫時無法載入自動化。</string>
     <string name="workflow_mail_from_contains">寄件者包含%1$s</string>
     <string name="workflow_mail_field_body">正文</string>
     <string name="workflow_mail_field_cc">抄送</string>
@@ -77,7 +77,7 @@
     <string name="workflow_name">顯示名稱</string>
     <string name="workflow_name_required">請輸入顯示名稱。</string>
     <string name="workflow_field_too_long">最多輸入 %1$s 個字元。</string>
-    <string name="workflow_connect_to_save">儲存這條規則需要連線至 %1$s。</string>
+    <string name="workflow_connect_to_save">儲存這個自動化需要連線至 %1$s。</string>
     <string name="workflow_needs_connection">需連線</string>
     <string name="workflow_new">新增</string>
     <string name="workflow_next_run">下次執行 · %1$s</string>
@@ -108,19 +108,19 @@
     <string name="workflow_time">時間</string>
     <string name="workflow_transcript">Google Meet 轉錄已完成</string>
     <string name="workflow_trigger">觸發方式</string>
-    <string name="workflow_trigger_rules">觸發規則</string>
+    <string name="workflow_trigger_rules">你的自動化</string>
     <string name="workflow_unavailable">工作流無法使用</string>
     <string name="workflow_use_in_chat">在聊天中使用</string>
     <string name="workflow_view_connection">查看連線</string>
     <string name="workflow_webhook">收到 Webhook</string>
-    <string name="workflow_rule_id">規則 ID</string>
+    <string name="workflow_rule_id">自動化 ID</string>
     <string name="workflow_weekday_schedule">平日 %1$s</string>
     <string name="workflow_weekdays">平日</string>
     <plurals name="workflow_enabled_count">
         <item quantity="other">%d 項自動化啟用</item>
     </plurals>
-    <string name="workflow_rule_change_failed">無法變更此規則。</string>
-    <string name="workflow_rule_network_failed">無法變更此規則，請檢查網路後重試。</string>
+    <string name="workflow_rule_change_failed">無法變更此自動化。</string>
+    <string name="workflow_rule_network_failed">無法變更此自動化，請檢查網路後重試。</string>
     <string name="workflow_write_conflict">儲存時此工作流已更新。你的變更已保留。</string>
     <string name="workflow_catalog_refresh_failed">暫時無法更新工作流程目錄，顯示已載入內容</string>
     <string name="workflow_rule_checking">正在核對結果…</string>

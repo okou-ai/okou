@@ -2,8 +2,10 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
-import ai.okou.android.OkouActionTreatment
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.OkouApprovalSection
+import ai.okou.android.designsystem.components.content.OkouApprovalStatusRow
+import ai.okou.android.designsystem.components.content.OkouApprovalTone
 import ai.okou.android.feature.banking.R as BankingR
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberShortDateTime
@@ -15,6 +17,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -55,84 +60,132 @@ fun BankingActionCard(
     val state = card.workspace
     val followup = card.followup
     val matchesRequest = state.matches(request)
-    val focus = reviewFocusRequester ?: remember(model, key) { FocusRequester() }
-    val review: () -> Unit = onReview ?: { model.openEditor(key, request) }
     if (state.disabled) {
         ConversationUnavailableActionCard(modifier)
         return
     }
-    ConversationActionCard(
-        BankingR.string.banking_title,
-        modifier,
+    val loading = state.status == null && state.reading
+    // Every card in the workspace waits for a connection; only the one that started it says so.
+    val connectsElsewhere =
+        state.activeWriteCardId != null && state.activeWriteCardId != key.clientEventId
+    val note =
+        bankingNote(state, followup, request)?.takeUnless {
+            it.labelRes == BankingR.string.banking_connecting && connectsElsewhere
+        }
+    val status =
+        when {
+            note != null -> stringResource(note.labelRes)
+            loading -> stringResource(UiR.string.conversation_approval_loading)
+            followup == FollowupState.Sending -> stringResource(UiR.string.composer_sending)
+            matchesRequest ->
+                stringResource(BankingR.string.banking_active, state.activeGrantAccountIds.size)
+            state.hasManageableAccounts -> stringResource(BankingR.string.banking_review)
+            else -> stringResource(BankingR.string.banking_connect)
+        }
+    // Accounts are chosen in the workspace's own sheet; a request with none has a detail sheet.
+    val review: () -> Unit = onReview ?: { model.openEditor(key, request) }
+    ConversationApprovalCard(
+        title = stringResource(BankingR.string.banking_title),
+        icon = UiR.drawable.okou_ic_building,
+        subtitle = request.reason,
+        status = status,
         testTag = "banking-action-card",
-    ) {
-        ConversationActionText(request.reason)
-        ConversationActionText(stringResource(BankingR.string.banking_scope))
-        if (state.status == null && state.reading) {
-            ConversationActionSkeleton(key, "banking-skeleton")
-        } else {
-            val ready = !state.busy
-            val settled = followup.isReceipt
-            val showsConnectButton =
-                state.status != null &&
-                    !(matchesRequest && !settled) &&
-                    !state.hasManageableAccounts
-            val connectingThisCard =
+        modifier = modifier,
+        focusRequester = reviewFocusRequester,
+        enabled = !loading,
+        onOpen =
+            if (state.hasManageableAccounts && !state.busy) {
+                review
+            } else null,
+    ) { close ->
+        ConversationApprovalSheet(
+            title = stringResource(BankingR.string.banking_title),
+            onDismiss = close,
+            footer = { BankingDetailActions(key, request, card, model, close) },
+        ) {
+            // The Connect button shows its own progress.
+            note
+                ?.takeUnless { it.labelRes == BankingR.string.banking_connecting }
+                ?.let { ConversationApprovalStatus(it) }
+            BankingPurpose(state, request)
+        }
+    }
+}
+
+@Composable
+private fun BankingDetailActions(
+    key: BankingCardKey,
+    request: BankingAccessRequest,
+    card: BankingCardState,
+    model: BankingActionModel,
+    close: () -> Unit,
+) {
+    val state = card.workspace
+    val settled = card.followup.isReceipt
+    val continues = state.matches(request) && !settled
+    when {
+        state.status == null || state.hasManageableAccounts && !continues ->
+            ConversationApprovalDone(close)
+        continues -> {
+            val continueLabel = stringResource(UiR.string.conversation_action_continue)
+            val sendingLabel = stringResource(UiR.string.composer_sending)
+            val sending = card.followup == FollowupState.Sending
+            ConversationApprovalActions {
+                OkouActionButton(
+                    label = if (sending) sendingLabel else continueLabel,
+                    onClick = { model.continueRequest(key, request) },
+                    enabled = !state.busy,
+                    layoutLabels = listOf(continueLabel, sendingLabel),
+                    pending = sending,
+                )
+            }
+        }
+        else -> {
+            val connecting =
                 state.activeWrite == BankingWrite.Connect &&
                     state.activeConnectInstitutionId == null &&
                     (state.activeWriteCardId == null ||
                         state.activeWriteCardId == key.clientEventId)
-            BankingStatusNote(
-                state,
-                followup,
-                request,
-                showConnectProgress = !(showsConnectButton && connectingThisCard),
+            BankingConnectButton(connecting, enabled = !state.busy) { model.startConnect(key) }
+        }
+    }
+}
+
+@Composable
+internal fun BankingConnectButton(connecting: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val connectLabel = stringResource(BankingR.string.banking_connect)
+    val connectingLabel = stringResource(BankingR.string.banking_connecting)
+    ConversationApprovalActions {
+        OkouActionButton(
+            label = if (connecting) connectingLabel else connectLabel,
+            onClick = onClick,
+            enabled = enabled,
+            layoutLabels = listOf(connectLabel, connectingLabel),
+            pending = connecting,
+        )
+    }
+}
+
+/** Why the agent asks, what the access covers, and the grant this request already has. */
+@Composable
+internal fun BankingPurpose(state: BankingState, request: BankingAccessRequest) {
+    OkouApprovalSection(footer = stringResource(BankingR.string.banking_scope)) {
+        ConversationApprovalText(request.reason)
+        if (state.matches(request)) {
+            OkouApprovalStatusRow(
+                stringResource(BankingR.string.banking_active, state.activeGrantAccountIds.size),
+                UiR.drawable.okou_ic_circle_check,
+                Modifier.semantics(mergeDescendants = true) {
+                    liveRegion = LiveRegionMode.Polite
+                },
+                tone = OkouApprovalTone.Success,
             )
-            if (state.status != null) {
-                ConversationActionButtons {
-                    when {
-                        matchesRequest && !settled -> {
-                            val continueLabel =
-                                stringResource(UiR.string.conversation_action_continue)
-                            val sendingLabel = stringResource(UiR.string.composer_sending)
-                            val sending = followup == FollowupState.Sending
-                            OkouActionButton(
-                                label = if (sending) sendingLabel else continueLabel,
-                                onClick = { model.continueRequest(key, request) },
-                                enabled = ready,
-                                layoutLabels = listOf(continueLabel, sendingLabel),
-                                pending = sending,
-                            )
-                        }
-                        !state.hasManageableAccounts -> {
-                            val connectLabel = stringResource(BankingR.string.banking_connect)
-                            val connectingLabel = stringResource(BankingR.string.banking_connecting)
-                            OkouActionButton(
-                                label = if (connectingThisCard) connectingLabel else connectLabel,
-                                onClick = { model.startConnect(key) },
-                                enabled = ready,
-                                layoutLabels = listOf(connectLabel, connectingLabel),
-                                pending = connectingThisCard,
-                            )
-                        }
-                        !matchesRequest ->
-                            OkouActionButton(
-                                label = stringResource(BankingR.string.banking_review),
-                                onClick = review,
-                                modifier = Modifier.focusRequester(focus),
-                                enabled = ready,
-                            )
-                    }
-                    if (matchesRequest) {
-                        OkouActionButton(
-                            label = stringResource(BankingR.string.banking_manage),
-                            onClick = review,
-                            modifier = Modifier.focusRequester(focus),
-                            enabled = ready,
-                            treatment = OkouActionTreatment.Outline,
-                        )
-                    }
-                }
+            state.activeDeadline?.let {
+                val formatted = rememberShortDateTime(it.toEpochMilliseconds())
+                ConversationApprovalText(
+                    stringResource(BankingR.string.banking_expires, formatted),
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
         }
     }
@@ -163,16 +216,12 @@ fun BankingActionModel.activeCard(
     return card
 }
 
-@Composable
-internal fun BankingStatusNote(
+internal fun bankingNote(
     state: BankingState,
     followup: FollowupState,
     request: BankingAccessRequest,
-    includeGrantSummary: Boolean = true,
-    showConnectProgress: Boolean = true,
-    showRevokeProgress: Boolean = true,
     showRepairNotice: Boolean = true,
-) {
+): ActionStatusNote? {
     val writeErrorRes =
         when (state.failedWrite) {
             BankingWrite.Save -> BankingR.string.banking_write_failed
@@ -181,46 +230,26 @@ internal fun BankingStatusNote(
             BankingWrite.Continue,
             null -> null
         }
-    val note =
-        when {
-            state.activeWrite == BankingWrite.Connect ->
-                if (showConnectProgress) ActionStatusNote(BankingR.string.banking_connecting)
-                else null
-            state.activeWrite == BankingWrite.Revoke ->
-                if (showRevokeProgress) ActionStatusNote(BankingR.string.banking_revoking) else null
-            writeErrorRes != null -> ActionStatusNote(writeErrorRes, error = true)
-            followup == FollowupState.Failed && state.matches(request) ->
-                followupStatusCopy(followup, failedRes = UiR.string.chat_connector_followup_failed)
-            else ->
-                followupStatusCopy(followup)
-                    ?: when {
-                        state.failed -> ActionStatusNote(BankingR.string.banking_read_failed)
-                        state.pendingConnection -> ActionStatusNote(BankingR.string.banking_pending)
-                        state.status?.session?.status == BankingSessionStatus.FAILED ->
-                            ActionStatusNote(BankingR.string.banking_connect_failed, error = true)
-                        state.grantExpired -> ActionStatusNote(UiR.string.access_expired)
-                        showRepairNotice &&
-                            state.status?.connection?.repairInstitutions?.isNotEmpty() == true ->
-                            ActionStatusNote(BankingR.string.banking_repair_needed, error = true)
-                        else -> null
-                    }
-        }
-    note?.let { ConversationActionNote(it) }
-    if (includeGrantSummary) BankingGrantSummary(state, request)
-}
-
-@Composable
-internal fun BankingGrantSummary(state: BankingState, request: BankingAccessRequest) {
-    if (!state.matches(request)) return
-    ConversationActionNote(
-        stringResource(BankingR.string.banking_active, state.activeGrantAccountIds.size),
-        announced = true,
-    )
-    state.activeDeadline?.let { instant ->
-        val formatted = rememberShortDateTime(instant.toEpochMilliseconds())
-        ConversationActionNote(
-            stringResource(BankingR.string.banking_expires, formatted),
-            announced = true,
-        )
+    return when {
+        state.activeWrite == BankingWrite.Connect ->
+            ActionStatusNote(BankingR.string.banking_connecting)
+        state.activeWrite == BankingWrite.Revoke ->
+            ActionStatusNote(BankingR.string.banking_revoking)
+        writeErrorRes != null -> ActionStatusNote(writeErrorRes, error = true)
+        followup == FollowupState.Failed && state.matches(request) ->
+            followupStatusCopy(followup, failedRes = UiR.string.chat_connector_followup_failed)
+        else ->
+            followupStatusCopy(followup)
+                ?: when {
+                    state.failed -> ActionStatusNote(BankingR.string.banking_read_failed)
+                    state.pendingConnection -> ActionStatusNote(BankingR.string.banking_pending)
+                    state.status?.session?.status == BankingSessionStatus.FAILED ->
+                        ActionStatusNote(BankingR.string.banking_connect_failed, error = true)
+                    state.grantExpired -> ActionStatusNote(UiR.string.access_expired)
+                    showRepairNotice &&
+                        state.status?.connection?.repairInstitutions?.isNotEmpty() == true ->
+                        ActionStatusNote(BankingR.string.banking_repair_needed, error = true)
+                    else -> null
+                }
     }
 }

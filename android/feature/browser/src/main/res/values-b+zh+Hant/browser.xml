@@ -8,13 +8,11 @@
     <string name="conversation_browser_allow_failed">無法允許雲端瀏覽器存取。</string>
     <string name="conversation_browser_allowed">已允許使用雲端瀏覽器</string>
     <string name="conversation_browser_session_title">雲端瀏覽器</string>
-    <string name="conversation_browser_session_live">執行中</string>
     <string name="conversation_browser_session_stopped">已停止</string>
     <string name="conversation_browser_session_authorization">需要授權</string>
     <string name="conversation_browser_session_read_failed">無法載入瀏覽器詳細資料。</string>
     <string name="conversation_browser_session_loading">正在載入瀏覽器詳細資料…</string>
     <string name="browser_input_title">瀏覽器輸入請求</string>
-    <string name="browser_input_enter">填寫資料</string>
     <string name="browser_input_apply">套用輸入</string>
     <string name="browser_input_expired">此瀏覽器輸入請求已過期。</string>
     <string name="browser_input_write_failed">無法更新請求。請重試。</string>
@@ -46,4 +44,8 @@
     <string name="browser_input_choose_date">選擇日期</string>
     <string name="browser_input_choose_time">選擇時間</string>
     <string name="browser_input_picker_confirm">確定</string>
+    <string name="browser_input_website">網站</string>
+    <string name="browser_input_private_note">內容會直接填入瀏覽器表單，不會傳送到聊天。</string>
+    <string name="browser_input_requested">需要填寫的內容</string>
+    <string name="conversation_browser_session_open">執行中 · 開啟檢視器</string>
 </resources>

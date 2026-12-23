@@ -1,11 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier
 import ai.okou.android.historyEventWire
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
@@ -91,77 +87,6 @@ class ConversationModelChangesTest {
         assertEquals(listOf(first.id, claimed.id), history.messages.map { it.id })
         assertEquals("confirmed", history.messages.last().modelChange?.selection?.selectedModel)
         assertEquals("confirmed", history.messages.last().runModel?.selectedModel)
-    }
-
-    @Test
-    fun activePreviewUsesOptimisticEditsAndDisappearsOnRollbackOrCompletion() {
-        val history = transcript(input(1, "one", "original"))
-        val chat =
-            ConfirmedChat(
-                CHAT_PERSONAL,
-                title = "Chat",
-                sortAt = CHAT_DATE,
-                createdAt = CHAT_DATE,
-                updatedAt = CHAT_DATE,
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
-                selectedModel = "original",
-            )
-        assertNull(history.activeModelChange(chat))
-        val edit =
-            ConversationModelEdit(
-                SetThreadModelRequest(
-                    model = "next",
-                    eventId = "model-edit",
-                    serviceTierEventId = "tier-edit",
-                    codexServiceTier =
-                        CanonicalOptional.Present(SetThreadModelRequestCodexServiceTier.FAST),
-                ),
-                expectedModel = null,
-            )
-        val effective = chat.withModelEdits(ConversationModelEdits(listOf(edit)))
-        assertEquals(HistoryModelChangeKind.Model, history.activeModelChange(effective)?.kind)
-        assertTrue(checkNotNull(history.activeModelChange(effective)).selection.fast)
-        assertNull(history.activeModelChange(chat.withModelEdits(ConversationModelEdits())))
-        for (execution in
-            listOf(
-                HistoryExecution.Completed,
-                HistoryExecution.Cancelled,
-                HistoryExecution.Failed,
-            )) {
-            assertNull(history.copy(execution = execution).activeModelChange(effective))
-        }
-    }
-
-    @Test
-    fun activeCaptureStaysWithItsFirstInputAndSpeedChangesHavePriorityOverFastMode() {
-        val history =
-            transcript(
-                input(1, "one", "gpt-model", "ultrafast"),
-                input(2, "one", "steer-model"),
-            )
-        val chat =
-            ConfirmedChat(
-                CHAT_PERSONAL,
-                title = null,
-                sortAt = CHAT_DATE,
-                createdAt = CHAT_DATE,
-                updatedAt = CHAT_DATE,
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
-                selectedModel = "gpt-model",
-                serviceTier = ChatArchiveChatThreadsItemServiceTier.PRIORITY,
-            )
-        assertEquals(HistoryModelChangeKind.Speed, history.activeModelChange(chat)?.kind)
-        assertTrue(checkNotNull(history.activeModelChange(chat)).selection.fast)
-        assertNull(
-            history.activeModelChange(
-                chat.copy(serviceTier = ChatArchiveChatThreadsItemServiceTier.ULTRAFAST),
-            ),
-        )
-        assertNull(transcript(input(1, null, "gpt-model")).activeModelChange(chat))
     }
 
     private fun input(

@@ -114,7 +114,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
     @Test
     fun accountUsernameFindsAConnectedServiceInAllAndConnectorsWhenEmailIsPresent() {
         waitAnyText("Personal chat")
-        desc("Search workspace").performClick()
+        desc("Search").performClick()
         tag("chat_search_query").performTextInput("SCHEDULE-OWNER")
         waitAnyText("Google Calendar")
         text("Google Calendar").assertIsDisplayed()

@@ -4,7 +4,7 @@
     <string name="mail_review_batch">Kumpulan email</string>
     <string name="mail_review_no_subject">(Tanpa subjek)</string>
     <string name="mail_review_loading">Memuat draf email…</string>
-    <string name="mail_review_draft_status">Draf</string>
+    <string name="mail_review_draft_status">Draf · belum dikirim</string>
     <string name="mail_review_queued">Dalam antrean</string>
     <string name="mail_review_queued_detail">Dalam antrean untuk segera dikirim. Status akan diperbarui otomatis setelah terkirim.</string>
     <string name="mail_review_sent">Terkirim</string>
@@ -26,7 +26,7 @@
     <plurals name="mail_review_bounce_more">
         <item quantity="other">%d alamat lain dikembalikan</item>
     </plurals>
-    <string name="mail_review_deleted">Dihapus</string>
+    <string name="mail_review_deleted">Dibuang</string>
     <string name="mail_review_unavailable">Draf email tidak tersedia</string>
     <string name="mail_review_read_failed">Draf ini tidak dapat dimuat.</string>
     <string name="mail_review_load_failed">Draf gagal dimuat</string>
@@ -48,7 +48,7 @@
     <plurals name="mail_review_progress">
         <item quantity="other">%1$d dari %2$d terkirim</item>
     </plurals>
-    <string name="mail_review_delete_title">Hapus draf email?</string>
+    <string name="mail_review_delete_title">Buang draf ini?</string>
     <string name="mail_review_delete_description">Draf akan dihapus dari akun email Anda.</string>
     <string name="mail_review_detail_unavailable">Detail draf tidak tersedia.</string>
     <string name="mail_review_inline_image">Gambar email</string>
@@ -127,4 +127,6 @@
     <plurals name="mail_review_result_skipped">
         <item quantity="other">%d dilewati</item>
     </plurals>
+    <string name="mail_review_status">Status</string>
+    <string name="mail_review_message">Pesan</string>
 </resources>

@@ -117,7 +117,7 @@ class ColdStartArtifactPreviewTest {
         val close = compose.onNodeWithContentDescription("Close artifact preview")
         close.assertIsDisplayed().assertIsEnabled()
         val toolbar = compose.onNodeWithTag("artifact_image_toolbar")
-        val scope = compose.onNodeWithTag("artifact_preview_scope_title")
+        val scope = compose.onNodeWithTag("artifact_preview_title")
         toolbar.assertHeightIsEqualTo(64.dp)
         scope.assertTextEquals("Search results")
         val backTouch = close.fetchSemanticsNode().touchBoundsInRoot
@@ -635,8 +635,8 @@ class ColdStartArtifactPreviewTest {
                 val back = compose.onNodeWithContentDescription("Back to artifacts")
                 back.assertIsDisplayed()
                 val startingBack = back.getUnclippedBoundsInRoot()
-                val scope = compose.onNodeWithTag("artifact_preview_scope_title")
-                scope.assertTextEquals("Files")
+                val scope = compose.onNodeWithTag("artifact_preview_title")
+                scope.assertTextEquals(title)
                 val startingScope = scope.getUnclippedBoundsInRoot()
                 compose.onNodeWithTag("artifact_type_filter").performClick()
                 compose.onNode(hasText("All") and hasAnyAncestor(isPopup())).performClick()
@@ -647,8 +647,11 @@ class ColdStartArtifactPreviewTest {
                 )
                 restoration.emulateSavedInstanceStateRestore()
 
+                // Until the file is read again, the bar names the list it was opened from.
                 scope.assertTextEquals("Files")
-                assertEquals(startingScope, scope.getUnclippedBoundsInRoot())
+                val restoredScope = scope.getUnclippedBoundsInRoot()
+                assertEquals(startingScope.left, restoredScope.left)
+                assertEquals(startingScope.top, restoredScope.top)
                 assertEquals(startingBack, back.getUnclippedBoundsInRoot())
                 compose.onNode(expand).assertDoesNotExist()
                 compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
@@ -661,7 +664,7 @@ class ColdStartArtifactPreviewTest {
                 compose.runOnIdle { model = scoped }
                 awaitScopedReady()
                 back.assertIsFocused()
-                scope.assertTextEquals("Files")
+                scope.assertTextEquals(title)
                 assertEquals(startingScope, scope.getUnclippedBoundsInRoot())
                 assertEquals(startingBack, back.getUnclippedBoundsInRoot())
                 compose.onNode(expand).assertIsDisplayed()

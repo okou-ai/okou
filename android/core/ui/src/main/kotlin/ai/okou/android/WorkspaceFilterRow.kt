@@ -1,6 +1,9 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.components.selectionandinput.OkouChip
+import ai.okou.android.designsystem.components.selectionandinput.OkouChipDefaults
+import ai.okou.android.designsystem.foundations.LocalOkouColors
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -16,8 +19,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,6 +37,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -44,6 +46,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
+/**
+ * The app's filter chip: [OkouChip] (Material's FilterChip themed as iOS `OkouChip`). A
+ * [multiSelect] chip reserves Material's 18 dp leading slot for its check, so selecting it does not
+ * shift the label. [grouped] is [OkouChip]'s: the chip stands on the grouped ground.
+ */
 @Composable
 fun OkouFilterChip(
     selected: Boolean,
@@ -52,19 +59,21 @@ fun OkouFilterChip(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     multiSelect: Boolean = false,
+    grouped: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     WithButtonFocusOutline(if (selected) colors.onSecondaryContainer else colors.onSurface) {
-        FilterChip(
+        OkouChip(
             selected = selected,
             onClick = onClick,
             label = label,
             modifier = modifier,
             enabled = enabled,
+            grouped = grouped,
             leadingIcon =
                 if (multiSelect) {
                     {
-                        Box(Modifier.size(FilterChipDefaults.IconSize)) {
+                        Box(Modifier.size(OkouChipDefaults.IconSize)) {
                             if (selected) {
                                 Icon(painterResource(R.drawable.okou_ic_check), null)
                             }
@@ -75,6 +84,11 @@ fun OkouFilterChip(
     }
 }
 
+/**
+ * A sideways-scrolling single choice of [OkouFilterChip]s. [ground] is the surface the row stands
+ * on: its two scrolled edges fade into it, and on the grouped ground the chips take their grouped
+ * colours.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun <T : Any> WorkspaceFilterRow(
@@ -86,10 +100,10 @@ fun <T : Any> WorkspaceFilterRow(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     optionModifier: (T) -> Modifier = { Modifier },
     enabled: Boolean = true,
-    labelSuffix: (@Composable (T) -> Unit)? = null,
+    ground: Color = MaterialTheme.colorScheme.background,
     onSelect: (T) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val grouped = ground == LocalOkouColors.current.groupedBackground
     val scroll = rememberScrollState()
     val reveal = remember(options) { options.associateWith { BringIntoViewRequester() } }
     var focused by remember { mutableStateOf<T?>(null) }
@@ -115,9 +129,15 @@ fun <T : Any> WorkspaceFilterRow(
             }
         }
     val visibleOption = focused ?: selected
-    // Keep the user's offset when an adjacent pane toggles whether the filters are available.
-    LaunchedEffect(visibleOption, scroll.maxValue) {
-        if (revealEnabled) reveal.getValue(visibleOption).bringIntoView()
+    // Keep the user's offset when an adjacent pane toggles whether the filters are available, but
+    // catch up on a choice that changed while they were not.
+    val revealed = remember { arrayOfNulls<Any>(1) }
+    LaunchedEffect(visibleOption, scroll.maxValue, enabled) {
+        val target = visibleOption to scroll.maxValue
+        if (enabled && revealed[0] != target) {
+            reveal.getValue(visibleOption).bringIntoView()
+            revealed[0] = target
+        }
     }
     CompositionLocalProvider(LocalBringIntoViewSpec provides revealSpec) {
         Row(
@@ -125,18 +145,17 @@ fun <T : Any> WorkspaceFilterRow(
                 .drawWithContent {
                     drawContent()
                     val rtl = layoutDirection == LayoutDirection.Rtl
-                    val background = colors.background
-                    val transparent = background.copy(alpha = 0f)
+                    val transparent = ground.copy(alpha = 0f)
                     if (if (rtl) scroll.canScrollForward else scroll.canScrollBackward) {
                         drawRect(
-                            Brush.horizontalGradient(listOf(background, transparent), endX = fade),
+                            Brush.horizontalGradient(listOf(ground, transparent), endX = fade),
                             size = Size(fade, size.height),
                         )
                     }
                     if (if (rtl) scroll.canScrollBackward else scroll.canScrollForward) {
                         val x = size.width - fade
                         drawRect(
-                            Brush.horizontalGradient(listOf(transparent, background), startX = x),
+                            Brush.horizontalGradient(listOf(transparent, ground), startX = x),
                             topLeft = Offset(x, 0f),
                             size = Size(fade, size.height),
                         )
@@ -145,7 +164,7 @@ fun <T : Any> WorkspaceFilterRow(
                 .horizontalScroll(scroll, enabled = enabled)
                 .padding(contentPadding)
                 .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(OkouChipDefaults.Spacing),
         ) {
             for (option in options) {
                 val checked = option == selected
@@ -157,17 +176,7 @@ fun <T : Any> WorkspaceFilterRow(
                             Modifier.widthIn(min = 16.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (labelSuffix == null) {
-                                Text(label(option), maxLines = 1)
-                            } else {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(label(option), maxLines = 1)
-                                    labelSuffix(option)
-                                }
-                            }
+                            Text(label(option), maxLines = 1)
                         }
                     },
                     modifier =
@@ -179,6 +188,7 @@ fun <T : Any> WorkspaceFilterRow(
                                 else if (focused == option) focused = null
                             },
                     enabled = enabled,
+                    grouped = grouped,
                 )
             }
         }

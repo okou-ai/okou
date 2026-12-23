@@ -4,6 +4,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsRow
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.updates.AppUpdateSettings
 import ai.okou.android.updates.UpdateCheck
 import ai.okou.android.updates.UpdateTransfer
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -83,7 +85,7 @@ class SettingsDetailLayoutTest {
         compose.runOnIdle {
             state.value = WorkspaceSettingsState(accounts = SettingsRead(listOf(googleAi)))
         }
-        compose.onNodeWithText("No model accounts connected").assertDoesNotExist()
+        compose.onNodeWithText("No subscriptions connected").assertDoesNotExist()
         val claudeOnlyGoogle = compose.onNodeWithText("Claude").getUnclippedBoundsInRoot()
         val googleOnly = compose.onNodeWithText("Google AI").getUnclippedBoundsInRoot()
         assertTrue(googleOnly.top >= claudeOnlyGoogle.bottom)
@@ -189,7 +191,7 @@ class SettingsDetailLayoutTest {
         assertPlacement("Language", "English", stacked = true)
         assertPlacement("Purchased credits", "1,234,567.89", stacked = true)
         assertPlacement("App updates", "Up to date", stacked = true)
-        assertPlacement("test@example.com", "Plus", stacked = true)
+        assertPlanBelowName()
         assertPlacement("Inline override", "Inline", stacked = false)
         compose.onNodeWithTag("content-empty-illustration").assertDoesNotExist()
 
@@ -197,23 +199,33 @@ class SettingsDetailLayoutTest {
         assertPlacement("Language", "English", stacked = false)
         assertPlacement("Purchased credits", "1,234,567.89", stacked = false)
         assertPlacement("App updates", "Up to date", stacked = false)
-        assertPlacement("test@example.com", "Plus", stacked = true)
+        assertPlanBelowName()
         assertPlacement("Stacked override", "Below", stacked = true)
 
         compose.runOnIdle { fontScale.floatValue = 1.31f }
         assertPlacement("Language", "English", stacked = true)
         assertPlacement("Purchased credits", "1,234,567.89", stacked = true)
         assertPlacement("App updates", "Up to date", stacked = true)
-        assertPlacement("test@example.com", "Plus", stacked = true)
+        assertPlanBelowName()
     }
 
-    private fun assertPlacement(title: String, value: String, stacked: Boolean) {
+    // The plan is an iOS capsule under the account's name: the capsule's edge is on the name's
+    // edge and its label sits inside the capsule's 6dp padding.
+    private fun assertPlanBelowName() =
+        assertPlacement("test@example.com", "Plus", stacked = true, valueInset = OkouSpace.six)
+
+    private fun assertPlacement(
+        title: String,
+        value: String,
+        stacked: Boolean,
+        valueInset: Dp = 0.dp,
+    ) {
         val titleBounds =
             compose.onNodeWithText(title, useUnmergedTree = true).getUnclippedBoundsInRoot()
         val valueBounds =
             compose.onNodeWithText(value, useUnmergedTree = true).getUnclippedBoundsInRoot()
         if (stacked) {
-            assertEquals(titleBounds.left, valueBounds.left)
+            assertEquals(titleBounds.left + valueInset, valueBounds.left)
             assertTrue("$value belongs below $title", valueBounds.top >= titleBounds.bottom)
         } else {
             assertTrue("$value belongs beside $title", valueBounds.left >= titleBounds.right)

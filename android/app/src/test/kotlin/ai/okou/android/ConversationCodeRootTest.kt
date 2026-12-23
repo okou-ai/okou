@@ -2,8 +2,10 @@ package ai.okou.android
 
 import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.chat.RunOutputSignal
+import ai.okou.android.designsystem.foundations.OkouMotion
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.os.Looper
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
@@ -36,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -130,7 +133,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         val hit = copy.fetchSemanticsNode().touchBoundsInRoot
         assertEquals(48.dp, with(compose.density) { hit.width.toDp() })
         assertEquals(48.dp, with(compose.density) { hit.height.toDp() })
-        assertTrue(copyBounds.right < card.getUnclippedBoundsInRoot().right)
+        // iOS `OkouCodeCopyButton`: a 48dp slot flush with the header's end edge.
+        assertTrue(copyBounds.right <= card.getUnclippedBoundsInRoot().right)
 
         val preview = tag("conversation_code_source")
         compose.waitUntil(5_000) {
@@ -158,8 +162,9 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(pane.left + 12.dp, with(compose.density) { backTouch.left.toDp() })
         val toolbarPixels = tag("conversation_code_toolbar").captureToImage().toPixelMap()
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        // The detail top bar is the page's colour with no divider, as the iOS inline bar.
         assertEquals(
-            colors.outlineVariant.toArgb(),
+            colors.surface.toArgb(),
             toolbarPixels[toolbarPixels.width / 2, toolbarPixels.height - 1].toArgb(),
         )
         val source = tag("conversation_code_source")
@@ -291,7 +296,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         val source = (1..13).joinToString("\n") { "entry $it" }
         startChat(settled(source.prependIndent("    ")))
         awaitText("Showing 12 / 13 lines")
-        text("Code").assertIsDisplayed()
+        // Without a language the header holds the copy button alone.
+        text("Code").assertDoesNotExist()
         desc("Copy code").performClick()
         assertClipboard(source)
         text("View full code").focusAndPress(Key.Enter)
@@ -353,8 +359,16 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
 
         realtime.emitCode(at, 1, "```")
         compose.waitUntilNodeCount(diagram, 2, 10_000)
-        val hide = text("Hide source").assertExists()
-        assertEquals(offset, preview.horizontalOffset(), 1f)
+        val hide =
+            compose
+                .onNode(
+                    hasText("Diagram source") and
+                        SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse),
+                )
+                .assertExists()
+        // The finished chart takes the source into its own frame at the same place.
+        val framed = horizontalCodeScroll("conversation_diagram")
+        assertEquals(offset, framed.horizontalOffset(), 1f)
 
         hide.performClick()
         tag("conversation_code_source").assertDoesNotExist()
@@ -418,6 +432,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
                 ),
             ),
         )
+        shadowOf(Looper.getMainLooper())
+            .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
     }
 
     private fun horizontalCodeScroll(containerTag: String) =

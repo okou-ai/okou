@@ -1,12 +1,14 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.components.listsandrows.OkouGroupedItem
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.state.rememberSettingsChoiceFocus
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -31,6 +33,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -58,6 +61,12 @@ fun <T : Enum<T>> SettingsRadioSheet(
     }
 }
 
+/**
+ * One choice from a list: every option is a row of one white grouped card, as iOS draws a picker
+ * sheet. The sheet owns the card and its separators; [choice] draws the row alone. Separators start
+ * at [dividerInset]: on the row edge for options of text alone, or
+ * [OkouListDefaults.DividerInsetWithLeading] when the options lead with a graphic.
+ */
 @Composable
 fun <T> SettingsChoiceSheet(
     title: String,
@@ -67,6 +76,7 @@ fun <T> SettingsChoiceSheet(
     optionKey: (T) -> String,
     snackbar: SnackbarHostState? = null,
     selectionPending: Boolean = false,
+    dividerInset: Dp = OkouListDefaults.DividerInset,
     choice: @Composable (T, Modifier) -> Unit,
 ) {
     val initialIndex = remember { if (selectedIndex in options.indices) selectedIndex else 0 }
@@ -84,13 +94,19 @@ fun <T> SettingsChoiceSheet(
             state = scroll,
             contentPadding = PaddingValues(bottom = currentSettingsSheetSnackbarClearance()),
         ) {
-            items(options, key = optionKey) { option ->
-                choice(option, position(optionKey(option)))
+            itemsIndexed(options, key = { _, option -> optionKey(option) }) { index, option ->
+                OkouGroupedItem(index, options.size, dividerInset = dividerInset) {
+                    choice(option, position(optionKey(option)))
+                }
             }
         }
     }
 }
 
+/**
+ * A choice sheet with content of its own, such as options under group headings. It adds the opening
+ * focus and nothing else: put the rows in [SettingsGroup]s.
+ */
 @Composable
 fun SettingsChoicePanel(
     title: String,

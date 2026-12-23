@@ -5,7 +5,7 @@ import ai.okou.android.artifacts.ArtifactExportFeedback
 import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConversationQueueModal
-import ai.okou.android.chat.CreateProjectSheet
+import ai.okou.android.chat.CreateProjectDialog
 import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.FirstInputDestinationSheet
 import ai.okou.android.chat.ProjectCreationEditor
@@ -58,6 +58,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -122,7 +123,7 @@ class SettingsChoiceListTest {
                         )
                         SettingsRow(
                             setting,
-                            leading = {},
+                            leading = null,
                             modifier = Modifier.testTag("setting"),
                             supportingText = supporting,
                         )
@@ -143,16 +144,18 @@ class SettingsChoiceListTest {
         val settingsBounds = settingsRow.getUnclippedBoundsInRoot()
         val choiceLabel =
             compose.onNodeWithText(choice, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val title = compose.onNodeWithText(setting).getUnclippedBoundsInRoot()
-        val description = compose.onNodeWithText(supporting).getUnclippedBoundsInRoot()
+        val title =
+            compose.onNodeWithText(setting, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val description =
+            compose.onNodeWithText(supporting, useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertTrue(choiceBounds.bottom - choiceBounds.top > 56.dp)
         assertTrue(settingsBounds.bottom - settingsBounds.top > 72.dp)
         assertEquals(16.dp, choiceLabel.left - choiceBounds.left)
-        assertEquals(10.dp, choiceLabel.top - choiceBounds.top)
-        assertEquals(10.dp, choiceBounds.bottom - choiceLabel.bottom)
+        assertEquals(15.dp, choiceLabel.top - choiceBounds.top)
+        assertEquals(15.dp, choiceBounds.bottom - choiceLabel.bottom)
         assertEquals(16.dp, title.left - settingsBounds.left)
-        assertEquals(10.dp, title.top - settingsBounds.top)
-        assertEquals(10.dp, settingsBounds.bottom - description.bottom)
+        assertEquals(15.dp, title.top - settingsBounds.top)
+        assertEquals(15.dp, settingsBounds.bottom - description.bottom)
     }
 
     @Test
@@ -290,6 +293,7 @@ class SettingsChoiceListTest {
         }
         val firstRow = compose.onNode(hasText(first.label) and isSelectable())
         val secondRow = compose.onNode(hasText(second.label) and isSelectable())
+        compose.onNodeWithTag("chat-model-list").assertIsFocused().press(Key.Enter)
         firstRow.assertIsSelected().assertIsFocused()
         firstRow.press(Key.DirectionDown)
         secondRow.assertIsFocused().assertIsNotSelected()
@@ -531,21 +535,18 @@ class SettingsChoiceListTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w480dp-h260dp")
-    fun shortProjectFormKeepsItsTitleAndCanSubmitAtLargeTextSize() = largeText {
+    fun shortProjectDialogKeepsItsTitleAndCanSubmitAtLargeTextSize() = largeText {
         val editor = ProjectCreationEditor(restoreFocus = false)
         var submitted: String? = null
         compose.setContent {
             OkouTheme {
-                CreateProjectSheet(editor, null, create = { submitted = it }, dismiss = {})
+                CreateProjectDialog(editor, null, create = { submitted = it }, dismiss = {})
             }
         }
 
-        val bar = compose.onNodeWithTag("compact-panel-top-app-bar")
-        val before = bar.getUnclippedBoundsInRoot()
-        compose.onNodeWithText("New Project").assertIsDisplayed()
+        compose.onNodeWithText("New project").assertIsDisplayed()
         compose.onNodeWithContentDescription("Project name").performTextReplacement("Field notes")
         compose.onNodeWithText("Create").performScrollTo().assertIsDisplayed().performClick()
-        assertEquals(before, bar.getUnclippedBoundsInRoot())
         compose.runOnIdle { assertEquals("Field notes", submitted) }
     }
 
@@ -578,8 +579,14 @@ class SettingsChoiceListTest {
             }
             val back = compose.onNodeWithContentDescription("Back")
             back.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp).assertIsDisplayed()
-            compose.onNodeWithText("Model 12").assertIsSelected().assertIsDisplayed()
-            compose.onNodeWithText("Model").assertIsDisplayed()
+            compose.onNodeWithTag("chat-model-list").performClick()
+            compose
+                .onNode(hasText("Model 12") and isSelectable())
+                .assertIsSelected()
+                .assertIsDisplayed()
+            compose.onNodeWithText("Chat models").assertIsDisplayed()
+            back.performClick()
+            compose.onNodeWithTag("chat-model-list").assertTextContains("Model 12")
             back
                 .performSemanticsAction(SemanticsActions.RequestFocus)
                 .assertIsFocused()
@@ -593,14 +600,13 @@ class SettingsChoiceListTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun compactModelSaveFeedbackLeavesShortChoicesAvailable() =
         showModelSaveFeedback { label, fail ->
-            val row = compose.onNodeWithText(label).assertIsDisplayed()
+            val row = compose.onNodeWithTag("chat-model-list").assertIsDisplayed()
             val rowBounds = row.getUnclippedBoundsInRoot()
-            row.performTouchInput { click() }.assertIsSelected()
+            pickModel(label)
             val notice = compose.onNodeWithText(fail(true)).assertIsDisplayed()
-            row.assertIsNotSelected()
+            row.assertTextContains("Okou")
             assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
             val noticeBounds = notice.getUnclippedBoundsInRoot()
-            row.performTouchInput { click() }.assertIsSelected()
             assertTrue(
                 "Notice $noticeBounds covers the model row $rowBounds",
                 noticeBounds.top >= rowBounds.bottom,
@@ -614,17 +620,18 @@ class SettingsChoiceListTest {
         showModelSaveFeedback { label, fail ->
             val picker = compose.onNodeWithTag("model-picker")
             val initialPickerBounds = picker.getUnclippedBoundsInRoot()
-            val row = compose.onNodeWithText(label).assertIsDisplayed()
-            row.performTouchInput { click() }.assertIsSelected()
+            val row = compose.onNodeWithTag("chat-model-list").assertIsDisplayed()
+            pickModel(label)
             val notice = compose.onNodeWithText(fail(true)).assertIsDisplayed()
             assertEquals(initialPickerBounds, picker.getUnclippedBoundsInRoot())
-            row.assertIsNotSelected()
-            row.performScrollTo().assertIsDisplayed()
+            row.assertTextContains("Okou")
+            val noticeBounds = notice.getUnclippedBoundsInRoot()
+            val rowBounds = row.assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue(
-                "Notice ${notice.getUnclippedBoundsInRoot()} still covers ${row.getUnclippedBoundsInRoot()}",
-                row.getUnclippedBoundsInRoot().bottom <= notice.getUnclippedBoundsInRoot().top,
+                "Notice $noticeBounds covers $rowBounds",
+                noticeBounds.bottom <= rowBounds.top || rowBounds.bottom <= noticeBounds.top,
             )
-            row.performTouchInput { click() }.assertIsSelected()
+            pickModel(label)
         }
 
     @Test
@@ -636,11 +643,8 @@ class SettingsChoiceListTest {
             val failure = fail(false)
             val back = compose.onNodeWithContentDescription("Back").assertIsDisplayed()
             val backBounds = back.getUnclippedBoundsInRoot()
-            val row = compose.onNodeWithText(label)
-            row.performScrollTo()
-                .assertIsDisplayed()
-                .performTouchInput { click() }
-                .assertIsSelected()
+            compose.onNodeWithTag("chat-model-list").performScrollTo()
+            pickModel(label)
             val notice = compose.onNodeWithText(failure)
             notice.performScrollTo().assertIsDisplayed()
             assertTrue(
@@ -662,19 +666,11 @@ class SettingsChoiceListTest {
             OkouTheme {
                 when (step.intValue) {
                     0 ->
-                        CreateProjectSheet(
-                            editor = editor,
-                            phase = null,
-                            create = {},
-                            dismiss = { dismissedStep = 0 },
-                            useNameOnly = true,
-                        )
-                    1 ->
                         PersonalInstructionsSettings(
                             model = null,
-                            dismiss = { dismissedStep = 1 },
+                            dismiss = { dismissedStep = 0 },
                         )
-                    2 ->
+                    1 ->
                         FirstInputDestinationSheet(
                             projects =
                                 listOf(
@@ -686,22 +682,22 @@ class SettingsChoiceListTest {
                                     ),
                                 ),
                             selected = DraftSendDestination(),
-                            dismiss = { dismissedStep = 2 },
+                            dismiss = { dismissedStep = 1 },
                             select = {},
                             nameProject = {},
                         )
-                    3 ->
+                    2 ->
                         ConversationQueueModal(
                             entries = emptyList(),
                             controls = null,
                             snackbar = null,
                             position = rememberLazyListState(),
-                            onDismiss = { dismissedStep = 3 },
+                            onDismiss = { dismissedStep = 2 },
                         )
-                    4 ->
+                    3 ->
                         SettingsSheet(
                             title = "Google Calendar",
-                            onDismiss = { dismissedStep = 4 },
+                            onDismiss = { dismissedStep = 3 },
                             pinActions = true,
                             fullScreenInShortWindow = true,
                         ) {}
@@ -709,7 +705,7 @@ class SettingsChoiceListTest {
             }
         }
 
-        for (current in 0..4) {
+        for (current in 0..3) {
             compose.runOnIdle {
                 dismissedStep = -1
                 step.intValue = current
@@ -862,6 +858,16 @@ class SettingsChoiceListTest {
         if (assertSuccess)
             performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
         else performSemanticsAction(SemanticsActions.RequestFocus)
+
+    /** Opens the model list and picks [label], which returns to the form that names it. */
+    private fun pickModel(label: String) {
+        compose.onNodeWithTag("chat-model-list").performTouchInput { click() }
+        val _ =
+            compose.onNode(hasText(label) and isSelectable()).performScrollTo().performTouchInput {
+                click()
+            }
+        val _ = compose.onNodeWithTag("chat-model-list").assertTextContains(label)
+    }
 
     private fun SemanticsNodeInteraction.press(key: Key) {
         performKeyInput { pressKey(key) }

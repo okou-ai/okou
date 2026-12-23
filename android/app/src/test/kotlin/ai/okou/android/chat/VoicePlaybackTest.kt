@@ -11,12 +11,14 @@ import ai.okou.android.jsonResponse
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -50,8 +52,15 @@ internal class VoicePlaybackTest {
 
     private fun play() = desc(R.string.voice_play)
 
-    private fun playFailed() =
-        compose.onNodeWithText(compose.activity.getString(R.string.voice_play_failed))
+    /** The pill whose state, after its time, says [text]. */
+    private fun clip(text: String) =
+        compose.onNode(
+            SemanticsMatcher("state contains '$text'") {
+                it.config.getOrNull(SemanticsProperties.StateDescription)?.contains(text) == true
+            },
+        )
+
+    private fun playFailed() = clip(compose.activity.getString(R.string.voice_play_failed))
 
     private fun waitUntil(predicate: () -> Boolean) = compose.waitUntil(5_000, predicate)
 
@@ -126,7 +135,7 @@ internal class VoicePlaybackTest {
             play().performClick()
             awaitPlaying(second)
             assertEquals(listOf(first, second), resolved)
-            compose.onNodeWithText("Clip 2 of 2").assertIsDisplayed()
+            clip("Clip 2 of 2").assertIsDisplayed()
             compose.runOnIdle { checkNotNull(players.current).seekTo(83_500L) }
             desc(R.string.voice_pause).performClick()
             play().assertIsEnabled()
@@ -138,7 +147,7 @@ internal class VoicePlaybackTest {
                 assertEquals(83_500L, resumed.currentPosition)
                 resumed.emitEnded()
             }
-            compose.onNodeWithText("Clip 1 of 2").assertIsDisplayed()
+            clip("Clip 1 of 2").assertIsDisplayed()
             play().assertIsEnabled()
             assertEquals(0, players.activeCount)
             assertEquals(1, players.maxActiveCount)
@@ -161,7 +170,7 @@ internal class VoicePlaybackTest {
             awaitPlaying(first)
             compose.runOnIdle { checkNotNull(players.current).emitGenericError() }
             playFailed().assertIsDisplayed()
-            play().performClick()
+            desc(R.string.voice_retry).performClick()
             awaitPlaying(first)
             assertEquals(listOf(first, first, first), resolved)
             compose.runOnIdle { checkNotNull(players.current).emitEnded() }

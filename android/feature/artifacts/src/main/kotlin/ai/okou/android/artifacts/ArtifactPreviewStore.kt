@@ -845,6 +845,9 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
     }
 
+    /** Reads a file again after a failure the person asked to try again. */
+    fun retryPreview(id: String) = readPreview(id, refresh = true)
+
     suspend fun discardUnreadableImage(id: String, file: ArtifactImageFile) {
         val preview = activePreviews[id]?.state ?: return
         if ((preview.content as? ArtifactContent.OriginalImage)?.source === file) {
@@ -1258,8 +1261,12 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
 
     private fun hydratePreview(recent: PreviewRecord): ArtifactPreviewState {
         val bitmap = recent.imageKey?.let(service.images::cachedBitmap)
-        return if (bitmap == null) recent.state
-        else {
+        return if (bitmap == null) {
+            // A cover that left memory is read again; only a site known to have none shows as such.
+            if (recent.imageKey != null && recent.state.content is ArtifactContent.WebsiteCover)
+                recent.state.copy(content = null)
+            else recent.state
+        } else {
             val image = ArtifactContent.Image(bitmap, recent.imageKey)
             val content =
                 if (recent.state.content is ArtifactContent.WebsiteCover)

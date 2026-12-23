@@ -2,7 +2,6 @@
 <resources>
     <string name="chat_connector_member_approval">Connector-Konto genehmigen</string>
     <string name="chat_connector_member_scope">Die Genehmigung gilt für dieses Konto in allen Chats dieses Arbeitsbereichs.</string>
-    <string name="chat_connector_review_permissions">Connector-Berechtigungen prüfen</string>
     <string name="chat_connector_permission_count">Angeforderte Berechtigungen: %1$d</string>
     <string name="chat_connector_review">Prüfen</string>
     <string name="chat_connector_currently_allowed">Derzeit erlaubt</string>

@@ -28,6 +28,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipeLeft
 import java.io.File
 import java.nio.file.Files
 import java.util.Base64
@@ -60,8 +61,8 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = openConversation()
         compose.onNodeWithContentDescription(fixture.second).performClick()
         awaitImage(fixture.second)
-        val scope = compose.onNodeWithTag("artifact_preview_scope_title")
-        scope.assertTextEquals("Message attachments")
+        val scope = compose.onNodeWithTag("artifact_preview_title")
+        scope.assertTextEquals(fixture.second)
         waitUntilMainIdle(10_000) { fixture.originalReads.contains(fixture.second) }
         assertEquals(listOf(fixture.second), fixture.originalReads.toList())
 
@@ -71,7 +72,7 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
             pressKey(Key.DirectionLeft)
         }
         awaitImage(fixture.first)
-        scope.assertTextEquals("Message attachments")
+        scope.assertTextEquals(fixture.first)
         try {
             compose.waitUntil(10_000) {
                 val preview = compose.runOnIdle { selectedAttachment() }
@@ -174,11 +175,10 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
                     .single { it.label == "Zoom in" }
             compose.runOnIdle { assertTrue(zoom.action()) }
             compose.waitUntilExactlyOneExists(image and hasImageAction("Fit image"), 5_000)
-            compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
-            compose.onNodeWithContentDescription("Image actions").performClick()
+            compose.waitUntilExactlyOneExists(hasContentDescription("Share image"), 10_000)
 
             fixture.denied = fixture.first
-            compose.onNodeWithText("Share image").performClick()
+            compose.onNodeWithContentDescription("Share image").performClick()
             awaitText("Couldn’t share this file.")
             awaitText("Image unavailable")
             compose.onNodeWithTag("artifact_image_transform").assertDoesNotExist()
@@ -200,11 +200,10 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
         releaseLatches(releaseOriginal) {
             compose.onNodeWithContentDescription(fixture.first).performClick()
             awaitImage(fixture.first)
-            compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
-            compose.onNodeWithContentDescription("Image actions").performClick()
+            compose.waitUntilExactlyOneExists(hasContentDescription("Share image"), 10_000)
 
             fixture.downloadDenied = fixture.first
-            compose.onNodeWithText("Share image").performClick()
+            compose.onNodeWithContentDescription("Share image").performClick()
             awaitText("Couldn’t share this file.")
             compose.waitUntilDoesNotExist(hasContentDescription("Image actions"), 10_000)
         }
@@ -217,7 +216,7 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
         awaitImage(fixture.first)
         compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
         compose.onNodeWithContentDescription("Image actions").performClick()
-        compose.onNodeWithText("Share image").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Share image").assertDoesNotExist()
         compose.onNodeWithText("Save image").assertDoesNotExist()
         compose.onNodeWithText("Open with").assertDoesNotExist()
         compose.onNodeWithText("Image details").performClick()
@@ -388,7 +387,7 @@ internal class ChatPendingImageViewerRootTest : ArtifactCatalogRootTestFixture()
                 assertTrue(click())
                 assertTrue(ready.chats.shareConversation(CHAT_PERSONAL))
             }
-            awaitText("Selected: 0")
+            awaitText("0 selected")
             compose.runOnIdle { assertNull(ready.composer.draftPreviewVisit) }
 
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -399,7 +398,7 @@ internal class ChatPendingImageViewerRootTest : ArtifactCatalogRootTestFixture()
                 hasTestTag("artifact_image_transform") and hasContentDescription(gallery.first),
                 10_000,
             )
-            compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Unsent images")
+            compose.onNodeWithTag("artifact_preview_title").assertTextEquals(gallery.first)
         } finally {
             pendingApp.accept.countDown()
             compose.runOnIdle { compose.activity.viewModelStore.clear() }
@@ -421,11 +420,14 @@ internal class ChatPendingImageViewerRootTest : ArtifactCatalogRootTestFixture()
             val sendLabel = app.getString(UiR.string.composer_send)
             compose.onNodeWithContentDescription(sendLabel).assertIsEnabled().performClick()
             waitUntilMainIdle(10_000) { pendingApp.pending.count == 0L }
-            val tapped =
-                hasContentDescription(gallery.second) and
-                    hasAnyAncestor(hasTestTag("chat-message-attachments"))
+            // Neighbouring pictures of one message are one stack, which opens at its first.
+            val tapped = hasTestTag("chat-attachment-stack")
             compose.waitUntilExactlyOneExists(tapped, 10_000)
             compose.onNode(tapped).performClick()
+            val opened =
+                hasTestTag("artifact_image_transform") and hasContentDescription(gallery.first)
+            compose.waitUntilExactlyOneExists(opened, 10_000)
+            compose.onNode(opened).performTouchInput { swipeLeft() }
             val image =
                 hasTestTag("artifact_image_transform") and hasContentDescription(gallery.second)
             compose.waitUntilExactlyOneExists(image, 10_000)

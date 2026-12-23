@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
+import ai.okou.android.designsystem.components.content.OkouApprovalSection
 import ai.okou.android.openWebLink
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import androidx.compose.runtime.Composable
@@ -13,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Composable
 internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Modifier) {
@@ -82,62 +85,95 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 ActionStatusNote(UiR.string.conversation_action_unavailable_title)
             else -> null
         }
-    ConversationActionCard(title, modifier, testTag = "conversation_handoff") {
-        val planLabel =
-            when (entry.result?.tier) {
-                "free",
-                "limited-free-1" -> R.string.handoff_plan_free
-                "pro" -> R.string.handoff_plan_pro
-                "team" -> R.string.handoff_plan_team
-                else -> null
-            }
-        if (planLabel != null) {
-            ConversationActionText(
-                stringResource(R.string.handoff_plan_current, stringResource(planLabel)),
-            )
+    val planLabel =
+        when (entry.result?.tier) {
+            "free",
+            "limited-free-1" -> R.string.handoff_plan_free
+            "pro" -> R.string.handoff_plan_pro
+            "team" -> R.string.handoff_plan_team
+            else -> null
         }
-        if (entry.busy && entry.result == null && !entry.failed) {
-            ConversationActionSkeleton(request, "conversation_handoff_skeleton")
-        } else if (notice != null) {
-            ConversationActionNote(notice)
+    val plan = planLabel?.let { stringResource(R.string.handoff_plan_current, stringResource(it)) }
+    val buttonLabel =
+        when {
+            settledFollowup != null -> null
+            status == HandoffStatus.Authorized -> UiR.string.conversation_action_continue
+            canOpenProviderWithoutStatus -> R.string.handoff_wallet_open_link
+            status != HandoffStatus.Open && status != HandoffStatus.Pending -> null
+            request is ConversationHandoff.Plan -> R.string.handoff_plan_compare
+            request is ConversationHandoff.Consent -> R.string.handoff_wallet_authorize
+            request is ConversationHandoff.Spend -> R.string.handoff_wallet_review
+            else -> R.string.handoff_wallet_open_link
         }
-        val buttonLabel =
-            when {
-                settledFollowup != null -> null
-                status == HandoffStatus.Authorized -> UiR.string.conversation_action_continue
-                canOpenProviderWithoutStatus -> R.string.handoff_wallet_open_link
-                status != HandoffStatus.Open && status != HandoffStatus.Pending -> null
-                request is ConversationHandoff.Plan -> R.string.handoff_plan_compare
-                request is ConversationHandoff.Consent -> R.string.handoff_wallet_authorize
-                request is ConversationHandoff.Spend -> R.string.handoff_wallet_review
-                else -> R.string.handoff_wallet_open_link
-            }
-        if (buttonLabel != null) {
-            val isContinueAction = buttonLabel == UiR.string.conversation_action_continue
-            val idleLabel = stringResource(buttonLabel)
-            val sendingLabel = stringResource(UiR.string.composer_sending)
-            val sending = entry.followup == FollowupState.Sending
-            ConversationActionButtons {
-                OkouActionButton(
-                    label = if (isContinueAction && sending) sendingLabel else idleLabel,
-                    onClick = {
-                        if (
-                            status == HandoffStatus.Authorized &&
-                                request is ConversationHandoff.Consent
-                        ) {
-                            model.continueConsent(request, callback)
-                        } else if (
-                            !openWebLink(context, request.url, authenticatedWebOpener, cardTitle)
-                        ) {
-                            onBrowserUnavailable?.invoke()
-                        }
-                    },
-                    enabled = !entry.busy,
-                    layoutLabels =
-                        if (isContinueAction) listOf(idleLabel, sendingLabel) else emptyList(),
-                    pending = isContinueAction && sending,
-                )
-            }
+    val loading = entry.busy && entry.result == null && !entry.failed
+    val sending = entry.followup == FollowupState.Sending
+    ConversationApprovalCard(
+        title = cardTitle,
+        icon = UiR.drawable.okou_ic_coins,
+        subtitle = plan,
+        status =
+            stringResource(
+                when {
+                    loading -> UiR.string.conversation_approval_loading
+                    sending -> UiR.string.composer_sending
+                    notice != null -> notice.labelRes
+                    else -> buttonLabel ?: UiR.string.conversation_approval_waiting
+                },
+            ),
+        testTag = "conversation_handoff",
+        modifier = modifier,
+        enabled = !loading,
+    ) { close ->
+        ConversationApprovalSheet(
+            title = cardTitle,
+            onDismiss = close,
+            footer = {
+                if (buttonLabel == null) {
+                    ConversationApprovalDone(close)
+                    return@ConversationApprovalSheet
+                }
+                val isContinueAction = buttonLabel == UiR.string.conversation_action_continue
+                val idleLabel = stringResource(buttonLabel)
+                val sendingLabel = stringResource(UiR.string.composer_sending)
+                ConversationApprovalActions {
+                    OkouActionButton(
+                        label = if (isContinueAction && sending) sendingLabel else idleLabel,
+                        onClick = {
+                            if (
+                                status == HandoffStatus.Authorized &&
+                                    request is ConversationHandoff.Consent
+                            ) {
+                                model.continueConsent(request, callback)
+                            } else if (
+                                !openWebLink(
+                                    context,
+                                    request.url,
+                                    authenticatedWebOpener,
+                                    cardTitle,
+                                )
+                            ) {
+                                // The conversation reports it, which the open sheet would cover.
+                                close()
+                                onBrowserUnavailable?.invoke()
+                            }
+                        },
+                        enabled = !entry.busy,
+                        layoutLabels =
+                            if (isContinueAction) listOf(idleLabel, sendingLabel) else emptyList(),
+                        pending = isContinueAction && sending,
+                    )
+                }
+            },
+        ) {
+            notice?.let { ConversationApprovalStatus(it) }
+            val service = request.url.toHttpUrlOrNull()?.host
+            if (plan != null || service != null)
+                OkouApprovalSection {
+                    plan?.let { ConversationApprovalText(it) }
+                    service?.let {
+                        OkouApprovalDetailRow(stringResource(R.string.approval_service), it)
+                    }
+                }
         }
     }
 }

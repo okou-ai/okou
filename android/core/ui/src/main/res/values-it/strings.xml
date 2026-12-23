@@ -7,6 +7,7 @@
     <string name="settings_tools">Strumenti</string>
     <string name="settings_my_okou">Il mio Okou</string>
     <string name="settings_about">Informazioni</string>
+    <string name="settings_support">Supporto</string>
     <string name="artifact_today">Oggi</string>
     <string name="artifact_yesterday">Ieri</string>
     <string name="artifact_link_current_access">Accesso attuale · %1$s</string>
@@ -21,7 +22,7 @@
     <string name="chat_more_actions">Altre azioni</string>
     <string name="chat_rename_save_failed">Impossibile salvare. Le modifiche sono state mantenute.</string>
     <string name="chat_search_all">Tutto</string>
-    <string name="chat_search_no_results">Nessun risultato corrispondente</string>
+    <string name="chat_search_no_results">Nessun risultato</string>
     <string name="connector_accounts_failed">Impossibile caricare gli account.</string>
     <string name="instructions_save">Salva</string>
     <string name="settings_saving">Salvataggio…</string>
@@ -83,4 +84,10 @@
     <string name="okou_access_only_me">Solo io</string>
     <string name="okou_access_who_can_access">Chi può accedere</string>
     <string name="okou_action_reconnect">Riconnetti</string>
+    <string name="okou_action_select">Seleziona</string>
+    <string name="conversation_action_done">Fatto</string>
+    <string name="conversation_approval_waiting">In attesa della tua conferma</string>
+    <string name="conversation_approval_loading">Caricamento richiesta…</string>
+    <string name="conversation_approval_continues">La chat continuerà dopo la conferma.</string>
+    <string name="conversation_action_cancel_request">Annulla richiesta</string>
 </resources>

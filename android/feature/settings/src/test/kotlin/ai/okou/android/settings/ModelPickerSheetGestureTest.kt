@@ -10,6 +10,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -48,6 +49,7 @@ class ModelPickerSheetGestureTest {
                 }
             }
         }
+        compose.onNodeWithTag("chat-model-list").performClick()
         val statusBarHeight = with(compose.density) { 24.dp.roundToPx() }
         compose.runOnIdle {
             val statusBars = PlatformInsets.Type.statusBars()

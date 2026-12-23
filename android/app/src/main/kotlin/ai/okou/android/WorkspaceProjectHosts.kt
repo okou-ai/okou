@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ChatComposerModel
-import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListUiState
@@ -9,7 +8,7 @@ import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.chat.CreateProjectSheet
+import ai.okou.android.chat.CreateProjectDialog
 import ai.okou.android.chat.ForYouEntry
 import ai.okou.android.chat.NewProjectChild
 import ai.okou.android.chat.ProjectChildStatus
@@ -52,7 +51,7 @@ internal fun WorkspaceProjectCreationHost(
     val editor = names?.projectCreation
     val keyboard = LocalSoftwareKeyboardController.current
     if (editor != null) {
-        CreateProjectSheet(
+        CreateProjectDialog(
             editor,
             creation?.takeIf { it.fromThreadId == editor.fromThreadId }?.phase,
             canSubmit = workspaceReady && chats != null,
@@ -120,6 +119,8 @@ internal fun WorkspaceChatListPane(
     onConfirmProjectDelete: (String) -> Unit,
     onNewChat: (String?) -> Unit,
     onOpenForYou: () -> Unit,
+    barLeading: (@Composable () -> Unit)? = null,
+    barTrailing: (@Composable () -> Unit)? = null,
 ) {
     val observed = listState.value
     val pendingProjectChildren by
@@ -154,12 +155,6 @@ internal fun WorkspaceChatListPane(
         remember(forYouState) {
             derivedStateOf(structuralEqualityPolicy()) { forYouState?.value?.unreadCount }
         }
-    val startupSyncStale =
-        remember(cachedStartupChats, startupRecovery == null, list.confirmedAt) {
-            cachedStartupChats != null &&
-                startupRecovery == null &&
-                list.confirmedAt?.let(cachedStartupChats::isCacheStale) == true
-        }
     key(shareEpoch) {
         ChatListScreen(
             list,
@@ -190,19 +185,18 @@ internal fun WorkspaceChatListPane(
             expandProjects = expandProjects,
             undoReturnFocus = listUndoFocus,
             newChat = onNewChat,
-            showInbox = { listOwner?.selectFilter(ChatListFilter.Inbox) },
+            selectFilter = { listOwner?.selectFilter(it) },
             selectedChatId = selectedChatId,
             wide = wide,
             newChatEnabled = composer != null,
             chatActionsEnabled = chats != null,
             cachedRowsOpen = cachedStartupChats != null,
-            startupSyncStale = startupSyncStale,
             startupPending = chats == null && startupRecovery == null,
             startupRecovery = startupRecovery,
-            forYou =
-                forYouUnreadCount?.let { unreadCount ->
-                    ForYouEntry(unreadCount, wide && forYouVisible, onOpenForYou)
-                },
+            retryLoad = { chats?.retryListReads() },
+            forYou = ForYouEntry(forYouUnreadCount ?: 0, wide && forYouVisible, onOpenForYou),
+            barLeading = barLeading,
+            barTrailing = barTrailing,
             feedback = {
                 WorkspaceFeedbackHost(
                     snackbar,

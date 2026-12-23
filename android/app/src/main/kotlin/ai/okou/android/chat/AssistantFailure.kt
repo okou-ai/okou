@@ -67,6 +67,13 @@ data class FailureClassification(
                     FailureKind.Terms,
                     FailureKind.Billing,
                 )
+
+    /** The run only ran out of time, budget or room, so it can go on from where it stopped. */
+    val resumes
+        get() =
+            kind == FailureKind.Timeout ||
+                kind == FailureKind.Autonomy ||
+                kind == FailureKind.OutputLimit
 }
 
 private fun HistoryEvent.isAssistantFailureBoundary(): Boolean =

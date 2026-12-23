@@ -540,7 +540,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         runCurrent()
         model.showChatAutomations(null)
 
-        // View rule can open a cached detail before either management read finishes.
+        // View automation can open a cached detail before either management read finishes.
         val _ = service.holdDetail()
         val _ = service.holdRules()
         openWorkflow(tab = WorkflowTab.Automations)

@@ -17,6 +17,7 @@ import android.app.Dialog
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
+import androidx.activity.ComponentDialog
 import androidx.compose.runtime.ProvidedValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -91,6 +92,14 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
         absent.forEach { inSheet(it).assertDoesNotExist() }
     }
 
+    /** The sheet has no Close button; Back leaves it, as a drag on its handle does. */
+    private fun closeSheet() {
+        compose.runOnIdle {
+            val sheet = checkNotNull(ShadowDialog.getLatestDialog())
+            (sheet as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+    }
+
     private fun closeViewerAndAssertPanel(waitCondition: (() -> Boolean)? = null) {
         compose.onNode(viewerToolbarBack).performClick()
         if (waitCondition != null) compose.waitUntil(5_000, waitCondition)
@@ -112,10 +121,10 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
         expectedTitle: String,
         shareTextId: Int? = null,
     ) {
+        if (shareTextId != null) desc(str(shareTextId)).assertIsDisplayed()
         desc(str(menuDescId)).assertIsDisplayed().performClick()
         val save = str(saveTextId)
         text(save).assertIsDisplayed()
-        if (shareTextId != null) text(str(shareTextId)).assertIsDisplayed()
         text(save).performClick()
         val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
         assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
@@ -289,7 +298,11 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             text("Summary paragraph.").assertIsDisplayed()
             text("# Release Notes").assertDoesNotExist()
             tag("artifact_preview_title").assertIsDisplayed()
-            compose.onNode(hasText(textSummary) and !inPanel).assertIsDisplayed()
+            desc(str(UiR.string.chat_more_actions)).performClick()
+            text(str(ArtifactsR.string.artifact_details)).performClick()
+            waitExists(hasText(textSummary) and !inPanel)
+            closeSheet()
+            waitGone(hasText(textSummary) and !inPanel)
             text("Open with").assertDoesNotExist()
             assertSaveDocumentAction(
                 UiR.string.chat_more_actions,
@@ -333,8 +346,8 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             waitExists(hasText("Open with"))
             text("Save").assertIsDisplayed()
             tag("artifact_image_toolbar").assertDoesNotExist()
-            text("Close").performClick()
-            compose.waitForIdle()
+            closeSheet()
+            waitGone(hasText("Open with"))
 
             openAttachment("huge.txt")
             waitExists(hasTestTag("artifact_text_truncation_notice"))
@@ -348,7 +361,7 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             waitExists(hasText(str(R.string.chat_attachment_too_large)) and inAttachmentSheet)
             val videoSummary =
                 attachmentSummary(MediaR.string.artifact_video, MaxChatAttachmentBytes + 1L)
-            assertSheetItems(listOf(videoSummary, "Close"), listOf("Save", "Open with"))
+            assertSheetItems(listOf(videoSummary), listOf("Save", "Open with"))
             tag("artifact_image_toolbar").assertDoesNotExist()
         }
     }
@@ -390,7 +403,7 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
                 openAttachment(name)
                 compose.waitUntil(5_000) { started.get() != null }
                 waitExists(hasTestTag("mail-part-skeleton") and inAttachmentSheet)
-                assertSheetItems(listOf(name, fileSummary, "Close"))
+                assertSheetItems(listOf(name, fileSummary))
                 val dialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
                 assertNotSame(panelDialog, dialog)
                 assertTrue(dialog.isShowing)
@@ -406,12 +419,12 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             assertSheetItems(emptyList(), listOf("Save", "Open with"))
             readyGate.complete(Unit)
             waitExists(hasText("Open with") and inAttachmentSheet)
-            assertSheetItems(listOf("Save", "Close", fileSummary))
+            assertSheetItems(listOf("Save", fileSummary))
             tag("mail-part-skeleton").assertDoesNotExist()
             assertSameDialog(loadingDialog)
 
             val downloadedFile = checkNotNull(readyStarted.get())
-            inSheet("Close").performClick()
+            closeSheet()
             compose.waitUntil(5_000) { !downloadedFile.exists() }
             tag("mail-review-panel").assertIsDisplayed()
 
@@ -421,12 +434,12 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             waitExists(
                 hasText(str(R.string.chat_attachment_preview_unavailable)) and inAttachmentSheet,
             )
-            assertSheetItems(listOf(fileSummary, "Close"), listOf("Save", "Open with"))
+            assertSheetItems(listOf(fileSummary), listOf("Save", "Open with"))
             tag("mail-part-skeleton").assertDoesNotExist()
             assertSameDialog(failingDialog)
 
-            inSheet("Close").performClick()
-            waitGone(hasText("Close") and inAttachmentSheet)
+            closeSheet()
+            waitGone(hasText(fileSummary) and inAttachmentSheet)
             tag("mail-review-panel").assertIsDisplayed()
         }
     }
@@ -456,11 +469,9 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             assertTrue(tempFile.exists())
 
             tag("artifact_image_toolbar").assertIsDisplayed()
-            tag("artifact_preview_scope_title").assertTextEquals(str(R.string.chat_attachments))
-            tag("artifact_preview_title").assertIsDisplayed()
-            desc(str(UiR.string.chat_more_actions)).assertDoesNotExist()
+            tag("artifact_preview_title").assertTextEquals("notes.txt")
+            desc(str(MediaR.string.artifact_share_file)).assertDoesNotExist()
             text(str(MediaR.string.artifact_preview_unavailable)).assertDoesNotExist()
-            text("Close").assertDoesNotExist()
 
             closeViewerAndAssertPanel { downloadCancelled.isCompleted && !tempFile.exists() }
             tag("artifact_image_toolbar").assertDoesNotExist()
@@ -480,7 +491,7 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             openAttachment("report.pdf")
             waitExists(hasText(str(ArtifactsR.string.artifact_pdf_unavailable)))
             tag("artifact_image_toolbar").assertIsDisplayed()
-            desc(str(UiR.string.chat_more_actions)).assertDoesNotExist()
+            desc(str(MediaR.string.artifact_share_file)).assertDoesNotExist()
             text("Open with").assertDoesNotExist()
             closeViewerAndAssertPanel()
         }

@@ -11,15 +11,18 @@ import ai.okou.android.OkouNavDisplay
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailTopBar
-import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.artifacts.R
+import ai.okou.android.pageBottomInset
+import ai.okou.android.pageGround
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
+import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
@@ -33,6 +36,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -202,20 +206,12 @@ fun ChatResourcesScreen(
     OkouNavDisplay<ResourcesPage>(
         backStack = backStack,
         modifier = Modifier.fillMaxSize(),
-        // Opening-kind metadata chooses motion without changing the preview's state identity.
+        // The opening kind chooses the first placeholder without changing the preview's identity.
         contentKey = { if (it is ResourcesPage.Preview) it.id else it },
         onBack = if (showingPreview) ::back else null,
         pauseOnDrag = showingPreview,
-        transition = { from, to, stackDirection ->
-            stackDirection?.let { direction ->
-                val preview =
-                    (if (direction == WorkspacePageDirection.Push) to else from)
-                        as? ResourcesPage.Preview
-                artifactPreviewTransition(
-                    direction,
-                    preview?.openingMode == ArtifactPreviewMode.Image,
-                )
-            }
+        transition = { _, _, stackDirection ->
+            stackDirection?.let { artifactPreviewTransition(it) }
         },
     ) { entry ->
         when (entry) {
@@ -271,6 +267,7 @@ private fun UnavailableResources(
     val backFocus = remember { FocusRequester() }
     Column(
         Modifier.fillMaxSize()
+            .pageGround(MaterialTheme.colorScheme.background)
             .restoreDirectoryFocus(focusReturn, true, position, rowFocus, backFocus, false)
             .testTag("chat_artifact_resources"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -282,7 +279,10 @@ private fun UnavailableResources(
             horizontalInset = resourcesToolbarInset(wide),
             backModifier = Modifier.focusRequester(backFocus),
         )
-        ArtifactInitialReadFailure(unavailable, Modifier.widthIn(max = 768.dp).weight(1f))
+        ArtifactInitialReadFailure(
+            unavailable,
+            Modifier.widthIn(max = 768.dp).weight(1f).pageBottomInset(),
+        )
     }
 }
 
@@ -476,6 +476,7 @@ private fun ChatResourcesList(
     )
     Column(
         Modifier.fillMaxSize()
+            .pageGround(MaterialTheme.colorScheme.background)
             .restoreDirectoryFocus(
                 focusReturn,
                 targetReady,
@@ -514,22 +515,24 @@ private fun ChatResourcesList(
         ) {
             ArtifactInitialReadFailure(
                 failure,
-                Modifier.widthIn(max = 768.dp).weight(1f),
+                Modifier.widthIn(max = 768.dp).weight(1f).pageBottomInset(),
             )
             return@Column
         }
+        val bottomInset = rememberPageBottomInset()
         BoxWithConstraints(
-            Modifier.fillMaxWidth().weight(1f),
+            Modifier.fillMaxWidth().weight(1f).then(bottomInset.modifier),
             contentAlignment = Alignment.TopCenter,
         ) {
             val topPadding = if (hasResourceHeading) 8.dp else 12.dp
             val bottomPadding = 24.dp
-            val viewport = (maxHeight - topPadding - bottomPadding).coerceAtLeast(0.dp)
+            val viewport =
+                (maxHeight - topPadding - bottomPadding - bottomInset.height).coerceAtLeast(0.dp)
             LazyColumn(
                 state = position,
                 modifier =
                     Modifier.widthIn(max = 768.dp).fillMaxSize().testTag("chat_resources_list"),
-                contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
+                contentPadding = bottomInset.contentPadding(topPadding, bottomPadding),
             ) {
                 if (allResourcesEmpty) {
                     item(key = "chat_resources_empty") {
@@ -537,6 +540,7 @@ private fun ChatResourcesList(
                             R.string.chat_resources_empty,
                             viewport,
                             modifier = Modifier.padding(horizontal = 16.dp),
+                            icon = UiR.drawable.okou_ic_layers,
                         )
                     }
                     return@LazyColumn
@@ -793,7 +797,7 @@ private fun ChatResourcesList(
                 workflowFailure = workflows?.refreshFailure,
                 relatedFailure = related?.refreshFailure,
                 announcements = refreshAnnouncements,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier.align(Alignment.BottomCenter).pageBottomInset(),
             )
         }
     }
@@ -870,7 +874,7 @@ private fun ChatResourceRow(
         modifier = modifier,
         segmented = position,
         trailingIcon = trailingIcon,
-        leading = { Icon(painterResource(icon), null, Modifier.size(20.dp)) },
+        leading = { Icon(painterResource(icon), null, Modifier.size(OkouIconSize.standard)) },
         supportingContent = subtitle?.let { { Text(it) } },
     )
 }

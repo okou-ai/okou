@@ -84,7 +84,7 @@ internal class ComputerToolsUiTest {
                 }
             }
         }
-        compose.onNodeWithText("This device can’t open this type of session.").assertExists()
+        compose.onNodeWithText("This computer can’t open this type of session.").assertExists()
         compose.onNodeWithText("Try again").performClick()
         compose.onNodeWithText("42%").assertExists()
     }

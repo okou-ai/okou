@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_code_generic">Kode</string>
-    <string name="conversation_mermaid_show_source">Lihat kode sumber</string>
-    <string name="conversation_mermaid_hide_source">Sembunyikan kode sumber</string>
     <string name="conversation_mermaid_unavailable">Diagram ini tidak dapat ditampilkan</string>
     <string name="conversation_mermaid_diagram">Diagram Mermaid</string>
     <string name="conversation_mermaid_open">Buka diagram Mermaid</string>
@@ -17,4 +14,7 @@
     <string name="conversation_table">Tabel</string>
     <string name="conversation_task_completed">Selesai</string>
     <string name="conversation_task_incomplete">Belum selesai</string>
+    <string name="conversation_mermaid_caption">Diagram</string>
+    <string name="conversation_mermaid_source">Sumber diagram</string>
+    <string name="conversation_mermaid_copy_source">Salin sumber diagram</string>
 </resources>

@@ -119,7 +119,7 @@ class NativeMediaPlaybackTest {
                 }
             }
 
-            desc(R.string.chat_search_workspace).click()
+            desc(R.string.chat_search_short).click()
             text(R.string.chat_search_artifacts).click()
             desc(ArtifactsR.string.artifact_type_filter).click()
             text(ArtifactsR.string.artifact_filter_files).click()

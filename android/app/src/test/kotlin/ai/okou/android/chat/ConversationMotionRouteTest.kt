@@ -5,6 +5,7 @@ import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.designsystem.foundations.OkouMotion
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Looper
 import android.view.ViewGroup
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.DpRect
 import androidx.core.view.descendants
 import androidx.lifecycle.*
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.Assert.*
@@ -125,7 +127,9 @@ class ConversationMotionRouteTest {
         holdControls(false)
         compose.waitUntilExactlyOneExists(hasTestTag("message_${eventId(2)}"), 5_000)
         working.assertDoesNotExist()
-        assertAvatarStopped(bounds, animation)
+        // The newest avatar keeps moving after its run ends, without a restart.
+        assertEquals(bounds, avatar().assertIsDisplayed().bounds())
+        assertSame(animation, playingAvatar())
     }
 
     @Test
@@ -149,7 +153,7 @@ class ConversationMotionRouteTest {
     fun growingFirstReplyKeepsItsTopAndPlacesTheStatusOnTheSameFrame() {
         open(1, running = true)
         val (before, animation) = activeAvatar()
-        val footer = text(R.string.conversation_replying)
+        val footer = text(R.string.conversation_processing)
         val opening = "Opening paragraph"
         compose.runWithManualClock {
             streamChunk(0, opening)
@@ -208,7 +212,7 @@ class ConversationMotionRouteTest {
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun streamGrowthFollowsTheEndAndPreservesAnOlderReadingPosition() {
         open(10, running = true)
-        val footer = text(R.string.conversation_replying)
+        val footer = text(R.string.conversation_processing)
         compose.runWithManualClock {
             streamChunk(0, "Opening paragraph")
             compose.mainClock.advanceTimeBy(224)
@@ -296,6 +300,8 @@ class ConversationMotionRouteTest {
                 RunOutputSignal.Delta(delta),
             )
         }
+        shadowOf(Looper.getMainLooper())
+            .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
         if (visibleText != null) {
             compose.waitUntil(5_000) {
                 compose.mainClock.advanceTimeByFrame()

@@ -1,7 +1,10 @@
 package ai.okou.android.chat
 
+import ai.okou.android.GeistFontFamily
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.designsystem.foundations.okouColors
+import ai.okou.android.designsystem.foundations.okouTypography
 import ai.okou.android.resolvePalette
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -33,7 +36,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.io.IOException
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
@@ -204,7 +206,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
 
             // When draft 1 transitions to QUEUED, selection excludes it automatically.
             onIdle { fixture.replaceFirstDraft(mailDraft().copy(status = MailDraftStatus.QUEUED)) }
-            waitNode(batchRow("Release review", "Queued"))
+            waitNode(batchRow("Release review", "Queued to send"))
             checkbox(firstMailId).assertIsOff().assertIsNotEnabled()
             panelText("Send").assertIsNotEnabled()
         }
@@ -338,20 +340,21 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun batchFooterDiscardUsesDefaultColorWhileConfirmationRemainsDestructive() =
+    fun batchFooterDiscardIsDestructiveLikeItsConfirmation() =
         withBatch(waitFor = checkboxTag(firstMailId)) {
             checkbox(firstMailId).performClick()
 
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             val footerDiscard = panelText("Discard")
             val footerPixels = footerDiscard.captureToImage().toPixelMap()
-            assertFalse(
-                "Pre-confirmation batch Discard should not use Error color",
+            // A destructive verb keeps the outline with a red label, never amber.
+            assertTrue(
+                "Pre-confirmation batch Discard should use the Error color",
                 containsColor(footerPixels, colors.error),
             )
-            assertTrue(
-                "Pre-confirmation batch Discard should use default primary TextButton color",
-                containsColor(footerPixels, colors.primary),
+            assertFalse(
+                "Pre-confirmation batch Discard should not use the amber primary action color",
+                containsColor(footerPixels, okouColors(dark = false).primaryAction),
             )
 
             footerDiscard.performClick()
@@ -470,7 +473,10 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             titleNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
                 assertTrue(it(titleLayouts))
             }
-            assertEquals(16.sp, titleLayouts.single().layoutInput.style.fontSize)
+            assertEquals(
+                okouTypography(GeistFontFamily).bodyLarge.fontSize,
+                titleLayouts.single().layoutInput.style.fontSize,
+            )
 
             val selectAllBounds = selectAll().getUnclippedBoundsInRoot()
             val rowCheckboxBounds = checkbox(firstMailId).getUnclippedBoundsInRoot()

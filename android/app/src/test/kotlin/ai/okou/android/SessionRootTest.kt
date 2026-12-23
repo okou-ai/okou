@@ -70,11 +70,11 @@ class SessionRootTest {
 
     @Test
     fun pendingAuthenticationShowsBrandWithoutWorkspaceContentAcrossRecreation() {
-        compose.onNodeWithText("Okou").assertExists()
+        compose.onNodeWithContentDescription("Restoring your session…").assertExists()
         compose.onNodeWithTag("chat_list").assertDoesNotExist()
         compose.onNodeWithContentDescription("Settings").assertDoesNotExist()
         compose.activityRule.scenario.recreate()
-        compose.onNodeWithText("Okou").assertExists()
+        compose.onNodeWithContentDescription("Restoring your session…").assertExists()
         compose.onNodeWithTag("chat_list").assertDoesNotExist()
     }
 
@@ -87,11 +87,10 @@ class SessionRootTest {
             canCreateWorkspaceValue = true
             state.value = testAuthenticationState(workspace = null)
         }
-        waitText("Invited Team")
-        text(R.string.auth_invitations_section).assertIsDisplayed()
+        waitText("Join Invited Team")
         text(R.string.auth_create_workspace).assertIsDisplayed()
 
-        compose.onNodeWithText("Invited Team").performClick()
+        compose.onNodeWithText("Join Invited Team").performClick()
         waitWorkspaceReady("Invited Team")
     }
 

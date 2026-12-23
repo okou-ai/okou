@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_code_generic">程式碼</string>
-    <string name="conversation_mermaid_show_source">查看原始碼</string>
-    <string name="conversation_mermaid_hide_source">收起原始碼</string>
     <string name="conversation_mermaid_unavailable">暫時無法顯示此圖表</string>
     <string name="conversation_mermaid_diagram">Mermaid 圖表</string>
     <string name="conversation_mermaid_open">查看 Mermaid 圖表</string>
@@ -17,4 +14,7 @@
     <string name="conversation_table">表格</string>
     <string name="conversation_task_completed">已完成</string>
     <string name="conversation_task_incomplete">未完成</string>
+    <string name="conversation_mermaid_caption">圖表</string>
+    <string name="conversation_mermaid_source">圖表原始碼</string>
+    <string name="conversation_mermaid_copy_source">複製圖表原始碼</string>
 </resources>

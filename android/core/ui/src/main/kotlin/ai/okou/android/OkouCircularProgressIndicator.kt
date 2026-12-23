@@ -15,10 +15,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+/**
+ * Material's indeterminate circular indicator, themed as iOS's muted system spinner:
+ * `muted-foreground` (`onSurfaceVariant`) by default, since `primary` is ink. With reduced motion
+ * it holds still as a three-quarter arc.
+ */
 @Composable
 fun OkouCircularProgressIndicator(
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.primary,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     strokeWidth: Dp = ProgressIndicatorDefaults.CircularStrokeWidth,
     reducedMotion: Boolean = rememberReducedMotion(),
 ) {

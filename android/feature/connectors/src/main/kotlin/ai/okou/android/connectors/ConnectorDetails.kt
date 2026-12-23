@@ -3,6 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedback
+import ai.okou.android.GeistFontFamily
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
@@ -12,6 +13,9 @@ import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.SettingsDetailRow
+import ai.okou.android.SettingsDivider
+import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
@@ -25,12 +29,25 @@ import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouInsetDivider
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionNote
+import ai.okou.android.designsystem.components.listsandrows.OkouSurfaceCard
+import ai.okou.android.designsystem.components.statusandfeedback.OkouAttentionLabel
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.designsystem.foundations.okouTitle3
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.pageBottomInset
+import ai.okou.android.pageGround
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +64,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +81,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -74,7 +91,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -120,7 +140,7 @@ fun ConnectorDetails(
             startupRecovery == null &&
             rememberContentPresentationSkeleton(state.detail.startedAt, preparing = model == null)
     if (model == null) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
             if (!wide && onBack != null) {
                 WorkspaceDetailTopBar(
                     title = stringResource(R.string.connector_title),
@@ -135,7 +155,7 @@ fun ConnectorDetails(
                 topPadding = topPadding,
                 startupRecovery = startupRecovery,
                 showSkeleton = showSkeleton,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().pageBottomInset(),
             )
         }
         return
@@ -442,7 +462,7 @@ fun ConnectorDetails(
             !confirmingDelete &&
             (detailFailure != null || startupRecovery != null)
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
         if (!wide && onBack != null) {
             WorkspaceDetailTopBar(
                 title = stringResource(R.string.connector_title),
@@ -474,7 +494,7 @@ fun ConnectorDetails(
                 topPadding = topPadding,
                 startupRecovery = startupRecovery,
                 showSkeleton = showSkeleton,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().pageBottomInset(),
             )
         } else {
             Box(
@@ -485,81 +505,177 @@ fun ConnectorDetails(
                     Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
                         .fillMaxWidth()
                         .verticalScroll(scroll)
+                        .pageBottomInset()
                         .padding(horizontal = inset)
                         .padding(top = topPadding, bottom = 24.dp)
                         .testTag("connector-detail"),
                 ) {
                     if (entry != null) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            ConnectorVisualIcon(entry.visual)
-                            Column(
-                                Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    entry.name,
-                                    style =
-                                        MaterialTheme.typography.headlineSmall.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                        ),
-                                    modifier = Modifier.semantics { heading() },
-                                )
-                                if (entry.isCustom) {
-                                    customConnectorSubtitle(entry)?.let { subtitle ->
-                                        Text(
-                                            subtitle,
-                                            style = connectorBodyType(),
-                                            color = color.onSurfaceVariant,
-                                        )
-                                    }
-                                    entry.customAccess?.let { access ->
-                                        Text(
-                                            customConnectorAccessLabel(access),
-                                            style = connectorFeedbackType(),
-                                            color = color.onSurfaceVariant,
-                                        )
-                                    }
-                                } else if (entry.description.isNotBlank()) {
-                                    Text(
-                                        entry.description,
-                                        style = connectorBodyType(),
-                                        color = color.onSurfaceVariant,
+                        val addAccount = {
+                            model.dismissAction()
+                            accountId = null
+                            if (entry.isCustom) {
+                                if (customDefinition != null) {
+                                    model.openCustomAuthorization(
+                                        connectionId = null,
+                                        addingAccount = accounts.isNotEmpty(),
+                                        proactiveReconnect = false,
                                     )
+                                } else {
+                                    awaitingCustomAuth = true
                                 }
                             }
-                            if (wide && showsMoreCustom) {
-                                CustomConnectorOverflowMenu(
-                                    enabled = actionsEnabled && !busy && state.canChangeDefinition,
-                                    dismissToken = menuDismissToken,
-                                    focusRequester = moreFocus,
-                                    canEdit = canEditCustom,
-                                    canManage = canManageCustom,
-                                    onEdit = ::openEditCustom,
-                                    onShare = ::openShareSheet,
-                                    onDelete = ::openDeleteDialog,
-                                )
+                            panel = ConnectorPanel.Authorize
+                        }
+                        val accountsLoaded = detail != null && hasAccountContent
+                        val showsPermissions = detail?.hasPermissions == true
+                        // iOS `ComposerConnectorDetail`'s hero card: the logo tile, the name and
+                        // what the connector does, then Connect (or Add account) and Permissions.
+                        OkouSurfaceCard {
+                            Box(Modifier.fillMaxWidth()) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(OkouSpace.xl),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
+                                ) {
+                                    ConnectorVisualIcon(entry.visual)
+                                    Column(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
+                                    ) {
+                                        Text(
+                                            entry.name,
+                                            style = okouTitle3(GeistFontFamily),
+                                            color = color.onSurface,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.semantics { heading() },
+                                        )
+                                        val description: List<Pair<String, TextStyle>> =
+                                            if (entry.isCustom) {
+                                                listOfNotNull(
+                                                    customConnectorSubtitle(entry)?.let {
+                                                        it to connectorFeedbackType()
+                                                    },
+                                                    entry.customAccess?.let {
+                                                        customConnectorAccessLabel(it) to
+                                                            MaterialTheme.typography.bodySmall
+                                                    },
+                                                )
+                                            } else {
+                                                listOfNotNull(
+                                                    entry.description
+                                                        .takeIf { it.isNotBlank() }
+                                                        ?.let { it to connectorFeedbackType() },
+                                                )
+                                            }
+                                        for ((text, style) in description) {
+                                            Text(
+                                                text,
+                                                style = style,
+                                                color = color.onSurfaceVariant,
+                                                textAlign = TextAlign.Center,
+                                            )
+                                        }
+                                    }
+                                    if (accountsLoaded && !showsAddAccount && accounts.isEmpty()) {
+                                        Text(
+                                            stringResource(R.string.connector_no_method),
+                                            style = connectorFeedbackType(),
+                                            color = color.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                    val showsAccountAction = accountsLoaded && showsAddAccount
+                                    if (showsAccountAction || showsPermissions) {
+                                        ConnectorHeroActions { buttonModifier ->
+                                            if (showsAccountAction) {
+                                                val first = accounts.isEmpty()
+                                                OkouActionButton(
+                                                    stringResource(
+                                                        if (first) R.string.connector_connect_button
+                                                        else R.string.connector_add,
+                                                    ),
+                                                    onClick = addAccount,
+                                                    modifier =
+                                                        buttonModifier.focusRequester(addFocus),
+                                                    enabled = canModify,
+                                                    treatment =
+                                                        if (first) OkouActionTreatment.Primary
+                                                        else OkouActionTreatment.Outline,
+                                                    leadingIcon = {
+                                                        ConnectorButtonIcon(
+                                                            if (first) UiR.drawable.okou_ic_plug
+                                                            else UiR.drawable.okou_ic_add,
+                                                        )
+                                                    },
+                                                )
+                                            }
+                                            if (showsPermissions) {
+                                                OkouActionButton(
+                                                    stringResource(R.string.connector_permissions),
+                                                    onClick = onOpenPermissions,
+                                                    modifier =
+                                                        buttonModifier.focusRequester(
+                                                            permissionsFocus,
+                                                        ),
+                                                    enabled = actionsEnabled,
+                                                    treatment = OkouActionTreatment.Outline,
+                                                    leadingIcon = {
+                                                        ConnectorButtonIcon(
+                                                            R.drawable.ic_shield_check,
+                                                        )
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (wide && showsMoreCustom) {
+                                    Box(Modifier.align(Alignment.TopEnd).padding(OkouSpace.xs)) {
+                                        CustomConnectorOverflowMenu(
+                                            enabled =
+                                                actionsEnabled &&
+                                                    !busy &&
+                                                    state.canChangeDefinition,
+                                            dismissToken = menuDismissToken,
+                                            focusRequester = moreFocus,
+                                            canEdit = canEditCustom,
+                                            canManage = canManageCustom,
+                                            onEdit = ::openEditCustom,
+                                            onShare = ::openShareSheet,
+                                            onDelete = ::openDeleteDialog,
+                                        )
+                                    }
+                                }
                             }
                         }
-                        ConnectorSectionDivider()
-                        Text(
-                            stringResource(R.string.connector_accounts),
-                            style = connectorBodyType().copy(fontWeight = FontWeight.SemiBold),
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        for (saved in accounts) {
-                            val target = saved.id == accountId
-                            ConnectorAccountRow(
-                                saved,
-                                if (target) Modifier.focusRequester(accountFocus) else Modifier,
-                            ) {
-                                model.dismissAction()
-                                accountId = saved.id
-                                panel = ConnectorPanel.Account
+                        // The accounts take iOS's grouped card under a section header; with no
+                        // account yet the hero's Connect stands alone, as on iOS.
+                        if (accounts.isNotEmpty() || detailUnavailable || !hasAccountContent) {
+                            Spacer(Modifier.height(OkouSpace.lg))
+                            OkouSectionHeader(
+                                stringResource(R.string.connector_accounts),
+                                inset = 0.dp,
+                            )
+                            Spacer(Modifier.height(OkouSpace.sm))
+                        }
+                        if (accounts.isNotEmpty()) {
+                            OkouSurfaceCard {
+                                accounts.forEachIndexed { index, saved ->
+                                    if (index > 0)
+                                        OkouInsetDivider(startInset = OkouListDefaults.DividerInset)
+                                    val target = saved.id == accountId
+                                    ConnectorAccountRow(
+                                        saved,
+                                        if (target) Modifier.focusRequester(accountFocus)
+                                        else Modifier,
+                                    ) {
+                                        model.dismissAction()
+                                        accountId = saved.id
+                                        panel = ConnectorPanel.Account
+                                    }
+                                }
                             }
                         }
                         LaunchedWhenInteractive(restoreAccountFocus, account?.id) {
@@ -585,14 +701,23 @@ fun ConnectorDetails(
                                         propagateMinConstraints = true,
                                     ) {
                                         if (state.accounts.failure == null) {
-                                            ConnectorSkeleton(
-                                                stringResource(R.string.connector_loading_accounts),
-                                                rows = 1,
-                                                visible =
-                                                    rememberContentReadSkeleton(
-                                                        state.accounts.startedAt,
-                                                    ),
-                                            )
+                                            if (
+                                                rememberContentReadSkeleton(
+                                                    state.accounts.startedAt,
+                                                )
+                                            ) {
+                                                Column {
+                                                    OkouSurfaceCard {
+                                                        ConnectorSkeleton(
+                                                            stringResource(
+                                                                R.string.connector_loading_accounts,
+                                                            ),
+                                                            rows = 1,
+                                                            visible = true,
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         } else {
                                             ContentReadFailure(
                                                 UiR.string.chat_list_first_load_failed,
@@ -604,54 +729,9 @@ fun ConnectorDetails(
                                 }
                             }
                         }
-                        if (detail != null && hasAccountContent) {
-                            if (accounts.isNotEmpty() || !showsAddAccount)
-                                Spacer(Modifier.height(8.dp))
-                            if (showsAddAccount) {
-                                val label =
-                                    if (accounts.isEmpty()) R.string.connector_connect
-                                    else R.string.connector_add
-                                OkouActionButton(
-                                    stringResource(label),
-                                    onClick = {
-                                        model.dismissAction()
-                                        accountId = null
-                                        if (entry.isCustom) {
-                                            if (customDefinition != null) {
-                                                model.openCustomAuthorization(
-                                                    connectionId = null,
-                                                    addingAccount = accounts.isNotEmpty(),
-                                                    proactiveReconnect = false,
-                                                )
-                                            } else {
-                                                awaitingCustomAuth = true
-                                            }
-                                        }
-                                        panel = ConnectorPanel.Authorize
-                                    },
-                                    modifier = Modifier.focusRequester(addFocus),
-                                    enabled = canModify,
-                                    treatment =
-                                        if (accounts.isEmpty()) OkouActionTreatment.Primary
-                                        else OkouActionTreatment.Outline,
-                                )
-                            } else if (accounts.isEmpty()) {
-                                Text(
-                                    stringResource(R.string.connector_no_method),
-                                    style = connectorFeedbackType(),
-                                    color = color.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        if (detail?.hasPermissions == true) {
-                            ConnectorSectionDivider()
-                            ConnectorNavigationRow(
-                                onClick = onOpenPermissions,
-                                modifier = Modifier.focusRequester(permissionsFocus),
-                                enabled = actionsEnabled,
-                            ) {
-                                Text(stringResource(R.string.connector_permissions))
-                            }
+                        if (accountsLoaded) {
+                            Spacer(Modifier.height(OkouSpace.lg))
+                            ConnectorFacts(entry, accounts, detail.methods)
                         }
                         if (panel == null && !confirmingDelete) ConnectorActionFeedback(action)
                     } else if (showSkeleton) {
@@ -662,7 +742,9 @@ fun ConnectorDetails(
                     ConnectorReadFeedbackHost(
                         serviceNotices,
                         announcements,
-                        Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                        Modifier.align(Alignment.BottomCenter)
+                            .pageBottomInset()
+                            .padding(bottom = 8.dp),
                         extraErrors = policyFailureErrors,
                     )
                 }
@@ -869,8 +951,6 @@ fun ConnectorDetails(
                                         account == null && accounts.isNotEmpty() ->
                                             R.string.connector_add
                                         account == null -> R.string.connector_connect
-                                        account.status == ConnectorAccountStatus.Reauthorize ->
-                                            R.string.connector_reauthorize
                                         else -> UiR.string.okou_action_reconnect
                                     }
                                 ConnectorSheetSpec(
@@ -900,10 +980,7 @@ fun ConnectorDetails(
                                 ) {
                                     ConnectorAuthorizationAccount(account?.label())
                                     if (detailFailure != null) {
-                                        ConnectorStatusBanner(
-                                            R.string.connector_load_failed,
-                                            error = true,
-                                        )
+                                        ConnectorStatusBanner(R.string.connector_load_failed)
                                     } else if (
                                         !completingCustomAuth &&
                                             rememberContentReadSkeleton(state.detail.startedAt)
@@ -1072,8 +1149,9 @@ private fun CustomConnectorOverflowMenu(
                 enabled = enabled,
             ) {
                 Icon(
-                    painterResource(UiR.drawable.okou_ic_more_horiz),
+                    painterResource(UiR.drawable.okou_ic_more_vert),
                     stringResource(UiR.string.chat_more_actions),
+                    Modifier.size(OkouIconSize.standard),
                 )
             }
         }
@@ -1226,21 +1304,98 @@ private fun CustomConnectorDeleteDialog(
     }
 }
 
+/** The hero card's outline while the connector loads: tile, name and one line of description. */
 @Composable
 private fun ConnectorDetailSkeleton(modifier: Modifier = Modifier) {
     val label = stringResource(R.string.connector_loading)
-    Row(
-        modifier.fillMaxWidth().semantics { contentDescription = label },
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        OkouSkeletonBlock(Modifier.size(48.dp), cornerRadius = 12.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OkouSkeletonBlock(Modifier.widthIn(max = 220.dp).fillMaxWidth().height(24.dp))
-            OkouSkeletonBlock(Modifier.widthIn(max = 300.dp).fillMaxWidth().height(14.dp))
+    val tile = OkouControl.logoTileLarge
+    OkouSurfaceCard(modifier.semantics { contentDescription = label }) {
+        Column(
+            Modifier.fillMaxWidth().padding(OkouSpace.xl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
+        ) {
+            OkouSkeletonBlock(Modifier.size(tile), cornerRadius = tile * 0.27f)
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+            ) {
+                OkouSkeletonBlock(Modifier.widthIn(max = 160.dp).fillMaxWidth().height(20.dp))
+                OkouSkeletonBlock(Modifier.widthIn(max = 240.dp).fillMaxWidth().height(14.dp))
+            }
         }
     }
 }
 
+/**
+ * The hero card's actions: iOS lays its compact buttons side by side at equal widths, 8dp apart and
+ * 8dp under the text; at large font sizes they stack so each label keeps one whole line.
+ */
+@Composable
+private fun ConnectorHeroActions(content: @Composable (Modifier) -> Unit) {
+    if (LocalDensity.current.fontScale > 1.3f) {
+        Column(
+            Modifier.fillMaxWidth().padding(top = OkouSpace.sm),
+            verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+        ) {
+            content(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth().padding(top = OkouSpace.sm),
+            horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+        ) {
+            content(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun ConnectorButtonIcon(@DrawableRes icon: Int) {
+    Icon(painterResource(icon), null, Modifier.size(OkouIconSize.inline))
+}
+
+/**
+ * The connector's facts, iOS `ComposerConnectorDetail.facts`: whether it is connected, the web's
+ * category, and how it signs in.
+ */
+@Composable
+private fun ConnectorFacts(
+    entry: ConnectorEntry,
+    accounts: List<ConnectorSavedAccount>,
+    methods: List<ConnectorAuthMethod>,
+) {
+    val status =
+        when {
+            accounts.isEmpty() -> stringResource(R.string.connector_not_connected)
+            accounts.any { it.status == ConnectorAccountStatus.Connected } ->
+                stringResource(R.string.connector_account_connected)
+            else -> connectorAccountStatus(accounts.first())
+        }
+    val facts = buildList {
+        add(stringResource(R.string.connector_status) to status)
+        entry.category?.let {
+            add(stringResource(R.string.connector_category) to connectorCategory(it, full = true))
+        }
+        if (methods.isNotEmpty())
+            add(
+                stringResource(R.string.connector_sign_in_with) to
+                    methods.joinToString { it.label },
+            )
+    }
+    OkouSurfaceCard(Modifier.testTag("connector-facts")) {
+        facts.forEachIndexed { index, (label, value) ->
+            if (index > 0) OkouInsetDivider(startInset = OkouListDefaults.DividerInset)
+            SettingsDetailRow(label, value, Modifier.padding(OkouListDefaults.RowContentPadding))
+        }
+    }
+}
+
+/**
+ * An account in the accounts card: a Material 3 list item with iOS's content, its name on one line,
+ * then the email or username and its state in footnote supporting text, and the chevron.
+ */
 @Composable
 private fun ConnectorAccountRow(
     account: ConnectorSavedAccount,
@@ -1253,38 +1408,38 @@ private fun ConnectorAccountRow(
         onClick = open,
         modifier = modifier.testTag("connector-account-${account.id}"),
         supportingContent = {
-            Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.two)) {
                 if (identity != null) {
                     Text(
                         identity,
-                        style = connectorFeedbackType(),
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 ConnectorAccountStatusText(account)
             }
         },
     ) {
-        Text(label)
+        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
+/**
+ * An account's state in footnote: supporting text while it works, iOS's "Reconnect required" label
+ * when it needs a repair. The text always names the state.
+ */
 @Composable
 private fun ConnectorAccountStatusText(account: ConnectorSavedAccount) {
-    Text(
-        connectorAccountStatus(account),
-        style = connectorFeedbackType(),
-        color =
-            if (account.status.needsAttention) MaterialTheme.colorScheme.error
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-@Composable
-private fun ConnectorSectionDivider() {
-    Spacer(Modifier.height(16.dp))
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    Spacer(Modifier.height(16.dp))
+    val status = connectorAccountStatus(account)
+    if (account.status.needsAttention) OkouAttentionLabel(status)
+    else
+        Text(
+            status,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 }
 
 @Composable
@@ -1312,74 +1467,78 @@ private fun ConnectorAccountActions(
     disconnect: () -> Unit,
 ) {
     val identity = account.identity?.takeIf { it != account.label() }
+    // As the iOS account row: the email or username, then the state, both in footnote.
     Column(
-        Modifier.padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        Modifier.padding(horizontal = OkouSpace.lg),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
     ) {
         if (identity != null) {
             Text(
                 identity,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = connectorFeedbackType(),
+                style = MaterialTheme.typography.bodySmall,
             )
         }
         ConnectorAccountStatusText(account)
     }
-    Column(Modifier.fillMaxWidth()) {
-        if (account.status.needsAttention) {
-            ConnectorAccountAction(
-                stringResource(
-                    when (account.status) {
-                        ConnectorAccountStatus.UpdatePermissions ->
-                            R.string.connector_update_permissions
-                        ConnectorAccountStatus.SetupIncomplete,
-                        ConnectorAccountStatus.SetupUnavailable -> UiR.string.okou_action_reconnect
-                        else -> R.string.connector_reauthorize
-                    },
-                ),
-                enabled = canModify,
-                modifier = Modifier.focusRequester(primaryAccountFocus),
-                onClick = reauthorize,
-            )
+    val attentionAction =
+        if (!account.status.needsAttention) null
+        else if (account.status == ConnectorAccountStatus.UpdatePermissions)
+            R.string.connector_update_permissions
+        else UiR.string.okou_action_reconnect
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = OkouSpace.sm),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.lg),
+    ) {
+        if (attentionAction != null) {
+            SettingsGroup {
+                ConnectorAccountAction(
+                    stringResource(attentionAction),
+                    enabled = canModify,
+                    modifier = Modifier.focusRequester(primaryAccountFocus),
+                    onClick = reauthorize,
+                )
+            }
         }
         account.policy?.let { policy ->
-            Text(
-                stringResource(R.string.connector_access_scope),
-                modifier = Modifier.padding(horizontal = 16.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = connectorFeedbackType(),
-            )
-            ConnectorAccountPolicyRow(
-                title = stringResource(R.string.connector_access_policy),
-                policy = policy,
-                enabled = canModify,
-                update = onPolicy,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(OkouListDefaults.NoteSpacing)) {
+                SettingsGroup {
+                    ConnectorAccountPolicyRow(
+                        title = stringResource(R.string.connector_access_policy),
+                        policy = policy,
+                        enabled = canModify,
+                        update = onPolicy,
+                    )
+                }
+                // The scope of the choice above it, as an iOS section note.
+                OkouSectionNote(stringResource(R.string.connector_access_scope))
+            }
         }
-        if (account.policy != null || account.status.needsAttention) {
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        }
-        if (showProactiveReconnect) {
+        SettingsGroup {
+            if (showProactiveReconnect) {
+                ConnectorAccountAction(
+                    stringResource(UiR.string.okou_action_reconnect),
+                    modifier = Modifier.focusRequester(primaryAccountFocus),
+                    enabled = canModify,
+                    onClick = reauthorize,
+                )
+                SettingsDivider(startInset = OkouListDefaults.DividerInset)
+            }
             ConnectorAccountAction(
-                stringResource(UiR.string.okou_action_reconnect),
-                modifier = Modifier.focusRequester(primaryAccountFocus),
+                stringResource(R.string.connector_rename),
+                modifier = Modifier.focusRequester(renameFocus),
                 enabled = canModify,
-                onClick = reauthorize,
+                onClick = rename,
+            )
+            SettingsDivider(startInset = OkouListDefaults.DividerInset)
+            ConnectorAccountAction(
+                stringResource(R.string.connector_disconnect),
+                modifier = Modifier.focusRequester(disconnectFocus),
+                enabled = canModify,
+                destructive = true,
+                onClick = disconnect,
             )
         }
-        ConnectorAccountAction(
-            stringResource(R.string.connector_rename),
-            modifier = Modifier.focusRequester(renameFocus),
-            enabled = canModify,
-            onClick = rename,
-        )
-        ConnectorAccountAction(
-            stringResource(R.string.connector_disconnect),
-            modifier = Modifier.focusRequester(disconnectFocus),
-            enabled = canModify,
-            destructive = true,
-            onClick = disconnect,
-        )
     }
     ConnectorActionFeedback(action)
 }
@@ -1396,6 +1555,7 @@ fun ConnectorCloseAction(close: () -> Unit, enabled: Boolean = true) {
     }
 }
 
+/** A row of the account panel's action card, red for a destructive verb. */
 @Composable
 private fun ConnectorAccountAction(
     label: String,
@@ -1408,7 +1568,7 @@ private fun ConnectorAccountAction(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        trailingContent = {},
+        trailingContent = null,
     ) {
         Text(
             label,
@@ -1534,7 +1694,11 @@ internal fun ConnectorProgress(label: Int) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OkouCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        OkouCircularProgressIndicator(
+            Modifier.size(OkouIconSize.inline),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            strokeWidth = 2.dp,
+        )
         Text(
             stringResource(label),
             style = connectorFeedbackType(),

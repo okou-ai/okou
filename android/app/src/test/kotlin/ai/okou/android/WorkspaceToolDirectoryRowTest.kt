@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactRowPlaceholder
+import ai.okou.android.designsystem.foundations.okouColors
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -42,7 +43,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -99,16 +99,17 @@ class WorkspaceToolDirectoryRowTest {
         val supporting = supportingNode.getUnclippedBoundsInRoot()
 
         assertTrue(row.bottom - row.top > 88.dp)
-        assertEquals(68.dp, heading.left - row.left)
+        // The 44 dp media tile between the row's 16 dp edge and Material's 12 dp slot gap.
+        assertEquals(72.dp, heading.left - row.left)
         assertTrue(heading.top - row.top >= 10.dp)
         assertEquals(heading.bottom, supporting.top)
         assertTrue(supporting.bottom + 10.dp <= row.bottom)
         val headlineStyle = headingNode.textLayoutResult().layoutInput.style
         val supportingStyle = supportingNode.textLayoutResult().layoutInput.style
-        assertEquals(16.sp, headlineStyle.fontSize)
-        assertEquals(24.sp, headlineStyle.lineHeight)
-        assertEquals(14.sp, supportingStyle.fontSize)
-        assertEquals(20.sp, supportingStyle.lineHeight)
+        assertEquals(OkouTypography.bodyLarge.fontSize, headlineStyle.fontSize)
+        assertEquals(OkouTypography.bodyLarge.lineHeight, headlineStyle.lineHeight)
+        assertEquals(OkouTypography.bodyMedium.fontSize, supportingStyle.fontSize)
+        assertEquals(OkouTypography.bodyMedium.lineHeight, supportingStyle.lineHeight)
         val skeleton =
             compose
                 .onNodeWithTag("artifact_row_skeleton")
@@ -174,7 +175,7 @@ class WorkspaceToolDirectoryRowTest {
         assertEquals(16.dp, second.left)
         assertEquals(2.dp, second.top - first.bottom)
         assertEquals(2.dp, third.top - second.bottom)
-        assertEquals(68.dp, firstHeading.left - first.left)
+        assertEquals(72.dp, firstHeading.left - first.left)
 
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val restingPixels = firstNode.captureToImage().toPixelMap()
@@ -287,11 +288,9 @@ class WorkspaceToolDirectoryRowTest {
         clear.assertIsFocused()
         val focusedBar = barNode.captureToImage().toPixelMap()
         val clearCenterX = focusedBar.width - 28
-        assertEquals(colors.surfaceContainerHigh.toArgb(), unfocusedBar[clearCenterX, 10].toArgb())
-        assertNotEquals(
-            colors.surfaceContainerHigh.toArgb(),
-            focusedBar[clearCenterX, 10].toArgb(),
-        )
+        val barFill = okouColors(dark = false).floatingControl.toArgb()
+        assertEquals(barFill, unfocusedBar[clearCenterX, 10].toArgb())
+        assertNotEquals(barFill, focusedBar[clearCenterX, 10].toArgb())
     }
 
     @Test

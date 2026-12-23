@@ -18,9 +18,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -56,7 +62,10 @@ class BareUrlMarkdownLayoutTest {
     private fun linkActions(open: (ConversationLink, String) -> Unit = { _, _ -> }) =
         ConversationLinkActions(open, null, {})
 
-    private fun clickableText(text: String) = hasText(text) and hasClickAction()
+    /** The card [name] is on: a picture or video is a tile that carries its name unseen. */
+    private fun result(name: String) = hasText(name) or hasContentDescription("Preview $name")
+
+    private fun clickableText(text: String) = result(text) and hasClickAction()
 
     private fun assertCardDisplayed(text: String) {
         compose.onNode(clickableText(text)).assertIsDisplayed()
@@ -164,15 +173,19 @@ class BareUrlMarkdownLayoutTest {
             { source },
             artifacts = artifactActions { link, _ -> opened += link },
         )
-        for ((title, subtitle) in
+        for ((title, detail) in
             listOf(
-                "j0cekeay38.png" to "Image",
-                "demo.mp4" to "Video",
+                "j0cekeay38.png" to null,
+                "demo.mp4" to null,
                 "launch.okou.app" to "Website",
                 "slidesdeck.html" to null,
             )) {
-            compose.onNodeWithText(title).assertIsDisplayed().performClick()
-            if (subtitle != null) compose.onNodeWithText(subtitle).assertIsDisplayed()
+            // Covers and tiles take the last results below the window.
+            compose.onNode(clickableText(title)).performSemanticsAction(SemanticsActions.OnClick)
+            if (detail != null)
+                compose
+                    .onNode(clickableText(title) and hasText(detail, substring = true))
+                    .assertExists()
         }
         assertEquals(
             listOf(
@@ -228,8 +241,6 @@ class BareUrlMarkdownLayoutTest {
         compose.onNodeWithText("abcd123456.pdf").performClick()
         assertEquals(listOf(afterCode), opened)
         assertUnavailableCards(0)
-        // Artifact card shows "Image" subtitle only when promoted; table cell has text "Image" so
-        // check click action absent for j0cekeay38.png card
         assertNoCard("j0cekeay38.png")
         for (label in listOf("Retired: $badAction", "Connect from the other chat")) {
             val text = compose.onNodeWithText(label).textLayoutResult().layoutInput.text
@@ -583,7 +594,7 @@ class BareUrlMarkdownLayoutTest {
             },
             links = linkActions { link, _ -> inlineOpened += link },
         )
-        compose.onAllNodes(hasText("diagram.png") and isButtonCard).assertCountEquals(1)
+        compose.onAllNodes(result("diagram.png") and isButtonCard).assertCountEquals(1)
         compose.onAllNodes(hasText("spec.pdf") and isButtonCard).assertCountEquals(1)
         // Duplicate artifact identities stay inline links instead of promoting extra block cards
         compose.onAllNodes(isButtonCard).assertCountEquals(2)
@@ -762,7 +773,7 @@ class BareUrlMarkdownLayoutTest {
             { source },
             links = linkActions { link, _ -> inlineOpened += link },
         )
-        compose.onNode(hasText("j0cekeay38.png") and isButtonCard).assertIsDisplayed()
+        compose.onNode(result("j0cekeay38.png") and isButtonCard).assertIsDisplayed()
         compose.onNode(hasText("sproutpop-launch-deck") and isButtonCard).assertIsDisplayed()
         assertUnavailableCards(1)
         compose.onNodeWithText(welcomeDeck).performFirstLinkClick()

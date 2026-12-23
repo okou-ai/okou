@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="history_syncing">Nachrichten werden synchronisiert…</string>
     <string name="history_loading">Unterhaltung wird geladen…</string>
     <string name="history_failed">Diese Unterhaltung konnte nicht geladen werden.</string>
     <string name="history_empty">Noch keine Nachrichten</string>

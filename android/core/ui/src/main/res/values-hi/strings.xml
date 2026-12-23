@@ -7,6 +7,7 @@
     <string name="settings_tools">टूल</string>
     <string name="settings_my_okou">मेरा Okou</string>
     <string name="settings_about">ऐप के बारे में</string>
+    <string name="settings_support">सहायता</string>
     <string name="artifact_today">आज</string>
     <string name="artifact_yesterday">कल</string>
     <string name="artifact_link_current_access">मौजूदा ऐक्सेस · %1$s</string>
@@ -21,7 +22,7 @@
     <string name="chat_more_actions">और कार्रवाइयाँ</string>
     <string name="chat_rename_save_failed">सेव नहीं हो सका। आपके बदलाव सुरक्षित हैं।</string>
     <string name="chat_search_all">सभी</string>
-    <string name="chat_search_no_results">कोई मिलता-जुलता नतीजा नहीं</string>
+    <string name="chat_search_no_results">कोई परिणाम नहीं</string>
     <string name="connector_accounts_failed">खाते लोड नहीं हो सके।</string>
     <string name="instructions_save">सेव करें</string>
     <string name="settings_saving">सेव हो रहा है…</string>
@@ -83,4 +84,10 @@
     <string name="okou_access_only_me">सिर्फ़ मैं</string>
     <string name="okou_access_who_can_access">किसे ऐक्सेस है</string>
     <string name="okou_action_reconnect">फिर से कनेक्ट करें</string>
+    <string name="okou_action_select">चुनें</string>
+    <string name="conversation_action_done">हो गया</string>
+    <string name="conversation_approval_waiting">आपकी पुष्टि का इंतज़ार है</string>
+    <string name="conversation_approval_loading">अनुरोध लोड हो रहा है…</string>
+    <string name="conversation_approval_continues">पुष्टि के बाद चैट जारी रहेगी।</string>
+    <string name="conversation_action_cancel_request">अनुरोध रद्द करें</string>
 </resources>

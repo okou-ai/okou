@@ -1,5 +1,7 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
@@ -14,10 +16,9 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -33,25 +34,29 @@ import org.robolectric.annotation.GraphicsMode
 internal class ChatListVisualFeedbackRootTest : ChatListRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w440dp-h900dp-440dpi")
-    fun scaledSkeletonMatchesLoadedProjectAndChatRows() =
+    fun theLoadingRowHoldsTheFirstRowsPlaceAtLargeText() =
         withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
             assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
             compose.mainClock.advanceTimeBy(320)
-            val placeholders =
-                compose.onAllNodesWithTag("chat_list_skeleton_row", useUnmergedTree = true)
-            val projectSlot = placeholders[0].assertIsDisplayed().getUnclippedBoundsInRoot()
-            val chatSlot = placeholders[1].assertIsDisplayed().getUnclippedBoundsInRoot()
+            val loading =
+                compose
+                    .onNodeWithTag("chat_list_loading")
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+            val forYou = compose.onNodeWithTag("for_you_entry").getUnclippedBoundsInRoot()
+            assertEquals(forYou.bottom, loading.top)
+            assertTrue(loading.bottom - loading.top >= OkouControl.listRow)
             startList()
+            compose.onNodeWithTag("chat_list_loading").assertDoesNotExist()
             val project = text("Research").getUnclippedBoundsInRoot()
-            val chat = chatRow().getUnclippedBoundsInRoot()
-            assertEquals(projectSlot.top, project.top)
-            assertEquals(projectSlot.bottom, project.bottom)
-            assertEquals(chatSlot.top, chat.top)
-            assertEquals(chatSlot.bottom, chat.bottom)
-            assertTrue(
-                "Expected a scaled placeholder row: $projectSlot",
-                projectSlot.bottom - projectSlot.top > 56.dp,
-            )
+            assertEquals(forYou.bottom, project.top)
+            // As on iOS, a hairline closes the projects before the chats.
+            val divider =
+                compose
+                    .onNodeWithTag("projects_divider", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+            assertEquals(project.bottom, divider.top)
+            assertEquals(divider.bottom, chatRow().getUnclippedBoundsInRoot().top)
         }
 
     @Test
@@ -60,10 +65,13 @@ internal class ChatListVisualFeedbackRootTest : ChatListRootTestFixture() {
         startList()
         val chat = chatRow()
         val project = text("Research")
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val ordinaryHover = colors.onSurface.copy(alpha = .08f).compositeOver(colors.surface)
-        val selectedHover =
-            colors.onSecondaryContainer.copy(alpha = .08f).compositeOver(colors.secondaryContainer)
+        // Sidebar rows sit on the sidebar ground; the selected pill is its translucent state fill.
+        val tokens = okouColors(dark = false).tokens
+        val ground = tokens.sidebar
+        val foreground = tokens.sidebarForeground
+        val selected = tokens.stateSelected.compositeOver(ground)
+        val ordinaryHover = foreground.copy(alpha = .08f).compositeOver(ground)
+        val selectedHover = foreground.copy(alpha = .08f).compositeOver(selected)
 
         fun assertColor(actual: Color, expected: Color) {
             val sameColor =
@@ -84,12 +92,12 @@ internal class ChatListVisualFeedbackRootTest : ChatListRootTestFixture() {
         }
 
         project.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        assertFocusOutline(project, colors.surface, colors.onSurface)
+        assertFocusOutline(project, ground, foreground)
         project.performMouseInput { moveTo(center) }
-        assertFocusOutline(project, ordinaryHover, colors.onSurface)
+        assertFocusOutline(project, ordinaryHover, foreground)
         chat.performMouseInput { moveTo(center) }
         project.assertIsFocused()
-        assertFocusOutline(project, colors.surface, colors.onSurface)
+        assertFocusOutline(project, ground, foreground)
         val chatPixels = chat.captureToImage().toPixelMap()
         assertColor(chatPixels[chatPixels.width / 2, 0], ordinaryHover)
         chat.performMouseInput { exit() }
@@ -99,8 +107,8 @@ internal class ChatListVisualFeedbackRootTest : ChatListRootTestFixture() {
             .assertIsSelected()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
         chat.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        assertFocusOutline(chat, colors.secondaryContainer, colors.onSecondaryContainer)
+        assertFocusOutline(chat, selected, foreground)
         chat.performMouseInput { enter(center) }
-        assertFocusOutline(chat, selectedHover, colors.onSecondaryContainer)
+        assertFocusOutline(chat, selectedHover, foreground)
     }
 }

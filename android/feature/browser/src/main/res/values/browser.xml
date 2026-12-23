@@ -8,19 +8,17 @@
     <string name="conversation_browser_allow_failed">Couldn’t allow Cloud Browser access.</string>
     <string name="conversation_browser_allowed">Cloud Browser access allowed</string>
     <string name="conversation_browser_session_title">Cloud Browser</string>
-    <string name="conversation_browser_session_live">Live</string>
     <string name="conversation_browser_session_stopped">Stopped</string>
     <string name="conversation_browser_session_authorization">Authorization required</string>
     <string name="conversation_browser_session_read_failed">Couldn’t load browser details.</string>
     <string name="conversation_browser_session_loading">Loading browser details…</string>
-    <string name="browser_input_title">Browser input request</string>
-    <string name="browser_input_enter">Enter input</string>
-    <string name="browser_input_apply">Apply input</string>
+    <string name="browser_input_title">Browser input required</string>
+    <string name="browser_input_apply">Fill &amp; return</string>
     <string name="browser_input_expired">This browser input request expired.</string>
     <string name="browser_input_write_failed">Couldn’t update this request. Try again.</string>
-    <string name="browser_input_applying">Applying input…</string>
+    <string name="browser_input_applying">Filling form…</string>
     <string name="browser_input_cancelling">Canceling request…</string>
-    <string name="browser_input_succeeded">Input applied</string>
+    <string name="browser_input_succeeded">Values filled</string>
     <string name="browser_input_stale">The website changed. Ask for a new input request.</string>
     <string name="browser_input_uncertain">The input may have been applied. Ask Okou to check the website.</string>
     <string name="browser_input_check_website">Check website</string>
@@ -50,4 +48,8 @@
     <string name="browser_input_time_format" translatable="false">HH:MM[:SS[.sss]]</string>
     <string name="browser_input_month_format" translatable="false">YYYY-MM</string>
     <string name="browser_input_week_format" translatable="false">YYYY-Www</string>
+    <string name="browser_input_website">Website</string>
+    <string name="browser_input_private_note">Values are filled directly into the browser form and are never sent to chat.</string>
+    <string name="browser_input_requested">Requested inputs</string>
+    <string name="conversation_browser_session_open">Live · Open viewer</string>
 </resources>

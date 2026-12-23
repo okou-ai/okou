@@ -5,6 +5,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
@@ -31,9 +32,18 @@ internal class VoiceCapture(val holding: Boolean, val mode: VoiceMode = VoiceMod
     val recorder = VoiceRecorder(dictationOnly = mode == VoiceMode.Dictation)
     var seconds by mutableIntStateOf(0)
     var levels by mutableStateOf(emptyList<Float>())
+        private set
+
+    /** When the newest of [levels] arrived, on the frame clock. */
+    var lastSampleNanos by mutableLongStateOf(System.nanoTime())
+        private set
+
     var action by mutableStateOf(releaseAction(VoiceAction.Draft))
     var targets: VoiceTargets? = null
     var interrupted = false
+        private set
+
+    var discarded = false
         private set
 
     fun releaseAction(hit: VoiceAction): VoiceAction =
@@ -45,7 +55,8 @@ internal class VoiceCapture(val holding: Boolean, val mode: VoiceMode = VoiceMod
 
     suspend fun record(): VoiceResult? = recorder.record { elapsed, level ->
         seconds = elapsed
-        levels = levels.takeLast(47) + level
+        levels = levels.takeLast(MaxVoiceLevels - 1) + level
+        lastSampleNanos = System.nanoTime()
     }
 
     fun finish(action: VoiceAction = VoiceAction.Draft) {
@@ -56,7 +67,16 @@ internal class VoiceCapture(val holding: Boolean, val mode: VoiceMode = VoiceMod
         interrupted = true
         finish()
     }
+
+    /** The tray's ✕: the audio is dropped instead of kept as a draft. */
+    fun discard() {
+        discarded = true
+        finish()
+    }
 }
+
+/** Enough bars for the tray of an expanded tablet window. */
+private const val MaxVoiceLevels = 240
 
 private data class VoiceEditorSnapshot(
     val blockId: String?,
@@ -65,6 +85,14 @@ private data class VoiceEditorSnapshot(
     val mentions: List<ComposerInlineMention>,
     val destination: DraftSendDestination?,
     val voiceKey: String,
+)
+
+/** What a recording joins. It is sent with the draft it was started from, or stays a draft. */
+private data class VoiceDraftContent(
+    val text: String,
+    val mentions: List<ComposerInlineMention>,
+    val feedback: List<ComposerFeedbackBlock>,
+    val attachments: List<String>,
 )
 
 /** Scoped to one live editor. A pending slide-to-send intent is never persisted. */
@@ -135,6 +163,7 @@ internal class VoiceInput(
         val current = model.uiState.value
         if (current.draftKey(target) != draftKey) return
         val entry = current.entry(target)
+        val content = current.draftContent()
         if ((dictationOnly || target.fork != null) && entry.pending != null) return
         if (
             !dictationOnly &&
@@ -167,6 +196,7 @@ internal class VoiceInput(
                         if (playback != null && playback.active === session) playback.active = null
                         capture = null
                     }
+                if (session.discarded) return@launch
                 if (result == null) {
                     if (!session.interrupted) error = R.string.voice_record_failed
                     return@launch
@@ -188,7 +218,7 @@ internal class VoiceInput(
                     }
                     VoiceAction.Send -> {
                         val key = save(draft, result.wav) ?: return@launch
-                        sendAfterUpload(key, input)
+                        sendAfterUpload(key, input, content)
                     }
                 }
             }
@@ -202,23 +232,33 @@ internal class VoiceInput(
         return key
     }
 
-    private fun sendAfterUpload(key: String, input: VoiceEditorSnapshot) {
+    private fun ComposerState.draftContent() =
+        VoiceDraftContent(
+            entry(target).text,
+            mentions(target),
+            draft(target)?.feedbackBlocks.orEmpty(),
+            attachments(target).map { it.key },
+        )
+
+    private fun sendAfterUpload(
+        key: String,
+        input: VoiceEditorSnapshot,
+        content: VoiceDraftContent,
+    ) {
         // A single emission can contain both upload completion and a newer draft. Check
         // the same invariants while waiting and again before handing off to the composer.
         fun ComposerState.pendingClip(): DraftChatAttachment? {
-            val entry = entry(target)
             if (
                 draftKey(target) != draftKey ||
-                    entry.sendDestination != input.destination ||
-                    entry.text.isNotEmpty() ||
-                    mentions(target).isNotEmpty() ||
-                    hasFeedback(target)
+                    entry(target).sendDestination != input.destination ||
+                    draftContent() != content.copy(attachments = content.attachments + key)
             )
                 return null
-            return attachments(target).singleOrNull()?.takeIf {
-                it.key == key && it.failure == null
-            }
+            val attachments = attachments(target)
+            if (attachments.any { it.failure != null }) return null
+            return attachments.last()
         }
+        fun unchanged(): Boolean = snapshot().copy(selection = input.selection) == input
         sending = true
         pending =
             model.viewModelScope.launch {
@@ -231,9 +271,7 @@ internal class VoiceInput(
                     sending = false
                     if (
                         state.pendingClip()?.reference != null &&
-                            input.text.isEmpty() &&
-                            input.mentions.isEmpty() &&
-                            snapshot() == input &&
+                            unchanged() &&
                             state.canSend(target)
                     ) {
                         val _ = send()

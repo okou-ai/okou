@@ -288,12 +288,14 @@ class ModelAccountResetUiTest {
 
         val inlineMeta = textBounds("Resets available")
         val inlineAction = textBounds("Reset usage")
-        val shortQuota = compose.onNodeWithContentDescription("5-hour quota")
-        val weeklyQuota = compose.onNodeWithContentDescription("Weekly quota")
-        assertTrue(
-            shortQuota.getUnclippedBoundsInRoot().right <=
-                weeklyQuota.getUnclippedBoundsInRoot().left,
-        )
+        val shortQuota = compose.onNodeWithText("5-hour limit")
+        val weeklyQuota = compose.onNodeWithText("Weekly limit")
+        // Usage meters stack full width in the account's card at every width (iOS).
+        val wideShort = shortQuota.getUnclippedBoundsInRoot()
+        val wideWeekly = weeklyQuota.getUnclippedBoundsInRoot()
+        assertTrue(wideShort.bottom <= wideWeekly.top)
+        assertEquals(wideShort.left, wideWeekly.left)
+        assertEquals(wideShort.right, wideWeekly.right)
         assertTrue(inlineAction.top >= inlineMeta.bottom)
         assertTrue(inlineAction.bottom - inlineAction.top >= 48.dp)
 
@@ -308,8 +310,6 @@ class ModelAccountResetUiTest {
             val plan = textBounds("Pro", unmerged = true)
             val short = shortQuota.getUnclippedBoundsInRoot()
             val weekly = weeklyQuota.getUnclippedBoundsInRoot()
-            val shortLabel = textBounds("5-hour quota")
-            val weeklyLabel = textBounds("Weekly quota")
             val credits = textBounds("ChatGPT credits", substring = true, displayed = true)
             val stackedMeta = textBounds("Resets available")
             val stackedExpiry = textBounds("Expires", substring = true)
@@ -319,8 +319,8 @@ class ModelAccountResetUiTest {
             assertEquals(tag, email.left, short.left)
             assertEquals(tag, short.left, weekly.left)
             assertEquals(tag, short.right, weekly.right)
-            assertTrue(tag, shortLabel.bottom <= weeklyLabel.top)
-            assertTrue(tag, weeklyLabel.bottom <= credits.top)
+            assertTrue(tag, short.bottom <= weekly.top)
+            assertTrue(tag, weekly.bottom <= credits.top)
             assertTrue(tag, stackedExpiry.top >= stackedMeta.bottom)
             assertTrue(tag, stackedAction.top >= stackedExpiry.bottom)
             assertTrue(tag, stackedAction.right <= 296.dp)

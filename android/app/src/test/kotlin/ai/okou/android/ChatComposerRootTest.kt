@@ -13,16 +13,19 @@ import ai.okou.android.chat.ComposerPersistence
 import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.OkouComposerSurfaceDefaults
 import ai.okou.android.chat.PendingText
 import ai.okou.android.chat.RunControlPhase
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.plainText
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.preferences.MemberPreferences
 import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -31,8 +34,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -44,12 +45,14 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.isOff
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
@@ -57,7 +60,6 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -165,6 +167,12 @@ internal abstract class ChatComposerRootTestFixture : MainActivityComposeFixture
             useUnmergedTree = true,
         )
 
+    /** The sending mark waits until a send turns out to be slow. */
+    protected fun assertSlowSendShown(eventId: String) {
+        compose.mainClock.advanceTimeBy(OkouMotion.sendingIndicatorDelayMillis + 100L)
+        messageDelivery(eventId, "Sending…").assertIsDisplayed()
+    }
+
     protected fun awaitConversation(condition: () -> Boolean) {
         compose.waitUntil(10_000) {
             // Drive composition and Main-looper HTTP completions before reading the fixture.
@@ -232,9 +240,40 @@ internal fun ChatComposerRootTestFixture.readySession(activity: MainActivity = c
 
 private fun inTag(name: String) = hasAnyAncestor(hasTestTag(name))
 
+/** The open composer's model control, which names the chosen model in its state. */
+internal fun modelMark(label: String) =
+    hasTestTag("composer-model") and
+        SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, label)
+
+/** The open model sheet's row, which names the chosen model. */
+internal fun modelRow(label: String) = hasTestTag("chat-model-list") and hasText(label)
+
+/** Opens the model list and picks [label], which returns to the settings page. */
+internal fun ChatComposerRootTestFixture.chooseModel(label: String) {
+    val row = hasTestTag("chat-model-list") and isEnabled()
+    waitExists(row)
+    node(row).performClick()
+    val choice = hasText(label) and isSelectable() and inTag("model-picker")
+    waitExists(choice)
+    node(choice).performScrollTo().performClick()
+    waitExists(modelRow(label))
+}
+
+/** Picks [option] in the value menu of the row with [tag]. */
+internal fun ChatComposerRootTestFixture.chooseValue(tag: String, option: String) {
+    waitExists(hasTestTag(tag))
+    tag(tag).performClick()
+    val item = hasText(option) and hasAnyAncestor(isPopup())
+    waitExists(item)
+    node(item).performClick()
+    waitGone(item)
+}
+
 private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
 
 private fun SemanticsNodeInteraction.shown() = assertIsDisplayed()
+
+private fun SemanticsNode.isShown() = layoutInfo.isPlaced && !boundsInRoot.isEmpty
 
 private fun SemanticsNodeInteraction.gone() = assertDoesNotExist()
 
@@ -303,30 +342,35 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     private val draftApp: DraftModelRootApplication
         get() = compose.activity.application as DraftModelRootApplication
 
-    private fun setReasoningEffort(position: Float) {
-        desc("Reasoning effort").performSemanticsAction(SemanticsActions.SetProgress) {
-            assertTrue(it(position))
-        }
+    private fun chooseEffort(label: String) = chooseValue("chat-model-effort", label)
+
+    private fun chooseSpeed(label: String) = chooseValue("chat-model-speed", label)
+
+    private fun assertEffort(label: String) {
+        val _ = tag("chat-model-effort").assertTextContains(label)
     }
 
-    private fun assertReasoningEffort(label: String) =
-        assertEquals(
-            label,
-            desc("Reasoning effort")
-                .fetchSemanticsNode()
-                .config[SemanticsProperties.StateDescription],
-        )
+    private fun assertSpeed(label: String) {
+        val _ = tag("chat-model-speed").assertTextContains(label)
+    }
+
+    private fun assertModel(label: String) {
+        val _ = tag("chat-model-list").assertTextContains(label)
+    }
 
     private fun openModelPicker() {
-        tag("chat-options-button").performClick()
-        val modelRow = hasTestTag("chat-options-model") and isEnabled()
-        waitExists(modelRow)
-        node(modelRow).performClick()
+        // The one-line composer keeps the mark composed but not placed.
+        if (compose.onAllNodesWithTag("composer-model").fetchSemanticsNodes().none { it.isShown() })
+            input().performClick()
+        val mark = hasTestTag("composer-model") and isEnabled()
+        waitExists(mark)
+        node(mark).performClick()
+        waitExists(hasTestTag("model-picker"))
     }
 
     private fun closeModelPicker() {
         clickPickerBack()
-        dismissSheet()
+        waitGone(hasTestTag("model-picker"))
     }
 
     private fun openPersonalChat(capture: Boolean = true) {
@@ -342,7 +386,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         checkEnabled: Boolean = true,
     ): PendingText {
         val app = rootApp
-        text("New chat").performClick()
+        text("New Message").performClick()
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
         input().performTextInput(prompt)
@@ -369,8 +413,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     private fun assertSending(eventId: String, shown: Boolean = true) {
-        val node = messageDelivery(eventId, "Sending…")
-        if (shown) node.shown() else node.gone()
+        if (shown) assertSlowSendShown(eventId) else messageDelivery(eventId, "Sending…").gone()
     }
 
     private fun clickQueueBack(content: SemanticsMatcher = hasTestTag("conversation_queue")) =
@@ -446,26 +489,24 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         }
         text("Personal chat").performClick()
         waitExists(hasTestTag("chat-options-button") and isEnabled())
-        waitExists(
-            hasTestTag("chat-model-selector") and hasContentDescription("Model, GPT 5.6 Sol"),
-        )
         openModelPicker()
-        waitExists(hasContentDescription("Reasoning effort"))
-        waitGone(hasText("Fast mode"))
+        waitExists(modelRow("GPT 5.6 Sol"))
+        waitExists(hasTestTag("chat-model-effort"))
+        waitGone(hasTestTag("chat-model-speed"))
         fun assertEffortWrite(
-            pos: Float,
+            label: String,
             n: Int,
             effort: String,
             preservedMessage: String? = null,
         ) {
-            setReasoningEffort(pos)
+            chooseEffort(label)
             awaitConversation { writes.size == n }
             val write = writes.last()
             assertEquals(effort, write.str("reasoningEffort"))
             if (preservedMessage == null) assertEquals(JsonNull, write.getValue("codexServiceTier"))
             else assertTrue("$preservedMessage: $write", "codexServiceTier" !in write)
         }
-        assertEffortWrite(0.05f, 1, "high", preservedMessage = "Eligible Ultrafast was cleared")
+        assertEffortWrite("High", 1, "high", preservedMessage = "Eligible Ultrafast was cleared")
 
         fun offerOnly(tier: ChatArchiveChatThreadsItemServiceTier) {
             val ultrafast = tier == ChatArchiveChatThreadsItemServiceTier.ULTRAFAST
@@ -473,14 +514,15 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 app.modelFixture.gptUltrafastAvailable = ultrafast
                 app.modelFixture.gptFastAvailable = !ultrafast
             }
-            if (ultrafast) waitGone(hasText("Fast mode")) else waitExists(hasText("Fast mode"))
+            val speed = hasTestTag("chat-model-speed")
+            if (ultrafast) waitGone(speed) else waitExists(speed)
         }
         offerOnly(ChatArchiveChatThreadsItemServiceTier.PRIORITY)
-        assertEffortWrite(0.95f, 2, "medium")
+        assertEffortWrite("Medium", 2, "medium")
         // The server can have a newer speed while Android still shows Standard.
         offerOnly(ChatArchiveChatThreadsItemServiceTier.ULTRAFAST)
         assertEffortWrite(
-            0.05f,
+            "High",
             3,
             "high",
             preservedMessage = "An effort edit from Standard sent a speed",
@@ -525,21 +567,20 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 waitExists(hasTestTag("message_input") and isEnabled())
                 input().performTextInput("Preserve this draft")
                 openModelPicker()
-                val auto = text("Okou")
-                val gpt = text("GPT 5.6 Sol")
-                val fast = text("Fast mode")
+                val fast = tag("chat-model-speed")
                 val picker = tag("model-picker")
                 val saving = hasText("Saving…")
-                auto.assertIsSelected()
+                assertModel("Okou")
                 fast.gone()
-                gpt.performClick().assertIsSelected()
-                fast.assertIsOff()
+                chooseModel("GPT 5.6 Sol")
+                assertSpeed("Standard")
                 text("2.75×", substring = true).assertExists()
                 assertTrue(started.await(5, TimeUnit.SECONDS))
                 val pickerBounds = picker.bounds()
-                fast.performClick().assertIsOn()
-                setReasoningEffort(0.05f)
-                assertReasoningEffort("High")
+                chooseSpeed("Fast")
+                assertSpeed("Fast")
+                chooseEffort("High")
+                assertEffort("High")
                 assertEquals(1, requests.size)
                 node(saving).gone()
                 assertEquals(pickerBounds, picker.bounds())
@@ -564,9 +605,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 openModelPicker()
                 release.countDown()
                 waitSingleFailure(inPicker)
-                waitExists(hasText("Fast mode") and isOff())
-                gpt.assertIsSelected()
-                assertReasoningEffort("High")
+                waitExists(hasTestTag("chat-model-speed") and hasText("Standard"))
+                assertModel("GPT 5.6 Sol")
+                assertEffort("High")
 
                 node(
                         SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
@@ -576,7 +617,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                     .performSemanticsAction(SemanticsActions.Dismiss)
                 waitGone(saveFailure)
                 assertEquals(3, requests.size)
-                fast.performClick().assertIsOn()
+                chooseSpeed("Fast")
+                assertSpeed("Fast")
                 awaitConversation { requests.size == 4 }
                 assertEquals("fast", requests.elementAt(3).str("codexServiceTier"))
                 closeModelPicker()
@@ -585,16 +627,16 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 text("Try again").gone()
                 waitGone(saveFailure)
                 openModelPicker()
-                fast.assertIsOff()
-                gpt.assertIsSelected()
-                assertReasoningEffort("High")
+                assertSpeed("Standard")
+                assertModel("GPT 5.6 Sol")
+                assertEffort("High")
                 assertEquals(4, requests.size)
                 fast.focusAndAssert().assertIsFocused()
                 refreshDefaultModel { app.modelFixture.gptFastAvailable = false }
-                waitGone(hasText("Fast mode"))
-                gpt.assertIsFocused()
-                setReasoningEffort(0.95f)
-                assertReasoningEffort("Medium")
+                waitGone(hasTestTag("chat-model-speed"))
+                waitExists(hasTestTag("chat-model-list") and isFocused())
+                chooseEffort("Medium")
+                assertEffort("Medium")
                 awaitConversation { requests.size == 5 }
                 waitGone(saving)
                 assertEquals(JsonNull, requests.first().getValue("codexServiceTier"))
@@ -611,22 +653,13 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 assertTrue(app.modelFixture.writes.isEmpty())
 
                 waitGone(saveFailure)
-                val effort = desc("Reasoning effort")
-                effort.focusAndAssert()
-                setReasoningEffort(1f)
+                chooseEffort("High")
                 waitExists(saveFailure and inPicker)
-                assertReasoningEffort("Medium")
-                effort.assertIsFocused()
+                assertEffort("Medium")
                 // Drive each transition without consuming the notice's accessible timeout.
                 compose.mainClock.autoAdvance = false
                 try {
                     clickPickerBack()
-                    compose.mainClock.advanceTimeBy(500)
-                    node(
-                            hasContentDescription("Drag handle") and
-                                SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss),
-                        )
-                        .performSemanticsAction(SemanticsActions.Dismiss)
                     compose.mainClock.advanceTimeBy(500)
                     node(saveFailure and inFeedback).shown()
                     compose.onAllNodes(saveFailure).assertCountEquals(1)
@@ -647,34 +680,28 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         app.sendGate.countDown()
         withTouchModeDisabled {
             compose.activityRule.scenario.recreate()
-            text("New chat").performClick()
+            text("New Message").performClick()
             val editor = input()
             editor.performTextInput("Use my draft model")
             editor.assertIsFocused()
-            tag("chat-options-button").performClick()
-            val modelRow = tag("chat-options-model")
-            waitExists(hasTestTag("chat-options-model") and hasText("GPT 5.6 Sol") and isEnabled())
-            modelRow.focusAndAssert().assertIsFocused().performClick()
-            val gpt = text("GPT 5.6 Sol")
-            val fast = text("Fast mode")
-            gpt.assertIsSelected()
+            waitExists(modelMark("GPT 5.6 Sol") and isEnabled())
+            openModelPicker()
+            val fast = tag("chat-model-speed")
+            assertModel("GPT 5.6 Sol")
             text("2.75×", substring = true).assertExists()
-            fast.assertIsOff().performClick().assertIsOn()
-            text("Claude Sonnet 5").performClick().assertIsSelected()
-            assertReasoningEffort("High")
+            assertSpeed("Standard")
+            chooseSpeed("Fast")
+            assertSpeed("Fast")
+            chooseModel("Claude Sonnet 5")
+            assertEffort("High")
             fast.gone()
-            gpt.performClick().assertIsSelected()
-            fast.assertIsOff()
-            setReasoningEffort(1f)
-            fast.performClick().assertIsOn()
-            node(hasContentDescription("Back") and inTag("model-picker"))
-                .performSemanticsAction(SemanticsActions.OnClick)
-            waitExists(hasTestTag("chat-options-model") and isFocused(), 5_000)
-            modelRow.assertTextContains("GPT 5.6 Sol").assertIsFocused()
-            dismissSheet()
+            chooseModel("GPT 5.6 Sol")
+            assertSpeed("Standard")
+            chooseEffort("High")
+            chooseSpeed("Fast")
+            closeModelPicker()
             editor.assertIsFocused().assertTextContains("Use my draft model")
-            node(hasTestTag("chat-model-selector") and hasContentDescription("Model, GPT 5.6 Sol"))
-                .shown()
+            node(modelMark("GPT 5.6 Sol")).shown()
         }
         sendButton().performClick()
         awaitConversation { app.fixture.inputs.isNotEmpty() }
@@ -687,33 +714,33 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
     @Test
     @Config(application = HeldModelDefaultApplication::class)
-    fun switchingToAutoHidesModelEntryWhenNamedModelsAreUnavailable() {
+    fun switchingToAutoHidesTheModelMarkWhenNamedModelsAreUnavailable() {
         val app = compose.activity.application as HeldModelDefaultApplication
         cleanupApplication = app
         app.contextGate.countDown()
         app.modelFixture.planRestricted = true
-        val model = hasTestTag("chat-options-model") and isEnabled()
+        val attention = modelMark("GPT 5.6 Sol, Model settings need attention")
         releaseLatches(app.releaseDefault) {
             awaitConversation { app.defaultRequested.count == 0L }
             app.modelFixture.beforeCatalogReturn = null
-            text("New chat").performClick()
-            tag("chat-options-button").performClick()
+            text("New Message").performClick()
+            input().performClick()
             // The page confirms the saved, restricted model without waiting for startup.
-            waitExists(model and hasText("GPT 5.6 Sol"))
-            node(model).shown()
+            waitExists(attention and isEnabled())
         }
-        node(model).assertTextContains("GPT 5.6 Sol").performClick()
-        text("GPT 5.6 Sol").assertIsNotEnabled().assertIsSelected()
-        text("Okou").performClick().assertIsSelected()
-        clickPickerBack()
-        tag("chat-options-model").gone()
-        tag("chat-model-selector").gone()
-        text("Chat options").shown()
+        openModelPicker()
+        tag("chat-model-list").assertTextContains("GPT 5.6 Sol").performClick()
+        node(hasText("GPT 5.6 Sol") and isSelectable()).assertIsNotEnabled().assertIsSelected()
+        node(hasText("Okou") and isSelectable()).performClick()
+        waitExists(modelRow("Okou"))
+        closeModelPicker()
+        tag("composer-model").gone()
+        input().shown()
     }
 
     @Test
     @Config(application = DraftModelRootApplication::class)
-    fun restoredModelPickerWaitsForCatalogAndFocusesItsDraftChoice() {
+    fun restoredModelPickerWaitsForCatalogAndItsListFocusesTheDraftChoice() {
         val app = draftApp
         cleanupApplication = app
         app.contextGate.countDown()
@@ -723,11 +750,10 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             try {
                 val scenario = compose.activityRule.scenario
                 scenario.recreate()
-                text("New chat").performClick()
+                text("New Message").performClick()
                 captureOwners()
                 openModelPicker()
-                val claude = hasText("Claude Sonnet 5")
-                node(claude).performClick().assertIsSelected()
+                chooseModel("Claude Sonnet 5")
                 awaitDurable()
 
                 app.modelFixture.beforeCatalogReturn = {
@@ -739,9 +765,12 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 waitExists(hasTestTag("model-picker"))
                 captureOwners()
                 assertTrue(catalogStarted.await(5, TimeUnit.SECONDS))
-                text("Okou").gone()
+                tag("chat-model-list").gone()
 
                 releaseCatalog.countDown()
+                waitExists(modelRow("Claude Sonnet 5"))
+                tag("chat-model-list").performClick()
+                val claude = hasText("Claude Sonnet 5") and isSelectable()
                 waitExists(claude and isFocused())
                 node(claude).assertIsSelected().shown()
             } finally {
@@ -758,21 +787,21 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         cleanupApplication = app
         app.contextGate.countDown()
         app.sendGate.countDown()
-        text("New chat").performClick()
+        text("New Message").performClick()
         captureOwners()
         val prompt = "Send the restored model draft"
         input().performTextInput(prompt)
         openModelPicker()
-        text("Claude Sonnet 5").performClick()
-        text("GPT 5.6 Sol").performClick()
-        assertReasoningEffort("Medium")
+        chooseModel("Claude Sonnet 5")
+        chooseModel("GPT 5.6 Sol")
+        assertEffort("Medium")
         closeModelPicker()
         awaitDurable()
 
         closeActivityAndJournal(app)
         app.journalStore = ComposerJournalStore(app, app.journalDirectory)
         val fresh = launchReplacement(app)
-        text("New chat").performClick()
+        text("New Message").performClick()
         waitExists(hasTestTag("message_input") and hasText(prompt), 10_000)
         captureOwners(fresh.activity())
         sendButton().assertIsEnabled().performClick()
@@ -788,7 +817,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         cleanupApplication = app
         app.contextGate.countDown()
         app.sendGate.countDown()
-        text("New chat").performClick()
+        text("New Message").performClick()
         input().performTextInput("Retained draft before retirement")
         captureOwners()
         compose.waitUntil(10_000) {
@@ -805,7 +834,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         releaseLatches(read) {
             app.journalStore = ComposerJournalStore(app, app.journalDirectory, disk)
             val fresh = launchReplacement(app)
-            text("New chat").performClick()
+            text("New Message").performClick()
             activity = fresh.activity()
             captureOwners(checkNotNull(activity))
             input().assertIsEnabled().performTextInput(early)
@@ -829,9 +858,15 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         text("No messages yet").assertExists()
         val input = input().assertIsEnabled()
         val mic = desc(app.getString(R.string.voice_record)).shown().assertIsEnabled()
+        // Focus opens the surface; Send waits beside the microphone, and typing enables it without
+        // moving either or changing the editor's width.
+        input.performSemanticsAction(SemanticsActions.RequestFocus)
+        input.assertIsFocused()
+        mic.shown()
         val emptyWidth = input.bounds().width
         val send = sendButton()
-        send.gone()
+        send.shown().assertIsNotEnabled()
+        val micBounds = mic.bounds()
 
         // Block AtomicFile from creating either a journal or its temporary file.
         val directory = app.journalDirectory
@@ -842,7 +877,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val prompt = "Sent with failed local draft storage"
             input.performTextInput(prompt)
             input.assertTextContains(prompt)
-            mic.gone()
+            assertEquals(micBounds, mic.shown().bounds())
             assertEquals(emptyWidth, input.bounds().width)
             text(app.getString(UiR.string.okou_retry)).gone()
             send.assertIsEnabled().performClick()
@@ -890,16 +925,21 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun ordinaryComposerKeepsSingleLineHeightAndPadsMultilineGrowth() {
+    fun ordinaryComposerOpensToTwoLinesAndPadsMultilineGrowth() {
         openPersonalChat()
         val editor = hasTestTag("message_input") and isEnabled()
         waitExists(editor, 10_000)
         val input = node(editor)
         val card = tag("chat_input_card")
 
+        // With text the surface opens (iOS): 17 dp above the text, the 62 dp toolbar row below,
+        // and room for two lines even when the draft has one.
+        val surfaceChrome =
+            OkouComposerSurfaceDefaults.OpenTop + OkouComposerSurfaceDefaults.OpenBottom
+        val lineHeight = with(compose.density) { OkouTypography.bodyLarge.lineHeight.toDp() }
         input.performTextReplacement("First line")
         val single = card.bounds()
-        assertEquals(58.dp, single.bottom - single.top)
+        assertEquals((lineHeight * 2 + surfaceChrome).value, (single.bottom - single.top).value, 1f)
 
         for (draft in
             listOf("First line\nSecond line", "The message wraps onto a second visible line.")) {
@@ -911,7 +951,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val text = layouts.single()
             assertEquals(draft, draft, text.layoutInput.text.text)
             assertEquals(draft, 2, text.lineCount)
-            val expected = with(compose.density) { text.size.height.toDp() } + 12.dp + 10.dp
+            val expected = with(compose.density) { text.size.height.toDp() } + surfaceChrome
             val grown = card.bounds()
             assertEquals(draft, expected.value, (grown.bottom - grown.top).value, 1f)
             assertEquals(draft, single.bottom, grown.bottom)
@@ -964,7 +1004,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
     @Test
     fun longDraftStaysOutOfActivityStateAndKeepsSelectionAcrossRecreation() {
-        text("New chat").performClick()
+        text("New Message").performClick()
         val input = input()
         val large = "Long chat draft 你好 👋 ".repeat(5_000)
         input.performTextReplacement(large)
@@ -1020,7 +1060,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             assertEquals(0, app.fixture.inputs.size)
             clickBack()
             tag("chat_${pending.threadId}").gone()
-            text("New chat").performClick()
+            text("New Message").performClick()
             messageText(pending.eventId, prompt).shown()
             create.countDown()
             awaitConversation { app.fixture.inputs.size == 1 }
@@ -1047,7 +1087,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val reopenedDraft = "Draft edited after reopening"
             input.performTextInput(firstChatDraft)
             clickBack()
-            node(hasText("New chat") and !hasTestTag("chat_${pending.threadId}")).performClick()
+            node(hasText("New Message") and !hasTestTag("chat_${pending.threadId}")).performClick()
             input.shown().performTextInput(newChatDraft)
             clickBack()
             tag("chat_${pending.threadId}").shown().performClick()
@@ -1199,13 +1239,13 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     @Test
     fun heldDefaultReadAndDisconnectedSendPreserveNavigationNewerEditingAndOriginalReceipt() {
         val app = rootApp
-        text("New chat").performClick()
+        text("New Message").performClick()
         input().assertIsEnabled().performTextInput("Original **message** 👋")
         sendButton().assertIsEnabled()
         captureOwners()
         clickBack()
         desc("Chats").assertExists()
-        text("New chat").performClick()
+        text("New Message").performClick()
         input().assertTextContains("Original **message** 👋")
         val checkStarted = CountDownLatch(1)
         val checkResponse = CountDownLatch(1)
@@ -1266,7 +1306,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             assertEquals(pendingBody.left, confirmedBody.left)
             assertEquals(pendingBody.right, confirmedBody.right)
             assertSending(event, shown = false)
-            text("Waiting to start").shown()
+            text("Waiting in queue…").shown()
             tag("open_conversation_queue").gone()
             input().assertTextContains("Newer draft 你好")
             sendButton().assertIsEnabled()

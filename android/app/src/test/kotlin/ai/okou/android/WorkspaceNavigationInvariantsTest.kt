@@ -180,7 +180,7 @@ internal class WorkspaceNavigationInvariantsTest {
                 linkReturns = listOf(inlineLinkReturn),
                 resolveLinkPage = { inline.page },
             )
-        assertDetailPushPopRoundTrip(stepChat, stepInline)
+        assertDetailPushPopRoundTrip(stepChat, stepInline, WorkspacePageMotion.Preview)
         assertDetailPushPopRoundTrip(stepInline, stepInlineSource)
         assertEquals(
             listOf(baseMain.key, inline.key, BackStackSlotKey(baseMain.key, 1)),
@@ -363,19 +363,19 @@ internal class WorkspaceNavigationInvariantsTest {
     fun compactAndWidePhonePaneBackStacksMaintainStrictPrefixPushPop() {
         val compactStart = paneStack(WorkspacePane.Start, showDetail = false, previousPane = null)
         val compactDetail = paneStack(WorkspacePane.Detail)
-        val compactImage = paneStack(WorkspacePane.ImagePreview)
+        val compactPreview = paneStack(WorkspacePane.Preview)
         val compactHubDetail = paneStack(WorkspacePane.HubDetail)
 
         assertPanePushPopRoundTrip(compactStart, compactDetail, WorkspacePageMotion.Standard)
         assertPanePushPopRoundTrip(compactStart, compactHubDetail, WorkspacePageMotion.Standard)
-        assertPanePushPopRoundTrip(compactStart, compactImage, WorkspacePageMotion.ImageViewer)
+        assertPanePushPopRoundTrip(compactStart, compactPreview, WorkspacePageMotion.Preview)
 
         val wideBase = paneStack(WorkspacePane.Start, listWidth = 320, previousPane = null)
         val wideExpanded = paneStack(WorkspacePane.ExpandedCode, listWidth = 320)
         val wideStart = wideBase.first()
         for ((from, to, direction) in
             listOf(
-                Triple(compactHubDetail.last(), compactImage.last(), null),
+                Triple(compactHubDetail.last(), compactPreview.last(), null),
                 Triple(compactStart.last(), compactDetail.last(), null),
                 Triple(wideStart, compactDetail.last(), WorkspacePageDirection.Push),
                 Triple(compactStart.last(), wideStart, WorkspacePageDirection.Pop),
@@ -417,8 +417,8 @@ internal class WorkspaceNavigationInvariantsTest {
             paneBackStack(WorkspacePane.HubDetail, previous = null),
         )
         assertEquals(
-            listOf(compactStart, detailEntry(WorkspacePane.ImagePreview)),
-            paneBackStack(WorkspacePane.ImagePreview, previous = null),
+            listOf(compactStart, detailEntry(WorkspacePane.Preview)),
+            paneBackStack(WorkspacePane.Preview, previous = null),
         )
         assertEquals(
             listOf(wideStart, wideDetail),
@@ -530,13 +530,15 @@ internal class WorkspaceNavigationInvariantsTest {
     }
 
     @Test
-    fun anImagePreviewUsesViewerMotionOnlyAgainstItsOpeningConversation() {
+    fun aPreviewOfAnyKindRisesOnlyAgainstItsOpeningConversation() {
         val original = WorkspaceTarget.Chat("original")
         val peer = WorkspaceTarget.Chat("peer")
         val chat = directionMain(original)
-        val image = chat.inlineArtifact("image", stateKey = "preview", opensImage = true)
-        assertDirectionPushPop(chat, image, WorkspacePageMotion.ImageViewer)
-        assertDirectionInPlace(image, directionMain(peer))
+        val preview = chat.inlineArtifact("https://files.example/report.pdf", stateKey = "preview")
+        assertDirectionPushPop(chat, preview, WorkspacePageMotion.Preview)
+        assertDirectionInPlace(preview, directionMain(peer))
+        val catalog = chat.copy(page = WorkspaceDetailPage.Hub(HubDetailKind.Artifact))
+        assertDirectionPushPop(catalog, directionMain(peer), WorkspacePageMotion.Standard)
     }
 
     private fun detailRoute(
@@ -769,14 +771,12 @@ internal class WorkspaceNavigationInvariantsTest {
     private fun WorkspaceDetailRoute.inlineArtifact(
         link: String,
         stateKey: String = "chat-artifact-link:$link",
-        opensImage: Boolean = false,
     ) =
         copy(
             page =
                 WorkspaceDetailPage.InlineArtifact(
                     stateKey = stateKey,
                     link = link,
-                    opensImage = opensImage,
                 ),
         )
 

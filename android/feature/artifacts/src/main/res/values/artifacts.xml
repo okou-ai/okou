@@ -22,7 +22,7 @@
     <string name="artifact_empty">No artifacts yet</string>
     <string name="artifact_empty_type">No artifacts of this type</string>
     <string name="artifact_no_matches">No matching artifacts</string>
-    <string name="artifact_clear_keyword">Clear keyword</string>
+    <string name="artifact_clear_keyword">Clear search</string>
     <string name="artifact_show_all">Show all</string>
     <string name="artifact_catalog_load_failed">Couldn’t load artifacts</string>
     <string name="artifact_catalog_refresh_failed">Couldn’t refresh. Showing the last loaded artifacts.</string>
@@ -186,4 +186,10 @@
     <string name="artifact_table_sorted_ascending">Sorted ascending</string>
     <string name="artifact_table_sorted_descending">Sorted descending</string>
     <string name="artifact_table_not_sorted">Not sorted</string>
+    <string name="artifact_details">Details</string>
+    <string name="artifact_details_kind">Kind</string>
+    <string name="artifact_details_created">Created</string>
+    <string name="artifact_details_access">Access</string>
+    <string name="artifact_details_source">Source conversation</string>
+    <string name="artifact_website_no_cover">No preview is available for this website</string>
 </resources>

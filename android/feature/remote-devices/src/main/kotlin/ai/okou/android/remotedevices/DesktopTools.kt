@@ -2,12 +2,16 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
-import ai.okou.android.OkouFieldRadio
+import ai.okou.android.SettingsDivider
+import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsSheet
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionNote
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.hasSystemClipboardFeedback
 import androidx.annotation.StringRes
@@ -90,7 +94,7 @@ internal fun ViewerMenu(
             },
         ) { modifier, open ->
             ViewerIcon(
-                UiR.drawable.okou_ic_more_horiz,
+                UiR.drawable.okou_ic_more_vert,
                 UiR.string.chat_more_actions,
                 open,
                 modifier,
@@ -123,7 +127,7 @@ internal fun ViewerMenu(
                 secure = true,
                 actions = { MetricActions(dismiss) },
             ) {
-                StatisticsRows(display, stats)
+                SettingsGroup { StatisticsRows(display, stats) }
             }
         }
         DesktopTool.Clipboard ->
@@ -152,21 +156,21 @@ private fun DisplaySheet(target: DesktopTarget, targets: DesktopTargets, dismiss
         secure = true,
         actions = { MetricActions(dismiss) },
     ) {
-        Column(Modifier.selectableGroup()) {
-            for (display in target.catalog?.displays.orEmpty()) {
-                val label =
-                    stringResource(
-                        if (display.primary) R.string.computer_viewer_display_primary
-                        else R.string.computer_viewer_display,
-                        display.id,
-                        display.width,
-                        display.height,
-                    )
-                OkouFieldRadio(label, display.id == target.selected, true) {
+        SelectableRows(target.catalog?.displays.orEmpty()) { display ->
+            OkouCheckRow(
+                stringResource(
+                    if (display.primary) R.string.computer_viewer_display_primary
+                    else R.string.computer_viewer_display,
+                    display.id,
+                    display.width,
+                    display.height,
+                ),
+                selected = display.id == target.selected,
+                onClick = {
                     dismiss()
                     targets.select(display.id)
-                }
-            }
+                },
+            )
         }
     }
 }
@@ -184,22 +188,31 @@ internal fun ResolutionSheet(
         secure = true,
         actions = { MetricActions(dismiss) },
     ) {
-        Text(
+        SelectableRows(supported) { limit ->
+            val label =
+                when (limit) {
+                    CaptureLimit.Auto -> stringResource(R.string.computer_auto)
+                    CaptureLimit.FullHd -> "1080p"
+                    CaptureLimit.Qhd -> "1440p"
+                    CaptureLimit.UltraHd -> "4K"
+                }
+            OkouCheckRow(label, selected = limit == selected, onClick = { choose(limit) })
+        }
+        OkouSectionNote(
             stringResource(R.string.computer_resolution_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 8.dp),
+            Modifier.padding(top = OkouListDefaults.NoteSpacing),
         )
+    }
+}
+
+/** The options of one single choice in a grouped card. */
+@Composable
+private fun <T> SelectableRows(options: List<T>, row: @Composable (T) -> Unit) {
+    SettingsGroup {
         Column(Modifier.selectableGroup()) {
-            for (limit in supported) {
-                val label =
-                    when (limit) {
-                        CaptureLimit.Auto -> stringResource(R.string.computer_auto)
-                        CaptureLimit.FullHd -> "1080p"
-                        CaptureLimit.Qhd -> "1440p"
-                        CaptureLimit.UltraHd -> "4K"
-                    }
-                OkouFieldRadio(label, limit == selected, true) { choose(limit) }
+            options.forEachIndexed { index, option ->
+                if (index > 0) SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                row(option)
             }
         }
     }
@@ -207,6 +220,7 @@ internal fun ResolutionSheet(
 
 @Composable
 internal fun StatisticsRows(display: DisplaySpec?, sample: DesktopStatistics?) {
+    val path = sample?.path
     MetricRow(
         stringResource(R.string.computer_resolution),
         display?.let {
@@ -214,14 +228,17 @@ internal fun StatisticsRows(display: DisplaySpec?, sample: DesktopStatistics?) {
             "${it.width} × ${it.height} · $codec"
         },
     )
+    MetricDivider()
     MetricRow(stringResource(R.string.computer_fps), sample?.framesPerSecond?.toString())
+    MetricDivider()
     TrafficRows(sample?.download, sample?.upload)
-    val path = sample?.path
+    MetricDivider()
     MetricRow(
         stringResource(R.string.computer_path),
         if (path == null) null
         else stringResource(if (path.direct) R.string.computer_direct else R.string.computer_relay),
     )
+    MetricDivider()
     MetricRow(
         stringResource(R.string.computer_rtt),
         path?.let { stringResource(R.string.computer_ms, it.rttMs) },

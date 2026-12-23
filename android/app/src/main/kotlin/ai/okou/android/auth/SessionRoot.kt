@@ -2,12 +2,10 @@ package ai.okou.android.auth
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.EntryBrand
-import ai.okou.android.EntryContentGutter
-import ai.okou.android.EntryContentWidth
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalWorkspaceAccount
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouApp
@@ -16,19 +14,21 @@ import ai.okou.android.OkouAppHost
 import ai.okou.android.OkouAppModels
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouColorPalette
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.OkouThemeMode
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
-import ai.okou.android.SettingsChoicePanel
-import ai.okou.android.SettingsChoiceRow
+import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
+import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.WorkspaceMenu
+import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationCardModelsPending
@@ -37,16 +37,17 @@ import ai.okou.android.chat.RaTeXMathRenderer
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
 import ai.okou.android.chat.rememberChatCameraCapture
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.currentWindowSizeDp
+import ai.okou.android.designsystem.components.actions.okouFloatingContainer
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.foundations.OkouAvatarSize
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.entry.AppEntryAction
 import ai.okou.android.entry.AppEntryInbox
 import ai.okou.android.entry.WorkspaceAppEntry
-import ai.okou.android.entryBrandNameStyle
-import ai.okou.android.entrySpacing
-import ai.okou.android.entryTopPadding
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.instructions.PersonalInstructionsSettings
-import ai.okou.android.isShortWindowHeight
 import ai.okou.android.preferences.MemberPreferencesSettings
 import ai.okou.android.preferences.toUiColorPalette
 import ai.okou.android.preferences.toUiThemeMode
@@ -82,24 +83,24 @@ import ai.okou.android.web.rememberAuthenticatedWebOpener
 import ai.okou.android.workspaceSearchControlHeight
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -119,24 +120,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.clerk.api.ui.ClerkColors
-import com.clerk.api.ui.ClerkTheme
-import com.clerk.api.ui.ClerkTypography
-import com.clerk.ui.auth.AuthView
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 
 @Composable
@@ -294,162 +298,173 @@ internal fun SessionRoot(
                             }
                         remember(inbox, request) { request?.let { WorkspaceAppEntry(it, inbox) } }
                     }
-                    OkouApp(
-                        models =
-                            OkouAppModels(
-                                chats = ready?.chats ?: opened?.chats,
-                                cachedStartupChats = cached?.chats,
-                                composer = activeComposer,
-                                controls = ready?.controls,
-                                projectExpansion =
-                                    ready?.projectExpansion
-                                        ?: opened?.projectExpansion
-                                        ?: cached?.projectExpansion,
-                                recovery = ready?.recovery,
-                                artifacts = entries?.artifacts,
-                                chatArtifacts = entries?.chatArtifacts,
-                                workspaceSearch = entries?.search,
-                                connectors = entries?.connectors,
-                                computers = entries?.computers,
-                                workflows = entries?.workflows,
-                                defaultModel = ready?.settings?.defaultModel,
-                                memberPreferences = ready?.preferences,
-                                forYou = ready?.forYou ?: opened?.forYou ?: cached?.forYou,
-                                namePresentation =
-                                    ready?.namePresentation
-                                        ?: opened?.namePresentation
-                                        ?: cached?.namePresentation
-                                        ?: (state.opening as? OpeningWorkspace.CheckingAccess)
-                                            ?.namePresentation,
-                            ),
-                        host =
-                            OkouAppHost(
-                                settingsContent = {
-                                    destination,
-                                    viewport,
-                                    scroll,
-                                    open,
-                                    close,
-                                    openChat ->
-                                    WorkspaceSettingsContent(
+                    CompositionLocalProvider(
+                        LocalWorkspaceAccount provides
+                            account?.takeIf { it.userId == identity.userId },
+                    ) {
+                        OkouApp(
+                            models =
+                                OkouAppModels(
+                                    chats = ready?.chats ?: opened?.chats,
+                                    cachedStartupChats = cached?.chats,
+                                    composer = activeComposer,
+                                    controls = ready?.controls,
+                                    projectExpansion =
+                                        ready?.projectExpansion
+                                            ?: opened?.projectExpansion
+                                            ?: cached?.projectExpansion,
+                                    recovery = ready?.recovery,
+                                    artifacts = entries?.artifacts,
+                                    chatArtifacts = entries?.chatArtifacts,
+                                    workspaceSearch = entries?.search,
+                                    connectors = entries?.connectors,
+                                    computers = entries?.computers,
+                                    workflows = entries?.workflows,
+                                    defaultModel = ready?.settings?.defaultModel,
+                                    memberPreferences = ready?.preferences,
+                                    forYou = ready?.forYou ?: opened?.forYou ?: cached?.forYou,
+                                    namePresentation =
+                                        ready?.namePresentation
+                                            ?: opened?.namePresentation
+                                            ?: cached?.namePresentation
+                                            ?: (state.opening as? OpeningWorkspace.CheckingAccess)
+                                                ?.namePresentation,
+                                ),
+                            host =
+                                OkouAppHost(
+                                    settingsContent = {
                                         destination,
                                         viewport,
                                         scroll,
-                                        state,
-                                        identity.workspaceId,
-                                        workspace,
-                                        confirmedTimezone,
                                         open,
                                         close,
-                                        openChat,
-                                        switchWorkspace,
-                                        joinWorkspace,
-                                        createNewWorkspace,
-                                        refreshWorkspaceChooser,
-                                        account?.takeIf { it.userId == identity.userId },
-                                        signOut,
-                                        appUpdates,
-                                        notifications,
-                                        pushDiagnostics,
-                                        snackbar,
-                                        { feedbackInOverlay = it },
-                                        settingsReturn,
-                                    )
-                                },
-                                workspaceAvatar = {
-                                    val restore =
-                                        restoreWorkspaceAvatarFocus(
-                                            switchTarget,
+                                        openChat ->
+                                        WorkspaceSettingsContent(
+                                            destination,
+                                            viewport,
+                                            scroll,
+                                            state,
                                             identity.workspaceId,
+                                            workspace,
+                                            confirmedTimezone,
+                                            open,
+                                            close,
+                                            openChat,
+                                            switchWorkspace,
+                                            joinWorkspace,
+                                            createNewWorkspace,
+                                            refreshWorkspaceChooser,
+                                            account?.takeIf { it.userId == identity.userId },
+                                            signOut,
+                                            appUpdates,
+                                            notifications,
+                                            pushDiagnostics,
+                                            snackbar,
+                                            { feedbackInOverlay = it },
+                                            settingsReturn,
                                         )
-                                    WorkspaceAvatar(
-                                        identity.workspaceId,
-                                        workspace,
-                                        state,
-                                        switchWorkspace,
-                                        joinWorkspace,
-                                        createNewWorkspace,
-                                        refreshWorkspaceChooser,
-                                        restoreFocus = restore,
-                                        onRestored = { switchTarget = null },
-                                        dismissToken = avatarDismissToken,
-                                    )
-                                },
-                                startupRecovery = startupRecovery,
-                                settingsProgress = { destination ->
-                                    (ready?.settings ?: entries?.settings)?.let {
-                                        WorkspaceSettingsProgress(destination, it)
-                                    }
-                                },
-                                settingsActions = { destination ->
-                                    val settings = ready?.settings ?: entries?.settings
-                                    if (
-                                        destination == SettingsDestination.FeatureSwitches &&
-                                            settings != null
-                                    ) {
-                                        ai.okou.android.settings.FeatureSwitchToolbar(
-                                            settings.featureSwitches,
-                                            ready?.organization?.name ?: workspace?.name.orEmpty(),
-                                            enabled = ready != null,
+                                    },
+                                    workspaceAvatar = {
+                                        val restore =
+                                            restoreWorkspaceAvatarFocus(
+                                                switchTarget,
+                                                identity.workspaceId,
+                                            )
+                                        WorkspaceAvatar(
+                                            identity.workspaceId,
+                                            workspace,
+                                            state,
+                                            switchWorkspace,
+                                            joinWorkspace,
+                                            createNewWorkspace,
+                                            refreshWorkspaceChooser,
+                                            restoreFocus = restore,
+                                            onRestored = { switchTarget = null },
+                                            dismissToken = avatarDismissToken,
                                         )
-                                    }
-                                },
-                                settingsVisibility = { destination, settingsMounted, fromSettings ->
-                                    WorkspaceSettingsVisibility(
-                                        settingsModel,
+                                    },
+                                    startupRecovery = startupRecovery,
+                                    settingsProgress = { destination ->
+                                        (ready?.settings ?: entries?.settings)?.let {
+                                            WorkspaceSettingsProgress(destination, it)
+                                        }
+                                    },
+                                    settingsActions = { destination ->
+                                        val settings = ready?.settings ?: entries?.settings
+                                        if (
+                                            destination == SettingsDestination.FeatureSwitches &&
+                                                settings != null
+                                        ) {
+                                            ai.okou.android.settings.FeatureSwitchToolbar(
+                                                settings.featureSwitches,
+                                                ready?.organization?.name
+                                                    ?: workspace?.name.orEmpty(),
+                                                enabled = ready != null,
+                                            )
+                                        }
+                                    },
+                                    settingsVisibility = {
                                         destination,
                                         settingsMounted,
-                                        fromSettings = fromSettings,
-                                    )
-                                    LaunchedEffect(destination) {
-                                        if (destination == null) {
-                                            settingsReturn.page = null
-                                            settingsReturn.email = false
-                                            settingsReturn.featureSwitches = false
-                                            settingsReturn.memberBalances = false
+                                        fromSettings ->
+                                        WorkspaceSettingsVisibility(
+                                            settingsModel,
+                                            destination,
+                                            settingsMounted,
+                                            fromSettings = fromSettings,
+                                        )
+                                        LaunchedEffect(destination) {
+                                            if (destination == null) {
+                                                settingsReturn.page = null
+                                                settingsReturn.email = false
+                                                settingsReturn.featureSwitches = false
+                                                settingsReturn.memberBalances = false
+                                            }
                                         }
-                                    }
-                                },
-                                conversationDebugVisibility = { visible ->
-                                    ConversationDebugVisibility(settingsModel, visible)
-                                },
-                                consumeIncomingShare = consumeIncomingShare,
-                            ),
-                        config =
-                            OkouAppConfig(
-                                workspaceReady = ready != null,
-                                workflowDirectoryReadAnnouncements =
-                                    entries?.workflowDirectoryReadAnnouncements,
-                                workflowDetailReadAnnouncements =
-                                    entries?.workflowDetailReadAnnouncements,
-                                workflowTimezone = preferences?.timezone ?: confirmedTimezone,
-                                feedbackInOverlay = feedbackInOverlay,
-                                debugRunLinksEnabled = switches?.debug == true,
-                                htmlPreviewEnabled = switches?.markdownHtmlPreview == true,
-                                chatFormsEnabled = switches?.chatForms == true,
-                                actionOrgId = identity.workspaceId,
-                                actionUserId = identity.userId,
-                                workspaceName = ready?.organization?.name ?: workspace?.name,
-                                computerLimit = ready?.organization?.computerLimit?.toInt(),
-                                isWorkspaceAdmin =
-                                    ready?.organization?.role?.let { it == OrganizationRole.ADMIN }
-                                        ?: (workspace?.role == "org:admin"),
-                                updateToolbarAction = updateToolbarAction,
-                                incomingShare =
-                                    incomingShare.takeUnless {
-                                        startupRecovery != null || workspaceSwitch?.failed == false
                                     },
-                                pendingNotification = pendingNotification,
-                                pendingAppEntry = pendingAppEntry,
-                                cameraCapture = cameraCapture,
-                            ),
-                        dismissHostOverlays = {
-                            avatarDismissToken++
-                            actionCards?.dismissOverlays()
-                            dismissHostOverlays()
-                        },
-                        snackbar = snackbar,
-                    )
+                                    conversationDebugVisibility = { visible ->
+                                        ConversationDebugVisibility(settingsModel, visible)
+                                    },
+                                    consumeIncomingShare = consumeIncomingShare,
+                                ),
+                            config =
+                                OkouAppConfig(
+                                    workspaceReady = ready != null,
+                                    workflowDirectoryReadAnnouncements =
+                                        entries?.workflowDirectoryReadAnnouncements,
+                                    workflowDetailReadAnnouncements =
+                                        entries?.workflowDetailReadAnnouncements,
+                                    workflowTimezone = preferences?.timezone ?: confirmedTimezone,
+                                    feedbackInOverlay = feedbackInOverlay,
+                                    debugRunLinksEnabled = switches?.debug == true,
+                                    htmlPreviewEnabled = switches?.markdownHtmlPreview == true,
+                                    chatFormsEnabled = switches?.chatForms == true,
+                                    actionOrgId = identity.workspaceId,
+                                    actionUserId = identity.userId,
+                                    workspaceName = ready?.organization?.name ?: workspace?.name,
+                                    computerLimit = ready?.organization?.computerLimit?.toInt(),
+                                    isWorkspaceAdmin =
+                                        ready?.organization?.role?.let {
+                                            it == OrganizationRole.ADMIN
+                                        } ?: (workspace?.role == "org:admin"),
+                                    updateToolbarAction = updateToolbarAction,
+                                    incomingShare =
+                                        incomingShare.takeUnless {
+                                            startupRecovery != null ||
+                                                workspaceSwitch?.failed == false
+                                        },
+                                    pendingNotification = pendingNotification,
+                                    pendingAppEntry = pendingAppEntry,
+                                    cameraCapture = cameraCapture,
+                                ),
+                            dismissHostOverlays = {
+                                avatarDismissToken++
+                                actionCards?.dismissOverlays()
+                                dismissHostOverlays()
+                            },
+                            snackbar = snackbar,
+                        )
+                    }
                 }
                 if (!state.signingOut) {
                     val applicationContext = LocalContext.current.applicationContext
@@ -489,7 +504,7 @@ internal fun SessionRoot(
         }
         if (state.signingOut || identity == null) {
             if (state.stage == SessionStage.SignIn && !state.signingOut) {
-                NativeAuthentication()
+                NativeAuthentication(viewModel { NativeAuthModel(ClerkNativeAuthService()) })
             } else {
                 SessionEntryScreen(
                     state,
@@ -522,75 +537,6 @@ internal fun SessionRoot(
             ) {
                 WorkspaceFeedbackHost(snackbar, Modifier.padding(bottom = 8.dp))
             }
-        }
-    }
-}
-
-@Composable
-private fun NativeAuthentication() {
-    val windowHeight = currentWindowSizeDp().height
-    val compact = isShortWindowHeight(windowHeight)
-    // Clerk 1.5 supplies 8dp above and below the logo and 18dp on each side of the form.
-    val clerkAppBarPadding = 8.dp
-    val hostTop = entryTopPadding(windowHeight) - clerkAppBarPadding
-    val logoBottom = entrySpacing(compact) - clerkAppBarPadding
-    val maxHostWidth = EntryContentWidth + EntryContentGutter * 2
-    // Resolve the app-owned brand style above Clerk's theme, which has no titleLarge override.
-    val brandNameStyle = entryBrandNameStyle(compact)
-    val colors = MaterialTheme.colorScheme
-    val type = MaterialTheme.typography
-    val theme =
-        ClerkTheme(
-            colors =
-                ClerkColors(
-                    primary = colors.primary,
-                    primaryForeground = colors.onPrimary,
-                    background = colors.background,
-                    foreground = colors.onBackground,
-                    input = colors.surface,
-                    inputForeground = colors.onSurface,
-                    muted = colors.surfaceVariant,
-                    mutedForeground = colors.onSurfaceVariant,
-                    border = colors.outline,
-                    ring = colors.onSurface,
-                    danger = colors.error,
-                    secondaryButtonBackground = colors.surface,
-                    secondaryButtonForeground = colors.onSurface,
-                ),
-            typography =
-                ClerkTypography(
-                    displaySmall = type.displaySmall,
-                    headlineLarge = type.headlineLarge,
-                    headlineMedium = type.headlineMedium,
-                    headlineSmall = type.headlineSmall,
-                    titleMedium = type.titleMedium,
-                    titleSmall = type.titleSmall,
-                    bodyLarge = type.bodyLarge,
-                    bodyMedium = type.bodyMedium,
-                    bodySmall = type.bodySmall,
-                    labelMedium = type.labelMedium,
-                    labelSmall = type.labelSmall,
-                ),
-        )
-    Box(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(top = hostTop),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        // AuthView fills its incoming constraints before applying its modifier.
-        Box(Modifier.widthIn(max = maxHostWidth).fillMaxSize()) {
-            AuthView(
-                clerkTheme = theme,
-                logo = {
-                    EntryBrand(
-                        compact,
-                        Modifier.padding(bottom = logoBottom),
-                        nameStyle = brandNameStyle,
-                    )
-                },
-                isDismissible = false,
-                persistIdentifiers = false,
-                preferGoogleOneTap = false,
-            )
         }
     }
 }
@@ -812,14 +758,12 @@ private fun WorkspaceSettingsContent(
         SettingsDestination.Account ->
             AccountSettings(
                 account,
-                state.entryFailure == SessionEntryFailure.SignOut,
                 settingsWebClick(
                     BuildConfig.WEB_ORIGIN,
                     "preference",
                     snackbar,
                     title = stringResource(SettingsR.string.settings_account_web),
                 ),
-                signOut,
             )
         SettingsDestination.DeveloperOptions -> {
             if (showDeveloperOptions) {
@@ -830,7 +774,7 @@ private fun WorkspaceSettingsContent(
                         SettingsGroup {
                             SettingsRow(
                                 stringResource(SettingsR.string.settings_feature_switches),
-                                leading = {},
+                                leading = null,
                                 modifier = focusFor(SettingsDestination.FeatureSwitches),
                                 onClick = { openPage(SettingsDestination.FeatureSwitches) },
                             )
@@ -870,6 +814,7 @@ private fun WorkspaceSettingsContent(
             val instructionsOpen = destination == SettingsDestination.Instructions
             val preferenceModel = ready?.preferences
             SettingsScreen(
+                profile = { SettingsProfileCard(account) },
                 appUpdates = appUpdates,
                 notifications = notifications,
                 workspacePreferences = {
@@ -888,19 +833,22 @@ private fun WorkspaceSettingsContent(
                         createWorkspace,
                         refreshWorkspaceChooser,
                     ) {
+                        WorkspaceCardDivider()
                         SettingsRow(
                             stringResource(SettingsR.string.settings_credit_balance),
-                            leading = { SettingsIcon(R.drawable.ic_paid) },
+                            leading = { WorkspaceCardIcon(R.drawable.ic_paid) },
                             modifier = focusFor(SettingsDestination.CreditBalance),
                             onClick = { openPage(SettingsDestination.CreditBalance) },
                         )
-                        HorizontalDivider()
+                        WorkspaceCardDivider()
                         SettingsRow(
                             stringResource(SettingsR.string.settings_credit_usage),
-                            leading = { SettingsIcon(UiR.drawable.okou_ic_history) },
+                            leading = { WorkspaceCardIcon(UiR.drawable.okou_ic_history) },
                             modifier = focusFor(SettingsDestination.CreditUsage),
                             onClick = { openPage(SettingsDestination.CreditUsage) },
                         )
+                        WorkspaceCardDivider()
+                        OpenOnWebRow(snackbar)
                     }
                 },
                 models = {
@@ -912,12 +860,12 @@ private fun WorkspaceSettingsContent(
                     )
                     SettingsRow(
                         stringResource(SettingsR.string.settings_model_accounts),
-                        leading = { SettingsIcon(R.drawable.ic_account_circle) },
+                        leading = { SettingsIcon(UiR.drawable.okou_ic_cpu) },
                         modifier = focusFor(SettingsDestination.ModelAccounts),
                         onClick = { openPage(SettingsDestination.ModelAccounts) },
                     )
                     if (showModelUsage) {
-                        HorizontalDivider()
+                        SettingsDivider()
                         SettingsRow(
                             stringResource(SettingsR.string.settings_model_usage),
                             leading = { SettingsIcon(UiR.drawable.okou_ic_monitoring) },
@@ -942,7 +890,7 @@ private fun WorkspaceSettingsContent(
                         open(SettingsDestination.Instructions)
                     }
                     if (settings == null || settings.proactive != null) {
-                        HorizontalDivider()
+                        SettingsDivider()
                         SettingsRow(
                             stringResource(SettingsR.string.settings_proactive_services),
                             leading = { SettingsIcon(R.drawable.ic_auto_awesome) },
@@ -956,11 +904,11 @@ private fun WorkspaceSettingsContent(
                         SettingsGroup {
                             SettingsRow(
                                 stringResource(SettingsR.string.settings_account_security),
-                                leading = { SettingsIcon(R.drawable.ic_verified_user) },
+                                leading = { SettingsIcon(R.drawable.ic_account_circle) },
                                 modifier = focusFor(SettingsDestination.Account),
                                 onClick = { openPage(SettingsDestination.Account) },
                             )
-                            HorizontalDivider()
+                            SettingsDivider()
                             EmailSubscriptionSetting(
                                 settings?.emailSubscription,
                                 modifier = Modifier.focusRequester(emailFocus),
@@ -971,6 +919,21 @@ private fun WorkspaceSettingsContent(
                                 returnFocus.email = restoreEmailFocus
                                 open(SettingsDestination.Account)
                             }
+                            SettingsDivider()
+                            SignOutRow(signOut)
+                        }
+                        if (state.entryFailure == SessionEntryFailure.SignOut) {
+                            // The tapped row ends the page, so its answer lands under the fold.
+                            // Settings opened later, from its top, keeps its place.
+                            val reveal = remember { BringIntoViewRequester() }
+                            LaunchedEffect(reveal) {
+                                withFrameNanos {}
+                                if (scroll.value > 0) reveal.bringIntoView()
+                            }
+                            SignOutFailure(
+                                Modifier.bringIntoViewRequester(reveal)
+                                    .padding(horizontal = OkouListDefaults.RowEdge),
+                            )
                         }
                     }
                 },
@@ -985,6 +948,7 @@ private fun WorkspaceSettingsContent(
                             )
                         }
                     } else null,
+                support = { SettingsSupportRows(snackbar) },
                 about = {
                     SettingsRow(
                         stringResource(SettingsR.string.settings_open_source_licenses),
@@ -1047,48 +1011,90 @@ private fun WorkspaceSettings(
     acceptInvitation: (WorkspaceInvitation) -> Unit,
     createWorkspace: () -> Unit,
     refreshWorkspaceChooser: () -> Unit,
-    creditRow: @Composable () -> Unit,
+    workspaceRows: @Composable () -> Unit,
 ) {
     val enabled = !state.signingOut
-    val label = stringResource(R.string.auth_workspace)
     val message = workspacePreparationMessage(state)
-    val subtitle =
-        if (message == null) label.takeIf { workspace != null } else stringResource(message)
-    SettingsGroup {
-        SettingsTrigger(
-            enabled = enabled,
-            content = { dismiss ->
-                WorkspaceChooser(
-                    workspaceId,
-                    state.memberships,
-                    state.workspaceSwitch,
-                    state.ready != null,
-                    chooseWorkspace,
-                    dismiss,
-                    invitations = state.invitations,
-                    canCreateWorkspace = state.canCreateWorkspace,
-                    acceptInvitation = acceptInvitation,
-                    createWorkspace = createWorkspace,
-                    onOpen = refreshWorkspaceChooser,
-                )
-            },
-        ) { modifier, open ->
-            SettingsRow(
-                workspace?.name ?: label,
-                leading = {
-                    WorkspaceLogo(workspaceId, workspace?.name, workspace?.uploadedImageUrl, 40.dp)
-                },
-                modifier =
-                    if (message == null) modifier
-                    else modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                supportingText = subtitle,
-                onClick = open,
-                enabled = enabled,
-            )
+    val rowHeight = workspaceRowHeight()
+    SettingsSection(stringResource(R.string.settings_workspace)) {
+        SettingsGroup {
+            // The switcher menu opens from this row, not from the whole card.
+            Box {
+                SettingsMenuTrigger(
+                    enabled = enabled && state.hasWorkspaceChoices,
+                    menu = { expanded, dismiss ->
+                        WorkspaceChooser(
+                            workspaceId,
+                            state.memberships,
+                            state.workspaceSwitch,
+                            state.ready != null,
+                            chooseWorkspace,
+                            dismiss,
+                            invitations = state.invitations,
+                            canCreateWorkspace = state.canCreateWorkspace,
+                            acceptInvitation = acceptInvitation,
+                            createWorkspace = createWorkspace,
+                            onOpen = refreshWorkspaceChooser,
+                            expanded = expanded,
+                        )
+                    },
+                ) { modifier, open ->
+                    SettingsRow(
+                        workspace?.name ?: stringResource(R.string.auth_workspace),
+                        leading = {
+                            WorkspaceLogo(
+                                workspaceId,
+                                workspace?.name,
+                                workspace?.uploadedImageUrl,
+                                OkouAvatarSize.account,
+                            )
+                        },
+                        modifier =
+                            modifier
+                                .heightIn(min = rowHeight)
+                                .then(
+                                    if (message == null) Modifier
+                                    else
+                                        Modifier.semantics {
+                                            liveRegion = LiveRegionMode.Polite
+                                        },
+                                ),
+                        supportingText = message?.let { stringResource(it) },
+                        onClick = open.takeIf { state.hasWorkspaceChoices },
+                        enabled = enabled,
+                        showChevron = true,
+                        trailingIcon = UiR.drawable.okou_ic_expand_more,
+                    )
+                }
+            }
+            workspaceRows()
         }
-        HorizontalDivider()
-        creditRow()
     }
+}
+
+/**
+ * The workspace row's height with its preparation message, kept without one so the rows below stay
+ * in place when the message goes. Measured, because large text makes two lines outgrow the logo.
+ */
+@Composable
+private fun workspaceRowHeight(): Dp {
+    val measurer = rememberTextMeasurer(cacheSize = 2)
+    val typography = MaterialTheme.typography
+    val base = LocalTextStyle.current
+    val lines =
+        with(LocalDensity.current) {
+            listOf(typography.bodyLarge, typography.bodySmall)
+                .sumOf { measurer.measure("M", base.merge(it), maxLines = 1).size.height }
+                .toDp()
+        }
+    val padding = OkouListDefaults.RowContentPadding
+    return lines + OkouSpace.one + padding.calculateTopPadding() + padding.calculateBottomPadding()
+}
+
+/** The workspace card's separator: its rows share the 40 dp slot of the workspace's logo. */
+@Composable
+private fun WorkspaceCardDivider() {
+    SettingsDivider(startInset = OkouListDefaults.DividerInsetWithAccount)
 }
 
 @Composable
@@ -1122,41 +1128,41 @@ private fun InstructionsSetting(
 @Composable
 private fun AccountSettings(
     account: NativeAccount?,
-    signOutFailed: Boolean,
     openOnWeb: () -> Unit,
-    signOut: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsGroup {
-            if (account != null) {
-                SettingsRow(
-                    stringResource(SettingsR.string.settings_account_email),
-                    leading = { SettingsIcon(UiR.drawable.okou_ic_mail) },
-                    value = account.email,
-                    valueMaxWidth = 192.dp,
-                )
-                HorizontalDivider()
-            }
+    SettingsGroup {
+        if (account != null) {
             SettingsRow(
-                stringResource(SettingsR.string.settings_account_web),
-                leading = { SettingsIcon(R.drawable.ic_verified_user) },
-                trailingIcon = UiR.drawable.okou_ic_open_in_new,
-                onClick = openOnWeb,
+                stringResource(SettingsR.string.settings_account_email),
+                leading = { SettingsIcon(UiR.drawable.okou_ic_mail) },
+                value = account.email,
+                valueMaxWidth = 192.dp,
             )
-            HorizontalDivider()
-            SettingsTrigger(content = { dismiss -> SignOutConfirmation(dismiss, signOut) }) {
-                modifier,
-                open ->
-                SettingsRow(
-                    stringResource(R.string.auth_sign_out),
-                    leading = { SettingsIcon(R.drawable.ic_logout) },
-                    modifier = modifier,
-                    onClick = open,
-                    showChevron = false,
-                )
-            }
+            SettingsDivider()
         }
-        if (signOutFailed) SignOutFailure(Modifier.padding(horizontal = 8.dp))
+        SettingsRow(
+            stringResource(SettingsR.string.settings_account_web),
+            leading = { SettingsIcon(UiR.drawable.okou_ic_language) },
+            trailingIcon = UiR.drawable.okou_ic_open_in_new,
+            onClick = openOnWeb,
+        )
+    }
+}
+
+/** iOS draws the last row of Settings, icon and title, in the destructive colour. */
+@Composable
+private fun SignOutRow(signOut: () -> Unit) {
+    SettingsTrigger(content = { dismiss -> SignOutConfirmation(dismiss, signOut) }) { modifier, open
+        ->
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error) {
+            SettingsRow(
+                stringResource(R.string.auth_sign_out),
+                leading = { SettingsIcon(R.drawable.ic_logout) },
+                modifier = modifier,
+                onClick = open,
+                showChevron = false,
+            )
+        }
     }
 }
 
@@ -1166,7 +1172,7 @@ private fun SignOutFailure(modifier: Modifier) {
         stringResource(R.string.auth_sign_out_failed),
         modifier.semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.error,
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodySmall,
     )
 }
 
@@ -1184,46 +1190,57 @@ private fun WorkspaceAvatar(
     dismissToken: Int = 0,
 ) {
     val size = workspaceSearchControlHeight()
-    val enabled = !state.signingOut
+    val enabled = !state.signingOut && state.hasWorkspaceChoices
     val label = stringResource(R.string.auth_switch_workspace)
     val destinationFocus = remember { FocusRequester() }
-    SettingsTrigger(
-        enabled = enabled,
-        dismissToken = dismissToken,
-        content = { dismiss ->
-            WorkspaceChooser(
-                workspaceId,
-                state.memberships,
-                state.workspaceSwitch,
-                state.ready != null,
-                chooseWorkspace,
-                dismiss,
-                invitations = state.invitations,
-                canCreateWorkspace = state.canCreateWorkspace,
-                acceptInvitation = acceptInvitation,
-                createWorkspace = createWorkspace,
-                onOpen = refreshWorkspaceChooser,
-            )
-        },
-    ) { modifier, open ->
-        WithButtonFocusOutline(Color.Transparent) {
-            IconButton(
-                onClick = open,
-                enabled = enabled,
-                modifier =
-                    Modifier.focusRequester(destinationFocus)
-                        .then(modifier)
-                        .size(size)
-                        .updateFocusOutline(
-                            CircleShape,
-                            MaterialTheme.colorScheme.onSurface,
-                            outlineInset = (-2).dp,
-                        )
-                        .semantics {
-                            contentDescription = workspace?.name?.let { "$label, $it" } ?: label
-                        },
+    // The menu opens from its parent, so the Box is the control it hangs under.
+    Box {
+        SettingsMenuTrigger(
+            enabled = enabled,
+            dismissToken = dismissToken,
+            menu = { expanded, dismiss ->
+                WorkspaceChooser(
+                    workspaceId,
+                    state.memberships,
+                    state.workspaceSwitch,
+                    state.ready != null,
+                    chooseWorkspace,
+                    dismiss,
+                    invitations = state.invitations,
+                    canCreateWorkspace = state.canCreateWorkspace,
+                    acceptInvitation = acceptInvitation,
+                    createWorkspace = createWorkspace,
+                    onOpen = refreshWorkspaceChooser,
+                    expanded = expanded,
+                )
+            },
+        ) { modifier, open ->
+            // As on iOS (and Slack): the logo in a round control with the workspace's name beside
+            // it, one control that opens the switcher. Android draws the iOS glass circle as the
+            // flat floating surface its bar controls share, with the logo concentric at 28 dp.
+            Row(
+                Modifier.focusRequester(destinationFocus)
+                    .then(modifier)
+                    .clip(CircleShape)
+                    .updateFocusOutline(
+                        CircleShape,
+                        MaterialTheme.colorScheme.onSurface,
+                        outlineInset = (-2).dp,
+                    )
+                    .clickable(enabled = enabled, role = Role.Button, onClick = open)
+                    .padding(end = 12.dp)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = workspace?.name?.let { "$label, $it" } ?: label
+                    },
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                WorkspaceLogo(workspaceId, workspace?.name, workspace?.uploadedImageUrl, size)
+                WorkspaceHeaderLabel(
+                    workspaceId,
+                    workspace?.name,
+                    workspace?.uploadedImageUrl,
+                    size,
+                )
             }
         }
     }
@@ -1235,6 +1252,49 @@ private fun WorkspaceAvatar(
     }
 }
 
+/**
+ * iOS `OkouWorkspaceGlassLogo` and the workspace's headline beside it, for a Row: the logo
+ * concentric at 28 dp in a flat round control of [size], on the surface and edge the bar's floating
+ * controls share (no glass, no shadow).
+ */
+@Composable
+internal fun WorkspaceHeaderLabel(
+    workspaceId: String,
+    name: String?,
+    uploadedImageUrl: String?,
+    size: Dp,
+) {
+    Box(
+        Modifier.size(size).okouFloatingContainer(),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Round, as iOS clips it: concentric in the round control.
+        WorkspaceLogo(workspaceId, name, uploadedImageUrl, OkouAvatarSize.glassControl, CircleShape)
+    }
+    if (name == null) {
+        // iOS redacts the name until the workspace is read, so the header keeps its shape.
+        OkouSkeletonBlock(
+            Modifier.size(width = 112.dp, height = 16.dp).testTag("workspace_name_placeholder"),
+            cornerRadius = OkouRadius.inline,
+        )
+    } else {
+        Text(
+            name,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
+    }
+}
+
+/**
+ * The workspace switcher: the iOS header's anchored menu, each workspace behind its 28 dp logo with
+ * a check on the current one, then pending invitations and Create workspace in their own groups. It
+ * stays open while a switch settles, so a failure keeps its place under the list. It opens from its
+ * parent layout: give it the trigger's own Box.
+ */
 @Composable
 internal fun WorkspaceChooser(
     currentId: String,
@@ -1248,186 +1308,171 @@ internal fun WorkspaceChooser(
     acceptInvitation: (WorkspaceInvitation) -> Unit = {},
     createWorkspace: () -> Unit = {},
     onOpen: () -> Unit = {},
+    expanded: Boolean = true,
 ) {
-    val currentOnOpen by rememberUpdatedState(onOpen)
-    LaunchedWhenInteractive(canSwitch) { if (canSwitch) currentOnOpen() }
-    var attemptedTarget by rememberWorkspaceSwitchTarget()
     val pending = workspaceSwitch?.failed == false
-    val switchPendingDescription = stringResource(R.string.auth_switch_workspace_pending)
-    val joinPendingDescription = stringResource(R.string.auth_join_workspace_pending)
-    val createPendingDescription = stringResource(R.string.auth_create_workspace_pending)
-    val failedSwitch = workspaceSwitch?.takeIf { it.failed && it.target == attemptedTarget }
-    val initialIndex = memberships.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
-    val scroll = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
-    SettingsChoicePanel(
-        stringResource(R.string.auth_switch_workspace),
-        dismiss,
-        initialKey = memberships.getOrNull(initialIndex)?.id,
-        isAvailable = { id ->
-            memberships.any { it.id == id } ||
-                invitations.any { invitationTargetKey(it.id) == id } ||
-                (canCreateWorkspace && id == CREATE_WORKSPACE_TARGET)
-        },
-        selectionPending = pending,
-    ) { position ->
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            LazyColumn(
-                Modifier.fillMaxWidth().weight(1f, fill = false).selectableGroup(),
-                state = scroll,
-            ) {
-                items(memberships, key = { it.id }) { workspace ->
-                    val current = workspace.id == currentId
-                    val switching = workspaceSwitch?.target == workspace.id && pending
-                    SettingsChoiceRow(
+    var items = emptyList<WorkspaceMenuItem>()
+    var failure: Int? = null
+    if (expanded) {
+        val currentOnOpen by rememberUpdatedState(onOpen)
+        LaunchedWhenInteractive(canSwitch) { if (canSwitch) currentOnOpen() }
+        // Scoped to one opening, so an old failure is not shown again on the next.
+        var attemptedTarget by rememberWorkspaceSwitchTarget()
+        val target = workspaceSwitch?.target?.takeIf { pending }
+        failure = workspaceSwitch?.takeIf { it.failed && it.target == attemptedTarget }?.message()
+        items = buildList {
+            for (workspace in memberships) {
+                val current = workspace.id == currentId
+                add(
+                    WorkspaceMenuItem(
                         workspace.name,
                         selected = current,
                         enabled = !pending && (current || canSwitch),
-                        onClick = {
-                            if (current) dismiss()
-                            else {
-                                attemptedTarget = workspace.id
-                                chooseWorkspace(workspace.id)
-                            }
-                        },
-                        modifier = position(workspace.id),
+                        key = workspace.id,
                         leading = {
                             WorkspaceLogo(
                                 workspace.id,
                                 workspace.name,
                                 workspace.uploadedImageUrl,
-                                40.dp,
+                                OkouAvatarSize.glassControl,
                             )
                         },
-                        selectionIndicator =
-                            if (switching) {
-                                {
-                                    OkouCircularProgressIndicator(
-                                        Modifier.size(20.dp).semantics {
-                                            contentDescription = switchPendingDescription
-                                            liveRegion = LiveRegionMode.Polite
-                                        },
-                                        strokeWidth = 2.dp,
-                                    )
-                                }
-                            } else null,
-                    )
-                }
-                if (invitations.isNotEmpty()) {
-                    if (memberships.isNotEmpty()) {
-                        item(key = "workspace-divider:invitations") {
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        trailing =
+                            if (target == workspace.id) {
+                                { SwitchProgress(R.string.auth_switch_workspace_pending) }
+                            } else if (current) null
+                            // The check's place, so a name keeps its width while it is opening.
+                            else {
+                                { Spacer(Modifier.size(menuTrailingSlot)) }
+                            },
+                    ) {
+                        if (current) dismiss()
+                        else {
+                            attemptedTarget = workspace.id
+                            chooseWorkspace(workspace.id)
                         }
-                    }
-                    items(invitations, key = { invitationTargetKey(it.id) }) { invitation ->
-                        val targetKey = invitationTargetKey(invitation.id)
-                        val joining = workspaceSwitch?.target == targetKey && pending
-                        SettingsChoiceRow(
-                            invitation.workspaceName,
-                            selected = false,
-                            enabled = !pending && canSwitch,
-                            onClick = {
-                                attemptedTarget = targetKey
-                                acceptInvitation(invitation)
-                            },
-                            modifier = position(targetKey),
-                            leading = {
-                                WorkspaceLogo(
-                                    invitation.workspaceId,
-                                    invitation.workspaceName,
-                                    invitation.uploadedImageUrl,
-                                    40.dp,
-                                )
-                            },
-                            trailing =
-                                if (!joining) {
-                                    { contentColor ->
-                                        Text(
-                                            stringResource(R.string.auth_join_workspace),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color =
-                                                if (!pending && canSwitch)
-                                                    MaterialTheme.colorScheme.primary
-                                                else contentColor,
-                                        )
-                                    }
-                                } else null,
-                            selectionIndicator =
-                                if (joining) {
-                                    {
-                                        OkouCircularProgressIndicator(
-                                            Modifier.size(20.dp).semantics {
-                                                contentDescription = joinPendingDescription
-                                                liveRegion = LiveRegionMode.Polite
-                                            },
-                                            strokeWidth = 2.dp,
-                                        )
-                                    }
-                                } else null,
-                            selectable = false,
-                        )
-                    }
-                }
-                if (canCreateWorkspace) {
-                    if (memberships.isNotEmpty() || invitations.isNotEmpty()) {
-                        item(key = "workspace-divider:create") {
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                        }
-                    }
-                    item(key = CREATE_WORKSPACE_TARGET) {
-                        val creating = workspaceSwitch?.target == CREATE_WORKSPACE_TARGET && pending
-                        SettingsChoiceRow(
-                            stringResource(R.string.auth_create_workspace),
-                            selected = false,
-                            enabled = !pending && canSwitch,
-                            onClick = {
-                                attemptedTarget = CREATE_WORKSPACE_TARGET
-                                createWorkspace()
-                            },
-                            modifier = position(CREATE_WORKSPACE_TARGET),
-                            leading = {
-                                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        painterResource(UiR.drawable.okou_ic_add),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                }
-                            },
-                            selectionIndicator =
-                                if (creating) {
-                                    {
-                                        OkouCircularProgressIndicator(
-                                            Modifier.size(20.dp).semantics {
-                                                contentDescription = createPendingDescription
-                                                liveRegion = LiveRegionMode.Polite
-                                            },
-                                            strokeWidth = 2.dp,
-                                        )
-                                    }
-                                } else null,
-                            selectable = false,
-                        )
-                    }
-                }
-            }
-            if (failedSwitch != null) {
-                val failureMessage =
-                    when (failedSwitch.kind) {
-                        WorkspaceSwitchKind.Switch -> R.string.auth_switch_workspace_failed
-                        WorkspaceSwitchKind.Join -> R.string.auth_join_workspace_failed
-                        WorkspaceSwitchKind.Create -> R.string.auth_create_workspace_failed
-                    }
-                Text(
-                    stringResource(failureMessage),
-                    Modifier.padding(horizontal = 16.dp).semantics {
-                        liveRegion = LiveRegionMode.Polite
                     },
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            for (invitation in invitations) {
+                val key = invitationTargetKey(invitation.id)
+                val enabled = !pending && canSwitch
+                add(
+                    WorkspaceMenuItem(
+                        invitation.workspaceName,
+                        enabled = enabled,
+                        key = key,
+                        leading = {
+                            WorkspaceLogo(
+                                invitation.workspaceId,
+                                invitation.workspaceName,
+                                invitation.uploadedImageUrl,
+                                OkouAvatarSize.glassControl,
+                            )
+                        },
+                        trailing = {
+                            if (target == key) SwitchProgress(R.string.auth_join_workspace_pending)
+                            else JoinLabel(enabled)
+                        },
+                    ) {
+                        attemptedTarget = key
+                        acceptInvitation(invitation)
+                    },
+                )
+            }
+            if (canCreateWorkspace) {
+                add(
+                    WorkspaceMenuItem(
+                        stringResource(R.string.auth_create_workspace),
+                        enabled = !pending && canSwitch,
+                        key = CREATE_WORKSPACE_TARGET,
+                        leading = {
+                            // The plus on the logos' axis.
+                            Box(
+                                Modifier.size(OkouAvatarSize.glassControl),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painterResource(UiR.drawable.okou_ic_add),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(OkouIconSize.menu),
+                                )
+                            }
+                        },
+                        trailing =
+                            if (target == CREATE_WORKSPACE_TARGET) {
+                                { SwitchProgress(R.string.auth_create_workspace_pending) }
+                            } else null,
+                    ) {
+                        attemptedTarget = CREATE_WORKSPACE_TARGET
+                        createWorkspace()
+                    },
                 )
             }
         }
     }
+    WorkspaceMenu(
+        expanded = expanded,
+        items = items,
+        close = { if (!pending) dismiss() },
+        separatorsBefore =
+            setOfNotNull(
+                memberships.size.takeIf { it > 0 && invitations.isNotEmpty() },
+                (memberships.size + invitations.size).takeIf { it > 0 && canCreateWorkspace },
+            ),
+        showSelectedOnOpen = true,
+        footer = failure?.let { { SwitchFailure(it) } },
+        alignment = Alignment.Start,
+    )
+}
+
+/** iOS keeps the switcher closed until there is a workspace to list, so it never opens empty. */
+private val SessionUiState.hasWorkspaceChoices: Boolean
+    get() = memberships.isNotEmpty() || invitations.isNotEmpty() || canCreateWorkspace
+
+private val menuTrailingSlot = 24.dp
+
+private fun WorkspaceSwitch.message(): Int =
+    when (kind) {
+        WorkspaceSwitchKind.Switch -> R.string.auth_switch_workspace_failed
+        WorkspaceSwitchKind.Join -> R.string.auth_join_workspace_failed
+        WorkspaceSwitchKind.Create -> R.string.auth_create_workspace_failed
+    }
+
+@Composable
+private fun SwitchProgress(@StringRes label: Int) {
+    val description = stringResource(label)
+    Box(Modifier.size(menuTrailingSlot), contentAlignment = Alignment.Center) {
+        OkouCircularProgressIndicator(
+            Modifier.size(OkouIconSize.menu).semantics {
+                contentDescription = description
+                liveRegion = LiveRegionMode.Polite
+            },
+            strokeWidth = 2.dp,
+        )
+    }
+}
+
+@Composable
+private fun JoinLabel(enabled: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Text(
+        stringResource(R.string.auth_join_workspace),
+        style = MaterialTheme.typography.labelLarge,
+        color = if (enabled) colors.primary else colors.onSurface.copy(alpha = 0.38f),
+    )
+}
+
+@Composable
+private fun SwitchFailure(@StringRes message: Int) {
+    Text(
+        stringResource(message),
+        Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).semantics {
+            liveRegion = LiveRegionMode.Polite
+        },
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 private fun restoreWorkspaceAvatarFocus(switchTarget: String?, workspaceId: String): Boolean {

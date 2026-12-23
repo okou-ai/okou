@@ -58,14 +58,27 @@ class MainActivityTest {
                 .textLayoutResult()
                 .lineCount,
         )
+        // Sign out is on the Settings home page, in the destructive colour, as on iOS.
+        compose.onNodeWithText("Sign out").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Appearance").assertExists()
         val signOut = compose.onNodeWithText("Sign out")
         signOut.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
-        signOut.assertIsFocused().performClick()
-        compose.onNodeWithText("Sign out?").assertIsDisplayed()
+        signOut.assertIsFocused()
+        val destructive = resolvePalette(OkouColorPalette.DEFAULT, dark = false).error
+        assertEquals(
+            destructive,
+            compose
+                .onNodeWithText("Sign out", useUnmergedTree = true)
+                .textLayoutResult()
+                .layoutInput
+                .style
+                .color,
+        )
+        signOut.performClick()
+        compose.onNodeWithText("Sign out of Okou?").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
         signOut.assertIsFocused()
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithText("Display mode").assertExists()
         compose.runOnIdle { assertTrue(auth.state.value.session?.active == true) }
     }
 
@@ -87,7 +100,6 @@ class MainActivityTest {
                 }
             }
             compose.openChatListSettings()
-            compose.onNodeWithText("Account and security").performScrollTo().performClick()
             compose.onNodeWithText("Sign out").performScrollTo().performClick()
             compose.onNode(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
             compose.onNodeWithText(signingOut).assertIsDisplayed()
@@ -99,11 +111,10 @@ class MainActivityTest {
             response.complete(Unit)
             compose.waitUntilExactlyOneExists(hasText(failed), 5_000)
             compose.onNodeWithText("Account and security").assertIsDisplayed()
-            compose.onNodeWithText(email).assertIsDisplayed()
             compose.onNodeWithText(failed).assertIsDisplayed()
-            compose.onNodeWithText("Sign out?").assertDoesNotExist()
-            compose.onNodeWithContentDescription("Back").performClick()
-            compose.onNodeWithText("Display mode").assertExists()
+            compose.onNodeWithText("Sign out of Okou?").assertDoesNotExist()
+            compose.onNodeWithText("Appearance").assertExists()
+            compose.onNodeWithText(email).performScrollTo().assertIsDisplayed()
         } finally {
             response.complete(Unit)
         }

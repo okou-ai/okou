@@ -36,22 +36,22 @@ class LocalizedResourcesTest {
     fun nativeLocaleMatchingSupportsEveryLanguageAndChineseScriptFallback() {
         val cases =
             listOf(
-                Triple("en-US", "Settings", "Follow system"),
-                Triple("pt-BR", "Configurações", "Seguir o sistema"),
-                Triple("ja-JP", "設定", "システム設定に従う"),
-                Triple("ko-KR", "설정", "시스템 설정 따르기"),
-                Triple("id-ID", "Setelan", "Ikuti sistem"),
-                Triple("de-DE", "Einstellungen", "Systemeinstellung"),
-                Triple("es-ES", "Ajustes", "Seguir el sistema"),
-                Triple("it-IT", "Impostazioni", "Segui il sistema"),
-                Triple("fr-FR", "Paramètres", "Suivre le système"),
-                Triple("hi-IN", "सेटिंग", "सिस्टम के अनुसार"),
+                Triple("en-US", "Settings", "System"),
+                Triple("pt-BR", "Configurações", "Sistema"),
+                Triple("ja-JP", "設定", "システム"),
+                Triple("ko-KR", "설정", "시스템"),
+                Triple("id-ID", "Setelan", "Sistem"),
+                Triple("de-DE", "Einstellungen", "System"),
+                Triple("es-ES", "Ajustes", "Sistema"),
+                Triple("it-IT", "Impostazioni", "Sistema"),
+                Triple("fr-FR", "Paramètres", "Système"),
+                Triple("hi-IN", "सेटिंग", "सिस्टम"),
                 Triple("zh-CN", "设置", "跟随系统"),
                 Triple("zh-TW", "設定", "跟隨系統"),
                 Triple("zh-Hans", "设置", "跟随系统"),
                 Triple("zh-Hant", "設定", "跟隨系統"),
                 Triple("zh-HK", "設定", "跟隨系統"),
-                Triple("fr-CA", "Paramètres", "Suivre le système"),
+                Triple("fr-CA", "Paramètres", "Système"),
             )
         for ((tag, settings, system) in cases) {
             val resources = resourcesFor(tag)
@@ -125,33 +125,28 @@ class LocalizedResourcesTest {
     }
 
     @Test
-    fun replyDurationUsesEachLanguagePatternForBothCompoundUnits() {
+    fun replyDurationUsesEachLanguagePatternForTheCompoundUnit() {
         val cases =
             listOf(
-                Triple("en-US", "1 hr 29 min", "1 min 24 sec"),
-                Triple("de-DE", "1 h 29 min", "1 min 24 s"),
-                Triple("es-ES", "1 h 29 min", "1 min 24 s"),
-                Triple("fr-FR", "1\u00A0h\u00A029\u00A0min", "1\u00A0min\u00A024\u00A0s"),
-                Triple("hi-IN", "1 घं॰ 29 मि॰", "1 मि॰ 24 से॰"),
-                Triple("id-ID", "1 jam 29 menit", "1 menit 24 detik"),
-                Triple("it-IT", "1 h 29 min", "1 min 24 s"),
-                Triple("ja-JP", "1時間29分", "1分24秒"),
-                Triple("ko-KR", "1시간 29분", "1분 24초"),
-                Triple("pt-BR", "1 h 29 min", "1 min 24 s"),
-                Triple("zh-Hans", "1 小时 29 分钟", "1 分钟 24 秒"),
-                Triple("zh-Hant", "1 小時 29 分鐘", "1 分鐘 24 秒"),
+                "en-US" to "1 hr 29 min",
+                "de-DE" to "1 h 29 min",
+                "es-ES" to "1 h 29 min",
+                "fr-FR" to "1\u00A0h\u00A029\u00A0min",
+                "hi-IN" to "1 घं॰ 29 मि॰",
+                "id-ID" to "1 jam 29 menit",
+                "it-IT" to "1 h 29 min",
+                "ja-JP" to "1時間29分",
+                "ko-KR" to "1시간 29분",
+                "pt-BR" to "1 h 29 min",
+                "zh-Hans" to "1 小时 29 分钟",
+                "zh-Hant" to "1 小時 29 分鐘",
             )
-        for ((tag, hoursAndMinutes, minutesAndSeconds) in cases) {
+        for ((tag, hoursAndMinutes) in cases) {
             val resources = resourcesFor(tag)
             assertEquals(
                 tag,
                 hoursAndMinutes,
                 formatWorkDuration(resources, WorkDuration(1, 29, 0)),
-            )
-            assertEquals(
-                tag,
-                minutesAndSeconds,
-                formatWorkDuration(resources, WorkDuration(0, 1, 24)),
             )
         }
     }
@@ -159,15 +154,15 @@ class LocalizedResourcesTest {
     @Test
     fun replyDurationOmitsZeroTrailingUnitsAndKeepsTheElapsedSuffixAttachedInJapanese() {
         val resources = resourcesFor("ja-JP")
-        assertEquals("0秒", formatWorkDuration(resources, WorkDuration(0, 0, 0)))
+        assertEquals("1秒", formatWorkDuration(resources, WorkDuration(0, 0, 1)))
         assertEquals("46秒", formatWorkDuration(resources, WorkDuration(0, 0, 46)))
         assertEquals("1分", formatWorkDuration(resources, WorkDuration(0, 1, 0)))
         assertEquals("2時間", formatWorkDuration(resources, WorkDuration(2, 0, 0)))
         assertEquals(
-            "1分24秒作業中",
+            "1分作業中",
             resources.getString(
                 R.string.conversation_work_elapsed,
-                formatWorkDuration(resources, WorkDuration(0, 1, 24)),
+                formatWorkDuration(resources, WorkDuration(0, 1, 0)),
             ),
         )
     }

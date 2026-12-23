@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -356,10 +357,11 @@ fun LiveTransitionContent(
     val animate = !rememberReducedMotion() && enabled
     // Keep the editor mounted when sharing becomes available after the first send.
     val enter =
-        if (animate) fadeIn(tween(enterMillis, enterDelayMillis, OkouMotion.Enter))
+        if (animate) fadeIn(tween(enterMillis, enterDelayMillis, OkouMotion.decelerate))
         else EnterTransition.None
     val exit =
-        if (animate) fadeOut(tween(exitMillis, easing = OkouMotion.Exit)) else ExitTransition.None
+        if (animate) fadeOut(tween(exitMillis, easing = OkouMotion.accelerate))
+        else ExitTransition.None
     val transitioning = transition.isRunning || transition.currentState != transition.targetState
     // Keep stationary wrap-sized overlays (such as the floating destination chip) unclipped.
     val container =
@@ -414,8 +416,8 @@ fun LiveTransitionVisibility(
     transition.AnimatedVisibility(
         visible = { !it },
         modifier = modifier,
-        enter = fadeIn(tween(enterMillis, enterDelayMillis, OkouMotion.Enter)),
-        exit = fadeOut(tween(exitMillis, easing = OkouMotion.Exit)),
+        enter = fadeIn(tween(enterMillis, enterDelayMillis, OkouMotion.decelerate)),
+        exit = fadeOut(tween(exitMillis, easing = OkouMotion.accelerate)),
     ) {
         val maxLifecycle =
             when {

@@ -2,7 +2,6 @@
 <resources>
     <string name="chat_connector_member_approval">Approva l’account del connettore</string>
     <string name="chat_connector_member_scope">L’approvazione vale per questo account in tutte le chat dell’area di lavoro.</string>
-    <string name="chat_connector_review_permissions">Verifica le autorizzazioni del connettore</string>
     <string name="chat_connector_permission_count">Autorizzazioni richieste: %1$d</string>
     <string name="chat_connector_review">Verifica</string>
     <string name="chat_connector_currently_allowed">Attualmente consentito</string>

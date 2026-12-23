@@ -150,7 +150,11 @@ data class RemoteDeviceDirectoryUiState(
                     RemoteDeviceHostLiveState.Offline
                 else -> RemoteDeviceHostLiveState.Unavailable
             }
-        return RemoteDeviceHostPresence(state = state, lastSeenAt = bestLastSeen)
+        return RemoteDeviceHostPresence(
+            state = state,
+            lastSeenAt = bestLastSeen,
+            osVersion = statuses.firstNotNullOfOrNull { it.osVersion },
+        )
     }
 
     fun isOnline(device: RemoteDeviceItem): Boolean =
@@ -500,6 +504,16 @@ class RemoteDeviceDirectoryModel(
     fun onExternalChange() {
         mutableState.update { it.copy(directoryConfirmedAt = null) }
         directoryRead.refresh()
+    }
+
+    /** Reads the directory and asks the computer's hosts again, whatever was answered before. */
+    fun checkConnection(deviceId: String) {
+        if (!canLoad()) return
+        onExternalChange()
+        mutableState.value
+            .deviceById(deviceId)
+            ?.takeUnless { it.sharedWithMe }
+            ?.let { refreshDeviceHostPresences(it, force = true) }
     }
 
     fun dismissFeedback(receipt: FeedbackReceipt<RemoteDeviceDetailFeedback>) {

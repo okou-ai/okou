@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.artifacts.ArtifactDocumentActions
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
@@ -15,7 +14,6 @@ import ai.okou.android.artifacts.MessageArtifact
 import ai.okou.android.artifacts.PreviewTarget
 import ai.okou.android.artifacts.icon
 import ai.okou.android.artifacts.inlineImageSource
-import ai.okou.android.artifacts.label
 import ai.okou.android.artifacts.messageArtifactIdentity
 import ai.okou.android.artifacts.messageArtifactLink
 import ai.okou.android.artifacts.parseMessageArtifact
@@ -24,15 +22,9 @@ import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberDestinationResumed
-import ai.okou.android.restoreFocusIfKeyboard
 import android.graphics.Bitmap
-import androidx.compose.foundation.Image as ComposeImage
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,20 +37,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -269,7 +251,6 @@ internal class ReplyMarkdown(
         compactReply: Boolean,
         code: ConversationCodeBody?,
         restoreLinkReply: (() -> Unit)?,
-        onHighlightedContainer: Boolean = false,
     ) =
         key(messageId) {
             val blocks = parsed[index]
@@ -307,7 +288,7 @@ internal class ReplyMarkdown(
                 compactReply,
                 findImage,
                 code = code,
-                parentHighlighted = whole?.target?.highlighted == true || onHighlightedContainer,
+                parentHighlighted = whole?.target?.highlighted == true,
             )
         }
 }
@@ -433,7 +414,6 @@ internal fun HistoryMarkdown(
     actionContext: ConversationActionContext? = null,
     restoreLinkReply: (() -> Unit)? = null,
     readOnlyLabels: Boolean = false,
-    onHighlightedContainer: Boolean = false,
 ) {
     val readOnlyImageLabel =
         if (readOnlyLabels) stringResource(ArtifactsR.string.artifact_image) else null
@@ -462,7 +442,6 @@ internal fun HistoryMarkdown(
         compactReply,
         code,
         restoreLinkReply,
-        onHighlightedContainer,
     )
 }
 
@@ -706,84 +685,6 @@ private fun ConversationMarkdownActionCard(
                     }
                 },
                 unavailable = inlineText,
-            )
-        }
-    }
-}
-
-@Composable
-internal fun MessageArtifactCard(
-    artifact: ReplyArtifact,
-    turnKey: String,
-    actions: ChatArtifactActions,
-    imageKey: String? = null,
-) {
-    val inputMode = LocalInputModeManager.current
-    val (link, title) = artifact
-    val gallery = actions.openInlineImage
-    val focusKey =
-        if (gallery != null && imageKey != null) imageKey else artifact.turnFocusKey(turnKey)
-    val interactive = LocalDestinationInteractive.current
-    val latestInteractive by rememberUpdatedState(interactive)
-    val resumed = rememberDestinationResumed()
-    val restoreFocus =
-        actions.restored.takeIf { interactive && resumed && actions.restoreKey == focusKey }
-    val kind = artifact.kind
-    val colors = MaterialTheme.colorScheme
-    val focus = remember { FocusRequester() }
-    val restore =
-        if (restoreFocus == null) Modifier
-        else
-            Modifier.focusRequester(focus).onGloballyPositioned {
-                if (latestInteractive && focus.restoreFocusIfKeyboard(inputMode)) restoreFocus()
-            }
-    ConversationResourceCard(
-        Modifier.conversationFrame(),
-        contentModifier = restore,
-        onClick = { (gallery ?: actions.open)(link, focusKey) },
-    ) { cardContent ->
-        ConversationResourceCardHeader(
-            modifier = cardContent,
-            leading = {
-                val visualCard = kind == ArtifactKind.Image || kind == ArtifactKind.Video
-                val leading =
-                    if (visualCard)
-                        Modifier.size(32.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.surfaceContainerHigh)
-                    else Modifier.size(20.dp)
-                val images = actions.images
-                val thumbnail =
-                    if (visualCard && images != null) {
-                        val thumbnailSource = remember(link) { inlineImageSource(link) ?: link }
-                        remember(images, actions.threadId, thumbnailSource) {
-                                images.observeThumbnail(actions.threadId, thumbnailSource)
-                            }
-                            .collectAsStateWithLifecycle(
-                                images.thumbnail(actions.threadId, thumbnailSource),
-                            )
-                            .value
-                    } else null
-                Box(leading, contentAlignment = Alignment.Center) {
-                    if (thumbnail != null) {
-                        ComposeImage(
-                            remember(thumbnail) { thumbnail.asImageBitmap() },
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                        )
-                    } else {
-                        Icon(painterResource(kind.icon()), null, Modifier.size(20.dp))
-                    }
-                }
-            },
-            trailing = { ConversationResourceCardTrailingIcon(UiR.drawable.okou_ic_chevron_right) },
-        ) {
-            ConversationResourceCardTitle(title)
-            Text(
-                stringResource(kind.label()),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
             )
         }
     }

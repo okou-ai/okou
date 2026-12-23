@@ -6,12 +6,18 @@ import ai.okou.android.OkouTypography
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyStateDefaults
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
 import ai.okou.android.releaseLatches
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withTestFontScale
 import android.content.Intent
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.AbstractApplier
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Composition
+import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -46,6 +52,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -175,7 +182,7 @@ class PersonalInstructionsSettingsTest {
             compose.onNodeWithContentDescription("Chats").assertExists()
             compose.openChatListSettings()
             compose
-                .onNodeWithText("Personal Instructions")
+                .onNodeWithText("Personal instructions")
                 .performScrollTo()
                 .assertIsDisplayed()
                 .performSemanticsAction(SemanticsActions.OnClick)
@@ -201,7 +208,7 @@ class PersonalInstructionsSettingsTest {
     fun loadingLeavesSettingsUsableAndBackgroundUpdatesPreserveSelectionAndSave() {
         compose.onNodeWithContentDescription("Chats").assertExists()
         compose.openChatListSettings()
-        compose.onNodeWithText("Display mode").assertExists()
+        compose.onNodeWithText("Appearance").assertExists()
         openInstructionsRow()
         compose.waitUntilExactlyOneExists(hasContentDescription("Loading Instructions…"), 5_000)
         val model = currentModel()
@@ -341,7 +348,7 @@ class PersonalInstructionsSettingsTest {
         pressBack()
         discard.performClick()
         input.assertDoesNotExist()
-        compose.onNodeWithText("Display mode").assertExists()
+        compose.onNodeWithText("Appearance").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithContentDescription("Chats").assertExists()
     }
@@ -366,9 +373,11 @@ class PersonalInstructionsSettingsTest {
                 .assertIsDisplayed()
                 .assertTextEquals(app.getString(UiR.string.chat_list_first_load_failed))
         val failureStyle = failureNode.textLayoutResult().layoutInput.style
-        assertEquals(OkouTypography.titleMedium.fontSize, failureStyle.fontSize)
-        assertEquals(OkouTypography.titleMedium.lineHeight, failureStyle.lineHeight)
-        assertEquals(OkouTypography.titleMedium.letterSpacing, failureStyle.letterSpacing)
+        // A failed read titles itself as the shared empty state does (iOS Body, medium).
+        val sharedTitle = readWithOkouType { OkouEmptyStateDefaults.titleStyle }
+        assertEquals(sharedTitle.fontSize, failureStyle.fontSize)
+        assertEquals(sharedTitle.lineHeight, failureStyle.lineHeight)
+        assertEquals(sharedTitle.letterSpacing, failureStyle.letterSpacing)
         assertEquals(FontWeight.Medium, failureStyle.fontWeight)
         placeholder.assertDoesNotExist()
         save.assertIsNotEnabled()
@@ -508,7 +517,7 @@ class PersonalInstructionsSettingsTest {
     }
 
     private fun openInstructionsRow() =
-        compose.onNodeWithText("Personal Instructions").performScrollTo().performClick()
+        compose.onNodeWithText("Personal instructions").performScrollTo().performClick()
 
     private fun awaitState(
         model: PersonalInstructionsModel,
@@ -552,5 +561,31 @@ class PersonalInstructionsSettingsTest {
                 failures += error
             }
         }
+    }
+
+    /** Reads a theme-dependent value under the app's type, outside the activity's composition. */
+    private fun <T> readWithOkouType(read: @Composable () -> T): T {
+        var value: T? = null
+        val recomposer = Recomposer(EmptyCoroutineContext)
+        val composition = Composition(NoNodeApplier(), recomposer)
+        try {
+            composition.setContent { MaterialTheme(typography = OkouTypography) { value = read() } }
+        } finally {
+            composition.dispose()
+            recomposer.cancel()
+        }
+        return checkNotNull(value)
+    }
+
+    private class NoNodeApplier : AbstractApplier<Unit>(Unit) {
+        override fun insertTopDown(index: Int, instance: Unit) = Unit
+
+        override fun insertBottomUp(index: Int, instance: Unit) = Unit
+
+        override fun remove(index: Int, count: Int) = Unit
+
+        override fun move(from: Int, to: Int, count: Int) = Unit
+
+        override fun onClear() = Unit
     }
 }

@@ -72,6 +72,9 @@ class InlineArtifactImages(
     private val unavailableEntry = Entry(InlineImageState(InlineImageStatus.Unavailable), null)
     private val reads = mutableMapOf<InlineImageRequest, Job>()
 
+    /** The result cards' covers, dropped and read again with the pictures of the same chats. */
+    val covers = MessageArtifactCovers(service, scope, onFailure)
+
     private fun uploadedPreviewEntry(source: String): Pair<InlineImageState, MemoryCache.Key>? {
         if (source in denied.value) return null
         val key = service.uploadedPreviewMemoryKey(source) ?: return null
@@ -386,6 +389,7 @@ class InlineArtifactImages(
         discardActive: Boolean = true,
         clearUploadedPreviews: Boolean = discardActive && threadIds == null,
     ) {
+        covers.invalidate(threadIds, discard = discardActive)
         val removed =
             (entries.keys + reads.keys).filter {
                 threadIds == null || it.threadId in threadIds
@@ -417,6 +421,7 @@ class InlineArtifactImages(
     }
 
     fun revalidate(excluding: Set<String>) {
+        covers.revalidate(excluding)
         refresh((entries.keys + reads.keys).filterNot { it.threadId in excluding })
     }
 
@@ -428,6 +433,7 @@ class InlineArtifactImages(
     }
 
     fun revisit(threadId: String) {
+        covers.revisit(threadId)
         if (denied.value.isNotEmpty()) {
             val retained = entries.keys.groupBy { it.source }
             denied.value =

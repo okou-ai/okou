@@ -4,7 +4,9 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
+import ai.okou.android.OkouTypography
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.hasTableCopy
 import ai.okou.android.historyEventWire
 import ai.okou.android.resolvePalette
 import ai.okou.android.textLayoutResult
@@ -32,8 +34,9 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -41,7 +44,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -60,8 +62,10 @@ import org.robolectric.annotation.GraphicsMode
 class ConversationShareMessageTest {
     @get:Rule val compose = createComposeRule()
 
+    private val type = OkouTypography
+
     @Test
-    fun assistantMarkdownPreservesReadableLabelsAndKeepsSelectionRowToggleable() {
+    fun assistantMarkdownPreservesReadableLabelsWithoutLinksInLightAndDarkThemes() {
         val markdown =
             """
             Read the [release notes](https://example.org/releases), <https://example.org/changelog>, [](https://example.org/docs), [previous thread](/chats/11111111-2222-3333-4444-555555555555), and [mail draft](/mail/drafts/draft-1).
@@ -93,15 +97,10 @@ class ConversationShareMessageTest {
                 sourceSeqId = 2L,
             )
         var dark by mutableStateOf(false)
-        var selected by mutableStateOf(false)
 
         compose.setContent {
             OkouTheme(dark = dark) {
-                ConversationShareChoice(
-                    message,
-                    selected = selected,
-                    onClick = { selected = !selected },
-                )
+                ConversationShareMessage(message)
             }
         }
 
@@ -139,9 +138,7 @@ class ConversationShareMessageTest {
         for (label in listOf("Spec", "Flow", "Note", "Nested")) {
             compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
         }
-        compose
-            .onNodeWithContentDescription("Copy table", useUnmergedTree = true)
-            .assertDoesNotExist()
+        compose.onNode(hasTableCopy, useUnmergedTree = true).assertDoesNotExist()
         compose
             .onNodeWithTag("conversation_markdown_quote", useUnmergedTree = true)
             .assertIsDisplayed()
@@ -153,10 +150,10 @@ class ConversationShareMessageTest {
             "(/mail/",
         )
 
-        fun assertAssistantForeground(isDark: Boolean, isSelected: Boolean) {
+        fun assertAssistantForeground(isDark: Boolean) {
             val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
             assertEquals(
-                if (isSelected) palette.onSecondaryContainer else palette.onSurface,
+                palette.onSurface,
                 compose
                     .onNodeWithText(linksLine, useUnmergedTree = true)
                     .textLayoutResult()
@@ -166,19 +163,38 @@ class ConversationShareMessageTest {
             )
         }
 
-        val row = compose.onNodeWithTag("conversation_share_choice_reply-markdown")
-        row.assertIsOff()
-        assertAssistantForeground(isDark = false, isSelected = false)
-        compose.onNodeWithText(linksLine, useUnmergedTree = true).performClick()
-        row.assertIsOn()
-        assertAssistantForeground(isDark = false, isSelected = true)
+        assertAssistantForeground(isDark = false)
         compose.runOnIdle { dark = true }
-        assertAssistantForeground(isDark = true, isSelected = true)
-        compose.onNodeWithText("Spec", useUnmergedTree = true).performClick()
-        row.assertIsOff()
-        assertAssistantForeground(isDark = true, isSelected = false)
-        compose.onNodeWithText(imagesLine, useUnmergedTree = true).performClick()
-        row.assertIsOn()
+        assertAssistantForeground(isDark = true)
+    }
+
+    @Test
+    fun shareChoiceKeepsTheMessageInPlaceAndTogglesAsOneNamedRow() {
+        val message =
+            shareMessage(
+                "choice",
+                HistoryRole.Assistant,
+                textBlock("Read the [plan](https://example.org/plan)."),
+            )
+        var selected by mutableStateOf(false)
+        compose.setContent {
+            OkouTheme {
+                ConversationShareChoice(message, selected, onClick = { selected = !selected })
+            }
+        }
+
+        val row =
+            compose.onNode(
+                hasContentDescription("Okou", substring = true) and
+                    hasContentDescription("plan", substring = true) and
+                    isToggleable(),
+            )
+        val bounds = row.assertIsOff().getUnclippedBoundsInRoot()
+        // The message is only shown: its links belong to the row's one tap target.
+        compose.onNodeWithText("Read the", substring = true).assertDoesNotExist()
+        row.performClick().assertIsOn()
+        assertEquals(bounds, row.getUnclippedBoundsInRoot())
+        row.performClick().assertIsOff()
     }
 
     @Test
@@ -204,9 +220,9 @@ class ConversationShareMessageTest {
         val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose.onNodeWithText("First update.").assertIsDisplayed()
         compose.onNodeWithText("Second update.").assertIsDisplayed()
-        assertStyledText("summary.pdf", 14.sp, palette.onSurfaceVariant)
-        assertStyledText("Design doc", 12.sp, palette.onSurfaceVariant)
-        assertStyledText("Reference", 12.sp, palette.onSurfaceVariant)
+        assertStyledText("summary.pdf", type.bodyMedium.fontSize, palette.onSurfaceVariant)
+        assertStyledText("Design doc", type.bodySmall.fontSize, palette.onSurfaceVariant)
+        assertStyledText("Reference", type.bodySmall.fontSize, palette.onSurfaceVariant)
         compose.onNodeWithText("Hidden error").assertDoesNotExist()
         compose.onNodeWithText("Hidden unsupported").assertDoesNotExist()
     }
@@ -266,8 +282,8 @@ class ConversationShareMessageTest {
         val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose.onNodeWithText("Review spec.md before release").assertIsDisplayed()
         compose.onNodeWithText("spec.md").assertDoesNotExist()
-        assertStyledText("Reference", 12.sp, palette.onSurfaceVariant)
-        assertStyledText("brief.pdf", 14.sp, palette.onSurfaceVariant)
+        assertStyledText("Reference", type.bodySmall.fontSize, palette.onSurfaceVariant)
+        assertStyledText("brief.pdf", type.bodyMedium.fontSize, palette.onSurfaceVariant)
         assertEquals(
             1,
             compose
@@ -304,31 +320,27 @@ class ConversationShareMessageTest {
             )
 
         var dark by mutableStateOf(false)
-        var selected by mutableStateOf(false)
 
         compose.setContent {
             OkouTheme(dark = dark) {
-                ConversationShareChoice(
-                    message,
-                    selected = selected,
-                    onClick = { selected = !selected },
-                )
+                ConversationShareMessage(message)
             }
         }
 
-        fun assertHierarchyAndColors(isDark: Boolean, isSelected: Boolean) {
+        fun assertHierarchyAndColors(isDark: Boolean) {
             val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
-            val expectedForeground =
-                if (isSelected) palette.onSecondaryContainer else palette.onSurface
-            val expectedMuted =
-                if (isSelected) palette.onSecondaryContainer else palette.onSurfaceVariant
 
             assertSubstringsAbsent("launch-plan.md")
-            assertStyledText("Ship on Tuesday.", 14.sp, expectedMuted, useUnmergedTree = true)
+            assertStyledText(
+                "Ship on Tuesday.",
+                type.bodyMedium.fontSize,
+                palette.onSurfaceVariant,
+                useUnmergedTree = true,
+            )
             assertStyledText(
                 "Check checklist.md first.",
-                16.sp,
-                expectedForeground,
+                type.bodyLarge.fontSize,
+                palette.onSurface,
                 useUnmergedTree = true,
             )
             compose
@@ -336,21 +348,9 @@ class ConversationShareMessageTest {
                 .assertIsDisplayed()
         }
 
-        val row = compose.onNodeWithTag("conversation_share_choice_user-feedback")
-        row.assertIsOff()
-        assertHierarchyAndColors(isDark = false, isSelected = false)
-
-        // Tapping the quoted feedback toggles the whole row rather than being consumed.
-        compose.onNodeWithText("Ship on Tuesday.", useUnmergedTree = true).performClick()
-        row.assertIsOn()
-        assertHierarchyAndColors(isDark = false, isSelected = true)
-
+        assertHierarchyAndColors(isDark = false)
         compose.runOnIdle { dark = true }
-        assertHierarchyAndColors(isDark = true, isSelected = true)
-
-        compose.runOnIdle { selected = false }
-        row.assertIsOff()
-        assertHierarchyAndColors(isDark = true, isSelected = false)
+        assertHierarchyAndColors(isDark = true)
     }
 
     @Test
@@ -371,32 +371,21 @@ class ConversationShareMessageTest {
         assertEquals("Original quote\n/review\nplan.v2.jpg", blocks.userSummaryText())
         assertEquals("original", blocks.first().attachment?.id)
         assertFalse(message.hasIncompleteSharePreview())
-        var selecting by mutableStateOf(true)
-        compose.setContent {
-            OkouTheme {
-                if (selecting) ConversationShareChoice(message, false, { selecting = false })
-                else ConversationShareMessage(message)
-            }
+        compose.setContent { OkouTheme { ConversationShareMessage(message) } }
+        for (label in
+            listOf("Review plan\nBefore publishing", "/review", "plan.v2.annotated.png")) {
+            compose
+                .onNodeWithText(label, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .assertHasNoClickAction()
         }
-        fun checkContent() {
-            for (label in
-                listOf("Review plan\nBefore publishing", "/review", "plan.v2.annotated.png")) {
-                compose
-                    .onNodeWithText(label, useUnmergedTree = true)
-                    .assertIsDisplayed()
-                    .assertHasNoClickAction()
-            }
-            assertSubstringsAbsent(
-                "Original quote",
-                "plan.v2.jpg",
-                "marked",
-                "redact",
-                "private/SKILL.md",
-            )
-        }
-        checkContent()
-        compose.onNodeWithTag("conversation_share_choice_input").performClick()
-        checkContent()
+        assertSubstringsAbsent(
+            "Original quote",
+            "plan.v2.jpg",
+            "marked",
+            "redact",
+            "private/SKILL.md",
+        )
     }
 
     @Test
@@ -427,7 +416,7 @@ class ConversationShareMessageTest {
         compose.setContent {
             OkouTheme {
                 Column {
-                    ConversationShareChoice(mail, selected = true, onClick = {})
+                    ConversationShareMessage(mail)
                     ConversationShareMessage(attachment)
                 }
             }
@@ -444,7 +433,7 @@ class ConversationShareMessageTest {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h780dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun longWorkspacePathWrapsLiterallyWithoutTakingOverTheSelectionGesture() {
+    fun longWorkspacePathWrapsLiterallyWithoutALink() {
         val path = "notes/" + "abcdefghij".repeat(6) + "/[draft].md"
         val document =
             Json.parseToJsonElement(
@@ -452,24 +441,20 @@ class ConversationShareMessageTest {
             )
         val message =
             HistoryMessage("path", "run", HistoryRole.User, projectUserMessageBlocks(document))
-        var selected by mutableStateOf(false)
+        var dark by mutableStateOf(false)
         compose.setContent {
             CompositionLocalProvider(
                 LocalDensity provides Density(LocalDensity.current.density, 2f),
             ) {
-                OkouTheme(dark = selected) {
-                    ConversationShareChoice(message, selected, onClick = { selected = !selected })
-                }
+                OkouTheme(dark = dark) { ConversationShareMessage(message) }
             }
         }
-        val row = compose.onNodeWithTag("conversation_share_choice_path")
-        row.assertIsOff()
         val label = compose.onNodeWithText("@$path", useUnmergedTree = true)
         val layout = label.assertIsDisplayed().assertHasNoClickAction().textLayoutResult()
         assertTrue(layout.lineCount > 1)
         assertFalse(layout.hasVisualOverflow)
         assertTrue(layout.layoutInput.text.getLinkAnnotations(0, path.length + 1).isEmpty())
-        row.performClick().assertIsOn()
+        compose.runOnIdle { dark = true }
         label.assertIsDisplayed().assertHasNoClickAction()
     }
 
@@ -506,7 +491,7 @@ class ConversationShareMessageTest {
                 OkouTheme(dark = false) {
                     Box(Modifier.width(320.dp).testTag("compact_share_container")) {
                         Column {
-                            ConversationShareChoice(feedbackMessage, selected = true, onClick = {})
+                            ConversationShareMessage(feedbackMessage)
                             ConversationShareMessage(assistantMessage)
                         }
                     }
@@ -560,7 +545,7 @@ class ConversationShareMessageTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun selectedShareChoiceUsesPairedKeyboardFocusOutlineColor() {
+    fun shareChoiceShowsItsKeyboardFocusWhetherOrNotItIsSelected() {
         val message =
             HistoryMessage(
                 id = "focus-choice",
@@ -611,7 +596,7 @@ class ConversationShareMessageTest {
 
         compose.runOnIdle { selected = true }
         row.assertIsFocused()
-        assertOutlineColor(palette.onSecondaryContainer)
+        assertOutlineColor(palette.onSurface)
     }
 
     private fun shareMessage(
@@ -637,7 +622,7 @@ class ConversationShareMessageTest {
         HistoryBlock(HistoryBlockKind.Attachment, "", title = title)
 
     private fun referenceBlock(title: String? = null, inline: HistoryInlineReference? = null) =
-        HistoryBlock(HistoryBlockKind.Reference, "", title = title, inlineReference = inline)
+        HistoryBlock(HistoryBlockKind.Reference, "{}", title = title, inlineReference = inline)
 
     private fun feedbackBlock(
         quote: String,

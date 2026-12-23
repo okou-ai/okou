@@ -4,13 +4,20 @@ import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
+import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
+import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsPickerRow
 import ai.okou.android.SettingsRadioSheet
+import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
+import ai.okou.android.WorkspaceMenu
+import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.auth.initialTimezone
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.feature.settings.R
 import ai.okou.android.resolvePalette
 import androidx.compose.foundation.background
@@ -19,6 +26,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -26,7 +34,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -60,27 +67,46 @@ fun MemberPreferencesSettings(
     val colorTheme = state?.colorTheme ?: cachedPreferences?.colorTheme ?: MemberColorTheme.DEFAULT
     val systemDark = isSystemInDarkTheme()
     val dark = theme.toUiThemeMode().resolveDark(systemDark)
-    SettingsSection(stringResource(R.string.settings_appearance_group)) {
+    SettingsSection(stringResource(R.string.settings_preferences)) {
         SettingsGroup {
             val appearanceTitle = stringResource(R.string.appearance)
             val colorTitle = stringResource(R.string.preference_color_theme)
-            SettingsPickerRow(
-                appearanceTitle,
-                value = stringResource(appearanceLabel(theme)),
-                leading = { SettingsIcon(R.drawable.ic_brightness_6) },
-                enabled = state != null,
-            ) { dismiss ->
-                if (state == null) return@SettingsPickerRow
-                SettingsRadioSheet(
-                    appearanceTitle,
-                    dismiss,
-                    options = MemberTheme.entries,
-                    selected = state.theme,
-                    label = ::appearanceLabel,
-                    onSelect = model::selectTheme,
-                )
+            // iOS Appearance is a pop-up value picker; Android opens it as a themed menu at the
+            // row's trailing edge.
+            Box {
+                SettingsMenuTrigger(
+                    enabled = state != null,
+                    menu = { expanded, dismiss ->
+                        WorkspaceMenu(
+                            expanded = expanded && state != null,
+                            items =
+                                MemberTheme.entries.map { option ->
+                                    WorkspaceMenuItem(
+                                        stringResource(appearanceLabel(option)),
+                                        selected = option == state?.theme,
+                                        key = option.name,
+                                    ) {
+                                        dismiss()
+                                        model?.selectTheme(option)
+                                    }
+                                },
+                            close = dismiss,
+                            showSelectedOnOpen = true,
+                        )
+                    },
+                ) { triggerModifier, open ->
+                    SettingsRow(
+                        appearanceTitle,
+                        leading = { SettingsIcon(R.drawable.ic_brightness_6) },
+                        modifier = triggerModifier,
+                        value = stringResource(appearanceLabel(theme)),
+                        onClick = open,
+                        enabled = state != null,
+                        trailingIcon = UiR.drawable.okou_ic_expand_more,
+                    )
+                }
             }
-            HorizontalDivider()
+            SettingsDivider()
             SettingsPickerRow(
                 colorTitle,
                 value = stringResource(paletteLabel(colorTheme)),
@@ -96,10 +122,7 @@ fun MemberPreferencesSettings(
                     model::selectColorTheme,
                 )
             }
-        }
-    }
-    SettingsSection(stringResource(R.string.settings_region)) {
-        SettingsGroup {
+            SettingsDivider()
             val languageTitle = stringResource(R.string.preference_language)
             val locale =
                 state?.locale
@@ -125,7 +148,7 @@ fun MemberPreferencesSettings(
                     onSelect = model::selectLocale,
                 )
             }
-            HorizontalDivider()
+            SettingsDivider()
             TimezonePicker(
                 state?.timezone
                     ?: cachedPreferences?.timezone
@@ -195,9 +218,11 @@ fun TimezoneScheduleFeedback(
         return
     Text(
         stringResource(R.string.settings_timezone_schedule_update_failed),
-        modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        modifier.fillMaxWidth().padding(horizontal = OkouListDefaults.RowEdge).semantics {
+            liveRegion = LiveRegionMode.Polite
+        },
         color = MaterialTheme.colorScheme.error,
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodySmall,
     )
 }
 
@@ -236,27 +261,28 @@ fun PaletteSelectionSheet(
         initialKey = selected.name,
         isAvailable = { name -> palettes.any { it.name == name } },
     ) { position ->
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val columns = if (maxWidth < minTwoColumnWidth || density.fontScale > 1.3f) 1 else 2
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(columns),
-                modifier = Modifier.fillMaxWidth().selectableGroup(),
-                state = scroll,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(palettes, key = { it.name }) { palette ->
-                    SettingsChoiceRow(
-                        labels[palette.ordinal],
-                        selected = palette == selected,
-                        enabled = true,
-                        onClick = {
-                            dismiss()
-                            onSelect(palette)
-                        },
-                        modifier = position(palette.name),
-                        leading = { PaletteSwatch(palette, dark) },
-                    )
+        SettingsGroup {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val columns = if (maxWidth < minTwoColumnWidth || density.fontScale > 1.3f) 1 else 2
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(columns),
+                    modifier = Modifier.fillMaxWidth().selectableGroup(),
+                    state = scroll,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(palettes, key = { it.name }) { palette ->
+                        SettingsChoiceRow(
+                            labels[palette.ordinal],
+                            selected = palette == selected,
+                            enabled = true,
+                            onClick = {
+                                dismiss()
+                                onSelect(palette)
+                            },
+                            modifier = position(palette.name),
+                            leading = { PaletteSwatch(palette, dark) },
+                        )
+                    }
                 }
             }
         }
@@ -265,8 +291,13 @@ fun PaletteSelectionSheet(
 
 @Composable
 private fun PaletteSwatch(palette: MemberColorTheme, dark: Boolean) {
-    val preview = remember(dark, palette) { resolvePalette(palette.toUiColorPalette(), dark) }
-    Box(Modifier.size(24.dp).background(preview.primary, CircleShape))
+    // The default palette's accent is Okou's amber; its Material `primary` is the ink of controls.
+    val accent =
+        remember(dark, palette) {
+            if (palette == MemberColorTheme.DEFAULT) okouColors(dark).primaryAction
+            else resolvePalette(palette.toUiColorPalette(), dark).primary
+        }
+    Box(Modifier.size(24.dp).background(accent, CircleShape))
 }
 
 private fun appearanceLabel(theme: MemberTheme): Int =

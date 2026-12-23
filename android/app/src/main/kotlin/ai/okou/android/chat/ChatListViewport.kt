@@ -1,47 +1,29 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ContentReadProgress
-import ai.okou.android.OkouMeasuredSkeletonLine
 import ai.okou.android.R
-import ai.okou.android.WithButtonFocusOutline
-import ai.okou.android.core.ui.R as UiR
-import androidx.annotation.StringRes
+import ai.okou.android.designsystem.components.actions.OkouFloatingCapsule
+import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.rememberPageBottomInset
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -58,7 +40,6 @@ private enum class ListLayer {
     Controls,
     Feedback,
     Rows,
-    Sync,
 }
 
 @Composable
@@ -67,17 +48,20 @@ internal fun ChatListViewport(
     listState: LazyListState,
     contentInset: Dp,
     contentChangeKey: Any?,
-    syncing: Boolean,
-    filter: ChatListFilter,
     newChatEnabled: Boolean,
     newChat: () -> Unit,
     feedback: @Composable () -> Unit,
+    barLeading: (@Composable () -> Unit)? = null,
+    barTrailing: (@Composable () -> Unit)? = null,
     content:
         @Composable
         (viewportHeight: Dp, bottomSpace: Dp, inlineControls: (@Composable () -> Unit)?) -> Unit,
 ) {
-    SubcomposeLayout(modifier) { bounds ->
-        val height = bounds.maxHeight
+    val bottomInset = rememberPageBottomInset()
+    SubcomposeLayout(modifier.then(bottomInset.modifier)) { bounds ->
+        // The rows run under the gesture bar; what stands over them keeps above it.
+        val inset = bottomInset.height.roundToPx()
+        val height = (bounds.maxHeight - inset).coerceAtLeast(0)
         val short = height < chatInlineFeedbackHeight().roundToPx()
         val edge = ChatPaneBottomInset.roundToPx()
         val gap = 8.dp.roundToPx()
@@ -87,16 +71,17 @@ internal fun ChatListViewport(
             if (short) null
             else
                 subcompose(ListLayer.Controls) {
-                        Box(
+                        ChatListBottomBar(
                             Modifier.zIndex(1f).fillMaxWidth().padding(horizontal = contentInset),
-                            contentAlignment = Alignment.CenterEnd,
-                        ) {
-                            NewChatAction(newChatEnabled, newChat)
-                        }
+                            newChatEnabled,
+                            newChat,
+                            barLeading,
+                            barTrailing,
+                        )
                     }
                     .single()
                     .measure(columnBounds)
-        val actionTop = bounds.maxHeight - edge - (floating?.height ?: 0)
+        val actionTop = height - edge - (floating?.height ?: 0)
         val feedbackBottom = (if (short) height - gap else actionTop - gap).coerceAtLeast(0)
         val feedbackLayer =
             subcompose(ListLayer.Feedback) { Box(Modifier.zIndex(2f)) { feedback() } }
@@ -104,39 +89,32 @@ internal fun ChatListViewport(
                 .measure(loose.copy(maxHeight = feedbackBottom))
         val feedbackTop = feedbackBottom - feedbackLayer.height
         // Reserve scroll space for the persistent action. Feedback covers the rows independently.
-        val reserve = ((floating?.let { edge + it.height } ?: 0) + gap).toDp()
+        val reserve = (inset + (floating?.let { edge + it.height } ?: 0) + gap).toDp()
         val inline: (@Composable () -> Unit)? =
             if (short) {
                 {
-                    Box(
+                    ChatListBottomBar(
                         Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        contentAlignment = Alignment.CenterEnd,
-                    ) {
-                        NewChatAction(newChatEnabled, newChat)
-                    }
+                        newChatEnabled,
+                        newChat,
+                        barLeading,
+                        barTrailing,
+                    )
                 }
             } else null
         val rows =
             subcompose(ListLayer.Rows) {
                     KeepLazyListEndInView(listState, reserve, height, short, contentChangeKey)
-                    content(height.toDp(), reserve, inline)
-                }
-                .single()
-                .measure(columnBounds)
-        val progress =
-            subcompose(ListLayer.Sync) {
-                    Box {
-                        key(filter) {
-                            ContentReadProgress(R.string.chat_syncing, visible = syncing)
-                        }
+                    // One row rests open at a time; scrolling the list closes it.
+                    ProvideSwipeRowGroup(listState) {
+                        content(height.toDp(), reserve, inline)
                     }
                 }
                 .single()
-                .measure(loose.copy(maxWidth = rows.width))
+                .measure(columnBounds)
         layout(bounds.maxWidth, bounds.maxHeight) {
             val rowsLeft = (bounds.maxWidth - rows.width) / 2
             rows.placeRelative(rowsLeft, 0)
-            progress.placeRelative(rowsLeft, 0)
             floating?.placeRelative((bounds.maxWidth - floating.width) / 2, actionTop)
             feedbackLayer.placeRelative((bounds.maxWidth - feedbackLayer.width) / 2, feedbackTop)
         }
@@ -164,54 +142,35 @@ internal fun KeepLazyListEndInView(
     }
 }
 
+/**
+ * The inbox's thumb-reach bar, as on iOS: the account (Settings) on the leading edge, the "New
+ * message" capsule filling the middle, and search on the trailing edge.
+ */
 @Composable
-private fun NewChatAction(enabled: Boolean, onClick: () -> Unit) {
-    val icon: @Composable () -> Unit = {
-        Icon(painterResource(R.drawable.ic_edit_square), null, Modifier.size(24.dp))
-    }
-    val title = stringResource(UiR.string.composer_new)
-    val label: @Composable () -> Unit = { Text(title) }
-    val colors = MaterialTheme.colorScheme
-    if (enabled) {
-        WithButtonFocusOutline(colors.onPrimaryContainer) {
-            ExtendedFloatingActionButton(
-                text = label,
-                icon = icon,
-                onClick = onClick,
-                modifier = Modifier.semantics { text = AnnotatedString(title) },
-            )
-        }
-        return
-    }
-    Surface(
-        onClick = onClick,
-        enabled = false,
-        modifier = Modifier.semantics { role = Role.Button },
-        shape = FloatingActionButtonDefaults.extendedFabShape,
-        color = colors.onSurface.copy(alpha = 0.12f),
-        contentColor = colors.onSurface.copy(alpha = 0.38f),
+internal fun ChatListBottomBar(
+    modifier: Modifier,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    leading: (@Composable () -> Unit)?,
+    trailing: (@Composable () -> Unit)?,
+) {
+    val title = stringResource(R.string.chat_new_message)
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.md),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.widthIn(min = 80.dp).heightIn(min = 56.dp).padding(start = 16.dp, end = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            icon()
-            androidx.compose.material3.ProvideTextStyle(MaterialTheme.typography.labelLarge, label)
-        }
-    }
-}
-
-@Composable
-internal fun ChatListSkeleton(@StringRes loadingLabel: Int = R.string.chat_loading) {
-    val label = stringResource(loadingLabel)
-    val textMeasurer = rememberTextMeasurer()
-    Column(Modifier.semantics { contentDescription = label }) {
-        val widths = listOf(.56f, .70f, .44f)
-        repeat(6) { index ->
-            ListItem(modifier = Modifier.fillMaxWidth().testTag("chat_list_skeleton_row")) {
-                OkouMeasuredSkeletonLine(widths[index % widths.size], textMeasurer)
-            }
-        }
+        leading?.invoke()
+        OkouFloatingCapsule(
+            icon = R.drawable.ic_edit_square,
+            label = title,
+            onClick = onClick,
+            enabled = enabled,
+            modifier =
+                Modifier.weight(1f).testTag("chat_list_new_chat").semantics {
+                    text = AnnotatedString(title)
+                },
+        )
+        trailing?.invoke()
     }
 }

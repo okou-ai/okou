@@ -6,7 +6,6 @@ import ai.okou.android.artifacts.ArtifactChatReturnChannel
 import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.artifactPreviewTransition
-import ai.okou.android.chat.ChatDraftPreviewTarget
 import ai.okou.android.chat.ChatDraftPreviewVisit
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
@@ -20,7 +19,6 @@ import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.ProjectMovePicker
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.projectMoveDestinations
 import ai.okou.android.chat.rememberListedChat
 import ai.okou.android.chat.rowActions
 import ai.okou.android.state.ConversationLinkReturn
@@ -222,7 +220,6 @@ internal sealed interface WorkspaceDetailPage {
         val link: String,
         val threadId: String? = null,
         val visit: ArtifactPreviewVisit? = null,
-        val opensImage: Boolean = false,
     ) : WorkspaceDetailPage
 
     data class DraftPreview(
@@ -282,18 +279,22 @@ internal fun workspaceDetailTransition(
                 to.linkDepth < from.linkDepth -> WorkspacePageDirection.Pop
                 else -> return null
             }
-    val image =
-        if (direction == WorkspacePageDirection.Push) destination.opensImageViewer()
-        else source.opensImageViewer()
-    return artifactPreviewTransition(direction, image)
+    val moving = if (direction == WorkspacePageDirection.Push) destination else source
+    return if (moving.isPreview) artifactPreviewTransition(direction)
+    else WorkspacePageTransition(direction)
 }
 
-private fun WorkspaceDetailPage.opensImageViewer(): Boolean =
-    when (this) {
-        is WorkspaceDetailPage.InlineArtifact -> opensImage
-        is WorkspaceDetailPage.DraftPreview -> visit.target is ChatDraftPreviewTarget.Images
-        else -> false
-    }
+private val WorkspaceDetailPage.isPreview: Boolean
+    get() =
+        when (this) {
+            is WorkspaceDetailPage.InlineArtifact,
+            is WorkspaceDetailPage.DraftPreview -> true
+            is WorkspaceDetailPage.Hub -> kind == HubDetailKind.Artifact
+            is WorkspaceDetailPage.Main,
+            is WorkspaceDetailPage.Find,
+            is WorkspaceDetailPage.Resources,
+            is WorkspaceDetailPage.FullCode -> false
+        }
 
 /**
  * Transient pending return signal delivered to the active artifact document after popping back from
@@ -510,8 +511,8 @@ internal fun WorkspaceChatMovePicker(
             threadId !in list.pendingRowActions
     ) {
         ProjectMovePicker(
-            list.projectMoveDestinations(chat),
-            canMoveOutside = chat.projectId != null,
+            list.projects.filter { it.archived != true },
+            currentProjectId = chat.projectId,
             dismiss = dismiss,
             move = move,
             nameProject = nameProject,

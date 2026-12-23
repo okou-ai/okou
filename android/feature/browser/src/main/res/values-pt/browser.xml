@@ -8,13 +8,11 @@
     <string name="conversation_browser_allow_failed">Não foi possível permitir o acesso ao navegador na nuvem.</string>
     <string name="conversation_browser_allowed">Acesso ao navegador na nuvem permitido</string>
     <string name="conversation_browser_session_title">Navegador na nuvem</string>
-    <string name="conversation_browser_session_live">Ao vivo</string>
     <string name="conversation_browser_session_stopped">Parado</string>
     <string name="conversation_browser_session_authorization">Autorização necessária</string>
     <string name="conversation_browser_session_read_failed">Não foi possível carregar os detalhes do navegador.</string>
     <string name="conversation_browser_session_loading">Carregando os detalhes do navegador…</string>
     <string name="browser_input_title">Pedido de dados do navegador</string>
-    <string name="browser_input_enter">Introduzir dados</string>
     <string name="browser_input_apply">Aplicar dados</string>
     <string name="browser_input_expired">Este pedido de dados do navegador expirou.</string>
     <string name="browser_input_write_failed">Não foi possível atualizar o pedido. Tente novamente.</string>
@@ -46,4 +44,8 @@
     <string name="browser_input_choose_date">Escolher data</string>
     <string name="browser_input_choose_time">Escolher hora</string>
     <string name="browser_input_picker_confirm">Selecionar</string>
+    <string name="browser_input_website">Site</string>
+    <string name="browser_input_private_note">Os valores são preenchidos diretamente no formulário do navegador e nunca são enviados ao chat.</string>
+    <string name="browser_input_requested">Dados solicitados</string>
+    <string name="conversation_browser_session_open">Ao vivo · Abrir visualizador</string>
 </resources>

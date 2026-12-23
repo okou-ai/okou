@@ -118,7 +118,7 @@ class ModelUsageUiTest {
         compose.activityRule.scenario.recreate()
         compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
         compose.openChatListSettings()
-        compose.waitUntilExactlyOneExists(hasText("Model accounts"), 10_000)
+        compose.waitUntilExactlyOneExists(hasText("Subscriptions"), 10_000)
         compose.onNodeWithText("Model usage").assertDoesNotExist()
         assertTrue(app.fixture.modelUsageReads.isEmpty())
     }

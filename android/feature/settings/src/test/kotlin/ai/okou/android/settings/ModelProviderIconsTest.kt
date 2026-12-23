@@ -88,7 +88,7 @@ class ModelProviderIconsTest {
     }
 
     @Test
-    fun modelPickerRowsRenderLeadingBrandIconsAcrossProvidersAndLargeFont() {
+    fun modelListGroupsModelsUnderTheirCompanyAtEveryFontSize() {
         val width = mutableIntStateOf(400)
         val fontScale = mutableFloatStateOf(1.0f)
         val choices =
@@ -114,6 +114,8 @@ class ModelProviderIconsTest {
                 val focused = remember { mutableStateOf<String?>(null) }
                 val backFocus = remember { FocusRequester() }
                 ModelPickerContent(
+                    page = ModelPickerPage.Models,
+                    openPage = {},
                     choices = choices,
                     selectedId = selectedId.value,
                     effort = null,
@@ -128,15 +130,20 @@ class ModelProviderIconsTest {
         }
 
         val labels =
-            listOf("Okou", "GPT 5.6 Sol", "Claude Sonnet 5", "Gemini 4 Neon", "GPT Pro Restricted")
+            listOf("Okou", "GPT 5.6 Sol", "GPT Pro Restricted", "Claude Sonnet 5", "Gemini 4 Neon")
         for (label in labels) {
             val row = compose.onNode(hasText(label) and isSelectable())
-            assertLeadingIconRow(
-                label = label,
-                row = row,
-                textNode = compose.onNodeWithText(label, useUnmergedTree = true),
-                verifyNoContentDescription = true,
-            )
+            // The company's mark leads its section header, so a row is text alone on the row edge.
+            val textLeft =
+                compose
+                    .onNodeWithText(label, useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+                    .left
+            assertEquals(label, 16f, (textLeft - row.getUnclippedBoundsInRoot().left).value, 1f)
+            assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
+        }
+        for (company in listOf("ChatGPT / Codex", "Claude Code", "Google AI")) {
+            compose.onNode(hasText(company) and isHeading()).assertExists()
         }
         compose
             .onNode(hasText("GPT 5.6 Sol") and isSelectable())
@@ -180,7 +187,6 @@ class ModelProviderIconsTest {
                 label = title,
                 row = row,
                 textNode = compose.onNode(dialogSelectableText(title), useUnmergedTree = true),
-                verifyNoContentDescription = true,
             )
         }
     }
@@ -297,15 +303,12 @@ class ModelProviderIconsTest {
         label: String,
         row: SemanticsNodeInteraction,
         textNode: SemanticsNodeInteraction,
-        verifyNoContentDescription: Boolean = false,
     ) {
         val rowBounds = row.getUnclippedBoundsInRoot()
         val textBounds = textNode.getUnclippedBoundsInRoot()
-        // 16dp start padding + 20dp SettingsIcon + 12dp row gap = 48dp.
-        assertEquals(label, 48f, (textBounds.left - rowBounds.left).value, 1f)
-        if (verifyNoContentDescription) {
-            assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
-        }
+        // 16dp start padding + 28dp leading slot (iOS rowLeadingSlot) + 12dp row gap = 56dp.
+        assertEquals(label, 56f, (textBounds.left - rowBounds.left).value, 1f)
+        assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
     }
 
     @Composable
@@ -370,8 +373,8 @@ class ModelProviderIconsTest {
         val headingBounds = heading.getUnclippedBoundsInRoot()
         val textBounds =
             compose.onNodeWithText(title, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        // 16dp ModelAccountProviderIcon + 8dp SettingsSection heading gap = 24dp.
-        assertEquals(title, 24f, (textBounds.left - headingBounds.left).value, 1f)
+        // 20dp ModelAccountProviderIcon (iOS providerMark) + 8dp heading gap = 28dp.
+        assertEquals(title, 28f, (textBounds.left - headingBounds.left).value, 1f)
     }
 
     private fun renderBuiltInTools(currentImage: String, paidModels: Boolean) {

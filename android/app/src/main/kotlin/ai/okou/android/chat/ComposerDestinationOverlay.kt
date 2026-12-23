@@ -1,9 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.selectionandinput.OkouChipDefaults
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
@@ -30,10 +33,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.AlignmentLine
-import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -56,14 +56,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 
-private val CardTop = HorizontalAlignmentLine(::minOf)
-private val DestinationEnter = tween<Float>(OkouMotion.Short4, easing = OkouMotion.Enter)
-private val DestinationExit = tween<Float>(OkouMotion.Short4, easing = OkouMotion.Exit)
+private val DestinationEnter = tween<Float>(OkouMotion.chromeMillis, easing = OkouMotion.decelerate)
+private val DestinationExit = tween<Float>(OkouMotion.chromeMillis, easing = OkouMotion.accelerate)
 private val DestinationGap = 6.dp
-private val CardAnchor = Modifier.layout { measurable, constraints ->
-    val card = measurable.measure(constraints)
-    layout(card.width, card.height, mapOf(CardTop to 0)) { card.placeRelative(0, 0) }
-}
+private const val DestinationDisabledAlpha = 0.38f
 
 internal data class ComposerDestination(
     val name: String,
@@ -71,6 +67,8 @@ internal data class ComposerDestination(
     val endInset: Dp = 0.dp,
     val onSelect: (() -> Unit)? = null,
     val selectionEnabled: Boolean = true,
+    /** False for a chat outside every project, which is not a place to send to. */
+    val isProject: Boolean = true,
 )
 
 @Composable
@@ -85,7 +83,7 @@ internal fun composerDestinationHeadroom(interactive: Boolean = false): Dp {
 @Composable
 internal fun ComposerDestinationOverlay(
     destination: ComposerDestination?,
-    composer: @Composable (cardAnchor: Modifier) -> Unit,
+    composer: @Composable () -> Unit,
 ) {
     val reduceMotion = rememberReducedMotion()
     val visible = destination != null
@@ -104,7 +102,7 @@ internal fun ComposerDestinationOverlay(
     val pivotX = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 0f else 1f
     Layout(
         content = {
-            composer(if (label != null) CardAnchor else Modifier)
+            composer()
             if (label != null) {
                 DestinationChip(
                     label,
@@ -124,17 +122,14 @@ internal fun ComposerDestinationOverlay(
         val card = measurables[0].measure(constraints)
         val labelWidth = (card.width - (label?.endInset ?: 0.dp).roundToPx()).coerceAtLeast(0)
         val destinationLabel = measurables.getOrNull(1)?.measure(Constraints(maxWidth = labelWidth))
-        val cardTop = if (destinationLabel != null) card[CardTop] else AlignmentLine.Unspecified
-        // The scroller reports the card's top, which can extend above its clipped viewport.
+        // The composer wraps its rows, so its own top is theirs. Asking a scroller for an alignment
+        // line would also leave the root positions of the nodes inside it out of date.
         layout(card.width, card.height) {
             card.placeRelative(0, 0)
-            if (destinationLabel != null && cardTop != AlignmentLine.Unspecified) {
-                val visibleCardTop = cardTop.coerceAtLeast(0)
-                destinationLabel.placeRelative(
-                    0,
-                    visibleCardTop - destinationLabel.height - DestinationGap.roundToPx(),
-                )
-            }
+            destinationLabel?.placeRelative(
+                0,
+                -destinationLabel.height - DestinationGap.roundToPx(),
+            )
         }
     }
 }
@@ -148,7 +143,10 @@ private fun DestinationChip(
     val select = destination.onSelect
     val picker = select.takeIf { visible }
     val enabled = picker != null && destination.selectionEnabled
-    val label = "${stringResource(R.string.composer_send_to)} ${destination.name}"
+    val label =
+        if (destination.isProject)
+            "${stringResource(R.string.composer_send_to)} ${destination.name}"
+        else destination.name
     val accessibility =
         if (picker != null) {
             val focusRequester = remember { FocusRequester() }
@@ -173,7 +171,26 @@ private fun DestinationChip(
             // decorative too.
             Modifier.clearAndSetSemantics { hideFromAccessibility() }
         }
-    val defaults = InputChipDefaults.inputChipColors()
+    // Branded like iOS `OkouChip`: a flat capsule in the web directory's `gray-50` with a
+    // `gray-400` hairline; the chosen destination reads in the text colour, its glyphs muted.
+    val tokens = LocalOkouColors.current.tokens
+    val defaults =
+        InputChipDefaults.inputChipColors(
+            selectedContainerColor = tokens.gray50,
+            selectedLabelColor = tokens.foreground,
+            selectedLeadingIconColor = tokens.mutedForeground,
+            selectedTrailingIconColor = tokens.mutedForeground,
+        )
+    val edge = tokens.gray400
+    val border =
+        InputChipDefaults.inputChipBorder(
+            enabled = enabled,
+            selected = true,
+            selectedBorderColor = edge,
+            disabledSelectedBorderColor =
+                if (picker != null) edge.copy(alpha = DestinationDisabledAlpha) else edge,
+            selectedBorderWidth = OkouSpace.hairline,
+        )
     val colors =
         if (picker != null) defaults
         else
@@ -189,7 +206,14 @@ private fun DestinationChip(
             InputChip(
                 selected = true,
                 onClick = { if (enabled) picker() },
-                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                label = {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 modifier = modifier.testTag("composer_destination").then(accessibility),
                 enabled = enabled,
                 leadingIcon = destination.icon?.let { icon -> { DestinationIcon(icon) } },
@@ -197,7 +221,9 @@ private fun DestinationChip(
                     if (select != null) {
                         { DestinationIcon(UiR.drawable.okou_ic_expand_more) }
                     } else null,
+                shape = OkouChipDefaults.Shape,
                 colors = colors,
+                border = border,
             )
         }
     }

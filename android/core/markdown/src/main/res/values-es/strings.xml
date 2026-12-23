@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_code_generic">Código</string>
-    <string name="conversation_mermaid_show_source">Ver código fuente</string>
-    <string name="conversation_mermaid_hide_source">Ocultar código fuente</string>
     <string name="conversation_mermaid_unavailable">No se pudo mostrar este diagrama</string>
     <string name="conversation_mermaid_diagram">Diagrama de Mermaid</string>
     <string name="conversation_mermaid_open">Abrir diagrama de Mermaid</string>
@@ -19,4 +16,7 @@
     <string name="conversation_table">Tabla</string>
     <string name="conversation_task_completed">Completado</string>
     <string name="conversation_task_incomplete">Sin completar</string>
+    <string name="conversation_mermaid_caption">Diagrama</string>
+    <string name="conversation_mermaid_source">Código del diagrama</string>
+    <string name="conversation_mermaid_copy_source">Copiar código del diagrama</string>
 </resources>

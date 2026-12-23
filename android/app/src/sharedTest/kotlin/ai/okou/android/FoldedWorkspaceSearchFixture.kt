@@ -42,7 +42,7 @@ internal class FoldedWorkspaceSearchFixture(chats: ChatListApiFixture) {
             ),
         )
         val matches =
-            listOf(searchResult(otherHit, otherHitSequence), searchResult(indexedBody, hitSequence))
+            listOf(searchResult(indexedBody, hitSequence), searchResult(otherHit, otherHitSequence))
                 .joinToString(",")
         chats.searchMessages = { request ->
             if (request.requestUrl?.queryParameter("keyword") == keyword) {

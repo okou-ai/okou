@@ -2,11 +2,12 @@
 
 ## Links and trusted actions
 
-Render inline links in underlined `bodyLarge` `Primary` with a `2dp` focus
-outline and native text-link interaction. Recognize Markdown links and bare
-`http(s)` URLs or trusted platform relative paths outside code blocks and
-inline code spans, respecting CJK/Unicode delimiters and trimming trailing
-prose punctuation without stripping signature characters.
+Render inline links in the `link` blue at the surrounding text size, without an
+underline, with a `2dp` focus outline and native text-link interaction.
+Recognize Markdown links and bare `http(s)` URLs or trusted platform relative
+paths outside code blocks and inline code spans, respecting CJK/Unicode
+delimiters and trimming trailing prose punctuation without stripping signature
+characters.
 
 - **Streaming bare URLs:** Hold a bare URL at the active stream tail as plain
   text until a clear boundary arrives (whitespace, unmatched closing delimiter,
@@ -41,10 +42,9 @@ Within one reply, leave `8dp` between adjacent cards and `12dp` between a
 card and text. Use the same spacing across saved workflow cards, Markdown
 content and artifact cards retained from collapsed work.
 
-Artifact, mail draft, and Cloud Browser preview cards share one container:
-`Surface`, `16dp` corners, `1dp` `OutlineVariant` border, `0dp` elevation,
-full reply width (capped at `480dp` when showing a screenshot or diagram
-frame), single clickable target with ripple and `2dp` focus outline.
+Artifact, mail draft, and saved workflow cards share one container: `Surface`,
+`16dp` corners, `1dp` `OutlineVariant` border, `0dp` elevation, full reply
+width, single clickable target with ripple and `2dp` focus outline.
 
 - **Header:** `>= 60dp` tall, `12dp` horizontal / `8dp` vertical padding, `8dp`
   gaps, `20dp` leading icon or `32 × 32dp` thumbnail (`8dp` corners on
@@ -57,6 +57,28 @@ frame), single clickable target with ripple and `2dp` focus outline.
 - **Cold-start cached history:** Reserve valid standalone mail and Cloud
   Browser card slots with the `250ms` static skeleton (no open action) until
   workspace access settles.
+
+### Result cards
+
+Draw every result a reply names with the shared `OkouResultCard`,
+`OkouResultTile` and `OkouImageStack`, for a file the user attached and for one
+Okou made.
+
+- **Covered results:** A website, slides, a PDF or a document leads with a
+  `16:9` cover over its title and one supporting line that names the kind, the
+  format and the size (`Slides · PPTX · 2.3 MB`); a website shows its address
+  instead (`Website · lumina.okou.app`), unless the title already is that
+  address. Take the shape from the link itself, so the row height never changes
+  when a preview arrives.
+- **Cover states:** Draw the preview the artifact list already receives. Show
+  the loading ground while it loads, the kind's glyph when there is no preview,
+  and a retry action when the preview failed. Opening the result never depends
+  on the cover.
+- **Other files:** A spreadsheet, data file, archive, database, audio or text
+  file is the compact card without a cover.
+- **Pictures and videos:** Use the fixed `200 × 180dp` tile that fits the whole
+  picture on a neutral ground. Loading and failure keep that size; a failed
+  tile says so and retries on tap. Consecutive pictures form a stack.
 
 ### Workflow recaps
 
@@ -96,21 +118,27 @@ workflows, unidentified recaps and earlier runs intact.
 
 ## Conversation action cards
 
-Inline approval and action cards (and failure recovery cards) share one
-container: `Surface`, `1dp` `OutlineVariant`, `12dp` corners, `16dp` horizontal
-/ `12dp` vertical padding, `titleMedium` heading, wrapping `bodyMedium` body
-and status.
+A request in a reply is a summary card, as iOS draws it: a `16dp` glyph, the
+title, and one supporting line of `status · subject` that ends with an ellipsis,
+so the transcript keeps its height while a status changes. The whole card is
+one target with a disclosure chevron. It decides nothing itself. Use
+`ConversationApprovalCard` with `ConversationApprovalSheet`; the few cards that
+stay inline (a confirmation without fields, a single required choice, an Options
+preview, the Gmail attachment picker and failure recovery) use
+`ConversationActionCard`.
 
-- **Actions & modals:** Place inline actions `8dp` below content (`8dp`
-  wrapping gaps): filled `Button` first, secondary `OutlinedButton` after.
-  Standalone review panels use the
-  [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
-  with end-aligned footers (`Cancel` before primary confirmation, `8dp` gaps).
-  Open at most one card overlay/panel at a time (sharing one exclusive lock
-  across builtin connectors, custom connectors, and mail reconnects); keep
-  live status active if the card scrolls offscreen; leaving the chat closes
-  overlays and discards unsent form drafts while submitted writes/verifications
-  may still settle.
+- **Approval sheet:** Group the facts in inset sections: the status with the
+  glyph and color of its tone, then key-value rows, then the reason in full.
+  Pin the actions below the scrolling content, the confirming action filled and
+  last, the others outlined, sharing one row when every label fits and stacked
+  full width otherwise. Close the sheet with its header button, Back or a
+  swipe; closing never answers the request. Block closing only while an account
+  selection is being saved.
+- **One sheet at a time:** Requests with a draft of their own (Cloud Browser
+  input, forms, banking accounts, permission batches) keep the exclusive lock
+  they share with connector and mail reconnects. Keep live status active if the
+  card scrolls offscreen; leaving the chat closes the sheet and discards unsent
+  form drafts while submitted writes and verifications may still settle.
 - **Loading & status semantics:** First uncached reads stay blank until `250ms`
   then show a static skeleton bar with a localized accessibility label;
   refreshes keep usable details visible. Use `OnSurfaceVariant` for
@@ -142,18 +170,15 @@ and status.
 ## Cloud Browser session preview
 
 Promote trusted current-chat browser session links (bare or Markdown, outside
-tables) to a [resource card](#conversation-resource-cards) (`480dp` max width,
-leading `language`, trailing `24dp` `chevron_right` in `OnSurfaceVariant` when
-opening in the [authenticated in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview),
-or `20dp` `open_in_new` when falling back to Custom Tabs) with a fixed `16:10`
-`SurfaceContainerHigh` screenshot frame beneath the header.
+tables) to a summary card (`480dp` max width, `language` glyph) with the live
+page under its heading in a fixed `16:10` frame.
 
-- Status roles: `Primary` for `Live`, `Error` for `Authorization required`,
-  `OnSurfaceVariant` for `Stopped` and `Couldn’t load browser details.` (no
-  manual retry button).
+- Name the state in the supporting line: `Live · Open viewer`, `Stopped`,
+  `Authorization required`, or `Couldn’t load browser details.` (no manual
+  retry button). A session without a screenshot is the heading alone.
 - Fade newly loaded screenshots in over `150ms` decelerating (immediate at
-  reduced motion) without animating frame size; a missing/failed screenshot
-  keeps the placeholder without changing session status.
+  reduced motion) without animating frame size; a missing or failed screenshot
+  does not change the session status.
 - Refresh mounted cards on foreground return (including returning from the
   authenticated in-app WebView), session updates, and realtime resync without
   acquiring a viewer, extending leases, or resuming runs. Tapping opens the
@@ -163,35 +188,34 @@ or `20dp` `open_in_new` when falling back to Custom Tabs) with a fixed `16:10`
 
 ## Remote device access
 
-Show trusted current-chat remote-device requests in an
-[action card](#conversation-action-cards) displaying device name, requested
-service scope (`Run commands`, `Access files`, `Forward any reachable TCP
-port`, `Remote desktop`, `Resources`) or unified Mac access summary, and
-wrapping request reason. Display URL-declared service scopes immediately while
-the directory loads to keep card layout stable.
+Show trusted current-chat remote-device requests as a
+[summary card](#conversation-action-cards) with the device name. Its sheet
+lists the requested service scope (`Run commands`, `Access files`, `Forward any
+reachable TCP port`, `Remote desktop`, `Resources`) or the unified Mac access
+summary, and the full request reason. Until the directory loads, the card reads
+`Loading request…` at its final height and does not open. When a refresh fails
+after another outcome, the sheet adds `Couldn’t check this request.` under that
+outcome, since it explains the disabled action.
 
 - **Single requests:** When multiple policy-allowed durations are available (or
   a previously chosen duration is no longer allowed after policy tightening),
   show the shared `Access duration` selector row (`1 hour`, `24 hours`,
   `7 days`, `14 days`, `30 days`, `Always`, constrained by device limits;
-  persisted in the card model across scroll-off) inline with `Allow` and
-  `Cancel` (in-session dismiss); when only `1 hour` is allowed and selected,
+  persisted in the card model across scroll-off) in the sheet, with `Allow` and
+  `Cancel` (in-session dismiss) in its footer; when only `1 hour` is allowed and selected,
   omit the selector and show `Allow for 1 hour` and `Cancel`. Keep submitting
   state (`Allowing access…`) active across post-approval refresh until
   confirmed, then show `Access allowed` or send the optional follow-up. If an
   active grant already exists with no recorded follow-up, offer `Continue`.
-- **Batch requests:** Show the device and
-  permission counts with the `250ms` skeleton while loading, then a filled
-  `Review` button opening the
-  [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
-  through the single-overlay host (grouping entries by device with `titleMedium`
-  device headings, `titleSmall` operation scopes, reasons, granted badges,
-  in-body `Access duration`, and a pinned `Cancel` / `Allow` or `Continue`
-  footer with reserved status height and focus restoration on close).
+- **Batch requests:** Show the device and permission counts on the card. Its
+  sheet, held by the single-overlay host, has one section per device under the
+  device's name, with each operation, its reason and whether it is already
+  allowed, then `Access duration`, and `Allow` or `Continue` in the footer.
+  Closing the sheet returns focus to the card.
 - **Offline computers:** Treat an owned computer as offline only if it has
   at least one desktop connection and all its connections are confirmed
   offline. Keep the device, scope, reason and duration visible. Show a disabled
-  `Offline` action for a single request. Keep `Review` available for a batch,
+  `Offline` action for a single request. Keep a batch open to review,
   mark each affected permission `Offline` and disable the entire grant, even
   in an already open panel. Keep the selected duration and restore eligible
   actions in place when the computer reconnects.
@@ -210,47 +234,48 @@ the directory loads to keep card layout stable.
 
 ## Connector and permission requests
 
-- **Builtin & custom connect/reconnect cards:** Show connector name, brand mark
-  (custom connectors render validated custom icons with a deterministic
-  monogram fallback), account display name + distinct email/username, and
-  `Reauthorization required` when unhealthy. A healthy default account (or
-  connected managed integration) allows continuing directly (or shows
-  `Connected` when no follow-up exists). Unhealthy accounts open the
-  connector authorization panel (supporting OAuth, automatic, manual with
-  protected secret entry and in-memory cleanup on dismissal, and no-sign-in
-  modes; integration-managed connectors whose reconnect is unsupported render
-  targeted reconnect cards as `Action unavailable`).
-- **Member-wide access:** Explain workspace scope before approval (removing the
-  scope note once confirmed or recorded), offer the shared `Access duration`
-  selector (`1 hour`, `24 hours`, `7 days`, `Always`, persisted in the approval
-  store across scroll-off and aligned flush with inline card content), and offer
-  `Continue` if the current policy already allows the account.
-- **Single & batch firewall permissions:** Show connector, permission, optional
-  method/path/reason, and current explicit decisions. Batch reviews group
-  unique valid entries by connector in the shared adaptive panel (any malformed
-  entry renders the batch `Action unavailable`). Allow requests offer the shared
-  `Access duration` selector row (`ListItem` padding in panels, stacking the
-  selected value below `Access duration` in narrow or large-text layouts without
-  hiding the label) opening the `244dp` anchored duration menu (`1 hour`,
-  `24 hours`, `7 days`, `Always`; omitted on deny requests). Retain confirmed
-  groups across partial-save retries, keep duration editable until the first
-  group saves, show local expiry for active grants, disable confirm during
+- **Builtin & custom connect/reconnect cards:** Name the connector, then the
+  account and what a tap does (`Connect account`, `Reconnect`, `Continue`) in
+  the supporting line, adding `Reconnect required` when the account is
+  unhealthy. The card itself is the action. A healthy default account (or
+  connected managed integration) continues directly (or shows `Connected` when
+  no follow-up exists). Unhealthy accounts open the connector authorization
+  panel (supporting OAuth, automatic, manual with protected secret entry and
+  in-memory cleanup on dismissal, and no-sign-in modes; integration-managed
+  connectors whose reconnect is unsupported render targeted reconnect cards as
+  `Action unavailable`).
+- **Member-wide access:** The sheet names the service and the account, and
+  explains the workspace scope under the shared `Access duration` selector
+  (`1 hour`, `24 hours`, `7 days`, `Always`, persisted in the approval store
+  across scroll-off) until access is confirmed or recorded. Offer `Continue` if
+  the current policy already allows the account.
+- **Single & batch firewall permissions:** The card shows the connector and the
+  permission, or how many permissions a batch asks for; its sheet shows the
+  optional method, path and reason, and the current explicit decisions. A batch
+  groups unique valid entries by connector (any malformed entry renders the
+  batch `Action unavailable`). Allow requests offer the shared `Access duration`
+  row (stacking the selected value below its label in narrow or large-text
+  layouts without hiding the label) opening the `244dp` anchored duration menu
+  (`1 hour`, `24 hours`, `7 days`, `Always`; omitted on deny requests). Retain
+  confirmed groups across partial-save retries, keep duration editable until the
+  first group saves, show local expiry for active grants, disable confirm during
   policy refreshes, close to `Action unavailable` if a target connector
   disappears, and show `Request saved` for follow-up-free requests while all
-  decisions still match (restoring `Review` if any timed grant expires).
+  decisions still match (asking for confirmation again if any timed grant
+  expires).
 
 ## Personal banking access
 
-Show `Personal banking access`, the requested purpose verbatim, and
-`Read-only access · Automation runs off` in an action card (unavailable if
-disabled, malformed, or cross-chat).
+Show `Personal banking access` as a
+[summary card](#conversation-action-cards) with the current state and the
+requested purpose (unavailable if disabled, malformed, or cross-chat). The sheet
+repeats the purpose verbatim with `Read-only access · Automation runs off`.
 
-- `Connect bank` opens Mastercard Data Connect in Custom Tabs (never embedding
+- `Connect bank`, in the sheet, opens Mastercard Data Connect in Custom Tabs (never embedding
   credentials), refreshing status on return (`Waiting for bank connection…`
   while pending; `Connect bank` stays usable to restart abandoned visits;
   healthy accounts remain selectable while another institution needs repair).
-- `Select accounts` / `Manage` opens a
-  [mixed form sheet](../shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
+- With accounts to manage, the card opens the approval sheet directly,
   listing repair notices, healthy account checkboxes, and the duration selector
   (`1 hour`, `24 hours`, `7 days` default, `30 days`). New requests start
   unchecked; `Change` prefills healthy accounts only while the current grant is
@@ -264,10 +289,13 @@ disabled, malformed, or cross-chat).
 
 ## Cloud Browser input requests
 
-Show destination website origin, title, and reason with `Enter input` and
-`Cancel`. `Enter input` opens a
+Show the request title and state on a
+[summary card](#conversation-action-cards). While input is wanted, the card
+opens a
 [mixed form sheet](../shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
-(`Cancel` / `Apply`) populated from live page controls (text, numbers
+with the website origin, the reason and a pinned `Cancel request` / `Apply`
+footer; in any other state it opens the approval sheet with those facts. The
+form is populated from live page controls (text, numbers
 normalizing leading decimal points, native date/time pickers + text, selects,
 radios, checkboxes respecting disabled options, range, color presets in `24dp`
 `Outline` circles inside `48dp` targets with high-contrast `18dp` checkmarks
@@ -306,9 +334,9 @@ Ordinary and provider forms use these controls.
 - **No fields:** `Submit` and `Decline` on the card.
 - **Single required choice (`<= 4` options):** Labeled native radio rows on the
   card (`Submit` disabled until selected; submits exact chosen value).
-- **Larger forms:** `Answer` opens a
+- **Larger forms:** A [summary card](#conversation-action-cards) opens a
   [mixed form sheet](../shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
-  (`Cancel` / `Submit`) supporting strings, numbers, choices, checkboxes, and
+  (`Decline to answer` / `Submit`, with `Cancel request` below) supporting strings, numbers, choices, checkboxes, and
   native date/date-time pickers (applying device time-zone offsets).
 - `Decline` or `Decline to answer` refuses the request. `Cancel request`
   dismisses it without answering. Neither sends field values. Show

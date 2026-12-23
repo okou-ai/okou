@@ -138,7 +138,7 @@ class ForYouSingleShotReadRetryTest {
         runCurrent()
         model.shown("live")
         runCurrent()
-        model.act("live", ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, false, "first"))
+        model.act("live", ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, "first"))
         runCurrent()
         assertEquals(listOf("first"), feedback)
 
@@ -151,7 +151,7 @@ class ForYouSingleShotReadRetryTest {
         model.load()
         runCurrent()
         model.shown("live")
-        model.act("live", ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, false, "second"))
+        model.act("live", ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, "second"))
         runCurrent()
         assertEquals(2, reads)
         assertEquals(listOf("first", "second"), feedback)
