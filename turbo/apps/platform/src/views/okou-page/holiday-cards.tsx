@@ -13,25 +13,24 @@ import { TEMPLATE_CARD } from "./template-card.tsx";
 
 export function holidayAsset(file: string) {
   return platformStaticAssetUrl(
-    `views/okou-page/assets/christmas-studio-764b3a49e288/${file}`,
+    `views/okou-page/assets/christmas-studio-4a07ef8449fc/${file}`,
   );
 }
 
 // North Pole Post design IDs, in display order.
 const designs = [
   [8, "The Holiday Issue", "圣诞杂志封面"],
-  [18, "By the Fire", "壁炉旁"],
+  [2, "A Little Snow", "飘雪水晶球"],
   [3, "Bear Hugs", "小熊的拥抱"],
   [21, "Kitten Post", "小猫来信"],
-  [2, "A Little Snow", "飘雪水晶球"],
-  [0, "The Tree Incident", "圣诞树疑案"],
   [11, "On the Tree", "树上的照片"],
+  [0, "The Tree Incident", "圣诞树疑案"],
   [5, "Jingle Disco", "圣诞舞会"],
+  [4, "After Dark", "平安夜邀请函"],
   [6, "The Bookshop", "冬日书店"],
   [16, "Christmas Express", "北极列车票"],
-  [4, "After Dark", "平安夜邀请函"],
-  [12, "Gingerbread Duo", "姜饼搭档"],
   [10, "Sleigh Bells", "雪橇铃声"],
+  [12, "Gingerbread Duo", "姜饼搭档"],
   [19, "Elf of the Year", "年度小精灵"],
   [14, "Stocking Stuffers", "圣诞袜"],
   [15, "Reindeer Cam", "驯鹿合影"],

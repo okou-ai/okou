@@ -38,6 +38,9 @@ interface WebsiteProps {
   readonly signals: ComposerSignals;
 }
 
+const HOLIDAY_PAGER_TOP =
+  "top-[calc(82cqw*9/32)] @md:top-[calc((100cqw-0.75rem)*9/64)] @2xl:top-[calc((100cqw-1.5rem)*3/32)]";
+
 export function HolidayWebsites({
   sites,
   signals,
@@ -64,8 +67,8 @@ export function HolidayWebsites({
           })}
         </div>
       </RailViewport>
-      <ComposerRailPager side="back" />
-      <ComposerRailPager side="forward" />
+      <ComposerRailPager side="back" className={HOLIDAY_PAGER_TOP} />
+      <ComposerRailPager side="forward" className={HOLIDAY_PAGER_TOP} />
     </div>
   );
 }
