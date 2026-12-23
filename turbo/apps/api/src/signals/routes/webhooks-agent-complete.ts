@@ -121,7 +121,8 @@ const dispatchCompletion$ = command(
         L.error("Terminal task requires reconciliation", { runId });
       }
 
-      // Start the archive query only after handing off delivery.
+      // Hand off delivery first. Its Workflow has its own connection pool,
+      // so a slow peer warm cannot hold up the terminal notification.
       if (firstSuccessfulCompletion && result.memoryWarmSource) {
         requestIO().hint(
           set(warmCommittedMemoryPeers$, result.memoryWarmSource, signal),
