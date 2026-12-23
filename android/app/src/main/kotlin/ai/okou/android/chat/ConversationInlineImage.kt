@@ -8,6 +8,7 @@ import ai.okou.android.R
 import ai.okou.android.artifacts.AnimatedImageBadge
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.artifacts.InlineImageGrant
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageState
 import ai.okou.android.artifacts.InlineImageStatus
@@ -172,12 +173,7 @@ internal fun ConversationInlineImage(
                 label = "Inline image opacity",
             )
         val imageOpacity = if (shouldAnimate) animatedOpacity else targetOpacity
-        val description = alt.ifBlank {
-            grant?.filename
-                ?: stringResource(
-                    if (isVideo) MediaR.string.artifact_video else ArtifactsR.string.artifact_image,
-                )
-        }
+        val description = inlineMediaDescription(alt, source, grant)
         val outerArtifact = outerLink?.let { parseMessageArtifact(it)?.previewLink }
         val outer = outerLink?.let(::conversationLink)?.takeIf { links?.canOpen(it) == true }
         val action: (() -> Unit)? =
@@ -388,6 +384,19 @@ internal fun ConversationInlineImage(
             }
         }
     }
+}
+
+@Composable
+internal fun inlineMediaDescription(
+    alt: String,
+    source: String?,
+    grant: InlineImageGrant?,
+): String = alt.ifBlank {
+    grant?.filename
+        ?: stringResource(
+            if (source != null && isKnownInlineVideoSource(source)) MediaR.string.artifact_video
+            else ArtifactsR.string.artifact_image,
+        )
 }
 
 private fun isKnownInlineVideoSource(source: String): Boolean {

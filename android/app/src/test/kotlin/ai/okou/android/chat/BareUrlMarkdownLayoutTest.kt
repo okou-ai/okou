@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.InlineImageFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactCatalogModel
@@ -836,6 +837,37 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 desc("First").assertDoesNotExist()
                 assertEquals(frame, desc("Third").getUnclippedBoundsInRoot())
                 assertEquals(anchor, text("Continue reading").getUnclippedBoundsInRoot())
+            }
+        }
+    }
+
+    @Test
+    fun thumbnailsWithoutAltTextAnnounceOnlyAuthorizedNamesOrMediaTypes() {
+        ChatListApiFixture().use { api ->
+            val fixture = InlineImageFixture(api).apply { install(earlier = false) }
+            api.interceptCommandPath("/api/artifact-references/recording1.mp4") {
+                MockResponse().setResponseCode(404)
+            }
+            compose.withViewModel(
+                "thumbnail labels",
+                { ArtifactCatalogModel(api.service.artifacts) { throw it } },
+            ) { catalog ->
+                setMarkdown(
+                    "gallery",
+                    {
+                        "![](/artifacts/${fixture.readyReference}) ![](/artifacts/${fixture.deniedReference}) ![](/artifacts/recording1.mp4)"
+                    },
+                    artifacts =
+                        artifactActions(catalog.inlineImages, threadId)
+                            .copy(mediaGalleryEnabled = true),
+                    width = 240.dp,
+                )
+                text("1/3").performClick()
+                waitExists(hasContentDescription(fixture.filename) and isSelected(), 5_000)
+                node(hasContentDescription("Video") and isNotSelected()).assertIsDisplayed()
+                node(hasContentDescription("Image") and isNotSelected()).performClick()
+                waitDesc("Media thumbnails, 2 of 3")
+                node(hasContentDescription("Image") and isSelected()).assertIsDisplayed()
             }
         }
     }

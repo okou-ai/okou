@@ -8,6 +8,7 @@ import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.InlineImageRequest
+import ai.okou.android.artifacts.InlineImageState
 import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.artifacts.parseMessageArtifact
@@ -165,12 +166,7 @@ private fun GalleryPager(
         ) { index ->
             val entry = items[index]
             if (current == index) {
-                val small =
-                    checkNotNull(artifacts.images)
-                        .visibleImageState(
-                            galleryStripRequest(artifacts.threadId, entry.source),
-                            fetch = false,
-                        )
+                val small = galleryThumbnailState(entry, artifacts, fetch = false)
                 ConversationInlineImage(
                     entry.label,
                     entry.source,
@@ -189,7 +185,7 @@ private fun GalleryPager(
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
-                    GalleryThumbnail(entry, artifacts)
+                    GalleryThumbnail(galleryThumbnailState(entry, artifacts))
                 }
             }
         }
@@ -265,6 +261,8 @@ private fun GalleryStrip(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         itemsIndexed(items, key = { _, entry -> entry.focusKey }) { index, entry ->
+            val state = galleryThumbnailState(entry, artifacts)
+            val label = inlineMediaDescription(entry.label, entry.source, state?.grant)
             val border =
                 if (current == index)
                     Modifier.border(
@@ -279,7 +277,7 @@ private fun GalleryStrip(
                     .padding(4.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .semantics { contentDescription = entry.label }
+                    .semantics { contentDescription = label }
                     .selectable(
                         current == index,
                         enabled = LocalDestinationInteractive.current,
@@ -289,26 +287,27 @@ private fun GalleryStrip(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                GalleryThumbnail(entry, artifacts, crop = true)
+                GalleryThumbnail(state, crop = true)
             }
         }
     }
 }
 
-private fun galleryStripRequest(threadId: String, source: String) =
-    InlineImageRequest(threadId, source, 128, height = 128)
-
 @Composable
-private fun GalleryThumbnail(
+private fun galleryThumbnailState(
     entry: MarkdownMediaItem,
     artifacts: ChatArtifactActions,
-    crop: Boolean = false,
-) {
+    fetch: Boolean = true,
+): InlineImageState? {
     val request =
         remember(artifacts.threadId, entry.source) {
-            galleryStripRequest(artifacts.threadId, entry.source)
+            InlineImageRequest(artifacts.threadId, entry.source, 128, height = 128)
         }
-    val state = checkNotNull(artifacts.images).visibleImageState(request)
+    return checkNotNull(artifacts.images).visibleImageState(request, fetch)
+}
+
+@Composable
+private fun GalleryThumbnail(state: InlineImageState?, crop: Boolean = false) {
     val bitmap = state?.bitmap
     if (bitmap != null) {
         Image(
