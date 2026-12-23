@@ -1,10 +1,6 @@
 import { command, computed, state } from "ccstate";
 import { parsePatch } from "diff";
 import { object, string } from "zod";
-import {
-  requestNodeFs$,
-  type NodeTunnelOutcome,
-} from "../node-tunnel-transport.ts";
 import { resetSignal } from "../utils.ts";
 import type { Reader } from "./project-git.ts";
 
@@ -37,7 +33,7 @@ export function createGitReview(owner: AbortSignal) {
   const selected$ = state<{
     snapshot$: Reader["snapshot$"];
     choice: FileChoice;
-    request: Promise<NodeTunnelOutcome<unknown>>;
+    read: () => Promise<unknown>;
   } | null>(null);
   const replace$ = resetSignal();
   const select$ = command(({ set }, reader: Reader, choice: FileChoice) => {
@@ -52,7 +48,7 @@ export function createGitReview(owner: AbortSignal) {
     set(selected$, {
       snapshot$: reader.snapshot$,
       choice,
-      request: set(requestNodeFs$, reader.folder.connectionId, path, signal),
+      read: reader.fileRequest(path, signal),
     });
   });
   const selection$ = computed((get) => {
@@ -63,11 +59,11 @@ export function createGitReview(owner: AbortSignal) {
     if (!selected) {
       return null;
     }
-    const result = await selected.request;
-    if (result.kind !== "ok") {
+    const result = await selected.read();
+    if (result === null) {
       return null;
     }
-    const { text } = textSchema.parse(result.value);
+    const { text } = textSchema.parse(result);
     return { text, hunks: selected.choice.raw ? [] : parseHunks(text) };
   });
   return { selection$, select$, detail$, owner };

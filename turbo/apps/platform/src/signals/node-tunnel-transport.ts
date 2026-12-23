@@ -224,7 +224,7 @@ export const acquireControl$ = command(
 );
 
 /** Sends one `svc:fs` GET and returns the decoded JSON body. */
-export const requestNodeFs$ = command(
+const requestNodeFs$ = command(
   async (
     { set },
     connectionId: string,
@@ -260,7 +260,7 @@ export const requestNodeFs$ = command(
   },
 );
 
-async function fetchNodeJson(
+export async function fetchNodeJson(
   session: NodeTunnelSession,
   path: string,
   signal: AbortSignal,
@@ -273,7 +273,7 @@ async function fetchNodeJson(
   return { status: response.status, body: await response.json() };
 }
 
-function errorCode(body: unknown): string | undefined {
+export function errorCode(body: unknown): string | undefined {
   if (
     typeof body === "object" &&
     body !== null &&

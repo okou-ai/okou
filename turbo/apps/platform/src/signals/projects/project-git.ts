@@ -13,8 +13,18 @@ import {
 } from "../chat-page/chat-thread-pane-state.ts";
 import { threeColumnSidebarChatThreadScrollSignals } from "../chat-page/sidebar-chat-thread-scroll.ts";
 import { pwaChatThreadScrollSignals$ } from "../okou-page/pwa-chat-list.ts";
-import { acquireControl$, requestNodeFs$ } from "../node-tunnel-transport.ts";
-import { onDomEventFn, resetSignal, setLoop } from "../utils.ts";
+import {
+  acquireControl$,
+  fetchNodeJson,
+  errorCode,
+} from "../node-tunnel-transport.ts";
+import {
+  detach,
+  Reason,
+  onDomEventFn,
+  resetSignal,
+  setLoop,
+} from "../utils.ts";
 import { projects$ } from "./projects.ts";
 
 const statusSchema = object({
@@ -107,7 +117,7 @@ const openReader$ = command(({ set }, folder: Folder, parent: AbortSignal) => {
   const lifetime$ = resetSignal();
   const disconnected$ = state(false);
   const signal = set(lifetime$, parent);
-  const read = async () => {
+  const connect = async () => {
     const lease = await set(acquireControl$, folder.connectionId, signal);
     signal.throwIfAborted();
     lease.signal.addEventListener(
@@ -117,34 +127,50 @@ const openReader$ = command(({ set }, folder: Folder, parent: AbortSignal) => {
       },
       { once: true, signal },
     );
-    const query = new URLSearchParams({ path: folder.path });
-    return await set(
-      requestNodeFs$,
-      folder.connectionId,
+    return lease;
+  };
+  const connection = Promise.allSettled([connect()]);
+  function fileRequest(path: string, owner: AbortSignal) {
+    const lifetime = AbortSignal.any([owner, signal]);
+    return async () => {
+      const [result] = await connection;
+      if (result.status === "rejected") {
+        throw result.reason;
+      }
+      const lease = result.value;
+      await lease.ensureFresh();
+      lifetime.throwIfAborted();
+      const response = await fetchNodeJson(lease.session, path, lifetime);
+      return response.status === 200 ? response.body : null;
+    };
+  }
+  const query = new URLSearchParams({ path: folder.path });
+  const readStatus = async () => {
+    const [result] = await connection;
+    if (result.status === "rejected") {
+      return null;
+    }
+    return await fetchNodeJson(
+      result.value.session,
       "/v1/fs/git/status?" + query.toString(),
       signal,
     );
   };
-  const request = Promise.allSettled([read()]);
   const snapshot$ = computed(async (get): Promise<Snapshot> => {
     if (get(disconnected$)) {
       return "offline";
     }
-    const [outcome] = await request;
-    if (outcome.status === "rejected") {
+    const result = await readStatus();
+    if (!result) {
       return "offline";
     }
-    const result = outcome.value;
-    if (result.kind === "ok") {
-      return statusSchema.parse(result.value);
-    }
-    if (result.kind !== "node-error") {
-      return "offline";
+    if (result.status === 200) {
+      return statusSchema.parse(result.body);
     }
     if (result.status === 404) {
       return "unsupported";
     }
-    switch (result.code) {
+    switch (errorCode(result.body)) {
       case "not_repository": {
         return "notRepository";
       }
@@ -156,7 +182,7 @@ const openReader$ = command(({ set }, folder: Folder, parent: AbortSignal) => {
       }
     }
   });
-  return { folder, snapshot$, lifetime$ };
+  return { folder, snapshot$, lifetime$, fileRequest };
 });
 export type Reader = ReturnType<typeof openReader$.write>;
 
@@ -218,6 +244,7 @@ export const setupProjectGit$ = command(({ get, set }, signal: AbortSignal) => {
         if (!readers.has(key)) {
           const reader = set(openReader$, folder, signal);
           readers.set(key, reader);
+          detach(get(reader.snapshot$), Reason.Daemon);
           changed = true;
         }
       }
