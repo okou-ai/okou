@@ -160,6 +160,8 @@ interface FalGenerationFailure {
   readonly userInput: boolean;
   readonly providerHttpStatus?: number;
   readonly providerErrorType?: string;
+  readonly downloadMismatch?:
+    "unrecognized_location" | "conflicting_safety_message";
 }
 
 function normalizeFalFailureMessage(message: string): string {
@@ -231,9 +233,8 @@ interface FalStructuredFailureRule {
   readonly userInput: boolean;
 }
 
-// These tuples are an allowlist of sanitized diagnostics observed in Fal's
-// webhook contract. Keep all three input fields exact: content_policy_violation
-// is used for both input and generated-output moderation.
+// Keep moderation messages exact. Fal uses content_policy_violation for
+// both input and generated-output moderation.
 const FAL_STRUCTURED_FAILURE_RULES: readonly FalStructuredFailureRule[] = [
   {
     providerErrorType: "content_policy_violation",
@@ -365,6 +366,7 @@ function falFailureLocationMatches(
 
 function classifyFalFailureDiagnostic(
   diagnostic: FalFailureDiagnostic | null,
+  isDownloadRejection: boolean,
 ): FalGenerationFailure | undefined {
   if (!diagnostic) {
     return undefined;
@@ -397,7 +399,8 @@ function classifyFalFailureDiagnostic(
   const rule = FAL_STRUCTURED_FAILURE_RULES.find((candidate) => {
     return (
       candidate.providerErrorType === diagnostic.providerErrorType &&
-      normalizeFalFailureMessage(candidate.message) === diagnostic.message &&
+      (isDownloadRejection ||
+        normalizeFalFailureMessage(candidate.message) === diagnostic.message) &&
       diagnosticLocation !== undefined &&
       candidate.locations.some((location) => {
         return falFailureLocationMatches(diagnosticLocation, location);
@@ -427,8 +430,6 @@ function falGenerationFailure(
   const diagnostics = isRecord(payload.body)
     ? falFailureDetailDiagnostics(payload.body.detail)
     : [null];
-  const classifications = diagnostics.map(classifyFalFailureDiagnostic);
-  const firstClassification = classifications[0];
   const providerErrorType = diagnostics[0]?.providerErrorType;
   const evidence = {
     providerHttpStatus: payload.providerHttpStatus,
@@ -438,6 +439,15 @@ function falGenerationFailure(
       ? providerErrorType
       : undefined,
   };
+  // Fal varies the prose for 422 input downloads. Require agreement on the
+  // machine type across the envelope and check each input location separately.
+  const isDownloadRejection =
+    evidence.providerHttpStatus === 422 &&
+    evidence.providerErrorType === "file_download_error";
+  const classifications = diagnostics.map((diagnostic) => {
+    return classifyFalFailureDiagnostic(diagnostic, isDownloadRejection);
+  });
+  const firstClassification = classifications[0];
   // Specific, consistent detail wins over the outer reported status, including
   // Fal's 422 wrapper. Never choose the first entry of a mixed/unknown failure.
   if (
@@ -457,6 +467,15 @@ function falGenerationFailure(
   ) {
     return { ...FAL_PROVIDER_UNAVAILABLE_FAILURE, ...evidence };
   }
+  let downloadMismatch: FalGenerationFailure["downloadMismatch"];
+  if (isDownloadRejection) {
+    const safetyConflict = diagnostics.some((entry) => {
+      return entry?.message === FAL_OUTPUT_SAFETY_FILTER_MESSAGE;
+    });
+    downloadMismatch = safetyConflict
+      ? "conflicting_safety_message"
+      : "unrecognized_location";
+  }
   return {
     error: {
       message: "Image generation failed.",
@@ -465,6 +484,7 @@ function falGenerationFailure(
     retryPolicy: "retry_once",
     userInput: false,
     ...evidence,
+    downloadMismatch,
   };
 }
 
@@ -617,6 +637,7 @@ const postFalBuiltInGenerationWebhook$ = command(
           retryPolicy: failure.retryPolicy,
           providerHttpStatus: failure.providerHttpStatus,
           providerErrorType: failure.providerErrorType,
+          downloadMismatch: failure.downloadMismatch,
         });
       }
       return okResponse();
