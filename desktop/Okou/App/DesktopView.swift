@@ -7,6 +7,7 @@ struct DesktopView: View {
   @Environment(\.displayScale) private var displayScale
   @ObservedObject var model: DesktopModel
   @State private var showConnectionGuide = false
+  @State private var hoveringOpenOkou = false
   @State private var selectedLogId: String?
   @State private var selectedThreadFilter: LogsThreadFilter = .all
   @State private var logSearchQuery = ""
@@ -213,11 +214,7 @@ struct DesktopView: View {
   private func hero(height: CGFloat) -> some View {
     VStack(spacing: 0) {
       VStack(spacing: 0) {
-        if showConnectionGuide && model.runtime.status == "online" {
-          Image(systemName: "checkmark.circle.fill")
-            .font(.system(size: 54)).foregroundStyle(.green)
-          Text("Your Mac is connected").font(.title).padding(.top, 14)
-        } else if model.online {
+        if model.online {
           Radar().frame(width: 240, height: 240)
         } else {
           BrandImage(name: "symbol").frame(width: 108, height: 108)
@@ -241,16 +238,12 @@ struct DesktopView: View {
           }
           .font(.system(size: 12.5)).foregroundStyle(.secondary)
           .padding(.top, 6)
-          if showConnectionGuide && model.runtime.status == "online" {
-            Text("Open Okou on another device. In a chat, type @ and select this Mac.")
-              .multilineTextAlignment(.center).frame(maxWidth: 360).padding(.vertical, 16)
-            HStack {
-              Button("Open Okou") {
-                if NSWorkspace.shared.open(model.configuration.platformUrl) {
-                  showConnectionGuide = false
-                }
-              }.buttonStyle(.borderedProminent)
-              Button("Done") { showConnectionGuide = false }
+          if model.runtime.status == "online" {
+            openOkouButton.padding(.top, 24)
+            if showConnectionGuide {
+              Text("In a chat, type @ and select \(model.deviceName) to use this Mac.")
+                .font(.system(size: 13)).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center).frame(maxWidth: 360).padding(.top, 12)
             }
           }
         } else {
@@ -272,6 +265,30 @@ struct DesktopView: View {
       catch { model.error = error.localizedDescription }
     }
   }
+  private var openOkouButton: some View {
+    Button {
+      if NSWorkspace.shared.open(model.configuration.platformUrl) {
+        showConnectionGuide = false
+      } else {
+        model.error = String(localized: "Couldn’t open Okou. Check your default browser and try again.")
+      }
+    } label: {
+      HStack(spacing: 8) {
+        Text("Open Okou")
+        Image(systemName: "arrow.up.right").accessibilityHidden(true)
+      }
+      .font(.system(size: 14, weight: .medium))
+      .padding(.horizontal, 16).frame(height: 36)
+      .foregroundStyle(Color(nsColor: .textBackgroundColor))
+      .background(
+        Color(nsColor: .labelColor).opacity(hoveringOpenOkou ? 0.76 : 0.92),
+        in: RoundedRectangle(cornerRadius: 8))
+    }
+    .buttonStyle(.plain)
+    .onHover { hoveringOpenOkou = $0 }
+    .help(model.configuration.platformUrl.absoluteString)
+  }
+
   private func accessMenu(_ access: RemoteDeviceAccessState) -> some View {
     let label = access.accessLabel(at: model.accessNow)
     return Menu(label) {

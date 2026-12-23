@@ -14,6 +14,15 @@ pub fn tr<'a>(en: &'a str, zh: &'a str) -> &'a str {
     }
 }
 
+pub fn print_chat_hint(name: &str) {
+    println!("{} https://app.okou.ai", tr("Open", "打开"));
+    println!(
+        "{} @{name} {}",
+        tr("Type", "在对话中输入"),
+        tr("in a chat to use this computer.", "即可使用这台电脑。")
+    );
+}
+
 pub fn interactive() -> bool {
     io::stdin().is_terminal() && io::stdout().is_terminal()
 }

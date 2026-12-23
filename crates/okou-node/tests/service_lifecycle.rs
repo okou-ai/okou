@@ -432,7 +432,10 @@ esac"#,
         );
         assert!(output.status.success(), "{output:?}");
         let stdout = String::from_utf8(output.stdout).unwrap();
-        assert!(stdout.contains("test-box is online"));
+        assert!(
+            stdout
+                .contains("test-box is online\nOpen https://app.okou.ai\nType @test-box in a chat")
+        );
         assert!(stdout.contains("You can close this terminal now."));
         assert!(String::from_utf8_lossy(&output.stderr).contains("loginctl enable-linger"));
         let calls = fs::read_to_string(home.join("calls")).unwrap();
@@ -582,7 +585,9 @@ esac"#,
         assert!(!out.status.success());
         let message = String::from_utf8_lossy(&out.stderr);
         assert!(message.contains("Unit masked") && message.contains("journalctl"));
-        assert!(!String::from_utf8_lossy(&out.stdout).contains("is online"));
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(!stdout.contains("is online"));
+        assert!(!stdout.contains("https://app.okou.ai"));
     }
 }
 

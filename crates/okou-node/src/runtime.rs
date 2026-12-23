@@ -278,6 +278,8 @@ impl Host for Device {
             let _ = self.running.set_connected(false);
         };
         let control = async {
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            let mut show_chat_hint = true;
             while let Some(request) = requests.recv().await {
                 match request.route {
                     "updateRequested" => update_requested.notify_one(),
@@ -294,6 +296,10 @@ impl Host for Device {
                                 crate::terminal::tr("is offline", "已离线")
                             };
                             println!("{} {state}", self.options.host_name);
+                            if online && show_chat_hint {
+                                crate::terminal::print_chat_hint(&self.options.host_name);
+                                show_chat_hint = false;
+                            }
                         }
                     }
                     _ => {

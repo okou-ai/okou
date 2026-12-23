@@ -43,10 +43,9 @@
 "Disconnecting…" = "正在中斷連線…";
 "Go online" = "連線";
 "Go offline" = "中斷連線";
-"Your Mac is connected" = "這台 Mac 已連線";
-"Open Okou on another device. In a chat, type @ and select this Mac." = "在其他裝置上打開 Okou，在對話中輸入 @ 並選擇這台 Mac。";
 "Open Okou" = "打開 Okou";
-"Done" = "完成";
+"In a chat, type @ and select %@ to use this Mac." = "在對話中輸入 @，選擇 %@ 即可使用這台 Mac。";
+"Couldn’t open Okou. Check your default browser and try again." = "無法打開 Okou，請檢查預設瀏覽器後再試一次。";
 "Connection lost. Reconnect to continue." = "連線已中斷，請重新連線。";
 "Computer access is unavailable here. Try another workspace." = "此工作區暫不支援連接電腦，請切換工作區。";
 "We couldn’t verify your account. Try again." = "暫時無法確認登入狀態，請再試一次。";

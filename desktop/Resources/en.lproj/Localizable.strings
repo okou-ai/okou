@@ -43,10 +43,9 @@
 "Disconnecting…" = "Disconnecting…";
 "Go online" = "Go online";
 "Go offline" = "Go offline";
-"Your Mac is connected" = "Your Mac is connected";
-"Open Okou on another device. In a chat, type @ and select this Mac." = "Open Okou on another device. In a chat, type @ and select this Mac.";
 "Open Okou" = "Open Okou";
-"Done" = "Done";
+"In a chat, type @ and select %@ to use this Mac." = "In a chat, type @ and select %@ to use this Mac.";
+"Couldn’t open Okou. Check your default browser and try again." = "Couldn’t open Okou. Check your default browser and try again.";
 "Connection lost. Reconnect to continue." = "Connection lost. Reconnect to continue.";
 "Computer access is unavailable here. Try another workspace." = "Computer access is unavailable here. Try another workspace.";
 "We couldn’t verify your account. Try again." = "We couldn’t verify your account. Try again.";

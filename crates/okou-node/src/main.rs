@@ -1,5 +1,5 @@
 mod setup;
-use okou_node::terminal::tr;
+use okou_node::terminal::{print_chat_hint, tr};
 use setup::command;
 use std::io::IsTerminal;
 #[cfg(target_os = "macos")]
@@ -295,7 +295,11 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
                 }
             });
         }
-        Command::Status { verbose } => run_status(verbose || !std::io::stdout().is_terminal()),
+        Command::Status { verbose } => run_status(if verbose || !std::io::stdout().is_terminal() {
+            StatusOutput::Detailed
+        } else {
+            StatusOutput::Summary
+        }),
         Command::Logout => run_logout().await,
     }?;
     Ok(ExitCode::SUCCESS)
@@ -709,12 +713,7 @@ async fn run_install(name: Option<String>, mode: InstallMode) -> Result<(), Stri
     drop(_change);
     println!("{}", tr("✓ Running in the background", "✓ 已在后台运行"));
     println!("✓ {} {}", expected.name, tr("is online", "已上线"));
-    println!(
-        "{} @{} {}",
-        tr("Open Okou and mention", "打开 Okou，在对话中输入"),
-        expected.name,
-        tr("in a chat.", "即可使用。")
-    );
+    print_chat_hint(&expected.name);
     let persists = manager::persistence_hint();
     setup::offer_desktop(&path).await;
     if matches!(mode, InstallMode::Guided) {
@@ -739,7 +738,13 @@ fn run_uninstall() -> Result<(), String> {
     Ok(())
 }
 
-fn run_status(verbose: bool) -> Result<(), String> {
+enum StatusOutput {
+    Setup,
+    Summary,
+    Detailed,
+}
+
+fn run_status(output: StatusOutput) -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
     let home = home_dir().map_err(|err| err.to_string())?;
     let cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
@@ -753,7 +758,7 @@ fn run_status(verbose: bool) -> Result<(), String> {
         })
     });
     let name = active.map_or_else(|| cfg.resolved_host_name(None), |s| s.identity.name.clone());
-    if !verbose {
+    if !matches!(output, StatusOutput::Detailed) {
         let connection = if state.is_some() && active.is_none() {
             tr(
                 "Different account or configuration. Check status --verbose.",
@@ -777,6 +782,8 @@ fn run_status(verbose: bool) -> Result<(), String> {
             println!("{}", sign_in_first());
         } else if active.is_none_or(|s| !s.connected) {
             println!("{} doctor", command());
+        } else if matches!(output, StatusOutput::Setup) {
+            print_chat_hint(&name);
         }
         return Ok(());
     }

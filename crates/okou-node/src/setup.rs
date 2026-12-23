@@ -51,7 +51,7 @@ pub async fn run() -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .is_some()
     {
-        super::run_status(false)?;
+        super::run_status(super::StatusOutput::Setup)?;
         check_path(true);
         return Ok(());
     }
