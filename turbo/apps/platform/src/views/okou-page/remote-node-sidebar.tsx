@@ -235,7 +235,7 @@ function useNode(connectionId: string) {
   const devices = useLastResolved(remoteDeviceDirectory$);
   const device = devices?.find((item) => {
     return item.connections.some((c) => {
-      return c.kind === "desktop" && c.id === connectionId;
+      return c.id === connectionId;
     });
   });
   const connection = device?.connections.find((c) => {

@@ -1,6 +1,6 @@
 import { Collapsible } from "@base-ui/react/collapsible";
 import { ServiceMenu } from "./remote-service-permissions.tsx";
-import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
+import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { Button, Input, Skeleton, buttonVariants, cn } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import {
@@ -28,7 +28,7 @@ import {
   useComposerDevices,
 } from "./composer-remote-devices.tsx";
 import {
-  computerUseLabel,
+  connectionLabel,
   ComputerGroups,
   deviceLink,
   matchesRemoteDevice,
@@ -40,7 +40,7 @@ function DeviceDetails({
   device,
   enabled,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
   readonly enabled: boolean;
 }) {
   const { t } = useTranslation();
@@ -82,7 +82,7 @@ function DeviceDetails({
                 {connection.displayName}
               </span>
               <span className="text-xs text-muted-foreground">
-                {computerUseLabel()}
+                {connectionLabel(connection.kind)}
               </span>
               <ChevronRight size={14} aria-hidden />
             </Link>
@@ -113,7 +113,7 @@ function DeviceRow({
   time,
   toggle,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
   readonly expanded: boolean;
   readonly time: number;
   readonly toggle: (id: string) => void;
@@ -209,12 +209,8 @@ function DeviceList({
     devices?.filter((device) => {
       return matchesRemoteDevice(device, term);
     }) ?? [];
-  const renderDevice = (device: RemoteDeviceDirectoryItem) => {
-    if (
-      device.connections.some((c) => {
-        return c.kind === "desktop";
-      })
-    ) {
+  const renderDevice = (device: RemoteDirectoryDevice) => {
+    if (device.connections.length > 0) {
       return (
         <NodeShortcut
           key={device.id}

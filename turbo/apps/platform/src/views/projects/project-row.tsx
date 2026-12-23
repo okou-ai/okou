@@ -1,6 +1,6 @@
 import { ProjectIcon } from "./project-icon.tsx";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
-import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
+import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { projectDevice } from "./composer-project.tsx";
 import { deviceLink } from "../okou-page/remote-device-directory.tsx";
 import { ServiceChoices } from "../okou-page/remote-service-permissions.tsx";
@@ -195,7 +195,7 @@ function LocalProjectMenu(props: ProjectPopupProps) {
 function ProjectPermissionsItem({
   device,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
   const label = (
@@ -284,7 +284,7 @@ function ProjectMenuContent({
   project,
   expanded,
   device,
-}: ProjectPopupProps & { device?: RemoteDeviceDirectoryItem }) {
+}: ProjectPopupProps & { device?: RemoteDirectoryDevice }) {
   const { t } = useTranslation();
   const editor = useSet(openProjectEditor$);
   const setArchived = useSet(setProjectArchived$);

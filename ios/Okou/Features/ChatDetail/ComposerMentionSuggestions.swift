@@ -21,8 +21,8 @@ struct ComposerMentionSource: Equatable {
       ComposerMentionSuggestion(referenceID: thread.id, title: thread.title)
     }
     let computers = devices.filter { device in
-      matches(device.displayName) && device.connections.contains { $0.kind == .desktop }
-        && !device.connections.contains { $0.hostKind == .android }
+      matches(device.displayName) && !device.connections.isEmpty
+        && !device.connections.contains { $0.resolvedKind == .android }
     }.map { device in
       ComposerMentionSuggestion(
         referenceID: device.id.uuidString.lowercased(), title: device.displayName, isComputer: true)

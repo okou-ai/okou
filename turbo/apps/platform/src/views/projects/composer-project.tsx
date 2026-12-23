@@ -1,4 +1,4 @@
-import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
+import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { cn } from "@okouai/ui";
 
 type LocalFolderAccessStatus = "allowed" | "needs-access" | "unavailable";
@@ -10,12 +10,12 @@ export function folderBasename(rawPath: string): string {
 }
 
 export function projectDevice(
-  devices: readonly RemoteDeviceDirectoryItem[] | undefined,
+  devices: readonly RemoteDirectoryDevice[] | undefined,
   connectionId: string | null | undefined,
 ) {
   return devices?.find((device) => {
     return device.connections.some((connection) => {
-      return connection.kind === "desktop" && connection.id === connectionId;
+      return connection.id === connectionId;
     });
   });
 }

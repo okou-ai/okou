@@ -1,7 +1,7 @@
 import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import { NodeActions } from "../okou-page/remote-node-actions.tsx";
 import type {
-  RemoteDeviceDirectoryItem,
+  RemoteDirectoryDevice,
   RemoteDeviceAccess,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import {
@@ -39,7 +39,7 @@ import { permissionDurationLabel } from "../okou-page/components/settings/permis
 
 interface Props {
   readonly signals: ComposerSignals["folderAccess"];
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
   readonly threadId: string | undefined;
   readonly connectionId: string;
   readonly path?: string;
@@ -105,7 +105,7 @@ function DeviceMenuContent({
   const time = useGet(signals.time$);
 
   const paired = device.connections.find((c) => {
-    return c.kind === "desktop" && c.id === connectionId;
+    return c.id === connectionId;
   });
   const host = useDeviceHost(paired);
   const offline = host?.status === "offline";
@@ -310,7 +310,7 @@ function AccessChoices({
   );
 }
 
-function useAccessSummary(device: RemoteDeviceDirectoryItem, time: number) {
+function useAccessSummary(device: RemoteDirectoryDevice, time: number) {
   const { t } = useTranslation();
   const until = device.accessExpiresAt;
   const minutes = until ? Math.ceil((Date.parse(until) - time) / 60_000) : 0;

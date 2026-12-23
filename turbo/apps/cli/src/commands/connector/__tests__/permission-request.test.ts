@@ -960,7 +960,9 @@ describe("okou connector permission-request command", () => {
     );
     expect(logCalls).toContain("okou remote list --json");
     expect(logCalls).toContain("okou remote request-access");
-    expect(logCalls).toContain("Open Okou Desktop");
+    expect(logCalls).toContain("Okou Desktop");
+    expect(logCalls).toContain("standalone");
+    expect(logCalls).toContain("Okou Node");
     expect(logCalls).toContain("Existing run tokens cannot be upgraded");
     expect(logCalls).toContain("okou whoami");
     expect(logCalls).not.toContain("[Manage");
