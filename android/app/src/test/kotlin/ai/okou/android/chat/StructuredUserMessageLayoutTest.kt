@@ -285,6 +285,25 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun shortReferenceMovesItsIconAndNameToTheSameFreshLine() {
+        val message = entry(textPart("Please review "), artifactPart("周报"))
+        compose.setOkouContent {
+            Box(Modifier.width(264.dp)) {
+                ConversationMessageRow(message)
+            }
+        }
+        val layout = rawText("Please review Artifact 周报").textLayoutResult()
+        val reference = layout.layoutInput.text.spanStyles.single()
+        val firstGlyph =
+            (reference.start until reference.end).first {
+                layout.getBoundingBox(it).width > 0
+            }
+        assertEquals(2, layout.lineCount)
+        assertEquals(1, layout.getLineForOffset(firstGlyph))
+        assertEquals(1, layout.getLineForOffset(layout.layoutInput.text.text.indexOf('报')))
+    }
+
+    @Test
     fun bodyAndFeedbackArtifactTitlesRenderLiterallyWithoutNavigation() {
         val title = "https://example.test/report"
         val noteTitle = "**Report** [final](https://example.test/final)"

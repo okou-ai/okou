@@ -6,28 +6,44 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.contextmenu.builder.item
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
+import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
+import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.AndroidClipboard
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.copyText
+import androidx.compose.ui.semantics.cutText
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 
 private val ComposerMentionTarget.kind: ReferenceKind
     get() =
@@ -103,81 +119,128 @@ internal fun ComposerReferenceField(
                 }
             }
         }
-    val clipboard = LocalClipboard.current
-    // Foundation copies the visual selection, including on Cut. Keep the native clipboard
-    // for paste availability and rich content, restoring only whole bound display tokens.
-    val editorClipboard =
-        remember(clipboard) {
-            if (clipboard !is AndroidClipboard) clipboard
-            else
-                object : AndroidClipboard by clipboard {
-                    override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-                        val text = clipEntry?.clipData?.getItemAt(0)?.text?.toString()
-                        if (text == null || labels.isEmpty()) {
-                            clipboard.setClipEntry(clipEntry)
-                            return
-                        }
-                        var plain: String = text
-                        for ((target, display) in labels) {
-                            plain = plain.replace(display, target.displayToken())
-                        }
-                        clipboard.setClipEntry(
-                            if (plain == text) clipEntry
-                            else ClipEntry(ClipData.newPlainText("", plain)),
-                        )
-                    }
+    val input = remember(controller, singleLine) { controller.inputTransformationFor(singleLine) }
+    BasicTextField(
+        state = state,
+        modifier = modifier.referenceSelection(controller, live, input, enabled),
+        enabled = enabled,
+        onTextLayout = { controller.textLayout = it },
+        inputTransformation = input,
+        textStyle = textStyle,
+        cursorBrush = SolidColor(colors.onSurface),
+        lineLimits = lineLimits,
+        scrollState = scroll,
+        outputTransformation = output,
+        decorator = { editor ->
+            Box(
+                Modifier.fillMaxWidth()
+                    .padding(
+                        start = startPadding,
+                        top = textPadding,
+                        end = 8.dp,
+                        bottom = textPadding,
+                    ),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (state.text.isEmpty()) {
+                    Text(
+                        placeholder,
+                        modifier = Modifier.clearAndSetSemantics {},
+                        color = colors.onSurfaceVariant,
+                        style = textStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-        }
-    CompositionLocalProvider(LocalClipboard provides editorClipboard) {
-        BasicTextField(
-            state = state,
-            modifier = modifier,
-            enabled = enabled,
-            onTextLayout = { controller.textLayout = it },
-            inputTransformation =
-                remember(controller, singleLine) {
-                    controller.inputTransformationFor(singleLine)
-                },
-            textStyle = textStyle,
-            cursorBrush = SolidColor(colors.onSurface),
-            lineLimits = lineLimits,
-            scrollState = scroll,
-            outputTransformation = output,
-            decorator = { editor ->
                 Box(
-                    Modifier.fillMaxWidth()
-                        .padding(
-                            start = startPadding,
-                            top = textPadding,
-                            end = 8.dp,
-                            bottom = textPadding,
-                        ),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (state.text.isEmpty()) {
-                        Text(
-                            placeholder,
-                            modifier = Modifier.clearAndSetSemantics {},
-                            color = colors.onSurfaceVariant,
-                            style = textStyle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Box(
-                        Modifier.referenceIcons(
-                            marks.values,
-                            colors.outlineVariant,
-                            scroll,
-                            singleLine,
-                        ) {
-                            controller.textLayout()
-                        },
+                    Modifier.referenceIcons(
+                        marks.values,
+                        colors.outlineVariant,
+                        scroll,
+                        singleLine,
                     ) {
-                        editor()
-                    }
+                        controller.textLayout()
+                    },
+                ) {
+                    editor()
                 }
-            },
-        )
+            }
+        },
+    )
+}
+
+// Foundation copies transformed text. Route the three selection entry points through the
+// actual selected range so cut, copy and literal text use the same offsets as the IME.
+@Composable
+private fun Modifier.referenceSelection(
+    controller: ComposerTextController,
+    mentions: List<ComposerInlineMention>,
+    input: InputTransformation,
+    enabled: Boolean,
+): Modifier {
+    if (!enabled || mentions.isEmpty()) return this
+    val editor = controller.editor
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboard.current
+    val copy = stringResource(android.R.string.copy)
+    val cut = stringResource(android.R.string.cut)
+    fun hasReference(): Boolean {
+        val range = editor.selection
+        return !range.collapsed && mentions.any { it.start < range.max && it.end > range.min }
     }
+    fun transfer(remove: Boolean, collapse: Boolean = true): Boolean {
+        if (!hasReference()) return false
+        val range = editor.selection
+        val text = editor.text.substring(range.min, range.max)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", text)))
+        }
+        if (remove) {
+            editor.state.edit {
+                replace(range.min, range.max, "")
+                with(input) { transformInput() }
+            }
+        } else if (collapse) editor.select(TextRange(range.max))
+        return true
+    }
+    return this.onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val native = event.nativeKeyEvent
+            when {
+                native.hasModifiers(android.view.KeyEvent.META_CTRL_ON) ->
+                    when (event.key) {
+                        Key.C,
+                        Key.Insert,
+                        Key.NumPadInsert -> transfer(false, collapse = false)
+                        Key.X -> transfer(true)
+                        else -> false
+                    }
+                native.hasNoModifiers() && event.key == Key.Copy ->
+                    transfer(false, collapse = false)
+                native.hasNoModifiers() && event.key == Key.Cut -> transfer(true)
+                else -> false
+            }
+        }
+        .semantics {
+            if (hasReference()) {
+                copyText { transfer(false) }
+                cutText { transfer(true) }
+            }
+        }
+        .filterTextContextMenuComponents {
+            (it.key != TextContextMenuKeys.CopyKey && it.key != TextContextMenuKeys.CutKey) ||
+                !hasReference()
+        }
+        .appendTextContextMenuComponents {
+            if (hasReference()) {
+                item(key = android.R.id.cut, label = cut) {
+                    transfer(true)
+                    close()
+                }
+                item(key = android.R.id.copy, label = copy) {
+                    transfer(false)
+                    close()
+                }
+            }
+        }
 }

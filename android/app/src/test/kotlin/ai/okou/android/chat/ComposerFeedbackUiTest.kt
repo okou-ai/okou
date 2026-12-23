@@ -525,6 +525,16 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 assertEquals(listOf(project), saved.feedbackBlocks.single().noteMentions)
                 assertEquals(listOf(chat), saved.textGaps.first().mentions)
             }
+            resetClipboard()
+            note.performTextInputSelection(TextRange(0, raw.length))
+            note.performSemanticsAction(SemanticsActions.CutText)
+            assertEquals(raw, awaitClipboardUpdate())
+            compose.runOnIdle {
+                val saved = checkNotNull(model.uiState.value.draft(target))
+                assertTrue(saved.feedbackBlocks.single().noteText.isEmpty())
+                assertTrue(saved.feedbackBlocks.single().noteMentions.isEmpty())
+                assertEquals(listOf(chat), saved.textGaps.first().mentions)
+            }
         }
     }
 

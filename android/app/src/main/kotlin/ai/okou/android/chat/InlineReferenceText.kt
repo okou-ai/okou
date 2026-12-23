@@ -64,10 +64,10 @@ private val HistoryInlineReference.kind: ReferenceKind
             is HistoryInlineReference.Skill -> ReferenceKind.Skill
         }
 
-// Offer a break before the reference and isolate its LTR type from surrounding bidi text.
-// The em space and nonbreaking gaps reserve horizontal space only. The line breaker can
-// still split an overlong word at grapheme boundaries.
-private const val IconGap = "\u200b\u2066\u2003\u00a0"
+// A break belongs before the whole reference. Figure spaces (GL) stay with the type.
+// The direction mark anchors the icon on the LTR side of a mixed-direction boundary.
+private const val ReferenceStart = "\u200b\u2066\u200e"
+private const val IconGap = "$ReferenceStart\u2007\u2007\u00a0"
 private const val DividerGap = "\u00a0\u00a0"
 private const val EndIsolate = '\u2069'
 private const val Decoration = "reference-decoration"
@@ -128,7 +128,7 @@ internal fun Modifier.referenceIcons(
                     val mark =
                         marks.firstOrNull { input.text.text.startsWith(it.prefix, span.start) }
                             ?: continue
-                    val icon = result.getBoundingBox(span.start + 2)
+                    val icon = result.getBoundingBox(span.start + ReferenceStart.length)
                     val center = icon.center.y
                     translate(icon.left, center - iconSize / 2) {
                         with(mark.painter) {
