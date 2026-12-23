@@ -205,6 +205,7 @@ function groupEventsForRunWorkDisplay(
 
     groups.push({
       beginEventId: event.id,
+      runModel: event.runModel,
       role,
       events: [event],
     });

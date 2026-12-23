@@ -1,16 +1,49 @@
+import type { ReactNode } from "react";
 import { OkouMessageAvatar } from "../components/okou-message-avatar.tsx";
 import { IconButton, cn } from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import {
+  userModelDisplayName,
+  userModelIconType,
+  userModels$,
+} from "../../signals/external/user-models.ts";
+import { ProviderIcon } from "./components/settings/provider-icons.tsx";
+
+function ModelAvatar({
+  model,
+  className,
+  children,
+}: {
+  model: string;
+  className: string;
+  children: ReactNode;
+}) {
+  const models = useLastResolved(userModels$);
+  const type = userModelIconType(models, model);
+  return type ? (
+    <span
+      role="img"
+      aria-label={userModelDisplayName(models, model)}
+      className={cn("flex", className)}
+    >
+      <ProviderIcon type={type} className="size-full" />
+    </span>
+  ) : (
+    children
+  );
+}
 
 export function MyOkouAvatarButton({
+  model,
   size,
   className,
   animated = true,
 }: {
+  model?: string;
   size: number;
   animated?: boolean;
   className?: string;
@@ -18,6 +51,17 @@ export function MyOkouAvatarButton({
   const { t } = useTranslation();
   const openSettings = useSet(openSettingsDialogAt$);
   const pageSignal = useGet(pageSignal$);
+  const avatarClass = cn(
+    "transition-opacity group-hover/avatar:opacity-80",
+    className,
+  );
+  const portrait = (
+    <OkouMessageAvatar
+      size={size}
+      animated={animated}
+      className={avatarClass}
+    />
+  );
 
   return (
     <IconButton
@@ -32,14 +76,13 @@ export function MyOkouAvatarButton({
         detach(openSettings("my-okou", pageSignal), Reason.DomCallback);
       }}
     >
-      <OkouMessageAvatar
-        size={size}
-        animated={animated}
-        className={cn(
-          "transition-opacity group-hover/avatar:opacity-80",
-          className,
-        )}
-      />
+      {model ? (
+        <ModelAvatar model={model} className={avatarClass}>
+          {portrait}
+        </ModelAvatar>
+      ) : (
+        portrait
+      )}
     </IconButton>
   );
 }

@@ -166,6 +166,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ChatReplyModelAvatar]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show the model logo in place of Okou’s avatar beside each chat reply.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ChatReplyNameLine]: {
     maintainer: "tongx@okou.ai",
     description:

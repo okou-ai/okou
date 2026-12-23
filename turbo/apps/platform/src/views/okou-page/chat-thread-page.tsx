@@ -6912,6 +6912,11 @@ function PagedAssistantGroup({
           <AssistantNameLine />
         ) : (
           <MyOkouAvatarButton
+            model={
+              switches?.[FeatureSwitchKey.ChatReplyModelAvatar]
+                ? group.runModel
+                : undefined
+            }
             size={36}
             animated={animateAvatar}
             className="size-7 @[900px]:size-9"
