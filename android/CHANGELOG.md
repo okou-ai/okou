@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.203.0](https://github.com/okou-ai/okou/compare/android-v0.202.1...android-v0.203.0) (2026-12-23)
+
+
+### Features
+
+* support both remote device kind formats across clients ([#58877](https://github.com/okou-ai/okou/issues/58877)) ([dd2aafc](https://github.com/okou-ai/okou/commit/dd2aafc0a6287cf153965e2fda3db78d192781a4))
+
+
+### Bug Fixes
+
+* **android:** keep connector permission choices and apply stable during back navigation ([#58896](https://github.com/okou-ai/okou/issues/58896)) ([a91132a](https://github.com/okou-ai/okou/commit/a91132a186f3843ba2d4a8f56f07c0c9bb828d1b))
+* limit batch chat history sync to web startup and mobile foreground entry ([#58889](https://github.com/okou-ai/okou/issues/58889)) ([eec6b2d](https://github.com/okou-ai/okou/commit/eec6b2dce7d5fb5b11bd5f9ff87a9db393085b9c))
+* **workflows:** confirm the gmail mailbox before activating triggers ([#58821](https://github.com/okou-ai/okou/issues/58821)) ([4399804](https://github.com/okou-ai/okou/commit/43998043b0735c0a3bb562db5a2b58aec3d931ce))
+
+
+### Performance Improvements
+
+* **android:** remove redundant device test waits and rebalance shards ([#58892](https://github.com/okou-ai/okou/issues/58892)) ([d70e4ec](https://github.com/okou-ai/okou/commit/d70e4ecf616e34855ef741fe1c772344c123e22b))
+
+## [0.202.1](https://github.com/okou-ai/okou/compare/android-v0.202.0...android-v0.202.1) (2026-12-23)
+
+
+### Refactoring
+
+* **android:** isolate external conversation actions and overlays ([#58876](https://github.com/okou-ai/okou/issues/58876)) ([98b7b41](https://github.com/okou-ai/okou/commit/98b7b413f741fc0f8ee153dffb9a4427a9125b34))
+
 ## [0.202.0](https://github.com/okou-ai/okou/compare/android-v0.201.1...android-v0.202.0) (2026-12-23)
 
 

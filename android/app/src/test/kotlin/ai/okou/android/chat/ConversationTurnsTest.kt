@@ -526,24 +526,42 @@ class ConversationTurnsTest {
 
 class ConversationFollowupInsertionTest {
     @Test
+    fun aFollowupSkipsAnIdenticalArtifactTitleAndSelectsOnlyThePlainLine() {
+        val prompt = "Make a checklist"
+        val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, prompt)
+        val spans = listOf(ComposerInlineMention(0, prompt.length, artifact))
+        val first = ComposerInlineContent(prompt, spans).insertConversationFollowup(prompt)
+        assertEquals("$prompt\n$prompt", first.content.text)
+        val repeated = first.content.insertConversationFollowup(prompt)
+        assertEquals(spans, repeated.content.mentions)
+        assertEquals(first.content, repeated.content)
+        assertEquals(TextRange(prompt.length + 1, first.content.text.length), repeated.selection)
+    }
+
+    @Test
     fun aSuggestionAppendsToTheDraftAndARepeatedTapSelectsAnExactLine() {
-        val first = insertConversationFollowup("Make a checklist with timings", "Make a checklist")
-        assertEquals("Make a checklist with timings\nMake a checklist", first.text)
-        assertEquals(TextRange(first.text.length), first.selection)
-        val second = insertConversationFollowup(first.text, "Make a checklist")
-        assertEquals(first.text, second.text)
-        assertEquals(TextRange(first.text.indexOf('\n') + 1, first.text.length), second.selection)
+        val first =
+            ComposerInlineContent("Make a checklist with timings")
+                .insertConversationFollowup("Make a checklist")
+        assertEquals("Make a checklist with timings\nMake a checklist", first.content.text)
+        assertEquals(TextRange(first.content.text.length), first.selection)
+        val second = first.content.insertConversationFollowup("Make a checklist")
+        assertEquals(first.content, second.content)
+        assertEquals(
+            TextRange(first.content.text.indexOf('\n') + 1, first.content.text.length),
+            second.selection,
+        )
     }
 
     @Test
     fun aRepeatedMultilineSuggestionSelectsTheWholeDraftRange() {
         val prompt = "Make a checklist.\nInclude the deadlines."
         val existing = "Existing notes"
-        val first = insertConversationFollowup(existing, prompt)
-        assertEquals("$existing\n$prompt", first.text)
-        val draft = "${first.text}\nKeep this too."
-        val repeated = insertConversationFollowup(draft, prompt)
-        assertEquals(draft, repeated.text)
-        assertEquals(TextRange(existing.length + 1, first.text.length), repeated.selection)
+        val first = ComposerInlineContent(existing).insertConversationFollowup(prompt)
+        assertEquals("$existing\n$prompt", first.content.text)
+        val draft = "${first.content.text}\nKeep this too."
+        val repeated = ComposerInlineContent(draft).insertConversationFollowup(prompt)
+        assertEquals(draft, repeated.content.text)
+        assertEquals(TextRange(existing.length + 1, first.content.text.length), repeated.selection)
     }
 }

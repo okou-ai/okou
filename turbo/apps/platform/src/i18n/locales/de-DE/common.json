@@ -1982,6 +1982,13 @@
       "title": "Gmail-Anhänge lesen?",
       "unavailable": "Abruf fehlgeschlagen. Prüfe Gmail-Konto, Absender, Dateinamen und Größe (insgesamt max. 25 MB)."
     },
+    "gmailTrigger": {
+      "authorize": "Verbinden und erstellen",
+      "create": "Auslöser erstellen",
+      "created": "Gmail-Auslöser erstellt",
+      "followup": "Der Gmail-Auslöser wurde erstellt. Prüfe, ob er aktiv ist, und fahre fort.",
+      "wrongMailbox": "Wähle das angezeigte Gmail-Konto und versuche es erneut."
+    },
     "holidayTemplates": {
       "empty": "Festtagsvorlagen sind bald verfügbar. Beschreibe unten deine Website, um loszulegen.",
       "title": "Festtagsvorlagen"
@@ -6201,6 +6208,9 @@
         "invitationSent": "Einladung gesendet an {{email}}",
         "invitationUnavailable": "Diese Einladung ist nicht mehr verfügbar.",
         "left": "Sie haben den Arbeitsbereich verlassen",
+        "logoDecodeFailed": "Bild nicht lesbar. Prüfe, ob die Datei beschädigt ist.",
+        "logoRejected": "Bildupload fehlgeschlagen. Versuche es mit einem anderen Bild.",
+        "logoUnsupportedType": "Bildformat nicht unterstützt. Verwende PNG, JPEG, GIF oder WebP.",
         "memberRemoved": "{{email}} entfernt",
         "membershipRequestAccepted": "Mitgliedsantrag angenommen",
         "membershipRequestRejected": "Antrag auf Mitgliedschaft abgelehnt",
@@ -6639,8 +6649,11 @@
         "addMessageTitle": "Gmail-Automatisierung hinzufügen",
         "allInboundMessages": "alle eingehenden Nachrichten",
         "anyMessageRule": "Wenn eine Gmail-Nachricht eintrifft",
+        "authorize": "Erlauben und fortfahren",
         "conditionField": "Bedingung {{number}} Feld",
         "conditionOperator": "Bedingung {{number}} Operator",
+        "confirmMailbox": "Für dieses Postfach aktivieren",
+        "connect": "Damit ich passende Nachrichten erkennen kann, brauche ich Zugriff auf Gmail. Dieses Konto bleibt mit Okou verbunden.",
         "editLabel": "Label bearbeiten",
         "editMatch": "Übereinstimmung bearbeiten",
         "enterValue": "Geben Sie einen Wert ein",
@@ -6658,6 +6671,7 @@
         "labelNotFound": "Im verbundenen Gmail-Konto wurde kein Label gefunden. Prüfe den Labelnamen und das verbundene Konto.",
         "labelPlaceholder": "Unterstützung",
         "labelSummary": "Label {{label}}",
+        "mailbox": "Welches Postfach soll ich im Blick behalten?",
         "messageMatchesRule": "Wenn die Gmail-Nachricht mit {{summary}} übereinstimmt",
         "newMessageDescription": "Führen Sie diesen Workflow über die passende E-Mail aus.",
         "newMessageTitle": "Neue Gmail-Nachricht",
@@ -6667,6 +6681,7 @@
           "doesNotContain": "Enthält nicht",
           "is": "Ist"
         },
+        "reconnect": "Verbinde dieses Gmail-Konto erneut, damit ich passende Nachrichten erkennen kann.",
         "removeCondition": "Bedingung {{number}} entfernen",
         "saveLabel": "Label speichern",
         "saveMatch": "Bedingung speichern",
@@ -6677,6 +6692,7 @@
           "doesNotContainAny": "{{field}} enthält nichts von {{value}}",
           "threadId": "Thread-ID ist {{value}}"
         },
+        "unavailable": "Ich kann gerade nicht auf das Postfach zugreifen. Prüfe die Gmail-Verbindung und versuche es erneut.",
         "updateLabelAria": "Gmail-Label-Automatisierung aktualisieren",
         "updateMessageAria": "Gmail-Automatisierung für neue Nachrichten aktualisieren"
       },

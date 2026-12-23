@@ -1,5 +1,33 @@
 # Changelog
 
+## [11.62.0](https://github.com/okou-ai/okou/compare/cli-v11.61.0...cli-v11.62.0) (2026-12-23)
+
+
+### Features
+
+* support both remote device kind formats across clients ([#58877](https://github.com/okou-ai/okou/issues/58877)) ([dd2aafc](https://github.com/okou-ai/okou/commit/dd2aafc0a6287cf153965e2fda3db78d192781a4))
+
+
+### Bug Fixes
+
+* **workflows:** confirm the gmail mailbox before activating triggers ([#58821](https://github.com/okou-ai/okou/issues/58821)) ([4399804](https://github.com/okou-ai/okou/commit/43998043b0735c0a3bb562db5a2b58aec3d931ce))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.103.0
+    * @okouai/core bumped to 8.1027.0
+    * @okouai/pi-agent-runtime bumped to 1.59.41
+
+## [11.61.0](https://github.com/okou-ai/okou/compare/cli-v11.60.1...cli-v11.61.0) (2026-12-23)
+
+
+### Features
+
+* **browser:** run chrome profile commands through agent-browser ([#58899](https://github.com/okou-ai/okou/issues/58899)) ([484a72d](https://github.com/okou-ai/okou/commit/484a72d62f56a4417515a81db849bd3217475928))
+
 ## [11.60.1](https://github.com/okou-ai/okou/compare/cli-v11.60.0...cli-v11.60.1) (2026-12-23)
 
 

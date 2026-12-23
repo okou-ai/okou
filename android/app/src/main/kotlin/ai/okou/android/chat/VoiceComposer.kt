@@ -82,7 +82,7 @@ internal fun rememberVoiceControls(
     voiceKey: String,
     enabled: Boolean,
     sendAvailable: Boolean,
-    activeEditor: () -> ComposerTextController = { controller },
+    activeEditor: ComposerTextController = controller,
     send: () -> Boolean,
 ): VoiceControls? {
     val service = controller.model.voiceService ?: return null
@@ -99,14 +99,15 @@ internal fun rememberVoiceControls(
                 draftKey,
                 service,
                 playback,
-                activeEditor = { latestActiveEditor() },
+                activeEditor = { latestActiveEditor },
             ) {
                 latestSend()
             }
         }
     SideEffect { input.bind(controller, draftKey) }
-    var requestedHold by remember(input) { mutableStateOf<Boolean?>(null) }
-    var startAfterGrant by remember(input) { mutableStateOf(false) }
+    // A permission result belongs to the editor that requested it.
+    var requestedHold by remember(input, activeEditor) { mutableStateOf<Boolean?>(null) }
+    var startAfterGrant by remember(input, activeEditor) { mutableStateOf(false) }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             val hold = requestedHold
@@ -117,7 +118,7 @@ internal fun rememberVoiceControls(
             }
         }
     if (startAfterGrant && interactive) {
-        LaunchedWhenInteractive(input) {
+        LaunchedWhenInteractive(input, activeEditor) {
             startAfterGrant = false
             input.start(holding = false, sendAvailable = sendAvailable)
         }

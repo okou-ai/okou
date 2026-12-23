@@ -6,6 +6,7 @@ import {
   switchButton,
 } from "./switcher-directory-fixture.ts";
 import { screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse } from "msw";
 import { test, expect } from "vitest";
 import {
   integrationsTelegramContract as api,
@@ -13,6 +14,7 @@ import {
 } from "@okouai/api-contracts/contracts/integrations-telegram";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
+import { initSentry } from "../../../lib/sentry.ts";
 import { mockNow } from "../../../lib/time.ts";
 import {
   botState,
@@ -287,6 +289,62 @@ test("telegram-oauth-connect-004 A denied browser window leaves Works ready to t
   await connectControl();
   expect(location.pathname).toBe("/works");
 });
+test("A Telegram link conflict shows disconnect guidance and allows retry without a Sentry report", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  context.mocks.http.get("https://api.instatus.com/issues", () => {
+    return HttpResponse.json({});
+  });
+  botState(context);
+  const message =
+    "This Telegram account is already connected to another Okou organization. To switch, send /disconnect in a private chat with the official Telegram bot @support_bot, then try again.";
+  context.mocks.api(api.link, ({ respond }) => {
+    return respond(409, { error: { code: "CONFLICT", message } });
+  });
+  await openTelegram(context, "/works");
+  const bridge = await authorize(context, await connectControl());
+  bridge.ready();
+  bridge.send({ type: "telegram-auth", data: account });
+
+  await expect(screen.findByText(message)).resolves.toBeInTheDocument();
+  await connectControl();
+  expect(sentry.reports).toStrictEqual([]);
+  bridge.tab.close();
+});
+
+test.each(["server", "network"])(
+  "A Telegram link %s failure still reaches Sentry and leaves the signed link usable",
+  async (failure) => {
+    const sentry = context.mocks.sentry();
+    initSentry();
+    botState(context);
+    const message = failure === "server" ? "Link failed" : "Failed to fetch";
+    if (failure === "server") {
+      context.mocks.api(api.link, ({ respond }) => {
+        return respond(500, {
+          error: { code: "INTERNAL_SERVER_ERROR", message },
+        });
+      });
+    } else {
+      context.mocks.http.post("*" + api.link.path, () => {
+        return HttpResponse.error();
+      });
+    }
+    await openTelegram(context, telegramPath + signedQuery);
+    click(await screen.findByText("Connect"));
+
+    await expect(screen.findByRole("alert")).resolves.toBeInTheDocument();
+    expect(screen.getByText("Connect")).toBeEnabled();
+    expect(location.search).toContain("sig=");
+    expect(sentry.reports).toContainEqual(
+      expect.objectContaining({
+        type: "exception",
+        error: expect.objectContaining({ message }),
+      }),
+    );
+  },
+);
+
 test("telegram-oauth-connect-012 Closing the provider tab releases the in-progress Works control", async () => {
   botState(context);
   await openTelegram(context, "/works");

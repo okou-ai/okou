@@ -109,6 +109,10 @@ explanation that connecting an account enables editing.
   `Cancel` / `Apply` (`1dp` divider; scrolls with content below `480dp` or
   `< 240dp` available height) with animated wrapping save-error status `8dp`
   above actions and refresh-failure Snackbars overlaid above the list.
+- **Discard and return.** Discard edits immediately on confirmation. Keep the
+  last displayed policies and `Apply` state visible on the non-interactive
+  page as it slides away, unless access is lost. Reopening shows the current
+  policies without the discarded edits.
 - **Save semantics:** Enable `Apply` on difference from confirmed grants (or
   after an unconfirmed save so explicit resubmission remains possible). Show
   `Saving…` in place; normal saves patch changed rules only (preserving
@@ -192,3 +196,5 @@ closing and reopening a modal:
 - Verify post-connect naming (in-place substep, six preset chips, exclusions,
   concurrent readbacks) and Firewall Permissions read-only vs. editable modes,
   category batch menus, `Reset to defaults`, and `320dp` / `200%` wrapping.
+- Verify permission values and `Apply` during exit, reopening after discard,
+  and Back while saving.

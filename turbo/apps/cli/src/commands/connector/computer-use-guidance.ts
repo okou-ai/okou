@@ -24,7 +24,7 @@ export function isComputerUsePermissionTarget(
 
 export const computerUsePermissionGuidance = [
   "Computer Use access is not managed as a connector permission.",
-  "Open Okou Desktop and make sure Computer Use is online.",
+  "Make sure the target computer is online.",
   COMPUTER_USE_REMOTE_DEVICE_GUIDANCE,
   "If the current Run lacks computer-use:write, start a new Run. Existing run tokens cannot be upgraded in place.",
   "Run `okou whoami` to confirm whether the current OKOU_TOKEN includes computer-use:write.",

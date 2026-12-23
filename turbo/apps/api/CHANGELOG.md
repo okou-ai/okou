@@ -11,6 +11,41 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.110.0](https://github.com/okou-ai/okou/compare/api-v3.109.0...api-v3.110.0) (2026-12-23)
+
+
+### Features
+
+* **ios:** release computers in add to chat and retire both composer switches ([#58915](https://github.com/okou-ai/okou/issues/58915)) ([30fc6f8](https://github.com/okou-ai/okou/commit/30fc6f8faabae2b18f79871c5463d7a4280ce4a0))
+
+
+### Bug Fixes
+
+* explain rejected workspace logo uploads in a localized toast ([#58919](https://github.com/okou-ai/okou/issues/58919)) ([06dae09](https://github.com/okou-ai/okou/commit/06dae0931d475ae4e2e106359f729813f9f7ecfd))
+* **workflows:** confirm the gmail mailbox before activating triggers ([#58821](https://github.com/okou-ai/okou/issues/58821)) ([4399804](https://github.com/okou-ai/okou/commit/43998043b0735c0a3bb562db5a2b58aec3d931ce))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.103.0
+    * @okouai/core bumped to 8.1027.0
+    * @okouai/db bumped to 3.52.6
+    * @okouai/pi-agent-runtime bumped to 1.59.41
+
+## [3.109.0](https://github.com/okou-ai/okou/compare/api-v3.108.0...api-v3.109.0) (2026-12-23)
+
+
+### Features
+
+* **browser:** run chrome profile commands through agent-browser ([#58899](https://github.com/okou-ai/okou/issues/58899)) ([484a72d](https://github.com/okou-ai/okou/commit/484a72d62f56a4417515a81db849bd3217475928))
+
+
+### Bug Fixes
+
+* **platform:** treat telegram link conflicts as expected ([#58910](https://github.com/okou-ai/okou/issues/58910)) ([23607bf](https://github.com/okou-ai/okou/commit/23607bf2f3db00ee9bde8cea4fcb0f7a2e8c5185))
+
 ## [3.108.0](https://github.com/okou-ai/okou/compare/api-v3.107.0...api-v3.108.0) (2026-12-23)
 
 

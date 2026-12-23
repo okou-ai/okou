@@ -1,18 +1,28 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant3Template as GenerationTemplate
+import java.net.URI
+import java.net.URISyntaxException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Serializable
 sealed interface ComposerMentionTarget {
     val title: String
 
+    /** Only these references are offered by the local @ picker. */
+    @Serializable sealed interface Suggestion : ComposerMentionTarget
+
     @Serializable
     @SerialName("chat_thread")
-    data class Chat(val threadId: String, val titleSnapshot: String) : ComposerMentionTarget {
+    data class Chat(val threadId: String, val titleSnapshot: String) : Suggestion {
         override val title: String
             get() = titleSnapshot
     }
@@ -26,19 +36,72 @@ sealed interface ComposerMentionTarget {
 
     @Serializable
     @SerialName("project")
-    data class Project(val projectId: String, val nameSnapshot: String) : ComposerMentionTarget {
+    data class Project(val projectId: String, val nameSnapshot: String) : Suggestion {
         override val title: String
             get() = nameSnapshot
     }
+
+    @Serializable
+    @SerialName("artifact")
+    data class Artifact(val artifactId: String, val titleSnapshot: String) : ComposerMentionTarget {
+        override val title: String
+            get() = titleSnapshot
+    }
+
+    @Serializable
+    @SerialName("workspace_file")
+    data class WorkspaceFile(val workspaceId: String, val path: String, val entryKind: String) :
+        ComposerMentionTarget {
+        override val title: String
+            get() = path
+    }
+
+    @Serializable
+    @SerialName("workspace_skill")
+    data class WorkspaceSkill(
+        val workspaceId: String,
+        val name: String,
+        val path: String,
+        val scope: String,
+    ) : ComposerMentionTarget {
+        override val title: String
+            get() = name
+    }
+
+    @Serializable
+    @SerialName("template")
+    data class Template(val titleSnapshot: String, val template: JsonObject) :
+        ComposerMentionTarget {
+        override val title: String
+            get() = titleSnapshot
+
+        val kind: String
+            get() = checkNotNull(template.stringField("type"))
+    }
 }
+
+// Web omits retired video selections when restoring an editable document.
+internal val ComposerMentionTarget.retired: Boolean
+    get() = this is ComposerMentionTarget.Template && (kind == "video" || kind == "intro-video")
 
 @Serializable
 data class ComposerInlineMention(val start: Int, val end: Int, val target: ComposerMentionTarget) {
     internal fun shiftedBy(delta: Int) = copy(start = start + delta, end = end + delta)
 }
 
-internal fun ComposerMentionTarget.displayToken() =
-    "@${title.replace('\r', ' ').replace('\n', ' ')}"
+internal fun List<ComposerInlineMention>.overlaps(start: Int, end: Int): Boolean = any {
+    it.start < end && it.end > start
+}
+
+internal fun ComposerMentionTarget.displayToken(): String {
+    val label = title.replace('\r', ' ').replace('\n', ' ')
+    return when (this) {
+        is ComposerMentionTarget.Artifact,
+        is ComposerMentionTarget.Template -> label
+        is ComposerMentionTarget.WorkspaceSkill -> "/$label"
+        else -> "@$label"
+    }
+}
 
 internal fun normalizeMentions(
     text: String,
@@ -71,56 +134,178 @@ internal fun List<ComposerInlineMention>.afterTextEdit(
 
 internal fun ComposerMentionTarget.isValidMention(): Boolean =
     when (this) {
-        is ComposerMentionTarget.Chat -> isChatId(threadId) && titleSnapshot.isNotEmpty()
-        is ComposerMentionTarget.Computer -> isUuidHex(deviceId) && nameSnapshot.length in 1..120
-        is ComposerMentionTarget.Project -> isUuidHex(projectId) && nameSnapshot.length in 1..120
+        is ComposerMentionTarget.Chat -> isStrictUuid(threadId) && titleSnapshot.isNotEmpty()
+        is ComposerMentionTarget.Computer -> isStrictUuid(deviceId) && nameSnapshot.length in 1..120
+        is ComposerMentionTarget.Project -> isStrictUuid(projectId) && nameSnapshot.length in 1..120
+        is ComposerMentionTarget.Artifact -> isStrictUuid(artifactId) && titleSnapshot.isNotEmpty()
+        is ComposerMentionTarget.WorkspaceFile ->
+            isStrictUuid(workspaceId) &&
+                path.length in 1..4096 &&
+                (entryKind == "file" || entryKind == "directory")
+        is ComposerMentionTarget.WorkspaceSkill ->
+            isStrictUuid(workspaceId) &&
+                path.length in 1..2048 &&
+                name.length in 1..120 &&
+                name == name.trimWebWhitespace() &&
+                (scope == "workspace" || scope == "personal")
+        is ComposerMentionTarget.Template ->
+            titleSnapshot.isNotEmpty() && template.isValidTemplate()
     }
 
-internal fun JsonObject.mentionTarget(): ComposerMentionTarget? {
-    val target =
-        when (stringField("type")) {
-            "chat_thread" -> {
-                if (keys != setOf("type", "threadId", "titleSnapshot")) return null
-                ComposerMentionTarget.Chat(
-                    stringField("threadId") ?: return null,
-                    stringField("titleSnapshot") ?: return null,
-                )
+private val avatarVoiceId = Regex("[A-Za-z0-9._:-]{1,200}")
+
+// Preview and external source URLs are optional. Validate them without opening the link.
+internal fun JsonObject.hasValidDraftUrl(key: String): Boolean {
+    val value = stringField(key)?.trimWebWhitespace() ?: return key !in this
+    return when (value.substringBefore(':').lowercase()) {
+        "http",
+        "https" -> value.toHttpUrlOrNull() != null
+        else ->
+            try {
+                URI(value).isAbsolute
+            } catch (_: URISyntaxException) {
+                false
             }
-            "remote_device" -> {
-                if (keys != setOf("type", "deviceId", "nameSnapshot")) return null
-                ComposerMentionTarget.Computer(
-                    stringField("deviceId") ?: return null,
-                    stringField("nameSnapshot") ?: return null,
-                )
-            }
-            "project" -> {
-                if (keys != setOf("type", "projectId", "nameSnapshot")) return null
-                ComposerMentionTarget.Project(
-                    stringField("projectId") ?: return null,
-                    stringField("nameSnapshot") ?: return null,
-                )
-            }
-            else -> return null
-        }
-    return target.takeIf(ComposerMentionTarget::isValidMention)
+    }
 }
 
-internal fun ComposerMentionTarget.messagePart() = buildJsonObject {
-    when (val target = this@messagePart) {
-        is ComposerMentionTarget.Chat -> {
-            put("type", "chat_thread")
-            put("threadId", target.threadId)
-            put("titleSnapshot", target.titleSnapshot)
+private fun JsonObject.hasValidAvatarOptions(): Boolean =
+    stringField("titleSnapshot")?.isBlankWebDraft() != true &&
+        stringField("voiceId")?.trimWebWhitespace()?.matches(avatarVoiceId) != false &&
+        hasValidDraftUrl("previewUrl")
+
+// Use the generated template union to check required fields, enums and unknown keys.
+// Keep the selection in the journal exactly as supplied, including presentation settings.
+private fun JsonObject.isValidTemplate(): Boolean {
+    val parsed = Json.decodeFromJsonElement<GenerationTemplate>(this)
+    if (Json.encodeToJsonElement(parsed) != this) return false
+    if (stringField("type") == "intro-video") return true
+    val selection = get("selection") as? JsonObject ?: return false
+    return when (stringField("type")) {
+        "custom" -> isStrictUuid(selection.stringField("userTemplateId"))
+        "video" ->
+            !selection.stringField("stylePresetId").isNullOrEmpty() &&
+                selection.hasValidAvatarOptions() &&
+                (selection["avatarOptions"] as? JsonObject)?.hasValidAvatarOptions() != false
+        else ->
+            selection.values.all {
+                it is JsonPrimitive && it.isString && it.content.isNotEmpty()
+            } && selection.hasValidDraftUrl("previewUrl")
+    }
+}
+
+// The serial names and fields of bound references match their message parts. Decode strictly
+// so a newer field (including a forwarded chat's runId) cannot disappear on the next save.
+internal fun JsonObject.mentionTarget(): ComposerMentionTarget? =
+    try {
+        Json.decodeFromJsonElement<ComposerMentionTarget>(this)
+            .takeIf(ComposerMentionTarget::isValidMention)
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+internal fun ComposerMentionTarget.messagePart() =
+    Json.encodeToJsonElement<ComposerMentionTarget>(this).jsonObject
+
+internal data class ComposerTextChange(val start: Int, val removed: String, val inserted: String)
+
+/** The editor's visible text and its resource bindings form one value, including in quote notes. */
+internal data class ComposerInlineContent(
+    val text: String = "",
+    val mentions: List<ComposerInlineMention> = emptyList(),
+    val structuredParts: List<JsonObject>? = null,
+) {
+    val hasContent: Boolean
+        get() = mentions.isNotEmpty() || !text.isBlankWebDraft()
+
+    fun normalized(): ComposerInlineContent {
+        if (mentions.isEmpty()) return this
+        return copy(mentions = normalizeMentions(text, mentions))
+    }
+
+    fun replaceRange(start: Int, end: Int, replacement: String) =
+        afterChanges(
+            text.replaceRange(start, end, replacement),
+            listOf(ComposerTextChange(start, text.substring(start, end), replacement)),
+        )
+
+    // Native input already supplies the final text. Replay only the affected ranges on bindings.
+    fun afterChanges(edited: String, changes: List<ComposerTextChange>): ComposerInlineContent {
+        var spans = mentions
+        var layout = structuredParts
+        for (change in changes) {
+            val (start, removed, inserted) = change
+            if (spans.isNotEmpty())
+                spans = spans.afterTextEdit(start, start + removed.length, inserted.length)
+            layout = layout?.replaceDraftRange(change)
         }
-        is ComposerMentionTarget.Computer -> {
-            put("type", "remote_device")
-            put("deviceId", target.deviceId)
-            put("nameSnapshot", target.nameSnapshot)
+        return ComposerInlineContent(edited, spans, layout)
+    }
+
+    fun startsWithCommand(command: String): Boolean {
+        val existing = text.trimStart()
+        if (!existing.startsWith(command)) return false
+        val end = text.length - existing.length + command.length
+        // A label cannot supply the leading whitespace or the separator after the command.
+        return (end == text.length || text[end].isWhitespace()) && mentions.none { it.start <= end }
+    }
+
+    fun plainLineStart(prompt: String): Int? {
+        var start = text.indexOf(prompt)
+        while (start in text.indices) {
+            val end = start + prompt.length
+            if (
+                (start == 0 || text[start - 1] == '\n') &&
+                    (end == text.length || text[end] == '\n') &&
+                    !mentions.overlaps(start, end)
+            )
+                return start
+            start = text.indexOf(prompt, start + 1)
         }
-        is ComposerMentionTarget.Project -> {
-            put("type", "project")
-            put("projectId", target.projectId)
-            put("nameSnapshot", target.nameSnapshot)
+        return null
+    }
+
+    fun append(other: ComposerInlineContent, separator: String): ComposerInlineContent {
+        if (text.isEmpty() && structuredParts == null) return other
+        if (other.text.isEmpty() && other.structuredParts == null) return this
+        val gap = if (text.isEmpty() || other.text.isEmpty()) "" else separator
+        val offset = text.length + gap.length
+        return ComposerInlineContent(
+            text + gap + other.text,
+            mentions + other.mentions.map { it.shiftedBy(offset) },
+            joinHandoff(other, gap),
+        )
+    }
+
+    fun parts(trimEdges: Boolean = false): List<JsonObject> {
+        val spans = normalizeMentions(text, mentions)
+        if (spans.isEmpty()) {
+            val plain = if (trimEdges) text.trimWebWhitespace() else text
+            return structuredParts?.replaceDraftText(plain)
+                ?: if (plain.isEmpty()) emptyList() else listOf(textDraftPart(plain))
+        }
+        return buildList {
+            var cursor = 0
+            var index = 0
+            fun plainUntil(end: Int) {
+                if (cursor >= end) return
+                var part = text.substring(cursor, end)
+                if (trimEdges && cursor == 0) part = part.trimStartWebWhitespace()
+                if (trimEdges && end == text.length) part = part.trimEndWebWhitespace()
+                if (part.isNotEmpty()) add(textDraftPart(part))
+                cursor = end
+            }
+            fun runUntil(end: Int) {
+                while (index < spans.size && spans[index].start < end) {
+                    val mention = spans[index++]
+                    plainUntil(mention.start)
+                    add(mention.target.messagePart())
+                    cursor = mention.end
+                }
+                plainUntil(end)
+            }
+            if (structuredParts == null) runUntil(text.length)
+            else addHandoffParts(structuredParts, text, ::runUntil)
         }
     }
 }
@@ -131,88 +316,20 @@ internal fun composerMessageParts(
     attachments: List<ChatAttachmentReference> = emptyList(),
     structuredParts: List<JsonObject>? = null,
 ): List<JsonObject> {
-    if (attachments.any { it.voice }) {
-        val (clips, files) = attachments.partition { it.voice }
-        return listOf(voicePart(clips)) +
-            composerMessageParts(text, mentions, files, structuredParts)
-    }
-    if (structuredParts == null && mentions.isEmpty())
-        return buildList {
-            if (!text.isBlankWebDraft()) add(textDraftPart(text))
-            attachments.forEach { add(it.draftPart()) }
-        }
-    val layout =
-        structuredParts?.replaceDraftText(text)
-            ?: if (text.isBlankWebDraft()) emptyList() else listOf(textDraftPart(text))
-    val spans = normalizeMentions(text, mentions)
-    if (spans.isEmpty()) return layout.withDraftFiles(attachments)
-    // A handoff may keep opaque parts between editable runs. Use offsets in the visible
-    // text stream so binding a new reference preserves the existing parts in their order.
-    val bound = buildList {
-        var offset = 0
-        var index = 0
-        var consumedThrough = 0
-        for (part in layout) {
-            if (part.stringField("type") != "text") {
-                add(part)
-                continue
-            }
-            val run = checkNotNull(part.stringField("text"))
-            val end = offset + run.length
-            var cursor = maxOf(offset, consumedThrough)
-            while (index < spans.size && spans[index].start < end) {
-                val mention = spans[index++]
-                if (cursor < mention.start)
-                    add(textDraftPart(text.substring(cursor, mention.start)))
-                add(mention.target.messagePart())
-                cursor = mention.end
-                consumedThrough = cursor
-            }
-            if (cursor < end) add(textDraftPart(text.substring(cursor, end)))
-            offset = end
+    val inline = ComposerInlineContent(text, mentions, structuredParts)
+    // A whitespace-only title is meaningful when it is bound to a resource.
+    val body = if (inline.hasContent) inline else inline.copy(text = "")
+    val parts = body.parts()
+    if (attachments.isEmpty() && structuredParts == null) return parts
+    val (clips, files) = attachments.partition { it.voice }
+    return buildList {
+        if (clips.isNotEmpty()) add(voicePart(clips))
+        if (structuredParts != null) addAll(parts.withDraftFiles(files))
+        else {
+            addAll(parts)
+            files.forEach { add(it.draftPart()) }
         }
     }
-    return bound.withDraftFiles(attachments)
-}
-
-internal fun inlineTextAndMentionParts(
-    text: String,
-    mentions: List<ComposerInlineMention>,
-    trimEdges: Boolean,
-): List<JsonObject> {
-    if (text.isEmpty() && mentions.isEmpty()) return emptyList()
-    val spans = normalizeMentions(text, mentions)
-    val parts =
-        if (spans.isEmpty()) {
-            val resolved = if (trimEdges) text.trimWebWhitespace() else text
-            if (resolved.isEmpty()) emptyList() else listOf(textDraftPart(resolved))
-        } else {
-            buildList {
-                var cursor = 0
-                for (mention in spans) {
-                    if (cursor < mention.start) {
-                        add(textDraftPart(text.substring(cursor, mention.start)))
-                    }
-                    add(mention.target.messagePart())
-                    cursor = mention.end
-                }
-                if (cursor < text.length) {
-                    add(textDraftPart(text.substring(cursor, text.length)))
-                }
-            }
-        }
-    if (!trimEdges || parts.isEmpty() || spans.isEmpty()) return parts
-    val mutable = parts.toMutableList()
-    if (mutable.first().stringField("type") == "text") {
-        val trimmed = checkNotNull(mutable.first().stringField("text")).trimStartWebWhitespace()
-        if (trimmed.isEmpty()) mutable.removeAt(0) else mutable[0] = textDraftPart(trimmed)
-    }
-    if (mutable.isNotEmpty() && mutable.last().stringField("type") == "text") {
-        val trimmed = checkNotNull(mutable.last().stringField("text")).trimEndWebWhitespace()
-        if (trimmed.isEmpty()) mutable.removeAt(mutable.lastIndex)
-        else mutable[mutable.lastIndex] = textDraftPart(trimmed)
-    }
-    return mutable
 }
 
 internal fun composerPromptText(text: String, mentions: List<ComposerInlineMention>): String {
@@ -222,17 +339,23 @@ internal fun composerPromptText(text: String, mentions: List<ComposerInlineMenti
         for (mention in normalizeMentions(text, mentions)) {
             append(text, cursor, mention.start)
             val target = mention.target
-            if (target is ComposerMentionTarget.Computer) {
-                append(target.displayToken())
-            } else {
-                append('[')
-                for (character in target.title) {
-                    if (character in "\\[]") append('\\')
-                    append(character)
+            when (target) {
+                is ComposerMentionTarget.Template ->
+                    append("Select ${target.titleSnapshot} ${target.kind} template")
+                is ComposerMentionTarget.Artifact -> append(target.titleSnapshot)
+                is ComposerMentionTarget.WorkspaceFile -> append("@${target.path}")
+                is ComposerMentionTarget.WorkspaceSkill -> append("/${target.name}")
+                is ComposerMentionTarget.Computer -> append(target.displayToken())
+                is ComposerMentionTarget.Suggestion -> {
+                    append('[')
+                    for (character in target.title) {
+                        if (character in "\\[]") append('\\')
+                        append(character)
+                    }
+                    if (target is ComposerMentionTarget.Chat) append("](/chats/${target.threadId})")
+                    if (target is ComposerMentionTarget.Project)
+                        append("](/projects/${target.projectId})")
                 }
-                if (target is ComposerMentionTarget.Chat) append("](/chats/${target.threadId})")
-                if (target is ComposerMentionTarget.Project)
-                    append("](/projects/${target.projectId})")
             }
             cursor = mention.end
         }

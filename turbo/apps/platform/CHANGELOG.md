@@ -14,6 +14,38 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1348.0](https://github.com/okou-ai/okou/compare/app-v0.1347.2...app-v0.1348.0) (2026-12-23)
+
+
+### Features
+
+* support both remote device kind formats across clients ([#58877](https://github.com/okou-ai/okou/issues/58877)) ([dd2aafc](https://github.com/okou-ai/okou/commit/dd2aafc0a6287cf153965e2fda3db78d192781a4))
+
+
+### Bug Fixes
+
+* explain rejected workspace logo uploads in a localized toast ([#58919](https://github.com/okou-ai/okou/issues/58919)) ([06dae09](https://github.com/okou-ai/okou/commit/06dae0931d475ae4e2e106359f729813f9f7ecfd))
+* limit batch chat history sync to web startup and mobile foreground entry ([#58889](https://github.com/okou-ai/okou/issues/58889)) ([eec6b2d](https://github.com/okou-ai/okou/commit/eec6b2dce7d5fb5b11bd5f9ff87a9db393085b9c))
+* **workflows:** confirm the gmail mailbox before activating triggers ([#58821](https://github.com/okou-ai/okou/issues/58821)) ([4399804](https://github.com/okou-ai/okou/commit/43998043b0735c0a3bb562db5a2b58aec3d931ce))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.103.0
+    * @okouai/core bumped to 8.1027.0
+    * @okouai/ui bumped to 1.33.27
+
+## [0.1347.2](https://github.com/okou-ai/okou/compare/app-v0.1347.1...app-v0.1347.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **app:** give model account rows more vertical space ([#58906](https://github.com/okou-ai/okou/issues/58906)) ([fe190e4](https://github.com/okou-ai/okou/commit/fe190e4794bdef184c07c3c677b70f1a1161f939))
+* **platform:** identify failed startup reads in sentry ([#58898](https://github.com/okou-ai/okou/issues/58898)) ([827f3f9](https://github.com/okou-ai/okou/commit/827f3f9ae3e747b3837846749bd84b12c6cdbc2c))
+* **platform:** treat telegram link conflicts as expected ([#58910](https://github.com/okou-ai/okou/issues/58910)) ([23607bf](https://github.com/okou-ai/okou/commit/23607bf2f3db00ee9bde8cea4fcb0f7a2e8c5185))
+
 ## [0.1347.1](https://github.com/okou-ai/okou/compare/app-v0.1347.0...app-v0.1347.1) (2026-12-23)
 
 

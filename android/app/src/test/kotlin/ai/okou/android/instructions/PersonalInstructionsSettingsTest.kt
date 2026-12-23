@@ -5,10 +5,12 @@ import ai.okou.android.MainActivity
 import ai.okou.android.MainActivityComposeFixture
 import ai.okou.android.OkouTypography
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.TestRealtimeService
 import ai.okou.android.advance
 import ai.okou.android.assertMissing
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.bounds
+import ai.okou.android.chat.ChatChanges
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.desc
 import ai.okou.android.feature.settings.R as SettingsR
@@ -231,7 +233,9 @@ internal class PersonalInstructionsSettingsTest : MainActivityComposeFixture {
         input.performTextInputSelection(TextRange(5, 8))
         assertFocusedSelection(input, TextRange(5, 8))
         app.fixture.externalEdit("Changed on Web")
-        refresh(model)
+        (app.realtimeService as TestRealtimeService).invalidate(
+            ChatChanges(personalInstructions = true),
+        )
         awaitState(model) { !it.busy && it.saved?.content == "Changed on Web" }
         assertEquals("Keep **my** 中文 👋 draft", input.editableText())
         assertEquals(TextRange(5, 8), input.selectionRange())

@@ -80,8 +80,7 @@ final class ComputerDashboardTests: XCTestCase {
           connections: [
             .init(
               supportsRemoteDesktop: desktop, id: id, kind: .desktop,
-              hostKind: shared ? .standalone : .desktop, displayName: name, lastSeenAt: nil,
-              sshDependencyIds: [])
+              hostKind: shared ? .standalone : .desktop, displayName: name, lastSeenAt: nil)
           ], sharedWithMe: shared, supportsResources: resources, supportsTunnelV3: true,
           serviceSessions: true),
         excluding: nil))

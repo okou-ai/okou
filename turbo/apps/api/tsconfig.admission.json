@@ -187,6 +187,7 @@
     "src/signals/services/automation-event-watch-lifecycle.service.ts",
     "src/signals/services/github-webhook-automation-config.ts",
     "src/signals/services/gmail-automation-watch.service.ts",
+    "src/signals/services/gmail-trigger-mailbox.service.ts",
     "src/signals/services/google-calendar-automation-watch.service.ts",
     "src/signals/services/google-forms-automation-watch.service.ts",
     "src/signals/services/google-meet-automation-watch.service.ts",

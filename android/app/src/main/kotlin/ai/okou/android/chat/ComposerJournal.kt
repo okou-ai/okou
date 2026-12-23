@@ -162,8 +162,14 @@ data class ComposerJournal(
 @Serializable data class NewProjectChild(val threadId: String, val name: String)
 
 // Home and Project share one editable draft while a single first message is pending.
+internal val ComposerJournal.workspaceSend: PendingText?
+    get() =
+        entries.values.firstNotNullOfOrNull {
+            it.pending?.takeIf { send -> send.firstInput?.followUp != null }
+        }
+
 internal val ComposerJournal.followUp: FollowUpDraft?
-    get() = entries.values.firstNotNullOfOrNull { it.pending?.firstInput?.followUp }
+    get() = workspaceSend?.firstInput?.followUp
 
 internal fun ComposerJournal.unconfirmedProjectChildren(): Map<String, NewProjectChild> =
     entries.values
@@ -245,11 +251,8 @@ data class ComposerTarget(
 }
 
 internal sealed interface OpeningComposerAction {
-    data class Edit(
-        val target: ComposerTarget,
-        val text: String,
-        val mentions: List<ComposerInlineMention>,
-    ) : OpeningComposerAction
+    data class Edit(val target: ComposerTarget, val content: ComposerInlineContent) :
+        OpeningComposerAction
 
     data class AddFeedback(
         val target: ComposerTarget,
@@ -315,11 +318,16 @@ internal constructor(
             it is OpeningComposerAction.Edit && it.target.draftKey(null) == target.draftKey(null)
         } as? OpeningComposerAction.Edit
 
-    internal fun openingText(target: ComposerTarget): String? = openingEdit(target)?.text
+    internal fun openingText(target: ComposerTarget): String? = openingEdit(target)?.content?.text
 
-    internal fun mentions(target: ComposerTarget): List<ComposerInlineMention> =
-        if (journal == null) openingEdit(target)?.mentions.orEmpty()
-        else journal.drafts[draftKey(target)]?.mentions.orEmpty()
+    internal fun mentions(target: ComposerTarget) = inlineContent(target).mentions
+
+    internal fun inlineContent(target: ComposerTarget): ComposerInlineContent {
+        if (journal == null) return openingEdit(target)?.content ?: ComposerInlineContent()
+        val draft = draft(target)
+        return if (journal.format >= 3) draft?.inlineContent ?: ComposerInlineContent()
+        else ComposerInlineContent(entry(target).text, draft?.mentions.orEmpty())
+    }
 
     fun entry(target: ComposerTarget): ComposerEntry {
         val journal = journal ?: return ComposerEntry(text = openingText(target).orEmpty())
@@ -468,8 +476,7 @@ internal constructor(
         return draftKey !in readingAttachmentKeys.values &&
             attachments.all { it.reference != null || it.failure != null } &&
             !attachments.voiceOverLimit &&
-            (!entry.text.isBlankWebDraft() ||
-                mentions(target).isNotEmpty() ||
+            (inlineContent(target).hasContent ||
                 attachments.any { it.reference != null } ||
                 draft?.hasFeedback == true ||
                 draft?.hasStructuredContent == true)

@@ -30,12 +30,17 @@ const reload$ = state(0);
 const clerkVersion$ = state(0);
 const internalAuthenticatedSessionKey$ = state<string | null>(null);
 
+/** Only failed reads should subscribe to subsequent Clerk resource updates. */
+export const clerkResourceVersion$ = computed((get) => {
+  return get(clerkVersion$);
+});
+
 /** Stable ownership across token and profile refreshes for the same session. */
 export const authenticatedSessionKey$ = computed((get) => {
   return get(internalAuthenticatedSessionKey$);
 });
 
-function authenticatedSessionKey(
+export function authenticatedSessionKey(
   clerk: Pick<BrowserClerk, "user" | "organization" | "session">,
 ): string | null {
   return clerk.user && clerk.organization && clerk.session

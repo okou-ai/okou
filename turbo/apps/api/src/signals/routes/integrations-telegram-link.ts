@@ -85,7 +85,7 @@ function officialLinkConflictResponse(
   const botLabel = `official Telegram bot @${botUsername}`;
   const message =
     reason === "telegram-user-linked"
-      ? `This Telegram account is already connected to another ${brandName} organization through the ${botLabel}. Disconnect it before connecting a different account.`
+      ? `This Telegram account is already connected to another ${brandName} organization. To switch, send /disconnect in a private chat with the ${botLabel}, then try again.`
       : reason === "org-linked"
         ? `Your ${brandName} account is already connected to another Telegram account for the ${botLabel} in this organization. Disconnect it before connecting a different Telegram account.`
         : "This official Telegram account link already exists. Disconnect it first and try again.";

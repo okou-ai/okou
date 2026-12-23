@@ -13,6 +13,7 @@ import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 interface WorkflowsApi {
@@ -84,6 +85,8 @@ interface WorkflowsApi {
         @Header("Authorization") token: String,
         @Path("workflowId") `pathWorkflowId`: String,
         @Body body: CreateWorkflowAutomationRequest,
+        @Query("gmailSourceId") `queryGmailSourceId`: String? = null,
+        @Query("gmailConnectionId") `queryGmailConnectionId`: String? = null,
     ): Response<WorkflowAutomation>
 
     @PATCH("/api/workflow-automations/{id}")
@@ -103,6 +106,8 @@ interface WorkflowsApi {
     suspend fun `enableWorkflowAutomation`(
         @Header("Authorization") token: String,
         @Path("id") `pathId`: String,
+        @Query("gmailSourceId") `queryGmailSourceId`: String? = null,
+        @Query("gmailConnectionId") `queryGmailConnectionId`: String? = null,
     ): Response<WorkflowAutomation>
 
     @POST("/api/workflow-automations/{id}/disable")

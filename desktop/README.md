@@ -56,7 +56,8 @@ configured preview host. Never bundle the value or pass it in arguments.
 ## Okou Chrome Extension
 
 1. Install Desktop in Applications, sign in, grant Screen Recording and
-   Accessibility, and go online. Enable `okouChromeExtension` for your account.
+   Accessibility, and go online. The `okouChromeExtension` beta is on by
+   default in staff workspaces. In other workspaces, enable it in Lab.
 2. In Desktop, open **Settings → Chrome → Install Chrome Extension**. Finder
    selects the bundled `ChromeExtension` folder. Leave it in place.
 3. In the Chrome profile you want to connect, open `chrome://extensions`,

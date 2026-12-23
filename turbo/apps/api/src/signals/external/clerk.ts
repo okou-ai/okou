@@ -657,6 +657,32 @@ export function isClerkResourceNotFound(error: unknown): boolean {
   return isClerkAPIResponseError(error) && error.status === 404;
 }
 
+export function clerkOrganizationLogoRejection(
+  error: unknown,
+): "decode_failed" | "unsupported_type" | "invalid_body" | null {
+  if (
+    !isClerkAPIResponseError(error) ||
+    error.status !== 400 ||
+    error.errors.length !== 1 ||
+    error.errors[0]?.code !== "request_body_invalid"
+  ) {
+    return null;
+  }
+
+  // Clerk uses the same code for both image errors and malformed requests.
+  switch (error.errors[0].message) {
+    case "Image decode error": {
+      return "decode_failed";
+    }
+    case "Unsupported image type": {
+      return "unsupported_type";
+    }
+    default: {
+      return "invalid_body";
+    }
+  }
+}
+
 export function hasClerkMembershipQuotaError(
   errors: readonly { readonly code: string }[],
 ): boolean {
@@ -868,6 +894,7 @@ export interface ClerkSessionIdentity {
 
 export interface ClerkSessionAuthentication {
   readonly identity: ClerkSessionIdentity | null;
+  readonly tokenExpired?: boolean;
 }
 
 /** The only two fields the Clerk webhook route reads off an event. */
@@ -981,7 +1008,7 @@ function isMalformedSessionCookie(error: unknown): error is SyntaxError {
 /**
  * Clerk's `RequestState` is a wide union whose members disagree about what
  * `toAuth()` returns, so it is collapsed here rather than mirrored: callers
- * keep only the signed-in identity.
+ * keep only the signed-in identity and a bounded expiry signal.
  */
 export async function authenticateClerkSession(
   request: Request,
@@ -1007,7 +1034,16 @@ export async function authenticateClerkSession(
 
   const requestState = result.value;
   if (!requestState.isAuthenticated) {
-    return { identity: null };
+    // Clerk appends the refresh outcome to expired session errors. Never
+    // forward the provider's message, token, or variable reason to the App.
+    const reason = requestState.reason;
+    return {
+      identity: null,
+      tokenExpired:
+        reason === "token-expired" ||
+        reason === "session-token-expired" ||
+        reason?.startsWith("session-token-expired-refresh-") === true,
+    };
   }
 
   const auth = requestState.toAuth();

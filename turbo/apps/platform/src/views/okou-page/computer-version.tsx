@@ -1,5 +1,5 @@
 import { hasComputerUpdate } from "@okouai/api-contracts/validators/computer-version";
-import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
+import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   Button,
   Dialog,
@@ -29,7 +29,7 @@ export function ComputerVersion({
   device,
   online,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
   readonly online: boolean;
 }) {
   const { t } = useTranslation();

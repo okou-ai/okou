@@ -1,6 +1,6 @@
 import type {
-  RemoteDeviceDirectoryItem,
-  RemoteDeviceWireItem,
+  RemoteDirectoryDevice,
+  RemoteDirectoryReadItem,
   RemoteServicePolicy,
 } from "../contracts/remote-devices";
 import {
@@ -76,7 +76,7 @@ export function computerServicePolicy(
 
 // Service-less Mac links predate groups. Default them to Control, excluding TCP.
 export function remoteApprovalScope(
-  device: Pick<RemoteDeviceDirectoryItem, "services" | "batchAccess">,
+  device: Pick<RemoteDirectoryDevice, "services" | "batchAccess">,
   service: ApprovalService | undefined,
 ) {
   const { services, batchAccess } = device;
@@ -129,14 +129,19 @@ export function parseApprovalParams(params: URLSearchParams) {
 export function readDirectoryItem({
   resourcePolicy,
   unifiedAccess: _unifiedAccess,
+  connections,
+  services,
   ...device
-}: RemoteDeviceWireItem): RemoteDeviceDirectoryItem {
-  if (!resourcePolicy || !device.services) {
-    return device;
-  }
+}: RemoteDirectoryReadItem): RemoteDirectoryDevice {
   return {
     ...device,
-    services: [...device.services, { service: "resources", ...resourcePolicy }],
+    connections: connections.map(({ kind, hostKind, ...connection }) => {
+      return { ...connection, kind: hostKind ?? kind };
+    }),
+    services:
+      resourcePolicy && services
+        ? [...services, { service: "resources", ...resourcePolicy }]
+        : services,
   };
 }
 

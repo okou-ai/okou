@@ -1,5 +1,6 @@
 import { command, computed, state, type Computed } from "ccstate";
 import { isStaffOrg } from "@okouai/core/staff-org";
+import { SESSION_TOKEN_EXPIRED_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 
 import { providerUnavailable, resourceUnavailable } from "../../lib/error";
 import { logger } from "../../lib/log";
@@ -21,7 +22,7 @@ import {
   verifySandboxToken,
   verifyOkouToken,
 } from "./tokens";
-import { clerkSessionAuth$ } from "./clerk-session";
+import { clerkSessionAuth$, clerkSessionTokenExpired$ } from "./clerk-session";
 import { mcpServerConfig } from "../../lib/mcp-server-config";
 import type { Capability } from "@okouai/api-contracts/contracts/capabilities";
 import { AgentAuthContext, AuthContext, CliAuth } from "../../types/auth";
@@ -378,7 +379,14 @@ const resolvedAuthContext$ = command(
       return null;
     }
 
-    return await get(clerkSessionAuth$);
+    const session = await get(clerkSessionAuth$);
+    signal.throwIfAborted();
+    if (!session && token && (await get(clerkSessionTokenExpired$))) {
+      signal.throwIfAborted();
+      set(setResHeader$, SESSION_TOKEN_EXPIRED_HEADER, "1");
+      set(setResHeader$, "Cache-Control", "no-store");
+    }
+    return session;
   },
 );
 

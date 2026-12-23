@@ -16,14 +16,15 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.OkouDebug).toBe("_debug");
     expect(FeatureSwitchKey.RealAgentInPreview).toBe("_realAgentInPreview");
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
-    expect(FeatureSwitchKey.IosComposerComputers).toBe("iosComposerComputers");
     expect(FeatureSwitchKey.DesktopComputers).toBe("desktopComputers");
+    expect(FeatureSwitchKey.OkouChromeExtension).toBe("okouChromeExtension");
   });
 });
 
 describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.ChromeWebStoreOAuth,
+    FeatureSwitchKey.OkouChromeExtension,
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatForms,
@@ -36,7 +37,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.TemplateUsage,
     FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.ComposerWebsiteCategories,
-    FeatureSwitchKey.IosComposerComputers,
     FeatureSwitchKey.DesktopComputers,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
@@ -54,12 +54,10 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it.each([
-    [FeatureSwitchKey.OkouChromeExtension, "okouChromeExtension"],
-    [FeatureSwitchKey.HolidayTemplates, "holidayTemplates"],
-  ] as const)("requires opt-in for %s even for staff", (key, name) => {
+  it("requires opt-in for holiday templates even for staff", () => {
+    const key = FeatureSwitchKey.HolidayTemplates;
     const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-    expect(key).toBe(name);
+    expect(key).toBe("holidayTemplates");
     expect(isFeatureEnabled(key, {})).toBe(false);
     expect(isFeatureEnabled(key, { orgId })).toBe(false);
     const overrides = filterFeatureSwitchOverrides({ [key]: true });
@@ -75,15 +73,6 @@ describe("isFeatureEnabled", () => {
     expect(isFeatureEnabled(key, { orgId, overrides: { [key]: true } })).toBe(
       true,
     );
-  });
-
-  it("offers iOS computer mentions independently of the Add menu", () => {
-    const key = FeatureSwitchKey.IosComputerMentions;
-    expect(isFeatureEnabled(key, {})).toBe(true);
-    expect(isFeatureEnabled(FeatureSwitchKey.IosComposerComputers, {})).toBe(
-      false,
-    );
-    expect(isFeatureEnabled(key, { overrides: { [key]: false } })).toBe(false);
   });
 
   it("enables artifact timing for everyone and honors overrides", () => {
@@ -311,10 +300,10 @@ describe("getFeatureSwitchMetadata", () => {
     const metadata = getFeatureSwitchMetadata();
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
-    expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
-    expect(metadata[FeatureSwitchKey.IosComposerComputers].rolloutStage).toBe(
+    expect(metadata[FeatureSwitchKey.OkouChromeExtension].rolloutStage).toBe(
       "beta",
     );
+    expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.MarkdownHtmlPreview].rolloutStage).toBe(
       "released",
     );
