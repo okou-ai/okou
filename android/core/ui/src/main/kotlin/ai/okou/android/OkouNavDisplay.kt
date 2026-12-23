@@ -159,6 +159,7 @@ private class OkouNavLayerState<T : Any>(
     var animateCurrentTransition by mutableStateOf(true)
     var lastEntryContentKeys: List<Any> = emptyList()
     var canSeekGesture: Boolean = true
+    var interruptedGesture = false
     var hostLifecycleOwner by mutableStateOf(initialHostLifecycleOwner)
     var dragging by mutableStateOf(false)
     var dragProgress by mutableFloatStateOf(0f)
@@ -213,6 +214,12 @@ private class OkouNavLayerState<T : Any>(
         val settledZ = zIndexFor(settledKey)
         sceneZIndices.clear()
         sceneZIndices[settledKey] = settledZ
+    }
+
+    fun cancelBackGesture() {
+        interruptedGesture = false
+        previewCommitted = false
+        previewCancelled = true
     }
 
     fun clearPreviewState() {
@@ -892,8 +899,14 @@ fun <T : Any> OkouNavDisplay(
     val allowPreviewDrag = backEnabled && animate && !imeVisible
     val rawBackEvent = rawNavigationEventState.transitionState.workspaceBackEvent()
     if (rawBackEvent == null) {
+        layerState.interruptedGesture = false
         layerState.canSeekGesture =
             allowPreviewDrag && layerState.settledSceneKey == currentSceneKey
+    } else if (!backEnabled) {
+        // AndroidX still delivers this gesture's release to its original handler. Discard it
+        // even if we resume first, without re-registering ahead of a mounted child.
+        layerState.interruptedGesture = true
+        layerState.canSeekGesture = false
     }
     val seekPreview = allowPreviewDrag && layerState.canSeekGesture
     // 3-button Back (and non-edge programmatic Back) reports EDGE_NONE, including with non-zero
@@ -902,17 +915,15 @@ fun <T : Any> OkouNavDisplay(
     val seekBackEvent = rawBackEvent?.takeIf { it.swipeEdge != NavigationEvent.EDGE_NONE }
     val backEvent = if (seekPreview) seekBackEvent else null
 
-    // Disabling only prevents new gestures. Dispose the handler to cancel an active drag.
-    val retireGesture = !backEnabled && rawBackEvent != null
-    key(backRegistration, retireGesture) {
+    key(backRegistration) {
         NavigationBackHandler(
             state = rawNavigationEventState,
             isBackEnabled = backEnabled,
-            onBackCancelled = {
-                layerState.previewCommitted = false
-                layerState.previewCancelled = true
-            },
+            onBackCancelled = layerState::cancelBackGesture,
             onBackCompleted = {
+                if (layerState.interruptedGesture)
+                    return@NavigationBackHandler layerState.cancelBackGesture()
+
                 // NavigationEventHandler publishes Idle to Compose state before invoking us,
                 // while the dispatcher still holds the release event for short gestures that
                 // started and completed between rendered frames.

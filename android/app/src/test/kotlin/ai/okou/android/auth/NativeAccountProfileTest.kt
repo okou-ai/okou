@@ -22,6 +22,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEvent
 import com.clerk.api.Clerk
 import com.clerk.api.network.model.client.Client
 import com.clerk.api.network.model.error.ClerkErrorResponse
@@ -134,6 +136,11 @@ class NativeAccountProfileTest {
     @Test
     fun securityAndManageAccountUseTheFullHeightAndBackRestoresCompactActions() {
         val lifecycle = mutableStateOf(Lifecycle.State.RESUMED)
+        fun pauseAndResume() {
+            compose.runOnIdle { lifecycle.value = Lifecycle.State.STARTED }
+            compose.runOnIdle { lifecycle.value = Lifecycle.State.RESUMED }
+        }
+
         compose.setContent {
             OkouTheme {
                 Box(Modifier.fillMaxSize().safeDrawingPadding().testTag("viewport")) {
@@ -156,6 +163,21 @@ class NativeAccountProfileTest {
             assertEquals(spacing.toFloat(), addTop - securityBottom, 1f)
         }
 
+        // A late release must neither dismiss the overview nor give it priority over Security.
+        val input = DirectNavigationEventInput()
+        compose.runOnIdle {
+            compose.activity.navigationEventDispatcher.addInput(input)
+            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            input.backProgressed(
+                NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.5f),
+            )
+        }
+        pauseAndResume()
+        compose.runOnIdle {
+            input.backCompleted()
+            compose.activity.navigationEventDispatcher.removeInput(input)
+        }
+
         row("security").performClick()
         val lastDevice = hasText("Browser 7")
         val devices =
@@ -163,8 +185,7 @@ class NativeAccountProfileTest {
         assertEquals(bottom, devices.fetchSemanticsNode().boundsInRoot.bottom, 1f)
         compose.onNode(lastDevice).assertIsNotDisplayed()
         compose.onNode(lastDevice).performScrollTo().assertIsDisplayed()
-        compose.runOnIdle { lifecycle.value = Lifecycle.State.STARTED }
-        compose.runOnIdle { lifecycle.value = Lifecycle.State.RESUMED }
+        pauseAndResume()
         assertEquals(bottom, devices.fetchSemanticsNode().boundsInRoot.bottom, 1f)
         compose.onNode(lastDevice).assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
