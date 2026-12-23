@@ -627,6 +627,35 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
 
 internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
     @Test
+    fun anEmptyListConfirmedBeforeTheSendLookupRunsAvoidsASecondRead() {
+        for (fromSearch in listOf(true, false)) {
+            workflowTest {
+                val response = CompletableDeferred<Unit>()
+                service.commandRead = {
+                    response.await()
+                    emptyList()
+                }
+                service.catalogRead = {
+                    response.await()
+                    emptyList()
+                }
+                if (fromSearch) openSearch() else model.repository.refresh()
+                runCurrent()
+
+                // Queue the list completion ahead of the lookup for an accepted send.
+                val _ = response.complete(Unit)
+                model.repository.recordUse(setOf(service.summary.name))
+                runCurrent()
+
+                assertEquals(emptyList<ComposerWorkflow>(), commands)
+                assertTrue(service.usageWrites.isEmpty())
+                assertEquals(if (fromSearch) 0 else 1, service.commandReads)
+                assertEquals(0, service.recentReads)
+            }
+        }
+    }
+
+    @Test
     fun aNewerSearchCanRetireQueuedSendsWithoutAnotherLookup() {
         for (denied in listOf(true, false)) {
             workflowTest {

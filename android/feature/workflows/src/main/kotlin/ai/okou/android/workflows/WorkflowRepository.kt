@@ -255,14 +255,18 @@ class WorkflowRepository(
         val access = state.value.accessGeneration
         // Search may already be superseding a composer read. Later visits need not delay this send.
         val search = catalogRead.job
+        val catalogAtSend = catalogRead.receipt
+        val commandsAtSend = commandSequence
         fun canRecord() = authorized() && state.value.accessGeneration == access
 
         scope.launch {
             hydrate()
             if (!canRecord()) return@launch
-            // Share the lookup before queuing writes, even when it confirms an empty list.
+            // Either list can confirm a missing name while disk restoration is suspended.
+            val refreshed =
+                catalogRead.receipt !== catalogAtSend || commandSequence != commandsAtSend
             val lookup =
-                if (state.value.snapshot?.covers(commands) == true)
+                if (refreshed || state.value.snapshot?.covers(commands) == true)
                     commandRead?.takeIf { it.isActive }
                 else refreshCatalog()
             recentUpdates.withLock {
