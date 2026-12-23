@@ -14,6 +14,35 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1347.0](https://github.com/okou-ai/okou/compare/app-v0.1346.4...app-v0.1347.0) (2026-12-23)
+
+
+### Features
+
+* **app:** add usage hints to the image model picker ([#58858](https://github.com/okou-ai/okou/issues/58858)) ([2d01ca7](https://github.com/okou-ai/okou/commit/2d01ca7b03b543c97d08e3ff1779bc80d8d8faed))
+
+
+### Bug Fixes
+
+* **app:** keep the latest reply in view after consecutive chat retries ([#58859](https://github.com/okou-ai/okou/issues/58859)) ([5f502be](https://github.com/okou-ai/okou/commit/5f502be94c66cf2cefb4ddbdd194591507a81110))
+* **app:** reconcile late stop requests with chat run history ([#58870](https://github.com/okou-ai/okou/issues/58870)) ([e9fe228](https://github.com/okou-ai/okou/commit/e9fe22861ddb8cbf1cc2c5e42420a94bdeb089f3)) [#58757](https://github.com/okou-ai/okou/issues/58757)
+* open presentation upgrade plans only on user click in web chat ([#58791](https://github.com/okou-ai/okou/issues/58791)) ([253be98](https://github.com/okou-ai/okou/commit/253be9889eb14b4e03e4553a5771c9fbe7a530d9))
+* **platform:** share overlapping Ably token requests per connection ([#58865](https://github.com/okou-ai/okou/issues/58865)) ([b1f6e6d](https://github.com/okou-ai/okou/commit/b1f6e6d7f8d5aad5b2a9e1e1ec1d7d2cf5a5f551)) [#58756](https://github.com/okou-ai/okou/issues/58756)
+
+
+### Refactoring
+
+* retire the lark official bot integration ([#58868](https://github.com/okou-ai/okou/issues/58868)) ([f04f452](https://github.com/okou-ai/okou/commit/f04f452fe25e64725afaf908bc87daf33023f939))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.101.1
+    * @okouai/core bumped to 8.1026.0
+    * @okouai/ui bumped to 1.33.25
+
 ## [0.1346.4](https://github.com/okou-ai/okou/compare/app-v0.1346.3...app-v0.1346.4) (2026-12-23)
 
 
