@@ -20,3 +20,13 @@ export interface SubscriptionCreditsMetadata {
   readonly balance: number | null;
   readonly unlimited: boolean;
 }
+
+export interface ObservedSubscription {
+  readonly observedAtMs: number;
+  readonly subscriptionUsage?: SubscriptionUsageMetadata | null;
+  readonly planType?: string | null;
+  readonly workspaceName?: string | null;
+  readonly subscriptionCredits?: SubscriptionCreditsMetadata | null;
+  readonly subscriptionResetCredits?: number | null;
+  readonly subscriptionResetCreditsNextExpiresAt?: string | null;
+}

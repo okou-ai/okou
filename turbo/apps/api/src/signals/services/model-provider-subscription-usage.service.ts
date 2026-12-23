@@ -4,9 +4,13 @@ import {
   modelProviderAccounts,
   modelProviderSubscriptionUsage as usage,
 } from "@okouai/db/schema/model-provider-account";
-import { getTableColumns, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 
-import { usageKey, visibleUsage } from "./subscription-usage-storage";
+import {
+  subscriptionAccountFields,
+  usageKey,
+  visibleUsage,
+} from "./subscription-usage-storage";
 import { notFound } from "../../lib/error";
 import { now, nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
@@ -39,13 +43,7 @@ export const readPersonalSubscriptions$ = command(
     signal: AbortSignal,
   ): Promise<ModelProviderListResponse> => {
     const rows = await get(db$)
-      .select({
-        ...getTableColumns(modelProviderAccounts),
-        subscriptionResetPeriod: usage.subscriptionResetPeriod,
-        subscriptionNextResetAt: usage.subscriptionNextResetAt,
-        sharedUsageCache: usage.subscriptionUsageCache,
-        subscriptionUsageCachedAt: usage.subscriptionUsageCachedAt,
-      })
+      .select(subscriptionAccountFields())
       .from(modelProviderAccounts)
       .leftJoin(usage, visibleUsage())
       .where(connectedPersonalAccounts(request, request.accountId))
@@ -126,7 +124,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
     // even if the caller switches accounts while the provider is responding.
     const key = usageKey(accessTokenResult.account);
     const confirmed =
-      accessTokenResult.account.subscriptionUsageCache?.codexWorkspaceConfirmed;
+      accessTokenResult.account.credentialState?.codexWorkspaceConfirmed;
     const invalidateUsage = async () => {
       const invalidatedAt = nowDate();
       const cache = usage.subscriptionUsageCache;

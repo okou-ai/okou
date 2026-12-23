@@ -52,8 +52,7 @@ export const modelProviderAccounts = pgTable(
     tokenExpiresAt: timestamp("token_expires_at"),
     needsReconnect: boolean("needs_reconnect").notNull().default(false),
     lastRefreshErrorCode: varchar("last_refresh_error_code", { length: 64 }),
-    // Keep credential observations private to this binding.
-    subscriptionUsageCache: jsonb(
+    credentialState: jsonb(
       "subscription_usage_cache",
     ).$type<SubscriptionCredentialState>(),
     createdAt: timestamp("created_at").defaultNow().notNull(),

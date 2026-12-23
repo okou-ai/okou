@@ -42,7 +42,11 @@ import { alias, QueryBuilder, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import { settle } from "../utils";
-import { visibleUsage } from "./subscription-usage-storage";
+import {
+  resetColumns,
+  visibleUsage,
+  type ResetFields,
+} from "./subscription-usage-storage";
 import { fetchClaudeCodeProfileMetadata } from "./claude-code-profile.service";
 import {
   decryptStoredSecretValue,
@@ -137,18 +141,6 @@ function normalizedEmail(value: string | null | undefined): string | null {
   return normalizedText(value)?.toLowerCase() ?? null;
 }
 
-const resetColumns = Object.freeze({
-  subscriptionResetPeriod:
-    modelProviderSubscriptionUsage.subscriptionResetPeriod,
-  subscriptionNextResetAt:
-    modelProviderSubscriptionUsage.subscriptionNextResetAt,
-});
-
-type ResetFields = {
-  subscriptionResetPeriod: string | null;
-  subscriptionNextResetAt: Date | null;
-};
-
 export function accountResponse(
   account: AccountRow & ResetFields,
 ): ModelProviderResponse {
@@ -228,7 +220,7 @@ export function personalModelProviderAccounts(
 ) {
   return computed(async (get): Promise<ModelProviderListResponse> => {
     const accounts = await get(db$)
-      .select({ ...getTableColumns(modelProviderAccounts), ...resetColumns })
+      .select({ ...getTableColumns(modelProviderAccounts), ...resetColumns() })
       .from(modelProviderAccounts)
       .leftJoin(modelProviderSubscriptionUsage, visibleUsage())
       .where(connectedPersonalAccounts(get(scope$)))
@@ -528,7 +520,7 @@ function personalAccountPublicationError(error: unknown) {
   return error;
 }
 
-const personalAccountPublicationColumns = alias(
+const publishedAccount = alias(
   modelProviderAccounts,
   "personal_publication_account",
 );
@@ -572,7 +564,7 @@ function personalAccountOtherPublicationPlan(
         modelProviderAccounts.workspaceName,
       ),
       isActive: sql`CASE WHEN (${retained}) OR (${clearedActive}) THEN false ELSE ${modelProviderAccounts.isActive} END`,
-      subscriptionUsageCache: sql`CASE WHEN ${retained} THEN NULL ELSE ${modelProviderAccounts.subscriptionUsageCache} END`,
+      credentialState: sql`CASE WHEN ${retained} THEN NULL ELSE ${modelProviderAccounts.credentialState} END`,
       disconnectedAt: sql`CASE WHEN ${retained} THEN ${sql.param(retiredAt, modelProviderAccounts.disconnectedAt)} ELSE ${modelProviderAccounts.disconnectedAt} END`,
       updatedAt: sql`CASE WHEN ${retained} THEN ${sql.param(retiredAt, modelProviderAccounts.updatedAt)} ELSE ${modelProviderAccounts.updatedAt} END`,
     },
@@ -668,7 +660,7 @@ function personalAccountMutationPublicationPlan(
   const values = {
     ...mutation.values,
     // Device sign-in exchanged the code on the server. A paste has not.
-    subscriptionUsageCache:
+    credentialState:
       args.type === CODEX_TYPE && args.authSession
         ? { codexWorkspaceConfirmed: true }
         : null,
@@ -895,7 +887,7 @@ const commitPersonalAccountPublication$ = command(
           ...(secrets ? [secrets] : []),
           ...(consent ? [consent] : []),
         )
-        .select({ account: personalAccountPublicationColumns, ...resetColumns })
+        .select({ account: publishedAccount, ...resetColumns() })
         .from(sql`(SELECT 1) AS personal_publication_result`)
         .leftJoin(written, sql`true`)
         .leftJoin(modelProviderSubscriptionUsage, visibleUsage(written))
@@ -1120,7 +1112,7 @@ export const activatePersonalModelProviderAccount$ = command(
         .with(target, deactivated, activated)
         .select({
           account: alias(modelProviderAccounts, "activated_account"),
-          ...resetColumns,
+          ...resetColumns(),
         })
         .from(target)
         .leftJoin(activated, eq(activated.id, target.id))
@@ -1210,7 +1202,7 @@ function retainedAccountValues(
   // Live Runs may still need the grant. Settings usage reads end at disconnect.
   return {
     ...disconnectionIdentityValues(input.accounts, input.identities),
-    subscriptionUsageCache: null,
+    credentialState: null,
     isActive: false,
     disconnectedAt,
     updatedAt: disconnectedAt,

@@ -2,9 +2,42 @@ import {
   modelProviderAccounts,
   modelProviderSubscriptionUsage as usage,
 } from "@okouai/db/schema/model-provider-account";
-import { and, eq, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
+import {
+  and,
+  eq,
+  getTableColumns,
+  isNull,
+  ne,
+  or,
+  sql,
+  type SQLWrapper,
+} from "drizzle-orm";
 
 type Binding = typeof modelProviderAccounts.$inferSelect;
+
+export function resetColumns() {
+  return {
+    subscriptionResetPeriod: usage.subscriptionResetPeriod,
+    subscriptionNextResetAt: usage.subscriptionNextResetAt,
+  };
+}
+
+export function subscriptionAccountFields() {
+  return {
+    ...getTableColumns(modelProviderAccounts),
+    ...resetColumns(),
+    subscriptionUsageCache: usage.subscriptionUsageCache,
+    subscriptionUsageCachedAt: usage.subscriptionUsageCachedAt,
+  };
+}
+
+type Usage = typeof usage.$inferSelect;
+export type ResetFields = Pick<Usage, keyof ReturnType<typeof resetColumns>>;
+export type SubscriptionAccount = Binding &
+  ResetFields & {
+    subscriptionUsageCache: Usage["subscriptionUsageCache"] | null;
+    subscriptionUsageCachedAt: Date | null;
+  };
 
 export function usageKey(
   account: Pick<Binding, "id" | "type" | "externalAccountId">,
@@ -22,7 +55,7 @@ interface BindingColumns {
   readonly type: SQLWrapper;
   readonly externalAccountId: SQLWrapper;
   readonly needsReconnect: SQLWrapper;
-  readonly subscriptionUsageCache: SQLWrapper;
+  readonly credentialState: SQLWrapper;
 }
 
 type IdentityColumns = Pick<
@@ -92,7 +125,7 @@ export function visibleUsage(account: BindingColumns = modelProviderAccounts) {
     eq(account.needsReconnect, false),
     or(
       ne(account.type, "codex-oauth-token"),
-      sql`${account.subscriptionUsageCache}->>'codexWorkspaceConfirmed' = 'true'`,
+      sql`${account.credentialState}->>'codexWorkspaceConfirmed' = 'true'`,
     ),
   );
 }
