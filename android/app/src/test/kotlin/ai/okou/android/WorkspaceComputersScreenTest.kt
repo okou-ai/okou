@@ -178,6 +178,8 @@ internal fun ownedDevice() =
             ),
     )
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
 class RemoteDeviceDurationTest {
     @Test
     fun formatRemoteDeviceDurationFormatsDaysHoursAndMinutes() {
