@@ -32,6 +32,7 @@ APPROVED_ACTIONS = {
     "github/codeql-action/analyze": "536ab0cf61cdc964bbc218ac93b5274e7c297b2c",  # v4.39.7
     "github/codeql-action/init": "536ab0cf61cdc964bbc218ac93b5274e7c297b2c",  # v4.39.7
     "github/codeql-action/upload-sarif": "536ab0cf61cdc964bbc218ac93b5274e7c297b2c",  # v4.39.7
+    "google-github-actions/auth": "9f7340860df7cdfaba9f643d21e26ff0024a5e77",  # v3.1.0
     "gradle/actions/setup-gradle": "e8fca55a592a1b6a1217db26eec54c8faaf5aceb",  # v6.5.0
     "marocchino/sticky-pull-request-comment": "c3e6139e1aa911ef0265c0fbefdcf036f68acdfe",  # v4.0.2
     "okou-ai/release-please-action": "9d88edc37d41b22dcc46ab3fb56f19aec0e8b3d2",  # v5.0.0-okou

@@ -10,7 +10,6 @@ export function canonicalUserMessageFileUrl(fileId: string): string {
   return url.toString();
 }
 
-/** Copy and image navigation use original file IDs, even for annotated images. */
 export function userMessageFileParts(
   document: UserMessageDocument | undefined,
 ) {

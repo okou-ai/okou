@@ -421,9 +421,7 @@ internal class BankingTestGate(private val timeoutSeconds: Long = 5) {
 
     suspend fun awaitEntered() = entered.await()
 
-    fun awaitEnteredBlocking() {
-        assertTrue(enteredLatch.await(5, TimeUnit.SECONDS))
-    }
+    fun awaitEnteredBlocking() = assertTrue(enteredLatch.await(5, TimeUnit.SECONDS))
 
     fun isEntered(): Boolean = enteredLatch.count == 0L
 

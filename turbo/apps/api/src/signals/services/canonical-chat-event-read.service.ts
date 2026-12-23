@@ -16,7 +16,9 @@ import {
 } from "../../lib/db-structured-result";
 
 const chatEventUserMessageDecoder = zodDriverValueDecoder(
-  preprocess(readStoredMessageParts, userMessageDocumentSchema),
+  preprocess((value) => {
+    return readStoredMessageParts(value, "event");
+  }, userMessageDocumentSchema),
 );
 const requiredOfficialWorkflowIdsDecoder = zodDriverValueDecoder(
   array(uuid())

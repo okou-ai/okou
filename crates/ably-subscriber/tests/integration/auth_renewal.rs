@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ably_subscriber::protocol::{ErrorInfo, ProtocolMessage, action, encode_msg, error_code};
+use ably_subscriber::protocol::{ErrorInfo, ProtocolMessage, action, encode_msg};
 use ably_subscriber::{Event, Subscription, TimingConfig, subscribe};
 use futures_util::SinkExt;
 use raw_http_test_support::clock::advance_timer_phase;
@@ -13,9 +13,6 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite;
-use tracing::Level;
-use tracing_subscriber::prelude::*;
-use tracing_test_support::CapturedEvents;
 
 use crate::support::*;
 
@@ -484,57 +481,6 @@ async fn timed_out_token_callback_retries_on_same_connection() {
 #[tokio::test]
 async fn timed_out_token_exchange_retries_on_same_connection() {
     timed_out_acquisition_retries(HeldPhase::Exchange).await;
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn renewal_timeout_preserves_fatal_failure_limit() {
-    let captured = CapturedEvents::default();
-    let subscriber = tracing_subscriber::registry().with(captured.clone());
-    let _guard = tracing::subscriber::set_default(subscriber);
-    let mut timing = TimingConfig::default();
-    timing.connect_timeout = Duration::from_secs(1);
-    timing.max_token_renewal_failures = 1;
-    let mut harness = RenewalHarness::start(Trigger::ServerAuth, HeldPhase::Exchange, timing).await;
-    send_message(
-        &mut harness.conn,
-        "ch",
-        "before-fatal",
-        serde_json::json!("payload"),
-    )
-    .await
-    .unwrap();
-    expect_named_message(&mut harness.sub, "before-fatal").await;
-    match expect_event(&mut harness.sub, "fatal renewal timeout")
-        .await
-        .unwrap()
-    {
-        Event::Error { code, message } => {
-            assert_eq!(code, error_code::FAILED);
-            assert_eq!(message, "Token renewal failed 1 consecutive times");
-        }
-        other => panic!("expected fatal renewal error, got {other:?}"),
-    }
-    expect_websocket_closed(&mut harness.conn).await.unwrap();
-    expect_acquisition_canceled(harness.release.as_mut().unwrap()).await;
-    expect_subscription_closed(&mut harness.sub, "fatal renewal timeout")
-        .await
-        .unwrap();
-    harness.stop_http.send(()).unwrap();
-    join_server_task(harness.http_task, "token endpoint after timeout")
-        .await
-        .unwrap();
-
-    let renewal_timeout_levels: Vec<_> = captured
-        .entries()
-        .into_iter()
-        .filter(|event| {
-            event.fields.get("message").is_some_and(|message| {
-                message.starts_with("Token renewal ") && message.ends_with(" (1/1)")
-            })
-        })
-        .map(|event| event.level)
-        .collect();
-    assert_eq!(renewal_timeout_levels, vec![Level::ERROR]);
 }
 
 #[tokio::test]

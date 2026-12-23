@@ -71,7 +71,10 @@ import { chatThreadActivitySummaryContract } from "../contracts/chat-thread-acti
 import { chatThreadFollowupContract } from "../contracts/chat-thread-followup";
 import { chatResponseFeedbackContract } from "../contracts/chat-response-feedback";
 import { chatInputStatusContract } from "../contracts/chat-input-status";
-import { remoteDevicesContract } from "../contracts/remote-devices";
+import {
+  remoteDevicesContract,
+  remoteDirectoryReadSchema,
+} from "../contracts/remote-devices";
 import { nodeTunnelContract } from "../contracts/node-tunnel";
 import { onboardingStatusContract } from "../contracts/onboarding";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
@@ -127,6 +130,7 @@ import {
   workflowSummarySchema,
   workflowsCollectionContract,
   workflowsDetailContract,
+  workflowVisibilityContract,
 } from "../contracts/workflows";
 import { connectorCatalogContract } from "../contracts/connector-catalog";
 import { connectorAccountsContract } from "../contracts/connector-accounts";
@@ -833,6 +837,25 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "UpdateWorkflowRequest",
     response: "WorkflowDetail",
     route: workflowsDetailContract.update,
+  },
+  {
+    domain: "workflows",
+    name: "deleteWorkflow",
+    response: "Unit",
+    route: workflowsDetailContract.delete,
+  },
+  {
+    domain: "workflows",
+    name: "workflowAccess",
+    response: "WorkflowAccess",
+    route: workflowVisibilityContract.getAccess,
+  },
+  {
+    domain: "workflows",
+    name: "updateWorkflowAccess",
+    request: "UpdateWorkflowAccessRequest",
+    response: "WorkflowAccess",
+    route: workflowVisibilityContract.updateAccess,
   },
   {
     domain: "workflows",
@@ -2515,6 +2538,18 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   },
   {
     domain: "workflows",
+    name: "WorkflowAccess",
+    schema: workflowVisibilityContract.getAccess.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "workflows",
+    name: "UpdateWorkflowAccessRequest",
+    schema: workflowVisibilityContract.updateAccess.body,
+    direction: "input",
+  },
+  {
+    domain: "workflows",
     name: "WorkspaceWorkflowAutomations",
     schema: workflowAutomationsContract.listWorkspace.responses[200],
     direction: "output",
@@ -3127,6 +3162,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "RemoteDeviceDirectory",
     domain: "remote-devices",
     schema: remoteDevicesContract.list.responses[200],
+    readSchema: remoteDirectoryReadSchema,
     direction: "output",
   },
   {

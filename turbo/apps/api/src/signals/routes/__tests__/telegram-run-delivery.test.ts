@@ -21,7 +21,6 @@ import {
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { integrationsTelegramRoutes } from "../integrations-telegram";
 import { integrationsTelegramMessageRoutes } from "../integrations-telegram-message";
@@ -485,7 +484,6 @@ test(
       { authorization: `Bearer ${first.execution.sandboxToken}` },
       [200],
     );
-    await telegram.phone.run(flushApiTasksForTest);
     const recovery = telegram.messages.flatMap(inlineButtons).find((button) => {
       return button.text === "Switch model";
     })?.callback_data;
@@ -522,7 +520,6 @@ test(
     await press("auto", auto, chatId);
     const [continued] = await Promise.all([
       telegram.phone.run(async () => {
-        await flushApiTasksForTest();
         return await telegram.takeExecution();
       }),
       press("replay", auto, chatId),

@@ -21,8 +21,11 @@ export const CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS =
 
 // Response lines use a 36px frame at every width. Follow-up items keep their
 // own line metrics.
-export const CHAT_THREAD_RESPONSE_LINE_CLASS =
-  "h-auto min-h-9 py-[calc((2.25rem-1lh)/2)] leading-[1.59375rem]";
+export const CHAT_THREAD_RESPONSE_LINE_HEIGHT_CLASS = "leading-[1.59375rem]";
+export const CHAT_THREAD_RESPONSE_LINE_CLASS = cn(
+  "h-auto min-h-9 py-[calc((2.25rem-1lh)/2)]",
+  CHAT_THREAD_RESPONSE_LINE_HEIGHT_CLASS,
+);
 
 // Rows without a leading icon stay flush with the response column. Icon rows
 // put their canonical 16px glyph on that same left edge, then reserve 8px

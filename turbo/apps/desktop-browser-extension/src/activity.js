@@ -349,7 +349,7 @@ export function installActivity(key) {
   }
   const edited = new WeakSet();
   const written = new WeakSet();
-  const clicked = new WeakSet();
+  const clicks = new WeakMap();
   function editing(field, allowWritten) {
     if (field.matches(":focus") || edited.has(field)) return true;
     // Submitting a form sets :user-valid / :user-invalid even for untouched
@@ -360,9 +360,19 @@ export function installActivity(key) {
   function remember(event) {
     const { isTrusted, target, type } = event;
     if (!isTrusted || !(target instanceof Element)) return;
-    if (type === "click") {
-      for (const el of event.composedPath())
-        if (el instanceof Element) clicked.add(el);
+    if (type === "click" && event.button === 0) {
+      for (const el of event.composedPath()) {
+        const click = clicks.get(el);
+        if (
+          !click ||
+          event.clientX !== Math.floor(click.x) ||
+          event.clientY !== Math.floor(click.y)
+        )
+          continue;
+        clicks.delete(el);
+        channel.postMessage({ click: click.id });
+        break;
+      }
     }
     // A scripted checkbox click also generates trusted input/change events.
     // Only the originating click distinguishes a person's toggle from ours.
@@ -380,7 +390,7 @@ export function installActivity(key) {
     show,
     editing,
     written,
-    clicked,
+    clicks,
     capture,
     host,
   };

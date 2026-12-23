@@ -37,12 +37,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
     @Test
     fun sideEffectFreeArchiveAndRestoreKeepExpansionAndReturnFocusToTheList() =
@@ -113,8 +109,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             assertEquals(before, currentList()?.threads)
 
             openFilter("Archived")
-            text("Pinned chat").assertIsDisplayed()
-            text("Archived chat").assertIsDisplayed()
+            assertDisplayed("Pinned chat", "Archived chat")
             openProjectMenu("Research")
             text("Move Project up").assertDoesNotExist()
             text("Restore Project").performClick()
@@ -652,8 +647,6 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
     private fun awaitOrganizingSettled(predicate: (ProjectListUiState) -> Boolean) {
         waitFor { currentList()?.projectList?.let { !it.organizing && predicate(it) } == true }
     }
-
-    private fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
 
     private fun openProjectMenu(name: String) {
         val row = text(name)

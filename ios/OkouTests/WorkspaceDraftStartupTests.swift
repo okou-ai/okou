@@ -158,6 +158,14 @@ final class WorkspaceDraftStartupTests: XCTestCase {
 
   private func startupFixture(remote: ComposerDraft? = nil) -> ChatHTTPFixture {
     workspaceStoreFixture { request in
+      if request.url?.path == "/api/chat/events/catch-up" {
+        guard
+          let batch = try? JSONSerialization.jsonObject(with: chatRequestBody(request)) as? NSArray,
+          batch.isEqual(to: [[storeThreadID, 0]])
+        else { throw URLError(.unsupportedURL) }
+        return ChatHTTPResponse(
+          body: #"{"events":{"\#(storeThreadID)":[]},"notFoundThreads":[]}"#)
+      }
       guard request.httpMethod == "GET", let path = request.url?.path else {
         throw URLError(.unsupportedURL)
       }

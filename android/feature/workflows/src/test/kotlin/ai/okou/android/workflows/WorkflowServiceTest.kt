@@ -4,6 +4,9 @@ import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1ScheduleVariant1
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1ScheduleVariant1Type
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequest
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequestOrganizationRole
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequestVisibility
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1ScheduleVariant1
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1ScheduleVariant1Type
@@ -192,10 +195,42 @@ class WorkflowServiceTest {
         }
 
     @Test
-    fun deleteAutomationUsesTheRuleIdAndAcceptsAnEmptyResponse() =
-        withService(MockResponse().setResponseCode(204)) { server, service ->
-            service.operations.deleteAutomation(ruleId)
+    fun managementUsesTheScopedRoutesAndAcceptsEmptyDeleteResponses() =
+        withService(
+            jsonResponse(
+                """{"visibility":"organization","organizationRole":"viewer","canEdit":false,"canManage":false}""",
+            ),
+            jsonResponse(
+                """{"visibility":"organization","organizationRole":"editor","canEdit":true,"canManage":true}""",
+            ),
+            MockResponse().setResponseCode(204),
+            MockResponse().setResponseCode(204),
+        ) { server, service ->
+            val ops = service.operations
+            assertFalse(ops.workflowAccess(workflowId).canEdit)
+            server.assertRequest("GET", "/api/workflows/$workflowId/access")
+            val access =
+                ops.updateWorkflowAccess(
+                    workflowId,
+                    UpdateWorkflowAccessRequest(
+                        UpdateWorkflowAccessRequestVisibility.ORGANIZATION,
+                        UpdateWorkflowAccessRequestOrganizationRole.EDITOR,
+                    ),
+                )
+            assertTrue(access.canEdit)
+            val patch = server.requireRequest()
+            assertEquals("PATCH", patch.method)
+            assertEquals("/api/workflows/$workflowId/access", patch.requestUrl?.encodedPath)
+            assertEquals(
+                Json.parseToJsonElement(
+                    """{"visibility":"organization","organizationRole":"editor"}""",
+                ),
+                Json.parseToJsonElement(patch.body.readUtf8()),
+            )
+            ops.deleteAutomation(ruleId)
             server.assertRequest("DELETE", "/api/workflow-automations/$ruleId")
+            ops.deleteWorkflow(workflowId)
+            server.assertRequest("DELETE", "/api/workflows/$workflowId")
         }
 
     @Test
@@ -337,10 +372,7 @@ class WorkflowServiceTest {
             assertNull(expression, storedSchedule(expression).calendarPreset())
             val custom = checkNotNull(storedSchedule(expression).scheduleFields("UTC"))
             assertEquals(RuleFrequency.Custom, custom.frequency)
-            assertEquals(
-                Json.encodeToJsonElement(storedSchedule(expression)),
-                Json.encodeToJsonElement(RuleFields(custom).updateRequest()).jsonObject["schedule"],
-            )
+            assertSchedule(storedSchedule(expression), RuleFields(custom).updateRequest())
             assertEquals("Asia/Kathmandu", custom.timezone)
         }
     }
@@ -405,10 +437,7 @@ class WorkflowServiceTest {
             assertEquals("01:30", fields.time)
             assertNull(fields.copy(offset = null).once?.instant)
             assertEquals(Instant.parse(at), fields.once?.instant)
-            assertEquals(
-                Json.encodeToJsonElement(schedule),
-                Json.encodeToJsonElement(RuleFields(fields).updateRequest()).jsonObject["schedule"],
-            )
+            assertSchedule(schedule, RuleFields(fields).updateRequest())
         }
     }
 

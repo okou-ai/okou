@@ -77,8 +77,6 @@ export type ZoomableImageControls = {
 
 type ZoomableArtifactImageCanvasProps = {
   alt: string;
-  /** Overlays share the image's transform and stay registered with its pixels. */
-  overlay?: ReactNode;
   canvasTestId?: string;
   children?: (controls: ZoomableImageControls) => ReactNode;
   className?: string;
@@ -98,7 +96,6 @@ export function ZoomableArtifactImageCanvas({
   alt,
   canvasTestId = "zoomable-image-canvas",
   children,
-  overlay,
   className,
   contentClassName,
   imageClassName,
@@ -205,7 +202,6 @@ export function ZoomableArtifactImageCanvas({
                 )}
                 canvasTestId={canvasTestId}
                 imageTestId={imageTestId}
-                overlay={overlay}
                 onLayoutCommit={syncLayout}
                 onPointerDown={(event) => {
                   // Panning cancels native mousedown focus. Toolbar buttons

@@ -33,11 +33,10 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 private const val StartupMailId = "aaaaaa00-0000-4000-8000-000000000001"
@@ -103,8 +102,10 @@ class ConversationCardStartupApplication : HeldConversationStartupApplication() 
                     jsonResponse(browserSessionWire(name = "Restored browser"))
                 "/api/mail/drafts/$StartupMailId" ->
                     jsonResponse(
-                        """{"mailDraftId":"$StartupMailId","mailDraft":{"from":"sender@example.com","to":["recipient@example.com"],"cc":[],"bcc":[],"subject":"Restored draft","body":"Review this email before sending.","status":"draft","detailAvailable":true,"attachments":[],"provider":"gmail"}}""",
+                        """{"mailDraftId":"$StartupMailId","mailDraft":{"from":"sender@example.com","to":["recipient@example.com"],"cc":[],"bcc":[],"subject":"Restored draft","body":"Review this email before sending.","status":"draft","detailAvailable":true,"attachments":[{"filename":"notes.txt","contentType":"text/plain","size":16,"partId":"1"}],"provider":"gmail"}}""",
                     )
+                "/api/mail/drafts/$StartupMailId/attachments/1" ->
+                    MockResponse().setBody("Attachment notes")
                 "/api/mail/batches/$StartupBatchId" ->
                     jsonResponse(
                         """{"title":"Restored batch","drafts":[{"mailDraftId":"$StartupMailId","provider":"gmail","status":"draft"}]}""",
@@ -135,7 +136,6 @@ class ConversationCardStartupApplication : HeldConversationStartupApplication() 
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp",
@@ -158,6 +158,55 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
                 listOf({ application.cardApi.close() }, { application.connectorApi.close() })
             else -> emptyList()
         }
+
+    private fun showSwitchFailureBeforeAuthorization(hostTag: String): String {
+        tapUnavailableWorkspaceNotification()
+        val failure = str(R.string.auth_switch_workspace_failed)
+        waitExists(hasText(failure) and hasAnyAncestor(hasTestTag(hostTag)))
+        text(failure).assertIsDisplayed()
+        assertTrue(!forYouApp.authorizationResponse.isCompleted)
+        return failure
+    }
+
+    @Test
+    fun leavingTheCachedInboxDismissesTheSwitchFailure() {
+        assertEntryAboveChat()
+        val failure = showSwitchFailureBeforeAuthorization("chat_list_feedback")
+        entry.performClick()
+        waitDesc(str(R.string.for_you_loading))
+        text(failure).assertDoesNotExist()
+    }
+
+    @Test
+    fun authorizingTheCachedInboxKeepsTheSwitchFailureDeadline() {
+        assertEntryAboveChat()
+        assertSwitchFailureDeadlineAcrossAuthorization("chat_list_feedback")
+    }
+
+    @Test
+    fun authorizingTheCachedConversationKeepsTheSwitchFailureDeadline() {
+        openCachedChat()
+        waitTag("conversation")
+        assertSwitchFailureDeadlineAcrossAuthorization("conversation_feedback")
+    }
+
+    @Test
+    fun authorizingTheDraftKeepsTheSwitchFailureDeadline() {
+        assertEntryAboveChat()
+        node(hasText("New chat") and hasClickAction()).performClick()
+        waitTag("message_input")
+        assertSwitchFailureDeadlineAcrossAuthorization("conversation_feedback")
+    }
+
+    private fun assertSwitchFailureDeadlineAcrossAuthorization(hostTag: String) {
+        val failure = showSwitchFailureBeforeAuthorization(hostTag)
+        advance(2_000)
+        compose.runOnIdle { forYouApp.authorizationResponse.complete(Unit) }
+        compose.waitUntil(10_000) { forYouApp.listRequested.isCompleted }
+        node(hasText(failure) and hasAnyAncestor(hasTestTag(hostTag))).assertIsDisplayed()
+        advance(3_500)
+        text(failure).assertDoesNotExist()
+    }
 
     @Test
     fun cachedInboxOpensTheFeedSkeletonBeforeAccessVerification() {
@@ -223,8 +272,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
 
         val message = str(R.string.for_you_read_failed)
         waitExists(hasText(message))
-        text(message).assertIsDisplayed()
-        text(NEXT_SUGGESTION_TITLE).assertIsDisplayed()
+        assertDisplayed(text(message), text(NEXT_SUGGESTION_TITLE))
     }
 
     @Test
@@ -332,8 +380,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
             )
         val browserFailure = str(BrowserR.string.conversation_browser_session_read_failed)
         waitExists(waiting, 5_000)
-        node(waiting).assertExists()
-        tag("browser-session-skeleton", useUnmergedTree = true).assertExists()
+        assertExists(node(waiting), tag("browser-session-skeleton", useUnmergedTree = true))
         compose.waitUntilNodeCount(hasTestTag("mail-review-skeleton"), 2, 5_000)
         browser.assertHasNoClickAction()
         browserTrailing.assertDoesNotExist()
@@ -424,6 +471,29 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
 
     @Test
     @Config(application = ConversationCardStartupApplication::class)
+    fun switchFailureAppearsInTheAttachmentViewerAndRetiresOnReturnToMail() {
+        openCachedChat()
+        authorizeCards()
+        val draft = hasTestTag("mail-review-card") and hasText("Restored draft")
+        waitExists(draft, 5_000)
+        node(draft).performClick()
+        waitExists(hasText("notes.txt"))
+        text("notes.txt").performScrollTo().performClick()
+        waitExists(hasText("Attachment notes"))
+
+        tapUnavailableWorkspaceNotification()
+        val failure = str(R.string.auth_switch_workspace_failed)
+        waitExists(hasText(failure) and hasAnyAncestor(hasTestTag("artifact_action_feedback")))
+        text(failure).assertIsDisplayed()
+        node(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("artifact_image_toolbar")))
+            .performClick()
+        waitGone(hasTestTag("artifact_image_toolbar"))
+        tag("mail-review-panel").assertIsDisplayed()
+        text(failure).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(application = ConversationCardStartupApplication::class)
     fun notificationForTheOpenChatDismissesMailReviewAndLeavesItsCardUsable() {
         openCachedChat()
         authorizeCards()
@@ -431,6 +501,12 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         waitExists(draft, 5_000)
         node(draft).performClick()
         tag("mail-review-panel").assertIsDisplayed()
+
+        tapUnavailableWorkspaceNotification()
+        val failure = str(R.string.auth_switch_workspace_failed)
+        waitExists(hasText(failure) and hasAnyAncestor(hasTestTag("mail-review-panel")))
+        text(failure).assertIsDisplayed()
+        tag("conversation_feedback").assertDoesNotExist()
 
         compose.runOnIdle {
             cardApp.notificationTaps.submit(
@@ -447,6 +523,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
 
         waitGone(hasTestTag("mail-review-panel"), 5_000)
         compose.waitUntil(5_000) { cardApp.notificationTaps.pending.value == null }
+        text(failure).assertDoesNotExist()
         node(draft).assertIsDisplayed().performClick()
         tag("mail-review-panel").assertIsDisplayed()
     }

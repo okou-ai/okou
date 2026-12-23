@@ -118,15 +118,21 @@ job time with build and device setup time in view. See the
 - **External work.** Use a completion signal or a bounded wait for an observable
   result. The Compose frame clock cannot complete a network request. Avoid
   blocking sleeps in local, shared and device tests.
+- **UI Automator.** Find controls with `By` selectors and click the resulting
+  `UiObject2`. The legacy `UiSelector` overload returns a `UiObject` whose
+  `click()` can wait several seconds for an accessibility event even after the
+  screen has changed. Check the expected outcome with a bounded wait. For
+  example, after dismissing a dialog, assert that `device.waitGone(dialog)`
+  succeeds before interacting with the screen underneath.
 - **MockWebServer.** Use `server.requireRequest()` in app and core API JVM tests
   to consume an expected request. It fails after five seconds if the request
   never arrives. For a different deadline or an expected absence, use
   `takeRequest(timeout, unit)` and check the nullable result explicitly.
 
 The [test wait lint check](../../android/README.md#test-wait-check) catches
-direct blocking sleeps, zero-argument `takeRequest()` calls and idle waits
-before an explicit mount or during a known pause. Review helper calls,
-lifecycle transitions and clock ownership in context.
+direct blocking sleeps, legacy UI Automator references, zero-argument
+`takeRequest()` calls and idle waits before an explicit mount or during a known
+pause. Review helper calls, lifecycle transitions and clock ownership in context.
 
 ### Local Sandbox Verification
 

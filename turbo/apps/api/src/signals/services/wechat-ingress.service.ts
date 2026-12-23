@@ -1,11 +1,9 @@
+import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
 import { writeDb$ } from "../external/db";
 import { reconcileWechatThreadTyping$ } from "./wechat-thread-typing.service";
 import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
-import {
-  pickEnqueuedChatThread$,
-  notifyRunningChatRunOfPendingInput$,
-} from "./chat-thread-queue-drain.service";
+import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
 import { wechatAttachments } from "../external/wechat-media";
 import { MAX_WECHAT_FILE_SIZE_BYTES } from "@okouai/api-contracts/contracts/integrations-wechat-files";
 import {

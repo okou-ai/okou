@@ -11,7 +11,6 @@ import { now } from "../../../../lib/time";
 import { getApiTestMocks } from "../../../../__tests__/mocks";
 import { createAppWithRoutes } from "../../../../app-factory-core";
 import { mockStripeClient } from "../../../external/stripe-client";
-import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { webhooksStripeRoutes } from "../../webhooks-stripe";
 
 const TEST_PRICE_PRO = "price_test_pro";
@@ -376,7 +375,6 @@ export async function refreshConcurrencyEntitlement(
       },
     ],
   });
-  await flushApiTasksForTest();
 }
 
 export async function postConcurrencyEntitlementsInvoicePaid(

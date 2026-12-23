@@ -100,16 +100,19 @@ class ArtifactCatalogKeyedObservationTest {
         val catalogRequests: CopyOnWriteArrayList<String>,
         val detailRequests: CopyOnWriteArrayList<String>,
     ) {
-        fun runCurrent() = scope.runCurrent()
-
-        fun setUnavailable(vararg threads: String) {
-            unavailable.value = threads.toSet()
+        inline fun runStep(action: () -> Unit) {
+            action()
             runCurrent()
         }
 
+        fun runCurrent() = scope.runCurrent()
+
+        fun setUnavailable(vararg threads: String) {
+            runStep { unavailable.value = threads.toSet() }
+        }
+
         fun denyWorkspace() {
-            model.evictDeniedCatalogs()
-            runCurrent()
+            runStep { model.evictDeniedCatalogs() }
         }
 
         fun pauseResume() {
@@ -123,8 +126,7 @@ class ArtifactCatalogKeyedObservationTest {
         }
 
         fun selectAndRun(id: String?, chat: String? = null, item: ArtifactItem? = null) {
-            model.select(id, item, chat)
-            runCurrent()
+            runStep { model.select(id, item, chat) }
         }
 
         fun preview(id: String) = model.observePreview(id).value
@@ -398,8 +400,7 @@ class ArtifactCatalogKeyedObservationTest {
             withCollectors {
                 val observedA = collect(model.observeCatalog(qA))
                 val beforeSwitch = catalogRequests.size
-                switchCatalog(qB)
-                runCurrent()
+                runStep { switchCatalog(qB) }
                 val inactiveA = observedA.last()
                 assertEquals(qA, inactiveA.query)
                 assertEquals(listOf("art-$chatA"), inactiveA.itemIds())
@@ -408,8 +409,7 @@ class ArtifactCatalogKeyedObservationTest {
                 assertNull(inactiveA.reading)
                 assertEquals(beforeSwitch + 1, catalogRequests.size)
 
-                model.relatedWorkflowIds(chatA, emptySet())
-                runCurrent()
+                runStep { model.relatedWorkflowIds(chatA, emptySet()) }
                 assertNull(observedA.last().workflows.confirmed)
                 assertNull(catalog(qA).workflows.confirmed)
             }
@@ -495,7 +495,7 @@ class ArtifactCatalogKeyedObservationTest {
     }
 
     @Test
-    fun workspaceDenialNotifiesAllMountedAndResubscribedObserversAndClearResets() {
+    fun workspaceDenialNotifiesAllMountedAndResubscribedObserversAndClearResets() =
         withKeyedCatalog(catalogParam = "kind", fileSource = { null }, defaultBytes = "content") {
             openCatalog(qAll)
             selectText("art-all")
@@ -525,8 +525,7 @@ class ArtifactCatalogKeyedObservationTest {
                 assertNotNull(preview("art-after-denial")?.content)
                 assertProblem("art-after-denial", null)
 
-                owners.clear()
-                runCurrent()
+                runStep { owners.clear() }
                 assertNull(allCat.last().failedRead)
                 assertNull(allCat.last().catalog)
                 assertNull(allPrev.last())
@@ -539,7 +538,6 @@ class ArtifactCatalogKeyedObservationTest {
                 assertNull(model.saveResult.value)
             }
         }
-    }
 
     @Test
     fun catalogObserverIgnoresPreviewAndSaveMutations() {
@@ -586,8 +584,7 @@ class ArtifactCatalogKeyedObservationTest {
                 model.save(checklistId) { saved }
                 model.saveResult.first { it == (checklistId to ArtifactSaveResult.Saved) }
                 assertEquals(checklistBody, saved.toString(Charsets.UTF_8.name()))
-                selectText(summaryId)
-                runCurrent()
+                runStep { selectText(summaryId) }
                 assertEquals(baseline, emissions.size)
             }
             model.setActive(false)
@@ -595,7 +592,7 @@ class ArtifactCatalogKeyedObservationTest {
     }
 
     @Test
-    fun reselectingSamePreviewInAnotherChatUpdatesSourceContextAndReloadsAfterEviction() {
+    fun reselectingSamePreviewInAnotherChatUpdatesSourceContextAndReloadsAfterEviction() =
         withKeyedCatalog(fileSource = { null }, defaultBytes = "Shared body") {
             model.setActive(true, showCatalog = false)
             selectText("art-shared", chatA)
@@ -611,7 +608,6 @@ class ArtifactCatalogKeyedObservationTest {
             assertNull(selectText("art-shared", "chat-c")?.problem)
             model.setActive(false)
         }
-    }
 
     @Test
     fun evictedChatSequenceBlocksNeighborReadsAndPreservesMissingAcrossResubscription() {
@@ -701,8 +697,7 @@ class ArtifactCatalogKeyedObservationTest {
             clock += 10.minutes
             withCollectors {
                 val allStates = collect(model.observeCatalog(qAll))
-                openCatalog(qFiles)
-                runCurrent()
+                runStep { openCatalog(qFiles) }
                 assertNull(allStates.last().catalog)
             }
             model.setActive(false)
@@ -724,14 +719,12 @@ class ArtifactCatalogKeyedObservationTest {
                 val prevA = collect(model.observePreview("art-personal"))
                 runCurrent()
                 personalStatus.set(404)
-                reenterFailure(qA, fMissing)
-                runCurrent()
+                runStep { reenterFailure(qA, fMissing) }
                 assertNull(prevA.last())
 
                 personalStatus.set(200)
                 reenter(qA)
-                awaitCatalog(qA, clear = true)
-                runCurrent()
+                runStep { awaitCatalog(qA, clear = true) }
                 assertNull(prevA.last())
             }
 
@@ -749,8 +742,7 @@ class ArtifactCatalogKeyedObservationTest {
                 assertEquals(fDenied, qAllStates.last().failedRead)
                 assertEquals(pDenied, prevB.last()?.problem)
 
-                switchCatalog(qB, clear = true)
-                runCurrent()
+                runStep { switchCatalog(qB, clear = true) }
                 assertEquals(fUnavail, qAStates.last().failedRead)
                 assertNull(qAllStates.last().failedRead)
                 assertNull(prevB.last())
@@ -825,14 +817,12 @@ class ArtifactCatalogKeyedObservationTest {
                 owners.put("sibling", sibling, siblingOwners)
 
                 assertSame(healthyEd, child.linkEditor(healthySrc))
-                childOwners.clear()
-                runCurrent()
+                runStep { childOwners.clear() }
                 assertEquals(ArtifactLinkPhase.Ready, healthyEd.state.value.phase)
                 assertSame(healthyEd, model.linkEditor(healthySrc))
                 assertSame(healthyEd, sibling.linkEditor(healthySrc))
 
-                owners.clear()
-                runCurrent()
+                runStep { owners.clear() }
                 assertEquals(ArtifactLinkPhase.Idle, healthyEd.state.value.phase)
                 assertNull(healthyEd.state.value.usable)
                 assertNotSame(healthyEd, sibling.linkEditor(healthySrc))
@@ -844,7 +834,7 @@ class ArtifactCatalogKeyedObservationTest {
     }
 
     @Test
-    fun activeAndFailClosedEvictedPreviewsRecoverAcrossForegroundPausedAndInactiveStates() {
+    fun activeAndFailClosedEvictedPreviewsRecoverAcrossForegroundPausedAndInactiveStates() =
         withKeyedCatalog(
             fileSource = { if (it == "art-shared") null else chatA },
             defaultBytes = "# Recovered",
@@ -905,10 +895,9 @@ class ArtifactCatalogKeyedObservationTest {
             selectText("art-shared", chatB, clear = true)
             model.setActive(false)
         }
-    }
 
     @Test
-    fun workspaceDenialRecoveryReloadsActivePreviewAndDemotesUnavailableChatPreviewsToMissing() {
+    fun workspaceDenialRecoveryReloadsActivePreviewAndDemotesUnavailableChatPreviewsToMissing() =
         withKeyedCatalog(fileSource = { if (it == "art-project") chatB else chatA }) {
             openCatalog(qA)
             selectText("art-personal", chatA)
@@ -927,8 +916,7 @@ class ArtifactCatalogKeyedObservationTest {
                 assertProblem("art-project", pDenied)
 
                 val before = detailCount("art-personal")
-                switchCatalog(qAll, clear = true)
-                runCurrent()
+                runStep { switchCatalog(qAll, clear = true) }
                 assertNull(personalStates.last())
                 assertEquals(before, detailCount("art-personal"))
 
@@ -946,8 +934,7 @@ class ArtifactCatalogKeyedObservationTest {
             assertProblem("art-personal", pDenied)
 
             val beforeRecovery = detailCount("art-personal")
-            switchCatalog(qB, clear = true)
-            runCurrent()
+            runStep { switchCatalog(qB, clear = true) }
             assertProblem("art-personal", pMissing)
             assertEquals(beforeRecovery, detailCount("art-personal"))
 
@@ -956,7 +943,6 @@ class ArtifactCatalogKeyedObservationTest {
             assertEquals(beforeRecovery + 1, detailCount("art-personal"))
             model.setActive(false)
         }
-    }
 
     @Test
     fun sameIdReselectToUnavailableChatFailsClosedAndCatalogMissingDoesNotMaskDirectPreview() {
@@ -1212,8 +1198,7 @@ class ArtifactCatalogKeyedObservationTest {
                     (awaitContent<ArtifactContent.Pdf>(pdfId)?.content as ArtifactContent.Pdf)
                         .source
                 val offMainPin = checkNotNull(firstSrc.pin())
-                model.pause()
-                runCurrent()
+                runStep { model.pause() }
                 assertSame(firstSrc, (previewFlow.value?.content as? ArtifactContent.Pdf)?.source)
 
                 var closeThread: Thread? = null
@@ -1295,8 +1280,7 @@ class ArtifactCatalogKeyedObservationTest {
             setUnavailable(chatA)
             denyWorkspace()
             val before = detailCount("art-personal")
-            pauseResume()
-            runCurrent()
+            runStep { pauseResume() }
             assertEquals(fDenied, catalog(qA).failedRead)
             assertProblem("art-personal", pDenied)
             selectAndRun("art-personal", chatA)
@@ -1347,8 +1331,7 @@ class ArtifactCatalogKeyedObservationTest {
 
             allStatus.set(200)
             pauseResume()
-            awaitCatalog(qAll, clear = true)
-            runCurrent()
+            runStep { awaitCatalog(qAll, clear = true) }
             assertEquals(duringDenial, detailCount("art-personal"))
             assertProblem("art-personal", pMissing)
 

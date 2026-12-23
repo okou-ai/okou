@@ -10,7 +10,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise } from "../../utils";
 import { chatThreadFollowupRoutes } from "../chat-threads-followup";
 import type { ApiTestUser } from "./helpers/api-bdd";
@@ -89,7 +88,6 @@ describe("chat thread follow-up for the latest run", () => {
     await fixture.completeChatRunOk(launched.runId, sandboxHeaders, {
       lastEventSequence: args.assistantReplies.length - 1,
     });
-    await flushApiTasksForTest();
 
     const listed = await fixture.chat.listThreadEvents(
       args.actor,

@@ -1,11 +1,7 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.OkouTheme
-import android.content.ClipboardManager
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -17,10 +13,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -32,23 +25,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w320dp-h840dp",
-    application = ArtifactsTestApplication::class,
-)
+@Config(qualifiers = "en-rUS-w320dp-h840dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class DocumentStructurePreviewTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class DocumentStructurePreviewTest : ArtifactPreviewFixture() {
 
     @Test
     fun structureFindRevealsCollapsedOffPageValuesThenRestoresExpansion() {
@@ -78,26 +62,26 @@ class DocumentStructurePreviewTest {
                 )
             }
         }
-        compose.onNodeWithTag("artifact_json_source").assertIsDisplayed()
-        compose.onNodeWithText("Structure").performClick()
+        tag("artifact_json_source").assertIsDisplayed()
+        text("Structure").performClick()
         compose.onNodeWithContentDescription("Collapse all").performClick()
-        val first = compose.onNodeWithText("[0]: \"release-needle-0\"")
-        val last = compose.onNodeWithText("[60]: \"release-needle-60\"")
+        val first = text("[0]: \"release-needle-0\"")
+        val last = text("[60]: \"release-needle-60\"")
         first.assertDoesNotExist()
         compose.runOnIdle { find.open() }
-        compose.onNodeWithTag("artifact_find_input").performTextInput("needle")
+        tag("artifact_find_input").performTextInput("needle")
         compose.waitUntilExactlyOneExists(
             hasText("1 / 2") and hasTestTag("artifact_find_count"),
             5_000,
         )
         first.assertIsDisplayed()
-        compose.onNodeWithTag("artifact_find_next").performClick()
+        tag("artifact_find_next").performClick()
         compose.waitUntilExactlyOneExists(hasText("[60]: \"release-needle-60\""), 5_000)
         last.assertIsDisplayed()
         compose.runOnIdle { find.close() }
         first.assertDoesNotExist()
         last.assertDoesNotExist()
-        compose.onNodeWithText("items").assert(hasStateDescription("Collapsed"))
+        text("items").assert(hasStateDescription("Collapsed"))
         compose.onNodeWithContentDescription("Expand all").performClick()
         first.assertIsDisplayed()
     }
@@ -114,20 +98,20 @@ class DocumentStructurePreviewTest {
             StructuredPreview("workflow", "workflow.yml", raw, yaml, find = find)
         }
         compose.onNodeWithContentDescription("Wrap lines").performClick()
-        compose.onNodeWithText("Structure").performClick()
-        compose.onNodeWithText("[1]").performScrollTo().performClick()
-        val value = compose.onNodeWithText("name: deploy")
+        text("Structure").performClick()
+        text("[1]").performScrollTo().performClick()
+        val value = text("name: deploy")
         assertTrue(value.getUnclippedBoundsInRoot().height >= 48.dp)
         value.performScrollTo().performClick()
-        compose.onNodeWithText("$.jobs[1].name").assertIsDisplayed()
-        compose.onNodeWithText("Copy path").performClick()
+        text("$.jobs[1].name").assertIsDisplayed()
+        text("Copy path").performClick()
         compose.waitUntil(5_000) { clipboard() == "$.jobs[1].name" }
-        compose.onNodeWithText("[1]").performSemanticsAction(SemanticsActions.OnLongClick)
-        compose.onNodeWithText("Copy node").performClick()
+        text("[1]").performSemanticsAction(SemanticsActions.OnLongClick)
+        text("Copy node").performClick()
         compose.waitUntil(5_000) { clipboard() == "name: deploy" }
         value.performClick()
-        compose.onNodeWithText("View in source").performClick()
-        val source = compose.onNodeWithText(raw)
+        text("View in source").performClick()
+        val source = text(raw)
         source.assertIsDisplayed()
         fun sourceLayout(): TextLayoutResult {
             val layouts = mutableListOf<TextLayoutResult>()
@@ -185,10 +169,10 @@ class DocumentStructurePreviewTest {
         assertEquals(multiline.lastIndexOf("id="), id.sourceOffset)
         assertEquals("target", id.copy())
         setThemedContent { StructuredPreview("manifest", "manifest.xml", raw, code) }
-        compose.onNodeWithText("Structure").performClick()
-        compose.onNodeWithText("item[2]").performClick()
-        compose.onNodeWithText("@a:id: B").assertIsDisplayed()
-        compose.onNodeWithText("@a:id: A").assertDoesNotExist()
+        text("Structure").performClick()
+        text("item[2]").performClick()
+        text("@a:id: B").assertIsDisplayed()
+        text("@a:id: A").assertDoesNotExist()
     }
 
     @Test
@@ -207,21 +191,9 @@ class DocumentStructurePreviewTest {
                 active = active.value,
             )
         }
-        compose.onNodeWithText("Structure").assertDoesNotExist()
+        text("Structure").assertDoesNotExist()
         compose.runOnIdle { active.value = true }
-        compose.onNodeWithText("Structure").assertDoesNotExist()
-        compose.onNodeWithTag("artifact_code_source").assertIsDisplayed()
+        text("Structure").assertDoesNotExist()
+        tag("artifact_code_source").assertIsDisplayed()
     }
-
-    private fun setThemedContent(dark: Boolean = false, content: @Composable () -> Unit) {
-        compose.setContent { OkouTheme(dark = dark, content = content) }
-    }
-
-    private fun clipboard(): String? =
-        compose.activity
-            .getSystemService(ClipboardManager::class.java)
-            .primaryClip
-            ?.getItemAt(0)
-            ?.text
-            ?.toString()
 }

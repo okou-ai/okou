@@ -13,7 +13,7 @@ interface CaseDatabase {
 
 interface DatabaseState {
   snapshotPath: string;
-  prepared?: IsolatedTestDatabase;
+  prepared?: Promise<IsolatedTestDatabase>;
   current?: CaseDatabase;
 }
 
@@ -26,27 +26,41 @@ export function configureCaseDatabase(snapshotPath: string): void {
   state().snapshotPath = snapshotPath;
 }
 
-/** Prepare one unbound copy of the baseline for the first isolated case. */
-export async function prepareIsolatedBaseline() {
+/** Own the pending copy before the setup hook can time out. */
+export async function prepareIsolatedBaseline(
+  onFinished: (cleanup: () => Promise<void>) => void,
+): Promise<void> {
   const scope = state();
-  scope.prepared = await createIsolatedDatabase(scope.snapshotPath);
-  return async () => {
-    const unused = scope.prepared;
+  const pending = createIsolatedDatabase(scope.snapshotPath);
+  scope.prepared = pending;
+  onFinished(async () => {
+    if (scope.prepared !== pending) {
+      return;
+    }
     scope.prepared = undefined;
-    await unused?.close();
-  };
+    // Setup reports creation failures. Only successful restores need closing.
+    const unused = await settleIncludingAbort(pending);
+    if (unused.ok) {
+      await unused.value.close();
+    }
+  });
+  await pending;
 }
 
 /** testContext owns disposal after request cleanup and tracked background work. */
 export function beginCaseDatabase(): () => Promise<void> {
+  const scope = state();
   const current: CaseDatabase = { sharedAccessed: false };
-  state().current = current;
+  scope.current = current;
   return async () => {
     const closed = await settleIncludingAbort(async () => {
       const isolated = await current.isolated;
       await isolated?.close();
     });
-    state().current = undefined;
+    // A timed-out finished hook can resume after the next case has started.
+    if (scope.current === current) {
+      scope.current = undefined;
+    }
     if (!closed.ok) {
       throw closed.error;
     }
@@ -69,9 +83,7 @@ export async function initializeCaseDatabase(): Promise<void> {
     throw new Error("The API test database snapshot was not provided");
   }
   if (!current.isolated) {
-    current.isolated = scope.prepared
-      ? Promise.resolve(scope.prepared)
-      : createIsolatedDatabase(snapshotPath);
+    current.isolated = scope.prepared ?? createIsolatedDatabase(snapshotPath);
     scope.prepared = undefined;
   }
   current.ready = await current.isolated;

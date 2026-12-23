@@ -6,7 +6,6 @@ import type {
   ChatAttachment,
 } from "../okou-page/chat-draft.ts";
 import { i18n } from "../../i18n/index.ts";
-import { isAnnotationMeaningful } from "../okou-page/image-annotation.ts";
 
 /**
  * Placeholder stored as the prompt when the user sends only files with no
@@ -98,26 +97,12 @@ export const prepareUserMessageFromDraft$ = command(
     const attachments: ResolvedAttachFile[] | undefined =
       ready.length > 0
         ? ready.map((r) => {
-            const annotations = get(r.attachment.annotations$);
-            const annotatedFileId = get(r.attachment.annotatedFileId$);
-            if (isAnnotationMeaningful(annotations) && !annotatedFileId) {
-              throw new Error(
-                i18n.t(
-                  ($) => {
-                    return $.chat.attachments.uploadFailed;
-                  },
-                  { filename: r.attachment.filename },
-                ),
-              );
-            }
             return {
               id: r.info.id,
               filename: r.attachment.filename,
               contentType: r.info.contentType,
               size: r.info.size,
               url: r.info.url,
-              ...(annotatedFileId ? { annotatedFileId } : {}),
-              ...(annotations ? { annotations } : {}),
             };
           })
         : undefined;

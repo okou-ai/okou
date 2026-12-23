@@ -85,6 +85,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description: "Open the holiday template collection from the Create card.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ComposerWebsiteCategories]: {
     maintainer: "bingjie@okou.ai",
@@ -96,6 +97,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
     description: "Let agents create inline forms and option cards in chat.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ChatMediaGallery]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Show images and videos in place with a thumbnail gallery in chat replies.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -129,19 +137,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.TemplateUsage]: {
     maintainer: "bingjie@okou.ai",
     description: "Send committed template usage to PostHog.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.IosComputerMentions]: {
-    maintainer: "lancy@okou.ai",
-    description: "Mention computers with @ in the iOS chat composer.",
     enabled: true,
-  },
-  [FeatureSwitchKey.IosComposerComputers]: {
-    maintainer: "lancy@okou.ai",
-    description: "Open Computers below Connectors in Add to chat on iOS.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.DesktopComputers]: {
     maintainer: "lancy@okou.ai",
@@ -155,6 +151,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Use Chrome profiles on a Mac through Okou Desktop with Computer Control.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.OkouAnimatedAvatar]: {
     maintainer: "tongx@okou.ai",
@@ -175,6 +172,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Lead the composer's slash menu with chat actions, and open Workflows and action settings as second-level lists.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ChatReplyModelAvatar]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show each reply’s model logo and the short model name alongside the work duration.",
+    enabled: false,
   },
   [FeatureSwitchKey.ChatReplyNameLine]: {
     maintainer: "tongx@okou.ai",

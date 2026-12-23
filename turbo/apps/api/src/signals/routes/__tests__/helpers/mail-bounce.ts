@@ -1,5 +1,4 @@
 import { accept } from "../../../../__tests__/test-context";
-import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 
 export const REPORT_TYPE =
   'multipart/report; report-type=delivery-status; boundary="report"';
@@ -20,7 +19,6 @@ export async function bounceCheck<
   T extends { readonly status: number; readonly body: unknown },
 >(request: Promise<T>) {
   const response = await accept(request, [200]);
-  await flushApiTasksForTest();
   return response.body;
 }
 

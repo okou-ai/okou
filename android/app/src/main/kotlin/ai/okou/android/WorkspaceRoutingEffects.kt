@@ -253,14 +253,9 @@ internal fun rememberWorkspaceConversationSession(
     val modelVisible = visibleConversationId != null || (detailPaneVisible && newTarget != null)
     // The original draft owns feedback even while its provisional transcript is displayed.
     val firstSendFeedbackTarget = newTarget?.key?.takeIf { detailPaneVisible && createdId == null }
+    // The workspace outlives the startup chat and composer models that authorization replaces.
     val conversationSnackbar =
-        remember(
-            chats,
-            firstSendFeedbackTarget,
-            composer.takeIf { firstSendFeedbackTarget != null },
-        ) {
-            SnackbarHostState()
-        }
+        remember(models.snackbar, firstSendFeedbackTarget) { SnackbarHostState() }
     val draftsLoaded by
         remember(composerInput) {
             derivedStateOf(structuralEqualityPolicy()) { composerInput?.value?.journal != null }
@@ -388,16 +383,6 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         DisposableEffect(workflows, automationChat) {
             workflows.showChatAutomations(automationChat)
             onDispose { workflows.showChatAutomations(null) }
-        }
-        val automationChanges = models.dependencies.automationChanges
-        if (automationChat != null && automationChanges != null) {
-            LaunchedEffect(workflows, automationChanges, automationChat) {
-                automationChanges.collect { changes ->
-                    if (changes.resync || automationChat in changes.automationThreads) {
-                        workflows.invalidateChatAutomations(automationChat)
-                    }
-                }
-            }
         }
         LifecycleResumeEffect(workflows) {
             workflows.foregroundChanged(true)

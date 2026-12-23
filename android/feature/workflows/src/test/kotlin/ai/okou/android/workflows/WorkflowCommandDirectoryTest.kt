@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.api.generated.workflows.WorkflowSummary
 import ai.okou.android.api.generated.workflows.WorkflowSummaryShadowedBy
 import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility
+import ai.okou.android.api.httpError
 import ai.okou.android.state.WorkflowTab
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -25,8 +26,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
         showDirectory(false)
         val response = CompletableDeferred<List<ComposerWorkflow>>()
         service.commandRead = { response.await() }
-        model.repository.refresh()
-        runCurrent()
+        refreshCommands()
         val _ = service.holdCatalog()
         val _ = service.holdDetail()
         showDirectory()
@@ -47,8 +47,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
                 val extra = mine.copy(id = "extra", name = "deploy")
                 val response = CompletableDeferred<List<ComposerWorkflow>>()
                 service.commandRead = { response.await() }
-                model.repository.recordUse(setOf(mine.name, extra.name))
-                runCurrent()
+                recordCommandUse(mine.name, extra.name)
 
                 val current = listOf(mine, extra)
                 if (commandsFirst) completeAndRun(response, current)
@@ -74,8 +73,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
                 selectAndRun()
                 val response = CompletableDeferred<List<ComposerWorkflow>>()
                 service.commandRead = { response.await() }
-                model.repository.refresh()
-                runCurrent()
+                refreshCommands()
                 val latest =
                     catalogList
                         .single()
@@ -107,8 +105,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
                 // A same-name private command does not tell us if the team workflow still exists.
                 val mine = catalogList.single().command
                 service.commandRead = { listOf(mine, other.toCatalogItem().command) }
-                model.repository.refresh()
-                runCurrent()
+                refreshCommands()
                 val rule = service.weeklyRule()
                 completeAndRun(rules, listOf(service.automationItem(rule, shared)))
 
@@ -135,8 +132,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
 
         val current = catalogList.single().command.copy(displayName = "Current")
         service.commandRead = { listOf(current) }
-        model.repository.refresh()
-        runCurrent()
+        refreshCommands()
         val rule = service.weeklyRule().paused().copy(chatThreadId = "one")
         completeAndRun(saved, rule)
 
@@ -162,8 +158,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
 
                 val latest = catalogList.single().command.copy(displayName = "Current")
                 service.commandRead = { listOf(latest) }
-                model.repository.refresh()
-                runCurrent()
+                refreshCommands()
                 val changed = rule.copy(enabled = !rule.enabled)
                 if (inChat) {
                     completeAndRun(chat, listOf(changed))
@@ -248,8 +243,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
         model.edit(draft)
         val renamed = original.copy(name = "review-today")
         service.commandRead = { listOf(renamed) }
-        model.repository.refresh()
-        runCurrent()
+        refreshCommands()
         assertNull(model.useTarget(original))
         assertEquals(WorkflowUseTarget(original.id, renamed.name), model.useTarget(renamed))
         assertEquals(draft, ui.editor)
@@ -307,8 +301,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
                     val moved = service.summary.copy(name = "moved")
                     val rows = listOf(moved, shared)
                     val updated = listOf(service.automationItem(rule, moved))
-                    model.repository.recordUse(setOf(moved.name))
-                    runCurrent()
+                    recordCommandUse(moved.name)
                     if (rulesFirst) completeAndRun(rules, updated)
                     if (catalogFirst) completeAndRun(catalog, rows)
                     completeAndRun(detail, sharedDetail())
@@ -346,8 +339,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
                 selectAndRun(shared.id)
                 val response = CompletableDeferred<List<ComposerWorkflow>>()
                 service.commandRead = { response.await() }
-                model.repository.refresh()
-                runCurrent()
+                refreshCommands()
 
                 val moved = service.summary.copy(name = "moved").toCatalogItem()
                 val latest = listOf(moved.command, shared.toCatalogItem().command)
@@ -384,8 +376,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
                 val commandsRead = CompletableDeferred<List<ComposerWorkflow>>()
                 service.commandRead = { commandsRead.await() }
                 if (fromCatalog) showDirectory()
-                model.repository.recordUse(setOf(mine.name))
-                runCurrent()
+                recordCommandUse(mine.name)
 
                 service.detail =
                     sharedDetail()
@@ -437,8 +428,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
                 assertEquals(moved, ui.catalog?.single { it.id == moved.id }?.command)
                 assertEquals(setOf(old.toCommand(), moved), commands?.toSet())
                 assertEquals(moved.id, model.useTarget(moved)?.id)
-                model.repository.recordUse(setOf(moved.name))
-                runCurrent()
+                recordCommandUse(moved.name)
                 assertEquals(listOf(listOf(moved.id)), service.usageWrites)
                 assertEquals(0, service.commandReads)
             }
@@ -457,8 +447,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
                 selectAndRun(shared.id)
                 val response = CompletableDeferred<List<ComposerWorkflow>>()
                 service.commandRead = { response.await() }
-                model.repository.refresh()
-                runCurrent()
+                refreshCommands()
 
                 val current = listOf(mine.toCatalogItem().command)
                 val rule = service.weeklyRule()
@@ -518,8 +507,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
         openSearch()
         val moved = service.summary.copy(name = "moved").toCatalogItem().command
         service.commandRead = { listOf(moved, shared.toCatalogItem().command) }
-        model.repository.refresh()
-        runCurrent()
+        refreshCommands()
         assertEquals(listOf(moved, shared.toCatalogItem().command), commands)
         assertEquals(listOf(shared.toCatalogItem()), ui.catalog)
         assertNull(rulesFor())
@@ -543,8 +531,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
                 if (!catalogFirst) completeAndRun(directory, oldRows)
                 assertEquals(listOf(shared.toCatalogItem()), ui.catalog)
                 assertEquals(listOf(shared.toCatalogItem().command), commands)
-                model.repository.recordUse(setOf(mine.name))
-                runCurrent()
+                recordCommandUse(mine.name)
                 assertEquals(listOf(listOf(shared.id)), service.usageWrites)
                 assertEquals(0, service.commandReads)
                 val _ = service.holdDetail()
@@ -581,14 +568,12 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
                 service.commandRead = {
                     listOf(mine.copy(name = oldName), shared).sortedBy { it.name }
                 }
-                model.repository.refresh()
-                runCurrent()
+                refreshCommands()
                 val _ = service.holdCatalog()
                 openWorkflow()
                 assertEquals(listOf(mine), commands)
                 showDirectory(false)
-                model.repository.recordUse(setOf(mine.name))
-                runCurrent()
+                recordCommandUse(mine.name)
                 assertEquals(listOf(listOf(workflowId)), service.usageWrites)
                 assertEquals(1, service.commandReads)
             }
@@ -602,12 +587,10 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
                 val mine = service.summary
                 val earlier = CompletableDeferred<List<ComposerWorkflow>>()
                 service.commandRead = { earlier.await() }
-                model.repository.refresh()
-                runCurrent()
+                refreshCommands()
                 val search = service.holdCatalog()
                 openSearch()
-                model.repository.recordUse(setOf(mine.name))
-                runCurrent()
+                recordCommandUse(mine.name)
 
                 val previous = listOf(sharedSummary().toCatalogItem().command)
                 if (commandsFirst) completeAndRun(earlier, previous)
@@ -644,8 +627,7 @@ internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
 
                 // Queue the list completion ahead of the lookup for an accepted send.
                 val _ = response.complete(Unit)
-                model.repository.recordUse(setOf(service.summary.name))
-                runCurrent()
+                recordCommandUse(service.summary.name)
 
                 assertEquals(emptyList<ComposerWorkflow>(), commands)
                 assertTrue(service.usageWrites.isEmpty())
@@ -661,8 +643,7 @@ internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
             workflowTest {
                 val earlier = CompletableDeferred<List<ComposerWorkflow>>()
                 service.commandRead = { earlier.await() }
-                model.repository.refresh()
-                runCurrent()
+                refreshCommands()
                 val search = service.holdCatalog()
                 openSearch()
                 repeat(2) { model.repository.recordUse(setOf(service.summary.name)) }
@@ -688,8 +669,7 @@ internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
                 service.commandRead = { response.await() }
                 val other = service.summary.copy(id = "other", name = "deploy")
                 if (fromCatalog) showDirectory()
-                model.repository.recordUse(setOf(other.name))
-                runCurrent()
+                recordCommandUse(other.name)
                 service.detail = service.detail.copy(displayName = "Updated")
                 if (fromCatalog) selectAndRun() else openWorkflow()
                 assertNull(commands)
@@ -714,8 +694,7 @@ internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
         assertTrue(ui.writing)
         showDirectory(false)
         service.commandRead = { throw httpError(403) }
-        model.repository.refresh()
-        runCurrent()
+        refreshCommands()
         assertWriteEvicted()
         completeAndRun(save, service.detail.copy(instruction = "Updated"))
         val _ = service.holdCatalog()
@@ -742,8 +721,7 @@ internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
         assertNull(commands)
         assertTrue(service.usageWrites.isEmpty())
 
-        model.repository.recordUse(setOf(command.name))
-        runCurrent()
+        recordCommandUse(command.name)
         assertEquals(2, service.commandReads)
         assertEquals(listOf(replacement), commands)
         assertEquals(listOf(listOf(replacement.id)), service.usageWrites)
@@ -756,8 +734,7 @@ internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
                 val directory = service.holdCatalog()
                 openSearch()
                 service.commandRead = { listOf(catalogList.single().command) }
-                model.repository.recordUse(setOf(service.summary.name))
-                runCurrent()
+                recordCommandUse(service.summary.name)
                 assertTrue(service.usageWrites.isEmpty())
                 if (closes) model.searchVisibilityChanged(false)
                 else completeAndRun(directory, summaryList)
@@ -773,14 +750,12 @@ internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
     fun searchConfirmsAClearedPurposeWithoutOpeningADetailOrRequestingCommands() = workflowTest {
         val previous = catalogList.single().command.copy(description = "Old purpose")
         service.commandRead = { listOf(previous) }
-        model.repository.refresh()
-        runCurrent()
+        refreshCommands()
         assertEquals(listOf(previous), commands)
         assertEquals(0, service.catalogReads)
         val directory = service.holdCatalog()
         openSearch()
-        model.repository.refresh()
-        runCurrent()
+        refreshCommands()
         completeAndRun(directory, summaryList)
         assertEquals(listOf(previous.copy(description = null)), commands)
         assertEquals(1, service.commandReads)
@@ -793,8 +768,7 @@ internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
     @Test
     fun emptyCommandsDoNotLoadRecentsOrManagementData() = workflowTest {
         service.commandRead = { emptyList() }
-        model.repository.refresh()
-        runCurrent()
+        refreshCommands()
         assertEquals(emptyList<ComposerWorkflow>(), commands)
         assertEquals(1, service.commandReads)
         assertEquals(0, service.recentReads)
@@ -808,8 +782,7 @@ internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
         showDirectory(false)
         val renamed = catalogList.single().command.copy(displayName = "New name")
         service.commandRead = { listOf(renamed) }
-        model.repository.refresh()
-        runCurrent()
+        refreshCommands()
         val directory = service.holdCatalog()
         val detail = service.holdDetail()
         showDirectory()
@@ -819,8 +792,7 @@ internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
         completeAndRun(detail, service.detail)
         showDirectory(false)
         advance(10 * 60 * 1000L + 1)
-        model.repository.refresh()
-        runCurrent()
+        refreshCommands()
         val _ = service.holdCatalog()
         val _ = service.holdDetail()
         showDirectory()
@@ -856,8 +828,7 @@ internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
         val original = checkNotNull(commands)
         val response = CompletableDeferred<List<ComposerWorkflow>>()
         service.commandRead = { withContext(NonCancellable) { response.await() } }
-        model.repository.refresh()
-        runCurrent()
+        refreshCommands()
         service.detailRead = { throw httpError(404) }
         model.select(workflowId, WorkflowTab.Automations)
         runCurrent()

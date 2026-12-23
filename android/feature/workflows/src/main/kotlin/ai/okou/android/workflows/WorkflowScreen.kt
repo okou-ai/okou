@@ -178,18 +178,27 @@ fun WorkflowDetailHost(
     startupRecovery: (@Composable () -> Unit)? = null,
     pendingDiscardAction: (() -> Unit)? = null,
     onClearPendingDiscard: () -> Unit = {},
+    onDeleted: (String) -> Unit = {},
     handleSystemBack: Boolean = true,
     handleRootBack: Boolean = handleSystemBack,
 ) {
     val interactive = LocalDestinationInteractive.current
     val rawState = state ?: remember { WorkflowState() }
+    val deletedId = rawState.deletedId?.takeIf { it == workflowId }
     val state =
         retainLivePageContent(
-            interactive ||
-                rawState.detail?.id == workflowId ||
-                rawState.detailFailure == WorkflowReadFailure.Unavailable,
+            deletedId == null &&
+                (interactive ||
+                    rawState.detail?.id == workflowId ||
+                    rawState.detailFailure == WorkflowReadFailure.Unavailable),
             rawState,
         )
+    LaunchedWhenInteractive(deletedId, rawState.writing) {
+        if (deletedId != null && !rawState.writing) {
+            onDeleted(deletedId)
+            onBack()
+        }
+    }
     val editing = state.editing
     val detail = state.detail?.takeIf { it.id == workflowId }
     val waitingForDetail = detail == null || model == null
@@ -226,7 +235,7 @@ fun WorkflowDetailHost(
     val connectionNotice = if (connectionReadApplies) state.connectionReadNotice() else null
     val detailNotices =
         if (detail == null) emptyList() else listOfNotNull(state.detailFailure.notice())
-    val detailSnackbar = remember(workflowId, detailReadAnnouncements) { SnackbarHostState() }
+    val detailSnackbar = remember(workflowId) { SnackbarHostState() }
     if (workflowId != null) {
         key(workflowId) {
             detailReadAnnouncements.RetireOnExit(detailNotices.map { it.order })
@@ -261,7 +270,7 @@ fun WorkflowDetailHost(
     fun exitEditor() {
         val current = model?.state?.value ?: return
         if (handoffPending || current.writing || current.editing !== editing) return
-        if (editing?.draft?.changed == true) discard = true else model.edit(null)
+        if (current.hasUnsavedEdits) discard = true else model.edit(null)
     }
     fun back() {
         when {
@@ -274,7 +283,7 @@ fun WorkflowDetailHost(
         handleSystemBack &&
             editing != null &&
             !waitingForDetail &&
-            !editing.draft.changed &&
+            !state.hasUnsavedEdits &&
             !state.writing &&
             !handoffPending
     LiveDestinationBackHandler(
@@ -347,7 +356,9 @@ fun WorkflowDetailHost(
             if (!wide || editor != null) {
                 WorkspaceDetailTopBar(
                     title =
-                        if (editor != null) stringResource(UiR.string.okou_action_edit)
+                        if (editor != null && state.viewingFile)
+                            stringResource(R.string.workflow_files)
+                        else if (editor != null) stringResource(UiR.string.okou_action_edit)
                         else stringResource(R.string.workspace_workflows),
                     onBack = ::back,
                     backEnabled = !state.writing,
@@ -440,6 +451,7 @@ private data class WorkflowPage(val workflowId: String?, val editorPageKey: Stri
 private val WorkflowEdit.pageKey: String
     get() =
         when (this) {
+            is WorkflowEdit.File -> "file"
             is WorkflowEdit.Instructions -> "instructions"
             is WorkflowEdit.Rule -> id?.let { "rule:$it" } ?: "rule-new"
         }
@@ -1170,16 +1182,16 @@ private fun WorkflowDetailPane(
                 state = position,
                 contentPadding = listPadding,
             ) {
-                item(key = "header") { WorkflowDetailHeader(detail) }
+                item(key = "header") { WorkflowDetailHeader(detail, model, state, editEnabled) }
                 // Keep an action clear of the tabs even when the detail viewport is short.
                 if (pinTabs) stickyHeader(key = "tabs") { tabs() }
                 else item(key = "tabs") { tabs() }
                 when (tab) {
-                    WorkflowTab.Instructions ->
+                    WorkflowTab.Instructions -> {
                         item(key = "workflow_instructions_section") {
                             Column(bodyFade) {
                                 WorkflowSectionHeader(R.string.workflow_instructions_heading) {
-                                    if (detail.canManage) {
+                                    if (state.contentEditable) {
                                         WorkflowEditorAction(
                                             R.string.workflow_edit_instructions,
                                             enabled = editEnabled,
@@ -1197,6 +1209,35 @@ private fun WorkflowDetailPane(
                                 )
                             }
                         }
+                        val complete = detail.completeFiles() != null
+                        if (state.contentEditable || !detail.files.isNullOrEmpty()) {
+                            item(key = "workflow_files_heading") {
+                                Column(bodyFade.padding(top = 20.dp)) {
+                                    WorkflowSectionHeader(R.string.workflow_files) {
+                                        if (state.contentEditable)
+                                            WorkflowUpload(
+                                                detail,
+                                                model,
+                                                enabled = editEnabled && complete,
+                                            )
+                                    }
+                                    if (!complete && state.detailReadStart == null)
+                                        WorkflowNotice(R.string.workflow_files_missing)
+                                }
+                            }
+                            items(detail.files.orEmpty(), key = { "file:" + it.path }) { file ->
+                                Box(bodyFade) {
+                                    WorkflowFileRow(
+                                        model,
+                                        state,
+                                        detail,
+                                        file.path,
+                                        editEnabled && complete,
+                                    )
+                                }
+                            }
+                        }
+                    }
                     WorkflowTab.Automations -> {
                         item(key = "workflow_trigger_rules_heading") {
                             Column(bodyFade) {
@@ -1356,17 +1397,30 @@ private fun WorkflowUseBar(
 }
 
 @Composable
-private fun WorkflowDetailHeader(detail: WorkflowDetail) {
+private fun WorkflowDetailHeader(
+    detail: WorkflowDetail,
+    model: WorkflowModel,
+    state: WorkflowState,
+    enabled: Boolean,
+) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.padding(bottom = 20.dp)) {
-        Text(
-            workflowDisplayTitle(detail.name, detail.displayName),
-            Modifier.semantics { heading() }.testTag("workflow_detail_title"),
-            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-        )
-        detail.description
-            ?.takeIf { it.isNotBlank() }
-            ?.let { Text(it, Modifier.padding(top = 8.dp), style = workflowBodyStyle()) }
+        Row(Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    workflowDisplayTitle(detail.name, detail.displayName),
+                    Modifier.semantics { heading() }.testTag("workflow_detail_title"),
+                    style =
+                        MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                )
+                detail.description
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { Text(it, Modifier.padding(top = 8.dp), style = workflowBodyStyle()) }
+            }
+            if (detail.canManage) WorkflowOwnerActions(model, state, detail, enabled)
+        }
         FlowRow(
             Modifier.padding(top = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1389,6 +1443,7 @@ private fun WorkflowDetailHeader(detail: WorkflowDetail) {
                         detail.visibility == WorkflowDetailVisibility.PRIVATE ->
                             UiR.string.okou_access_only_me
                         detail.canManage -> R.string.workflow_shared_manageable
+                        state.contentEditable -> R.string.workflow_shared_editable
                         else -> R.string.workflow_shared_usable
                     },
                 ),

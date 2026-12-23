@@ -5,7 +5,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockNow, now } from "../../../lib/time";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { androidNotificationsRoutes } from "../android-notifications";
 import { createBddApi, type ApiTestUserOptions } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -87,7 +86,6 @@ async function setupReadState() {
             { authorization: `Bearer ${execution.sandboxToken}` },
             [200],
           );
-          await flushApiTasksForTest();
         });
       }
       return { runId: sent.runId, threadId: sent.threadId, finish };

@@ -4888,6 +4888,7 @@ export const resolveCurrentPersonalSubscriptionBundleForApi$ = command(
     ) {
       return {
         status: "available" as const,
+        account: bundle.account,
         values: bundle.values,
       };
     }

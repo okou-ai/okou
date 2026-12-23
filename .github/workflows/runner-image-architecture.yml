@@ -109,9 +109,24 @@ jobs:
           r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
           r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
 
+      - name: Install AWS CLI
+        uses: ./.github/actions/setup-aws-cli
+
+      - name: Restore Guest binaries from R2
+        id: guests
+        if: vars.RUNNER_BINARY_CACHE_FORCE_MISS != 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_DEFAULT_REGION: auto
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+        run: python3 .github/scripts/runner/runner-binary-build/guest-cache.py restore
+
       - name: Build runner binary
         id: build
         env:
+          RUNNER_GUEST_CACHE_DIR: ${{ steps.guests.outputs.directory }}
           RUNNER_BINARY_METADATA_PATH: runner-binary-fresh/metadata.json
         run: .github/scripts/runner/runner-binary-build/build.sh build
 
@@ -128,9 +143,6 @@ jobs:
             "$COMPILED_RUNNER_PATH" \
             "$RUNNER_PATH"
           .github/scripts/runner/runner-binary-cache.sh fresh-validate
-
-      - name: Install AWS CLI
-        uses: ./.github/actions/setup-aws-cli
 
       - name: Publish compiled runner binary to R2
         id: transport
@@ -192,9 +204,23 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Cache newly compiled Guest binaries in R2
+        if: steps.guests.outputs.directory != ''
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_DEFAULT_REGION: auto
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          RUNNER_GUEST_CACHE_DIR: ${{ steps.guests.outputs.directory }}
+          COMPILED_RUNNER_PATH: ${{ steps.build.outputs.runner-path }}
+          FRESH_METADATA_PATH: runner-binary-fresh/metadata.json
+        run: python3 .github/scripts/runner/runner-binary-build/guest-cache.py publish
+
       - name: Summarize runner binary asset
         if: always()
         env:
+          GUEST_HITS: ${{ steps.guests.outputs.hits }}
           BINARY_INPUT_DIGEST: ${{ steps.build.outputs.binary-input-digest }}
           FRESH_VALIDATION: ${{ steps.fresh.outcome }}
           MANIFEST_UPLOAD: ${{ steps.manifest-upload.outcome }}
@@ -212,6 +238,7 @@ jobs:
             echo "- Target: \`${TARGET_TRIPLE}\`"
             echo "- Input digest: \`${BINARY_INPUT_DIGEST}\`"
             echo "- Fresh runner bytes: \`${RUNNER_SIZE_BYTES}\`"
+            echo "- Guest cache hits: \`${GUEST_HITS:-not-run}\`"
             echo "- Fresh validation: \`${FRESH_VALIDATION:-not-run}\`"
             echo "- Shadow outcome: \`${SHADOW_OUTCOME:-not-run}\`"
             echo "- Shadow source: \`${SHADOW_SOURCE:-none}\`"

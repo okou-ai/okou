@@ -4,6 +4,8 @@ export const CLIENT_DISTRIBUTION_HEADER = "X-Client-Distribution";
 export const CLIENT_SESSION_ID_HEADER = "X-Client-Session-Id";
 export const CLIENT_REQUEST_ID_HEADER = "X-Client-Request-Id";
 export const CLIENT_FORCE_UPGRADE_STATUS = 426;
+// Response only. The API rejected a session bearer before running the handler.
+export const SESSION_TOKEN_EXPIRED_HEADER = "X-Okou-Session-Token-Expired";
 
 // Canonical X-Client-Type wire values emitted by first-party clients.
 export const CLIENT_TYPE_APP = "App";

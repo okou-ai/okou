@@ -1,3 +1,5 @@
+import { requestIO } from "../context/request-io";
+import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import { syncOrgMemberLimit$ } from "../services/org-member-limit.service";
 import { acceptGetStartedInvitation$ } from "../services/get-started-invitation-acceptance.service";
 import type { AcceptedGetStartedInvitation } from "../services/get-started-invitation-acceptance";
@@ -193,7 +195,22 @@ const activateUsagePackInvitation$ = command(
     signal: AbortSignal,
   ) => {
     return await runRetryableWebhookStep(
-      set(handleUsagePackInvitationAccepted$, identity, signal),
+      (async () => {
+        const accepted = await set(
+          handleUsagePackInvitationAccepted$,
+          identity,
+          signal,
+        );
+        if (accepted.getStartedTaskEventId) {
+          requestIO().join(
+            set(
+              publishGetStartedTaskRefresh$,
+              accepted.getStartedTaskEventId,
+              signal,
+            ),
+          );
+        }
+      })(),
       signal,
       `${eventType} activation failed`,
       {
@@ -404,7 +421,10 @@ const acceptInvitationReward$ = command(
     if (!identity) {
       return;
     }
-    await set(acceptGetStartedInvitation$, identity, signal);
+    const eventId = await set(acceptGetStartedInvitation$, identity, signal);
+    if (eventId) {
+      requestIO().join(set(publishGetStartedTaskRefresh$, eventId, signal));
+    }
     signal.throwIfAborted();
   },
 );

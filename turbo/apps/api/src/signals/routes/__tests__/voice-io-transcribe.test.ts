@@ -7,7 +7,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { voiceIoQuotaRoutes } from "../voice-io-quota";
 import { voiceIoTranscribeRoutes } from "../voice-io-transcribe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -181,7 +180,6 @@ async function setupLimitedFreeAdmin(): Promise<ApiTestUser> {
     },
     [200],
   );
-  await flushApiTasksForTest();
   createRouteMocks(context).clerk.session(
     actor.userId,
     actor.orgId,

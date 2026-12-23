@@ -1,10 +1,7 @@
 import { object, uuid, string, never as zNever } from "zod";
 import { initContract, authHeadersSchema } from "./base";
 import { chatNormalSendBodyShape, chatEventsContract } from "./chat-event-send";
-import {
-  userMessageDocumentSchema,
-  composerDraftSchema,
-} from "../validators/chat-threads";
+import { composerDraftSchema } from "../validators/chat-threads";
 import { apiErrorSchema } from "./errors";
 const c = initContract();
 export const projectChatContract = c.router({
@@ -14,7 +11,6 @@ export const projectChatContract = c.router({
     headers: authHeadersSchema,
     body: object({
       ...chatNormalSendBodyShape,
-      userMessage: userMessageDocumentSchema,
       clientEventId: uuid().optional(),
       revokesEventId: string().min(1).optional(),
       interruptsRunId: zNever().optional(),
@@ -22,15 +18,7 @@ export const projectChatContract = c.router({
       .strict()
       .refine((b) => {
         return !(b.cloudBrowserEnabled && b.computerUseHostId);
-      })
-      .refine((b) => {
-        return b.userMessage.parts.every((p) => {
-          return (
-            p.type !== "file" ||
-            (p.annotatedFileId === undefined) === (p.annotations === undefined)
-          );
-        });
-      }, "Annotated file and annotations must be supplied together"),
+      }),
     responses: chatEventsContract.send.responses,
   },
   draft: {

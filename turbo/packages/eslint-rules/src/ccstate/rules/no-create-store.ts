@@ -1,3 +1,4 @@
+import path from "node:path";
 import {
   AST_NODE_TYPES,
   ASTUtils,
@@ -27,25 +28,75 @@ function isTypeQuery(node: TSESTree.Node): boolean {
   return parent?.type === AST_NODE_TYPES.TSTypeQuery;
 }
 
-export default createRule({
+// An RPC handler creates a new Store on every invocation. Permit only the
+// command bindings at the configured entry points, never a forwarded factory.
+function isRpcBinding(
+  identifier: TSESTree.Identifier | TSESTree.JSXIdentifier,
+  handlers: readonly string[],
+): boolean {
+  const call = identifier.parent;
+  if (
+    call.type !== AST_NODE_TYPES.CallExpression ||
+    call.callee !== identifier ||
+    call.arguments.length !== 1 ||
+    call.parent.type !== AST_NODE_TYPES.VariableDeclarator ||
+    call.parent.parent.parent.type !== AST_NODE_TYPES.Program
+  ) {
+    return false;
+  }
+  const [handler] = call.arguments;
+  return (
+    handler?.type === AST_NODE_TYPES.Identifier &&
+    handlers.includes(handler.name)
+  );
+}
+
+export default createRule<
+  [{ readonly rpcHandlers: readonly string[] }],
+  "noCreateStore"
+>({
   name: "no-create-store",
-  defaultOptions: [],
+  defaultOptions: [{ rpcHandlers: [] }],
   meta: {
     type: "problem",
     docs: {
       description: "Restrict ccstate Store creation to configured entry points",
       requiresTypeChecking: false,
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: {
+          rpcHandlers: { type: "array", items: { type: "string" } },
+        },
+        required: ["rpcHandlers"],
+        additionalProperties: false,
+      },
+    ],
     messages: {
       noCreateStore:
         "Only the configured entry point may create a ccstate Store. Use the existing Store through computed/command composition; do not create or forward another Store factory.",
     },
   },
-  create(context) {
+  create(context, [{ rpcHandlers }]) {
+    function storeFactory(source: string) {
+      if (source === "ccstate") {
+        return "createStore";
+      }
+      const resolved = source.startsWith(".")
+        ? path.resolve(path.dirname(context.filename), source)
+        : source;
+      return /(?:^|\/)signals\/context\/route(?:\.[cm]?[jt]s)?$/u.test(
+        resolved.replaceAll("\\", "/"),
+      )
+        ? "rpcSignalHandler"
+        : null;
+    }
+
     return {
       ImportDeclaration(node: TSESTree.ImportDeclaration) {
-        if (node.source.value !== "ccstate" || node.importKind === "type") {
+        const factory = storeFactory(node.source.value);
+        if (!factory || node.importKind === "type") {
           return;
         }
         for (const specifier of node.specifiers) {
@@ -62,7 +113,7 @@ export default createRule({
               specifier.imported.type === AST_NODE_TYPES.Identifier
                 ? specifier.imported.name
                 : specifier.imported.value;
-            if (importedName !== "createStore") {
+            if (importedName !== factory) {
               continue;
             }
           }
@@ -77,6 +128,13 @@ export default createRule({
               if (isTypeQuery(identifier)) {
                 continue;
               }
+              if (
+                !namespace &&
+                factory === "rpcSignalHandler" &&
+                isRpcBinding(identifier, rpcHandlers)
+              ) {
+                continue;
+              }
               const parent = identifier.parent;
               if (
                 namespace &&
@@ -84,7 +142,7 @@ export default createRule({
                 parent.object === identifier
               ) {
                 const name = memberName(parent);
-                if (name !== null && name !== "createStore") {
+                if (name !== null && name !== factory) {
                   continue;
                 }
               }
@@ -94,7 +152,8 @@ export default createRule({
         }
       },
       ExportNamedDeclaration(node: TSESTree.ExportNamedDeclaration) {
-        if (node.source?.value !== "ccstate" || node.exportKind === "type") {
+        const factory = node.source && storeFactory(node.source.value);
+        if (!factory || node.exportKind === "type") {
           return;
         }
         for (const specifier of node.specifiers) {
@@ -102,21 +161,22 @@ export default createRule({
             specifier.exportKind !== "type" &&
             (specifier.local.type === AST_NODE_TYPES.Identifier
               ? specifier.local.name
-              : specifier.local.value) === "createStore"
+              : specifier.local.value) === factory
           ) {
             context.report({ node: specifier, messageId: "noCreateStore" });
           }
         }
       },
       ExportAllDeclaration(node: TSESTree.ExportAllDeclaration) {
-        if (node.source.value === "ccstate" && node.exportKind !== "type") {
+        if (storeFactory(node.source.value) && node.exportKind !== "type") {
           context.report({ node, messageId: "noCreateStore" });
         }
       },
       ImportExpression(node: TSESTree.ImportExpression) {
         if (
           node.source.type === AST_NODE_TYPES.Literal &&
-          node.source.value === "ccstate"
+          typeof node.source.value === "string" &&
+          storeFactory(node.source.value)
         ) {
           context.report({ node, messageId: "noCreateStore" });
         }
@@ -126,7 +186,8 @@ export default createRule({
           node.callee.type !== AST_NODE_TYPES.Identifier ||
           node.callee.name !== "require" ||
           node.arguments[0]?.type !== AST_NODE_TYPES.Literal ||
-          node.arguments[0].value !== "ccstate"
+          typeof node.arguments[0].value !== "string" ||
+          !storeFactory(node.arguments[0].value)
         ) {
           return;
         }

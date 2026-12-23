@@ -13,7 +13,7 @@ import {
   type ReasoningEffort,
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
+import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
 import { badRequestMessage } from "../../lib/error";
 import { command } from "ccstate";
 import { db$ } from "../external/db";

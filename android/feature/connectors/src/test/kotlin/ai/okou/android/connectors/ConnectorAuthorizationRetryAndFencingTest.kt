@@ -13,6 +13,7 @@ import ai.okou.android.FixtureCustomField
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.jsonResponse
+import ai.okou.android.releaseLatches
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -491,15 +492,13 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                 authorized = { builtinAuthorized },
                 configure = { it.manualReplyGate = manualGate },
             ) { fixture, model ->
-                try {
+                releaseLatches(manualGate) {
                     model.startAuthorization(null, "manual", mapOf("workspace" to "example"))
                     runCurrent()
                     withContext(Dispatchers.IO) {
                         assertTrue(fixture.manualReplyStarted.await(10, TimeUnit.SECONDS))
                     }
                     builtinAuthorized = false
-                } finally {
-                    manualGate.countDown()
                 }
                 model.uiState.first { it.action == null }
                 advanceTimeBy(60_000)
@@ -512,7 +511,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
             val valuesGate = CountDownLatch(1)
             val customReadbackCount = AtomicInteger()
             var customAuthorized = true
-            try {
+            releaseLatches(valuesGate) {
                 withTransportAuthorization(
                     dispatch = { path ->
                         when (path) {
@@ -561,8 +560,6 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                         ),
                     )
                 }
-            } finally {
-                valuesGate.countDown()
             }
         }
 

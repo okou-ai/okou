@@ -760,6 +760,9 @@ describe("diagnosis and recovery", () => {
             outcome: "not-a-connector",
             capability: "computer-use:write",
           },
+          guidance: expect.arrayContaining([
+            expect.stringContaining("standalone"),
+          ]),
           actions: [{ kind: "command", command: "okou whoami" }],
         });
       } else {

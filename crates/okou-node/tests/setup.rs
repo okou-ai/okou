@@ -157,20 +157,22 @@ fn guided_sign_in_saves_only_the_host_credential_and_respects_foreground_choice(
 }
 
 #[test]
-fn signed_out_install_gives_a_localized_recovery_command() {
-    let home = tempfile::tempdir().unwrap();
-    let out = cli(home.path())
-        .env("LANG", "en_US.UTF-8")
-        .env("LC_MESSAGES", "zh_CN.UTF-8")
-        .arg("install")
-        .output()
-        .unwrap();
-    assert!(!out.status.success());
-    let error = String::from_utf8(out.stderr).unwrap();
-    assert!(
-        error.contains("请先登录") && error.contains(" login"),
-        "{error}"
-    );
+fn signed_out_install_and_service_give_a_localized_recovery_command() {
+    for args in [&["install"][..], &["run", "--service"]] {
+        let home = tempfile::tempdir().unwrap();
+        let out = cli(home.path())
+            .env("LANG", "en_US.UTF-8")
+            .env("LC_MESSAGES", "zh_CN.UTF-8")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{args:?}");
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            error.contains("请先登录") && error.contains(" login"),
+            "{args:?}: {error}"
+        );
+    }
 }
 
 #[test]

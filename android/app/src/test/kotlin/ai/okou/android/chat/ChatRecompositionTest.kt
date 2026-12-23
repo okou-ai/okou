@@ -4,7 +4,7 @@ import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ComposeRuleFixture
+import ai.okou.android.ContentComposeFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.Indicators
@@ -12,7 +12,6 @@ import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.rememberChatDraftIds
 import ai.okou.android.rememberWorkspaceChatNavigation
 import ai.okou.android.testConfirmedChat
-import ai.okou.android.text
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,20 +19,14 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
-internal class ChatRecompositionTest : ComposeRuleFixture {
-    @get:Rule override val compose = createComposeRule()
+internal class ChatRecompositionTest : ContentComposeFixture() {
 
     private val chat = testConfirmedChat(id = CHAT_PERSONAL, title = "Created chat")
 
@@ -436,13 +429,11 @@ internal class ChatRecompositionTest : ComposeRuleFixture {
             assertEquals(0, reads)
             selected.value = rows.first().id
         }
-        text("Chat 1").assertIsDisplayed()
-        text("Chat 1 is read").assertIsDisplayed()
+        assertDisplayed("Chat 1", "Chat 1 is read")
         compose.runOnIdle {
             list.value = list.value.copy(threads = listOf(rows.first().copy(title = "Renamed")))
         }
-        text("Renamed").assertIsDisplayed()
-        text("Renamed is read").assertIsDisplayed()
+        assertDisplayed("Renamed", "Renamed is read")
     }
 
     @Test

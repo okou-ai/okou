@@ -1,8 +1,10 @@
+import { requestIO } from "../context/request-io";
 import { connectorSlugCallbackIosTransforms } from "@okouai/api-contracts/client-transforms/connector-slug-callback";
 import {
   connectorCallbackResultUrl,
   connectorNativeDirectCallbackUrl,
 } from "../services/connector-native-return";
+import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import { command } from "ccstate";
 import {
   connectorCatalog,
@@ -461,6 +463,15 @@ const persistAndFinishBuiltinCallback$ = command(
         args.connectorSlug,
         connectorConnectionWriteFailureMessage(result.status),
         true,
+      );
+    }
+    if (result.getStartedTaskEventId) {
+      requestIO().join(
+        set(
+          publishGetStartedTaskRefresh$,
+          result.getStartedTaskEventId,
+          signal,
+        ),
       );
     }
     if (args.linkGithub) {

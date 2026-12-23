@@ -10,7 +10,7 @@ import { usageMembersContract } from "@okouai/api-contracts/client/usage";
 import { accept } from "../../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
 import { browserTimeZone$ } from "../../locale-formatters.ts";
-import { resetSignal } from "../../utils.ts";
+import { onRef, resetSignal } from "../../utils.ts";
 
 export type CreditBalanceTab = "mine" | "team";
 
@@ -112,7 +112,9 @@ const myUsageRecordGeneration$ = state(0);
 const myUsageRangeState$ = state<UsageRecordRange>("today");
 const teamUsageRangeState$ = state<UsageRecordRange>("billingPeriod");
 
+const resetPersonalUsagePagination$ = resetSignal();
 const resetMyUsageRecordPages$ = command(({ set }) => {
+  set(resetPersonalUsagePagination$);
   set(myUsageRecordPages$, []);
   set(myUsageRecordGeneration$, (generation) => {
     return generation + 1;
@@ -126,6 +128,18 @@ export const myUsageRange$ = computed((get) => {
 export const teamUsageRange$ = computed((get) => {
   return get(teamUsageRangeState$);
 });
+
+export const mountPersonalUsage$ = onRef(
+  command(({ set }, _section: HTMLElement, signal: AbortSignal) => {
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(resetMyUsageRecordPages$);
+      },
+      { once: true },
+    );
+  }),
+);
 
 export const setMyUsageRange$ = command(({ set }, range: UsageRecordRange) => {
   set(myUsageRangeState$, range);
@@ -230,7 +244,7 @@ export const loadMoreUsageRecord$ = command(
     const next = await loadMyUsageRecordPage(
       get(myUsageRecordQuery$),
       nextPage,
-      signal,
+      set(resetPersonalUsagePagination$, signal),
     );
     signal.throwIfAborted();
     if (

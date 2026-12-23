@@ -1147,11 +1147,14 @@ export const clearBuiltinConnectorExternalCode$ = command(({ set }) => {
   set(internalConnectorExternalCodeState$, idleCodeFlowState());
 });
 
-export const cancelBuiltinConnectorConnection$ = command(({ set }) => {
-  set(resetBuiltinConnectorConnectionSignal$);
-  set(clearBuiltinConnectorOAuthDeviceAuth$);
-  set(clearBuiltinConnectorExternalCode$);
-});
+export const cancelBuiltinConnectorConnection$ = command(
+  ({ set }, close?: () => void) => {
+    set(resetBuiltinConnectorConnectionSignal$);
+    set(clearBuiltinConnectorOAuthDeviceAuth$);
+    set(clearBuiltinConnectorExternalCode$);
+    close?.();
+  },
+);
 
 export const setBuiltinConnectorExternalCodeAuthorizationCode$ = command(
   (

@@ -2,7 +2,6 @@ package ai.okou.android.auth
 
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction
@@ -25,13 +24,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
     private val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
     private val jobs = mutableListOf<Job>()

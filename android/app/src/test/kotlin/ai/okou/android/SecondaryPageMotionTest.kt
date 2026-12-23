@@ -27,13 +27,10 @@ import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w1000dp-h800dp", application = ChatListApplication::class)
+@Config(qualifiers = "en-rUS-w1000dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     private val motion = TestMotionDurationScale()
@@ -41,10 +38,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun findSlidesInsideDetailPaneWhileNavigatingAndChangingImeInsets() {
-        app.fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(historyEventWire(payload = """{"content":"Launch checklist"}""")),
-        )
+        app.fixture.setChatHistory(replyEventWire(text = "Launch checklist"))
         openPersonalChat("Launch checklist")
         val conversation = tag("conversation")
         val find = tag("conversation_find")
@@ -146,23 +140,15 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun cyclicConversationLinkPushesPopsAndClearsOntoSameChatWithoutCrash() {
-        app.fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                historyEventWire(
-                    thread = CHAT_PERSONAL,
-                    payload = """{"content":"[Open project chat](/chats/$CHAT_IN_PROJECT)"}""",
-                ),
-            ),
+        app.fixture.setChatHistory(
+            replyEventWire(text = "[Open project chat](/chats/$CHAT_IN_PROJECT)"),
         )
-        app.fixture.setHistoryEvents(
-            CHAT_IN_PROJECT,
-            listOf(
-                historyEventWire(
-                    thread = CHAT_IN_PROJECT,
-                    payload = """{"content":"[Return to personal](/chats/$CHAT_PERSONAL)"}""",
-                ),
+        app.fixture.setChatHistory(
+            replyEventWire(
+                text = "[Return to personal](/chats/$CHAT_PERSONAL)",
+                thread = CHAT_IN_PROJECT,
             ),
+            thread = CHAT_IN_PROJECT,
         )
         openPersonalChat("Open project chat", partial = true)
         val chatList = tag("chat_list")
@@ -238,10 +224,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun rapidFindMatchToResourcesNavigationDoesNotCollideInSaveableStateHolder() {
-        app.fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(historyEventWire(payload = """{"content":"Launch checklist"}""")),
-        )
+        app.fixture.setChatHistory(replyEventWire(text = "Launch checklist"))
         openPersonalChat("Launch checklist")
 
         desc("Chat actions").performClick()
@@ -303,14 +286,9 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun shareOnEnteringWideChatDoesNotMirrorIntoExitingChat() {
         app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
-        app.fixture.setHistoryEvents(
-            CHAT_IN_PROJECT,
-            listOf(
-                historyEventWire(
-                    thread = CHAT_IN_PROJECT,
-                    payload = """{"content":"Peer transcript"}""",
-                ),
-            ),
+        app.fixture.setChatHistory(
+            replyEventWire(text = "Peer transcript", thread = CHAT_IN_PROJECT),
+            thread = CHAT_IN_PROJECT,
         )
         openPersonalChat("Project update", partial = true)
         text("Project update", substring = true).performFirstLinkClick()

@@ -10,6 +10,7 @@ import {
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
 import { command, computed, state } from "ccstate";
 import { delay } from "signal-timers";
+import { IN_VITEST } from "../../env.ts";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -21,6 +22,7 @@ import {
 } from "../auth.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { onboardingStatus$ } from "../okou-page/onboarding.ts";
+import { requestWithDeadline } from "../utils.ts";
 import { pageVersion$ } from "../page-signal.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
@@ -41,8 +43,7 @@ const finishPasskey$ = command(({ get, set }) => {
 
 // Check alongside the capabilities list. A failed optional check must not
 // block the first task or participate in the protected-action preflight.
-export const onboardingPasskeyEligible$ = computed(async (get) => {
-  get(pageVersion$);
+const checkPasskey$ = command(async ({ get }, signal: AbortSignal) => {
   if (
     !get(authenticatedSessionKey$) ||
     get(onboardingPasskeyFinished$) ||
@@ -51,10 +52,12 @@ export const onboardingPasskeyEligible$ = computed(async (get) => {
     return false;
   }
   const status = await get(onboardingStatus$);
+  signal.throwIfAborted();
   if (!status.needsOnboarding || !status.hasOrg || status.isAdmin) {
     return false;
   }
   const clerk = await get(clerk$);
+  signal.throwIfAborted();
   if (
     clerk.session?.status !== "active" ||
     clerk.isSatellite ||
@@ -65,15 +68,22 @@ export const onboardingPasskeyEligible$ = computed(async (get) => {
   }
 
   const assertCurrent = await get(authenticatedSessionGuard$);
+  signal.throwIfAborted();
   const client = get(apiClient$)(orgContract, {
     getTokenGuard: () => {
       assertCurrent();
       return assertCurrent;
     },
   });
-  const policy = await accept(client.reverification(), [200], undefined, {
-    showErrorToast: false,
-  });
+  const policy = await accept(
+    client.reverification({ fetchOptions: { signal } }),
+    [200],
+    signal,
+    {
+      showErrorToast: false,
+    },
+  );
+  signal.throwIfAborted();
   assertCurrent();
   // A freshly signed-in member is usually still in the verification window.
   // Only enabled reflects the plan entitlement and the administrator's choice.
@@ -93,8 +103,24 @@ export const onboardingPasskey$ = computed((get) => {
 });
 
 function createPasskeyStep() {
+  const eligibility$ = state<Promise<boolean>>(Promise.resolve(false));
+  const startCheck$ = command(({ set }, signal: AbortSignal) => {
+    // Include the non-cancellable WebAuthn probe in the optional check budget.
+    const check = requestWithDeadline(
+      (requestSignal) => {
+        return set(checkPasskey$, requestSignal);
+      },
+      1500,
+      signal,
+    );
+    set(eligibility$, check);
+  });
   const stage$ = state<"capabilities" | "offer" | "added">("capabilities");
   return {
+    startCheck$,
+    eligible$: computed((get) => {
+      return get(eligibility$);
+    }),
     stage$: computed((get) => {
       return get(stage$);
     }),
@@ -122,7 +148,7 @@ function createPasskeyStep() {
         const [assertCurrent, clerk, eligible] = await Promise.all([
           get(authenticatedSessionGuard$),
           get(clerk$),
-          get(onboardingPasskeyEligible$),
+          get(eligibility$),
         ]);
         signal.throwIfAborted();
         assertCurrent();
@@ -162,7 +188,8 @@ function createPasskeyStep() {
         }
 
         set(stage$, "added");
-        await delay(1500, { signal });
+        await delay(IN_VITEST ? 0 : 1500, { signal });
+        signal.throwIfAborted();
         assertCurrent();
         set(finishPasskey$);
       },

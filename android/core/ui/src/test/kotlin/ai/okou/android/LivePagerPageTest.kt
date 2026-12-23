@@ -65,24 +65,22 @@ class LivePagerPageTest {
         onSettlement: (PagerSettlement) -> Unit = {},
         setup: @Composable () -> Unit = {},
         pageContent: @Composable (Int) -> Unit,
-    ) {
-        compose.setContent {
-            MaterialTheme {
-                val settlement = rememberPagerSettlement(pager)
-                onSettlement(settlement)
-                setup()
-                HorizontalPager(
-                    state = pager,
-                    beyondViewportPageCount = 1,
-                    modifier = Modifier.size(width, height).testTag("test_pager"),
-                ) { page ->
-                    LivePagerPage(
-                        active = page == settlement.settledPage,
-                        settled = settlement.isSettled,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        pageContent(page)
-                    }
+    ) = compose.setContent {
+        MaterialTheme {
+            val settlement = rememberPagerSettlement(pager)
+            onSettlement(settlement)
+            setup()
+            HorizontalPager(
+                state = pager,
+                beyondViewportPageCount = 1,
+                modifier = Modifier.size(width, height).testTag("test_pager"),
+            ) { page ->
+                LivePagerPage(
+                    active = page == settlement.settledPage,
+                    settled = settlement.isSettled,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    pageContent(page)
                 }
             }
         }

@@ -53,56 +53,11 @@ export const remoteDevicesContract: ClientDescriptor<
       404: true,
     },
   },
-  legacyList: {
-    method: "GET",
-    path: "/api/remote-devices",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-  create: {
-    method: "POST",
-    path: "/api/remote-devices",
-    statuses: {
-      200: true,
-      201: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
   rename: {
     method: "PATCH",
     path: "/api/remote-devices/:deviceId",
     statuses: {
       200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-  moveConnection: {
-    method: "PUT",
-    path: "/api/remote-devices/:deviceId/connections/:kind/:connectionId",
-    statuses: {
-      204: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-  legacyMove: {
-    method: "PUT",
-    path: "/api/remote-devices/:deviceId/channels/:kind/:channelId",
-    statuses: {
-      204: true,
       400: true,
       401: true,
       403: true,
@@ -182,17 +137,6 @@ export const remoteDevicesContract: ClientDescriptor<
   approveConnection: {
     method: "POST",
     path: "/api/chat-threads/:threadId/remote-connection-approval",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-  approve: {
-    method: "POST",
-    path: "/api/chat-threads/:threadId/remote-device-approval",
     statuses: {
       200: true,
       400: true,

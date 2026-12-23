@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_delete_workflow">Hapus alur kerja</string>
+    <string name="workflow_delete_impact">Menghapus “%1$s” akan menghapus permanen file dan otomatisasi terkait milik semua anggota. Chat dan proses yang sudah dimulai tetap ada.</string>
+    <string name="workflow_sharing">Berbagi</string>
+    <string name="workflow_workspace_viewers">Anggota dapat melihat</string>
+    <string name="workflow_workspace_editors">Anggota dapat mengedit</string>
+    <string name="workflow_sharing_note">Pemirsa dapat menggunakan alur kerja. Editor juga dapat mengubah petunjuk dan file.</string>
+    <string name="workflow_unshare_note">Anggota lain akan kehilangan akses ke alur kerja ini.</string>
+    <string name="workflow_files">File</string>
+    <string name="workflow_upload">Tambah file</string>
+    <string name="workflow_edit_file">Edit file</string>
+    <string name="workflow_file_path">Jalur relatif</string>
+    <string name="workflow_content">Isi file</string>
+    <string name="workflow_file_limit">Gunakan teks UTF-8. Maksimal 500 file dan total 5 MiB.</string>
+    <string name="workflow_file_failed">File tidak dapat ditambahkan. Pilih file teks UTF-8 hingga 5 MiB atau coba lagi.</string>
+    <string name="workflow_invalid_path">Gunakan jalur relatif tanpa .. atau bagian kosong. SKILL.md dicadangkan.</string>
+    <string name="workflow_file_segment_limit">Maksimal 255 byte per nama.</string>
+    <string name="workflow_file_path_conflict">Jalur file dan folder harus berbeda.</string>
+    <string name="workflow_files_missing">Sebagian file gagal dimuat. Buka kembali alur kerja sebelum mengedit.</string>
+    <string name="workflow_delete_file">Hapus file</string>
+    <string name="workflow_delete_file_note">Hapus “%1$s” secara permanen dari alur kerja ini?</string>
+    <string name="workflow_replace_file">Ganti file yang ada?</string>
+    <string name="workflow_replace">Ganti</string>
+    <string name="workflow_shared_editable">Dibagikan ke ruang kerja · Bisa mengedit</string>
+    <string name="workflow_edit_unavailable">Pengeditan tidak tersedia. Perubahan Anda tetap tersimpan.</string>
+</resources>

@@ -34,7 +34,6 @@ import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatEventsRoutes } from "../../routes/chat-events";
 import { featureSwitchesRoutes } from "../../routes/feature-switches";
 import { meModelProvidersUpsertRoutes } from "../../routes/me-model-providers-upsert";
@@ -206,7 +205,6 @@ function createRunTracker() {
       return !entry.done;
     });
     if (pendingEntries.length === 0) {
-      await flushApiTasksForTest();
       return;
     }
     initRuntimeMocks();
@@ -217,10 +215,6 @@ function createRunTracker() {
     );
     context.mocks.ably.publish.mockResolvedValue(undefined);
     const errors: unknown[] = [];
-    const initialFlush = await settleIncludingAbort(flushApiTasksForTest);
-    if (!initialFlush.ok) {
-      errors.push(initialFlush.error);
-    }
     const pendingCompletions: Promise<unknown>[] = [];
     for (const entry of pendingEntries) {
       const cleaned = await settleIncludingAbort(async () => {
@@ -260,10 +254,6 @@ function createRunTracker() {
       if (!completed.ok) {
         errors.push(completed.error);
       }
-    }
-    const finalFlush = await settleIncludingAbort(flushApiTasksForTest);
-    if (!finalFlush.ok) {
-      errors.push(finalFlush.error);
     }
     if (errors.length === 1) {
       throw errors[0];
@@ -379,7 +369,6 @@ async function provisionOrg(actor: ApiTestUser): Promise<void> {
     data: { id: actor.orgId, created_by: actor.userId, created_at: now() },
   });
   await accept(webhooksClerkApi.post({ body: "{}", extraHeaders: {} }), [200]);
-  await flushApiTasksForTest();
 }
 
 async function addPersonalClaudeProvider(actor: ApiTestUser): Promise<void> {
@@ -452,7 +441,6 @@ async function setupNativeRunMember(
       }),
       [201],
     );
-    await flushApiTasksForTest();
     const execution = runner.nextAccepted(beforeCount);
     const trackedEntry = tracker.track(
       actor,
@@ -473,7 +461,6 @@ async function setupNativeRunMember(
 
   async function completeClaudeRun(
     launched: Awaited<ReturnType<typeof launchChatRun>>,
-    options: { readonly flush?: boolean } = {},
   ) {
     const headers = bearerHeaders(launched.execution.sandboxToken);
     await accept(
@@ -503,9 +490,6 @@ async function setupNativeRunMember(
       }),
       [200],
     );
-    if (options.flush !== false) {
-      await flushApiTasksForTest();
-    }
     launched.trackedEntry.done = true;
   }
 
@@ -705,9 +689,8 @@ describe("Axiom telemetry and run observation transport", () => {
       expect(researchMark.headers.get("cache-control")).toBe("no-store");
       expect(generationMark.headers.get("cache-control")).toBe("no-store");
 
-      await setup.completeClaudeRun(launched, { flush: false });
+      await setup.completeClaudeRun(launched);
 
-      await flushApiTasksForTest();
       const completed = await setup.readRunOutcome(
         launched.threadId,
         launched.runId,
@@ -735,9 +718,8 @@ describe("Axiom telemetry and run observation transport", () => {
       const launched = await setup.launchChatRun({
         prompt: "Complete normally when Axiom returns HTTP 503",
       });
-      await setup.completeClaudeRun(launched, { flush: false });
+      await setup.completeClaudeRun(launched);
 
-      await flushApiTasksForTest();
       const completed = await setup.readRunOutcome(
         launched.threadId,
         launched.runId,

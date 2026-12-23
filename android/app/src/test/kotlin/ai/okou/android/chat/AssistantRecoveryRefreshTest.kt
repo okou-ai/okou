@@ -2,10 +2,10 @@ package ai.okou.android.chat
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.RecoveryApiFixture
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.own
+import ai.okou.android.runStep
 import ai.okou.android.settings.SubscriptionResetOutcome
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.TimeUnit
@@ -25,13 +25,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
     private fun antigravitySubscription(
         id: String,
@@ -60,14 +55,12 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         }
 
     private fun TestScope.revisitConversation(recovery: AssistantRecoveryModel) {
-        recovery.showConversation(false)
-        runCurrent()
+        runStep { recovery.showConversation(false) }
         recovery.showConversation(true)
     }
 
     private fun TestScope.cycleForeground(foreground: MutableStateFlow<Boolean>) {
-        foreground.value = false
-        runCurrent()
+        runStep { foreground.value = false }
         foreground.value = true
     }
 
@@ -94,8 +87,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             val observed = mutableListOf<FailureRecoveryState>()
             val collector = backgroundScope.launch { f.recovery.uiState.collect { observed += it } }
             runCurrent()
-            f.recovery.showConversation(false)
-            runCurrent()
+            runStep { f.recovery.showConversation(false) }
 
             f.remote.subscriptions =
                 subscriptionsBody(
@@ -138,8 +130,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         ) { f ->
             assertNull(f.recovery.uiState.value.data?.account)
 
-            foreground.value = false
-            runCurrent()
+            runStep { foreground.value = false }
             f.remote.subscriptions =
                 subscriptionsBody(
                     antigravitySubscription("google-a", email = email, resetAt = resetAt),
@@ -175,8 +166,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         ) { f ->
             val displayed = f.recovery.uiState.value
             assertTrue(checkNotNull(displayed.data).canSend)
-            f.recovery.showConversation(false)
-            runCurrent()
+            runStep { f.recovery.showConversation(false) }
 
             withGate(
                 install = { entered, release ->
@@ -325,8 +315,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
 
             // Hide conversation, then swap the failure while hidden: zero recovery reads while
             // hidden.
-            f.recovery.showConversation(false)
-            runCurrent()
+            runStep { f.recovery.showConversation(false) }
             val secondRun = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
             f.remote.set(
                 RecoveryApiFixture.input(1),
@@ -371,8 +360,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 revisitConversation(f.recovery)
                 entered.await()
 
-                foreground.value = false
-                runCurrent()
+                runStep { foreground.value = false }
                 release.countDown()
                 advanceUntilIdle()
                 // Cancelled refresh must not publish google-b while backgrounded.
@@ -548,8 +536,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
 
             withRecoveryCards(f.recovery) { cards ->
                 // Unrelated runModels event does not re-read billing status for a billing failure.
-                cards.onChatChanges(ChatChanges(runModels = true))
-                runCurrent()
+                runStep { cards.onChatChanges(ChatChanges(runModels = true)) }
                 assertEquals(1, billingReads.get())
 
                 // Billing realtime event refreshes billing recovery in place.

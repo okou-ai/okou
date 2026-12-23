@@ -1,0 +1,609 @@
+import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import { Expand, ImageOff, Loader2, Play } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { cn, ScrollArea, ScrollBar, ToggleButton } from "@okouai/ui";
+import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts";
+import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
+import type {
+  ChatMedia,
+  ChatMediaGallery,
+  ChatMediaRow,
+} from "../../signals/chat-page/chat-media-gallery.ts";
+import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chips.ts";
+import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+import { shouldUseNativeAnchorNavigation } from "./attachment-preview.tsx";
+import { attachmentFilenameFromUrl } from "./attachment-url.ts";
+import { ChatCard } from "./components/chat-card.tsx";
+
+const thumbnailSize = { width: 128, height: 128 } as const;
+
+const frameSize = { width: 1080, height: 2160 } as const;
+
+function resized(url: string, size: { width: number; height: number }) {
+  return attachmentThumbnailUrl({ url, contentType: undefined }, size);
+}
+
+function ThumbnailImage({
+  item,
+  src,
+  strip,
+}: {
+  item: ChatMedia;
+  src: string;
+  strip: boolean;
+}) {
+  const rememberRatio = useSet(item.selection.rememberRatio$);
+  const ratio = useGet(item.selection.ratio$);
+  return (
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      onLoad={({ currentTarget }) => {
+        rememberRatio(currentTarget.naturalWidth, currentTarget.naturalHeight);
+      }}
+      className={cn(
+        "size-full",
+        strip || ratio < 9 / 16 ? "object-cover object-top" : "object-contain",
+      )}
+    />
+  );
+}
+
+function ArtifactThumbnail({
+  item,
+  signals,
+  strip,
+}: {
+  item: ChatMedia;
+  signals: ArtifactSignals;
+  strip: boolean;
+}) {
+  const source = useLastResolved(
+    item.kind === "video"
+      ? signals.previewImageSource$
+      : signals.thumbnailSource$,
+  );
+  return source ? (
+    <ThumbnailImage
+      item={item}
+      src={attachmentThumbnailUrl(source, thumbnailSize)}
+      strip={strip}
+    />
+  ) : null;
+}
+
+function Thumbnail({
+  item,
+  strip = false,
+}: {
+  item: ChatMedia;
+  strip?: boolean;
+}) {
+  const src = item.kind === "video" ? item.poster : item.url;
+  return (
+    <>
+      {item.card ? (
+        <ArtifactThumbnail
+          item={item}
+          signals={item.card.signals}
+          strip={strip}
+        />
+      ) : src ? (
+        <ThumbnailImage
+          item={item}
+          src={resized(src, thumbnailSize)}
+          strip={strip}
+        />
+      ) : null}
+      {item.kind === "video" && (
+        <span className="absolute inset-0 grid place-items-center bg-black/40 text-white">
+          <Play size={16} fill="currentColor" />
+        </span>
+      )}
+    </>
+  );
+}
+
+function GalleryImage({
+  item,
+  selection,
+  src,
+  placeholder,
+}: {
+  item: ChatMedia;
+  selection: ChatMediaRow["selection"];
+  src: string;
+  placeholder?: string;
+}) {
+  const measured = useSet(selection.measured$);
+  const previewRatio = useGet(item.selection.ratio$);
+  const display = useGet(selection.display$);
+  const ratio = display?.url === item.url ? display.ratio : previewRatio;
+  const galleryImageClass = cn(
+    "block size-full",
+    ratio && ratio < 9 / 16 ? "object-cover object-top" : "object-contain",
+  );
+  return (
+    <>
+      {placeholder && (
+        <img
+          src={placeholder}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          draggable={false}
+          onLoad={({ currentTarget }) => {
+            return measured(
+              item.url,
+              currentTarget.naturalWidth,
+              currentTarget.naturalHeight,
+              true,
+            );
+          }}
+          className={cn(galleryImageClass, "bg-muted")}
+        />
+      )}
+      <img
+        src={src}
+        alt={item.label}
+        loading="lazy"
+        draggable={false}
+        onLoad={({ currentTarget }) => {
+          measured(
+            item.url,
+            currentTarget.naturalWidth,
+            currentTarget.naturalHeight,
+          );
+        }}
+        onError={() => {
+          measured(item.url, 0, 0);
+        }}
+        className={cn(
+          galleryImageClass,
+          placeholder && "absolute inset-0 opacity-0",
+        )}
+      />
+    </>
+  );
+}
+
+function galleryImageInput(item: ChatMedia) {
+  return {
+    kind: "image" as const,
+    url: item.url,
+    filename: attachmentFilenameFromUrl(item.url),
+    contentType: "image/*",
+    threadId: item.threadId,
+    sourceEventId: item.eventId,
+    shareAvailable: false,
+  };
+}
+
+function MediaFrame({
+  item,
+  selection,
+  src,
+  thumbnail,
+  poster,
+  failed: unavailable,
+}: {
+  item: ChatMedia;
+  selection: ChatMediaRow["selection"];
+  src?: string;
+  thumbnail?: string;
+  poster?: string;
+  failed?: boolean;
+}) {
+  const { t } = useTranslation();
+  const measured = useSet(selection.measured$);
+  const display = useGet(selection.display$);
+  const failed =
+    unavailable || (display?.url === item.url && display.status === "failed");
+  // A new full-size request may take much longer than a swipe. Keep the
+  // already requested strip image in flow until the new image has dimensions.
+  const placeholder =
+    (display?.url !== item.url || display.status === "preview") &&
+    thumbnail !== src
+      ? thumbnail
+      : undefined;
+  const open = useSet(openMarkdownArtifact$);
+  const openImage = useSet(openAttachmentLightbox$);
+  const signal = useGet(pageSignal$);
+  const label = t(
+    ($) => {
+      return $.chat.attachments.previewFile;
+    },
+    {
+      filename: item.label,
+    },
+  );
+  const link = (
+    <a
+      href={item.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={label}
+      className={cn(
+        "group/media block",
+        item.kind === "video" && src && !failed
+          ? "absolute top-2 right-2"
+          : "size-full",
+      )}
+      onClick={(event) => {
+        if (shouldUseNativeAnchorNavigation(event)) {
+          return;
+        }
+        if (item.card) {
+          event.preventDefault();
+          detach(open(item.card, signal), Reason.DomCallback);
+        } else if (item.kind === "image") {
+          event.preventDefault();
+          openImage(galleryImageInput(item), signal);
+        }
+      }}
+    >
+      {failed ? (
+        <span className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
+          <ImageOff size={18} />{" "}
+          {item.label ||
+            t(($) => {
+              return $.artifacts.access.title;
+            })}
+        </span>
+      ) : !src ? (
+        <span className="grid h-32 place-items-center text-muted-foreground">
+          <Loader2 className="animate-spin" size={18} />
+        </span>
+      ) : (
+        <>
+          {item.kind === "image" && (
+            <GalleryImage
+              item={item}
+              selection={selection}
+              src={src}
+              placeholder={placeholder}
+            />
+          )}
+          <span
+            className={cn(
+              "grid size-8 place-items-center rounded-full bg-black/50 text-white transition-colors group-hover/media:bg-black/70",
+              item.kind === "image" &&
+                "absolute top-2 right-2 opacity-0 group-hover/media:opacity-100 group-focus-visible/media:opacity-100",
+            )}
+          >
+            <Expand size={16} />
+          </span>
+        </>
+      )}
+    </a>
+  );
+  return (
+    <>
+      {item.kind === "video" && src && !failed && (
+        <video
+          src={src}
+          poster={poster}
+          aria-label={item.label}
+          controls
+          playsInline
+          preload="metadata"
+          onLoadedMetadata={({ currentTarget }) => {
+            measured(
+              item.url,
+              currentTarget.videoWidth,
+              currentTarget.videoHeight,
+            );
+          }}
+          onError={() => {
+            measured(item.url, 0, 0);
+          }}
+          className="block size-full bg-black"
+        />
+      )}
+      {link}
+    </>
+  );
+}
+
+function ArtifactFrame({
+  item,
+  selection,
+  signals,
+  hasStrip,
+}: {
+  item: ChatMedia;
+  selection: ChatMediaRow["selection"];
+  signals: ArtifactSignals;
+  hasStrip: boolean;
+}) {
+  const source = useLoadable(signals.thumbnailSource$);
+  const poster = useLastResolved(signals.previewImageUrl$);
+  const src =
+    source.state === "hasData"
+      ? item.kind === "image"
+        ? attachmentThumbnailUrl(source.data, frameSize)
+        : source.data.url
+      : undefined;
+  return (
+    <MediaFrame
+      item={item}
+      selection={selection}
+      src={src}
+      thumbnail={
+        hasStrip && item.kind === "image" && source.state === "hasData"
+          ? attachmentThumbnailUrl(source.data, thumbnailSize)
+          : undefined
+      }
+      poster={poster}
+      failed={source.state === "hasError"}
+    />
+  );
+}
+
+function GalleryFrame({
+  item,
+  selection,
+  hasStrip,
+}: {
+  item: ChatMedia;
+  selection: ChatMediaRow["selection"];
+  hasStrip: boolean;
+}) {
+  if (item.card) {
+    return (
+      <ArtifactFrame
+        item={item}
+        selection={selection}
+        signals={item.card.signals}
+        hasStrip={hasStrip}
+      />
+    );
+  }
+  const image = item.kind === "image";
+  return (
+    <MediaFrame
+      item={item}
+      selection={selection}
+      src={image ? resized(item.url, frameSize) : item.url}
+      thumbnail={
+        image && hasStrip ? resized(item.url, thumbnailSize) : undefined
+      }
+      poster={item.poster && resized(item.poster, { width: 800, height: 500 })}
+    />
+  );
+}
+
+function GallerySlides({ gallery }: { gallery: ChatMediaRow }) {
+  const { items, selection, index } = gallery;
+  const outgoing = useGet(selection.outgoing$);
+  const exited = useSet(selection.exited$);
+  const drag = useGet(selection.drag$);
+  const multiple = items.length > 1;
+  return (
+    <>
+      {items.map((media, position) => {
+        const active = position === index;
+        const direction = Math.sign(position - index);
+        const neighbour = drag !== 0 && position === index - Math.sign(drag);
+        // Let a decoded image slide out without swapping it for a blurry thumbnail.
+        // Players always unmount immediately, including when switching mid-playback.
+        const previous = outgoing?.url === media.url;
+        const leaving = media.kind === "image" && previous && outgoing.full;
+        // Reveal the incoming slide before its first transform frame. Delaying
+        // visibility even one frame leaves a gap on non-adjacent jumps.
+        return (
+          <div
+            key={media.url}
+            onTransitionEnd={(event) => {
+              if (
+                event.target === event.currentTarget &&
+                event.propertyName === "transform" &&
+                previous
+              ) {
+                exited(media.url);
+              }
+            }}
+            inert={!active}
+            aria-hidden={!active}
+            className={cn(
+              "absolute inset-0",
+              !active && !neighbour && "invisible",
+              !drag && "motion-safe:duration-250 motion-safe:ease-out",
+              !drag &&
+                (active
+                  ? "motion-safe:transition-transform"
+                  : "motion-safe:transition-[transform,visibility]"),
+            )}
+            style={{
+              transform: `translate3d(calc(${direction * 100}% + ${drag}px),0,0)`,
+            }}
+          >
+            {active || leaving ? (
+              <GalleryFrame
+                item={media}
+                selection={selection}
+                hasStrip={active && multiple}
+              />
+            ) : Math.abs(position - index) === 1 || previous ? (
+              <Thumbnail item={media} />
+            ) : null}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
+  const { items, selection, index } = gallery;
+  const display = useGet(selection.display$);
+  const start = useSet(selection.startSwipe$);
+  const move = useSet(selection.moveSwipe$);
+  const end = useSet(selection.endSwipe$);
+  const item = items[index];
+  if (!item) {
+    return null;
+  }
+  const multiple = items.length > 1;
+  const ratio =
+    gallery.ratio ||
+    (!multiple && display?.url === item.url && display.ratio) ||
+    16 / 9;
+  const portrait = ratio < 1 / 1.3;
+  return (
+    <div
+      className={cn(
+        "min-w-0 motion-safe:transition-[max-width] motion-safe:duration-250 motion-safe:ease-out @[34rem]:flex-1",
+        portrait
+          ? "@[34rem]:max-w-[clamp(20rem,44svh,30rem)]"
+          : "@[34rem]:max-w-[30rem]",
+        multiple && item.kind === "image" && "touch-pan-y touch-pinch-zoom",
+      )}
+      onTouchStart={(event) => {
+        const point = event.touches[0];
+        // The native video controls own drag and seek gestures.
+        start(
+          multiple &&
+            item.kind === "image" &&
+            event.touches.length === 1 &&
+            point
+            ? { x: point.clientX, y: point.clientY }
+            : null,
+        );
+      }}
+      onTouchMove={(event) => {
+        const point = event.touches[0];
+        if (event.touches.length !== 1 || !point) {
+          start(null);
+          return;
+        }
+        move(
+          point.clientX,
+          point.clientY,
+          gallery,
+          event.currentTarget.clientWidth,
+        );
+      }}
+      onTouchCancel={() => {
+        return start(null);
+      }}
+      onTouchEnd={(event) => {
+        const point = event.changedTouches[0];
+        if (point) {
+          const next = end(point.clientX, point.clientY, gallery);
+          if (next !== undefined) {
+            const strip =
+              event.currentTarget.nextElementSibling?.querySelectorAll(
+                "button",
+              );
+            strip?.[next]?.scrollIntoView({
+              inline: "nearest",
+              block: "nearest",
+            });
+          }
+        }
+      }}
+    >
+      <ChatCard
+        className="relative w-full overflow-hidden motion-safe:transition-[aspect-ratio] motion-safe:duration-250 motion-safe:ease-out"
+        style={{ aspectRatio: Math.max(9 / 16, ratio) }}
+      >
+        <GallerySlides gallery={gallery} />
+      </ChatCard>
+    </div>
+  );
+}
+
+export function ChatMediaGalleryView({
+  gallery,
+}: {
+  gallery: ChatMediaGallery;
+}) {
+  const rows = useGet(gallery.rows$);
+  return (
+    <div data-markdown-ui className="@container my-3 flex flex-col gap-3">
+      {rows.map((row) => {
+        return <GalleryRow key={row.items[0]?.url} gallery={row} />;
+      })}
+    </div>
+  );
+}
+
+function GalleryRow({ gallery }: { gallery: ChatMediaRow }) {
+  const { items, selection, index } = gallery;
+  const select = useSet(selection.select$);
+  return (
+    <div className="flex max-w-[34.5rem] flex-col gap-2 @[34rem]:flex-row @[34rem]:gap-3">
+      <GalleryViewport gallery={gallery} />
+      {items.length > 1 && (
+        <ScrollArea.Root className="min-w-0 @[34rem]:w-15">
+          <ScrollArea.Viewport
+            focusable={false}
+            className="overscroll-contain motion-safe:scroll-smooth @[34rem]:absolute @[34rem]:inset-0"
+          >
+            <ScrollArea.Content className="flex gap-2 p-1 @[34rem]:flex-col">
+              {items.map((media, position) => {
+                return (
+                  <ToggleButton
+                    key={media.url}
+                    aria-label={`${position + 1} / ${items.length} · ${media.label}`}
+                    selected={index === position}
+                    onClick={(event) => {
+                      select(gallery, position);
+                      event.currentTarget.scrollIntoView({
+                        block: "nearest",
+                        inline: "nearest",
+                      });
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        event.defaultPrevented ||
+                        event.altKey ||
+                        event.ctrlKey ||
+                        event.metaKey ||
+                        event.shiftKey
+                      ) {
+                        return;
+                      }
+                      const delta = {
+                        ArrowRight: 1,
+                        ArrowLeft: -1,
+                        ArrowUp: -1,
+                        ArrowDown: 1,
+                      }[event.key];
+                      if (!delta) {
+                        return;
+                      }
+                      const next =
+                        event.currentTarget.parentElement?.children[
+                          position + delta
+                        ];
+                      if (next instanceof HTMLButtonElement) {
+                        event.preventDefault();
+                        next.focus();
+                        select(gallery, position + delta);
+                      }
+                    }}
+                    className={cn(
+                      "relative size-12 shrink-0 overflow-hidden border-(length:--border-width-emphasis) bg-muted p-0 hover:opacity-90 @[34rem]:size-13",
+                      index === position
+                        ? "border-link dark:border-link"
+                        : "border-transparent",
+                    )}
+                  >
+                    <Thumbnail item={media} strip />
+                  </ToggleButton>
+                );
+              })}
+            </ScrollArea.Content>
+          </ScrollArea.Viewport>
+          <ScrollBar orientation="horizontal" />
+          <ScrollBar />
+        </ScrollArea.Root>
+      )}
+    </div>
+  );
+}

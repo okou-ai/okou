@@ -149,13 +149,7 @@ class ConversationMarkdownMathTest {
         val excerpt = workspaceSearchMarkdownExcerpt(source, listOf(range))
         assertEquals(term, excerpt.text.substring(excerpt.ranges.single()))
         assertEquals(range, excerpt.sourceRange)
-        val message =
-            HistoryMessage(
-                "reply",
-                null,
-                HistoryRole.Assistant,
-                listOf(HistoryBlock(HistoryBlockKind.Text, source)),
-            )
+        val message = testReply(source)
         assertEquals("1/0/0/0", message.workspaceSearchTarget(range, false).markdownBlockPath)
     }
 
@@ -430,12 +424,7 @@ class ConversationMarkdownMathTest {
     }
 
     private fun reply(source: String, id: String = "reply", runId: String? = null) =
-        HistoryMessage(
-            id,
-            runId,
-            HistoryRole.Assistant,
-            listOf(HistoryBlock(HistoryBlockKind.Text, source)),
-        )
+        testReply(source, id = id, runId = runId)
 
     private fun TextDecoration?.hasStrike() = this?.contains(TextDecoration.LineThrough) == true
 

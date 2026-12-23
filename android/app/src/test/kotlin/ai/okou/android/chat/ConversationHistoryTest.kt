@@ -8,18 +8,23 @@ import ai.okou.android.HISTORY_LAST_EVENT
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.TestChatService
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.historyEventWire
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
+import ai.okou.android.replyEventWire
 import ai.okou.android.requireRequest
+import ai.okou.android.runStep
+import ai.okou.android.testHistoryEvent
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.io.IOException
@@ -58,9 +63,11 @@ internal suspend fun ChatCacheStore.Lease.warmBaselineFor(threadId: String) =
     historyBaselines(listOf(threadId)).getValue(threadId)
 
 internal suspend fun ConversationHistoryModel.denyWarmRead(baseline: HistoryWarmBaseline) =
-    forgetWarmedHistory(baseline, ApiFailure.Http(403, null, null, null))
+    forgetWarmedHistory(baseline, httpError(403))
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
 internal abstract class ConversationHistoryTestFixture {
     @get:Rule val temporary = TemporaryFolder()
     protected val stores = mutableListOf<ChatCacheStore>()
@@ -79,7 +86,7 @@ internal abstract class ConversationHistoryTestFixture {
         type: String = "output.message",
         payload: String = "{\"content\":\"reply\"}",
         revoke: String? = null,
-    ) = historyRow(id, seq, thread, type, payload, revoke)
+    ) = testHistoryEvent(id, seq, thread, type, payload, revoke = revoke)
 
     protected fun checkpoint(thread: String = CHAT_PERSONAL) =
         HistoryCheckpoint(
@@ -107,7 +114,7 @@ internal abstract class ConversationHistoryTestFixture {
         var rowsRead: suspend (String, HistoryCursor) -> HistoryPage = { id, cursor ->
             if (cursor.seqId == 0L)
                 HistoryPage(
-                    listOf(HistoryEvent.decode(historyEventWire(thread = id))),
+                    listOf(testHistoryEvent(thread = id)),
                     HistoryCursor(HISTORY_LAST_EVENT, 37),
                     false,
                 )
@@ -238,8 +245,6 @@ internal abstract class ConversationHistoryTestFixture {
 }
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() {
     @Test
     fun followupCacheEvictsTheLeastRecentlyUsedThread() = runTest {
@@ -388,7 +393,7 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
             rowsRead = { threadId, cursor ->
                 readThreads?.add(threadId)
                 if (threadId == failThreadId) {
-                    throw ApiFailure.Http(400, null, "bad request", null)
+                    throw httpError(400, message = "bad request")
                 } else if (cursor.seqId == 0L) {
                     HistoryPage(
                         listOf(
@@ -435,6 +440,8 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
 
         fun runCurrent() = scope.runCurrent()
 
+        inline fun runStep(action: () -> Unit) = scope.runStep(action)
+
         fun cancelAll() = collectors.forEach(Job::cancel)
     }
 
@@ -469,8 +476,7 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
             val readsAfterFirst = readThreads.size
             assertEquals(HistoryPhase.Loading, secondStates.last().phase)
 
-            openReady(CHAT_IN_PROJECT)
-            runCurrent()
+            runStep { openReady(CHAT_IN_PROJECT) }
 
             val inactiveFirst = firstStates.last()
             assertEquals(CHAT_PERSONAL, inactiveFirst.thread?.id)
@@ -503,8 +509,7 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
             val secondStates = observe(CHAT_IN_PROJECT)
             val thirdStates = observe(thirdId)
 
-            model.denyWarmRead(lease.warmBaselineFor(CHAT_PERSONAL))
-            runCurrent()
+            runStep { model.denyWarmRead(lease.warmBaselineFor(CHAT_PERSONAL)) }
 
             assertEquals(HistoryPhase.Missing, firstStates.last().phase)
             assertNull(firstStates.last().transcript)
@@ -515,8 +520,7 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
             assertNotNull(model.uiState.value.transcript)
             assertEquals(readsBeforeEviction, readThreads.size)
 
-            model.forgetDeletedHistory(CHAT_IN_PROJECT)
-            runCurrent()
+            runStep { model.forgetDeletedHistory(CHAT_IN_PROJECT) }
 
             assertEquals(HistoryPhase.Missing, secondStates.last().phase)
             assertNull(secondStates.last().transcript)
@@ -542,8 +546,7 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
 
         // Switch active chat and evict CHAT_PERSONAL while unsubscribed.
         openReady(CHAT_IN_PROJECT)
-        model.denyWarmRead(lease.warmBaselineFor(CHAT_PERSONAL))
-        runCurrent()
+        runStep { model.denyWarmRead(lease.warmBaselineFor(CHAT_PERSONAL)) }
 
         // Re-subscribing after ON_STOP -> ON_START must immediately reflect Missing.
         assertEquals(HistoryPhase.Missing, model.observe(CHAT_PERSONAL).value.phase)
@@ -572,8 +575,7 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
 
             val activeStates = observe(ids.last())
             val beforeCloseGeneration = activeStates.last().generation
-            model.close()
-            runCurrent()
+            runStep { model.close() }
 
             assertNull(activeStates.last().thread)
             assertNull(activeStates.last().transcript)
@@ -590,8 +592,7 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
             model.observe(CHAT_PERSONAL).first { it.phase == HistoryPhase.Failed }
             assertTrue(firstStates.last().initialReadFailed)
 
-            openReady(CHAT_IN_PROJECT)
-            runCurrent()
+            runStep { openReady(CHAT_IN_PROJECT) }
 
             assertEquals(HistoryPhase.Failed, firstStates.last().phase)
             assertTrue(firstStates.last().initialReadFailed)
@@ -599,8 +600,6 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
 }
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
     @Test
     fun readingPositionsEvictLeastRecentlyUsedThreadsAndPruneOnlyLegacyFiles() = runTest {
@@ -678,7 +677,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             val retryWaits =
                 listOf(1_000L, 3_000L, 3_000L, 6_000L, 12_000L, 24_000L, 48_000L, 48_000L)
             for (interval in retryWaits) {
-                advance(interval)
+                advanceAndRun(interval)
                 assertTrue(round === model.state.readRound)
             }
             assertEquals(
@@ -687,7 +686,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             )
             assertEquals(HistoryPhase.Loading, model.state.phase)
             model.endVisit(visit)
-            advance(96_000)
+            advanceAndRun(96_000)
             assertEquals(9, attempts.size)
             assertNull(model.state.readRound)
         }
@@ -727,19 +726,19 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                 assertNull(awaitFailure(1).transcript)
 
                 fixture.historyArchive = { httpStatusResponse(429, "12") }
-                advance(3_000)
+                advanceAndRun(3_000)
                 awaitFailure(2)
 
                 fixture.historyArchive = { httpStatusResponse(503, "-1") }
                 advanceTimeBy(11_999)
                 assertEquals(listOf(0L, 3_000L), snapshotStarts)
-                advance(1)
+                advanceAndRun(1)
                 awaitFailure(3)
 
                 fixture.historyArchive = { MockResponse().setBody(archiveBody) }
                 advanceTimeBy(2_999)
                 assertEquals(listOf(0L, 3_000L, 15_000L), snapshotStarts)
-                advance(1)
+                advanceAndRun(1)
                 val loaded = model.uiState.first { it.phase != HistoryPhase.Loading }
                 assertEquals(HistoryPhase.Ready, loaded.phase)
                 assertEquals(0, loaded.consecutiveReadFailures)
@@ -794,7 +793,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
     fun largeUnicodeHistoryRowStreamsAndReopensWithoutCursorWindowLimits() = runTest {
         ChatListApiFixture().use { fixture ->
             val content = "界".repeat(800_000)
-            val wire = historyEventWire(payload = """{"content":"$content"}""")
+            val wire = replyEventWire(text = content)
             fixture.stubSnapshot()
             fixture.historyArchive = { MockResponse().setBody("$wire\n") }
             val checkpoint =
@@ -1148,11 +1147,9 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             Service().apply {
                 rowsRead = singlePageRowsRead { id ->
                     val size = if (id == "oversized") 12_000 else 3_000
-                    HistoryEvent.decode(
-                        historyEventWire(
-                            thread = id,
-                            payload = """{"content":"${"x".repeat(size)}"}""",
-                        ),
+                    testHistoryEvent(
+                        thread = id,
+                        payload = """{"content":"${"x".repeat(size)}"}""",
                     )
                 }
             }
@@ -1213,8 +1210,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             model.open(thread())
             started.await()
             model.openReady(CHAT_IN_PROJECT)
-            held.complete(Unit)
-            runCurrent()
+            runStep { held.complete(Unit) }
             assertEquals(CHAT_IN_PROJECT, model.state.thread!!.id)
             assertEquals(0, service.markCount)
         }
@@ -1222,8 +1218,6 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
 }
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture() {
     private class Service(
         onThreadDetail: (suspend (String) -> ThreadDetail)? = null,
@@ -1233,7 +1227,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
     ) : ConversationHistoryTestFixture.Service(onThreadDetail, onMarkRead) {
         init {
             rowsRead = singlePageRowsRead {
-                HistoryEvent.decode(historyEventWire(thread = it, type = "run.completed"))
+                testHistoryEvent(thread = it, type = "run.completed")
             }
         }
     }
@@ -1337,12 +1331,10 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             assertEquals(0, service.markCount)
             assertEquals(CHAT_PERSONAL, model.state.thread!!.id)
             val visit = model.beginCurrentVisit()
-            model.awaitPhase(HistoryPhase.Ready)
-            runCurrent()
+            runStep { model.awaitPhase(HistoryPhase.Ready) }
             assertEquals(0, service.markCount)
             visit.confirmCurrent(model)
-            service.marked.await()
-            runCurrent()
+            runStep { service.marked.await() }
             assertEquals(1, service.markCount)
             assertEquals(1, indicators)
             visit.close()
@@ -1379,8 +1371,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             checkNotNull(model.runUsage).show(CHAT_PERSONAL, Any(), listOf(HISTORY_RUN))
             assertNull(model.awaitPhase(HistoryPhase.Missing).transcript)
 
-            releaseDetail.complete(Unit)
-            runCurrent()
+            runStep { releaseDetail.complete(Unit) }
             assertNull(model.state.detail)
             assertEquals(ChatReadPhase.Failed, model.state.detailPhase)
         }
@@ -1431,14 +1422,11 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             secondHistoryStarted.await()
             // Queue both invalidations while reads are in flight, before usage confirms 404.
             model.invalidate(CHAT_PERSONAL)
-            model.invalidateDetail(CHAT_PERSONAL)
-            runCurrent()
-            model.invalidate(CHAT_PERSONAL)
-            runCurrent()
+            runStep { model.invalidateDetail(CHAT_PERSONAL) }
+            runStep { model.invalidate(CHAT_PERSONAL) }
 
             checkNotNull(model.runUsage).show(CHAT_PERSONAL, Any(), listOf(HISTORY_RUN))
-            model.awaitPhase(HistoryPhase.Missing)
-            runCurrent()
+            runStep { model.awaitPhase(HistoryPhase.Missing) }
 
             assertEquals(HistoryPhase.Missing, model.state.phase)
             assertEquals(ChatReadPhase.Failed, model.state.detailPhase)
@@ -1498,8 +1486,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
         withHistoryModel(service) { model, _ ->
             var visit = model.openReadyVisit()
             visit.confirmCurrent(model)
-            service.marked.await()
-            runCurrent()
+            runStep { service.marked.await() }
             assertEquals(CHAT_DATE, serverReadAt)
             val previous = model.state
 
@@ -1514,12 +1501,10 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             assertEquals(previousConfirmation.cursor, newConfirmation.cursor)
             assertTrue(newConfirmation.revision > previousConfirmation.revision)
             assertNull(serverReadAt)
-            visit.confirmDisplayed(newConfirmation)
-            runCurrent()
+            runStep { visit.confirmDisplayed(newConfirmation) }
             assertEquals(CHAT_DATE, serverReadAt)
             assertEquals(2, service.markCount)
-            visit.confirmCurrent(model)
-            runCurrent()
+            runStep { visit.confirmCurrent(model) }
             assertEquals(2, service.markCount)
         }
     }
@@ -1557,8 +1542,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             visit.confirmCurrent(model)
             assertEquals(1, service.markCount)
             releaseRead.complete(Unit)
-            firstConfirmed.await()
-            runCurrent()
+            runStep { firstConfirmed.await() }
             assertEquals(2, service.markCount)
         }
     }
@@ -1595,18 +1579,15 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             model.refreshReady()
             visit.confirmCurrent(model)
             release.complete(Unit)
-            stopped.join()
-            runCurrent()
+            runStep { stopped.join() }
             assertEquals(1, service.markCount)
 
             model.endVisit(visit)
             val next = model.beginCurrentVisit()
             model.awaitPhase(HistoryPhase.Ready)
-            next.confirmCurrent(model)
-            runCurrent()
+            runStep { next.confirmCurrent(model) }
             assertEquals(1, service.markCount)
-            explicitWrite.complete(Unit)
-            runCurrent()
+            runStep { explicitWrite.complete(Unit) }
             assertEquals(2, service.markCount)
         }
     }
@@ -1631,22 +1612,19 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                 if (cursor.seqId < 53) page(newReplyRow(id)) else emptyPage(cursor)
             }
             model.refreshReady()
-            visit.confirmDisplayed(previous)
-            runCurrent()
+            runStep { visit.confirmDisplayed(previous) }
             assertEquals(0, service.markCount)
             visit.confirmCurrent(model)
             visit.readState.first { it == HistoryReadState.Failed }
             runCurrent()
             assertEquals(1, service.markCount)
-            visit.confirmCurrent(model)
-            runCurrent()
+            runStep { visit.confirmCurrent(model) }
             assertEquals(1, service.markCount)
             assertTrue(failures.isEmpty())
             failRead = false
             model.refreshReady()
             visit.confirmCurrent(model)
-            service.marked.await()
-            runCurrent()
+            runStep { service.marked.await() }
             assertEquals(2, service.markCount)
             assertEquals(HistoryReadState.Confirmed, visit.readState.value)
         }
@@ -1666,16 +1644,15 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                 }
             }
         withReadSession(service, { preceding }, explicit) { visit, expected ->
-            visit.confirmDisplayed(expected)
-            runCurrent()
+            runStep { visit.confirmDisplayed(expected) }
             assertEquals(1, service.markCount)
             assertNull(visit.pendingAutomaticRead)
-            advance(2_999)
+            advanceAndRun(2_999)
             assertEquals(1, service.markCount)
-            advance(1)
+            advanceAndRun(1)
             assertEquals(2, service.markCount)
             preceding = explicit
-            advance(3_000)
+            advanceAndRun(3_000)
             assertEquals(2, service.markCount)
             assertNull(visit.pendingAutomaticRead)
             assertEquals(HistoryReadState.Idle, visit.readState.value)
@@ -1692,12 +1669,10 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             model.open(thread(CHAT_IN_PROJECT))
             visit = model.openReadyVisit()
             earlierVisit.confirmCurrent(model)
-            visit.confirmDisplayed(previous)
-            runCurrent()
+            runStep { visit.confirmDisplayed(previous) }
             assertEquals(0, service.markCount)
             visit.confirmCurrent(model)
-            service.marked.await()
-            runCurrent()
+            runStep { service.marked.await() }
             assertEquals(1, service.markCount)
         }
     }
@@ -1738,8 +1713,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             assertEquals(transcript, model.state.transcript)
             val displayed = checkNotNull(model.state.confirmation)
             old.confirmDisplayed(displayed)
-            next.confirmDisplayed(displayed)
-            runCurrent()
+            runStep { next.confirmDisplayed(displayed) }
             assertEquals(1, service.markCount)
             assertEquals(0, publications)
             assertEquals(HistoryReadState.Idle, next.readState.value)
@@ -1774,19 +1748,18 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                 },
             )
         withHistoryModel(service) { model, _ ->
-            model.open(thread())
-            runCurrent()
+            runStep { model.open(thread()) }
             assertEquals(1, detailAttempts)
             assertEquals(ChatReadPhase.Loading, model.state.detailPhase)
 
-            advance(1_999)
+            advanceAndRun(1_999)
             assertEquals(1, detailAttempts)
-            advance(1)
+            advanceAndRun(1)
             assertEquals(2, detailAttempts)
 
-            advance(2_999)
+            advanceAndRun(2_999)
             assertEquals(2, detailAttempts)
-            advance(1)
+            advanceAndRun(1)
             assertEquals(3, detailAttempts)
             assertEquals(ChatReadPhase.Ready, model.state.detailPhase)
             assertEquals(CHAT_DATE, model.state.detail?.lastReadAt)
@@ -1794,32 +1767,14 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             denyDetail = true
             model.refresh()
             model.awaitPhase(HistoryPhase.Missing)
-            advance(5_000)
+            advanceAndRun(5_000)
             assertEquals(4, detailAttempts)
             assertEquals(HistoryPhase.Missing, model.state.phase)
         }
     }
 }
 
-private fun historyRow(
-    id: String = HISTORY_LAST_EVENT,
-    seq: Long = 37,
-    thread: String = CHAT_PERSONAL,
-    type: String = "output.message",
-    payload: String = "{\"content\":\"reply\"}",
-    revoke: String? = null,
-) = HistoryEvent.decode(historyEventWire(id, seq, thread, type, payload, revoke = revoke))
-
 private fun emptyPage(cursor: HistoryCursor): HistoryPage = HistoryPage(emptyList(), cursor, false)
-
-private fun httpError(status: Int, code: String? = null, retryAfter: Long? = null) =
-    ApiFailure.Http(status, code, null, retryAfter)
-
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-private fun TestScope.advance(millis: Long) {
-    advanceTimeBy(millis)
-    runCurrent()
-}
 
 private val ConversationHistoryModel.state: ConversationUiState
     get() = uiState.value

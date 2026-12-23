@@ -37,7 +37,7 @@ import {
   declareSteeredInput$,
   loadNextSteerableInput$,
 } from "../services/active-input-delivery.service";
-import { notifyRunningChatRunOfPendingInput$ } from "../services/chat-thread-queue-drain.service";
+import { notifyRunningChatRunOfPendingInput$ } from "../services/pending-input-notification.service";
 import {
   connectorRunnerFirewallCatalog$,
   connectorRunnerFirewallCatalogETag$,

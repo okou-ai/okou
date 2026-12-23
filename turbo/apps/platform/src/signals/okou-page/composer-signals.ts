@@ -17,12 +17,8 @@ import {
   type ComposerVoiceInputOwner,
   type ComposerVoiceInputSignals,
 } from "./composer-voice-input.ts";
-import type {
-  ImageAnnotation,
-  UserMessageDocument,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import {
-  checkPaidToolForCreation$,
   disabledPaidTools$,
   templatePaidTool,
   type AvailablePaidToolId,
@@ -52,7 +48,7 @@ import type { Project } from "@okouai/api-contracts/validators/projects";
 import type { WorkspaceSkill } from "@okouai/api-contracts/contracts/workspaces";
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import {
-  projectSkillsSignal,
+  projectSkills$,
   subscribeProjectSkillsRealtime$,
 } from "../projects/project-skills.ts";
 import { projects$, unconfirmedProjectIds$ } from "../projects/projects.ts";
@@ -89,15 +85,6 @@ import {
   createComposerTemplatePreviewConfirmation,
   createComposerTemplateSelection,
 } from "./composer-business-actions.ts";
-import {
-  createImageAnnotationSignals,
-  type ImageAnnotationSignals,
-} from "./image-annotation.ts";
-import {
-  openAttachmentLightbox$,
-  type AnnotationImage,
-} from "./attachment-chips.ts";
-
 type ComposerEditorSignals = Pick<
   WorkflowComposerSignals,
   | "editor"
@@ -206,7 +193,7 @@ interface ComposerDraftSignals extends ReturnType<
   readonly seed$: DraftSignals["seed$"];
   readonly setDraftInput$: Command<void, [string]>;
   readonly attachments$: Computed<ChatAttachment[]>;
-  readonly attachmentUploadsReady$: Computed<Promise<boolean>>;
+  readonly usableAttachments$: DraftSignals["usableAttachments$"];
   readonly uploadAttachment$: Command<Promise<void>, [File, AbortSignal]>;
   readonly restoreAttachments$: DraftSignals["restoreAttachments$"];
   readonly voiceClipIds$: Computed<readonly string[]>;
@@ -311,17 +298,6 @@ export interface ComposerSignals {
   readonly submission: ComposerSubmissionSignals;
   readonly queue: ComposerQueueSignals;
   readonly template: ComposerTemplateSignals;
-  readonly imageAnnotation: ImageAnnotationSignals;
-  /** Previews draft media; images can also be marked up in the lightbox. */
-  readonly openAttachmentPreview$: Command<
-    void,
-    [ChatAttachment, AnnotationImage, AbortSignal]
-  >;
-  /** Produces a draft image's annotated copy again after it failed. */
-  readonly retryAnnotatedCopy$: Command<
-    Promise<void>,
-    [ChatAttachment, AbortSignal]
-  >;
   readonly setLifecycleRef$: Command<
     (() => void) | undefined,
     [HTMLElement | null]
@@ -432,7 +408,7 @@ function composerWorkflowSignals(
       if (!project || get(unconfirmedProjectIds$).has(project.id)) {
         return null;
       }
-      const skills = await get(projectSkillsSignal(project.id));
+      const skills = await get(projectSkills$)(project.id);
       return {
         workspaceId: project.id,
         skills,
@@ -585,7 +561,7 @@ function composerDraftSignals(
     seed$: draft.seed$,
     setDraftInput$: draft.setInput$,
     attachments$: draft.attachments$,
-    attachmentUploadsReady$: draft.attachmentUploadsReady$,
+    usableAttachments$: draft.usableAttachments$,
     uploadAttachment$: draft.uploadAttachment$,
     restoreAttachments$: draft.restoreAttachments$,
     ...createComposerDraftActions(draft, editor, options.save$),
@@ -724,7 +700,6 @@ export function createComposerSignals(
     options.draft,
     fileInput,
   );
-  const annotation = createComposerAttachmentAnnotation(draft, draftSignals);
   const googleDrivePicker = createGoogleDrivePickerSignals({
     threadId: options.threadId,
     uploadAttachment$: draft.uploadAttachment$,
@@ -786,138 +761,26 @@ export function createComposerSignals(
       ui.template,
       options.draft.save$,
     ),
-    ...annotation,
-    setLifecycleRef$: createComposerLifecycleRef(
-      taskChips,
-      annotation.imageAnnotation,
-      draft,
-      googleDrivePicker,
-    ),
+    setLifecycleRef$: createComposerLifecycleRef(taskChips, googleDrivePicker),
   };
 }
 
-/**
- * Own capability geometry, annotation uploads and Picker work while mounted.
- * The annotation editor lives in this subtree; losing it must cancel uploads
- * rather than leave the restored draft permanently pending. Dialog and
- * in-place composers can also disappear without navigating, so their DOM
- * teardown must cancel Picker selection.
- */
 function createComposerLifecycleRef(
   taskChips: ComposerTaskChipsSignals,
-  imageAnnotation: ImageAnnotationSignals,
-  draft: DraftSignals,
   googleDrivePicker: GoogleDrivePickerSignals,
 ) {
   return onRef<HTMLElement>(
-    command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
+    command(({ set }, element: HTMLElement, signal: AbortSignal) => {
       set(taskChips.home.layout.mount$, element, signal);
       signal.addEventListener(
         "abort",
         () => {
           set(googleDrivePicker.close$);
-          set(imageAnnotation.closeAnnotationEditor$);
-          for (const attachment of get(draft.attachments$)) {
-            set(attachment.cancelAnnotationUpload$);
-          }
         },
         { once: true },
       );
     }),
   );
-}
-
-/**
- * Draft images are previewed in the shared lightbox and marked up in this
- * composer's editor. The marks are committed back to the attachment that is
- * still in the draft under the editor's key.
- */
-function createComposerAttachmentAnnotation(
-  draft: DraftSignals,
-  actions: Pick<ComposerDraftSignals, "confirmAttachmentAnnotations$">,
-) {
-  const commitAttachmentAnnotations$ = command(
-    async (
-      { get, set },
-      key: string,
-      annotations: ImageAnnotation | null,
-      signal: AbortSignal,
-    ): Promise<void> => {
-      const attachment = get(draft.attachments$).find((candidate) => {
-        return candidate.key === key;
-      });
-      if (!attachment) {
-        throw new Error("The annotated image is no longer attached");
-      }
-      await set(
-        actions.confirmAttachmentAnnotations$,
-        attachment,
-        annotations,
-        signal,
-      );
-    },
-  );
-  const imageAnnotation = createImageAnnotationSignals(
-    commitAttachmentAnnotations$,
-  );
-  const annotateAttachment$ = command(
-    ({ get, set }, attachment: ChatAttachment, image: AnnotationImage) => {
-      set(imageAnnotation.openAnnotationEditor$, {
-        key: attachment.key,
-        filename: attachment.filename,
-        url: image.url,
-        ...(image.preview ? { preview: image.preview } : {}),
-        annotations: get(attachment.annotations$),
-      });
-    },
-  );
-  const openAttachmentPreview$ = command(
-    (
-      { set },
-      attachment: ChatAttachment,
-      image: AnnotationImage,
-      signal: AbortSignal,
-    ) => {
-      // A pending upload is not an artifact yet, so checking it must not take
-      // over an open artifact sidebar. An attachment is the user's own input,
-      // not a published artifact, so it carries no sharing controls.
-      const input = {
-        url: image.url,
-        filename: attachment.filename,
-        contentType: attachment.contentType,
-        ...(image.preview ? { preview: image.preview } : {}),
-        shareAvailable: false,
-        splitViewAvailable: false,
-      };
-      set(
-        openAttachmentLightbox$,
-        attachment.contentType.startsWith("video/")
-          ? { ...input, kind: "video" }
-          : {
-              ...input,
-              kind: "image",
-              annotationTarget: { attachment, annotate$: annotateAttachment$ },
-            },
-        signal,
-      );
-    },
-  );
-  /**
-   * Produces the copy again for the marks already on the attachment. Attaching
-   * no longer waits for the copy, so a failed one is retried from the chip
-   * rather than by pressing "Attach marks" again in an editor still open.
-   */
-  const retryAnnotatedCopy$ = command(
-    ({ get, set }, attachment: ChatAttachment, signal: AbortSignal) => {
-      return set(
-        actions.confirmAttachmentAnnotations$,
-        attachment,
-        get(attachment.annotations$),
-        signal,
-      );
-    },
-  );
-  return { imageAnnotation, openAttachmentPreview$, retryAnnotatedCopy$ };
 }
 
 /**
@@ -1012,13 +875,9 @@ function createComposerPrimaryActionSignals(args: {
     if ((await get(args.voiceState$)).status !== "idle") {
       return idleActions.blocked;
     }
-    const uploadsReady = await get(draft.attachmentUploadsReady$);
     const attachments = await get(draft.usableAttachments$);
     const sending = await get(eventSignals.sending$);
     const actions = sending ? runningActions : idleActions;
-    if (!uploadsReady) {
-      return actions.blocked;
-    }
     return attachments.length > 0
       ? actions.withAttachments
       : actions.withoutAttachments;
@@ -1080,10 +939,6 @@ function createSubmitCurrentInput({
         return false;
       }
       const menuRevision = get(taskChips.home.menuRevision$);
-      if (!(await get(draft.attachmentUploadsReady$))) {
-        return false;
-      }
-      signal.throwIfAborted();
       const voiceState = await get(voice.state$);
       signal.throwIfAborted();
       if (voiceState.status !== "idle") {
@@ -1112,10 +967,6 @@ function createSubmitCurrentInput({
       ) {
         return false;
       }
-      if (!(await get(draft.attachmentUploadsReady$))) {
-        return false;
-      }
-      signal.throwIfAborted();
       const mode = get(create.mode$);
       const selection = get(taskChips.selection$);
       const imageModel =
@@ -1154,10 +1005,6 @@ function createSubmitCurrentInput({
         prompt: visiblePrompt,
         editorDocument,
       };
-      if (!(await set(checkPaidToolForCreation$, mode, signal))) {
-        return false;
-      }
-      signal.throwIfAborted();
       const workflowUse = await set(
         prepareRecentWorkflowUse$,
         visiblePrompt,

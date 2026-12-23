@@ -4,6 +4,7 @@ import ai.okou.android.FixtureHttpsServer
 import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.imageVersion
+import ai.okou.android.releaseLatches
 import android.net.Uri
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -201,7 +202,7 @@ class ArtifactPdfFilesTest {
                     }
                 }
             val url = server.url("/shared.pdf")
-            try {
+            releaseLatches(release) {
                 val first =
                     async(start = CoroutineStart.UNDISPATCHED) {
                         files.withFile(url, imageVersion("shared-v1", url)) { it.file.readText() }
@@ -215,8 +216,6 @@ class ArtifactPdfFilesTest {
                 release.countDown()
                 assertEquals("%PDF-shared", second.await())
                 assertEquals(1, server.requestCount)
-            } finally {
-                release.countDown()
             }
         }
     }
@@ -436,13 +435,12 @@ class ArtifactPdfFilesTest {
 
     private suspend fun withPdfServer(
         block: suspend (MockWebServer, SignedTransferClient) -> Unit,
-    ) {
+    ): Unit =
         MockWebServer().use { server ->
             SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 block(server, transfers)
             }
         }
-    }
 
     private suspend fun withPdfFiles(
         diskCache: (() -> DiskCache)? = null,

@@ -23,7 +23,6 @@ import type {
   ComposerDraft,
   FeedbackNotePart,
   GenerationTemplateRequest,
-  ImageAnnotation,
   PersistedAttachment,
   UserMessageDocument,
   UserMessageInputDocument,
@@ -46,13 +45,8 @@ export const TEMPLATE_ATTACHMENT_NODE_NAME = "templateAttachment";
 export const INLINE_TEMPLATE_NODE_NAME = "inlineTemplate";
 const FEEDBACK_ITEM_NODE_NAME = "feedbackItem";
 
-export type MessageDocumentAttachment = PersistedAttachment & {
-  readonly annotatedFileId?: string;
-  readonly annotations?: ImageAnnotation;
-};
-
 export interface EditorDocumentContext {
-  readonly attachments?: readonly MessageDocumentAttachment[];
+  readonly attachments?: readonly PersistedAttachment[];
   readonly voiceClipIds?: readonly string[];
 }
 
@@ -340,7 +334,7 @@ function appendParagraphParts(
 
 function appendFileParts(
   parts: UserMessagePart[],
-  attachments: readonly MessageDocumentAttachment[],
+  attachments: readonly PersistedAttachment[],
 ): void {
   for (const attachment of attachments) {
     parts.push({
@@ -348,12 +342,6 @@ function appendFileParts(
       fileId: attachment.id,
       filenameSnapshot: attachment.filename,
       contentType: attachment.contentType,
-      ...(attachment.annotatedFileId
-        ? { annotatedFileId: attachment.annotatedFileId }
-        : {}),
-      ...(attachment.annotations
-        ? { annotations: attachment.annotations }
-        : {}),
     });
   }
 }
@@ -389,7 +377,7 @@ export function userMessageVoiceClipIds(
 /** Serialize an unmounted draft using its owned document, voice clips, and current files. */
 export function restoredMessageToDraftDocument(
   document: UserMessageDocument,
-  attachments: readonly MessageDocumentAttachment[],
+  attachments: readonly PersistedAttachment[],
   voiceClipIds?: readonly string[],
 ): UserMessageInputDocument | null {
   const parts: UserMessagePart[] = [];
@@ -795,7 +783,7 @@ export function createMessageDocumentSnapshot(
 export function textToMessageDocument(
   text: string,
   template?: TextMessageTemplateSnapshot,
-  attachments: readonly MessageDocumentAttachment[] = [],
+  attachments: readonly PersistedAttachment[] = [],
   voiceClipIds: readonly string[] = [],
 ): UserMessageInputDocument | null {
   const parts: UserMessagePart[] = [];
@@ -1392,12 +1380,7 @@ export function userMessageDraftState({
     }
     const file = byId.get(part.fileId);
     if (file) {
-      const { annotatedFileId, annotations } = part;
-      attachments.push({
-        ...file,
-        ...(annotatedFileId ? { annotatedFileId } : {}),
-        ...(annotations ? { annotations } : {}),
-      });
+      attachments.push(file);
     }
   }
   return { content, userMessage, attachments };

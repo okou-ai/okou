@@ -1180,8 +1180,7 @@ export function ConnectModal({
     codeFlowIsActive(connectorExternalCodeState, selectedConnectorSlug);
 
   const cancel = () => {
-    cancelConnection();
-    onClose();
+    cancelConnection(onClose);
   };
 
   return (

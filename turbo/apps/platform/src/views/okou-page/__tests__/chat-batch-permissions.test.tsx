@@ -275,6 +275,60 @@ async function openCallbackBatch({
   return { card, sends, writes, events };
 }
 
+test("only the selected occurrence of a repeated permission batch opens a dialog", async () => {
+  mockSavedGrants();
+  mockServiceMetadata();
+  const link = batchLink([
+    { connectorSlug: CALENDAR, permission: "events:read" },
+    { connectorSlug: REPORTS, permission: "reports:read" },
+  ]);
+  await openChatWithAction(`${link}\n\nAnother request\n\n${link}`);
+  const cards = await screen.findAllByTestId("permission-batch-action-card");
+  expect(cards).toHaveLength(2);
+  const review = await openReview(cards[0]!);
+  expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
+  expect(getAction("link", "View permission details", review)).toHaveAttribute(
+    "href",
+    link,
+  );
+});
+
+test("a pending permission save cannot close a reopened review", async () => {
+  const hold = context.mocks.deferred<void>();
+  mockSavedGrants([], undefined, hold.promise);
+  mockServiceMetadata();
+  const card = await openBatchCard(
+    batchLink([
+      { connectorSlug: CALENDAR, permission: "events:read" },
+      { connectorSlug: REPORTS, permission: "reports:read" },
+    ]),
+  );
+  const user = userEvent.setup();
+  const trigger = getAction("button", "Review permissions", card);
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  const review = await screen.findByRole("dialog");
+  await clickAllow(review, "Allow all 2 permissions");
+  await waitFor(() => {
+    expect(buttonNamed("Saving...", review)).toBeDisabled();
+  });
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(review).not.toBeInTheDocument();
+  });
+  await waitFor(() => {
+    expect(trigger).toHaveFocus();
+  });
+  await user.keyboard("{Enter}");
+  const reopened = await screen.findByRole("dialog");
+  hold.resolve();
+  await within(card).findByText("Permissions allowed");
+  await expect(
+    within(reopened).findByText("Permissions allowed"),
+  ).resolves.toBeVisible();
+  expect(screen.getByRole("dialog")).toBe(reopened);
+});
+
 test("Reopening a fully granted batch shows a revoked follow-up from the conversation", async () => {
   const { card, sends, writes } = await openCallbackBatch({
     initial: [

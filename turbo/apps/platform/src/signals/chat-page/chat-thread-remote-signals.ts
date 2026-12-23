@@ -24,7 +24,8 @@ import type {
   ChatThreadDraftRequest,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { buildDraftPersistencePayload } from "../okou-page/draft-persistence.ts";
-import { waitForThreadCreation$ } from "./chat-thread-creation.ts";
+import { isAwaitingThreadCreation$ } from "./optimistic-chat-events.ts";
+import { deferDraftUntilCreated$ } from "./chat-thread-creation.ts";
 import {
   createDeferredPromise,
   debounceCommand,
@@ -413,10 +414,6 @@ function createDraftOpen(
     },
   );
   return command(async ({ set }, signal: AbortSignal) => {
-    if (threadId) {
-      await set(waitForThreadCreation$, threadId, signal);
-      signal.throwIfAborted();
-    }
     const ready = createDeferredPromise<void>({ rejection: "owner" }, signal);
     set(
       setAblyPayloadLoop$,
@@ -444,6 +441,36 @@ function createDraftOpen(
   });
 }
 
+function startDraftWhenCreated(
+  threadId: string | null,
+  start$: Command<Promise<void>, [AbortSignal]>,
+  save$: Command<Promise<void>, [AbortSignal]>,
+  dirty$: State<boolean>,
+) {
+  if (threadId === null) {
+    return start$;
+  }
+  // The pane owns its subscription, but a deferred save belongs to the draft
+  // until a live pane finishes opening it and persists any local edits.
+  const deferred$ = state(false);
+  const resume$ = command(async ({ get, set }, signal: AbortSignal) => {
+    await set(start$, signal);
+    signal.throwIfAborted();
+    if (get(dirty$)) {
+      await set(save$, signal);
+      signal.throwIfAborted();
+    }
+    set(deferred$, false);
+  });
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    if (set(deferDraftUntilCreated$, threadId, resume$, signal)) {
+      set(deferred$, true);
+      return;
+    }
+    await set(get(deferred$) ? resume$ : start$, signal);
+  });
+}
+
 function createLiveDraft(draft: DraftSignals, threadId: string | null) {
   const reader = createDraftReader(draft, threadId);
   const {
@@ -464,37 +491,41 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
   } | null>(null);
   const open$ = createDraftOpen(threadId, reader);
   function withRealtime(
+    save$: Command<Promise<void>, [AbortSignal]>,
     load$: Command<Promise<void>, [ChatThreadDraft | undefined, AbortSignal]>,
   ) {
-    return command(async ({ get, set }, signal: AbortSignal) => {
-      const features = await get(featureSwitches$);
-      signal.throwIfAborted();
-      if (!features[FeatureSwitchKey.RealtimeDrafts]) {
-        set(snapshot$, null);
-        return set(load$, undefined, signal);
-      }
-      const active = get(opening$);
-      if (
-        active?.parent === signal &&
-        !active.signal.aborted &&
-        !get(draft.composerDraftHandoff$)
-      ) {
-        await active.promise;
+    const start$ = command(
+      async ({ get, set }, signal: AbortSignal): Promise<void> => {
+        const features = await get(featureSwitches$);
         signal.throwIfAborted();
-        return;
-      }
-      const owner = set(subscription$, signal);
-      const promise = set(open$, owner);
-      set(opening$, { parent: signal, signal: owner, promise });
-      const current = await promise;
-      signal.throwIfAborted();
-      owner.throwIfAborted();
-      if (get(draft.composerDraftHandoff$)) {
-        set(snapshot$, current.sync ?? null);
-        return set(load$, current, owner);
-      }
-      await set(receive$, current, owner);
-    });
+        if (!features[FeatureSwitchKey.RealtimeDrafts]) {
+          set(snapshot$, null);
+          return set(load$, undefined, signal);
+        }
+        const active = get(opening$);
+        if (
+          active?.parent === signal &&
+          !active.signal.aborted &&
+          !get(draft.composerDraftHandoff$)
+        ) {
+          await active.promise;
+          signal.throwIfAborted();
+          return;
+        }
+        const owner = set(subscription$, signal);
+        const promise = set(open$, owner);
+        set(opening$, { parent: signal, signal: owner, promise });
+        const current = await promise;
+        signal.throwIfAborted();
+        owner.throwIfAborted();
+        if (get(draft.composerDraftHandoff$)) {
+          set(snapshot$, current.sync ?? null);
+          return set(load$, current, owner);
+        }
+        await set(receive$, current, owner);
+      },
+    );
+    return startDraftWhenCreated(threadId, start$, save$, dirty$);
   }
 
   const publish$ = command(
@@ -506,9 +537,9 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
       signal: AbortSignal,
     ) => {
       const opening = get(opening$);
-      if (!opening && threadId) {
-        await set(waitForThreadCreation$, threadId, signal);
-        signal.throwIfAborted();
+      if (threadId && set(isAwaitingThreadCreation$, threadId)) {
+        // Keep edits dirty for the creation receipt, including after a retry.
+        return;
       }
       const sync =
         get(snapshot$) ??
@@ -601,13 +632,9 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
         }
         const attachments = collectSuccessfulAttachmentInfos(files, infos).map(
           ({ attachment, info }) => {
-            const annotations = get(attachment.annotations$);
-            const annotatedFileId = get(attachment.annotatedFileId$);
             return {
               ...info,
               filename: attachment.filename,
-              ...(annotatedFileId ? { annotatedFileId } : {}),
-              ...(annotations ? { annotations } : {}),
             };
           },
         );
@@ -659,11 +686,24 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
       const params = { id: threadId };
       await accept(client.patch({ params, body, fetchOptions }), [204], signal);
       signal.throwIfAborted();
+      if (changes === get(changes$)) {
+        set(dirty$, false);
+      }
     },
   );
+  const writes = scheduleDraftWrites({ write$, changes$, dirty$, sending$ });
   return {
-    withRealtime,
-    ...scheduleDraftWrites({ write$, changes$, dirty$, sending$ }),
+    withRealtime(load$: Parameters<typeof withRealtime>[1]) {
+      return withRealtime(writes.queueDraftSync$, load$);
+    },
+    // Programmatic prompts may precede the first editor change event.
+    prepareLocalDraft$: command(({ set }) => {
+      set(dirty$, true);
+    }),
+    hasUnsavedChanges$: computed((get) => {
+      return get(dirty$) || get(sending$) || get(pendingWrite$) !== null;
+    }),
+    ...writes,
   };
 }
 
@@ -691,10 +731,10 @@ function scheduleDraftWrites({
       set(changes$, (v) => {
         return v + 1;
       });
+      set(dirty$, true);
       const features = await get(featureSwitches$);
       signal.throwIfAborted();
       if (features[FeatureSwitchKey.RealtimeDrafts]) {
-        set(dirty$, true);
         if (!get(sending$)) {
           await set(get(liveWrite$), "save", signal);
         }

@@ -6,7 +6,10 @@ import type {
   ChatEventGroup,
 } from "../../signals/chat-page/chat-event.ts";
 import { classifyChatAttachment } from "../../signals/chat-page/parse-body-blocks.ts";
-import { messageArtifactKey } from "./attachment-url.ts";
+import {
+  attachmentFilenameFromUrl,
+  messageArtifactKey,
+} from "./attachment-url.ts";
 import {
   canonicalUserMessageFileUrl,
   userMessageFileParts,
@@ -33,6 +36,7 @@ type AddImage = (
   filename: string,
   preview?: AttachmentPreviewSignals,
   descriptor$?: ArtifactSignals["descriptor$"],
+  contentType?: string,
 ) => void;
 
 function collectEventImages(event: EnrichedChatEvent, add: AddImage) {
@@ -72,6 +76,23 @@ function visitTreeImages(root: Root, add: AddImage): void {
       if (child.type !== "element") {
         continue;
       }
+      // Inline row boundaries are purely visual. Include explicit images as
+      // well as artifact cards in the original message order.
+      if (child.data?.mediaGallery) {
+        for (const item of child.data.mediaGallery.items) {
+          if (item.kind === "image") {
+            add(
+              item.url,
+              item.card?.signals.filename ??
+                attachmentFilenameFromUrl(item.url),
+              item.card?.signals,
+              undefined,
+              item.card ? undefined : "image/*",
+            );
+          }
+        }
+        continue;
+      }
       const card = child.data?.card;
       if (card !== undefined) {
         if (card.kind !== "artifact") {
@@ -94,10 +115,10 @@ function visitTreeImages(root: Root, add: AddImage): void {
 /** Keep the first occurrence within this turn, including URL aliases. */
 export function eventImageCandidates(events: readonly EnrichedChatEvent[]) {
   const candidates = new Map<string, EventImage>();
-  const add: AddImage = (url, filename, preview, descriptor$) => {
+  const add: AddImage = (url, filename, preview, descriptor$, contentType) => {
     const key = messageArtifactKey(url);
     if (!candidates.has(key)) {
-      candidates.set(key, { url, filename, preview, descriptor$ });
+      candidates.set(key, { url, filename, preview, descriptor$, contentType });
     }
   };
   for (const event of events) {
