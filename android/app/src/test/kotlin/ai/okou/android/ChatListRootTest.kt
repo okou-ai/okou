@@ -1097,8 +1097,10 @@ private fun conversationFeedback(text: String) = hasText(text) and inTag("conver
 private fun searchResult(text: String, substring: Boolean = false) =
     hasText(text, substring = substring) and inTag("chat_search_results")
 
+private fun inDialog() = hasAnyAncestor(isDialog())
+
 private fun dialogText(text: String, substring: Boolean = false) =
-    hasText(text, substring = substring) and hasAnyAncestor(isDialog())
+    hasText(text, substring = substring) and inDialog()
 
 private fun awaitLatch(latch: CountDownLatch) = check(latch.await(10, TimeUnit.SECONDS))
 
