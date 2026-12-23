@@ -25,7 +25,6 @@ def test_complete_single_member(wbits):
 
     assert result.body == body
     assert result.status == "complete"
-    assert result.completed_members == 1
 
 
 @pytest.mark.parametrize("wbits", [_GZIP_WBITS, _ZLIB_WBITS, _RAW_WBITS])
@@ -42,7 +41,6 @@ def test_complete_concatenated_members(wbits):
 
     assert result.body == first + second
     assert result.status == "complete"
-    assert result.completed_members == 2
 
 
 @pytest.mark.parametrize("wbits", [_GZIP_WBITS, _ZLIB_WBITS, _RAW_WBITS])
@@ -55,12 +53,11 @@ def test_one_member_limit_reports_trailing_data(wbits, tail_kind):
         _compress(first, wbits) + tail,
         wbits=wbits,
         max_output=1024,
-        max_members=1,
+        allow_concatenated=False,
     )
 
-    assert result.body == first
+    assert result.body == b""
     assert result.status == "trailing_data"
-    assert result.completed_members == 1
 
 
 @pytest.mark.parametrize("wbits", [_GZIP_WBITS, _ZLIB_WBITS])
@@ -69,23 +66,21 @@ def test_invalid_first_member(wbits):
 
     assert result.body == b""
     assert result.status == "invalid"
-    assert result.completed_members == 0
 
 
 @pytest.mark.parametrize("wbits", [_GZIP_WBITS, _ZLIB_WBITS, _RAW_WBITS])
-def test_incomplete_first_member_retains_bounded_prefix(wbits):
+def test_incomplete_first_member(wbits):
     body = b"incomplete body" * 100
     compressed = _compress(body, wbits)
 
     result = decode_zlib_bounded(compressed[:-1], wbits=wbits, max_output=len(body))
 
-    assert body.startswith(result.body)
+    assert result.body == b""
     assert result.status == "incomplete"
-    assert result.completed_members == 0
 
 
 @pytest.mark.parametrize("wbits", [_GZIP_WBITS, _ZLIB_WBITS])
-def test_invalid_later_member_retains_structural_prefix(wbits):
+def test_invalid_later_member_invalidates_the_stream(wbits):
     first = b"first"
     corrupt_member = bytearray(_compress(b"second" * 1024, wbits))
     corrupt_member[-1] ^= 0xFF
@@ -96,23 +91,20 @@ def test_invalid_later_member_retains_structural_prefix(wbits):
         max_output=16 * 1024,
     )
 
-    assert result.body.startswith(first)
+    assert result.body == b""
     assert result.status == "invalid"
-    assert result.completed_members == 1
 
 
 @pytest.mark.parametrize("wbits", [_GZIP_WBITS, _ZLIB_WBITS, _RAW_WBITS])
-def test_incomplete_later_member_retains_bounded_prefix(wbits):
+def test_incomplete_later_member_invalidates_the_stream(wbits):
     first = b"first"
     second = b"second" * 100
     compressed = _compress(first, wbits) + _compress(second, wbits)[:-1]
 
     result = decode_zlib_bounded(compressed, wbits=wbits, max_output=1024)
 
-    assert result.body.startswith(first)
-    assert (first + second).startswith(result.body)
+    assert result.body == b""
     assert result.status == "incomplete"
-    assert result.completed_members == 1
 
 
 @pytest.mark.parametrize("wbits", [_GZIP_WBITS, _ZLIB_WBITS, _RAW_WBITS])
@@ -124,7 +116,6 @@ def test_exact_limit_validates_empty_trailing_members(wbits):
 
     assert result.body == body
     assert result.status == "complete"
-    assert result.completed_members == 3
 
 
 @pytest.mark.parametrize("wbits", [_GZIP_WBITS, _ZLIB_WBITS, _RAW_WBITS])
@@ -134,9 +125,8 @@ def test_exact_limit_rejects_nonempty_trailing_member_without_retaining_probe(wb
 
     result = decode_zlib_bounded(compressed, wbits=wbits, max_output=len(body))
 
-    assert result.body == body
+    assert result.body == b""
     assert result.status == "output_limit_exceeded"
-    assert result.completed_members == 1
 
 
 @pytest.mark.parametrize("wbits", [_GZIP_WBITS, _ZLIB_WBITS])
@@ -149,9 +139,8 @@ def test_exact_limit_classifies_invalid_trailing_data(wbits):
         max_output=len(body),
     )
 
-    assert result.body == body
+    assert result.body == b""
     assert result.status == "invalid"
-    assert result.completed_members == 1
 
 
 @pytest.mark.parametrize("wbits", [_GZIP_WBITS, _ZLIB_WBITS, _RAW_WBITS])
@@ -165,24 +154,22 @@ def test_exact_limit_classifies_incomplete_trailing_member(wbits):
         max_output=len(body),
     )
 
-    assert result.body == body
+    assert result.body == b""
     assert result.status == "incomplete"
-    assert result.completed_members == 1
 
 
 @pytest.mark.parametrize("wbits", [_GZIP_WBITS, _ZLIB_WBITS, _RAW_WBITS])
-def test_single_member_output_over_limit_is_capped(wbits):
+def test_rejects_single_member_over_limit(wbits):
     body = b"A" * 33
 
     result = decode_zlib_bounded(_compress(body, wbits), wbits=wbits, max_output=32)
 
-    assert result.body == body[:32]
+    assert result.body == b""
     assert result.status == "output_limit_exceeded"
-    assert result.completed_members == 0
 
 
 @pytest.mark.parametrize("wbits", [_GZIP_WBITS, _ZLIB_WBITS, _RAW_WBITS])
-def test_concatenated_output_over_limit_is_capped(wbits):
+def test_rejects_concatenated_output_over_limit(wbits):
     first = b"A" * 16
     second = b"B" * 17
 
@@ -192,9 +179,8 @@ def test_concatenated_output_over_limit_is_capped(wbits):
         max_output=32,
     )
 
-    assert result.body == first + second[:16]
+    assert result.body == b""
     assert result.status == "output_limit_exceeded"
-    assert result.completed_members == 1
 
 
 def test_empty_source_is_complete_without_members():
@@ -202,7 +188,6 @@ def test_empty_source_is_complete_without_members():
 
     assert result.body == b""
     assert result.status == "complete"
-    assert result.completed_members == 0
 
 
 @pytest.mark.parametrize("wbits", [_GZIP_WBITS, _ZLIB_WBITS, _RAW_WBITS])
@@ -211,7 +196,6 @@ def test_zero_output_budget_accepts_empty_stream(wbits):
 
     assert result.body == b""
     assert result.status == "complete"
-    assert result.completed_members == 1
 
 
 @pytest.mark.parametrize("wbits", [_GZIP_WBITS, _ZLIB_WBITS, _RAW_WBITS])
@@ -220,30 +204,22 @@ def test_zero_output_budget_detects_output_without_retaining_probe(wbits):
 
     assert result.body == b""
     assert result.status == "output_limit_exceeded"
-    assert result.completed_members == 0
 
 
 def test_many_members_use_bounded_input_and_tail(monkeypatch):
     member = _compress(b"", _GZIP_WBITS)
-    compressed = member * (64 * 1024 // len(member))
+    compressed = member * (64 * 1024 // len(member)) + _compress(b"x", _GZIP_WBITS)
     stats = track_zlib_decompressor(monkeypatch, "zlib_decoding.zlib.decompressobj")
 
-    result = decode_zlib_bounded(compressed, wbits=_GZIP_WBITS, max_output=0)
+    result = decode_zlib_bounded(compressed, wbits=_GZIP_WBITS, max_output=1)
 
     assert result.status == "complete"
-    assert result.completed_members == len(compressed) // len(member)
+    assert result.body == b"x"
     assert stats["calls"] > 0
     assert stats["max_input"] <= _ZLIB_INPUT_BOUND
     assert stats["max_unused_data"] <= _ZLIB_INPUT_BOUND
 
 
-@pytest.mark.parametrize(
-    ("kwargs", "message"),
-    [
-        pytest.param({"max_output": -1}, "max_output", id="negative-output"),
-        pytest.param({"max_output": 0, "max_members": 0}, "max_members", id="zero-members"),
-    ],
-)
-def test_invalid_bounds_raise_value_error(kwargs, message):
-    with pytest.raises(ValueError, match=message):
-        decode_zlib_bounded(b"", wbits=_GZIP_WBITS, **kwargs)
+def test_negative_output_limit_raises_value_error():
+    with pytest.raises(ValueError, match="max_output"):
+        decode_zlib_bounded(b"", wbits=_GZIP_WBITS, max_output=-1)

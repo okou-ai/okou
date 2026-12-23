@@ -637,9 +637,8 @@ def configure_response_stream(
     a callback that discards upstream chunks and return before publishing
     the byte counter.
 
-    The pass-through callback counts every byte it receives. It retains a
-    capped raw-wire body prefix only for bounded terminal
-    inspection that cannot use incremental decoding.
+    The pass-through callback counts every byte it receives. Only usage
+    inspectors without an incremental decoder need a bounded response buffer.
     """
     if not flow.response:
         return

@@ -37,7 +37,6 @@ from tests.model_provider_response_helpers import (
     standard_success_payload,
 )
 from tests.repeated_bytes_helpers import repeat_bytes
-from tests.stream_buffer_helpers import response_stream_capture
 from usage.quantities import MAX_USAGE_QUANTITY
 
 
@@ -521,9 +520,7 @@ class TestModelProviderJsonStreaming:
 
         mitm_addon.responseheaders(flow)
         assert "model_json_usage_finish" in flow.metadata
-        response_stream(flow)(compressed)
-        assert len(response_stream_capture(flow).buffer) == STREAM_BUFFER_LIMIT
-        assert response_stream_capture(flow).truncated is True
+        assert response_stream(flow)(compressed) == compressed
 
         webhook = run_response(flow, self._usage_webhook_api)
 

@@ -2,7 +2,6 @@
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import NamedTuple
 
 from mitmproxy import http
 
@@ -11,40 +10,28 @@ import flow_metadata_keys as metadata_keys
 type StreamCallback = Callable[[bytes], bytes | Iterable[bytes]]
 
 
-class CapturedStreamBody(NamedTuple):
-    buffer: bytearray
-    truncated: bool
-
-
 @dataclass(slots=True, repr=False)
 class StreamCapture:
-    """Own a retained raw prefix and its truncation state together."""
+    """Buffer a complete stream up to the inspection limit."""
 
     buffer: bytearray = field(default_factory=bytearray)
     truncated: bool = False
 
     def append(self, chunk: bytes, *, limit: int) -> bool:
-        """Append the fitting prefix and return true only on first truncation.
-
-        Filling the buffer exactly, including an empty chunk at capacity, is complete.
-        """
+        """Discard the buffer on overflow and report the first overflow once."""
         if self.truncated:
             return False
-        remaining = limit - len(self.buffer)
-        if len(chunk) <= remaining:
-            self.buffer.extend(chunk)
-            return False
-        self.buffer.extend(chunk[:remaining])
-        self.truncated = True
-        return True
+        if len(self.buffer) + len(chunk) > limit:
+            self.buffer.clear()
+            self.truncated = True
+            return True
+        self.buffer.extend(chunk)
+        return False
 
 
-def captured_response_stream_body(flow: http.HTTPFlow) -> CapturedStreamBody | None:
-    """Read the bounded response prefix used for usage inspection."""
-    capture: StreamCapture | None = flow.metadata.get(metadata_keys.RESPONSE_STREAM_CAPTURE)
-    if capture is None:
-        return None
-    return CapturedStreamBody(capture.buffer, capture.truncated)
+def captured_response_stream_body(flow: http.HTTPFlow) -> StreamCapture | None:
+    """Return the response buffer owned by usage inspection."""
+    return flow.metadata.get(metadata_keys.RESPONSE_STREAM_CAPTURE)
 
 
 def clear_response_capture_state(flow: http.HTTPFlow) -> None:

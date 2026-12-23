@@ -21,7 +21,6 @@ from tests.model_provider_response_helpers import (
     model_provider_flow,
     standard_success_payload,
 )
-from tests.stream_buffer_helpers import response_stream_capture
 from tests.x_flow_helpers import make_x_pipeline_flow, make_x_stream_pipeline_flow
 
 
@@ -51,8 +50,10 @@ def _stream_wire_body(flow, wire: bytes, chunk_size: int | None) -> None:
         chunk = wire[offset : offset + step]
         assert callback(chunk) == chunk
     assert callback(b"") == b""
-    assert len(response_stream_capture(flow).buffer) == STREAM_BUFFER_LIMIT
-    assert response_stream_capture(flow).truncated is (len(wire) > STREAM_BUFFER_LIMIT)
+    captured = stream_capture.captured_response_stream_body(flow)
+    assert captured is not None
+    assert captured.truncated is (len(wire) > STREAM_BUFFER_LIMIT)
+    assert captured.buffer == (b"" if captured.truncated else wire)
 
 
 @pytest.mark.parametrize("chunk_size", [None, 257], ids=["whole", "fragmented"])

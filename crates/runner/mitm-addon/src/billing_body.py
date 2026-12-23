@@ -24,7 +24,7 @@ def _decode_deflate(data: bytes) -> bytes | None:
             data,
             wbits=wbits,
             max_output=REQUEST_BODY_BILLING_INSPECTION_LIMIT,
-            max_members=1,
+            allow_concatenated=False,
         )
         if result.status == "complete":
             return result.body

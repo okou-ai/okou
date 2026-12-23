@@ -23,7 +23,7 @@ from body_limits import (
     STREAM_DECODE_MAX_EXPANSION_RATIO,
 )
 from compressed_input import CompressedInputCursor
-from stream_capture import CapturedStreamBody
+from stream_capture import StreamCapture
 from zlib_decoding import (
     GZIP_WBITS,
     ZLIB_WRAPPED_WBITS,
@@ -37,10 +37,6 @@ from zlib_decoding import (
 _BROTLI_DECOMPRESS_MIN_INPUT_CHUNK_SIZE = 16
 _BROTLI_DECOMPRESS_MAX_INPUT_CHUNK_SIZE = 1024
 _BROTLI_DECOMPRESS_TARGET_INPUT_CHUNKS = 64
-# Keep copied unused tails small across concatenated frames. The codec's
-# max_length also bounds each returned allocation, including buffered output.
-_ZSTD_PREFIX_INPUT_CHUNK_SIZE = 1024
-_ZSTD_VALIDATE_INPUT_CHUNK_SIZE = 32
 # Preserve ordinary concatenation with substantial headroom while capping
 # per-frame decoder construction independently of compressed and decoded bytes.
 _ZSTD_MAX_FRAMES = 64
@@ -374,15 +370,7 @@ def create_stream_decode_session(
     )
 
 
-def _decompress_brotli_bounded_with_status(
-    data: bytes,
-    max_output: int,
-    *,
-    validate_complete_input: bool,
-) -> tuple[bytes, bool, bool]:
-    if max_output <= 0:
-        return b"", False, bool(data)
-
+def _decompress_brotli_json_usage_body(data: bytes, max_output: int) -> tuple[bytes, str | None]:
     chunk_size = min(
         _BROTLI_DECOMPRESS_MAX_INPUT_CHUNK_SIZE,
         max(
@@ -402,15 +390,17 @@ def _decompress_brotli_bounded_with_status(
         # remaining budget means a paused decoder has already proven overflow;
         # non-overflow results consume the complete input chunk, so another
         # nonempty chunk remains safe without an empty-input drain loop.
-        decoded = dec.process(chunk, output_buffer_limit=remaining + 1)
+        try:
+            decoded = dec.process(chunk, output_buffer_limit=remaining + 1)
+        except brotli.error:
+            return b"", INVALID_COMPRESSED_BODY
         if len(decoded) > remaining:
-            out.extend(decoded[:remaining])
-            return bytes(out), dec.is_finished(), True
+            return b"", DECODED_BODY_LIMIT_EXCEEDED
         out.extend(decoded)
-        if not validate_complete_input and len(out) == max_output:
-            return bytes(out), dec.is_finished(), False
 
-    return bytes(out), dec.is_finished(), False
+    if not dec.is_finished():
+        return b"", INCOMPLETE_COMPRESSED_BODY
+    return bytes(out), None
 
 
 def _decompress_zlib_json_usage_body(
@@ -418,154 +408,55 @@ def _decompress_zlib_json_usage_body(
     encoding: Literal["gzip", "deflate"],
     max_output: int,
 ) -> tuple[bytes, str | None]:
-    if max_output <= 0:
-        return b"", DECODED_BODY_LIMIT_EXCEEDED if data else None
-
     wbits = _ZLIB_WBITS_BY_ENCODING[encoding]
     result = decode_zlib_bounded(data, wbits=wbits, max_output=max_output)
     if result.status == "complete":
         return result.body, None
     if result.status == "incomplete":
-        return result.body, INCOMPLETE_COMPRESSED_BODY
+        return b"", INCOMPLETE_COMPRESSED_BODY
     if result.status == "output_limit_exceeded":
-        return result.body, DECODED_BODY_LIMIT_EXCEEDED
+        return b"", DECODED_BODY_LIMIT_EXCEEDED
     return b"", INVALID_COMPRESSED_BODY
 
 
-def _decode_zstd_prefix(data: bytes, max_output: int) -> tuple[bytes, str | None]:
-    """Read a bounded cross-frame prefix, allowing incomplete final input."""
+def _decompress_zstd_json_usage_body(data: bytes, max_output: int) -> tuple[bytes, str | None]:
+    """Decode and validate all frames under one output budget."""
+    cursor = CompressedInputCursor(data)
     output = bytearray()
-    error = _walk_zstd_frames(
-        data, max_output, chunk_size=_ZSTD_PREFIX_INPUT_CHUNK_SIZE, output=output
-    )
-    return bytes(output), error
-
-
-def _walk_zstd_frames(
-    data: bytes, remaining: int, *, chunk_size: int, output: bytearray | None
-) -> str | None:
-    """Traverse frames within the output allowance for either decoding pass.
-
-    A prefix accumulator accepts partial final input and stops at the limit.
-    Validation counts output without retaining it and reserves an overflow byte.
-    """
-    input_cursor = CompressedInputCursor(data, chunk_size=chunk_size)
-    if output is None and not input_cursor:
-        return None
-    decoder = zstd.ZstdDecompressor()
-    frames = 1
-    while remaining > 0:
-        if input_cursor.has_pending:
-            chunk = input_cursor.take()
-        elif decoder.needs_input:
-            if not input_cursor:
-                return INCOMPLETE_COMPRESSED_BODY if output is None else None
-            chunk = input_cursor.take()
-        else:
-            chunk = b""
-        try:
-            decoded = decoder.decompress(
-                chunk, max_length=min(remaining, STREAM_DECODE_CHUNK_LIMIT)
-            )
-        except zstd.ZstdError:
-            if output is None:
-                return INVALID_COMPRESSED_BODY
-            raise
-
-        if output is not None:
+    for _ in range(_ZSTD_MAX_FRAMES):
+        decoder = zstd.ZstdDecompressor()
+        while not decoder.eof:
+            if decoder.needs_input and not cursor:
+                return b"", INCOMPLETE_COMPRESSED_BODY
+            # Drain pending output before supplying more input. One probe
+            # byte distinguishes a trailer at the limit from extra output.
+            remaining = max_output - len(output)
+            try:
+                decoded = decoder.decompress(
+                    cursor.take() if decoder.needs_input else b"",
+                    max_length=min(remaining + 1, STREAM_DECODE_CHUNK_LIMIT),
+                )
+            except zstd.ZstdError:
+                return b"", INVALID_COMPRESSED_BODY
+            if len(decoded) > remaining:
+                return b"", DECODED_BODY_LIMIT_EXCEEDED
             output.extend(decoded)
-        remaining -= len(decoded)
-        del decoded
-        if remaining <= 0:
-            return DECODED_BODY_LIMIT_EXCEEDED if output is None else None
-        if decoder.eof:
-            input_cursor.carry(decoder.unused_data)
-            if not input_cursor:
-                break
-            if frames >= _ZSTD_MAX_FRAMES:
-                return COMPRESSED_FRAME_LIMIT_EXCEEDED
-            decoder = zstd.ZstdDecompressor()
-            frames += 1
-    return None
-
-
-def _validate_complete_zstd_frames(data: bytes, max_output: int) -> str | None:
-    # Prefix decoding permits incomplete input. Billing requires complete frames.
-    if max_output <= 0:
-        return DECODED_BODY_LIMIT_EXCEEDED if data else None
-
-    return _walk_zstd_frames(
-        data, max_output + 1, chunk_size=_ZSTD_VALIDATE_INPUT_CHUNK_SIZE, output=None
-    )
-
-
-def _decompress_zstd_json_usage_body(
-    data: bytes,
-    max_output: int,
-) -> tuple[bytes, str | None]:
-    if max_output <= 0:
-        return b"", DECODED_BODY_LIMIT_EXCEEDED if data else None
-
-    try:
-        body, error = _decode_zstd_prefix(data, max_output + 1)
-    except zstd.ZstdError:
-        return b"", INVALID_COMPRESSED_BODY
-
-    if error is not None:
-        return body, error
-    if len(body) > max_output:
-        return body[:max_output], DECODED_BODY_LIMIT_EXCEEDED
-    return body, _validate_complete_zstd_frames(data, max_output)
-
-
-def _decode_supported_body_with_complete_status(
-    data: bytes,
-    encoding: str,
-    max_output: int,
-) -> tuple[bytes, str | None]:
-    if encoding in ("gzip", "deflate"):
-        return _decompress_zlib_json_usage_body(
-            data,
-            encoding,
-            max_output,
-        )
-    if encoding == "br":
-        try:
-            body, finished, limited = _decompress_brotli_bounded_with_status(
-                data,
-                max_output,
-                validate_complete_input=True,
-            )
-        except brotli.error:
-            return b"", INVALID_COMPRESSED_BODY
-        if limited:
-            return body, DECODED_BODY_LIMIT_EXCEEDED
-        if data and not finished:
-            return body, INCOMPLETE_COMPRESSED_BODY
-        return body, None
-    if encoding == "zstd":
-        return _decompress_zstd_json_usage_body(data, max_output)
-    raise ValueError(f"unsupported content encoding: {encoding}")
+        cursor.carry(decoder.unused_data)
+        if not cursor:
+            return bytes(output), None
+    return b"", COMPRESSED_FRAME_LIMIT_EXCEEDED
 
 
 def decode_captured_json_usage_body(
-    captured_body: CapturedStreamBody,
+    captured_body: StreamCapture,
     headers: http.Headers,
 ) -> tuple[bytes, str | None]:
-    """Admit only complete captured responses to bounded JSON usage decoding.
-
-    A retained prefix may contain complete compressed frames and valid JSON
-    even when an unseen suffix invalidates the response. Reject capture
-    truncation before decoding; incremental inspectors own their completion
-    checks independently of this buffer.
-    """
+    """A partial response can contain valid JSON but cannot establish usage."""
     if captured_body.truncated:
         return b"", INCOMPLETE_COMPRESSED_BODY
     if not captured_body.buffer:
         return b"", None
-    return decompress_json_usage_body(
-        bytes(captured_body.buffer), headers, max_output=LARGE_RESPONSE_DECOMPRESS_LIMIT
-    )
+    return decompress_json_usage_body(bytes(captured_body.buffer), headers)
 
 
 def decompress_json_usage_body(
@@ -573,22 +464,18 @@ def decompress_json_usage_body(
     headers: http.Headers,
     max_output: int = LARGE_RESPONSE_DECOMPRESS_LIMIT,
 ) -> tuple[bytes, str | None]:
-    """Decompress a JSON usage response body with an observable empty-prefix error.
-
-    JSON usage fallback needs to distinguish a valid compressed empty response from an incomplete
-    compressed frame that produced no JSON bytes. Strict zstd validation also
-    rejects bodies that exceed its per-body frame budget.
-
-    """
+    """Return the complete response or an empty body with a decode error."""
     encoding = content_encoding.read_folded(headers)
     if encoding is None:
         return b"", _CONTENT_ENCODING_HEADER_LIMIT_EXCEEDED
-    if encoding in _SUPPORTED_ONE_SHOT_BODY_ENCODINGS:
-        return _decode_supported_body_with_complete_status(
-            data,
-            encoding,
-            max_output,
-        )
-    if encoding and encoding != "identity" and data:
+    if not data or not encoding or encoding == "identity":
+        return data, None
+    if encoding not in _SUPPORTED_ONE_SHOT_BODY_ENCODINGS:
         return b"", "unsupported content encoding"
-    return data, None
+    if max_output <= 0:
+        return b"", DECODED_BODY_LIMIT_EXCEEDED
+    if encoding in ("gzip", "deflate"):
+        return _decompress_zlib_json_usage_body(data, encoding, max_output)
+    if encoding == "br":
+        return _decompress_brotli_json_usage_body(data, max_output)
+    return _decompress_zstd_json_usage_body(data, max_output)

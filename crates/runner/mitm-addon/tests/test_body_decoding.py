@@ -553,7 +553,7 @@ class TestDecompressJsonUsageBody:
 
         assert decoded == body
         assert error is None
-        assert truncated == body
+        assert truncated == b""
         assert truncated_error == "incomplete compressed body"
 
     def test_brotli_exact_limit_validates_later_wire_input(self, headers, monkeypatch):
@@ -582,7 +582,7 @@ class TestDecompressJsonUsageBody:
 
         decoded, error = decompress_json_usage_body(compressed, hdrs, max_output=32)
 
-        assert decoded == body[:32]
+        assert decoded == b""
         assert error == "decoded body limit exceeded"
 
     @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
@@ -612,7 +612,7 @@ class TestDecompressJsonUsageBody:
 
         decoded, error = decompress_json_usage_body(compressed, hdrs, max_output=len(body))
 
-        assert decoded == body
+        assert decoded == b""
         assert error == "decoded body limit exceeded"
 
     @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
@@ -644,7 +644,7 @@ class TestDecompressJsonUsageBody:
 
         decoded, error = decompress_json_usage_body(compressed, hdrs, max_output=32)
 
-        assert decoded == body[:32]
+        assert decoded == b""
         assert error == "decoded body limit exceeded"
 
     def test_zstd_valid_single_frame_returns_decoded_body(self, headers):
@@ -715,7 +715,7 @@ class TestDecompressJsonUsageBody:
 
         decoded, error = decompress_json_usage_body(compressed, hdrs, max_output=max_output)
 
-        assert decoded == body[:max_output]
+        assert decoded == b""
         assert error == "decoded body limit exceeded"
         assert stats["output_bytes"] == max_output + 1
         assert 0 < stats["max_output_request"] <= min(max_output + 1, 64 * 1024)
@@ -731,7 +731,7 @@ class TestDecompressJsonUsageBody:
         assert error is None
 
     @pytest.mark.parametrize("truncated_tail", [False, True])
-    def test_zstd_drains_buffered_output_across_frames_and_preserves_completion_policy(
+    def test_zstd_drains_buffered_output_and_validates_trailing_frames_at_limit(
         self, headers, monkeypatch, truncated_tail
     ):
         first = b"a" * (3 * STREAM_DECODE_CHUNK_LIMIT)
@@ -746,13 +746,14 @@ class TestDecompressJsonUsageBody:
             compressed += compressor.compress(b"")[:5]
         body = first + second
         hdrs = headers(("Content-Encoding", "zstd"))
-        max_output = len(body) + 1
+        max_output = len(body)
         stats = track_zstd_decompressor(monkeypatch, max_output=max_output + 1)
 
         decoded, error = decompress_json_usage_body(compressed, hdrs, max_output=max_output)
 
-        assert decoded == body
+        assert decoded == (b"" if truncated_tail else body)
         assert error == ("incomplete compressed body" if truncated_tail else None)
+        assert stats["output_bytes"] == len(body)
         assert 0 < stats["max_output_request"] <= 64 * 1024
 
     @pytest.mark.parametrize("skippable_count", [63, 64])
@@ -765,7 +766,7 @@ class TestDecompressJsonUsageBody:
 
         decoded, error = decompress_json_usage_body(compressed, hdrs, max_output=3)
 
-        assert decoded == body
+        assert decoded == (body if skippable_count == 63 else b"")
         assert error == (None if skippable_count == 63 else "compressed frame limit exceeded")
 
 
@@ -788,7 +789,7 @@ class TestStrictZstdFrameBudget:
 
         assert decoded == b""
         assert error is None
-        assert stats["objects"] <= 128
+        assert stats["objects"] <= 64
         assert 0 < stats["max_input"] <= 1024
 
         over_budget = frame * (STREAM_BUFFER_LIMIT // len(frame))
@@ -801,41 +802,12 @@ class TestStrictZstdFrameBudget:
         assert stats["objects"] <= 64
 
 
-def _single_member_body(encoding: str, wire_size: int, decoded_body: bytes) -> bytes:
-    """Add no-output metadata/blocks to an independently validated single member."""
-    wbits = 16 + zlib.MAX_WBITS if encoding == "gzip" else zlib.MAX_WBITS
-    compressed = zlib.compress(decoded_body, wbits=wbits)
-    padding_size = wire_size - len(compressed)
-    if encoding == "gzip":
-        # RFC 1952 FNAME flag, followed by a zero-terminated name after the header.
-        body = repeat_bytes(
-            compressed[:3] + bytes([compressed[3] | 8]) + compressed[4:10],
-            b"m",
-            padding_size - 1,
-            b"\0" + compressed[10:],
-        )
-    else:
-        # Empty non-final stored blocks are five bytes. An empty fixed-Huffman
-        # block followed by an empty stored block is six bytes, ending aligned.
-        # Mix them to reach the exact boundary without producing any output.
-        six_byte_blocks = padding_size % 5
-        five_byte_blocks = (padding_size - 6 * six_byte_blocks) // 5
-        body = repeat_bytes(
-            compressed[:2] + b"\x02\x00\x00\x00\xff\xff" * six_byte_blocks,
-            b"\x00\x00\x00\xff\xff",
-            five_byte_blocks,
-            compressed[2:],
-        )
-    assert len(body) == wire_size
-    assert zlib.decompress(body, wbits=wbits) == decoded_body
-    return body
-
-
 @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
 def test_large_zlib_input_preserves_json_usage(headers, encoding):
-    decoded_body = b"ordinary response"
-    body = _single_member_body(encoding, 128 * 1024 + 1, decoded_body)
+    payload = hashlib.shake_256(b"usage").hexdigest(STREAM_BUFFER_LIMIT * 2).encode()
+    body = compress_one_shot_body(encoding, payload)
+    assert len(body) > STREAM_BUFFER_LIMIT
     assert decompress_json_usage_body(body, headers(("Content-Encoding", encoding))) == (
-        decoded_body,
+        payload,
         None,
     )

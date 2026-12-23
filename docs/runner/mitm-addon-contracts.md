@@ -114,15 +114,16 @@ response-scoped selective extractor, including escaped text. The existing 65,536
 budget spans all steps and decoder deliveries. Usage becomes authoritative only
 after complete-document and compression validation; an abandoned inspection
 never finalizes an already valid prefix or reports partial selected fields.
-Buffered model and ordinary X JSON use the same steps after strict complete-capture
-decoding. The normal terminal response hook starts and joins one inspection
-owner before final usage reporting and cleanup; wire callbacks only retain the
-existing capped raw capture. Connection errors also start and join buffered model
-inspection: fully validated JSON can contribute run observation, without granting
-successful-response billing. Connection errors do not start buffered connector inspection.
+Buffered model and ordinary X JSON use the same steps after decoding a complete
+response. Wire callbacks discard the usage buffer as soon as it exceeds 64 KiB
+and continue forwarding and counting bytes. The normal terminal response hook
+starts and joins one inspection owner before final usage reporting and cleanup.
+On connection errors the hook runs buffered model inspection for run observation.
+Only fully validated JSON contributes to this observation. Failed requests do
+not qualify for successful-response billing or buffered connector inspection.
 Network latency is sampled before starting buffered terminal inspection, so
 parser work and its scheduling waits do not inflate the network latency field.
-The 64 KiB capture, 5 MiB decoded-body and zstd frame limits remain unchanged.
+Buffered JSON decoding has a 5 MiB output limit.
 X NDJSON steps validate at most 4 KiB of row bytes, including slow escaped
 scalars, while preserving the total-row work budget, trailing-CR policy and
 identity limits. Counts and row reports commit only after a complete accepted
@@ -187,14 +188,14 @@ protocols, partitions, event/fragment bounds and terminal/cancellation handling.
 escaped/UTF-8 partitions, the exact document budget, terminal validation and
 abandonment without partial JSON usage.
 `tests/test_model_json_buffered_inspection.py` covers buffered model parser turns,
-strict zstd/capture admission, interrupted observation, billing separation,
+zstd frame and response buffer limits, interrupted observation, billing separation,
 cancellation/recovery and network timing. `tests/test_model_json_buffered_native.py`
 covers request-admitted personal subscription usage and pinned terminal-hook completion.
 `tests/test_x_json_cooperative_streaming.py` covers ordinary X JSON scheduling,
 document budgets, complete-document counts and identities, request-hint fallback
 and cancellation recovery.
 `tests/test_x_json_buffered_inspection.py` covers bounded terminal JSON steps,
-strict zstd/capture admission, native terminal-hook completion and cancellation,
+zstd frame and response buffer limits, native terminal-hook completion and cancellation,
 and request-admitted usage tracking with explicit encoding constraints.
 `tests/test_mitmproxy_response_inspection.py` uses the real runtime read loop,
 native HTTP stream hooks and fixture-owned TCP peers for these paths to verify
@@ -774,7 +775,7 @@ adds request or response headers, body content, encodings or truncation markers
 to these rows. The Runner enforces the same exclusions during upload.
 On connection errors, the response size counts only bytes observed by the
 pass-through stream. A declared Content-Length can include bytes that never arrived.
-Billing and usage parsers can still inspect content within their own limits.
+Billing and usage parsers inspect content in memory within their own limits.
 
 HTTP protocol errors can quote headers or body chunks. Network and proxy logs
 keep only fixed connection reasons and record the message length for other
@@ -783,15 +784,12 @@ An interrupted model request still counts as failed even when its headers
 reported a successful status.
 
 Production zstd decoding uses `compression.zstd` on the pinned standalone's
-Python 3.15.1 interpreter, which is also used by tests and static checks. Every
-`decompress` call supplies a positive `max_length`, bounded by both the remaining
-output allowance and 64 KiB. Buffered output is drained with empty input until
-`needs_input` permits another chunk. Prefix decoding feeds at most 1 KiB at a
-time, and strict validation feeds at most 32 bytes, bounding copied unused tails
-across frame transitions. All prefix decoding and complete validation use a
-64-frame limit, including skippable frames. JSON usage requires complete frames
-and rejects input that exhausts the frame budget. This budget bounds repeated
-decoder construction. It sets no CPU deadline within a frame.
+Python 3.15.1 interpreter, which is also used by tests and static checks.
+The decoder validates up to 64 complete frames in one pass, including skippable
+frames. It feeds at most 1 KiB at a time to bound unused tails and drains
+buffered output with empty input until `needs_input` permits another chunk.
+Each call requests at most 64 KiB and at most one byte beyond the remaining
+output allowance. That byte detects overflow and is never retained.
 
 ### JSONL append recovery
 
@@ -814,9 +812,8 @@ skip malformed physical lines and upload independently parseable records.
 
 Large and unknown-length ordinary, platform API, browser and policy-only requests
 stream after their header-phase authorization. Non-public-destination connector
-requests use the same
-streaming path only after stream-safe credential resolution and current
-registry, connector ownership and TLS/destination checks succeed. The shared
+requests use the same streaming path only after stream-safe credential resolution
+and current registry, connector ownership and TLS/destination checks succeed. The shared
 request stream counts every forwarded byte. Response and error handlers read
 the full byte count before terminal cleanup releases the stream state. Billable
 connector endpoints with body-based pricing buffer up to 64 KiB in memory.
@@ -944,8 +941,7 @@ because AGY retries 502.
 The network log preserves the provider 401 with `antigravity_oauth_retry` or
 the resolver 502 with `antigravity_oauth_reconnect_required` for host diagnosis.
 The proxy error log also records the translated `client_status`, and the
-subscription usage record keeps the provider 401. Opt-in network capture shows
-the empty 503 or 307, not the provider's headers or body. An interruption after
+subscription usage record keeps the provider 401. An interruption after
 translation preserves the original status alongside the connection error.
 The Runner treats a marked retry as an intermediate event, so a late log row
 cannot erase the next attempt's reconnect diagnosis. An ordinary 401 remains

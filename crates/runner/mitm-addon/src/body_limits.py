@@ -1,7 +1,7 @@
 """Shared body size limits for mitm-addon buffering and decoding."""
 
-# Response usage inspection keeps a bounded prefix. Request billing requires
-# the entire body to fit within the same limit, both on the wire and decoded.
+# Buffered usage inspection requires a complete response within this limit.
+# Request billing applies the same cap to both wire and decoded bytes.
 STREAM_BUFFER_LIMIT = 64 * 1024
 REQUEST_BODY_BILLING_INSPECTION_LIMIT = STREAM_BUFFER_LIMIT
 
