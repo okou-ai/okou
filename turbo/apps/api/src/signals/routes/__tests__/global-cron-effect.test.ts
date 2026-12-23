@@ -18,6 +18,7 @@ import {
   cronCompactChatThreadSnapshotsContract,
   cronCompactUsageEventsContract,
   cronConnectorCatalogContract,
+  cronProcessUserExportsContract,
   cronProcessUsageEventsContract,
   cronProactiveContract,
   cronProjectChatEventSearchContract,
@@ -39,6 +40,7 @@ import {
   runnersConnectorRuntimeSyncContract,
 } from "@okouai/api-contracts/contracts/runners";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
+import { userExportContract } from "@okouai/api-contracts/contracts/user-export";
 import {
   runWebhookContract,
   webhookClerkContract,
@@ -56,6 +58,7 @@ import { AUTO_RUN_PROVIDER } from "@okouai/core/auto-run-model";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { escapeUTF8 } from "entities";
+import { strFromU8, unzipSync } from "fflate";
 import { DomUtils, parseDocument } from "htmlparser2";
 import { HttpResponse, http } from "msw";
 import { createHash, randomUUID } from "node:crypto";
@@ -106,6 +109,7 @@ import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
 import { cronCompactChatThreadSnapshotsRoutes } from "../cron-compact-chat-thread-snapshots";
 import { cronCompactUsageEventsRoutes } from "../cron-compact-usage-events";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
+import { cronProcessUserExportsRoutes } from "../cron-process-user-exports";
 import { cronProcessUsageEventsRoutes } from "../cron-process-usage-events";
 import { cronProactiveRoutes } from "../cron-proactive";
 import { cronProjectChatEventSearchRoutes } from "../cron-project-chat-event-search";
@@ -121,6 +125,7 @@ import { proactiveSuggestionsRoutes } from "../proactive-preferences";
 import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { runnersRoutes } from "../runners";
 import { usageRecordRoutes } from "../usage-record";
+import { userExportRoutes } from "../user-export";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentSessionOutputRoutes } from "../webhooks-agent-session-output";
@@ -149,8 +154,15 @@ import {
   createChatEventsFixture,
   eventBackedContents,
   executionEnvironment,
+  requireOrgId,
 } from "./helpers/chat-events-fixture";
 import { createCodexRefreshFixture } from "./helpers/codex-refresh-fixture";
+import {
+  configureDiscordApp,
+  createDiscordExportHistory,
+  mockDiscordMemberships,
+} from "./helpers/discord";
+import { installDurableUserExportStorage } from "./helpers/durable-user-export-storage";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import {
@@ -172,7 +184,10 @@ import {
 } from "./helpers/data-router-receipts";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
-import { createPublicRunnerMemory } from "./helpers/public-runner-memory";
+import {
+  createPublicRunnerMemory,
+  memoryArchive,
+} from "./helpers/public-runner-memory";
 import { createRouteMocks } from "./helpers/route-test";
 import { createRunCompletionFixture } from "./helpers/run-completion-fixture";
 import { createRunEstimatesFixture } from "./helpers/run-estimates-fixture";
@@ -681,30 +696,23 @@ describe("chat event snapshots", () => {
 });
 
 describe("chat event search projection", () => {
+  beforeAll(prepareIsolatedBaseline);
   const context = testContext();
   const fixture = createChatEventsFixture(context);
   const bdd = createBddApi(context);
 
-  async function startSearchProjectionRun(prompt: string) {
-    const actor = fixture.bdd.user();
-    fixture.api.acceptTelemetryIngest();
-    mockOptionalEnv("OPENROUTER_API_KEY", undefined);
-    fixture.chatCallbacks.disableVapid();
-    await fixture.api.configureRunnerGroup();
-    await bdd.bootstrapLimitedFreeOnboarding(actor);
-
-    const run = await fixture.sendChatRun(actor, { prompt, model: null });
-    return { actor, ...run };
-  }
-
   it(
-    "cron-project-chat-event-search-002 withdraws recalled queued messages while another input is published",
+    "cron-project-chat-event-search-002 and run-lifecycle-chat-events.bdd-002 project surviving input and authenticated assistant output after recall",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       // Search projection scans and advances watermarks across every tenant.
       const operator = await setupApp({
         context,
-        routes: [...cronProjectChatEventSearchRoutes, ...chatThreadRoutes],
+        routes: [
+          ...cronProjectChatEventSearchRoutes,
+          ...chatThreadRoutes,
+          ...webhooksAgentEventsRoutes,
+        ],
         isolatePg: true,
       });
       const chatSearchClient = operator(chatSearchContract);
@@ -714,9 +722,28 @@ describe("chat event search projection", () => {
         await accept(cronSearchClient.project({ headers: cronHeaders }), [200]);
       };
 
-      const { actor, threadId } = await startSearchProjectionRun(
-        "Hold the thread open while testing recall",
-      );
+      const actor = bdd.user();
+      fixture.api.acceptTelemetryIngest();
+      mockOptionalEnv("OPENROUTER_API_KEY", undefined);
+      fixture.chatCallbacks.disableVapid();
+      await Promise.all([
+        fixture.api.configureRunnerGroup(),
+        bdd.bootstrapLimitedFreeOnboarding(actor),
+      ]);
+      const { threadId, runId } = await fixture.sendChatRun(actor, {
+        prompt: "Hold the thread open while testing recall",
+        model: null,
+      });
+
+      function search(keyword: string) {
+        return accept(
+          chatSearchClient.search({
+            headers: fixture.sessionHeaders(actor),
+            query: { keyword },
+          }),
+          [200],
+        );
+      }
 
       const firstKeyword = `recallalpha${randomUUID().replaceAll("-", "").slice(0, 10)}`;
       const secondKeyword = `recallbeta${randomUUID().replaceAll("-", "").slice(0, 10)}`;
@@ -734,13 +761,7 @@ describe("chat event search projection", () => {
       await flushApiTasksForTest();
       await projectSearch();
 
-      const beforeRevoke = await accept(
-        chatSearchClient.search({
-          headers: fixture.sessionHeaders(actor),
-          query: { keyword: firstKeyword },
-        }),
-        [200],
-      );
+      const beforeRevoke = await search(firstKeyword);
       expect(
         beforeRevoke.body.results.map((item) => {
           return item.chatThreadId;
@@ -758,13 +779,7 @@ describe("chat event search projection", () => {
       await flushApiTasksForTest();
       await projectSearch();
 
-      const afterRevoke = await accept(
-        chatSearchClient.search({
-          headers: fixture.sessionHeaders(actor),
-          query: { keyword: firstKeyword },
-        }),
-        [200],
-      );
+      const afterRevoke = await search(firstKeyword);
       expect(afterRevoke.body.results).toStrictEqual([]);
 
       const secondEventId = randomUUID();
@@ -799,54 +814,8 @@ describe("chat event search projection", () => {
         ),
       ]);
       await flushApiTasksForTest();
-      await projectSearch();
 
-      const [revokedSearch, survivingSearch] = await Promise.all([
-        accept(
-          chatSearchClient.search({
-            headers: fixture.sessionHeaders(actor),
-            query: { keyword: firstKeyword },
-          }),
-          [200],
-        ),
-        accept(
-          chatSearchClient.search({
-            headers: fixture.sessionHeaders(actor),
-            query: { keyword: secondKeyword },
-          }),
-          [200],
-        ),
-      ]);
-      expect(revokedSearch.body.results).toStrictEqual([]);
-      expect(
-        survivingSearch.body.results.map((item) => {
-          return item.chatThreadId;
-        }),
-      ).toStrictEqual([threadId]);
-    },
-  );
-
-  it(
-    "run-lifecycle-chat-events.bdd-002 publishes authenticated assistant output to its chat thread",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      // Search projection scans and advances watermarks across every tenant.
-      const operator = await setupApp({
-        context,
-        routes: [
-          ...cronProjectChatEventSearchRoutes,
-          ...chatThreadRoutes,
-          ...webhooksAgentEventsRoutes,
-        ],
-        isolatePg: true,
-      });
-      const chatSearchClient = operator(chatSearchContract);
-      const cronSearchClient = operator(cronProjectChatEventSearchContract);
       const webhookEventsClient = operator(webhookEventsContract);
-
-      const { actor, runId, threadId } = await startSearchProjectionRun(
-        "Publish authenticated assistant output",
-      );
       const execution = await fixture.api.executionInput(runId);
 
       await accept(
@@ -879,22 +848,21 @@ describe("chat event search projection", () => {
       expect(outputs).toHaveLength(1);
       expect(outputs[0]?.content).toBe("authenticated assistant output");
 
-      await accept(
-        cronSearchClient.project({
-          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-        }),
-        [200],
-      );
+      await projectSearch();
 
-      const searched = await accept(
-        chatSearchClient.search({
-          headers: fixture.sessionHeaders(actor),
-          query: { keyword: "authenticated assistant output" },
+      const [revoked, surviving, assistant] = await Promise.all([
+        search(firstKeyword),
+        search(secondKeyword),
+        search("authenticated assistant output"),
+      ]);
+      expect(revoked.body.results).toStrictEqual([]);
+      expect(
+        surviving.body.results.map((item) => {
+          return item.chatThreadId;
         }),
-        [200],
-      );
+      ).toStrictEqual([threadId]);
 
-      expect(searched.body.results).toContainEqual(
+      expect(assistant.body.results).toContainEqual(
         expect.objectContaining({
           chatThreadId: threadId,
           matchedMessage: expect.objectContaining({
@@ -4023,6 +3991,207 @@ describe("mail bounce checks", () => {
       ],
     });
   });
+});
+
+describe("user export publication", () => {
+  beforeAll(prepareIsolatedBaseline);
+  const context = testContext();
+
+  function signIn(actor: ApiTestUser) {
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    return { authorization: "Bearer clerk-session" };
+  }
+
+  it(
+    "user-export-publication-002, user-export-publication-003 and discord-oauth-export-001 publish one private ZIP for concurrent requests",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      // Cleanup and claims span every user's exports, but storage belongs to this case.
+      const app = await setupApp({
+        context,
+        routes: [...userExportRoutes, ...cronProcessUserExportsRoutes],
+        isolatePg: true,
+      });
+      configureDiscordApp();
+      const exportsApi = app(userExportContract);
+      const cron = app(cronProcessUserExportsContract);
+      context.mocks.resend.send.mockResolvedValue({
+        data: { id: `email-${randomUUID()}` },
+        error: null,
+      });
+
+      const memory = createPublicRunnerMemory(context, {
+        orgRole: "org:member",
+      });
+      await memory.run(async () => {
+        await memory.initializeNative();
+        memory.installObjects();
+        const orgId = requireOrgId(memory.actor);
+        const owner = { ...memory.actor, orgId };
+        const peer = {
+          ...memory.bdd.user({ orgId, orgRole: "org:member" }),
+          orgId,
+        };
+        const outsider = memory.bdd.user({ orgRole: "org:member" });
+        const started = await memory.startExecution(
+          "Save the approved account notes",
+        );
+        const note = "A private note from the real Runner.";
+        const candidate = await memory.prepare(started, [
+          { path: "notes.md", content: note },
+        ]);
+        await memory.webhooks.requestAgentStorageCommit(
+          {
+            runId: started.run.runId,
+            storageId: started.memory.storageId,
+            parentVersionId: started.memory.versionId,
+            versionId: candidate.versionId,
+            files: candidate.files,
+          },
+          started.headers,
+          [200],
+        );
+
+        const storage = installDurableUserExportStorage(context, {
+          prefixes: [""],
+        });
+        for (const [key, bytes] of memory.objects) {
+          storage.seedObject(key, bytes);
+        }
+        const instruction = "Summarize the exported workflow inputs.";
+        const { threadId } = started.run;
+        const [workflowId] = await Promise.all([
+          createWorkflowsBddApi(context).createWorkflow(owner, {
+            name: "exported-workflow",
+            visibility: "private",
+            instruction,
+          }),
+          createChatFilesBddApi(context).renameThread(
+            owner,
+            threadId,
+            "Exported conversation",
+          ),
+        ]);
+
+        mockDiscordMemberships(context, [owner, peer]);
+        const own = await createDiscordExportHistory(context, owner);
+        const other = await createDiscordExportHistory(context, peer);
+
+        const headers = signIn(owner);
+        const [first, second] = await Promise.all([
+          accept(exportsApi.post({ headers, body: undefined }), [202]),
+          accept(exportsApi.post({ headers, body: undefined }), [202]),
+        ]);
+        expect(second.body.jobId).toBe(first.body.jobId);
+        await flushApiTasksForTest();
+        await accept(
+          cron.process({
+            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+          }),
+          [200],
+        );
+        await flushApiTasksForTest();
+
+        const status = await accept(
+          exportsApi.get({ headers: signIn(owner) }),
+          [200],
+        );
+        expect(status.body.job).toMatchObject({
+          id: first.body.jobId,
+          status: "completed",
+          error: null,
+        });
+        const downloadUrl = status.body.job?.downloadUrl;
+        if (!downloadUrl) {
+          throw new Error("The completed export has no download URL");
+        }
+        const files = unzipSync(storage.download(downloadUrl));
+        function jsonEntry(path: string): unknown {
+          const bytes = files[path];
+          if (!bytes) {
+            throw new Error(`The export has no ${path}`);
+          }
+          return JSON.parse(strFromU8(bytes));
+        }
+        expect(jsonEntry(`workflows/${workflowId}.json`)).toMatchObject({
+          instruction,
+        });
+        expect(jsonEntry(`chat-threads/${threadId}.json`)).toMatchObject({
+          title: "Exported conversation",
+        });
+        const key = `memory/${orgId}/${started.memory.storageId}/archive.tar.gz`;
+        expect(files[key]).toStrictEqual(
+          new Uint8Array(memoryArchive("notes.md", note)),
+        );
+
+        function discordEntries(kind: string) {
+          return Object.keys(files)
+            .filter((path) => {
+              return (
+                path.startsWith(`integrations/discord/${kind}/`) &&
+                path.endsWith(".json")
+              );
+            })
+            .map(jsonEntry);
+        }
+        expect(discordEntries("oauth-attempts")).toStrictEqual([
+          expect.objectContaining({
+            orgId,
+            userId: owner.userId,
+            guildId: own.binding.guildId,
+            phase: "verified",
+          }),
+        ]);
+        expect(discordEntries("personal-consents")).toStrictEqual([
+          expect.objectContaining({
+            orgId,
+            userId: owner.userId,
+            guildId: own.binding.guildId,
+            discordUserId: own.binding.discordUserId,
+          }),
+        ]);
+
+        const fullArchiveText = Object.entries(files)
+          .map(([path, bytes]) => {
+            return `${path}\n${strFromU8(bytes)}`;
+          })
+          .join("\n");
+        for (const token of [
+          peer.userId,
+          other.binding.discordUserId,
+          other.binding.guildId,
+          other.pending.state,
+          own.completionToken,
+          own.pending.completionToken,
+          own.pending.approvalProof,
+          other.completionToken,
+          other.pending.completionToken,
+          other.pending.approvalProof,
+          "completionTokenHash",
+          "approvalProofHash",
+        ]) {
+          expect(fullArchiveText).not.toContain(token);
+        }
+
+        for (const viewer of [peer, outsider]) {
+          const result = await accept(
+            exportsApi.get({ headers: signIn(viewer) }),
+            [200],
+          );
+          expect(result.body.job).toBeNull();
+        }
+        const again = await accept(
+          exportsApi.post({ headers: signIn(owner), body: undefined }),
+          [429],
+        );
+        expect(again.body.error.code).toBe("RATE_LIMITED");
+      });
+    },
+  );
 });
 
 describe("memory version retention", () => {

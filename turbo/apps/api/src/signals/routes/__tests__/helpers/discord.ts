@@ -87,17 +87,40 @@ export function mockDiscordMemberships(
   );
 }
 
-/** IDs configure Discord's external responses, never proof sent to Okou. */
-export function createPublicDiscordBinding(
+interface DiscordBindingOptions extends DiscordActor {
+  readonly flow: "install" | "connect";
+  readonly guildId?: string;
+  readonly guildName?: string;
+  readonly botUserId?: string;
+  readonly discordUserId?: string;
+}
+
+export async function createPublicDiscordBinding(
   context: TestContext,
-  args: DiscordActor & {
-    readonly flow: "install" | "connect";
-    readonly guildId?: string;
-    readonly guildName?: string;
-    readonly botUserId?: string;
-    readonly discordUserId?: string;
-  },
+  args: DiscordBindingOptions,
 ): Promise<DiscordFixture> {
+  const { binding } = await discordOAuth(context, args).complete();
+  return binding;
+}
+
+/** A completed consent and a second attempt still waiting for approval. */
+export async function createDiscordExportHistory(
+  context: TestContext,
+  actor: DiscordActor,
+) {
+  const { binding, completionToken } = await discordOAuth(context, {
+    ...actor,
+    flow: "install",
+  }).complete();
+  const pending = await discordOAuth(context, {
+    ...binding,
+    flow: "connect",
+  }).verify();
+  return { binding, completionToken, pending };
+}
+
+/** IDs configure Discord's external responses, never proof sent to Okou. */
+function discordOAuth(context: TestContext, args: DiscordBindingOptions) {
   createRouteMocks(context).clerk.session(
     args.userId,
     args.orgId,
@@ -300,10 +323,10 @@ export function createPublicDiscordBinding(
       },
     ),
   );
-  async function completeBinding(): Promise<DiscordFixture> {
-    const oauth = setupApp({ context, routes: discordOauthRoutes })(
-      discordOauthContract,
-    );
+  const oauth = setupApp({ context, routes: discordOauthRoutes })(
+    discordOauthContract,
+  );
+  async function verify() {
     const started = await accept(
       oauth.start({
         headers: { authorization: "Bearer clerk-session" },
@@ -350,6 +373,10 @@ export function createPublicDiscordBinding(
         "Discord OAuth callback did not reach the approval landing",
       );
     }
+    return { state, completionToken, approvalProof };
+  }
+  async function complete() {
+    const { state, completionToken, approvalProof } = await verify();
     // Consent browser and opener authenticate independently as the real owner.
     // The consent proof is never passed to the opener's complete request.
     createRouteMocks(context).clerk.session(
@@ -404,16 +431,27 @@ export function createPublicDiscordBinding(
       );
     }
     return {
-      ...identity,
-      guildId: status.body.guildId,
-      guildName: status.body.guildName,
-      discordUserId: status.body.discordUserId,
-      connectionId: connection.connectionId,
+      binding: {
+        ...identity,
+        guildId: status.body.guildId,
+        guildName: status.body.guildName,
+        discordUserId: status.body.discordUserId,
+        connectionId: connection.connectionId,
+      },
+      completionToken,
     };
   }
-  return completeBinding().finally(() => {
+  function deactivate() {
     active = false;
-  });
+  }
+  return {
+    verify() {
+      return verify().finally(deactivate);
+    },
+    complete() {
+      return complete().finally(deactivate);
+    },
+  };
 }
 
 /** Disconnect only this account as its actual workspace member. */
