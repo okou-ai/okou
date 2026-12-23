@@ -11,6 +11,8 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 
@@ -186,29 +189,34 @@ class RemoteDeviceActionModel(
     private val presenceReads = ConversationCardTracker<String>(scope)
     val state = mutable.asStateFlow()
 
-    fun currentState(request: RemoteDeviceRequest, now: Instant = clock.now()): CardState =
-        project(
-            request,
-            mutable.value,
-            continuation.recorded(request.threadId, request.actionId),
-            now,
-        )
+    fun currentState(request: RemoteDeviceRequest, now: Instant = clock.now()): CardState {
+        val recorded = continuation.recorded(request.threadId, request.actionId)
+        return project(request, mutable.value, recorded, now).state
+    }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun observe(request: RemoteDeviceRequest): Flow<CardState> {
         val receipts = continuation.observeRecorded(request.threadId, request.actionId)
-        return (receipts?.let {
-                combine(mutable, it) { snap, rec ->
-                    project(request, snap, rec, maxOf(snap.evaluatedAt, clock.now()))
+        val updates =
+            receipts?.let { combine(mutable, it, ::Pair) }
+                ?: mutable.map { it to continuation.recorded(request.threadId, request.actionId) }
+        return updates
+            .transformLatest { (snapshot, recorded) ->
+                // A renewal can move the deadline without changing the visible card.
+                while (true) {
+                    val now = maxOf(snapshot.evaluatedAt, clock.now())
+                    val (card, expiry) = project(request, snapshot, recorded, now)
+                    emit(card)
+                    if (
+                        expiry == null ||
+                            card.followup.isReceipt ||
+                            card.status == Status.Cancelled ||
+                            card.status == Status.Unavailable
+                    )
+                        break
+                    delay(expiry - clock.now())
                 }
             }
-                ?: mutable.map {
-                    project(
-                        request,
-                        it,
-                        continuation.recorded(request.threadId, request.actionId),
-                        maxOf(it.evaluatedAt, clock.now()),
-                    )
-                })
             .distinctUntilChanged()
     }
 
@@ -645,24 +653,35 @@ class RemoteDeviceActionModel(
         if (failure.isWorkspaceSessionFailure()) onSessionFailure(failure)
     }
 
+    private data class Projection(val state: CardState, val nextExpiry: Instant?)
+
     private fun project(
         request: RemoteDeviceRequest,
         snapshot: Snapshot,
         recorded: FollowupDelivery?,
         now: Instant,
-    ): CardState {
+    ): Projection {
         val device = snapshot.devices[request.deviceId]
         val existing = snapshot.entries[request.key]
         val conflicting = existing != null && existing.request != request
         val policy = if (conflicting) null else device?.policyStatus(request.service)
+        val activePolicy = policy?.takeIf { it.isActiveAt(now) }
+        var nextExpiry = activePolicy?.expiresAt
         val items = request.batch?.items.orEmpty()
-        val granted =
-            items
-                .filter { snapshot.devices[it.deviceId]?.hasActiveAccess(it.service, now) == true }
-                .toSet()
+        val granted = mutableSetOf<RemoteBatchItem>()
+        var batchAvailable = true
+        for (item in items) {
+            val host = snapshot.devices[item.deviceId]
+            val grant = host?.policyStatus(item.service)
+            if (grant == null || !host.matches(item)) batchAvailable = false
+            if (grant?.isActiveAt(now) != true) continue
+            granted += item
+            val expiry = grant.expiresAt ?: continue
+            if (nextExpiry == null || expiry < nextExpiry) nextExpiry = expiry
+        }
         val hasLoadedDirectory =
             device?.displayName != null || snapshot.directoryStatus == DirectoryStatus.Ready
-        val activeAccess = policy?.isActiveAt(now) == true && granted.size == items.size
+        val activeAccess = activePolicy != null && granted.size == items.size
         val pending =
             if (items.isEmpty()) listOfNotNull(device)
             else (items - granted).mapNotNull { snapshot.devices[it.deviceId] }
@@ -674,13 +693,7 @@ class RemoteDeviceActionModel(
                         duration in RemoteDeviceDuration.availableFor(host.accessDurations)
                     }
                 }
-        val available =
-            policy != null &&
-                items.all { item ->
-                    val host = snapshot.devices[item.deviceId]
-                    host != null && host.policyStatus(item.service) != null && host.matches(item)
-                } &&
-                (activeAccess || durations.isNotEmpty())
+        val available = policy != null && batchAvailable && (activeAccess || durations.isNotEmpty())
         val unifiedAccess =
             !conflicting && request.service == null && device?.isUnifiedAccess() == true
         val approval = existing?.approval ?: ApprovalState.Idle
@@ -718,28 +731,30 @@ class RemoteDeviceActionModel(
                         hosts.all { snapshot.hostStates[it] == RemoteDeviceHostLiveState.Offline }
                 }
             } else emptySet()
-        return CardState(
-            status = status,
-            directoryStatus = snapshot.directoryStatus,
-            deviceName = device?.displayName,
-            unifiedAccess = unifiedAccess,
-            available = available && durations.isNotEmpty() && offlineDeviceIds.isEmpty(),
-            offlineDeviceIds = offlineDeviceIds,
-            durations = durations,
-            selectedDuration =
-                if (conflicting) RemoteDeviceDuration.HOUR_1
-                else existing?.chosenDuration ?: RemoteDeviceDuration.HOUR_1,
-            granted = granted,
-            names =
-                items
-                    .mapNotNull { item ->
-                        snapshot.devices[item.deviceId]?.let { it.id to it.displayName }
-                    }
-                    .toMap(),
-            followup = effectiveFollowup,
-            hasLoadedDirectory = hasLoadedDirectory,
-            hasCallbackPrompt = request.callbackPrompt != null,
-        )
+        val card =
+            CardState(
+                status = status,
+                directoryStatus = snapshot.directoryStatus,
+                deviceName = device?.displayName,
+                unifiedAccess = unifiedAccess,
+                available = available && durations.isNotEmpty() && offlineDeviceIds.isEmpty(),
+                offlineDeviceIds = offlineDeviceIds,
+                durations = durations,
+                selectedDuration =
+                    if (conflicting) RemoteDeviceDuration.HOUR_1
+                    else existing?.chosenDuration ?: RemoteDeviceDuration.HOUR_1,
+                granted = granted,
+                names =
+                    items
+                        .mapNotNull { item ->
+                            snapshot.devices[item.deviceId]?.let { it.id to it.displayName }
+                        }
+                        .toMap(),
+                followup = effectiveFollowup,
+                hasLoadedDirectory = hasLoadedDirectory,
+                hasCallbackPrompt = request.callbackPrompt != null,
+            )
+        return Projection(card, nextExpiry)
     }
 }
 

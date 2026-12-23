@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.RemoteDeviceActionModel.ApprovalState
+import ai.okou.android.chat.RemoteDeviceActionModel.BatchCardAction
+import ai.okou.android.chat.RemoteDeviceActionModel.CardState
 import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import ai.okou.android.remotedevices.RemoteDeviceDuration
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
 import kotlinx.coroutines.withContext
@@ -191,22 +194,137 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
         }
     }
 
+    private fun TestScope.observeCard(
+        fixture: Fixture,
+        card: RemoteDeviceRequest,
+    ): List<CardState> {
+        val observed = mutableListOf<CardState>()
+        backgroundScope.launch { fixture.model.observe(card).toList(observed) }
+        runCurrent()
+        return observed
+    }
+
     @Test
     fun continueDoesNotSendOrGrantAfterTheExistingGrantExpires() = runFixture { fixture ->
         fixture.setDirectory(granted = true, expiry = fixture.clock.now() + 1.seconds)
-        val observed = mutableListOf<RemoteDeviceActionModel.CardState>()
-        val collector = launch { fixture.model.observe(request).collect { observed += it } }
         fixture.activate(request)
-        assertEquals(Status.Allowed, fixture.status(request))
-        assertEquals(Status.Allowed, observed.last().status)
-        fixture.advance(1_000)
+        val observed = observeCard(fixture, request)
+
+        // Tap at the deadline before the scheduled expiry has run.
+        advanceTimeBy(1_000)
+        assertTrue(observed.last().canContinue)
         fixture.continueAccess(request)
 
         assertEquals(Status.Ready, observed.last().status)
         assertEquals(Status.Ready, fixture.status(request))
         assertFalse(fixture.state(request).canContinue)
         assertNoWrites(fixture)
-        collector.cancel()
+    }
+
+    @Test
+    fun openCardExpiresAfterAnotherCopyLeavesWithoutRefreshingOrTapping() = runFixture { fixture ->
+        fixture.setDirectory(granted = true, expiry = fixture.clock.now() + 1.seconds)
+        fixture.activate(request, request)
+        val observed = observeCard(fixture, request)
+        val duplicate = mutableListOf<CardState>()
+        val other = backgroundScope.launch { fixture.model.observe(request).toList(duplicate) }
+        runCurrent()
+        assertTrue(duplicate.single().canContinue)
+        other.cancel()
+        fixture.model.deactivate(request)
+
+        fixture.advance(999)
+        assertTrue(observed.single().canContinue)
+        fixture.advance(1)
+        assertEquals(listOf(Status.Allowed, Status.Ready), observed.map { it.status })
+        assertFalse(observed.last().canContinue)
+        assertTrue(observed.last().canAllow)
+        assertEquals(1, duplicate.size)
+        assertEquals(1, fixture.directoryReads)
+        assertNoWrites(fixture)
+    }
+
+    @Test
+    fun renewedGrantReplacesTheDeadlineOnTheSameCollector() = runFixture { fixture ->
+        val start = fixture.clock.now()
+        fixture.setDirectory(granted = true, expiry = start + 1.seconds)
+        fixture.activate(request)
+        val observed = observeCard(fixture, request)
+        fixture.advance(500)
+        assertTrue(observed.single().canContinue)
+
+        fixture.setDirectory(granted = true, expiry = start + 2.seconds)
+        fixture.emitDirectoryChange()
+        fixture.advance(1_499)
+        assertTrue(observed.all { it.status == Status.Allowed })
+        assertTrue(observed.last().canContinue)
+        fixture.advance(1)
+        assertTrue(observed.last().canAllow)
+        assertEquals(2, fixture.directoryReads)
+        assertNoWrites(fixture)
+    }
+
+    @Test
+    fun openBatchLosesNetworkThenControlAtTheResourceDeadline() = runFixture { fixture ->
+        val start = fixture.clock.now()
+        fixture.servicePolicies =
+            listOf(
+                servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ALLOW),
+                servicePolicy(
+                    RemoteWireService.FORWARD,
+                    RemoteWireAction.ALLOW,
+                    (start + 1.seconds).toString(),
+                ),
+            )
+        fixture.resourcePolicy =
+            resourcePolicy(RemoteWireAction.ALLOW, (start + 2.seconds).toString())
+        val control =
+            RemoteBatchItem(
+                request.deviceId,
+                RemoteDeviceService.CONTROL,
+                request.reason,
+                listOf(RemoteDeviceService.EXEC, RemoteDeviceService.RESOURCES),
+            )
+        val network =
+            RemoteBatchItem(
+                request.deviceId,
+                RemoteDeviceService.NETWORK,
+                request.reason,
+                listOf(RemoteDeviceService.FORWARD),
+            )
+        val batch =
+            serviceRequest(control.service)
+                .copy(batch = RemoteBatch("[]", listOf(control, network)))
+        fixture.activate(batch)
+        val observed = observeCard(fixture, batch)
+        assertTrue(observed.single().canContinue)
+
+        fixture.advance(1_000)
+        assertEquals(BatchCardAction.Review, observed.last().batchCardAction)
+        assertEquals(setOf(control), observed.last().granted)
+        fixture.advance(1_000)
+        assertTrue(observed.last().granted.isEmpty())
+        assertTrue(observed.last().canAllow)
+        assertEquals(1, fixture.directoryReads)
+        assertNoWrites(fixture)
+    }
+
+    @Test
+    fun recordedBatchReceiptStopsPendingGrantExpiry() = runFixture { fixture ->
+        val batch = batchRequest(serviceRequest(RemoteDeviceService.CONTROL))
+        val expiry = fixture.clock.now() + 1.seconds
+        fixture.servicePolicies =
+            listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ALLOW, expiry.toString()))
+        fixture.activate(batch)
+        val observed = observeCard(fixture, batch)
+        assertTrue(observed.single().canContinue)
+        fixture.recordHistory(actionId = batch.actionId)
+        assertEquals(FollowupState.Sent, observed.last().followup)
+
+        fixture.advance(1_000)
+        assertEquals(listOf(FollowupState.Idle, FollowupState.Sent), observed.map { it.followup })
+        assertEquals(1, fixture.directoryReads)
+        assertNoWrites(fixture)
     }
 
     @Test
