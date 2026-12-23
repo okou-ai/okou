@@ -1080,7 +1080,6 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
                   "kind": .string("desktop"),
                   "displayName": .string("lisa"),
                   "lastSeenAt": .null,
-                  "sshDependencyIds": .array([]),
                 ])
               ]),
             ])

@@ -41,14 +41,14 @@ internal class RemoteDeviceDirectoryPolicyTest {
                "resourcePolicy":{"action":"allow","expiresAt":"$resourceExpiry"}},
               {"id":"$shared","displayName":"Team","accessAllowed":true,"accessExpiresAt":null,
                "sharedWithMe":true,
-               "connections":[{"id":"$shared","kind":"desktop","hostKind":"standalone",
+               "connections":[{"id":"$shared","kind":"standalone",
                  "displayName":"Team host","lastSeenAt":null}],
                "services":[{"service":"fs","action":"allow","expiresAt":null}],
                "resourcePolicy":{"action":"deny","expiresAt":null}},
               {"id":"$legacy","displayName":"Legacy","accessAllowed":false,"accessExpiresAt":null,
                "connections":[]},
               {"id":"$phone","displayName":"Pixel","accessAllowed":false,"accessExpiresAt":null,
-               "connections":[{"id":"$phone","kind":"desktop","hostKind":"android",
+               "connections":[{"id":"$phone","kind":"android",
                  "displayName":"Pixel","lastSeenAt":null}]}
             ]}
             """

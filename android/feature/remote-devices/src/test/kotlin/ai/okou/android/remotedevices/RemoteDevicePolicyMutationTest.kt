@@ -346,7 +346,6 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
             service,
             _ ->
             val deviceId = "11111111-1111-4111-8111-111111111111"
-            val hostId = "22222222-2222-4222-8222-222222222222"
             val nodeId = "33333333-3333-4333-8333-333333333333"
             val phoneId = "44444444-4444-4444-8444-444444444444"
             server.enqueueCode(
@@ -354,22 +353,18 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
                 """
                     {"devices":[
                       {"id":"$deviceId","displayName":"Mac","accessAllowed":false,"accessExpiresAt":null,
-                       "connections":[{"id":"$deviceId","kind":"desktop","hostKind":"desktop",
-                         "displayName":"Mac","lastSeenAt":null,"sshDependencyIds":[]}]},
-                      {"id":"$hostId","displayName":"Pixel","accessAllowed":false,"accessExpiresAt":null,
-                       "supportsTunnelV3":true,"services":[],
-                       "connections":[{"id":"$hostId","kind":"desktop","hostKind":"android",
-                         "displayName":"Pixel","lastSeenAt":null,"sshDependencyIds":[]}]},
+                       "connections":[{"id":"$deviceId","kind":"desktop","displayName":"Mac","lastSeenAt":null}]},
                       {"id":"$nodeId","displayName":"Node","accessAllowed":false,"accessExpiresAt":null,
                        "connections":[{"id":"$nodeId","kind":"standalone","displayName":"Node","lastSeenAt":null}]},
                       {"id":"$phoneId","displayName":"Phone","accessAllowed":false,"accessExpiresAt":null,
+                       "supportsTunnelV3":true,"services":[],
                        "connections":[{"id":"$phoneId","kind":"android","displayName":"Phone","lastSeenAt":null}]}
                     ]}
                     """
                     .trimIndent(),
             )
             val devices = service.listDevices()
-            assertEquals(listOf(false, true, false, true), devices.map { it.isAndroidHost })
+            assertEquals(listOf(false, false, true), devices.map { it.isAndroidHost })
             val phone = devices.last()
             assertNull(phone.software)
             assertEquals(false, phone.canShare)
@@ -379,7 +374,7 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
                     devices = devices,
                     setup = ComputerSetupState(initialHostIds = emptySet()),
                 )
-            assertEquals(4, state.linkedComputerCount)
+            assertEquals(3, state.linkedComputerCount)
             assertEquals(listOf(deviceId, nodeId), state.newComputers.map { it.id })
         }
 

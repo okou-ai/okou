@@ -102,7 +102,7 @@ final class RemoteDeviceAccessTests: XCTestCase {
     let json = """
       {"devices":[{"id":"mac","displayName":"Mac","accessAllowed":false,"accessExpiresAt":null,
       "accessDurations":["1h","24h","7d","14d"],
-      "connections":[{"id":"mac","kind":"desktop","displayName":"Mac","lastSeenAt":null,"sshDependencyIds":[]}],
+      "connections":[{"id":"mac","kind":"desktop","displayName":"Mac","lastSeenAt":null}],
       "services":[{"service":"exec","action":"ask","expiresAt":null}]}]}
       """
     let directory = try JSONDecoder().decode(RemoteDeviceDirectory.self, from: Data(json.utf8))
@@ -116,7 +116,7 @@ final class RemoteDeviceAccessTests: XCTestCase {
     let json = """
       {"devices":[{"id":"mac","displayName":"Mac","accessAllowed":true,"accessExpiresAt":null,
       "batchAccess":true,
-      "connections":[{"id":"mac","kind":"desktop","displayName":"Mac","lastSeenAt":null,"sshDependencyIds":[]}],
+      "connections":[{"id":"mac","kind":"desktop","displayName":"Mac","lastSeenAt":null}],
       "services":[{"service":"exec","action":"allow","expiresAt":"2030-01-01T00:00:00Z"},
       {"service":"fs","action":"deny","expiresAt":null}],
       "resourcePolicy":{"action":"allow","expiresAt":null}}]}
@@ -133,7 +133,7 @@ final class RemoteDeviceAccessTests: XCTestCase {
   func testResourcePolicyIsIndependentOfFileAccess() throws {
     let json = """
       {"devices":[{"id":"mac","displayName":"Mac","accessAllowed":true,"accessExpiresAt":null,
-      "connections":[{"id":"mac","kind":"desktop","displayName":"Mac","lastSeenAt":null,"sshDependencyIds":[]}],
+      "connections":[{"id":"mac","kind":"desktop","displayName":"Mac","lastSeenAt":null}],
       "services":[{"service":"fs","action":"allow","expiresAt":null}],
       "resourcePolicy":{"action":"deny","expiresAt":null}}]}
       """
@@ -153,7 +153,7 @@ final class RemoteDeviceAccessTests: XCTestCase {
         id: "phone", displayName: "Pixel", accessAllowed: false, accessExpiresAt: nil,
         connections: [
           .init(
-            id: "phone", kind: .desktop, hostKind: .android, displayName: "Pixel", lastSeenAt: nil)
+            id: "phone", kind: .android, displayName: "Pixel", lastSeenAt: nil)
         ]),
       .init(
         id: "dev-unknown", displayName: "box", accessAllowed: true, accessExpiresAt: nil,

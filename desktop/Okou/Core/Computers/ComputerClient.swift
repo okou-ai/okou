@@ -2,7 +2,7 @@ import Foundation
 
 extension RemoteDeviceDirectory.DevicesElement.ConnectionsElement {
   var isComputer: Bool {
-    (kind == .desktop || kind == .standalone) && hostKind != .android
+    kind == .desktop || kind == .standalone
   }
 }
 
