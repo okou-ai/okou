@@ -691,6 +691,7 @@ export function createRemoteCommand(): Command {
   const remote = new Command("remote").description(
     "Run commands, transfer files, forward ports, and manage access on Remote Devices",
   );
+  const connectionIdHelp = "Exact connection ID from okou remote list --json";
 
   remote
     .command("guide")
@@ -736,10 +737,7 @@ export function createRemoteCommand(): Command {
     .description(
       "Read a single machine resource snapshot from an authorized Desktop or Okou Node",
     )
-    .requiredOption(
-      "--connection-id <id>",
-      "Exact connection ID from okou remote list --json",
-    )
+    .requiredOption("--connection-id <id>", connectionIdHelp)
     .requiredOption(
       "--reason <reason>",
       "Purpose of this resource check",
@@ -856,10 +854,7 @@ export function createRemoteCommand(): Command {
     .description(
       "Ask the user to choose how long to allow Control or Network across chats",
     )
-    .argument(
-      "[connection-id]",
-      "Exact connection ID from okou remote list --json",
-    )
+    .argument("[connection-id]", connectionIdHelp)
     .option(
       "--service <service>",
       "control (default) for computer access or network for TCP forwarding only.",
@@ -882,10 +877,7 @@ export function createRemoteCommand(): Command {
   remote
     .command("exec")
     .description("Execute a command on a Desktop/Node connection")
-    .requiredOption(
-      "--connection-id <id>",
-      "Exact Desktop connection ID from okou remote list --json",
-    )
+    .requiredOption("--connection-id <id>", connectionIdHelp)
     .requiredOption(
       "--reason <reason>",
       "Short description shown as the entry title in Desktop Logs (1–200 characters)",
@@ -969,7 +961,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
           }
           const resolved = await resolveConnection(options.connectionId);
           assertDeviceAccess(resolved, "exec");
-          assertCapability("computer-use:shell:write", "Desktop remote exec");
+          assertCapability("computer-use:shell:write", "Remote exec");
           const outcome = await runDesktopRemoteExec({
             connectionId: resolved.id,
             ...daemonService(resolved),
@@ -991,16 +983,13 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
     .description(
       "Upload a file or directory to a Desktop/Node connection via rsync (requires exec and, on managed nodes, fs)",
     )
-    .requiredOption(
-      "--connection-id <id>",
-      "Exact Desktop connection ID from okou remote list --json",
-    )
+    .requiredOption("--connection-id <id>", connectionIdHelp)
     .requiredOption(
       "--reason <reason>",
       "Short description shown as the entry title in Desktop Logs (1–200 characters)",
       parseReason,
     )
-    .argument("<local-path>", "Local source file (or directory for Desktop)")
+    .argument("<local-path>", "Local source file or directory")
     .argument("<remote-path>", "Destination path on the remote computer")
     .action(
       withErrorHandler(
@@ -1014,7 +1003,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
         ) => {
           const resolved = await resolveConnection(options.connectionId);
           assertDeviceAccess(resolved, "transfer");
-          assertCapability("computer-use:shell:write", "Desktop remote upload");
+          assertCapability("computer-use:shell:write", "Remote upload");
           await runDesktopRemoteRsync({
             connectionId: resolved.id,
             ...daemonService(resolved),
@@ -1033,10 +1022,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
     .description(
       "Download a file or directory from a Desktop/Node connection via rsync (requires exec and, on managed nodes, fs)",
     )
-    .requiredOption(
-      "--connection-id <id>",
-      "Exact Desktop connection ID from okou remote list --json",
-    )
+    .requiredOption("--connection-id <id>", connectionIdHelp)
     .requiredOption(
       "--reason <reason>",
       "Short description shown as the entry title in Desktop Logs (1–200 characters)",
@@ -1056,10 +1042,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
         ) => {
           const resolved = await resolveConnection(options.connectionId);
           assertDeviceAccess(resolved, "transfer");
-          assertCapability(
-            "computer-use:shell:write",
-            "Desktop remote download",
-          );
+          assertCapability("computer-use:shell:write", "Remote download");
           await runDesktopRemoteRsync({
             connectionId: resolved.id,
             ...daemonService(resolved),
@@ -1086,10 +1069,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
       "--service <target>",
       "With --thread-id use svc:agent:context for read-only Context or svc:agent for a custom publisher.",
     )
-    .option(
-      "--connection-id <id>",
-      "Exact Desktop connection ID from okou remote list --json",
-    )
+    .option("--connection-id <id>", connectionIdHelp)
     .requiredOption(
       "--reason <reason>",
       "Short description shown as the entry title in Desktop Logs (1–200 characters)",
@@ -1141,7 +1121,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
           throw new Error("Specify --thread-id or --connection-id.");
         const resolved = await resolveConnection(options.connectionId);
         assertDeviceAccess(resolved, "forward");
-        assertCapability("computer-use:shell:write", "Desktop remote pipe");
+        assertCapability("computer-use:shell:write", "Remote pipe");
         await requestDaemon(
           resolved.id,
           { type: "forward", port, address, reason: options.reason },

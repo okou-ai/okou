@@ -101,6 +101,19 @@ it("reports the real kinds of legacy and direct Run directory entries", async ()
     from: "user",
   });
   expect(log.mock.lastCall?.[0]).toContain("standalone: Device 0");
+
+  const node = hosts[1]!;
+  await createRemoteCommand().parseAsync(["list"], { from: "user" });
+  expect(log.mock.calls.flat().join("\n")).toContain(
+    `standalone: ${node.displayName} (${node.id})`,
+  );
+  await createRemoteCommand().parseAsync(["show", node.id, "--json"], {
+    from: "user",
+  });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toMatchObject({
+    id: node.id,
+    kind: "standalone",
+  });
 });
 
 it("shows a phone alongside computers with standard Control and Network services in a Run directory", async () => {
