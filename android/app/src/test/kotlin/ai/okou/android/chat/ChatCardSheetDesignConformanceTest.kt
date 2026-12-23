@@ -104,7 +104,6 @@ internal class ChatCardSheetDesignConformanceTest : ComposeRuleFixture {
                     ConnectorServiceDetail(
                         entry = ConnectorEntry("sample", "Sample", "Sample", null, null, null),
                         methods = listOf(oauthMethod()),
-                        googleSecurityWarning = false,
                         hasPermissions = false,
                     )
                 var detailRead by mutableStateOf(ConnectorRead(data = detail))
@@ -347,7 +346,6 @@ internal class ChatCardSheetDesignConformanceTest : ComposeRuleFixture {
                                         ConnectorServiceDetail(
                                             entry = entry,
                                             methods = methods,
-                                            googleSecurityWarning = false,
                                             hasPermissions = false,
                                         ),
                                 ),

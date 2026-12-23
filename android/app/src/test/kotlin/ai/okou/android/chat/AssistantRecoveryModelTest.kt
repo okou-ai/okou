@@ -123,11 +123,9 @@ internal abstract class AssistantRecoveryTestFixture {
                     ChatListModel(
                             api.service,
                             historyService = api.service,
-                            warmingService = api.service,
                             cache = lease,
                             projectCache = lease,
                             historyCache = lease,
-                            warmingCache = lease,
                             api.identity,
                             auth::get,
                             failure,

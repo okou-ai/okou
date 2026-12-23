@@ -435,6 +435,28 @@ jobs:
       EXTENSION_VERSION: ${{ needs.release-please.outputs.desktop_browser_extension_version }}
       EXTENSION_TAG: ${{ needs.release-please.outputs.desktop_browser_extension_tag }}
     steps:
+      - name: Notify Slack - Starting
+        id: slack-start
+        if: ${{ vars.SLACK_RELEASE_CHANNEL_ID != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with:
+          method: chat.postMessage
+          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
+          retries: "0"
+          payload: |
+            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
+            text: "*Okou Chrome Extension* publishing ZIPs to GitHub..."
+            blocks:
+              - type: section
+                text:
+                  type: mrkdwn
+                  text: |-
+                    *Okou Chrome Extension* publishing ZIPs to GitHub...
+                    📦 Version: `${{ env.EXTENSION_VERSION }}`
+                    🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ env.EXTENSION_TAG }}|View Release>
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release-please.outputs.release_target }}
@@ -460,6 +482,41 @@ jobs:
             fi
             gh release download "$EXTENSION_TAG" --pattern "$asset" --output - | cmp "$archive" -
           done
+
+      - name: Calculate duration
+        id: duration
+        if: ${{ always() && steps.slack-start.outputs.ts }}
+        env:
+          START: ${{ steps.slack-start.outputs.time }}
+        run: echo "text=$(( $(date +%s) - START ))s" >> "$GITHUB_OUTPUT"
+
+      - name: Notify Slack - Result
+        if: ${{ always() && steps.slack-start.outputs.ts }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        env:
+          RESULT: >-
+            ${{ job.status == 'success' && '✅ Published Desktop and Web Store ZIPs to GitHub'
+              || job.status == 'cancelled' && '⏹️ ZIP publication cancelled'
+              || '❌ ZIP publication failed' }}
+        with:
+          method: chat.update
+          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
+          retries: "0"
+          payload: |
+            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
+            ts: "${{ steps.slack-start.outputs.ts }}"
+            text: "*Okou Chrome Extension* ${{ env.RESULT }}"
+            blocks:
+              - type: section
+                text:
+                  type: mrkdwn
+                  text: |-
+                    *Okou Chrome Extension* ${{ env.RESULT }}
+                    📦 Version: `${{ env.EXTENSION_VERSION }}`
+                    ⏱️ `${{ steps.duration.outputs.text }}`
+                    🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ env.EXTENSION_TAG }}|View Release> · <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>
 
   publish-browser-extension:
     needs: release-please
@@ -782,18 +839,41 @@ jobs:
                   type: mrkdwn
                   text: "*Android* ❌ APK publish failed\n📦 Version: `${{ needs.release-please.outputs.android_version }}`\n⏱️ APK job (excluding native build) `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.android_tag }}|View Release>\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
 
+  # Start alongside the other builds. Only wait for services the new client
+  # cannot use yet, before signing or uploading to automatic TestFlight groups.
+  check-ios-release:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.ios_release_created == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.release_target }}
+      - uses: ./.github/actions/toolchain-init
+      - name: Build the release API schema
+        working-directory: turbo
+        run: pnpm --filter @okouai/api-contracts run build:runtime-api-schema -- --out "$RUNNER_TEMP/runtime-api-schema.json"
+      - name: Check iOS API contracts and Associated Domains in production
+        shell: bash
+        env:
+          RELEASE_TARGET: ${{ needs.release-please.outputs.release_target }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_TARGET"
+          node ios/scripts/testflight-readiness.mjs "$RUNNER_TEMP/runtime-api-schema.json"
+
   publish-ios-testflight:
     name: publish-ios-testflight
-    needs: [release-please, promote-app-worker-production]
+    needs: [release-please, check-ios-release]
     outputs:
       build_number: ${{ steps.prepare.outputs.build_number }}
-    # Signed Associated Domains must be served before a new app is installed.
-    # An iOS-only release has no App deployment to wait for.
-    if: >-
-      always() && !cancelled() &&
-      needs.release-please.outputs.ios_release_created == 'true' &&
-      (needs.release-please.outputs.app_deploy_required != 'true' ||
-       needs.promote-app-worker-production.result == 'success')
+    if: ${{ needs.release-please.outputs.ios_release_created == 'true' }}
     runs-on: xcode-27
     timeout-minutes: 60
     environment: production

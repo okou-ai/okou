@@ -2008,8 +2008,44 @@
       "wrongMailbox": "Scegli l’account Gmail indicato e riprova."
     },
     "holidayTemplates": {
-      "empty": "I modelli per le feste saranno disponibili a breve. Per iniziare, descrivi il tuo sito qui sotto.",
-      "title": "Modelli per le feste"
+      "aurora": {
+        "description": "Gira gli specchi per accendere le lanterne.",
+        "sample": "Crea un rompicapo con specchi per bambini. Mostra un animale diverso ogni volta che si accende una lanterna.",
+        "title": "Specchi polari"
+      },
+      "booth": {
+        "description": "Trasforma quattro scatti in una striscia di foto vintage.",
+        "sample": "Crea una cabina per le nozze dove lasciare messaggi agli sposi e scaricare foto con la data del matrimonio.",
+        "title": "Cabina fotografica di Natale"
+      },
+      "cards": "Crea un biglietto",
+      "fill": "Usa esempio",
+      "fireworks": {
+        "description": "Lancia fuochi d’artificio con foto e desideri.",
+        "sample": "Crea un conto alla rovescia di Capodanno sul porto. A mezzanotte, mostra le foto e i desideri del team tra i fuochi d’artificio.",
+        "title": "Fuochi dei desideri"
+      },
+      "hint": "Cosa vuoi cambiare?",
+      "open": "Apri il sito",
+      "reference": "Crea un sito ispirato a {{title}} ({{url}}).",
+      "request": "La tua richiesta",
+      "title": "Laboratorio di Natale",
+      "together": {
+        "description": "Scrivete sulla neve e illuminate l’albero insieme.",
+        "sample": "Crea un parco innevato per me e mia sorella. Quando teniamo premuto il pulsante insieme, illumina la casa della nostra infanzia.",
+        "title": "Neve in due"
+      },
+      "train": {
+        "description": "Stampa un desiderio sul biglietto per il 2027.",
+        "sample": "Crea un treno di compleanno con un anno di foto a ogni fermata e una lettera all’arrivo.",
+        "title": "L’ultimo treno del 2026"
+      },
+      "tree": {
+        "description": "Appendi le foto all’albero e aggiungi un messaggio.",
+        "sample": "Appendi dodici foto di famiglia all’albero, una per mese. Al tocco, ogni foto rivela un breve ricordo.",
+        "title": "Albero stellato"
+      },
+      "tryIt": "Prova"
     },
     "homePage": {
       "getStarted": {

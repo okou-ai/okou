@@ -87,7 +87,7 @@ internal class ChatModelEditOwner(
                     when (val outcome = sendConversationModelEdit(threadId, edit)) {
                         is CoalescedWriteAttempt.Confirmed -> {
                             hasUnresolvedWrite = false
-                            finishConversationModelWrite(threadId, write, accepted = true)
+                            finishConversationModelWrite(threadId, write, failure = null)
                         }
                         CoalescedWriteAttempt.Superseded ->
                             dropSupersededConversationModelEdit(threadId, edit, coalesceTail = true)
@@ -95,7 +95,13 @@ internal class ChatModelEditOwner(
                         is CoalescedWriteAttempt.Unresolved -> {
                             if (outcome is CoalescedWriteAttempt.Unresolved)
                                 hasUnresolvedWrite = true
-                            finishConversationModelWrite(threadId, write, accepted = false)
+                            finishConversationModelWrite(
+                                threadId,
+                                write,
+                                failure =
+                                    if (hasUnresolvedWrite) R.string.chat_model_save_unconfirmed
+                                    else R.string.chat_model_save_failed,
+                            )
                         }
                         null -> false
                     }
@@ -164,17 +170,17 @@ internal class ChatModelEditOwner(
     private fun finishConversationModelWrite(
         threadId: String,
         write: ChatListProjection.ModelWrite,
-        accepted: Boolean,
+        failure: Int?,
     ): Boolean {
         val state = mutable.value
         val edits = checkNotNull(state.conversationModelEdits[threadId])
-        val rowsChanged = accepted && write.acknowledge()
+        val rowsChanged = failure == null && write.acknowledge()
         val chat =
             projection.confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
         val remaining = chat?.let { edits.pending.drop(1).rebaseOn(it) }.orEmpty()
         val failures =
-            if (accepted || edits.failures.isNotEmpty()) edits.failures
-            else edits.failures + FeedbackReceipt(R.string.chat_model_save_failed)
+            if (failure == null || edits.failures.firstOrNull()?.value == failure) edits.failures
+            else listOf(FeedbackReceipt(failure))
         val settled = state.withModelEdits(threadId, ConversationModelEdits(remaining, failures))
         if (rowsChanged) publishRows(settled) else mutable.value = settled
         return remaining.isNotEmpty()

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">Partage un instantané des messages sélectionnés, des pièces jointes et des artefacts liés. Les nouveaux messages ne sont pas inclus.</string>
-    <string name="conversation_share_incomplete">Le lien peut inclure du contenu absent de cet aperçu.</string>
+    <string name="conversation_share_snapshot_hint">Partage un instantané des messages sélectionnés avec toutes les options, pièces jointes et artefacts liés. Les nouveaux messages sont exclus.</string>
     <string name="conversation_share_title">Partager la conversation</string>
     <string name="conversation_share_all">Tout sélectionner</string>
     <string name="conversation_share_clear">Tout désélectionner</string>

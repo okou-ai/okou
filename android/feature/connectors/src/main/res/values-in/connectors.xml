@@ -58,7 +58,7 @@
     <string name="connector_name_preset_company">Perusahaan</string>
     <string name="connector_disconnect">Putuskan akun</string>
     <string name="connector_disconnect_title">Putuskan hubungan akun ini?</string>
-    <string name="connector_disconnect_copy">Chat dan otomatisasi yang memakai akun ini mungkin perlu memilih koneksi lain. Akun lainnya tetap tersedia.</string>
+    <string name="connector_disconnect_copy">Chat dan otomatisasi tidak akan bisa lagi memakai koneksi ini. Akun lainnya tetap terhubung.</string>
     <string name="connector_loading">Memuat konektor…</string>
     <string name="connector_loading_accounts">Memuat akun…</string>
     <string name="connector_loading_permissions">Memuat izin…</string>
@@ -74,7 +74,6 @@
     <string name="connector_no_method">Penyiapan akun untuk layanan ini tidak tersedia di sini.</string>
     <string name="connector_authorize_browser">Pilih akun dan tinjau akses di halaman penyedia.</string>
     <string name="connector_authorize_no_auth">Layanan ini dapat diaktifkan tanpa masuk ke akun penyedia.</string>
-    <string name="connector_google_warning">Google mungkin meminta Anda meninjau pemberitahuan keamanan aplikasi sebelum melanjutkan.</string>
     <string name="connector_continue_provider">Lanjut ke penyedia</string>
     <string name="connector_open_provider">Buka halaman penyedia</string>
     <string name="connector_return_browser">Setelah memberi otorisasi, kembali ke Okou untuk mengonfirmasi koneksi.</string>
@@ -116,7 +115,8 @@
     <plurals name="connector_impact_count">
         <item quantity="other">%d chat secara eksplisit memilih akun ini.</item>
     </plurals>
-    <string name="chat_connector_save_failed">Perubahan kebijakan akses tidak dapat dikonfirmasi.</string>
+    <string name="chat_connector_save_failed">Perubahan kebijakan akses tidak dapat disimpan.</string>
+    <string name="chat_connector_save_unconfirmed">Perubahan kebijakan akses tidak dapat dikonfirmasi.</string>
     <string name="connector_device_denied">Penyedia menolak otorisasi.</string>
     <string name="connector_device_expired">Kode perangkat telah kedaluwarsa. Mulai otorisasi lagi.</string>
     <string name="connector_device_failed">Otorisasi perangkat tidak dapat diselesaikan.</string>

@@ -5,9 +5,9 @@ import type {
 import type { AuthOptions } from "ably";
 import type { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import {
-  createDeferredPromise,
   detach,
   Reason,
+  requestWithDeadline,
   throwIfAbort,
 } from "../signals/utils.ts";
 import { accept } from "./accept.ts";
@@ -47,17 +47,13 @@ export function createAblyAuthCallback(
   async function authenticate(callback: Parameters<AuthCallback>[1]) {
     rootSignal.throwIfAborted();
     if (!pending) {
-      const signal = AbortSignal.any([
-        rootSignal,
-        AbortSignal.timeout(AUTH_REQUEST_TIMEOUT_MS),
-      ]);
       // Clerk's getToken cannot be cancelled. Settle all waiters at the same
       // deadline even if the underlying session read is still pending.
-      const aborted = createDeferredPromise<never>(
-        { rejection: "owner" },
-        signal,
+      pending = requestWithDeadline(
+        fetchToken,
+        AUTH_REQUEST_TIMEOUT_MS,
+        rootSignal,
       );
-      pending = Promise.race([fetchToken(signal), aborted.promise]);
     }
 
     const request = pending;

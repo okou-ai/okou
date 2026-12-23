@@ -238,10 +238,13 @@ class ChatComposerModel(
     internal fun finishSuggestion(target: ComposerTarget, retainReceipt: Boolean = false) =
         owner.finishSuggestion(target, retainReceipt)
 
-    fun edit(target: ComposerTarget, text: String) = owner.edit(connection, target, text)
+    fun edit(target: ComposerTarget, text: String) = edit(target, ComposerInlineContent(text))
 
-    internal fun edit(target: ComposerTarget, text: String, mentions: List<ComposerInlineMention>) =
-        owner.edit(connection, target, text, mentions)
+    internal fun edit(
+        target: ComposerTarget,
+        content: ComposerInlineContent,
+        blockId: String? = null,
+    ) = owner.edit(connection, target, content, blockId)
 
     internal fun addFeedback(
         target: ComposerTarget,
@@ -251,13 +254,6 @@ class ChatComposerModel(
         requestBlockFocus(target.key, blockId)
         return true
     }
-
-    internal fun editBlock(
-        target: ComposerTarget,
-        blockId: String,
-        text: String,
-        mentions: List<ComposerInlineMention> = emptyList(),
-    ) = owner.editBlock(connection, target, blockId, text, mentions)
 
     internal fun removeFeedback(
         target: ComposerTarget,

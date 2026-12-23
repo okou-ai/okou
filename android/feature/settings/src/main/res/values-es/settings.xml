@@ -12,7 +12,8 @@
     <string name="settings_tool_image_generation">Generación de imágenes</string>
     <string name="settings_tool_image_model">Modelo de generación de imágenes</string>
     <string name="settings_tools_unavailable">Herramientas temporalmente no disponibles.</string>
-    <string name="settings_tool_save_failed">No se pudo confirmar el cambio.</string>
+    <string name="settings_tool_save_failed">No se pudo guardar el cambio.</string>
+    <string name="settings_tool_save_unconfirmed">No se pudo confirmar el cambio.</string>
     <string name="settings_tool_image_save_failed">No se pudo confirmar el cambio de modelo de generación de imágenes.</string>
     <string name="settings_preferences_save_failed">No se pudieron confirmar los cambios en los ajustes.</string>
     <string name="settings_appearance_sync_failed">No se pudo sincronizar la apariencia. Se aplicó en este dispositivo.</string>

@@ -85,7 +85,7 @@ internal class ComposerFeedbackDraftTest {
         assertEquals(CHAT_EVENT, first.eventId)
         assertEquals(ComposerFeedbackRange(10, 30), first.range)
         assertEquals(quote2.source, hydrated.feedbackBlocks[1].source)
-        assertTrue(draft.sameContentAs(hydrated.copy(attachments = listOf(voice, file))))
+        assertEquals(draft, draft.refreshed(hydrated.copy(attachments = listOf(voice, file)), null))
         assertEquals(
             document,
             EditableComposerDraft(
@@ -194,6 +194,7 @@ internal class ComposerFeedbackDraftTest {
                     """{"draftUserMessage":{"version":1,"parts":[$raw]},"draftAttachments":null}""",
                 )
             assertNull("Expected unsupported draft for $part", doc.editableContent())
+            assertNull("Expected unsupported handoff for $part", doc.structuredContent())
         }
     }
 
@@ -234,8 +235,7 @@ internal class ComposerFeedbackDraftTest {
             checkNotNull(
                 withFirst.withEditedBlock(
                     withFirst.textGaps[1].id,
-                    "Mid ${project.displayToken()}",
-                    listOf(midMention),
+                    ComposerInlineContent("Mid ${project.displayToken()}", listOf(midMention)),
                 ),
             )
         val (withSecond, secondId) = withMid.withAppendedFeedback(sel("Quote two"))
@@ -260,7 +260,7 @@ internal class ComposerFeedbackDraftTest {
     }
 
     @Test
-    fun sameContentAsIgnoresLocalBlockIdsAndDetectsSemanticDiffs() {
+    fun refreshingQuotesKeepsEditorIdsAndAppliesRemoteChanges() {
         val block =
             ComposerFeedbackBlock(
                 "local-1",
@@ -281,19 +281,26 @@ internal class ComposerFeedbackDraftTest {
                 feedbackBlocks = listOf(block.copy(id = "remote-1")),
                 textGaps = listOf(gap("rg-0", "A"), gap("rg-1", "B")),
             )
-        assertTrue(draft.sameContentAs(remoteSame))
-        assertFalse(
-            draft.sameContentAs(
-                remoteSame.copy(
-                    feedbackBlocks = listOf(block.copy(id = "remote-1", noteText = "Diff")),
-                ),
+        assertEquals(draft, draft.refreshed(remoteSame, null))
+        val sync = parseObject("""{"revision":2}""")
+        assertEquals(draft.copy(sync = sync), draft.refreshed(remoteSame, sync))
+        val changes =
+            remoteSame.copy(
+                feedbackBlocks = listOf(block.copy(id = "remote-1", noteText = "Diff")),
+                textGaps = listOf(gap("rg-0", "A"), gap("rg-1", "C")),
+            )
+        assertEquals(
+            draft.copy(
+                feedbackBlocks = listOf(block.copy(noteText = "Diff")),
+                textGaps = listOf(gap("lg-0", "A"), gap("lg-1", "C")),
             ),
+            draft.refreshed(changes, null),
         )
-        assertFalse(
-            draft.sameContentAs(
-                remoteSame.copy(textGaps = listOf(gap("rg-0", "A"), gap("rg-1", "C"))),
-            ),
-        )
+        val replacement = block.copy(id = "remote-2", eventId = CHAT_PERSONAL)
+        val replaced = draft.refreshed(remoteSame.copy(feedbackBlocks = listOf(replacement)), null)
+        assertNull(replaced.blockContent(block.id))
+        assertNull(replaced.blockContent("lg-0"))
+        assertEquals(replacement, replaced.feedbackBlocks.single())
     }
 
     @Test
@@ -332,11 +339,15 @@ internal class ComposerFeedbackDraftTest {
         val cleared = quoted.cleared()
         assertFalse(cleared.hasContent)
         assertFalse(cleared.hasFeedback)
+        assertFalse(cleared.needsSave)
+        val deleted =
+            checkNotNull(quoted.withRemovedFeedback(quoted.feedbackBlocks.single().id, null)).first
+        assertTrue(deleted.dirty)
         assertEquals(
             emptySet<String>(),
             draftThreadIdsFromFlags(
                 setOf(CHAT_PERSONAL),
-                threadDraftFlags(mapOf("thread:$CHAT_PERSONAL" to cleared)),
+                threadDraftFlags(mapOf("thread:$CHAT_PERSONAL" to deleted)),
             ),
         )
     }

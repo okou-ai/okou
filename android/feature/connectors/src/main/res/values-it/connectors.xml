@@ -58,7 +58,7 @@
     <string name="connector_name_preset_company">Azienda</string>
     <string name="connector_disconnect">Disconnetti account</string>
     <string name="connector_disconnect_title">Disconnettere questo account?</string>
-    <string name="connector_disconnect_copy">Le chat e le automazioni che usano questo account potrebbero richiedere un’altra connessione. Gli altri account restano disponibili.</string>
+    <string name="connector_disconnect_copy">Le chat e le automazioni non potranno più usare questa connessione. Gli altri account resteranno collegati.</string>
     <string name="connector_loading">Caricamento connettori…</string>
     <string name="connector_loading_accounts">Caricamento account…</string>
     <string name="connector_loading_permissions">Caricamento autorizzazioni…</string>
@@ -74,7 +74,6 @@
     <string name="connector_no_method">Qui non è disponibile la configurazione dell’account per questo servizio.</string>
     <string name="connector_authorize_browser">Scegli un account e verifica gli accessi sulla pagina del fornitore.</string>
     <string name="connector_authorize_no_auth">Puoi attivare il servizio senza accedere al fornitore.</string>
-    <string name="connector_google_warning">Prima di proseguire, Google potrebbe chiederti di consultare un avviso di sicurezza dell’app.</string>
     <string name="connector_continue_provider">Continua con il fornitore</string>
     <string name="connector_open_provider">Apri la pagina del fornitore</string>
     <string name="connector_return_browser">Dopo aver autorizzato, torna a Okou per confermare la connessione.</string>
@@ -124,7 +123,8 @@
         <item quantity="many">%d di chat hanno selezionato esplicitamente questo account.</item>
         <item quantity="other">%d chat hanno selezionato esplicitamente questo account.</item>
     </plurals>
-    <string name="chat_connector_save_failed">Impossibile confermare la modifica del criterio di accesso.</string>
+    <string name="chat_connector_save_failed">Impossibile salvare la modifica del criterio di accesso.</string>
+    <string name="chat_connector_save_unconfirmed">Impossibile confermare la modifica del criterio di accesso.</string>
     <string name="connector_device_denied">Il fornitore ha negato l’autorizzazione.</string>
     <string name="connector_device_expired">Il codice dispositivo è scaduto. Avvia di nuovo l’autorizzazione.</string>
     <string name="connector_device_failed">Impossibile completare l’autorizzazione del dispositivo.</string>

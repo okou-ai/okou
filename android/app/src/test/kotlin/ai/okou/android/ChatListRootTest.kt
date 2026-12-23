@@ -669,7 +669,8 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         try {
             setup(fixture)
             startList()
-            if (warm) waitFor { chatsModel().warming.state.value.phase == ChatReadPhase.Ready }
+            if (warm)
+                waitFor { readySession().entries.warming.state.value.phase == ChatReadPhase.Ready }
             block(fixture) {
                 RequestGate().also { gate ->
                     activeGates += gate
@@ -2038,7 +2039,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             waitStarted(warming)
             desc("Chats").assertExists()
             assertEquals(0, app.fixture.readRequests.get())
-            val chats = readySession().chats
+            val worker = readySession().entries.warming
             scrollListTo(hasText("Personal chat"))
             openPersonalChat()
             awaitHistoryPhase(HistoryPhase.Ready)
@@ -2047,7 +2048,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             compose.openChatListSettings()
             text("Display mode").assertExists()
             warming.release()
-            waitIdle { chats.warming.state.value.phase == ChatReadPhase.Failed }
+            waitIdle { worker.state.value.phase == ChatReadPhase.Failed }
             text("Display mode").assertExists()
             clickBack()
             tag("conversation").performScrollToNode(hasText("Native history", substring = true))

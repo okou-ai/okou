@@ -221,11 +221,9 @@ internal class OkouAppTest : ComposeRuleFixture {
                             ChatListModel(
                                 chatService,
                                 historyService = chatService,
-                                warmingService = chatService,
                                 cache = lease,
                                 projectCache = lease,
                                 historyCache = lease,
-                                warmingCache = lease,
                                 shellIdentity,
                                 { true },
                                 {},

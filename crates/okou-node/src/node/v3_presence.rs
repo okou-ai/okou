@@ -131,6 +131,7 @@ pub(crate) async fn listen(
     stop: impl Future<Output = ()>,
 ) -> Result<(), ably_subscriber::Error> {
     config.enter_presence = true;
+    config.report_presence_latency = matches!(host, Host::Device(_));
     tokio::pin!(stop);
     let mut subscription = tokio::select! {
         biased;
@@ -246,9 +247,9 @@ impl Client {
             .ok()
     }
 
-    pub(crate) fn config(self: &Arc<Self>, channel: String) -> SubscribeConfig {
+    fn config(self: &Arc<Self>, channel: String) -> SubscribeConfig {
         let auth = self.clone();
-        let mut config = SubscribeConfig::new(
+        SubscribeConfig::new(
             Box::new(move || {
                 let auth = auth.clone();
                 Box::pin(async move {
@@ -260,9 +261,7 @@ impl Client {
                 })
             }),
             channel,
-        );
-        config.report_presence_latency = true;
-        config
+        )
     }
 
     async fn listen(self: Arc<Self>, channel: String) {

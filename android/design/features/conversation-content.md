@@ -109,10 +109,26 @@ failure). Keep tables read-only in share selection and preview.
 ## Inline images and video
 
 Render complete Markdown media nodes (`![...](...)`) in replies and Markdown
-readers on their own row in authored order (including inside lists and table
-cells, and across streaming/history). Keep raw syntax editable in user input,
+readers in authored order (including inside lists and table cells, and
+across streaming/history). Keep raw syntax editable in user input,
 Personal Instructions, and workflow editors.
 
+- **Reply gallery.** When enabled, group adjacent images and videos in ordinary
+  assistant paragraphs, including eligible artifact links. Whitespace, paragraph
+  breaks and `·`, `•`, `|`, `、` can separate items. Prose and other actions end
+  the group. Show each source once per group. Images wrapped in links keep
+  their own tile and destination. Use individual tiles outside galleries.
+- **Gallery layout.** As thumbnails load, start a new row if the widest
+  width-to-height ratio would exceed the narrowest by more than 10%. Leave
+  `12dp` between rows. Keep a row's frame fixed while paging, up to `480dp`
+  wide, using its first measured ratio. Show the top of images taller than
+  `9:16`. Use the small preview until the selected frame is ready.
+- **Gallery interaction.** For multiple items, swipe or tap a thumbnail in
+  the horizontal strip `8dp` below the frame. Use `56dp` buttons with `48dp`
+  previews, `4dp` gaps and a `2dp` Primary border on the selected button.
+  Keep the selected thumbnail visible, announce its label and selection,
+  and skip animated paging under reduced motion. Each row pages independently.
+  Opening an image preserves the viewer's original order across row breaks.
 - **Access & loading:** Describe media using alt text, else authorized
   filename, else `Image` or `Video`. Load thumbnails and video posters on
   viewport entry using the shared disposable media cache without downloading
@@ -136,7 +152,7 @@ Personal Instructions, and workflow editors.
 | Missing or failed thumbnail | Images: keep frame, description, `No thumbnail`, and `View original` or `Open link`. Videos: playable fallback tile with description and `Play`.           |
 | Restricted or invalid       | Keep public description with `Image unavailable` or `Video unavailable`; hide restricted paths and metadata.                                               |
 
-- **Frame geometry & motion:** `10:9` frame up to `240dp` wide (at least
+- **Standard tile geometry and motion.** Use a `10:9` frame up to `240dp` wide (at least
   `144dp` inside table cells), aligned to parent start with `12dp` peer gaps,
   `12dp` corners, `SurfaceContainerHigh` surface, `1dp` `OutlineVariant`
   border, `>= 48 × 48dp` target, and `2dp` `OnSurface` focus/Find outline
@@ -243,6 +259,9 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
   LaTeX across light/dark, RTL, Find highlights, Copy, and `200%` font scale.
 - Verify table column sizing, horizontal scroll, Copy table, inline image/video
   loading/unavailable states, and instant Play launch into the video viewer.
+- Verify gallery grouping at and beyond the 10% boundary, independent swipe and
+  thumbnail selection, stable frame height, viewer order across rows, return
+  focus and individual tiles with galleries disabled.
 - Verify 12-line code truncation, Full Code expand/collapse and Back focus,
   Mermaid rendering/PNG export/error fallback, and `html-preview` lazy loading
   with immediate code fallback when disabled. Verify Copy reply preserves

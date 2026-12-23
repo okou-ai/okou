@@ -772,11 +772,9 @@ class WorkspaceComputersModalsScreenTest {
                                         ChatListModel(
                                             chatService,
                                             historyService = chatService,
-                                            warmingService = chatService,
                                             cache = lease,
                                             projectCache = lease,
                                             historyCache = lease,
-                                            warmingCache = lease,
                                             identity,
                                             { true },
                                             { throw it },

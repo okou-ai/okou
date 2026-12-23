@@ -25,15 +25,20 @@ The View menu numbers shortcuts in toolbar order. With Computers visible,
 ⌘2 opens Logs and ⌘3 opens Settings.
 
 After signing in and selecting a workspace, open **Computers** (⌘2) and
-select an owned or shared computer. You can connect without going online
-as a host or enabling Screen Recording on this Mac. **View only**
-starts the live preview without sending input. **Take control** enables the
-mouse and keyboard after the first decoded frame. Press Escape to return to
-view-only mode. Disconnect or close the viewer to end the stream. Opening
-a different computer replaces the current session. Terminal opens in the
-browser with the selected connection.
+select an owned or shared computer. Its dashboard shows live metrics when
+the computer supports monitoring. **Terminal**, **View only** and **Take control**
+open a separate native window, leaving the dashboard visible. Use **Show window**
+to return to that viewer. Switch between Desktop and Terminal in the viewer.
+**Detach** leaves the shell and its tasks running on the host. Use **Resume**
+to reattach and **Take control** to type. **End session** stops the shell.
 
-In the viewer’s **Shortcuts** menu, choose **This Mac** to keep ⌘Tab and
+You can connect without going online as a host or enabling Screen Recording
+on this Mac. **View only** sends no input. **Take control** enables the mouse
+and keyboard after the first decoded frame. Press Escape to return to
+view-only mode. Disconnect or close the viewer to end the stream. Starting
+a remote desktop session on a different computer replaces the current one.
+
+In the viewer’s **Control Center**, choose **This Mac** to keep ⌘Tab and
 ⌘Space local or **Remote computer** to forward them while controlling a
 focused screen. Forwarding requires Accessibility permission on this Mac.
 Use **Computers → Shortcut exceptions** to keep either shortcut local in
@@ -42,9 +47,16 @@ changes. ⌘W and ⌘Q stay local. Input is released on focus loss, changes to
 shortcut routing, or display changes.
 These actions do not change agent grants or pause or resume a running task.
 
-The viewer uses the bundled node's private iroh mux and a separate single-use
-desktop grant. The session never stores screen images on disk. Display switching
-requires host support. The viewer requests up to 1080p H.264 or HEVC.
+The viewer uses the bundled node's private iroh mux. Desktop and Terminal
+each require a separate single-use grant. The session never stores screen images
+on disk. Control Center offers display switching on supported hosts and capture
+ceilings of 1080p (default), 1440p or 2160p. Changing the ceiling reconnects
+in view-only mode. Pinch to zoom, use ⌘0 to fit, or press ⌘1 for actual pixels.
+Click the connection indicator for latency, route and frame rate.
+
+While controlling a supported desktop, open **Clipboard** to preview and send
+a new text or image copy, or copy a new remote item to this Mac. The clipboard
+stream closes when control ends.
 
 For protected PR previews, the development app accepts the test environment's
 `OKOU_PREVIEW_API_BYPASS` at launch. It is used only for API requests to the

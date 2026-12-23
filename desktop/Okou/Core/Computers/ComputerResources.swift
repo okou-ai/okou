@@ -1,9 +1,5 @@
 import Foundation
 
-public enum DashboardAccess: Error {
-  case verificationRequired
-}
-
 /// Network observations are local to this viewer, never part of the remote machine sample.
 public struct ComputerNetwork: Decodable, Sendable {
   public let direct: Bool
@@ -137,11 +133,11 @@ struct ResourceStream {
 
 extension ComputerClient {
   public func monitor(
-    _ computer: RemoteComputer, verify: Bool,
+    _ computer: RemoteComputer,
     network: @escaping @MainActor @Sendable (ComputerNetwork) -> Void,
     receive: @escaping @MainActor @Sendable (ComputerResources) -> Void
   ) async throws {
-    let offer = try await offer(for: computer, purpose: .dashboard(verify: verify))
+    let offer = try await offer(for: computer, purpose: .dashboard)
     try await ComputerMux(helper: helper, target: offer.target).run(network: network) {
       path, stop in
       let (control, resources) = try await ComputerMux.setup(abort: stop) {

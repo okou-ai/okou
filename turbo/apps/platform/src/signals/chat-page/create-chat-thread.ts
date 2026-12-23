@@ -210,6 +210,7 @@ import {
   type MailDraftBatchCardSignalsRegistry,
 } from "./mail-draft-batch.ts";
 import { embedMarkdownArtifacts$ } from "./markdown-artifacts.ts";
+import { createChatMediaGalleries } from "./chat-media-gallery.ts";
 import type { MarkdownCardRef } from "./markdown-card-ref.ts";
 import { embedMarkdownMailDrafts$ } from "./markdown-mail-drafts.ts";
 import { runOptionsFromModelProviderSelection } from "./model-selection-request.ts";
@@ -1020,6 +1021,7 @@ interface EventBodyIdentity {
   /** Finalizing the same text can complete a URL or enable code highlighting. */
   readonly streaming: boolean;
   readonly chatFormsEnabled: boolean;
+  readonly mediaGalleryEnabled: boolean;
   readonly gmailActionsEnabled: boolean;
   readonly htmlPreview: "streaming" | "chat" | false;
 }
@@ -1045,6 +1047,7 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
     entry.workflowRecap === body.workflowRecap &&
     entry.streaming === body.streaming &&
     entry.chatFormsEnabled === body.chatFormsEnabled &&
+    entry.mediaGalleryEnabled === body.mediaGalleryEnabled &&
     entry.gmailActionsEnabled === body.gmailActionsEnabled &&
     entry.htmlPreview === body.htmlPreview
   );
@@ -1060,6 +1063,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
     imageLoads,
   } = registries;
   const registerCardRef$ = createCardRefRegistrar(registries);
+  const embedGalleries$ = createChatMediaGalleries(chatActionContext.threadId);
   return command(
     (
       { get, set },
@@ -1136,8 +1140,17 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       embedImageLoadSignals(tree, (url) => {
         return set(imageLoads.register$, url);
       });
+      if (plan.body.mediaGalleryEnabled) {
+        set(embedGalleries$, tree, plan.eventId);
+      }
       return { tree, diagramCodes, previews };
     },
+  );
+}
+
+function mayContainMedia(event: ChatEvent, content: string) {
+  return (
+    event.eventType === "output.message" && /[<\]]|https?:\/\//i.test(content)
   );
 }
 
@@ -1147,6 +1160,7 @@ function needsTreeFeatures(event: ChatEvent): boolean {
     !content ||
     !(
       hasChatFormContent(event, content) ||
+      mayContainMedia(event, content) ||
       content.includes("#gmail-trigger?") ||
       content.includes("#gmail-attachment") ||
       (event.eventType === "output.message" && content.includes("html-preview"))
@@ -1224,6 +1238,9 @@ function planEventTreeUpdates(
       chatFormsEnabled:
         features?.[FeatureSwitchKey.ChatForms] === true &&
         hasChatFormContent(event, content),
+      mediaGalleryEnabled:
+        features?.[FeatureSwitchKey.ChatMediaGallery] === true &&
+        mayContainMedia(event, content),
       gmailActionsEnabled:
         !streaming &&
         allowsGmailAction(chatActionContext.threadId, event, features, content),

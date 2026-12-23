@@ -78,7 +78,8 @@ private const val NAMING_UI_SHEET_TAG = "connector-sheet"
 private const val NAMING_UI_INPUT_TAG = "connector-input"
 private const val NAMING_UI_PRESETS_TAG = "connector-name-presets"
 private const val NAMING_UI_NET_FAIL = "Couldn’t reach Okou. Check your connection and try again."
-private const val POLICY_ERROR = "Couldn’t confirm the access policy change."
+private const val POLICY_ERROR = "Couldn’t save the access policy change."
+private const val POLICY_UNCONFIRMED = "Couldn’t confirm the access policy change."
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
@@ -438,13 +439,13 @@ internal class ConnectorAccountNamingUiTest : ComposeRuleFixture {
                 compose.waitGoneTag(NAMING_UI_SHEET_TAG)
             }
 
-            compose.waitText(POLICY_ERROR)
-            text(POLICY_ERROR).assertIsDisplayed()
+            compose.waitText(POLICY_UNCONFIRMED)
+            text(POLICY_UNCONFIRMED).assertIsDisplayed()
             text("工作日历").performClick()
             waitAny(policyRow("Deny"))
             policyNode("Deny").assertIsDisplayed()
             // Opening the account panel after the detail Snackbar appeared must not replay it.
-            assertMissing(policyNode("Allow always"), text(POLICY_ERROR))
+            assertMissing(policyNode("Allow always"), text(POLICY_UNCONFIRMED))
         }
 
     @Test

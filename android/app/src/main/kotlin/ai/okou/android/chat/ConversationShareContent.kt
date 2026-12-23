@@ -363,13 +363,6 @@ internal fun ConversationShareSheet(
         remember(state.rows, state.selected) {
             state.rows.filter { it.message.id in state.selected }
         }
-    val previewWarning =
-        remember(panel, state.rows, state.selected, state.inlineOptionsIds, chatFormsEnabled) {
-            R.string.conversation_share_incomplete.takeIf {
-                panel == ConversationSharePanel.Review &&
-                    state.hasIncompletePreview(chatFormsEnabled)
-            }
-        }
     val inputMode = LocalInputModeManager.current
     val panelFocus = remember { FocusRequester() }
     val busy = state.progress != null
@@ -400,7 +393,6 @@ internal fun ConversationShareSheet(
         when (panel) {
             ConversationSharePanel.Review ->
                 buildList {
-                    add(R.string.conversation_share_incomplete)
                     add(R.string.conversation_share_too_large)
                     add(R.string.conversation_share_failed)
                     add(R.string.conversation_share_unconfirmed)
@@ -464,7 +456,7 @@ internal fun ConversationShareSheet(
             ShareLinkPanelActions(
                 action = label,
                 actionLabels = actionLabels,
-                status = state.problem?.label() ?: linkNotice?.message ?: previewWarning,
+                status = state.problem?.label() ?: linkNotice?.message,
                 statusLabels = statusLabels,
                 statusIsError =
                     if (state.problem != null)

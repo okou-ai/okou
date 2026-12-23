@@ -79,7 +79,6 @@
     <string name="artifact_workspace_link_hint">Anggota %1$s dan orang yang diundang dapat membuka tautan ini.</string>
     <string name="artifact_workspace_unnamed_hint">Anggota ruang kerja asal dan orang yang diundang dapat membuka tautan ini.</string>
     <string name="artifact_workspace_role_hint">Pilih peran untuk menggantikan peran ruang kerja sebelumnya.</string>
-    <string name="artifact_workspace_legacy_hint">Peran ruang kerja sebelumnya mungkin mengizinkan pengeditan.</string>
     <string name="artifact_private_from_public_viewer_hint">Hanya Anda dan orang yang diundang yang dapat membuka tautan ini. Editor yang diundang dapat mengedit lagi.</string>
     <string name="artifact_public_first_hint">Awalnya tautan ini hanya untuk melihat, termasuk bagi editor yang diundang. Simpan sebelum memilih Editor.</string>
     <string name="artifact_workspace_role">Peran ruang kerja</string>

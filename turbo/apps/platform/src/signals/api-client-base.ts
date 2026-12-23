@@ -3,6 +3,7 @@ import {
   trpcRestFetchApi,
 } from "@okouai/api-contracts/client/transport";
 import type {
+  ClientRoute,
   ClientRouter,
   ApiFetcherArgs,
   ApiFetcherResponse,
@@ -10,6 +11,10 @@ import type {
   InitClientReturn,
 } from "@okouai/api-contracts/client/types";
 import { validateClientResponse } from "@okouai/api-contracts/client/response-validation";
+import {
+  CLIENT_REQUEST_ID_HEADER,
+  SESSION_TOKEN_EXPIRED_HEADER,
+} from "@okouai/api-contracts/contracts/client-headers";
 
 import { IN_VITEST } from "../env.ts";
 import { markGetFailure } from "../lib/network-error.ts";
@@ -23,14 +28,40 @@ import { addClientHeaders } from "./client-headers.ts";
 import { reportForceUpgradeResponse } from "./force-upgrade.ts";
 import { onRejection } from "./utils.ts";
 
-export type AuthTokenProvider = (
-  signal?: AbortSignal,
-) => Promise<string | null>;
+export interface RequestAuth {
+  readonly token: string | null;
+  readonly recovery?: {
+    readonly validate: () => void;
+    readonly refresh: () => Promise<string | null>;
+  };
+}
+
+function sessionTokenExpired(
+  response: Pick<ApiFetcherResponse, "status" | "headers">,
+) {
+  return (
+    response.status === 401 &&
+    response.headers.get(SESSION_TOKEN_EXPIRED_HEADER) === "1"
+  );
+}
+
+/** Inspect only HTTP results. The caller still passes the original promise to
+ * accept so transport failures keep their usual presentation and cancellation. */
+export async function readEndedWithExpiredSession(
+  request: Promise<Pick<ApiFetcherResponse, "status" | "headers">>,
+) {
+  const [response] = await Promise.allSettled([request]);
+  return response.status === "fulfilled" && sessionTokenExpired(response.value);
+}
 
 interface AuthedClientOptions {
   readonly baseUrl: string;
   readonly clientVersion: string;
-  readonly getToken: AuthTokenProvider;
+  readonly recoverableReads: readonly ClientRoute[];
+  readonly getAuth: (
+    canRecover: boolean,
+    signal?: AbortSignal,
+  ) => Promise<RequestAuth>;
   readonly getTokenGuard?: () => () => void;
   readonly getVercelProtectionBypass: () => string | undefined;
   readonly resolvePath?: (
@@ -111,53 +142,50 @@ export function createAuthedContractClient<T extends ClientRouter>(
     // Validation is handled below so errors include the actual response body.
     validateResponse: false,
     api: async (args: ApiFetcherArgs) => {
-      const signal = args.fetchOptions?.signal ?? undefined;
+      const canRecover = options.recoverableReads.includes(args.route);
+      // Shared reads can outlive a route, but a discarded document must not
+      // start or finish another attempt after an upgrade or session switch.
+      const signal =
+        args.fetchOptions?.signal ??
+        (canRecover ? window._okou?.rootSignal : undefined);
       const path = options.resolvePath
         ? await options.resolvePath(args.path, { method: args.route.method })
         : args.path;
       signal?.throwIfAborted();
 
-      const requestWithToken = async (token: string | null) => {
+      const requestWithToken = async (
+        token: string | null,
+        retryOf?: string,
+      ) => {
         const headers = new Headers(args.headers);
         if (token) {
           headers.set("Authorization", `Bearer ${token}`);
         }
         addClientHeaders(headers, options.clientVersion);
+        const requestId = headers.get(CLIENT_REQUEST_ID_HEADER) ?? undefined;
         const vercelProtectionBypass = options.getVercelProtectionBypass();
         if (vercelProtectionBypass) {
           headers.set("X-Vercel-Protection-Bypass", vercelProtectionBypass);
         }
-        return await trpcRestFetchApi({
-          ...args,
-          fetchOptions: {
-            ...args.fetchOptions,
-            credentials: "include",
-          },
-          headers,
-          path,
-        });
-      };
-
-      let response: ApiFetcherResponse | null = takeBootstrapResponse(
-        args.method,
-        path,
-        options.baseUrl,
-      );
-      if (!response) {
-        const validateToken = options.getTokenGuard?.();
-        signal?.throwIfAborted();
-        validateToken?.();
-        const token = await options.getToken(signal);
-        signal?.throwIfAborted();
-        validateToken?.();
         const measurement = startClientTelemetryMeasurement();
         const requestTelemetry = {
           event_name: "http.request",
           method: args.route.method,
           route: args.route.path,
+          ...(retryOf && { retry_of: retryOf, client_request_id: requestId }),
         } satisfies ClientTelemetryOperation;
+        const request = trpcRestFetchApi({
+          ...args,
+          fetchOptions: {
+            ...args.fetchOptions,
+            signal,
+            credentials: "include",
+          },
+          headers,
+          path,
+        });
         // eslint-disable-next-line ccstate/no-on-rejection -- 存量 2026/10/21: shared network-failure telemetry.
-        response = await onRejection(requestWithToken(token), (error) => {
+        const result = await onRejection(request, (error) => {
           if (args.route.method === "GET") {
             markGetFailure(
               error,
@@ -175,10 +203,41 @@ export function createAuthedContractClient<T extends ClientRouter>(
           measurement,
           {
             ...requestTelemetry,
-            response_status_code: response.status,
+            response_status_code: result.status,
+            ...(result.status === 401 && { client_request_id: requestId }),
           },
-          response.status >= 500 ? "error" : "success",
+          result.status >= 500 ? "error" : "success",
         );
+        return { result, requestId };
+      };
+
+      let response: ApiFetcherResponse | null = takeBootstrapResponse(
+        args.method,
+        path,
+        options.baseUrl,
+      );
+      if (!response) {
+        const validateToken = options.getTokenGuard?.();
+        signal?.throwIfAborted();
+        validateToken?.();
+        const { token, recovery } = await options.getAuth(canRecover, signal);
+        signal?.throwIfAborted();
+        validateToken?.();
+        const first = await requestWithToken(token);
+        response = first.result;
+        if (recovery && sessionTokenExpired(response)) {
+          const validate = () => {
+            recovery.validate();
+            validateToken?.();
+          };
+          validate();
+          const fresh = await recovery.refresh();
+          validate();
+          if (fresh && fresh !== token) {
+            response = (await requestWithToken(fresh, first.requestId)).result;
+            validate();
+          }
+        }
       }
 
       reportForceUpgradeResponse(response);
