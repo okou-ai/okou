@@ -230,7 +230,7 @@ internal fun SessionRoot(
                 val presentation = rememberWorkspacePresentationState()
                 val actionCards = ready?.actionCards ?: opened?.actionCards
                 val workspaceContent: @Composable () -> Unit = {
-                    if (ready != null) WorkspaceRealtimeLifecycle(ready.chats.updates)
+                    if (ready != null) WorkspaceRealtimeLifecycle(ready.updates)
                     val snackbar = remember { SnackbarHostState() }
                     val settingsReturn =
                         WorkspaceSettingsReturn(
@@ -312,6 +312,7 @@ internal fun SessionRoot(
                                 connectors = entries?.connectors,
                                 computers = entries?.computers,
                                 workflows = entries?.workflows,
+                                automationChanges = entries?.realtime?.changes,
                                 defaultModel = ready?.settings?.defaultModel,
                                 memberPreferences = ready?.preferences,
                                 forYou = ready?.forYou ?: opened?.forYou ?: cached?.forYou,

@@ -474,6 +474,7 @@ private constructor(
         fun workspace(
             owner: WorkspaceSession,
             chats: ChatListModel,
+            changes: Flow<ChatChanges>,
             featureSwitches: WorkspaceFeatureSwitches,
             connectorAuthorization: ConnectorModel?,
             permissionInvalidations: Flow<ConnectorPermissionInvalidation>,
@@ -490,7 +491,7 @@ private constructor(
             val overlayAuthorization = connectorAuthorization?.let {
                 ConversationConnectorAuthorization(it, overlays)
             }
-            return ConversationActionCards(chats.chatChanges, overlays) { scope ->
+            return ConversationActionCards(changes, overlays) { scope ->
                 val history = chats.history.uiState
                 val mailConnectors = owner.connectors
                 ConversationActionCardStores(

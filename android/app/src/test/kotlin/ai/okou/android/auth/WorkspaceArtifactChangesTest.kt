@@ -189,7 +189,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
         jobs += chatArtifacts.viewModelScope.coroutineContext.job
         jobs += artifacts.viewModelScope.coroutineContext.job
         chats.activityForegroundChanged(true)
-        chats.updates.foreground(true)
+        updates.foreground(true)
         runCurrent()
     }
 

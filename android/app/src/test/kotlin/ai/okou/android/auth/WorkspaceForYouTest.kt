@@ -45,7 +45,7 @@ class WorkspaceForYouTest : SessionModelTestFixture() {
                 assertNotNull(model.state.value.cards)
 
                 model.visible(false)
-                ready.chats.updates.foreground(true)
+                ready.updates.foreground(true)
                 runCurrent()
                 val realtime = resources.single().realtime
                 assertEquals(1, realtime.opened.get())
@@ -128,7 +128,7 @@ class WorkspaceForYouTest : SessionModelTestFixture() {
                 next.state.first { it.confirmed?.enabled == false }
                 next.choose(true)
                 next.state.first { it.confirmed?.enabled == true }
-                second.chats.updates.foreground(true)
+                second.updates.foreground(true)
                 runCurrent()
                 resources.last().realtime.invalidate(ChatChanges(forYou = true))
                 runCurrent()
@@ -150,7 +150,7 @@ class WorkspaceForYouTest : SessionModelTestFixture() {
                 runCurrent()
                 val previous = session.readyWorkspace()
                 val oldRealtime = resources.single().realtime
-                previous.chats.updates.foreground(true)
+                previous.updates.foreground(true)
                 runCurrent()
                 val oldFeed = checkNotNull(previous.forYou)
                 oldFeed.foreground(true)
@@ -160,7 +160,7 @@ class WorkspaceForYouTest : SessionModelTestFixture() {
                 session.chooseWorkspace("org-b", session.uiState.value.generation)
                 runCurrent()
                 val current = session.readyWorkspace()
-                current.chats.updates.foreground(true)
+                current.updates.foreground(true)
                 runCurrent()
                 checkNotNull(current.forYou).foreground(true)
                 runCurrent()

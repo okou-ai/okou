@@ -389,10 +389,10 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
             workflows.showChatAutomations(automationChat)
             onDispose { workflows.showChatAutomations(null) }
         }
-        val chats = models.chats
-        if (automationChat != null && chats != null) {
-            LaunchedEffect(workflows, chats, automationChat) {
-                chats.chatChanges.collect { changes ->
+        val automationChanges = models.dependencies.automationChanges
+        if (automationChat != null && automationChanges != null) {
+            LaunchedEffect(workflows, automationChanges, automationChat) {
+                automationChanges.collect { changes ->
                     if (changes.resync || automationChat in changes.automationThreads) {
                         workflows.invalidateChatAutomations(automationChat)
                     }
