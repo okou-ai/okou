@@ -46,23 +46,10 @@ function siteKey(source: TSESLint.SourceCode, node: TSESTree.Node): string {
 
 export function waitUntilVisitors(
   source: TSESLint.SourceCode,
-  file: string,
   visit: (node: TSESTree.Node, key: string) => void,
 ): TSESLint.RuleListener {
-  // Match the entire runInvocation and publishEnqueuedNormalSend$ command,
-  // including its arguments. No general-purpose scheduler is allowed.
-  let webChatRegistered = false;
   function report(node: TSESTree.Node): void {
-    const key = siteKey(source, node);
-    if (
-      !webChatRegistered &&
-      file === "src/signals/services/chat-events.command.ts" &&
-      key === "publishPreparedNormalSend$ | waitUntil | 76f2bb8a68022a5d"
-    ) {
-      webChatRegistered = true;
-      return;
-    }
-    visit(node, key);
+    visit(node, siteKey(source, node));
   }
 
   function runtimeHandle(node: TSESTree.Node | null): boolean {

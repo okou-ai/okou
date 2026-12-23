@@ -4,27 +4,13 @@ import { singleton } from "../../lib/singleton";
 import { monotonicNow } from "../../lib/time";
 import { isAbortError, settleIncludingAbort } from "../utils";
 
-type AdmitContinuations = (
-  jobs: readonly ApiContinuation[],
-  wake?: WakeApiTask,
-) => Promise<void>;
-
-export interface WebChatHost {
-  waitUntil(publication: Promise<void>): void;
-}
-
 /**
- * Each invocation joins its own reads and persists its own follow-ups.
- * Only the HTTP send host can extend the lifetime of a committed Web pick.
+ * Per-invocation concurrency for speculative reads and disposable I/O only.
+ * Start work alongside the critical path, observe rejection immediately and
+ * join every branch before returning. Business delivery needs a durable owner.
  */
 class RequestIO {
-  constructor(
-    readonly wake?: WakeApiTask,
-    readonly webChat?: {
-      readonly host: WebChatHost;
-      readonly admit: AdmitContinuations;
-    },
-  ) {}
+  constructor(readonly wake?: WakeApiTask) {}
 
   readonly jobs: ApiContinuation[] = [];
 
@@ -96,12 +82,14 @@ export interface InvocationMetrics {
 
 export function runInvocation<T>(
   work: () => Promise<T>,
-  admit: AdmitContinuations,
+  admit: (
+    jobs: readonly ApiContinuation[],
+    wake?: WakeApiTask,
+  ) => Promise<void>,
   wake?: WakeApiTask,
   onComplete?: (metrics: InvocationMetrics) => Promise<void> | undefined,
-  webChatHost?: WebChatHost,
 ): Promise<T> {
-  const io = new RequestIO(wake, webChatHost && { host: webChatHost, admit });
+  const io = new RequestIO(wake);
   return invocation().run(io, async () => {
     const result = await settleIncludingAbort(work);
     const joinStarted = monotonicNow();

@@ -12,7 +12,7 @@ import { env } from "../lib/env";
 import type { RequestRuntime } from "../lib/request-runtime";
 import { server } from "../mocks/server";
 import worker, { ApiTaskRunner } from "../worker";
-import { createLocalTask, webChatHost } from "./api-task-host";
+import { createLocalTask } from "./api-task-host";
 
 /** A span of the Workers tracing SDK that records nothing. */
 class UntracedSpan implements Span {
@@ -127,9 +127,7 @@ export function workerHost(options?: {
       return await worker.fetch(
         new Request(`http://api.test${path}`, init),
         bindings,
-        path === "/api/chat/events" && init.method === "POST"
-          ? { ...executionContext, ...webChatHost }
-          : executionContext,
+        executionContext,
       );
     },
   };

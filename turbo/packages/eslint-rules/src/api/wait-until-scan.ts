@@ -27,7 +27,7 @@ export async function scanWaitUntilSources(
     },
     create(context) {
       const file = relative(root, context.filename).replaceAll("\\", "/");
-      return waitUntilVisitors(context.sourceCode, file, (_node, key) => {
+      return waitUntilVisitors(context.sourceCode, (_node, key) => {
         (sites[file] ??= []).push(key);
       });
     },

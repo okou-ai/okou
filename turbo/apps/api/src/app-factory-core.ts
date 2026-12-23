@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 
-import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import {
   CLIENT_DISTRIBUTION_HEADER,
   CLIENT_FORCE_UPGRADE_STATUS,
@@ -49,7 +48,6 @@ import { isSupportedWebClientVersion } from "./lib/web-client-compatibility";
 import {
   runInvocation,
   type InvocationMetrics,
-  type WebChatHost,
 } from "./signals/context/request-io";
 import type { WakeApiTask } from "./lib/api-continuation";
 import { admitContinuations } from "./signals/services/api-continuation.service";
@@ -453,7 +451,6 @@ function handleError(
 
 export interface CreateAppWithRoutesOptions {
   readonly wakeApiTask?: WakeApiTask;
-  readonly webChatHost?: WebChatHost;
   readonly captureException?: (error: unknown) => void;
   readonly signal: AbortSignal | (() => AbortSignal);
   readonly routes: readonly RouteEntry[];
@@ -461,7 +458,6 @@ export interface CreateAppWithRoutesOptions {
 
 export function createAppWithRoutes({
   wakeApiTask,
-  webChatHost,
   captureException,
   routes,
   signal,
@@ -497,10 +493,6 @@ export function createAppWithRoutes({
       foregroundTimeMs: 0,
       handlerFailed: false,
     };
-    const runtime = currentRequestRuntime();
-    const isChatSend =
-      c.req.method === chatEventsContract.send.method &&
-      c.req.path === chatEventsContract.send.path;
     await runInvocation(
       async () => {
         const result = await settleIncludingAbort(next);
@@ -516,11 +508,10 @@ export function createAppWithRoutes({
         }
       },
       admitContinuations,
-      runtime?.wakeApiTask ?? wakeApiTask,
+      currentRequestRuntime()?.wakeApiTask ?? wakeApiTask,
       (result) => {
         return recordRequestLifecycle(c, timing, result);
       },
-      isChatSend ? (runtime ? c.executionCtx : webChatHost) : undefined,
     );
   });
 

@@ -257,8 +257,6 @@ test("a Web send reaches the Runner once across retries when Workflow wakes fail
   }
 
   const first = await send();
-  await send();
-  await flushApiTasksForTest();
   const { events } = await fixture.chat.listThreadEvents(actor, thread.id);
   const claimed = events.filter((event) => {
     return (
@@ -273,6 +271,14 @@ test("a Web send reaches the Runner once across retries when Workflow wakes fail
   }
   const { execution, sandboxHeaders } = await fixture.runExecution(runId);
   expect(execution.prompt).toContain(prompt);
+  const retry = await send();
+  expect(retry.workflowKeys).toHaveLength(0);
+  const repeated = await fixture.chat.listThreadEvents(actor, thread.id);
+  expect(
+    repeated.events.filter((event) => {
+      return event.revokesEventId === clientEventId;
+    }),
+  ).toStrictEqual(claimed);
   // The launch follow-up remains durable even after the HTTP response ends.
   const [key] = first.workflowKeys;
   expect(first.workflowKeys).toHaveLength(1);

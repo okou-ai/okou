@@ -113,30 +113,6 @@ test("activation verifies each exemption against the base source", async () => {
   expect(f.check().stderr).toContain("deletion-only");
 });
 
-test("only the Web send owner can register its exact publication once", async () => {
-  const f = await fixture();
-  const host = join(f.root, "src/signals/services/chat-events.command.ts");
-  mkdirSync(dirname(host), { recursive: true });
-  const call = `webChat.host.waitUntil(runInvocation(() => {
-    return set(publishEnqueuedNormalSend$, { ...send, context, requestInput, publishedLease }, signal);
-  }, webChat.admit, io.wake))`;
-  const code = `const publishPreparedNormalSend$ = command(() => { ${call}; });`;
-  writeFileSync(host, code);
-  const approved = f.check();
-  expect(approved.status, approved.stderr).toBe(0);
-  for (const invalid of [
-    code.replace(call, `${call}; ${call}`),
-    code.replace("publishPreparedNormalSend$", "schedule"),
-    code.replace("publishEnqueuedNormalSend$", "other$"),
-  ]) {
-    writeFileSync(host, invalid);
-    expect(f.check().stderr).toContain("Unregistered");
-  }
-  writeFileSync(host, "");
-  f.write(code);
-  expect(f.check().stderr).toContain("Unregistered");
-});
-
 test("updating both the task and its exemption cannot trade one site for another", async () => {
   const f = await fixture();
   f.write(replacement);
