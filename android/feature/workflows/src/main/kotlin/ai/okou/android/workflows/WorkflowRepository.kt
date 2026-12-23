@@ -234,9 +234,14 @@ class WorkflowRepository(
 
     fun recordUse(commands: Set<String>) {
         if (!authorized() || commands.isEmpty()) return
+        // A denial retires sends waiting for either a previous write or the command lookup.
+        val access = state.value.accessGeneration
+        fun canRecord() = authorized() && state.value.accessGeneration == access
+
         scope.launch {
             hydrate()
             recentUpdates.withLock {
+                if (!canRecord()) return@withLock
                 // Missing IDs need the same handoff as a query if a search closes mid-read.
                 val pending = commandRead?.takeIf { it.isActive }
                 when {
@@ -246,7 +251,7 @@ class WorkflowRepository(
                 }
                 val snapshot = mutable.value.snapshot ?: return@withLock
                 val ids = snapshot.idsFor(commands)
-                if (!authorized() || ids.isEmpty()) return@withLock
+                if (!canRecord() || ids.isEmpty()) return@withLock
                 // Recording returns the full order, superseding even a read still awaiting IDs.
                 recentRead?.cancel()
                 val generation = recentGeneration.incrementAndGet()

@@ -418,6 +418,29 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun aDeniedLookupRetiresAllSendsWaitingForTheCommand() = workflowTest {
+        val pending = CompletableDeferred<List<ComposerWorkflow>>()
+        service.commandRead = { pending.await() }
+        val command = catalogList.single().command
+        repeat(2) { model.repository.recordUse(setOf(command.name)) }
+        runCurrent()
+        assertEquals(1, service.commandReads)
+
+        val replacement = command.copy(id = "replacement")
+        service.commandRead = { listOf(replacement) }
+        failAndRun(pending, httpError(403))
+        assertEquals(1, service.commandReads)
+        assertNull(commands)
+        assertTrue(service.usageWrites.isEmpty())
+
+        model.repository.recordUse(setOf(command.name))
+        runCurrent()
+        assertEquals(2, service.commandReads)
+        assertEquals(listOf(replacement), commands)
+        assertEquals(listOf(listOf(replacement.id)), service.usageWrites)
+    }
+
+    @Test
     fun acceptedCommandUsesThePendingSearchOrOneCommandReadIfSearchCloses() {
         for (closes in listOf(true, false)) {
             workflowTest {
