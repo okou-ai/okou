@@ -333,28 +333,29 @@ export function createTranscriptWindow(
   return { index$, range$, hasLaterReply$, fillViewport$, measurements };
 }
 
-// The browser normally absorbs changes in the height above a reader. On
-// engines without scroll anchoring, preserve only the page's layout shift.
+// WebKit can shift a retained message even when it supports overflow-anchor.
+// Measure the shift that remains after the browser lays out the new pages.
 // Document coordinates let any intervening wheel or touch motion stand.
 function anchorInPageWindow(
   container: HTMLElement | null,
   position: ThreadScrollPosition | null,
 ) {
-  if (
-    !position ||
-    !container ||
-    globalThis.CSS?.supports?.("overflow-anchor", "auto")
-  ) {
+  if (!container) {
     return null;
   }
   const viewport = container.closest<HTMLElement>("[data-scroll-container]");
-  const anchor = Array.from(
+  const anchors = Array.from(
     container.querySelectorAll<HTMLElement>(
       "[data-chat-scroll-anchor-event-id]",
     ),
-  ).find((node) => {
-    return node.dataset.chatScrollAnchorEventId === position.targetEventId;
-  });
+  );
+  // At the bottom there is no saved reading position. Keep the last message
+  // in place if the first retained bubble loses its stacked spacing.
+  const anchor = position
+    ? anchors.find((node) => {
+        return node.dataset.chatScrollAnchorEventId === position.targetEventId;
+      })
+    : anchors.at(-1);
   if (!viewport || !anchor || !viewport.clientHeight) {
     return null;
   }

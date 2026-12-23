@@ -32,8 +32,20 @@ export function conversationEvents(count: number): MockChatEventInput[] {
   }).flat();
 }
 
-function anchors(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(ANCHOR_SELECTOR));
+// Stacked bubbles pull up by 20px. When an earlier page leaves, the first
+// remaining bubble can lose that margin even though its content is unchanged.
+function rowOffset(container: HTMLElement, target?: HTMLElement): number {
+  let height = 0;
+  for (const row of container.querySelectorAll<HTMLElement>(ANCHOR_SELECTOR)) {
+    if (Object.hasOwn(row.dataset, "chatUserMessageStacked")) {
+      height -= 20;
+    }
+    if (row === target) {
+      break;
+    }
+    height += ROW_HEIGHT;
+  }
+  return height;
 }
 
 /** Happy DOM has no layout engine; retain real rendering and navigation. */
@@ -64,7 +76,7 @@ export function mockChatGeometry(
     function (this: HTMLElement) {
       return Object.hasOwn(this.dataset, "scrollContainer")
         ? spacerHeight(this, "before") +
-            anchors(this).length * ROW_HEIGHT +
+            rowOffset(this) +
             spacerHeight(this, "after") +
             bottomPadding
         : 0;
@@ -115,15 +127,14 @@ export function mockChatGeometry(
       }
       const container = this.closest<HTMLElement>("[data-scroll-container]");
       if (container && this.dataset.transcriptPage) {
-        return new DOMRect(0, 0, 800, anchors(this).length * ROW_HEIGHT);
+        return new DOMRect(0, 0, 800, rowOffset(this));
       }
       const side = this.dataset.transcriptSpacer;
       if (container && (side === "before" || side === "after")) {
         const top =
           side === "before"
             ? 0
-            : spacerHeight(container, "before") +
-              anchors(container).length * ROW_HEIGHT;
+            : spacerHeight(container, "before") + rowOffset(container);
         return new DOMRect(
           0,
           top - container.scrollTop,
@@ -135,7 +146,7 @@ export function mockChatGeometry(
         return new DOMRect(
           0,
           spacerHeight(container, "before") +
-            anchors(container).indexOf(this) * ROW_HEIGHT -
+            rowOffset(container, this) -
             container.scrollTop,
           800,
           80,
