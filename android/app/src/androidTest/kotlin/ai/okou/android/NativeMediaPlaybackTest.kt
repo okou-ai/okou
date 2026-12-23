@@ -118,7 +118,7 @@ class NativeMediaPlaybackTest {
             val readsAfterFirstPlay = videoByteReads.get()
 
             desc(ArtifactsR.string.artifact_return_list).click()
-            text(artifacts.video.title).click()
+            clickArtifactRow(artifacts.video.title)
             desc(MediaR.string.artifact_play).click()
             await("Reopened video with rotated presigned URL plays from SimpleCache") {
                 videoGrants.get() >= 2 && device.hasObject(app.pkgSelector().textContains("00:03"))

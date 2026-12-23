@@ -357,6 +357,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
                 moveTo(center + Offset(dp.dp.toPx(), 0f))
                 moveBy(Offset.Zero, delayMillis = 200)
             }
+            compose.waitForIdle()
             assertSettlesAtOnce(expectedLeft) { up() }
         }
         releaseAfter(50f, restingLeft + START_OPEN.dp)

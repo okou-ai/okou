@@ -837,20 +837,6 @@ class BankingActionCardTest : BankingActionCardFixture() {
                         singleStatusScope,
                     )
                 }
-
-                verifyPendingSheetAction(
-                    trigger = repairButton,
-                    other = connectButton,
-                    pendingWait = hasText("Starting bank connection…") and inSheet,
-                    pendingFocused = repairButton,
-                )
-                verifyPendingSheetAction(
-                    trigger = connectButton,
-                    other = repairButton,
-                    pendingWait = connectingButton,
-                    pendingFocused = connectingButton,
-                    singleStatusScope = inSheet,
-                )
             }
             verifyPendingSheetAction(
                 trigger = repairButton,
