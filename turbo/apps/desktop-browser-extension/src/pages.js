@@ -189,8 +189,9 @@ export function documentAction(op, a) {
     // A tab-scoped native press provides trusted pointer events even in a
     // background renderer. Check delivery without ever replaying a click.
     if (!a.preserveFocus) {
-      activity?.clicked.delete(this);
-      return { native: true, observe: !!activity };
+      if (!activity) return null;
+      activity.clicks.set(this, { id: a.clickId, x: a.x, y: a.y });
+      return { native: true };
     }
     // Do not blur a user's active draft or report success for a button
     // that might only react to native pointer events.

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_import">Importer des compétences</string>
+    <string name="workflow_copy_prompt">Copier les instructions</string>
+    <string name="workflow_copy_again">Copier à nouveau</string>
+    <string name="workflow_import_help">Collez les instructions dans l’outil choisi sur votre ordinateur. Elles contiennent un identifiant temporaire. Utilisez-les uniquement dans votre session.</string>
+    <string name="workflow_waiting">Instructions copiées. En attente des compétences…</string>
+    <string name="workflow_session_expired">Session expirée. Copiez de nouvelles instructions pour continuer.</string>
+    <string name="workflow_imported">Importées comme workflows privés</string>
+    <string name="workflow_copy_failed">Impossible de copier les instructions. Réessayez.</string>
+    <string name="workflow_import_results_failed">Impossible d’actualiser les compétences importées.</string>
+</resources>

@@ -13,7 +13,7 @@ function workspace(id: string, name: string) {
 export const acme = workspace("org_acme", "Acme"),
   design = workspace("org_design", "Design Org"),
   invited = workspace("org_invited", "Invited Org");
-export function directory(
+export async function directory(
   context: TestContext,
   accept: () => Promise<void>,
   hasImage = true,
@@ -55,24 +55,28 @@ export function directory(
     clerk.stateChanged();
     return Promise.resolve();
   });
-  return setupPage({
-    context,
-    path: "/",
-    auth: {
-      user: {
-        id: "taylor",
-        fullName: "Taylor",
-        email: "taylor@acme.example",
-        createOrganizationEnabled: true,
-        createOrganizationsLimit: 1,
+  function openDirectory(runtime: TestContext, path: string) {
+    return setupPage({
+      context: runtime,
+      path,
+      auth: {
+        user: {
+          id: "taylor",
+          fullName: "Taylor",
+          email: "taylor@acme.example",
+          createOrganizationEnabled: true,
+          createOrganizationsLimit: 1,
+        },
+        organization: {
+          activeOrg,
+          memberships,
+          pendingInvitations: pending ? [invitation] : [],
+        },
       },
-      organization: {
-        activeOrg,
-        memberships,
-        pendingInvitations: [invitation],
-      },
-    },
-  });
+    });
+  }
+  await openDirectory(context, "/");
+  return openDirectory;
 }
 export async function switchButton() {
   const rail = await screen.findByTestId("labeled-nav-rail");

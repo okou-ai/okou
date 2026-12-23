@@ -11,7 +11,7 @@ import {
   REMOTE_UPDATE_CAPABILITY,
   type RemoteDevice,
   type RemoteServicePolicy,
-  type RemoteDeviceDirectoryItem,
+  type RemoteDirectoryDevice,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { and, eq, isNull, type SQL } from "drizzle-orm";
@@ -80,7 +80,7 @@ const sharedDevices$ = command(
     signal: AbortSignal,
   ) => {
     const db = get(db$);
-    const devices: RemoteDeviceDirectoryItem[] = [];
+    const devices: RemoteDirectoryDevice[] = [];
     const shared = await db
       .select({
         id: computerUseHosts.id,
@@ -139,15 +139,13 @@ const sharedDevices$ = command(
             {
               id: host.id,
               displayName: host.displayName,
-              kind: "desktop",
-              hostKind: "standalone",
+              kind: "standalone",
               lastSeenAt: host.lastSeenAt.toISOString(),
               supportsRemoteDesktop:
                 !runActive &&
                 supportsTunnelV3(host.capabilities) &&
                 host.capabilities.includes(NODE_SCREEN_CAPABILITY),
               ...terminalFeatures(host.capabilities, runActive),
-              sshDependencyIds: [],
             },
           ],
         });
@@ -180,7 +178,7 @@ function terminalFeatures(
 
 function browserFeatures(
   capabilities: readonly string[],
-): Pick<RemoteDeviceDirectoryItem, "ownerAccess" | "supportsResources"> {
+): Pick<RemoteDirectoryDevice, "ownerAccess" | "supportsResources"> {
   if (!supportsTunnelV3(capabilities)) {
     return {};
   }
@@ -221,7 +219,7 @@ function softwareFields(
   version: string,
   hostKind: Exclude<ComputerUseHostKind, "android">,
   supportsRemoteUpdate: boolean,
-): Pick<RemoteDeviceDirectoryItem, "software"> {
+): Pick<RemoteDirectoryDevice, "software"> {
   if (!version) {
     return {};
   }
@@ -256,13 +254,12 @@ function directoryDevice(
     saved: (typeof remoteServiceGrants.$inferSelect)[] | undefined;
     share: typeof remoteShares.$inferSelect | undefined;
   },
-): RemoteDeviceDirectoryItem {
+): RemoteDirectoryDevice {
   const connection = {
     id: row.id,
     displayName: row.displayName,
-    kind: "desktop" as const,
+    kind: row.hostKind,
     lastSeenAt: lastSeenAt.toISOString(),
-    sshDependencyIds: [],
   };
   if (row.hostKind === "android") {
     const services = servicePolicies(
@@ -276,7 +273,7 @@ function directoryDevice(
       displayName: row.displayName,
       ...sessionFeatures(row.capabilities, row.hostKind),
       ...directoryAccess(services, false),
-      connections: [{ ...connection, hostKind: "android" }],
+      connections: [connection],
     };
   }
   const supported = supportsTunnelV3(row.capabilities);
@@ -312,7 +309,6 @@ function directoryDevice(
     connections: [
       {
         ...connection,
-        hostKind: row.hostKind,
         supportsRemoteDesktop,
         ...terminalFeatures(row.capabilities, runActive),
       },
@@ -339,10 +335,10 @@ export const readRemoteDeviceDirectory$ = command(
     run:
       { active: SQL; inspect?: string; includeSoftware: boolean } | undefined,
     signal: AbortSignal,
-  ): Promise<RemoteDeviceDirectoryItem[]> => {
+  ): Promise<RemoteDirectoryDevice[]> => {
     const { active: runActive, inspect } = run ?? {};
     const db = get(db$);
-    const devices: RemoteDeviceDirectoryItem[] = [];
+    const devices: RemoteDirectoryDevice[] = [];
     signal.throwIfAborted();
     const ownedShares = await db
       .select({ share: remoteShares })

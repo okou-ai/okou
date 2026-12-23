@@ -1,21 +1,17 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.bounds
 import ai.okou.android.focus
-import ai.okou.android.historyEventWire
-import ai.okou.android.node
 import ai.okou.android.setOkouContent
-import ai.okou.android.tag
-import ai.okou.android.text
+import ai.okou.android.testHistoryEvent
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,7 +40,6 @@ import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isNotFocusable
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -55,18 +50,13 @@ import androidx.compose.ui.unit.width
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class StructuredUserMessageLayoutTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
 
     private val suggestionId = "a1111111-1111-4111-8111-111111111111"
     private val artifactId = "12345678-1234-4234-8234-123456789abc"
@@ -129,6 +119,19 @@ internal class StructuredUserMessageLayoutTest : ComposeRuleFixture {
             "Quoted from a sent email",
             "Sent sentence",
         )
+    }
+
+    @Test
+    fun bubbleWrapsOnlySelectedLabelsAndLeavesPrivateContextOut() {
+        val context =
+            "Internal note\n\n# Visualization Selection\n- User-selected output format: report\n- User-selected chart types: line, stacked-bar, private"
+        setMessage(
+            """{"type":"additional_info","text":${JsonPrimitive(context)}}""",
+            textPart("季度 Q4"),
+        )
+        assertDisplayedTexts("季度 Q4", "Report · Line chart · Stacked bar chart")
+        rawText("Internal note", substring = true).assertDoesNotExist()
+        rawText("private", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -490,8 +493,7 @@ internal class StructuredUserMessageLayoutTest : ComposeRuleFixture {
         val suffix = if (extraFields.isEmpty()) "}" else ",$extraFields}"
         val payload =
             """{"userMessage":{"version":1,"parts":[${parts.joinToString(",")}]}""" + suffix
-        val event =
-            HistoryEvent.decode(historyEventWire(id, 1, type = type, run = run, payload = payload))
+        val event = testHistoryEvent(id, 1, type = type, run = run, payload = payload)
         return ConversationMessage(projectEvents(event).messages.single())
     }
 }

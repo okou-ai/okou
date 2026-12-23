@@ -28,7 +28,11 @@ data class PendingMemberPolicy(
     val version: Long,
 )
 
-data class ConnectorPolicyFailure(val target: ConnectorTarget, val connectionId: String)
+data class ConnectorPolicyFailure(
+    val target: ConnectorTarget,
+    val connectionId: String,
+    val unconfirmed: Boolean,
+)
 
 data class ConnectorMemberPolicyState(
     val pendingPolicies: Map<ConnectorAccountKey, PendingMemberPolicy> = emptyMap(),
@@ -260,7 +264,15 @@ class ConnectorMemberPolicyStore(
                         }
                         continue
                     }
-                    if (settleFailedPolicyWrite(key, latest, fatalAccessOrMissing)) return
+                    if (
+                        settleFailedPolicyWrite(
+                            key,
+                            latest,
+                            fatalAccessOrMissing,
+                            hasUnresolvedWrite,
+                        )
+                    )
+                        return
                 }
             }
         }
@@ -294,6 +306,7 @@ class ConnectorMemberPolicyStore(
         key: ConnectorAccountKey,
         latest: PendingMemberPolicy,
         fatalAccessOrMissing: Boolean,
+        unconfirmed: Boolean,
     ): Boolean {
         while (true) {
             val state = mutable.value
@@ -307,7 +320,9 @@ class ConnectorMemberPolicyStore(
             }
             val failure =
                 if (authorized() && canReportPolicyFailure(key.target)) {
-                    FeedbackReceipt(ConnectorPolicyFailure(key.target, key.connectionId))
+                    FeedbackReceipt(
+                        ConnectorPolicyFailure(key.target, key.connectionId, unconfirmed),
+                    )
                 } else null
             val next =
                 state.copy(

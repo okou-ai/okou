@@ -76,10 +76,19 @@ impl NetworkHttpEntry {
     /// (such as `oauth2.googleapis.com/token` or unlisted paths rejected with
     /// `action == "DENY"` before auth) never attempt token refresh and do not
     /// supersede an earlier auth diagnostic.
-    fn is_antigravity_credentialed_request(&self, url: &url::Url) -> bool {
+    fn is_antigravity_auth_outcome(&self, url: &url::Url) -> bool {
         if self.action.as_deref() == Some("DENY")
             || url.scheme() != "https"
             || url.port_or_known_default() != Some(443)
+        {
+            return false;
+        }
+        // AGY can retry as soon as it receives the translated headers. The
+        // first request may log its intermediate 401 after that attempt ends.
+        if self.status == 401
+            && self.firewall_error.as_deref() == Some("antigravity_oauth_retry")
+            && self.firewall_name.as_deref()
+                == Some(ProviderNetworkAuthKind::Antigravity.firewall_name())
         {
             return false;
         }
@@ -101,7 +110,7 @@ impl NetworkHttpEntry {
     fn matches_target(&self, kind: ProviderNetworkAuthKind, url: &url::Url) -> bool {
         match kind {
             ProviderNetworkAuthKind::Codex => self.is_codex_workspace_discovery(url),
-            ProviderNetworkAuthKind::Antigravity => self.is_antigravity_credentialed_request(url),
+            ProviderNetworkAuthKind::Antigravity => self.is_antigravity_auth_outcome(url),
         }
     }
 
@@ -192,9 +201,8 @@ async fn read_provider_network_auth_failure(
         return Ok(None);
     }
 
-    // A bounded suffix may start inside a row. Only complete JSONL rows written
-    // by the proxy can supply evidence; an unfinished suffix cannot establish
-    // the latest outcome, and captured bodies are never interpreted.
+    // The bounded read can start mid-row. Only complete proxy records
+    // establish the latest authentication outcome.
     let mut classified = None;
     for line in bytes
         .split_inclusive(|byte| *byte == b'\n')

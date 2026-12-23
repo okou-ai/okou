@@ -5,7 +5,6 @@ import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/ru
 import { http, HttpResponse } from "msw";
 import { vi } from "vitest";
 import type { AppRouter } from "@okouai/api-contracts/contracts/trpc-contract";
-import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { mockClaudeCodeTokenEndpoint } from "./api-bdd-auth-device";
 import { createChatFilesBddApi } from "./api-bdd-chat-files";
 import { mockClerkUsers } from "./clerk-users";
@@ -419,8 +418,6 @@ export function createRunsApi(context: TestContext) {
       readonly model?: string | null;
       /** Continue an existing thread, which resumes its runtime session. */
       readonly threadId?: string;
-      /** Request staff-only network body capture for the run. */
-      readonly captureNetworkBodies?: boolean;
     },
   ) {
     const chat = createChatFilesBddApi(context);
@@ -433,16 +430,12 @@ export function createRunsApi(context: TestContext) {
         clientEventId,
         ...(body.model === undefined ? {} : { model: body.model }),
         ...(threadId === undefined ? {} : { threadId }),
-        ...(body.captureNetworkBodies === undefined
-          ? {}
-          : { captureNetworkBodies: body.captureNetworkBodies }),
       },
       [201],
     );
     if (sent.status !== 201) {
       throw new Error("Expected the Thread run send to be accepted");
     }
-    await flushApiTasksForTest();
     const { events } = await chat.listThreadEvents(actor, sent.body.threadId);
     const bound = events.find((event) => {
       return event.revokesEventId === clientEventId;
@@ -464,7 +457,7 @@ export function createRunsApi(context: TestContext) {
   }
 
   /**
-   * A Thread send the background pick rejects: no run is created and the
+   * A Thread send the pick rejects: no run is created and the
    * thread records the rejection error on the revoked input.
    */
   async function readThreadRunRejection(
@@ -473,7 +466,6 @@ export function createRunsApi(context: TestContext) {
       readonly prompt: string;
       /** Null selects Auto. */
       readonly model?: string | null;
-      readonly captureNetworkBodies?: boolean;
     },
   ): Promise<string | undefined> {
     const chat = createChatFilesBddApi(context);
@@ -484,16 +476,12 @@ export function createRunsApi(context: TestContext) {
         prompt: body.prompt,
         clientEventId,
         ...(body.model === undefined ? {} : { model: body.model }),
-        ...(body.captureNetworkBodies === undefined
-          ? {}
-          : { captureNetworkBodies: body.captureNetworkBodies }),
       },
       [201],
     );
     if (sent.status !== 201) {
       throw new Error("Expected the Thread send to be queued without a run");
     }
-    await flushApiTasksForTest();
     const { events } = await chat.listThreadEvents(actor, sent.body.threadId);
     const rejection = events.find((event) => {
       return event.revokesEventId === clientEventId;
@@ -914,8 +902,7 @@ export function createRunsApi(context: TestContext) {
         });
     },
 
-    async nextReceivedExecution(group: string) {
-      await flushApiTasksForTest();
+    nextReceivedExecution(group: string) {
       const entry = [...executionInputs(context).values()].find((entry) => {
         return entry.group === group && !entry.observed;
       });
@@ -923,17 +910,16 @@ export function createRunsApi(context: TestContext) {
         throw new Error(`No unobserved execution was dispatched to ${group}`);
       }
       entry.observed = true;
-      return entry.envelope.executionContext;
+      return Promise.resolve(entry.envelope.executionContext);
     },
 
-    async executionInput(runId: string) {
-      await flushApiTasksForTest();
+    executionInput(runId: string) {
       const entry = executionInputs(context).get(runId);
       if (!entry) {
         throw new Error(`Run ${runId} was not directly dispatched`);
       }
       entry.observed = true;
-      return entry.envelope.executionContext;
+      return Promise.resolve(entry.envelope.executionContext);
     },
 
     async readRunnerCancellation(

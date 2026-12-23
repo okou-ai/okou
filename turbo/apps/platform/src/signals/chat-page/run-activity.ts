@@ -284,10 +284,10 @@ function createActivityPanel(
       }
       const computers = await get(computers$);
       return (await get(remoteDeviceDirectory$)).flatMap((device) => {
-        const desktop = device.connections.find((c) => {
-          return c.kind === "desktop" && ids.includes(c.id);
+        const connection = device.connections.find((c) => {
+          return ids.includes(c.id);
         });
-        const computer = desktop && computers.get(desktop.id);
+        const computer = connection && computers.get(connection.id);
         return computer ? [computer] : [];
       });
     });

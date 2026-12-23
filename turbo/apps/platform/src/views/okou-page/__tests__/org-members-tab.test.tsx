@@ -9,6 +9,9 @@ import type {
   OrgRole,
 } from "@okouai/api-contracts/contracts/org-members";
 import { initSentry } from "../../../lib/sentry.ts";
+import { SESSION_TOKEN_EXPIRED_HEADER } from "@okouai/api-contracts/contracts/client-headers";
+import { HttpResponse } from "msw";
+import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import {
   billingUsagePackManagementContract,
   billingUsagePackCatalogContract,
@@ -234,6 +237,42 @@ test.each([
     });
   },
 );
+test("an expired invitation preserves the recipient until the admin explicitly resubmits", async () => {
+  roster();
+  directInvites("pro");
+  const tokens: (string | null)[] = [];
+  context.mocks.http.post(
+    "*" + orgInviteContract.invite.path,
+    ({ request }) => {
+      tokens.push(request.headers.get("authorization"));
+      if (tokens.length === 1) {
+        mockedClerk.sessionGetToken.mockResolvedValue("renewed");
+        return HttpResponse.json(
+          { error: { code: "UNAUTHORIZED", message: "Not authenticated" } },
+          { status: 401, headers: { [SESSION_TOKEN_EXPIRED_HEADER]: "1" } },
+        );
+      }
+      return HttpResponse.json({ message: "Invited" });
+    },
+  );
+  await people();
+  const form = await inviteForm();
+  const address = within(form).getByPlaceholderText("email@example.com");
+  const email = "new@foundry.org";
+  await fill(address, email);
+  const send = await action("Send invitation", form);
+  click(send);
+  await waitFor(() => {
+    expect(tokens).toHaveLength(1);
+    expect(send).toBeEnabled();
+  });
+  expect(address).toHaveValue(email);
+  expect(tokens).toStrictEqual(["Bearer test-token"]);
+  click(send);
+  await screen.findByText("Invitation sent to " + email);
+  expect(tokens).toStrictEqual(["Bearer test-token", "Bearer renewed"]);
+});
+
 test("org-members-tab-029 A rate-limited revocation keeps the invitation pending until the admin retries", async () => {
   roster();
   const sentry = context.mocks.sentry();

@@ -1,6 +1,9 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package ai.okou.android.updates
 
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RequiredUpdate
+import ai.okou.android.api.httpError
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -15,7 +18,43 @@ import org.junit.Test
 private const val installedVersion = "0.12.0"
 private const val tenMinutes = 600_000L
 
-@OptIn(ExperimentalCoroutinesApi::class)
+internal fun TestScope.createOwner(
+    service: ControlledUpdates,
+    store: MemoryUpdateStore = MemoryUpdateStore(),
+) =
+    AppUpdates(
+        service,
+        store,
+        installedVersion,
+        35,
+        StandardTestDispatcher(testScheduler),
+        now = { 1_000_000L + testScheduler.currentTime },
+        clock = testScheduler.timeSource,
+    )
+
+internal fun TestScope.advanceClockBy(milliseconds: Long) {
+    advanceTimeBy(milliseconds)
+    runCurrent()
+}
+
+internal val AppUpdates.ui
+    get() = state.value
+
+internal fun TestScope.startWindow(owner: AppUpdates) {
+    owner.windowStarted()
+    runCurrent()
+}
+
+internal fun TestScope.requireNow(owner: AppUpdates, minimum: String) {
+    owner.requireUpdate(RequiredUpdate(minimum))
+    runCurrent()
+}
+
+internal fun TestScope.release(gate: CompletableDeferred<Unit>) {
+    val _ = gate.complete(Unit)
+    runCurrent()
+}
+
 class AppUpdateDiscoveryTest {
     @Test
     fun restoredSuccessWaitsTheRemainingTimeAndVisibleChecksRepeatFromCompletion() = runTest {
@@ -25,10 +64,9 @@ class AppUpdateDiscoveryTest {
                 response = UpdateInfo(null, updateRelease(installedVersion))
             }
         createOwner(original, store).use { owner ->
-            owner.windowStarted()
-            runCurrent()
+            startWindow(owner)
             assertEquals(1, original.checks)
-            assertEquals(UpdateCheck.Checked, owner.state.value.check)
+            assertEquals(UpdateCheck.Checked, owner.ui.check)
         }
         advanceClockBy(240_000)
 
@@ -38,24 +76,23 @@ class AppUpdateDiscoveryTest {
             owner.windowStarted()
             advanceClockBy(359_999)
             assertEquals(0, service.checks)
-            assertEquals(UpdateCheck.Checked, owner.state.value.check)
+            assertEquals(UpdateCheck.Checked, owner.ui.check)
 
             advanceClockBy(1)
             assertEquals(1, service.checks)
-            assertEquals(UpdateCheck.Checking, owner.state.value.check)
-            assertEquals(installedVersion, owner.state.value.displayedRelease?.version)
+            assertEquals(UpdateCheck.Checking, owner.ui.check)
+            assertEquals(installedVersion, owner.ui.displayedRelease?.version)
             advanceClockBy(60_000)
-            discovery.complete(Unit)
-            runCurrent()
-            assertEquals("0.13.0", owner.state.value.displayedRelease?.version)
-            assertTrue(owner.state.value.canDownload)
+            release(discovery)
+            assertEquals("0.13.0", owner.ui.displayedRelease?.version)
+            assertTrue(owner.ui.canDownload)
 
             service.response = UpdateInfo(null, updateRelease("0.14.0"))
             advanceClockBy(tenMinutes - 1)
             assertEquals(1, service.checks)
             advanceClockBy(1)
             assertEquals(2, service.checks)
-            assertEquals("0.14.0", owner.state.value.displayedRelease?.version)
+            assertEquals("0.14.0", owner.ui.displayedRelease?.version)
         }
     }
 
@@ -66,8 +103,7 @@ class AppUpdateDiscoveryTest {
             runCurrent()
             assertEquals(0, service.checks)
 
-            owner.windowStarted()
-            runCurrent()
+            startWindow(owner)
             assertEquals(1, service.checks)
             owner.windowStarted()
             owner.windowStopped()
@@ -79,8 +115,7 @@ class AppUpdateDiscoveryTest {
             advanceClockBy(tenMinutes * 3)
             assertEquals(2, service.checks)
 
-            owner.windowStarted()
-            runCurrent()
+            startWindow(owner)
             assertEquals(3, service.checks)
             owner.windowStopped()
             owner.windowStarted()
@@ -96,15 +131,12 @@ class AppUpdateDiscoveryTest {
         val initialization = CompletableDeferred<Unit>()
         val service = ControlledUpdates().apply { heldInitialization = initialization }
         createOwner(service).use { owner ->
-            owner.windowStarted()
-            runCurrent()
+            startWindow(owner)
             owner.windowStopped()
-            initialization.complete(Unit)
-            runCurrent()
+            release(initialization)
             assertEquals(0, service.checks)
 
-            owner.windowStarted()
-            runCurrent()
+            startWindow(owner)
             assertEquals(1, service.checks)
         }
     }
@@ -113,21 +145,19 @@ class AppUpdateDiscoveryTest {
     fun activeRoundFinishesItsRetriesWhileHiddenAndRetainsTheNewDeadline() = runTest {
         val service = ControlledUpdates().apply { timeoutCheck = true }
         createOwner(service).use { owner ->
-            owner.windowStarted()
-            runCurrent()
-            assertEquals(UpdateCheck.Waiting, owner.state.value.check)
+            startWindow(owner)
+            assertEquals(UpdateCheck.Waiting, owner.ui.check)
             owner.windowStopped()
             advanceClockBy(3_000)
             assertEquals(2, service.checks)
 
-            owner.windowStarted()
-            runCurrent()
+            startWindow(owner)
             assertEquals(2, service.checks)
             owner.windowStopped()
             service.timeoutCheck = false
             advanceClockBy(3_000)
             assertEquals(3, service.checks)
-            assertEquals(UpdateCheck.Checked, owner.state.value.check)
+            assertEquals(UpdateCheck.Checked, owner.ui.check)
 
             advanceClockBy(240_000)
             owner.windowStarted()
@@ -146,16 +176,16 @@ class AppUpdateDiscoveryTest {
             val store = MemoryUpdateStore(UpdateRecord(installedVersion, known, checkedAt = 1))
             val service =
                 ControlledUpdates().apply {
-                    checkRejection = ApiFailure.Http(429, null, null, null)
+                    checkRejection = httpError(429)
                 }
             createOwner(service, store).use { owner ->
                 owner.windowStarted()
                 advanceClockBy(3_000)
                 assertEquals(2, service.checks)
-                service.checkRejection = ApiFailure.Http(429, null, null, retryAfter)
+                service.checkRejection = httpError(429, retryAfter = retryAfter)
                 advanceClockBy(3_000)
                 assertEquals(3, service.checks)
-                assertEquals(UpdateCheck.Failed, owner.state.value.check)
+                assertEquals(UpdateCheck.Failed, owner.ui.check)
 
                 service.checkRejection = null
                 service.response = UpdateInfo(null, updateRelease("0.14.0"))
@@ -163,14 +193,14 @@ class AppUpdateDiscoveryTest {
                 owner.windowStarted()
                 advanceClockBy(nextDelay - 1)
                 assertEquals(3, service.checks)
-                assertEquals(UpdateCheck.Failed, owner.state.value.check)
-                assertEquals(known.release, owner.state.value.displayedRelease)
-                assertTrue(owner.state.value.canDownload)
+                assertEquals(UpdateCheck.Failed, owner.ui.check)
+                assertEquals(known.release, owner.ui.displayedRelease)
+                assertTrue(owner.ui.canDownload)
 
                 advanceClockBy(1)
                 assertEquals(4, service.checks)
-                assertEquals(UpdateCheck.Checked, owner.state.value.check)
-                assertEquals(service.response.release, owner.state.value.displayedRelease)
+                assertEquals(UpdateCheck.Checked, owner.ui.check)
+                assertEquals(service.response.release, owner.ui.displayedRelease)
             }
         }
     }
@@ -186,13 +216,11 @@ class AppUpdateDiscoveryTest {
         val initialization = CompletableDeferred<Unit>()
         val service = ControlledUpdates().apply { heldInitialization = initialization }
         createOwner(service, MemoryUpdateStore(saved)).use { owner ->
-            owner.windowStarted()
-            runCurrent()
+            startWindow(owner)
             owner.check()
-            initialization.complete(Unit)
-            runCurrent()
-            assertEquals(UpdateCheck.Checked, owner.state.value.check)
-            assertEquals(service.response.release, owner.state.value.candidate)
+            release(initialization)
+            assertEquals(UpdateCheck.Checked, owner.ui.check)
+            assertEquals(service.response.release, owner.ui.candidate)
             assertEquals(1, service.checks)
         }
     }
@@ -211,31 +239,11 @@ class AppUpdateDiscoveryTest {
             ControlledUpdates().apply { response = UpdateInfo(null, updateRelease("0.14.0")) }
         createOwner(service, MemoryUpdateStore(saved)).use { owner ->
             runCurrent()
-            assertTrue(owner.state.value.required)
+            assertTrue(owner.ui.required)
             assertEquals(0, service.checks)
-            owner.windowStarted()
-            runCurrent()
+            startWindow(owner)
             assertEquals(1, service.checks)
-            assertTrue(owner.state.value.canDownload)
+            assertTrue(owner.ui.canDownload)
         }
-    }
-
-    private fun TestScope.createOwner(
-        service: ControlledUpdates,
-        store: MemoryUpdateStore = MemoryUpdateStore(),
-    ) =
-        AppUpdates(
-            service,
-            store,
-            installedVersion,
-            35,
-            StandardTestDispatcher(testScheduler),
-            now = { 1_000_000L + testScheduler.currentTime },
-            clock = testScheduler.timeSource,
-        )
-
-    private fun TestScope.advanceClockBy(milliseconds: Long) {
-        advanceTimeBy(milliseconds)
-        runCurrent()
     }
 }

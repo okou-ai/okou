@@ -83,17 +83,30 @@ fun rememberPaneReadFeedback(
     extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
 ): SnackbarHostState {
     val interactive = rememberDestinationResumed()
-    val snackbar = remember(announcements) { SnackbarHostState() }
+    // A pane can receive its model's read announcements after a switch error is already visible.
+    val snackbar = remember { SnackbarHostState() }
     if (retainOrders != null) {
         SideEffect { if (interactive) announcements.retain(retainOrders) }
     }
+    PaneReadFeedback(snackbar, announcements, notices, extraErrors)
+    WorkspaceFeedbackTimeout(snackbar)
+    return snackbar
+}
+
+/** Present read errors on a pane whose host and timeout outlive its loaded content. */
+@Composable
+fun PaneReadFeedback(
+    snackbar: SnackbarHostState,
+    announcements: PaneReadAnnouncements,
+    notices: List<PaneReadNotice>,
+    extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?>,
+) {
     announcements.RetireOnExit(notices.map { it.order })
     PaneFeedback(
         notices.mapNotNull { paneReadError(it.order, it.message, announcements, snackbar) } +
             extraErrors(snackbar),
+        snackbar = snackbar,
     )
-    WorkspaceFeedbackTimeout(snackbar)
-    return snackbar
 }
 
 @Composable
@@ -144,11 +157,16 @@ fun PaneReadSnackbarHost(
 @Composable
 fun PaneFeedback(
     errors: List<PaneFeedbackError?>,
+    snackbar: SnackbarHostState? = null,
     undo: (@Composable () -> Unit)? = null,
     result: (@Composable () -> Unit)? = null,
 ) {
     if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
-    val firstError = errors.filterNotNull().minByOrNull { it.order }
+    val workspaceError = snackbar?.let { LocalWorkspaceFeedbackRequest.current?.queuedError(it) }
+    val firstError =
+        errors.fold(workspaceError) { first, error ->
+            if (error != null && (first == null || error.order < first.order)) error else first
+        }
     when {
         firstError != null -> key(firstError.order) { firstError.present() }
         undo != null -> undo()

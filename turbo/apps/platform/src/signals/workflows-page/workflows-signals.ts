@@ -208,10 +208,6 @@ export const currentWorkflowId$ = computed((get): string | null => {
   return typeof workflowId === "string" ? workflowId : null;
 });
 
-const internalWorkflowDetailActiveTab$ =
-  state<WorkflowDetailTab>("automations");
-
-const internalSelectedFilePath$ = state<string | null>(null);
 const internalWorkflowActionDialog$ = state<WorkflowDetailActionDialog>(null);
 const internalWorkflowDemoteConfirmOpen$ = state<boolean>(false);
 const internalWorkflowFileDraft$ = state<WorkflowDetailFileDraft | null>(null);
@@ -445,8 +441,11 @@ export const resetWorkflowMetadataForm$ = command(({ set }) => {
 
 export const resetWorkflowDetailUiState$ = command(({ set }) => {
   set(selectGmailEnable$, null);
-  set(internalWorkflowDetailActiveTab$, "automations");
-  set(internalSelectedFilePath$, null);
+  set(internalWorkflowDemoteConfirmOpen$, false);
+  set(internalWorkflowAutomationPickerOpen$, false);
+  set(internalWorkflowAutomationPickerCategory$, "schedule");
+  set(internalWorkflowWebhookUpgradeDialogSource$, null);
+  set(internalRevealWebhookSecretAutomationId$, null);
   set(internalWorkflowActionDialog$, null);
   set(internalWorkflowFileDraft$, null);
   set(internalWorkflowFileEditorRevision$, 0);
@@ -469,26 +468,16 @@ export const setWorkflowRecapStepsExpanded$ = command(
 );
 
 export const workflowDetailActiveTab$ = computed((get) => {
-  const route = get(activeRoute$);
-  if (isWorkflowDetailRouteKey(route)) {
-    return workflowDetailTabFromRoute(route);
-  }
-  return get(internalWorkflowDetailActiveTab$);
+  return workflowDetailTabFromRoute(get(activeRoute$));
 });
 
 export const setWorkflowDetailActiveTab$ = command(
   ({ get, set }, tab: WorkflowDetailTab) => {
-    set(internalWorkflowDetailActiveTab$, tab);
     const workflowId = get(currentWorkflowId$);
     if (!workflowId) {
       return;
     }
-    set(
-      replacePathSilently$,
-      WORKFLOW_DETAIL_TAB_ROUTES[tab],
-      { workflowId },
-      new URLSearchParams(),
-    );
+    set(replacePathSilently$, WORKFLOW_DETAIL_TAB_ROUTES[tab], { workflowId });
   },
 );
 
@@ -585,6 +574,21 @@ export const setWorkflowWebhookUpgradeDialogOpen$ = command(
   },
 );
 
+export const chooseWorkflowAutomation$ = command(
+  (
+    { set },
+    kind: Exclude<WorkflowAutomationCreateDialog, null>,
+    webhookTierEligible: boolean,
+  ) => {
+    set(setWorkflowAutomationPickerOpen$, false);
+    if (kind === "webhook" && !webhookTierEligible) {
+      set(setWorkflowWebhookUpgradeDialogOpen$, true);
+      return;
+    }
+    set(setWorkflowAutomationCreateDialog$, kind);
+  },
+);
+
 export const upgradeForWorkflowWebhooks$ = command(
   async ({ set }, signal: AbortSignal): Promise<void> => {
     set(internalWorkflowWebhookUpgradeDialogSource$, null);
@@ -616,10 +620,7 @@ export const patchAutomationFormDraft$ = command(
 
 /** The supplementary file selected in the detail viewer, or null. */
 export const selectedWorkflowFilePath$ = computed((get) => {
-  return (
-    get(searchParams$).get(WORKFLOW_DETAIL_FILE_PARAM) ??
-    get(internalSelectedFilePath$)
-  );
+  return get(searchParams$).get(WORKFLOW_DETAIL_FILE_PARAM);
 });
 
 const internalWorkflowFileInput$ = state<HTMLInputElement | null>(null);
@@ -653,8 +654,6 @@ export const scrollTargetedWorkflowAutomationIntoViewRef$ = onRef(
 
 export const setSelectedWorkflowFilePath$ = command(
   ({ get, set }, path: string | null) => {
-    set(internalSelectedFilePath$, path);
-    set(internalWorkflowDetailActiveTab$, "instructions");
     const workflowId = get(currentWorkflowId$);
     if (!workflowId) {
       return;

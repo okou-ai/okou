@@ -1,12 +1,17 @@
+import { routeSessionChanged$ } from "./route.ts";
+import { setupProjectGit$ } from "./projects/project-git-workspace.ts";
 import { command } from "ccstate";
-import { clerk$, clerkUser$, setupClerk$ } from "./auth.ts";
+import { clerk$, clerkUser$, setupClerk$, type SessionChange } from "./auth.ts";
 import {
   setupChatDatabaseRealtime$,
   startChatEventWarming$,
 } from "./chat-database/realtime.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
 import { initializeChatThreadEventSource$ } from "./chat-page/chat-thread-event-sourcing.ts";
-import { setupUserModelsRealtime$ } from "./external/user-models.ts";
+import {
+  invalidateUserModels$,
+  setupUserModelsRealtime$,
+} from "./external/user-models.ts";
 import { setupBillingRealtime$ } from "./okou-page/billing.ts";
 import { subscribeAgentPhoneChanged$ } from "./okou-page/agentphone.ts";
 import { subscribeCustomTemplatesChanged$ } from "./okou-page/custom-template-library.ts";
@@ -15,7 +20,10 @@ import { setupGetStartedRewards$ } from "./okou-page/get-started.ts";
 import { subscribeSlackChanged$ } from "./okou-page/slack.ts";
 import { subscribePresentationTemplatesChanged$ } from "./okou-page/presentation-template-library.ts";
 import { subscribePermissionUpdate$ } from "./permission-allow/permission-allow-signals.ts";
-import { closeNodeTunnelsOnExit$ } from "./node-tunnel-transport.ts";
+import {
+  closeNodeTunnelsOnExit$,
+  releaseSessionTunnels$,
+} from "./node-tunnel-transport.ts";
 import { initializeProjectEventSource$ } from "./projects/projects.ts";
 import { subscribeProjectArtifactCandidates$ } from "./projects/project-artifact-realtime.ts";
 import { setupRealtime$ } from "./realtime.ts";
@@ -40,13 +48,22 @@ const runAppRealtimeDaemons$ = command(
     set(setupUserModelsRealtime$, signal);
     set(subscribeCustomTemplatesChanged$, signal);
     set(subscribeProjectArtifactCandidates$, signal);
+    set(setupProjectGit$, signal);
   },
 );
+
+const onSessionChanged$ = command(({ set }, change: SessionChange) => {
+  set(invalidateUserModels$);
+  if (change !== "initial") {
+    set(releaseSessionTunnels$);
+    set(routeSessionChanged$, change === "renewed");
+  }
+});
 
 const initializeAuthenticatedRealtime$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
     const [, user] = await Promise.all([
-      set(setupClerk$, signal),
+      set(setupClerk$, onSessionChanged$, signal),
       get(clerkUser$),
     ]);
     signal.throwIfAborted();

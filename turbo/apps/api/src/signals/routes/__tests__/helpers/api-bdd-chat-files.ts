@@ -66,7 +66,6 @@ import type {
   ServerInferRequest,
 } from "@okouai/api-contracts/contracts/trpc-contract";
 import { setupAppWithRoutes } from "../../../../__tests__/test-app";
-import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import {
   buildArtifactKey,
@@ -119,7 +118,6 @@ type BddSendEventBody =
       readonly clientEventId?: string;
       readonly chatThreadSortEventId?: string;
       readonly realAgentInPreview?: boolean;
-      readonly captureNetworkBodies?: boolean;
       readonly revokesEventId?: string;
       readonly sourceRunId?: string;
       readonly sourceEventId?: string;
@@ -1277,7 +1275,7 @@ export function createChatFilesBddApi(context: TestContext) {
     },
 
     /**
-     * Send a prompt and return the run its background pick launched. A send
+     * Send a prompt and return the run its pick launched. A send
      * only enqueues; the launched run is read from the input's run-bound
      * replacement once background work has finished.
      */
@@ -1300,7 +1298,6 @@ export function createChatFilesBddApi(context: TestContext) {
       if (sent.status !== 201) {
         throw new Error("Expected the chat send to be accepted");
       }
-      await flushApiTasksForTest();
       const { events } = await this.listThreadEvents(actor, sent.body.threadId);
       const launched = events.find((event) => {
         return (
@@ -1670,9 +1667,6 @@ export function createChatFilesBddApi(context: TestContext) {
                 ...(body.realAgentInPreview === undefined
                   ? {}
                   : { realAgentInPreview: body.realAgentInPreview }),
-                ...(body.captureNetworkBodies === undefined
-                  ? {}
-                  : { captureNetworkBodies: body.captureNetworkBodies }),
                 ...(body.revokesEventId === undefined
                   ? {}
                   : { revokesEventId: body.revokesEventId }),

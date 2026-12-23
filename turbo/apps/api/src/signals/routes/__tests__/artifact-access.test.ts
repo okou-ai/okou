@@ -18,7 +18,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactFavoritesRoutes } from "../artifact-favorites";
@@ -591,7 +590,6 @@ describe("Unified artifact access API", () => {
         return entry.userId;
       }),
     ).toStrictEqual([peerB.userId, outsider.userId]);
-    await flushApiTasksForTest();
   });
 
   it("claims a private file invitation only after verified-email sign-in and preserves the edited role", async () => {
@@ -707,7 +705,6 @@ describe("Unified artifact access API", () => {
       }),
       [404],
     );
-    await flushApiTasksForTest();
     expect(deliveries()).toContainEqual(
       expect.objectContaining({ to: recipient.email }),
     );
@@ -760,7 +757,6 @@ describe("Unified artifact access API", () => {
       }),
       [404],
     );
-    await flushApiTasksForTest();
   });
 
   it("does not give an external viewer the workspace's inherited editor role", async () => {
@@ -824,7 +820,6 @@ describe("Unified artifact access API", () => {
       }),
       [404],
     );
-    await flushApiTasksForTest();
   });
 
   it("revokes pending invitations before registration without granting access later", async () => {
@@ -868,7 +863,6 @@ describe("Unified artifact access API", () => {
       [200],
     );
     expect(list.body).toMatchObject({ shares: [], invitations: [] });
-    await flushApiTasksForTest();
   });
 
   it("allows an external recipient to claim and view a private hosted site, then honors revocation", async () => {
@@ -930,7 +924,6 @@ describe("Unified artifact access API", () => {
       }),
       [404],
     );
-    await flushApiTasksForTest();
   });
 
   it("pf-162 unified artifact visibility and shares manage hosted-site artifacts end-to-end", async () => {
@@ -1014,7 +1007,6 @@ describe("Unified artifact access API", () => {
     );
     expect(readPublic.body.visibility).toBe("public");
     expect(readPublic.body.shareUrl).toBeTruthy();
-    await flushApiTasksForTest();
   });
 
   it("pf-165 addShare returns 404 for unowned or missing artifacts before membership lookup or quota", async () => {
@@ -1059,7 +1051,6 @@ describe("Unified artifact access API", () => {
     expect(missingStatus.status).toBe(404);
     expect(foreignStatus.status).toBe(404);
     expect(ownShare.body.share.userId).toBe(peer.userId);
-    await flushApiTasksForTest();
   });
 
   it("pf-171 unified artifact visibility controls file artifacts and reflects immediately in catalog and reference resolution", async () => {

@@ -5,7 +5,6 @@ import ai.okou.android.web.AuthenticatedWebLaunchRequest
 import ai.okou.android.web.AuthenticatedWebSessionScope
 import android.content.ClipData
 import android.content.Intent
-import android.os.Looper
 import androidx.activity.ComponentDialog
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
@@ -22,23 +21,18 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isOff
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -66,15 +60,13 @@ class ConversationRunDebugApplication : TestOkouApplication() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w412dp-h780dp",
     application = ConversationRunDebugApplication::class,
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
-    @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
+internal class ConversationRunDebugRootTest : MainActivityFixture() {
 
     private val app
         get() = compose.activity.application as ConversationRunDebugApplication
@@ -96,21 +88,14 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
         text: String,
         run: String?,
         id: String = eventId(seq.toInt()),
-    ) =
-        historyEventWire(
-            id,
-            seq,
-            type = "input.prompt",
-            payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
-            run = run,
-        )
+    ) = promptEventWire(id, seq, text, run = run)
 
     private fun replyEvent(
         seq: Long,
         content: String,
         run: String?,
         id: String = eventId(seq.toInt()),
-    ) = historyEventWire(id, seq, payload = """{"content":${JsonPrimitive(content)}}""", run = run)
+    ) = replyEventWire(id, seq, content, run = run)
 
     private fun terminalEvent(
         seq: Long,
@@ -326,8 +311,7 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
         awaitAndClickText("Feature switches", scroll = true)
         awaitAndClickText("_debug", scroll = true)
         awaitAndClickText("Turn off")
-        compose.waitUntil("Disabling _debug settles", 10_000) {
-            shadowOf(Looper.getMainLooper()).idle()
+        waitMainIdle("Disabling _debug settles") {
             ready().settings.uiState.value.conversationOptions.value?.debug == false
         }
         waitExists(hasText("Default model"))
@@ -339,8 +323,7 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
     @Test
     fun debugSwitchEnabledShowsRunDebugLinkDuringProcessingAndTransitionsWithoutDuplicates() {
         val liveRunId = "44444444-4444-4444-8444-444444444444"
-        val longPrompt = (1..24).joinToString("\\n") { "Processing prompt line $it" }
-        val prompt = promptEvent(1, longPrompt, liveRunId)
+        val prompt = promptEvent(1, multilinePrompt("Processing prompt"), liveRunId)
         openDebugChat(
             expected = hasText(str(R.string.conversation_processing)),
             events = listOf(prompt),
@@ -361,10 +344,7 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
 
         // First streamed reply arrives: action ownership moves from activity row to reply with zero
         // duplicate action bars and keeps actions above the live activity row.
-        app.transport.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(prompt, replyEvent(2, "First streamed reply", liveRunId)),
-        )
+        app.transport.setChatHistory(prompt, replyEvent(2, "First streamed reply", liveRunId))
         compose.runOnIdle { ready().chats.history.invalidate(CHAT_PERSONAL) }
         waitExists(hasText("First streamed reply"))
 
@@ -386,10 +366,9 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
     @Test
     fun debugSwitchDisabledHidesActionBarDuringProcessingTurn() {
         val liveRunId = "55555555-5555-4555-8555-555555555555"
-        val longPrompt = (1..24).joinToString("\\n") { "Working quietly line $it" }
         openDebugChat(
             expected = hasText(str(R.string.conversation_processing)),
-            events = listOf(promptEvent(1, longPrompt, liveRunId)),
+            events = listOf(promptEvent(1, multilinePrompt("Working quietly"), liveRunId)),
             debugEnabled = false,
         )
 
@@ -570,8 +549,7 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
 
     private fun waitForDebugState(expected: Boolean) {
         val model = ready().settings
-        compose.waitUntil("Debug feature switch settles to $expected", 10_000) {
-            shadowOf(Looper.getMainLooper()).idle()
+        waitMainIdle("Debug feature switch settles to $expected") {
             app.settings.featureSwitchReads.get() > 0 &&
                 model.uiState.value.conversationOptions.value?.debug == expected
         }

@@ -70,6 +70,7 @@ export interface ChatThreadScrollSignals {
   readonly restoreHiddenLayout$: Command<Promise<void>, [AbortSignal]>;
 }
 
+const MAX_SCROLL_POSITIONS = 100;
 const threadScrollPositions$ = state(new Map<string, ThreadScrollPosition>());
 
 interface ThreadScrollPositionSignals {
@@ -322,7 +323,14 @@ function createRecordThreadScrollPosition(threadId: string) {
     if (position === null) {
       next.delete(threadId);
     } else {
+      next.delete(threadId);
       next.set(threadId, position);
+      if (next.size > MAX_SCROLL_POSITIONS) {
+        const oldest = next.keys().next();
+        if (!oldest.done) {
+          next.delete(oldest.value);
+        }
+      }
     }
     set(threadScrollPositions$, next);
     return true;

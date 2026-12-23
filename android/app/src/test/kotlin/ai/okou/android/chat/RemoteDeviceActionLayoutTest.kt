@@ -5,28 +5,25 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.httpError
 import ai.okou.android.assertDisplayed
 import ai.okou.android.assertMissing
 import ai.okou.android.bounds
 import ai.okou.android.chat.RemoteDeviceAccessTarget as AccessTarget
 import ai.okou.android.chat.RemoteDevicePolicyAction as PolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService as PolicyService
+import ai.okou.android.completeOnExit
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import ai.okou.android.setOkouContent
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitAny
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -122,7 +119,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             val sent = mutableListOf<SendRequestVariant1>()
             val composer = TestChatComposerService { request ->
                 sent += request
-                if (failed) throw ApiFailure.Http(403, null, null, null)
+                if (failed) throw httpError(403)
                 AcceptedInput(threadId)
             }
             return Case(
@@ -555,7 +552,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
     fun failedDirectoryRefreshAfterFollowupFailureExplainsDisabledContinue() {
         val changes = changeFlow()
         var failDirectory = false
-        val composer = TestChatComposerService { throw ApiFailure.Http(503, null, null, null) }
+        val composer = TestChatComposerService { throw httpError(503) }
         val service =
             singleDeviceService({
                 if (failDirectory) throw ApiFailure.IncompatibleResponse()
@@ -635,7 +632,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         val releaseFirstSend = CompletableDeferred<Unit>()
         val releaseRetrySend = CompletableDeferred<Unit>()
         compose.withKeyboardInput {
-            try {
+            completeOnExit(releaseApprove, releaseFirstSend, releaseRetrySend) {
                 val service =
                     singleDeviceService(
                         entry = { device() },
@@ -676,10 +673,6 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
 
                 releaseRetrySend.complete(Unit)
                 text(str(UiR.string.conversation_action_followup_sent)).assertIsDisplayed()
-            } finally {
-                releaseApprove.complete(Unit)
-                releaseFirstSend.complete(Unit)
-                releaseRetrySend.complete(Unit)
             }
         }
     }
@@ -754,7 +747,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         changes: Flow<Unit> = emptyFlow(),
         history: StateFlow<ConversationUiState>? = null,
         dark: Boolean = false,
-    ) {
+    ) =
         compose.setRemoteDeviceCardContent(
             service = service,
             composer = composer,
@@ -767,13 +760,12 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                 LocalConversationActionCards.current?.remoteDeviceActions,
             )
         }
-    }
 
     private fun setNarrowDarkMarkdown(
         service: RemoteDeviceActionService,
         source: String,
         messageId: String,
-    ) {
+    ) =
         compose.setRemoteDeviceCardContent(
             service = service,
             dark = true,
@@ -783,17 +775,15 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         ) {
             ApprovalMarkdown(source, messageId)
         }
-    }
 
     private fun setApprovalMarkdown(
         service: RemoteDeviceActionService,
         source: String,
         messageId: String,
-    ) {
+    ) =
         compose.setRemoteDeviceCardContent(service = service) {
             ApprovalMarkdown(source, messageId)
         }
-    }
 
     @Composable
     private fun ApprovalMarkdown(
@@ -801,12 +791,9 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         messageId: String,
         links: ConversationLinkActions? = null,
     ) {
-        HistoryMarkdown(
+        ActionCardMarkdown(
             source = source,
-            style = MaterialTheme.typography.bodyLarge,
-            artifacts = null,
             messageId = messageId,
-            artifactTurnKey = messageId,
             links = links,
             actionContext = ConversationActionContext(threadId),
         )

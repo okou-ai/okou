@@ -1,0 +1,624 @@
+import {
+  openToolArtifact$,
+  type ToolPanel,
+} from "../../signals/chat-page/tool-panel.ts";
+import { ChatFeedbackSelection } from "./chat-feedback-selection.tsx";
+import {
+  browserPresence$,
+  browserPanel$,
+} from "../../signals/chat-page/browser-panel.ts";
+import {
+  type MailPanelTarget,
+  closeMailPanel$,
+  backLinkRef$,
+  deleteMailDraft$,
+} from "../../signals/chat-page/mail-panel.ts";
+import { ProjectGitPanel } from "../projects/project-git.tsx";
+
+import { ComputersPanel } from "./computers-panel.tsx";
+import { authenticatedSessionKey$ } from "../../signals/auth.ts";
+import type { UIEvent as ReactUIEvent } from "react";
+import { ArrowLeft, ExternalLink, Maximize, Minimize, X } from "lucide-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useLoadableSet } from "ccstate-react/experimental";
+import { Button, FullscreenPanel, buttonVariants, cn } from "@okouai/ui";
+import { useTranslation } from "react-i18next";
+
+import { numberFormat$ } from "../../signals/locale-formatters.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { detach, Reason } from "../../signals/utils.ts";
+import { openThreadArtifacts$ } from "../../signals/chat-page/panel-coordinator.ts";
+import type { ThreadPanelTarget } from "../../signals/chat-page/thread-panel.ts";
+import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
+import {
+  ArtifactCatalogEmpty,
+  ArtifactCatalogError,
+  ArtifactCatalogGrid,
+  ArtifactCatalogSkeleton,
+} from "../artifacts-page/artifact-catalog-grid.tsx";
+import { BrowserSessionSidebar } from "./browser-session-sidebar.tsx";
+import { BrowserPresence } from "./browser-presence.tsx";
+import { MailDraftPanel } from "./mail-draft-panel.tsx";
+import { MailDraftBatchPanel } from "./mail-draft-batch.tsx";
+import { ThreadMailLink } from "./thread-mail.tsx";
+import { artifactSidebarSyncTarget } from "./artifact-actions.tsx";
+import {
+  ArtifactSidebar,
+  ArtifactSidebarContent,
+} from "./artifact-sidebar.tsx";
+import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
+
+// ---------------------------------------------------------------------------
+// Thread-owned utility panel content.
+//
+// The outer PageLayout owns width, resize, and the responsive
+// split. This module chooses among the mutually exclusive bodies and
+// routes Close/Back/fullscreen into the owning thread's `sidebar` signals.
+// ---------------------------------------------------------------------------
+
+const ARTIFACT_AUTO_LOAD_THRESHOLD_PX = 800;
+
+function useOpenThreadArtifacts(thread: ToolPanel): () => void {
+  const open = useSet(openThreadArtifacts$);
+  return () => {
+    open(thread.threadId);
+  };
+}
+
+export function ThreadPanelHeader({
+  title,
+  fullscreen,
+  onToggleFullscreen,
+  onBack,
+  onClose,
+  closeLabel,
+  separated = true,
+}: {
+  readonly title: string;
+  readonly fullscreen?: boolean;
+  readonly onToggleFullscreen?: () => void;
+  readonly onBack?: () => void;
+  readonly onClose: () => void;
+  readonly closeLabel?: string;
+  readonly separated?: boolean;
+}) {
+  const { t, i18n } = useTranslation();
+  return (
+    <div
+      className={cn(
+        "flex min-h-14 shrink-0 items-center gap-1 px-4",
+        separated && "border-b border-border/60",
+      )}
+    >
+      {onBack ? (
+        <Button
+          showTooltip
+          type="button"
+          onClick={onBack}
+          aria-label={t(($) => {
+            return $.artifacts.actions.backToArtifacts;
+          })}
+          variant="quiet"
+          size="icon-sm"
+        >
+          <ArrowLeft size={16} />
+        </Button>
+      ) : null}
+      <span className="min-w-0 flex-1 truncate text-sm font-medium">
+        {title}
+      </span>
+      {onToggleFullscreen ? (
+        <Button
+          showTooltip
+          type="button"
+          onClick={onToggleFullscreen}
+          aria-label={
+            fullscreen
+              ? t(($) => {
+                  return $.artifacts.actions.exitFullscreen;
+                })
+              : t(($) => {
+                  return $.artifacts.actions.enterFullscreen;
+                })
+          }
+          data-testid="thread-sidebar-fullscreen-toggle"
+          variant="quiet"
+          size="icon-sm"
+          className="hidden xl:inline-flex"
+        >
+          {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
+        </Button>
+      ) : null}
+      <Button
+        showTooltip
+        type="button"
+        onClick={onClose}
+        aria-label={
+          closeLabel ??
+          t(
+            ($) => {
+              return $.artifacts.actions.closeNamed;
+            },
+            {
+              title: title.toLocaleLowerCase(
+                i18n.resolvedLanguage ?? i18n.language,
+              ),
+            },
+          )
+        }
+        variant="quiet"
+        size="icon-sm"
+      >
+        <X size={16} />
+      </Button>
+    </div>
+  );
+}
+
+function ThreadArtifactsPanel({ thread }: { readonly thread: ToolPanel }) {
+  const { t } = useTranslation();
+  const title = t(($) => {
+    return $.artifacts.sidebar.panelTitle;
+  });
+  const sidebar = thread.panel;
+  const catalogLoadable = useLastLoadable(sidebar.artifactCatalog.catalog$);
+  const fullscreen = useGet(sidebar.fullscreen$);
+  const toggleFullscreen = useSet(sidebar.toggleFullscreen$);
+  const close = useSet(sidebar.close$);
+  const openCatalogArtifact = useSet(openToolArtifact$);
+  const [paging, loadMore] = useLoadableSet(sidebar.artifactCatalog.loadMore$);
+  const viewSignal = useViewSignal();
+  const numberFormat = useGet(numberFormat$);
+
+  // useLastLoadable keeps the previously resolved pages rendered while the
+  // session's background refresh replaces the first page, so reopening the
+  // sidebar never falls back to the skeleton once data exists.
+  const artifacts =
+    catalogLoadable.state === "hasData" ? catalogLoadable.data.artifacts : null;
+  const hasMore =
+    catalogLoadable.state === "hasData" &&
+    catalogLoadable.data.nextCursor !== null;
+
+  const handleScroll = (event: ReactUIEvent<HTMLElement>) => {
+    if (!hasMore || paging.state === "loading") {
+      return;
+    }
+    const viewport = event.currentTarget;
+    const distanceFromBottom =
+      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
+    if (distanceFromBottom > ARTIFACT_AUTO_LOAD_THRESHOLD_PX) {
+      return;
+    }
+    detach(
+      loadMore(viewSignal),
+      Reason.DomCallback,
+      "thread artifacts sidebar paging",
+    );
+  };
+
+  const artifactsContent =
+    artifacts === null ? (
+      catalogLoadable.state === "hasError" ? (
+        <ArtifactCatalogError />
+      ) : (
+        <ArtifactCatalogSkeleton />
+      )
+    ) : artifacts.length === 0 ? (
+      <ArtifactCatalogEmpty />
+    ) : (
+      <ArtifactCatalogGrid
+        artifacts={artifacts}
+        onOpen={(artifactId) => {
+          openCatalogArtifact(artifactId);
+        }}
+      />
+    );
+
+  return (
+    <FullscreenPanel
+      as="aside"
+      fullscreen={fullscreen}
+      className={
+        fullscreen ? "h-viewport max-h-viewport min-h-viewport" : undefined
+      }
+      aria-label={title}
+      data-testid="thread-sidebar-artifacts"
+    >
+      <ThreadPanelHeader
+        title={title}
+        fullscreen={fullscreen}
+        onToggleFullscreen={toggleFullscreen}
+        onClose={close}
+        separated={false}
+      />
+      <div className="shrink-0 border-b border-border/60 px-4 pb-4">
+        <h3 className="flex items-center gap-2 text-sm font-medium">
+          {t(($) => {
+            return $.artifacts.sidebar.panelTitle;
+          })}
+          {artifacts !== null && (
+            <span className="text-xs font-normal tabular-nums text-muted-foreground">
+              {numberFormat.format(artifacts.length)}
+              {hasMore ? "+" : ""}
+            </span>
+          )}
+        </h3>
+      </div>
+      <div
+        onScroll={handleScroll}
+        className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6"
+      >
+        {artifactsContent}
+      </div>
+    </FullscreenPanel>
+  );
+}
+
+export function ThreadArtifactUnavailable({
+  thread,
+}: {
+  readonly thread: ToolPanel;
+}) {
+  const { t } = useTranslation();
+  const close = useSet(thread.panel.close$);
+  const backToArtifacts = useOpenThreadArtifacts(thread);
+  return (
+    <aside
+      aria-label={t(($) => {
+        return $.artifacts.sidebar.singularTitle;
+      })}
+      data-testid="thread-sidebar-artifact-unavailable"
+      className="flex h-full w-full min-h-0 flex-col border-l border-border/60 bg-background xl:border-l-0"
+    >
+      <ThreadPanelHeader
+        title={t(($) => {
+          return $.artifacts.sidebar.singularTitle;
+        })}
+        onBack={backToArtifacts}
+        onClose={close}
+      />
+      <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
+        {t(($) => {
+          return $.artifacts.sidebar.unavailable;
+        })}
+      </div>
+    </aside>
+  );
+}
+
+function ThreadSharedArtifactDetail({
+  title,
+  sharedThreadId,
+  onBack,
+  onClose,
+}: {
+  readonly title: string;
+  readonly sharedThreadId: string;
+  readonly onBack: () => void;
+  readonly onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <aside className="flex h-full w-full min-h-0 flex-col border-l border-border/60 bg-background xl:border-l-0">
+      <ThreadPanelHeader title={title} onBack={onBack} onClose={onClose} />
+      <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+        <a
+          href={`/share/threads/${encodeURIComponent(sharedThreadId)}`}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
+        >
+          <ExternalLink size={16} />
+          {t(($) => {
+            return $.artifacts.sidebar.openSharedConversation;
+          })}
+        </a>
+      </div>
+    </aside>
+  );
+}
+
+function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
+  const { t } = useTranslation();
+  const sidebar = thread.panel;
+  const fullscreen = useGet(sidebar.fullscreen$);
+  const toggleFullscreen = useSet(sidebar.toggleFullscreen$);
+  const close = useSet(sidebar.close$);
+  const setArtifactSourceRef = useSet(thread.feedback.setArtifactSourceRef$);
+  const backToArtifacts = useOpenThreadArtifacts(thread);
+  const detailLoadable = useLastLoadable(
+    sidebar.artifactCatalog.selectedArtifactDetail$,
+  );
+
+  const fullscreenState = {
+    active: fullscreen,
+    toggle: toggleFullscreen,
+  };
+  if (detailLoadable.state === "loading") {
+    return (
+      <aside
+        aria-label={t(($) => {
+          return $.artifacts.sidebar.singularTitle;
+        })}
+        className="flex h-full w-full min-h-0 flex-col border-l border-border/60 bg-background xl:border-l-0"
+      >
+        <ThreadPanelHeader
+          title={t(($) => {
+            return $.artifacts.sidebar.singularTitle;
+          })}
+          onBack={backToArtifacts}
+          onClose={close}
+        />
+        <div className="min-h-0 flex-1 px-4 py-4">
+          <div className="h-full w-full animate-pulse rounded-lg bg-muted/30" />
+        </div>
+      </aside>
+    );
+  }
+
+  const detail =
+    detailLoadable.state === "hasData" ? detailLoadable.data : null;
+  if (!detail) {
+    // 404 (or a load error) keeps the panel mounted so the page layout does
+    // not jump; the list stays one Back away.
+    return <ThreadArtifactUnavailable thread={thread} />;
+  }
+
+  if (detail.kind === "shared-thread") {
+    return (
+      <ThreadSharedArtifactDetail
+        title={detail.title}
+        sharedThreadId={detail.sharedThread.id}
+        onBack={backToArtifacts}
+        onClose={close}
+      />
+    );
+  }
+
+  const preview = artifactDetailPreview(detail);
+  return (
+    <>
+      <ArtifactSidebarContent
+        artifactId={detail.id}
+        readOwner$={sidebar.readArtifactOwner$}
+        deletionOrigin={{ kind: "thread-sidebar", threadId: thread.threadId }}
+        syncTarget={artifactSidebarSyncTarget({
+          threadId: thread.threadId,
+          file: {
+            artifactId: detail.id,
+            filename: preview.filename,
+            googleDriveConnectionId: detail.googleDriveConnectionId,
+            googleDriveSync: detail.googleDriveSync,
+          },
+        })}
+        artifactRef={{
+          url: preview.url,
+          resourceUrl$: sidebar.selectedArtifactResourceUrl$,
+          imageUrl$: sidebar.selectedArtifactImageUrl$,
+          shareUrl$: sidebar.selectedArtifactShareUrl$,
+          kind: preview.kind,
+          filename: preview.filename,
+          contentType: preview.contentType,
+        }}
+        artifactKind={
+          detail.kind === "presentation"
+            ? "presentation-html"
+            : detail.kind === "hosted-site"
+              ? "hosted-site"
+              : undefined
+        }
+        imageCanvasSignals={sidebar.imageCanvas}
+        text$={sidebar.selectedArtifactText$}
+        markdownTree$={sidebar.selectedArtifactMarkdownTree$}
+        markdownSelection={
+          detail.kind === "file" && thread.threadId
+            ? {
+                threadId: thread.threadId,
+                source: {
+                  type: "artifact",
+                  fileId: detail.file.id,
+                  filenameSnapshot: detail.file.filename,
+                  artifactId: detail.id,
+                },
+                ref: setArtifactSourceRef,
+              }
+            : undefined
+        }
+        fullscreenState={fullscreenState}
+        onBack={backToArtifacts}
+        onClose={close}
+      />
+      <ArtifactDiagramLightbox signals={sidebar.diagram} />
+    </>
+  );
+}
+
+export function MailPanel({ target }: { target: MailPanelTarget }) {
+  const close = useSet(closeMailPanel$);
+  return target.type === "email-batch" ? (
+    <MailDraftBatchPanel
+      key={target.signals.batchId}
+      signals={target.signals}
+      onClose={close}
+    />
+  ) : (
+    <ThreadMailDraftPanel target={target} />
+  );
+}
+
+function ThreadMailDraftPanel({
+  target,
+}: {
+  target: Extract<MailPanelTarget, { type: "email-draft" }>;
+}) {
+  const { signals, fromMailList, fromMailBatchId } = target;
+  const close = useSet(closeMailPanel$);
+  const backLinkRef = useSet(backLinkRef$);
+  const { t } = useTranslation();
+  if (!fromMailList && !fromMailBatchId) {
+    return (
+      <MailDraftPanel
+        signals={signals}
+        onClose={close}
+        deleteDraft$={deleteMailDraft$}
+      />
+    );
+  }
+  return (
+    <div className="flex h-full w-full min-h-0 min-w-0 flex-col bg-background">
+      <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-4 py-3">
+        <ThreadMailLink
+          ref={backLinkRef}
+          thread={target}
+          destination={
+            fromMailBatchId
+              ? { view: "batch", batchId: fromMailBatchId }
+              : { view: "list" }
+          }
+          className={buttonVariants({ variant: "quiet", size: "sm" })}
+        >
+          <ArrowLeft size={16} />
+          {t(($) => {
+            return $.chat.mail.manager.back;
+          })}
+        </ThreadMailLink>
+        <Button
+          showTooltip
+          type="button"
+          onClick={close}
+          aria-label={t(($) => {
+            return $.chat.mail.closeDetails;
+          })}
+          variant="quiet"
+          size="icon-sm"
+        >
+          <X size={16} />
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1">
+        <MailDraftPanel
+          signals={signals}
+          onClose={close}
+          deleteDraft$={deleteMailDraft$}
+          showCloseButton={false}
+        />
+      </div>
+    </div>
+  );
+}
+
+function ThreadBrowserSessionPanel({ thread }: { readonly thread: ToolPanel }) {
+  const fullscreen = useGet(thread.panel.fullscreen$);
+  const toggleFullscreen = useSet(thread.panel.toggleFullscreen$);
+  const presence = useGet(browserPresence$);
+  const viewer = useGet(browserPanel$);
+  if (!viewer || !presence || viewer.threadId !== thread.threadId) {
+    return null;
+  }
+  return (
+    <BrowserSessionSidebar
+      fullscreen={fullscreen}
+      onToggleFullscreen={toggleFullscreen}
+      signals={viewer}
+      closeSidebar$={thread.panel.close$}
+      overlay={<BrowserPresence presence={presence} />}
+    />
+  );
+}
+
+export function GitPanel({
+  projectId,
+  onClose,
+}: {
+  projectId: string;
+  onClose: () => void;
+}) {
+  return (
+    <aside className="flex h-full w-full min-h-0 min-w-0 flex-col bg-card">
+      <ProjectGitPanel
+        projectId={projectId}
+        header={(title) => {
+          return <ThreadPanelHeader title={title} onClose={onClose} />;
+        }}
+      />
+    </aside>
+  );
+}
+
+function ThreadComputers({ thread }: { readonly thread: ToolPanel }) {
+  const { t } = useTranslation();
+  const close = useSet(thread.panel.close$);
+  const session = useGet(authenticatedSessionKey$);
+  const title = t(($) => {
+    return $.remoteDevices.title;
+  });
+  return (
+    <aside
+      aria-label={title}
+      className="flex h-full w-full min-h-0 min-w-0 flex-col bg-card"
+    >
+      <ThreadPanelHeader title={title} onClose={close} />
+      <ComputersPanel key={session} thread={thread} />
+    </aside>
+  );
+}
+
+function AttachmentPanel({
+  thread,
+  target,
+}: {
+  thread: ToolPanel;
+  target: ThreadPanelTarget;
+}) {
+  const active = useGet(thread.panel.fullscreen$);
+  const toggle = useSet(thread.panel.toggleFullscreen$);
+  const close = useSet(thread.panel.close$);
+  if (target.type !== "artifact" || target.source.kind !== "attachment") {
+    return null;
+  }
+  return (
+    <ArtifactSidebar
+      artifactRef={target.source.ref}
+      readOwner$={thread.panel.readArtifactOwner$}
+      thread={thread}
+      fullscreenState={{ active, toggle }}
+      onClose={close}
+    />
+  );
+}
+export function ThreadPanelSlot({
+  thread,
+  target,
+}: {
+  readonly thread: ToolPanel;
+  readonly target: ThreadPanelTarget;
+}) {
+  switch (target.type) {
+    case "artifacts": {
+      return <ThreadArtifactsPanel thread={thread} />;
+    }
+    case "artifact": {
+      return (
+        <>
+          {target.source.kind === "attachment" ? (
+            <AttachmentPanel thread={thread} target={target} />
+          ) : (
+            <ThreadArtifactDetail key={thread.threadId} thread={thread} />
+          )}
+          <ChatFeedbackSelection feedback={thread.feedback} />
+        </>
+      );
+    }
+    case "remote-access": {
+      return <ThreadComputers key={thread.threadId} thread={thread} />;
+    }
+    case "automations": {
+      // Rendered by Workspace: the automations body lives in
+      // the page module and importing it here would create an import cycle.
+      return null;
+    }
+    case "browser": {
+      return <ThreadBrowserSessionPanel thread={thread} />;
+    }
+  }
+}

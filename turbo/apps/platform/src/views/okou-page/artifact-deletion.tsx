@@ -31,7 +31,7 @@ import {
   type ArtifactDeletionSession,
   type ArtifactDeletionSourceKind,
 } from "../../signals/artifact-deletion.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   artifactDeletionSurface,
   closeArtifactDeletion$,
@@ -176,12 +176,12 @@ export function ArtifactDeleteButton({
   );
   const favorite = usePreviewFavorite(surface, artifactId, favoriteUrl);
   const canDelete = selected && detail.state === "hasData" && detail.data;
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const triggerRef = useSet(scope.menuTriggerRef$);
   const requestFromMenu = useSet(scope.requestFromMenu$);
   const requestDeletion = () => {
     detach(
-      requestFromMenu(pageSignal),
+      requestFromMenu(viewSignal),
       Reason.DomCallback,
       "confirm artifact deletion",
     );
@@ -227,7 +227,7 @@ export function ArtifactDeleteDialog({
   readonly session: ArtifactDeletionSession;
   readonly origin: ArtifactDeletionConfirmationOrigin;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const target = useGet(session.target$);
   const close = useSet(closeArtifactDeletion$);
   const finalFocus = useSet(session.finalFocus$);
@@ -242,7 +242,7 @@ export function ArtifactDeleteDialog({
       }}
       onConfirm={() => {
         detach(
-          confirm(origin, session, pageSignal),
+          confirm(origin, session, viewSignal),
           Reason.DomCallback,
           "delete preview artifact",
         );

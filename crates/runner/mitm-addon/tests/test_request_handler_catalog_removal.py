@@ -111,7 +111,6 @@ def _write_account_mcp_state(tmp_path: Path, *, credentialed: bool = False) -> t
     cache_path = tmp_path / "builtin-firewall-catalog-cache.json"
     sandbox = {
         **_active_sandbox(tmp_path),
-        "captureNetworkBodies": True,
         "firewalls": [
             {
                 "kind": "builtin",

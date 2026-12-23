@@ -911,7 +911,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
           id: "mac", displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
           connections: [
             .init(id: "00000000-0000-0000-0000-000000000001", kind: .desktop,
-                  displayName: "Mac", lastSeenAt: nil, sshDependencyIds: [])
+                  displayName: "Mac", lastSeenAt: nil)
           ],
           services: [
             .init(service: .exec, action: .allow, expiresAt: nil),
@@ -956,7 +956,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
           id: "mac", displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
           connections: [
             .init(id: "00000000-0000-0000-0000-000000000001", kind: .desktop,
-                  displayName: "Mac", lastSeenAt: nil, sshDependencyIds: [])
+                  displayName: "Mac", lastSeenAt: nil)
           ],
           services: [.init(service: .exec, action: writes.value == 0 ? .ask : .allow, expiresAt: nil)])
         connection.replyData(try! JSONEncoder().encode(RemoteDeviceDirectory(devices: [device])), status: 200)

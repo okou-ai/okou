@@ -18,7 +18,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -28,6 +30,25 @@ import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
+internal abstract class SettingsLayoutFixture {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    protected fun text(
+        label: String,
+        substring: Boolean = false,
+        useUnmergedTree: Boolean = false,
+    ) = compose.onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
+
+    protected fun desc(label: String, useUnmergedTree: Boolean = false) =
+        compose.onNodeWithContentDescription(label, useUnmergedTree = useUnmergedTree)
+}
 
 internal fun ComposeTestRule.textLayouts(text: String): List<TextLayoutResult> {
     val nodes = onAllNodesWithText(text, useUnmergedTree = true)
@@ -89,30 +110,27 @@ internal fun ComposeContentTestRule.setScaledContent(
     fontScale: Float? = null,
     dark: (() -> Boolean)? = null,
     content: @Composable ColumnScope.() -> Unit,
-) {
-    setContent {
-        val columnModifier =
-            Modifier.let { if (widthDp != null) it.width(widthDp.dp) else it }
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp)
-        val body: @Composable () -> Unit = {
-            Column(
-                columnModifier,
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-                content = content,
-            )
-        }
-        val themed: @Composable () -> Unit = {
-            if (dark != null) OkouTheme(dark = dark(), content = body)
-            else OkouTheme(content = body)
-        }
-        if (fontScale != null) {
-            CompositionLocalProvider(
-                LocalDensity provides Density(LocalDensity.current.density, fontScale),
-                content = themed,
-            )
-        } else {
-            themed()
-        }
+) = setContent {
+    val columnModifier =
+        Modifier.let { if (widthDp != null) it.width(widthDp.dp) else it }
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp)
+    val body: @Composable () -> Unit = {
+        Column(
+            columnModifier,
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+            content = content,
+        )
+    }
+    val themed: @Composable () -> Unit = {
+        if (dark != null) OkouTheme(dark = dark(), content = body) else OkouTheme(content = body)
+    }
+    if (fontScale != null) {
+        CompositionLocalProvider(
+            LocalDensity provides Density(LocalDensity.current.density, fontScale),
+            content = themed,
+        )
+    } else {
+        themed()
     }
 }

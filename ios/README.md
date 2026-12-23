@@ -371,8 +371,10 @@ in parallel; archive publication and the required gate both require those checks
 Linux runs SwiftLint for selected iOS changes on PRs, main pushes, manual
 dispatch and merge groups without a full native worker. On the native path, `ci-gate-ios`
 and archive publication require successful lint, including when only test
-evidence is reused. A release merge group skips lint when `resolve-release`
-verifies both the published archive and matching test evidence.
+evidence is reused. Only a queued `chore: release` entry changing
+`ios/version.txt` builds and publishes an unsigned Release archive. The
+required gate rejects missing release artifacts and unexpected archive jobs
+on ordinary entries.
 On pull requests, merge groups, and manual dispatch, changes selected by
 `ios/scripts/ci-changed.sh` trigger Swift formatting, property-list validation,
 an app build, standalone ChatDomain/ChatData tests, and simulator tests with
@@ -398,14 +400,14 @@ in `build-for-testing`. Incomplete or mismatched checkouts require a separate
 locked resolution before compilation.
 
 With `IOS_MINI_NATIVE=true` the same trusted worker runs SwiftLint alongside
-the App build and simulator tests, package tests and unsigned Release archive.
+the App build, simulator tests and package tests on ordinary queue entries.
 Linux and the Mac independently verify the full Git tree
 for the PR and up to two preceding PRs outside `ios/`. Earlier authors must
 be team members, with one exception for verified release-please metadata.
 Unrelated CI files can accompany the change.
 The [queue policy](../ops/ios-simulator-runner/README.md#queue-verification)
 keeps iOS build controls and runner changes on GitHub for every entry.
-GitHub verifies the results before publication. The default uses the worker
+GitHub verifies the results before accepting the gate. The default uses the worker
 for simulator tests only and requires a single PR directly on main.
 
 For hosted builds on an initial or full run with source changes, the
@@ -425,8 +427,9 @@ On PRs, native jobs and source preparation check out `ios/`, `.github/` and
 root files. Keep this selection in sync with native inputs. Merge groups retain
 the full checkout for historical evidence lookup.
 
-Manual runs and release-only groups that require fresh tests compile on the
-simulator runner before booting, with package tests on their own runner.
+Manual runs compile on the simulator runner before booting, with package
+tests on their own runner. Queued iOS releases use hosted runners and build
+the archive in parallel with native validation.
 The hosted `build-test` job has a 30-minute limit. The
 [simulator worker](../.github/workflows/ios-simulator.yml) has a 25-minute
 limit, including setup and cleanup. Hosted package tests and device archiving each

@@ -6,11 +6,14 @@ import {
   CLIENT_REQUEST_ID_HEADER,
   CLIENT_SESSION_ID_HEADER,
   CLIENT_TYPE_APP,
+  CLIENT_TYPE_DESKTOP,
   CLIENT_TYPE_HEADER,
   CLIENT_TYPE_IOS,
   CLIENT_TYPE_ANDROID,
   CLIENT_VERSION_HEADER,
+  SESSION_TOKEN_EXPIRED_HEADER,
 } from "@okouai/api-contracts/contracts/client-headers";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { command } from "ccstate";
 // oxlint-disable-next-line no-restricted-imports -- app factory owns the Hono instance
 import { Hono, type Context, type Next } from "hono";
@@ -20,6 +23,11 @@ import { routePath } from "hono/route";
 
 import { compareAppVersions } from "./lib/app-version";
 import { corsMiddleware } from "./lib/cors";
+import {
+  desktopMinimumSupportedVersion,
+  desktopUpgradeRequired,
+} from "./lib/desktop-compatibility";
+import { desktopVersionIsSupported } from "./lib/desktop-version";
 import { env } from "./lib/env";
 import { providerUnavailable } from "./lib/error";
 import {
@@ -49,8 +57,6 @@ import {
   runInvocation,
   type InvocationMetrics,
 } from "./signals/context/request-io";
-import type { WakeApiTask } from "./lib/api-continuation";
-import { admitContinuations } from "./signals/services/api-continuation.service";
 import { honoSignalHandler } from "./signals/context/route";
 import {
   flushAxiom,
@@ -249,6 +255,7 @@ function requireClientUpgrade(
   context: Context,
   body:
     | { error: string }
+    | ReturnType<typeof desktopUpgradeRequired>["body"]
     | ReturnType<typeof iosUpgradeRequired>
     | ReturnType<typeof androidUpgradeRequired>,
 ): Response {
@@ -262,25 +269,44 @@ async function clientCompatibilityMiddleware(
   context: Context,
   next: Next,
 ): Promise<Response | void> {
+  const clientVersion = requestHeader(context, CLIENT_VERSION_HEADER);
   // Installed clients must retain a public recovery path after business API exclusion.
   if (
-    context.req.method === "GET" &&
-    context.req.path === "/api/android/updates"
+    !clientVersion ||
+    (context.req.method === "GET" &&
+      context.req.path === "/api/android/updates")
   ) {
     await next();
     return;
   }
   const clientType = requestHeader(context, CLIENT_TYPE_HEADER);
-  const clientVersion = requestHeader(context, CLIENT_VERSION_HEADER);
   if (
     clientType === CLIENT_TYPE_APP &&
-    clientVersion &&
     !isSupportedWebClientVersion(clientVersion)
   ) {
     return requireClientUpgrade(context, { error: "Client update required" });
   }
 
-  if (clientType === CLIENT_TYPE_IOS && clientVersion) {
+  // The Computers view polls between version checks, even on a Mac that
+  // never registers as a host.
+  if (
+    clientType === CLIENT_TYPE_DESKTOP &&
+    context.req.method === remoteDevicesContract.list.method &&
+    context.req.path === remoteDevicesContract.list.path
+  ) {
+    const minimum = desktopMinimumSupportedVersion();
+    if (
+      minimum !== null &&
+      !desktopVersionIsSupported(clientVersion, minimum)
+    ) {
+      return requireClientUpgrade(
+        context,
+        desktopUpgradeRequired(minimum).body,
+      );
+    }
+  }
+
+  if (clientType === CLIENT_TYPE_IOS) {
     const channel = iosDistribution(
       requestHeader(context, CLIENT_DISTRIBUTION_HEADER),
     );
@@ -296,7 +322,7 @@ async function clientCompatibilityMiddleware(
     }
   }
 
-  if (clientType === CLIENT_TYPE_ANDROID && clientVersion) {
+  if (clientType === CLIENT_TYPE_ANDROID) {
     const minimumSupportedVersion = androidMinimumSupportedVersion();
     if (
       minimumSupportedVersion !== null &&
@@ -354,6 +380,10 @@ function axiomRequestLogEvent(
     _time: new Date(startedAt).toISOString(),
     method: context.req.method,
     status: response.status,
+    ...(response.status === 401 &&
+      response.headers.get(SESSION_TOKEN_EXPIRED_HEADER) === "1" && {
+        session_rejection: "token-expired",
+      }),
     host: requestHost(context),
     ...requestRoute(context),
     request_time_ms: Math.max(0, now() - startedAt),
@@ -450,14 +480,12 @@ function handleError(
 }
 
 export interface CreateAppWithRoutesOptions {
-  readonly wakeApiTask?: WakeApiTask;
   readonly captureException?: (error: unknown) => void;
   readonly signal: AbortSignal | (() => AbortSignal);
   readonly routes: readonly RouteEntry[];
 }
 
 export function createAppWithRoutes({
-  wakeApiTask,
   captureException,
   routes,
   signal,
@@ -507,8 +535,6 @@ export function createAppWithRoutes({
           throw result.error;
         }
       },
-      admitContinuations,
-      currentRequestRuntime()?.wakeApiTask ?? wakeApiTask,
       (result) => {
         return recordRequestLifecycle(c, timing, result);
       },

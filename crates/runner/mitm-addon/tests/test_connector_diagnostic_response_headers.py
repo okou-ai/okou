@@ -17,7 +17,7 @@ from mitmproxy.proxy.layers.http._http1 import Http1Client
 from mitmproxy.test import tutils
 
 import mitm_addon
-from tests.connector_diagnostic_helpers import write_connector_diagnostic_capture_registry
+from tests.connector_diagnostic_helpers import write_connector_diagnostic_registry
 from tests.flow_helpers import header_map, response_stream
 from tests.repeated_bytes_helpers import repeat_bytes
 
@@ -80,7 +80,7 @@ def _complete_diagnostic(flow: http.HTTPFlow, *, streamed: bool) -> bytes:
 async def test_native_http1_large_discarded_encoding(
     tmp_path, real_flow, mitm_ctx, streamed, upstream_status, value_size
 ):
-    registry_path = write_connector_diagnostic_capture_registry(tmp_path)
+    registry_path = write_connector_diagnostic_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -138,7 +138,7 @@ async def test_native_http1_large_discarded_encoding(
 async def test_raw_discarded_fields_preserve_diagnostic_framing(
     tmp_path, real_flow, mitm_ctx, streamed, method, discarded_fields
 ):
-    registry_path = write_connector_diagnostic_capture_registry(tmp_path)
+    registry_path = write_connector_diagnostic_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",

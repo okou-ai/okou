@@ -9,7 +9,7 @@ import { openDeviceChat$ } from "../../signals/okou-page/device-chat.ts";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { ComputerVersion } from "./computer-version.tsx";
 import { NodeActions } from "./remote-node-actions.tsx";
-import { dashboardConnection$ } from "../../signals/remote-node.ts";
+import { remotePanel$ } from "../../signals/remote-node.ts";
 import {
   ComputerPresenceBadge,
   useComputerTitle,
@@ -30,7 +30,7 @@ import type {
   RemoteDeviceAccess,
   RemoteDeviceConnection,
   RemoteDeviceConnectionKind,
-  RemoteDeviceDirectoryItem,
+  RemoteDirectoryDevice,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   Tabs,
@@ -97,7 +97,8 @@ import {
   relativeTimeFormat$,
 } from "../../signals/locale-formatters.ts";
 import { now } from "../../lib/time.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { isComputerDevice } from "../../signals/remote-device-directory.ts";
 import {
   composerRemoteDeviceClock$,
   mountComposerRemoteDeviceExpiry$,
@@ -110,9 +111,9 @@ import {
   computerAllowance$,
   invalidateRemoteDeviceDirectory$,
   mountRemoteDeviceRename$,
+  mountInlineDeviceRename$,
   mountRemoteHostStatus$,
   openRemoteDeviceRename$,
-  remoteDeviceDirectory$,
   remoteDeviceInventory$,
   remoteDeviceRenameDraft$,
   remoteDeviceRenameRequest$,
@@ -153,21 +154,25 @@ export function deviceLink(deviceId?: string) {
   return { searchParams };
 }
 
-export function computerUseLabel() {
+export function connectionLabel(kind: RemoteDeviceConnectionKind) {
   return i18n.t(($) => {
-    return $.remoteControlSetup.computerUse;
+    return kind === "android"
+      ? $.remoteDevices.androidPhone
+      : $.remoteControlSetup.computerUse;
   });
 }
 
 function matchesConnection(connection: RemoteDeviceConnection, term: string) {
-  return [connection.displayName, connection.kind, computerUseLabel()].some(
-    (text) => {
-      return text.toLocaleLowerCase().includes(term);
-    },
-  );
+  return [
+    connection.displayName,
+    connection.kind,
+    connectionLabel(connection.kind),
+  ].some((text) => {
+    return text.toLocaleLowerCase().includes(term);
+  });
 }
 export function matchesRemoteDevice(
-  device: Pick<RemoteDeviceDirectoryItem, "displayName" | "connections">,
+  device: Pick<RemoteDirectoryDevice, "displayName" | "connections">,
   term: string,
 ) {
   return (
@@ -198,9 +203,9 @@ function remoteDeviceAccessUntilText(expiresAt: string): string {
   );
 }
 
-function useDevicePolicy(device: RemoteDeviceDirectoryItem) {
+function useDevicePolicy(device: RemoteDirectoryDevice) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const [saving, save] = useLoadableSet(updateRemoteDeviceAccess$);
   const pending = useGet(remoteDeviceAccessPending$).has(device.id);
   return {
@@ -225,7 +230,7 @@ export function RemoteDevicePolicyControl({
   enabled,
   fullWidth = false,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
   readonly enabled: boolean;
   readonly fullWidth?: boolean;
 }) {
@@ -327,7 +332,7 @@ function RemoteDeviceConnectionRow({
     connection.kind,
     connection.id,
   );
-  const kind = computerUseLabel();
+  const kind = connectionLabel(connection.kind);
   const content = (
     <>
       <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
@@ -391,10 +396,10 @@ function RemoteDeviceConnectionRow({
 function RenameRemoteDevice({
   device,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const draft = useGet(remoteDeviceRenameDraft$);
   const saving = useLoadable(remoteDeviceRenameRequest$);
   const closeRename = useSet(closeRemoteDeviceRename$);
@@ -484,7 +489,7 @@ function DevicePermissions({
 }: {
   readonly pending: boolean;
   readonly onChange: (choice: ConnectorAccountPolicyChoice) => void;
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
   readonly row: DeviceRow;
 }) {
   const { t } = useTranslation();
@@ -521,12 +526,12 @@ function DevicePermissions({
 
 interface DeviceOptionsProps {
   readonly row: DeviceRow;
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
 }
 function DeviceMenuTrigger({
   device,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
   const mount = useSet(mountRemoteDeviceRename$);
@@ -565,7 +570,7 @@ function SharingScope({ scope }: { readonly scope: RemoteAudience["scope"] }) {
 function ShareDeviceMenuItem({
   device,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
   const share = useSet(editSharing$);
@@ -590,9 +595,9 @@ function ShareDeviceMenuItem({
   );
 }
 
-function useDeviceHistoryItem(device: RemoteDeviceDirectoryItem) {
+function useDeviceHistoryItem(device: RemoteDirectoryDevice) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openHistory = useSet(openAuditHistory$);
   return (
     <DropdownMenuItem
@@ -603,7 +608,7 @@ function useDeviceHistoryItem(device: RemoteDeviceDirectoryItem) {
               type: "remote_device",
               resourceKey: encodeResourceKey("remote_device", device.id),
             },
-            pageSignal,
+            viewSignal,
           ),
           Reason.DomCallback,
           "open device audit logs",
@@ -620,7 +625,7 @@ function useDeviceHistoryItem(device: RemoteDeviceDirectoryItem) {
 
 function DeviceOptions({ device, row }: DeviceOptionsProps) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const policy = useDevicePolicy(device);
   const history = useDeviceHistoryItem(device);
   const hasActions =
@@ -733,10 +738,11 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
 function InlineDeviceNameForm({
   device,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
+  const mount = useSet(mountInlineDeviceRename$);
   const draft = useGet(inlineDeviceRenameDraft$);
   const setDraft = useSet(updateInlineDeviceRename$);
   const [saving, save] = useLoadableSet(renameRemoteDeviceInline$);
@@ -749,6 +755,9 @@ function InlineDeviceNameForm({
     trimmed !== device.displayName;
   return (
     <form
+      ref={mount}
+      data-device-id={device.id}
+      key={device.id}
       className="grid gap-1.5"
       aria-busy={pending}
       onSubmit={onDomEventFn(async (event: FormEvent<HTMLFormElement>) => {
@@ -809,10 +818,10 @@ function InlineDeviceNameForm({
 function DeleteDeviceButton({
   device,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const [deleting, remove] = useLoadableSet(deleteRemoteDevice$);
   const pending = deleting.state === "loading";
   const label = t(($) => {
@@ -884,8 +893,8 @@ function DeviceLink({
   const options = {
     searchParams: new URLSearchParams({
       ...directoryParams,
-      ...target,
-      sidebar: "1",
+      pnl_type: "desktop" in target ? "desktop" : "terminal",
+      pnl_connectionId: "desktop" in target ? target.desktop : target.terminal,
     }),
   };
   return (
@@ -898,13 +907,13 @@ function DeviceLink({
     </Link>
   );
 }
-function useDeviceLinks(device: RemoteDeviceDirectoryItem) {
+function useDeviceLinks(device: RemoteDirectoryDevice) {
   const { t } = useTranslation();
   const desktop = device.connections.find((item) => {
-    return item.kind === "desktop" && item.supportsRemoteDesktop;
+    return item.kind !== "android" && item.supportsRemoteDesktop;
   });
   const terminal = device.connections.find((item) => {
-    return item.kind === "desktop" && item.supportsTerminal;
+    return item.kind !== "android" && item.supportsTerminal;
   });
   const desktopLink = desktop &&
     (device.ownerAccess || deviceAccessAllowed(device, now(), "desktop")) && (
@@ -938,7 +947,7 @@ function RemoteDeviceDetails({
   device,
   time,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
   readonly time: number;
 }) {
   const { t } = useTranslation();
@@ -969,7 +978,7 @@ function RemoteDeviceDetails({
               })}
             </span>
           ) : (
-            <InlineDeviceNameForm key={device.displayName} device={device} />
+            <InlineDeviceNameForm device={device} />
           )}
           <div className="grid gap-1.5">
             <span className="text-sm font-medium text-foreground">
@@ -1033,7 +1042,7 @@ function RemoteDeviceDetails({
 }
 
 export function useDeviceHost(paired: RemoteDeviceConnection | undefined) {
-  return useNodeHost(paired?.kind === "desktop" ? paired.id : undefined);
+  return useNodeHost(paired?.id);
 }
 
 function useNodeHost(connectionId?: string) {
@@ -1143,7 +1152,7 @@ function DirectoryIdentity({
   return (
     <span className="flex min-w-0 flex-1 items-center gap-3 py-3">
       <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-nested-fill text-muted-foreground">
-        {paired?.hostKind === "android" ? (
+        {paired?.kind === "android" ? (
           <Smartphone size={20} aria-hidden />
         ) : (
           <Laptop size={20} aria-hidden />
@@ -1157,8 +1166,8 @@ function DirectoryIdentity({
           >
             {device.displayName}
           </span>
-          {paired?.kind === "desktop" &&
-            paired.hostKind !== "android" &&
+          {paired &&
+            paired.kind !== "android" &&
             host?.status !== "offline" && (
               <ChevronRight
                 aria-hidden
@@ -1183,12 +1192,8 @@ function DirectoryIdentity({
               {status}
             </span>
           )}
-          {paired?.hostKind === "android" ? (
-            <span>
-              {t(($) => {
-                return $.remoteDevices.androidPhone;
-              })}
-            </span>
+          {paired?.kind === "android" ? (
+            <span>{connectionLabel(paired.kind)}</span>
           ) : (
             <span className="inline-flex min-w-0 items-center gap-1">
               {row.allowed ? (
@@ -1213,28 +1218,27 @@ function DirectoryIdentity({
 function DeviceChatButton({
   device,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
 }) {
   const { t } = useTranslation();
   const open = useSet(openDeviceChat$);
-  const signal = useGet(pageSignal$);
-  const label = t(($) => {
-    return $.chat.newChat;
-  });
+  const signal = useViewSignal();
   return device.connections.some((c) => {
-    return c.kind === "desktop";
+    return c.kind !== "android";
   }) ? (
     <Button
       variant="quiet"
-      size="sm"
+      size="icon-sm"
       className="shrink-0 text-foreground"
-      aria-label={label}
+      showTooltip
+      aria-label={t(($) => {
+        return $.chat.newChat;
+      })}
       onClick={() => {
         detach(open(device, signal), Reason.DomCallback);
       }}
     >
       <MessageCircle size={16} aria-hidden />
-      <span>{label}</span>
     </Button>
   ) : null;
 }
@@ -1245,7 +1249,7 @@ function ComputerIdentityWithVersion({
   host,
 }: {
   readonly children: ReactNode;
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
 
   readonly host: ReturnType<typeof useDeviceHost>;
 }) {
@@ -1264,11 +1268,8 @@ function ComputerIdentityWithVersion({
 
 function DeviceCardContent({ device, row }: DeviceOptionsProps) {
   const { t } = useTranslation();
-  const selected = useGet(dashboardConnection$);
-  const paired =
-    device.connections.find((c) => {
-      return c.kind === "desktop";
-    }) ?? device.connections[0];
+  const selected = useGet(remotePanel$);
+  const paired = device.connections[0];
   const keywords = useGet(connectorsSearch$);
   const identity = (
     <DirectoryIdentity device={device} paired={paired} row={row} />
@@ -1279,13 +1280,14 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
     params.set("keywords", keywords);
   }
   if (paired) {
-    params.set("node", paired.id);
+    params.set("pnl_type", "dashboard");
+    params.set("pnl_connectionId", paired.id);
   }
-  params.set("sidebar", "1");
+
   return (
     <>
       <ComputerIdentityWithVersion device={device} host={host}>
-        {paired?.hostKind === "android" ? (
+        {paired?.kind === "android" ? (
           identity
         ) : host?.status === "offline" ? (
           <OfflineNode
@@ -1295,11 +1297,13 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
           >
             {identity}
           </OfflineNode>
-        ) : paired?.kind === "desktop" ? (
+        ) : paired ? (
           <Link
             pathname="/computers"
             options={{ searchParams: params }}
-            aria-current={paired.id === selected ? "true" : undefined}
+            aria-current={
+              paired.id === selected?.connectionId ? "true" : undefined
+            }
             className="flex min-w-0 flex-1 items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
           >
             {identity}
@@ -1347,16 +1351,16 @@ function ComputerRowActions({
   readonly offline: boolean;
   readonly keywords: string;
 }) {
-  const desktop = paired?.kind === "desktop";
+  const computer = paired && paired.kind !== "android";
   return (
     <>
-      {paired?.hostKind !== "android" && (desktop || device.services) && (
-        // 40px of inset puts the New chat glyph (12px into the button) on the
+      {paired?.kind !== "android" && (paired || device.services) && (
+        // 44px of inset puts the New chat glyph (8px into the button) on the
         // name's 52px column: the 40px tile plus its 12px gap.
-        <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-10 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0 @3xl:col-start-3">
+        <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-11 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0 @3xl:col-start-3">
           <DeviceChatButton device={device} />
           <div className="flex gap-1 empty:hidden @xl:grid @xl:w-17 @xl:grid-cols-2 @xl:empty:grid">
-            {desktop && !offline && (
+            {computer && !offline && (
               <NodeActions device={device} connection={paired} time={row.time}>
                 {(tab, Icon, label) => {
                   return (
@@ -1370,8 +1374,8 @@ function ComputerRowActions({
                                 searchParams: new URLSearchParams({
                                   ...directoryParams,
                                   ...(keywords ? { keywords } : {}),
-                                  [tab]: paired.id,
-                                  sidebar: "1",
+                                  pnl_type: tab,
+                                  pnl_connectionId: paired.id,
                                 }),
                               }}
                               aria-label={label}
@@ -1418,7 +1422,7 @@ function DeviceEntry({
   device,
   time,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
   readonly time: number;
 }) {
   const { t } = useTranslation();
@@ -1449,7 +1453,7 @@ function DeviceEntry({
 }
 
 export function useDeviceExpiry(
-  allowed: readonly RemoteDeviceDirectoryItem[] | undefined,
+  allowed: readonly RemoteDirectoryDevice[] | undefined,
 ) {
   const mountExpiry = useSet(mountComposerRemoteDeviceExpiry$);
   const clock = useGet(composerRemoteDeviceClock$);
@@ -1488,11 +1492,11 @@ function DeviceGroupList({
   directory,
   children,
 }: {
-  readonly items: readonly RemoteDeviceDirectoryItem[];
+  readonly items: readonly RemoteDirectoryDevice[];
   readonly received: boolean;
   readonly searching?: boolean;
   readonly directory?: boolean;
-  readonly children: (device: RemoteDeviceDirectoryItem) => ReactNode;
+  readonly children: (device: RemoteDirectoryDevice) => ReactNode;
 }) {
   const { t } = useTranslation();
   if (items.length === 0) {
@@ -1569,8 +1573,8 @@ export function ComputerGroups({
   add = false,
   searching = false,
 }: {
-  readonly devices: readonly RemoteDeviceDirectoryItem[];
-  readonly children: (device: RemoteDeviceDirectoryItem) => ReactNode;
+  readonly devices: readonly RemoteDirectoryDevice[];
+  readonly children: (device: RemoteDirectoryDevice) => ReactNode;
   readonly add?: boolean;
   readonly searching?: boolean;
 }) {
@@ -1687,10 +1691,8 @@ export function RemoteDeviceDirectory() {
   const visible = devices?.filter((d) => {
     return matchesRemoteDevice(d, term);
   });
-  const hasDesktop = visible?.some((device) => {
-    return device.connections.some((item) => {
-      return item.kind === "desktop";
-    });
+  const hasConnections = visible?.some((device) => {
+    return device.connections.length > 0;
   });
   const time = now();
   const expiry = useDeviceExpiry(
@@ -1713,7 +1715,7 @@ export function RemoteDeviceDirectory() {
       ) : load.state === "hasError" ? (
         <RemoteDeviceLoadError />
       ) : visible && (visible.length || !term) ? (
-        <div ref={hasDesktop ? monitor : undefined}>
+        <div ref={hasConnections ? monitor : undefined}>
           <ComputerGroups devices={visible} add searching={!!term}>
             {(device) => {
               return (
@@ -1746,22 +1748,30 @@ type PairedConnection = {
 function PairedConnectionDetails({
   device,
   selected,
+  onClose,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
   readonly selected: PairedConnection;
+  readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const close = useSet(closeRemoteResource$);
   const relativeTimeFormat = useGet(relativeTimeFormat$);
   const monthDayTimeFormat = useGet(monthDayTimeFormat$);
   const connection = device.connections.find((item) => {
-    return item.kind === selected.kind && item.id === selected.id;
+    // Older links used desktop for every host. The directory already scopes the ID.
+    return (
+      item.id === selected.id &&
+      (item.kind === selected.kind || selected.kind === "desktop")
+    );
   });
   return (
     <RemoteEditorFrame
-      title={connection?.displayName ?? computerUseLabel()}
-      description={`${device.displayName} · ${computerUseLabel()}`}
-      onClose={close}
+      title={connection?.displayName ?? device.displayName}
+      description={
+        connection &&
+        `${device.displayName} · ${connectionLabel(connection.kind)}`
+      }
+      onClose={onClose}
     >
       <DialogBody>
         {!connection ? (
@@ -1802,23 +1812,34 @@ export function SelectedRemoteDevice({
   const id = useGet(selectedRemoteDeviceId$);
   const closeDevice = useSet(closeDeviceDetails$);
   const back = useSet(closeRemoteResource$);
-  const load = useLoadable(remoteDeviceDirectory$);
-  const devices = useLastResolved(remoteDeviceDirectory$);
+  const load = useLoadable(remoteDeviceInventory$);
+  const devices = useLastResolved(remoteDeviceInventory$);
   const device = devices?.find((item) => {
     return item.id === id;
   });
-  if (device && devices && load.state !== "hasError") {
+  if (device && load.state !== "hasError") {
+    const computer = isComputerDevice(device);
     if (connection) {
-      return <PairedConnectionDetails device={device} selected={connection} />;
+      return (
+        <PairedConnectionDetails
+          device={device}
+          selected={connection}
+          onClose={computer ? back : closeDevice}
+        />
+      );
     }
-    return <RemoteDeviceDetails key={device.id} device={device} time={now()} />;
+    if (computer) {
+      return (
+        <RemoteDeviceDetails key={device.id} device={device} time={now()} />
+      );
+    }
   }
   return (
     <RemoteEditorFrame
       title={t(($) => {
         return $.remoteDevices.title;
       })}
-      onClose={connection ? back : closeDevice}
+      onClose={closeDevice}
     >
       <DialogBody>
         {load.state === "loading" ? (

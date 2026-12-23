@@ -155,9 +155,6 @@ test("chat-composer-media-previews-001 the same local PNG survives upload and is
       thumb.src,
     );
   });
-  await expect(
-    within(dialog).findByTestId("artifact-dialog-annotate"),
-  ).resolves.toBeVisible();
   click(await findAction("button", "Close", dialog));
   click(await findAction("button", "Remove survey.png"));
   await waitFor(() => {

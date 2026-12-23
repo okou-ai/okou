@@ -864,12 +864,11 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     private fun pixel(frame: PixelMap, point: DpOffset): Color =
         with(compose.density) { frame[point.x.roundToPx(), point.y.roundToPx()] }
 
-    private fun assertFading(color: Color) {
+    private fun assertFading(color: Color) =
         assertTrue(
             "Expected a partially transparent swatch, saw $color",
             color.green in 0.02f..0.98f,
         )
-    }
 
     private fun showComposer(
         project: State<String?>,
@@ -877,31 +876,24 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         onSelect: (() -> Unit)? = null,
         layoutDirection: LayoutDirection = LayoutDirection.Ltr,
         onDestinationApplied: (String?) -> Unit = {},
-    ) {
-        compose.setContent {
-            val destination =
-                project.value?.let {
-                    ComposerDestination(it, UiR.drawable.okou_ic_folder, endInset, onSelect)
-                }
-            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
-                MaterialTheme(colorScheme = lightColorScheme(secondaryContainer = Color.Black)) {
-                    Column(
-                        Modifier.fillMaxSize().background(Color.White).testTag("composer_host"),
-                    ) {
-                        Box(Modifier.weight(1f).fillMaxWidth().testTag("transcript"))
-                        ComposerDestinationOverlay(destination) { cardAnchor ->
-                            Box(
-                                Modifier.fillMaxWidth()
-                                    .height(56.dp)
-                                    .then(cardAnchor)
-                                    .testTag("card"),
-                            )
-                        }
+    ) = compose.setContent {
+        val destination =
+            project.value?.let {
+                ComposerDestination(it, UiR.drawable.okou_ic_folder, endInset, onSelect)
+            }
+        CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+            MaterialTheme(colorScheme = lightColorScheme(secondaryContainer = Color.Black)) {
+                Column(
+                    Modifier.fillMaxSize().background(Color.White).testTag("composer_host"),
+                ) {
+                    Box(Modifier.weight(1f).fillMaxWidth().testTag("transcript"))
+                    ComposerDestinationOverlay(destination) { cardAnchor ->
+                        Box(Modifier.fillMaxWidth().height(56.dp).then(cardAnchor).testTag("card"))
                     }
                 }
             }
-            SideEffect { onDestinationApplied(destination?.name) }
         }
+        SideEffect { onDestinationApplied(destination?.name) }
     }
 
     private fun setDestination(
@@ -918,11 +910,9 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         }
     }
 
-    private fun setScaledContent(content: @Composable () -> Unit) {
-        compose.setOkouContent {
-            CompositionLocalProvider(LocalPlatformAnimationScale provides motion.scaleState) {
-                content()
-            }
+    private fun setScaledContent(content: @Composable () -> Unit) = compose.setOkouContent {
+        CompositionLocalProvider(LocalPlatformAnimationScale provides motion.scaleState) {
+            content()
         }
     }
 

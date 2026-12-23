@@ -361,41 +361,51 @@ function createHostedSiteSaveCommand(args: {
 }) {
   const { details$, saved$, editor, domains, cancel$, linkCopy } = args;
   return throttleCommand(
-    command(async ({ get, set }, signal: AbortSignal) => {
-      set(linkCopy.clear$);
-      const configuration = await get(domains.settings$);
-      signal.throwIfAborted();
-      if (!configuration) {
-        return set(editor.save$, signal);
-      }
-      const details = await get(details$);
-      signal.throwIfAborted();
-      const draft = get(editor.draft$);
-      if (!details || draft === null) {
-        return;
-      }
-      const result = await set(domains.persist$, draft, signal);
-      signal.throwIfAborted();
-      if (!result) {
-        return;
-      }
-      const url = result.defaultUrl;
-      if (url !== details.url) {
-        set(recordHostedSiteUrlChange$, details.url, url);
-      }
-      set(saved$, {
-        ...details,
-        url,
-        publicSlug: new URL(url).hostname.split(".")[0]!,
-        effectiveUrl: result.effectiveUrl,
-      });
-      set(cancel$);
-      toast.success(
-        i18n.t(($) => {
-          return $.artifacts.siteUrl.updated;
-        }),
-      );
-    }),
+    command(
+      async (
+        { get, set },
+        domainId: string | undefined,
+        signal: AbortSignal,
+      ) => {
+        signal.throwIfAborted();
+        if (domainId !== undefined) {
+          set(domains.choose$, domainId);
+        }
+        set(linkCopy.clear$);
+        const configuration = await get(domains.settings$);
+        signal.throwIfAborted();
+        if (!configuration) {
+          return set(editor.save$, signal);
+        }
+        const details = await get(details$);
+        signal.throwIfAborted();
+        const draft = get(editor.draft$);
+        if (!details || draft === null) {
+          return;
+        }
+        const result = await set(domains.persist$, draft, signal);
+        signal.throwIfAborted();
+        if (!result) {
+          return;
+        }
+        const url = result.defaultUrl;
+        if (url !== details.url) {
+          set(recordHostedSiteUrlChange$, details.url, url);
+        }
+        set(saved$, {
+          ...details,
+          url,
+          publicSlug: new URL(url).hostname.split(".")[0]!,
+          effectiveUrl: result.effectiveUrl,
+        });
+        set(cancel$);
+        toast.success(
+          i18n.t(($) => {
+            return $.artifacts.siteUrl.updated;
+          }),
+        );
+      },
+    ),
     0,
   );
 }

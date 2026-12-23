@@ -38,7 +38,6 @@ import { createAppWithRoutes } from "../../../app-factory-core";
 import { mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -631,7 +630,6 @@ describe("private attachments through normal chat send", () => {
       }),
       [201],
     );
-    await flushApiTasksForTest();
     const rowsResponse = await accept(
       chatThreadEventsClient.rows({
         headers: sessionHeaders(actor),
@@ -1021,7 +1019,7 @@ describe("private attachments through normal chat send", () => {
         return entry.id === artifactEntry.id;
       }),
     ).toBeFalsy();
-    // Since #51886 the background pick can already have rejected the pending
+    // The pick can already have rejected the pending
     // input when the thread is read; its replacement revokes the original.
     const messages = userMessages(threadEvents.events);
     const revoked = new Set(
@@ -1254,91 +1252,6 @@ describe("private attachments through normal chat send", () => {
         `private-artifacts/${uploaded.id}/${uploaded.filename}`,
       );
       expect(fileUrl.publicUrl).toBeNull();
-    },
-  );
-
-  it(
-    "chat-events-private-attachments-006 preserves annotated file in the input and run",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const { actor, storage } = await provisionMemberWorkspace({
-        withRunner: true,
-        withFableModel: true,
-      });
-      const [original, annotated] = await Promise.all([
-        uploadSingleFile(actor, {
-          filename: "file-0.png",
-          contentType: "image/png",
-          bytes: Uint8Array.from(SAMPLE_PNG_BYTES),
-        }),
-        uploadSingleFile(actor, {
-          filename: "file-0.annotated.png",
-          contentType: "image/png",
-          bytes: Uint8Array.from(SAMPLE_PNG_BYTES),
-        }),
-        completeOnboardingFast(actor),
-      ]);
-
-      const annotatedFilePart = {
-        type: "file" as const,
-        fileId: original.id,
-        filenameSnapshot: original.filename,
-        contentType: original.contentType,
-        annotatedFileId: annotated.id,
-        annotations: {
-          marks: [
-            {
-              id: "mark-1",
-              ordinal: 1,
-              shape: "box" as const,
-              rect: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
-              ink: "#FF3B30",
-              note: "Inspect this box",
-            },
-          ],
-        },
-      };
-      storage.clearHeadKeys();
-
-      const sent = await sendAndLaunchFast(actor, {
-        model: FABLE_MODEL,
-        prompt: "Read annotated file",
-        userMessage: {
-          version: 1,
-          parts: [
-            annotatedFilePart,
-            { type: "text", text: "Read annotated file" },
-          ],
-        },
-      });
-      registerIdempotentRunCleanup(actor, sent.runId);
-      const headKeysDuringSend = storage.headKeys();
-
-      const [run, originalUrl, annotatedUrl] = await Promise.all([
-        runs.executionInput(sent.runId),
-        resolveWebFileUrl(actor, original.id),
-        resolveWebFileUrl(actor, annotated.id),
-      ]);
-
-      expect(headKeysDuringSend).toStrictEqual([]);
-      const promptEvent = findRunPromptEvent(sent.events, sent.runId);
-      const persistedFileParts = promptEvent.userMessage.parts.filter(
-        (part) => {
-          return part.type === "file";
-        },
-      );
-      expect(persistedFileParts).toStrictEqual([annotatedFilePart]);
-      expect(extractPromptFileIds(run.prompt)).toStrictEqual([annotated.id]);
-      expect(resolvedObjectKeyFromSignedUrl(originalUrl.url)).toBe(
-        `private-artifacts/${original.id}/${original.filename}`,
-      );
-      expect(resolvedObjectKeyFromSignedUrl(annotatedUrl.url)).toBe(
-        `private-artifacts/${annotated.id}/${annotated.filename}`,
-      );
-      expect([originalUrl.publicUrl, annotatedUrl.publicUrl]).toStrictEqual([
-        null,
-        null,
-      ]);
     },
   );
 

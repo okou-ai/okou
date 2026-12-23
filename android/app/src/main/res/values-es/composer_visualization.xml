@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="visualization_title">Visualización</string>
+    <string name="visualization_format">Formato de salida</string>
+    <string name="visualization_none">Sin preferencia</string>
+    <string name="visualization_types">Tipos de gráfico</string>
+    <string name="visualization_clear">Borrar selección</string>
+    <string name="visualization_edit">Editar visualización</string>
+    <string name="visualization_presentation">Presentación</string>
+    <string name="visualization_website">Sitio web</string>
+    <string name="visualization_spreadsheet">Hoja de cálculo</string>
+    <string name="visualization_report">Informe</string>
+    <string name="visualization_bar">Gráfico de barras</string>
+    <string name="visualization_line">Gráfico de líneas</string>
+    <string name="visualization_pie">Gráfico circular</string>
+    <string name="visualization_scatter">Gráfico de dispersión</string>
+    <string name="visualization_area">Gráfico de áreas</string>
+    <string name="visualization_stacked_bar">Gráfico de barras apiladas</string>
+    <string name="visualization_heatmap">Mapa de calor</string>
+    <string name="visualization_bubble">Gráfico de burbujas</string>
+    <string name="visualization_radar">Gráfico de radar</string>
+    <string name="visualization_sankey">Diagrama de Sankey</string>
+    <string name="visualization_gantt">Diagrama de Gantt</string>
+    <string name="visualization_bar_race">Carrera de barras</string>
+    <string name="visualization_candlestick">Gráfico de velas</string>
+    <string name="visualization_funnel">Gráfico de embudo</string>
+    <string name="visualization_nested_donut">Gráfico de anillos concéntricos</string>
+    <string name="visualization_route_map">Mapa de rutas</string>
+    <string name="visualization_choropleth_map">Mapa de coropletas</string>
+    <string name="visualization_word_cloud">Nube de palabras</string>
+</resources>

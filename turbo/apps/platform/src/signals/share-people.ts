@@ -75,9 +75,13 @@ function createPeopleSearch(
   const change$ = command(
     async (
       { set },
-      input: string | { value: string; suggestOnFocus: boolean },
+      input: string | { value: string; suggestOnFocus: boolean; open?: true },
       parentSignal: AbortSignal,
     ) => {
+      parentSignal.throwIfAborted();
+      if (typeof input !== "string" && input.open) {
+        set(setSearchOpen$, true);
+      }
       const value = typeof input === "string" ? input : input.value;
       const suggestOnFocus = typeof input !== "string" && input.suggestOnFocus;
       const signal = set(resetSearch$, parentSignal);

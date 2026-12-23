@@ -44,6 +44,16 @@ internal class CustomConnectorIconNormalizerTest {
         }
     }
 
+    private fun assertRejected(
+        error: CustomConnectorIconError,
+        bytes: ByteArray,
+        mime: String? = "image/png",
+    ) =
+        assertEquals(
+            CustomConnectorIconResult.Failure(error),
+            normalizeCustomConnectorIconBytes(bytes, mime),
+        )
+
     @Test
     fun normalizesNonSquarePngAndJpegToCentered256PngDataUrl() {
         val pngBytes = encodeBitmap(width = 128, height = 64, format = Bitmap.CompressFormat.PNG)
@@ -104,73 +114,30 @@ internal class CustomConnectorIconNormalizerTest {
     @Test
     fun rejectsUnsupportedMimeTypesAndInvalidSignatures() {
         val svg = "<svg xmlns='http://www.w3.org/2000/svg'/>".toByteArray()
-        assertEquals(
-            CustomConnectorIconResult.Failure(CustomConnectorIconError.Type),
-            normalizeCustomConnectorIconBytes(svg, "image/svg+xml"),
-        )
-        assertEquals(
-            CustomConnectorIconResult.Failure(CustomConnectorIconError.Type),
-            normalizeCustomConnectorIconBytes("GIF89a......".toByteArray(), "image/gif"),
-        )
-        assertEquals(
-            CustomConnectorIconResult.Failure(CustomConnectorIconError.Type),
-            normalizeCustomConnectorIconBytes("plain text bytes".toByteArray(), null),
-        )
-        assertEquals(
-            CustomConnectorIconResult.Failure(CustomConnectorIconError.Unreadable),
-            normalizeCustomConnectorIconBytes("not actually png".toByteArray(), "image/png"),
-        )
+        assertRejected(CustomConnectorIconError.Type, svg, "image/svg+xml")
+        assertRejected(CustomConnectorIconError.Type, "GIF89a......".toByteArray(), "image/gif")
+        assertRejected(CustomConnectorIconError.Type, "plain text bytes".toByteArray(), null)
+        assertRejected(CustomConnectorIconError.Unreadable, "not actually png".toByteArray())
         assertFalse(hasSupportedImageSignature(byteArrayOf(0x00, 0x01, 0x02)))
-        assertTrue(
-            hasSupportedImageSignature(
-                byteArrayOf(
-                    'R'.code.toByte(),
-                    'I'.code.toByte(),
-                    'F'.code.toByte(),
-                    'F'.code.toByte(),
-                    0,
-                    0,
-                    0,
-                    0,
-                    'W'.code.toByte(),
-                    'E'.code.toByte(),
-                    'B'.code.toByte(),
-                    'P'.code.toByte(),
-                ),
-            ),
-        )
+        val webp = "RIFF".toByteArray() + ByteArray(4) + "WEBP".toByteArray()
+        assertTrue(hasSupportedImageSignature(webp))
     }
 
     @Test
     fun rejectsOversizedOutOfRangeDimensionsAndTruncatedInputs() {
         val tooLarge = ByteArray(CUSTOM_CONNECTOR_ICON_INPUT_MAX_BYTES + 1)
-        assertEquals(
-            CustomConnectorIconResult.Failure(CustomConnectorIconError.Size),
-            normalizeCustomConnectorIconBytes(tooLarge, "image/png"),
-        )
+        assertRejected(CustomConnectorIconError.Size, tooLarge)
 
         val tooSmall = encodeBitmap(width = 16, height = 16)
-        assertEquals(
-            CustomConnectorIconResult.Failure(CustomConnectorIconError.Dimensions),
-            normalizeCustomConnectorIconBytes(tooSmall, "image/png"),
-        )
+        assertRejected(CustomConnectorIconError.Dimensions, tooSmall)
 
         val tooWide = encodeBitmap(width = 4097, height = 64)
-        assertEquals(
-            CustomConnectorIconResult.Failure(CustomConnectorIconError.Dimensions),
-            normalizeCustomConnectorIconBytes(tooWide, "image/png"),
-        )
+        assertRejected(CustomConnectorIconError.Dimensions, tooWide)
 
         val truncatedPng =
             byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2)
-        assertEquals(
-            CustomConnectorIconResult.Failure(CustomConnectorIconError.Unreadable),
-            normalizeCustomConnectorIconBytes(truncatedPng, "image/png"),
-        )
-        assertEquals(
-            CustomConnectorIconResult.Failure(CustomConnectorIconError.Unreadable),
-            normalizeCustomConnectorIconBytes(ByteArray(0), "image/png"),
-        )
+        assertRejected(CustomConnectorIconError.Unreadable, truncatedPng)
+        assertRejected(CustomConnectorIconError.Unreadable, ByteArray(0))
     }
 
     @Test

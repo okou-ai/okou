@@ -7,19 +7,14 @@ import {
 import { navigateChatList$ } from "./chat-list-navigation.ts";
 import { threadRowKey } from "./chat-thread-list-rows.ts";
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
-import {
-  pinChatThread$,
-  renameChatThread$,
-  unpinChatThread$,
-} from "./chat-event.ts";
+import { pinChatThread$, unpinChatThread$ } from "./chat-event.ts";
 import { setChatThreadArchivedWithFeedback$ } from "./chat-thread-archive.ts";
-import { openRenameChatThreadDialogFromThreadMeta$ } from "./chat-thread-rename.ts";
-import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 import {
-  applyChatThreadEmoji,
-  CHAT_THREAD_EMOJI_OPTIONS,
-  removeChatThreadEmoji,
-} from "./chat-thread-title.ts";
+  changeThreadEmoji$,
+  openRenameChatThreadDialogFromThreadMeta$,
+} from "./chat-thread-rename.ts";
+import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
+import { CHAT_THREAD_EMOJI_OPTIONS } from "./chat-thread-title.ts";
 import { onRef } from "../utils.ts";
 import { openChatThreadEmojiMenu$ } from "../okou-page/sidebar-state.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
@@ -172,15 +167,7 @@ const setupChatPageShortcutActions$ = command(
         clearEmoji: async () => {
           const thread = focusedThread();
           if (thread) {
-            const meta = get(chatThreadMetaMap$).get(thread.threadId) ?? null;
-            const nextTitle = removeChatThreadEmoji(meta?.title);
-            if (nextTitle) {
-              await set(
-                renameChatThread$,
-                { threadId: thread.threadId, title: nextTitle },
-                signal,
-              );
-            }
+            await set(changeThreadEmoji$, thread.threadId, null, signal);
           }
         },
         openEmojiMenu: () => {
@@ -231,15 +218,7 @@ const setupChatPageShortcutActions$ = command(
         setEmoji: async (emoji) => {
           const thread = focusedThread();
           if (thread) {
-            const meta = get(chatThreadMetaMap$).get(thread.threadId) ?? null;
-            await set(
-              renameChatThread$,
-              {
-                threadId: thread.threadId,
-                title: applyChatThreadEmoji(meta?.title, emoji),
-              },
-              signal,
-            );
+            await set(changeThreadEmoji$, thread.threadId, emoji, signal);
           }
         },
         toggleVoiceInput: () => {
@@ -438,9 +417,9 @@ export const setChatKeyboardScrollRoot$ = onRef(
       return navigateAdjacentChatThread(pane, direction);
     };
 
-    el.addEventListener("focusin", markActiveThread, { signal });
-    el.addEventListener("pointerdown", markActiveThread, { signal });
-    el.addEventListener("pointerover", markActiveThread, { signal });
+    doc.addEventListener("focusin", markActiveThread, { signal });
+    doc.addEventListener("pointerdown", markActiveThread, { signal });
+    doc.addEventListener("pointerover", markActiveThread, { signal });
     set(
       setupChatPageShortcutActions$,
       {
@@ -458,7 +437,9 @@ export const setChatKeyboardScrollRoot$ = onRef(
         }
         if (
           !isPlainArrowScroll(event) ||
-          !isKeyboardScrollAllowedTarget(el, event.target)
+          (!isKeyboardScrollAllowedTarget(el, event.target) &&
+            (isKeyboardScrollBlockedTarget(event.target) ||
+              !containingThread(event.target)))
         ) {
           return;
         }

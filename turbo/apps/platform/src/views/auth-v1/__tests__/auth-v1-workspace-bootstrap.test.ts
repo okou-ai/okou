@@ -3,6 +3,7 @@ import { expect, test, vi } from "vitest";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { defaultPreferences } from "../../../mocks/handlers/api-user-preferences.ts";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { onboardingStatusContract } from "@okouai/api-contracts/contracts/onboarding";
 import { prefillsContract } from "@okouai/api-contracts/contracts/prefills";
@@ -314,19 +315,10 @@ test("A known member without an active Clerk session does not unblock chat datab
       preferencesChecked.resolve();
     }
     return respond(200, {
+      ...defaultPreferences(),
       timezone: "UTC",
       locale: "en-US",
       supportedLocales: ["en-US"],
-      sendMode: "enter",
-      cloudBrowserEnabledByDefault: true,
-      chatResourcesEnabledByDefault: false,
-      forYouCoverId: null,
-      theme: "system",
-      colorTheme: null,
-      presentationFormat: null,
-      debugRunUntil: null,
-      captureNetworkBodiesRemaining: 0,
-      memoryInitialized: true,
     });
   });
 

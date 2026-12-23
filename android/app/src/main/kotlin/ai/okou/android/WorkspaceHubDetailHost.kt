@@ -41,6 +41,10 @@ internal fun WorkspaceDirectConnectorHost(
     )
 }
 
+private fun WorkspaceChromeState.disableWorkflowLink(id: String) {
+    unavailableTriggerLinks += ConversationLink.Workflow(id)
+}
+
 @Composable
 internal fun WorkspaceDirectWorkflowHost(
     route: WorkflowsRoute,
@@ -58,7 +62,7 @@ internal fun WorkspaceDirectWorkflowHost(
         LaunchedWhenInteractive(linkedWorkflowId, failure) {
             if (failure != null) {
                 if (failure == WorkflowReadFailure.Unavailable) {
-                    chrome.unavailableTriggerLinks += ConversationLink.Workflow(linkedWorkflowId)
+                    chrome.disableWorkflowLink(linkedWorkflowId)
                 }
                 val origin = state.workflowOrigin
                 val threadId =
@@ -103,6 +107,7 @@ internal fun WorkspaceDirectWorkflowHost(
                     )
                 },
                 onBack = { actions.closeWorkflows() },
+                onDeleted = chrome::disableWorkflowLink,
                 onUse = { detail, focused ->
                     actions.workflowDraft(
                         "/${detail.name} ",
@@ -164,6 +169,7 @@ internal fun WorkspaceHubDetailHost(
                         )
                     },
                     onBack = actions::closeHubWorkflowDetail,
+                    onDeleted = chrome::disableWorkflowLink,
                     onUse = { detail, focused ->
                         actions.workflowDraft(
                             "/${detail.name} ",

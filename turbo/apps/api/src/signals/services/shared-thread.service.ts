@@ -169,9 +169,7 @@ const prepareSharedThreadMessages$ = command(
     const fileIds = rows.flatMap((row) => {
       return (
         row.userMessage?.parts.flatMap((part) => {
-          return part.type === "file"
-            ? [part.annotatedFileId ?? part.fileId]
-            : [];
+          return part.type === "file" ? [part.fileId] : [];
         }) ?? []
       );
     });

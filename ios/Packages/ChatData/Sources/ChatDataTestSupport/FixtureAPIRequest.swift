@@ -65,14 +65,27 @@ private struct FixtureOperation: Decodable, Sendable {
 }
 
 private struct FixtureRouteRegistry: Sendable {
-  private struct Manifest: Decodable {
+  private struct RouteGroup: Decodable {
     let operations: [FixtureOperation]
     let rules: [FixtureRequestRule]
+
+    var routes: [Route] {
+      let byPattern = Dictionary(grouping: operations) { operation in
+        operation.path.split(separator: "/").map { $0.first == ":" ? ":" : $0 }
+      }
+      return byPattern.map { parts, operations in
+        Route(
+          parts: parts, literals: parts.filter { $0 != ":" }.count, operations: operations,
+          rules: rules)
+      }
+    }
   }
+
   private struct Route: Sendable {
     let parts: [Substring]
     let literals: Int
     let operations: [FixtureOperation]
+    let rules: [FixtureRequestRule]
 
     func matches(_ actual: [Substring]) -> Bool {
       parts.count == actual.count
@@ -81,29 +94,24 @@ private struct FixtureRouteRegistry: Sendable {
   }
 
   static let shared = FixtureRouteRegistry()
-  let rules: [FixtureRequestRule]
   private let routesByRoot: [Substring: [Route]]
 
   private init() {
     let url = Bundle.module.url(forResource: "ApiFixtureRoutes", withExtension: "json")!
-    let manifest = try! JSONDecoder().decode(Manifest.self, from: Data(contentsOf: url))
-    rules = manifest.rules
-    let byPattern = Dictionary(grouping: manifest.operations) { operation in
-      operation.path.split(separator: "/").map { $0.first == ":" ? ":" : $0 }
-    }
+    let groups = try! JSONDecoder().decode([RouteGroup].self, from: Data(contentsOf: url))
     // A literal route such as /projects/events takes precedence over /projects/:id.
-    let sorted = byPattern.map { parts, operations in
-      Route(parts: parts, literals: parts.filter { $0 != ":" }.count, operations: operations)
-    }.sorted { $0.literals > $1.literals }
+    let sorted = groups.flatMap(\.routes).sorted { $0.literals > $1.literals }
     routesByRoot = Dictionary(grouping: sorted) { $0.parts[1] }
   }
 
-  func match(method: String?, parts: [Substring]) throws -> FixtureOperation {
+  func match(
+    method: String?, parts: [Substring]
+  ) throws -> (FixtureOperation, [FixtureRequestRule]) {
     guard parts.count >= 2,
       let route = routesByRoot[parts[1]]?.first(where: { $0.matches(parts) }),
       let operation = route.operations.first(where: { $0.method == method })
     else { throw URLError(.unsupportedURL) }
-    return operation
+    return (operation, route.rules)
   }
 }
 
@@ -121,9 +129,9 @@ public func validatedFixtureAPIRequest(_ request: URLRequest) throws -> URLReque
   }
   guard let url = request.url else { throw URLError(.unsupportedURL) }
   let parts = path.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
-  let registry = FixtureRouteRegistry.shared
-  let operation = try registry.match(method: request.httpMethod, parts: parts)
-  try operation.validateURL(url, parts: parts, rules: registry.rules)
+  let (operation, rules) = try FixtureRouteRegistry.shared.match(
+    method: request.httpMethod, parts: parts)
+  try operation.validateURL(url, parts: parts, rules: rules)
   switch operation.path {
   case "/api/chat-threads/events", "/api/projects/events":
     _ = try listEventsCursor(request, path: operation.path)
@@ -131,5 +139,5 @@ public func validatedFixtureAPIRequest(_ request: URLRequest) throws -> URLReque
     _ = try ChatEventRowsCursor(request, threadID: String(parts[2]))
   default: break
   }
-  return try operation.validateBody(of: request, rules: registry.rules)
+  return try operation.validateBody(of: request, rules: rules)
 }

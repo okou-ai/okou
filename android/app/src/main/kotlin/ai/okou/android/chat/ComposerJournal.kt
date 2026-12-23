@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant12
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9
 import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
@@ -44,6 +45,15 @@ data class PendingText(
                             ChatAttachmentReference(it.fileId, it.filenameSnapshot, it.contentType)
                         }
             }
+        }
+
+    internal val visualization by
+        lazy(LazyThreadSafetyMode.PUBLICATION) {
+            send.userMessage.parts
+                .asSequence()
+                .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant7>()
+                .map { it.text }
+                .visualizationSelection()
         }
 
     internal val projectedBlocks: List<HistoryBlock>? by
@@ -128,6 +138,7 @@ data class ComposerMessagePreview(
     val attachmentFiles: Map<String, File> = emptyMap(),
     internal val rejectedSend: PendingText? = null,
     val blocks: List<HistoryBlock>? = null,
+    val visualization: VisualizationSelection? = null,
 )
 
 @Serializable
@@ -150,6 +161,13 @@ data class ComposerEntry(
 data class DraftSendDestination(val projectId: String? = null, val projectName: String? = null)
 
 @Serializable
+data class DraftVisualization(
+    val selection: VisualizationSelection,
+    // A newer choice, even the same value, belongs to the next message.
+    val submittedEventId: String? = null,
+)
+
+@Serializable
 data class ComposerJournal(
     @Required val format: Int = 1,
     val entries: Map<String, ComposerEntry> = emptyMap(),
@@ -157,13 +175,21 @@ data class ComposerJournal(
     @SerialName("retainedDrafts") val legacyDrafts: Map<String, String> = emptyMap(),
     val newChatModel: DraftModelSelection? = null,
     val awaitingProjectChildren: Map<String, NewProjectChild> = emptyMap(),
+    // Keyed like drafts, but never part of a shared document or its save revision.
+    val visualizations: Map<String, DraftVisualization> = emptyMap(),
 )
 
 @Serializable data class NewProjectChild(val threadId: String, val name: String)
 
 // Home and Project share one editable draft while a single first message is pending.
+internal val ComposerJournal.workspaceSend: PendingText?
+    get() =
+        entries.values.firstNotNullOfOrNull {
+            it.pending?.takeIf { send -> send.firstInput?.followUp != null }
+        }
+
 internal val ComposerJournal.followUp: FollowUpDraft?
-    get() = entries.values.firstNotNullOfOrNull { it.pending?.firstInput?.followUp }
+    get() = workspaceSend?.firstInput?.followUp
 
 internal fun ComposerJournal.unconfirmedProjectChildren(): Map<String, NewProjectChild> =
     entries.values
@@ -175,6 +201,16 @@ internal fun ComposerJournal.unconfirmedProjectChildren(): Map<String, NewProjec
             target.projectId to NewProjectChild(request.clientThreadId, target.name)
         }
         .toMap()
+
+internal fun ComposerJournal.withVisualization(key: String, choice: DraftVisualization?) =
+    copy(
+        visualizations =
+            if (choice == null) visualizations - key else visualizations + (key to choice),
+    )
+
+private fun <T> Map<String, T>.withoutForks() =
+    if (keys.any { it.startsWith(ForkDraftPrefix) }) filterKeys { !it.startsWith(ForkDraftPrefix) }
+    else this
 
 internal fun ComposerJournal.withoutProcessPending(): ComposerJournal {
     var storedFormat = format
@@ -193,10 +229,8 @@ internal fun ComposerJournal.withoutProcessPending(): ComposerJournal {
     return copy(
         format = storedFormat,
         entries = storedEntries,
-        drafts =
-            if (drafts.keys.any { it.startsWith(ForkDraftPrefix) })
-                drafts.filterKeys { !it.startsWith(ForkDraftPrefix) }
-            else drafts,
+        drafts = drafts.withoutForks(),
+        visualizations = visualizations.withoutForks(),
     )
 }
 
@@ -245,11 +279,8 @@ data class ComposerTarget(
 }
 
 internal sealed interface OpeningComposerAction {
-    data class Edit(
-        val target: ComposerTarget,
-        val text: String,
-        val mentions: List<ComposerInlineMention>,
-    ) : OpeningComposerAction
+    data class Edit(val target: ComposerTarget, val content: ComposerInlineContent) :
+        OpeningComposerAction
 
     data class AddFeedback(
         val target: ComposerTarget,
@@ -315,11 +346,16 @@ internal constructor(
             it is OpeningComposerAction.Edit && it.target.draftKey(null) == target.draftKey(null)
         } as? OpeningComposerAction.Edit
 
-    internal fun openingText(target: ComposerTarget): String? = openingEdit(target)?.text
+    internal fun openingText(target: ComposerTarget): String? = openingEdit(target)?.content?.text
 
-    internal fun mentions(target: ComposerTarget): List<ComposerInlineMention> =
-        if (journal == null) openingEdit(target)?.mentions.orEmpty()
-        else journal.drafts[draftKey(target)]?.mentions.orEmpty()
+    internal fun mentions(target: ComposerTarget) = inlineContent(target).mentions
+
+    internal fun inlineContent(target: ComposerTarget): ComposerInlineContent {
+        if (journal == null) return openingEdit(target)?.content ?: ComposerInlineContent()
+        val draft = draft(target)
+        return if (journal.format >= 3) draft?.inlineContent ?: ComposerInlineContent()
+        else ComposerInlineContent(entry(target).text, draft?.mentions.orEmpty())
+    }
 
     fun entry(target: ComposerTarget): ComposerEntry {
         val journal = journal ?: return ComposerEntry(text = openingText(target).orEmpty())
@@ -432,6 +468,24 @@ internal constructor(
 
     internal fun hasFeedback(target: ComposerTarget): Boolean = draft(target)?.hasFeedback == true
 
+    internal fun visualization(target: ComposerTarget): VisualizationSelection? {
+        val journal = journal ?: return null
+        val key = target.draftKey(journal)
+        val choice = journal.visualizations[key] ?: return null
+        // A forwarded draft owns its hidden context.
+        if (journal.drafts[key]?.structuredParts != null) return null
+        // Free the editor immediately, but retain the saved choice until acceptance. On a
+        // cold reopen there is no live request to own that choice.
+        val event = choice.submittedEventId ?: return choice.selection
+        val pending = if (key == "new:") journal.workspaceSend else journal.entries[key]?.pending
+        return choice.selection.takeUnless { event == pending?.eventId }
+    }
+
+    internal fun canEditVisualization(target: ComposerTarget): Boolean =
+        journal != null &&
+            target.suggestionId == null &&
+            (canAddFeedback(target) || visualization(target) != null)
+
     internal fun canAddFeedback(target: ComposerTarget): Boolean {
         val journal = journal ?: return target.fork == null
         val key = target.draftKey(journal)
@@ -468,8 +522,7 @@ internal constructor(
         return draftKey !in readingAttachmentKeys.values &&
             attachments.all { it.reference != null || it.failure != null } &&
             !attachments.voiceOverLimit &&
-            (!entry.text.isBlankWebDraft() ||
-                mentions(target).isNotEmpty() ||
+            (inlineContent(target).hasContent ||
                 attachments.any { it.reference != null } ||
                 draft?.hasFeedback == true ||
                 draft?.hasStructuredContent == true)
@@ -504,4 +557,5 @@ internal fun PendingText.preview(
         resolvedAttachments,
         attachmentFiles.takeIf { sending }.orEmpty(),
         blocks = projectedBlocks,
+        visualization = visualization,
     )

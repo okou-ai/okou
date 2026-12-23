@@ -21,6 +21,7 @@ dependencies {
     implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
     implementation(libs.jsoup)
+    implementation(libs.uuid.creator)
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(testFixtures(project(":core:network")))
     testImplementation(testFixtures(project(":core:ui")))

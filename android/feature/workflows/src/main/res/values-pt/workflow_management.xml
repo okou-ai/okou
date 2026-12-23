@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_delete_workflow">Excluir fluxo de trabalho</string>
+    <string name="workflow_delete_impact">Excluir “%1$s” remove permanentemente os arquivos e as automações associadas de todos os membros. Os chats e as execuções iniciadas serão mantidos.</string>
+    <string name="workflow_sharing">Compartilhamento</string>
+    <string name="workflow_workspace_viewers">Membros podem ver</string>
+    <string name="workflow_workspace_editors">Membros podem editar</string>
+    <string name="workflow_sharing_note">Leitores podem usar o fluxo. Editores também podem alterar instruções e arquivos.</string>
+    <string name="workflow_unshare_note">Os outros membros perderão o acesso ao fluxo.</string>
+    <string name="workflow_files">Arquivos</string>
+    <string name="workflow_upload">Adicionar arquivo</string>
+    <string name="workflow_edit_file">Editar arquivo</string>
+    <string name="workflow_file_path">Caminho relativo</string>
+    <string name="workflow_content">Conteúdo do arquivo</string>
+    <string name="workflow_file_limit">Use texto UTF-8. Até 500 arquivos e 5 MiB no total.</string>
+    <string name="workflow_file_failed">Não foi possível adicionar o arquivo. Escolha um arquivo de texto UTF-8 de até 5 MiB ou tente novamente.</string>
+    <string name="workflow_invalid_path">Use um caminho relativo sem .. ou partes vazias. SKILL.md é reservado.</string>
+    <string name="workflow_file_segment_limit">Máximo de 255 bytes por nome.</string>
+    <string name="workflow_file_path_conflict">Arquivos e pastas devem ter caminhos diferentes.</string>
+    <string name="workflow_files_missing">Alguns arquivos não foram carregados. Reabra o fluxo antes de alterar.</string>
+    <string name="workflow_delete_file">Excluir arquivo</string>
+    <string name="workflow_delete_file_note">Remover “%1$s” permanentemente deste fluxo?</string>
+    <string name="workflow_replace_file">Substituir arquivo existente?</string>
+    <string name="workflow_replace">Substituir</string>
+    <string name="workflow_shared_editable">Compartilhado com o espaço de trabalho · Pode editar</string>
+    <string name="workflow_edit_unavailable">A edição está indisponível. Suas alterações foram mantidas.</string>
+</resources>

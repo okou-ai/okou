@@ -37,7 +37,7 @@ def branch_entry_alias_on_raise(flow, manager, condition):
         if condition:
             raise RuntimeError()
         metadata = {}
-    return metadata["capture_body"]
+    return metadata["browser_user_agent"]
 
 
 def rebind_before_raise(flow, manager):

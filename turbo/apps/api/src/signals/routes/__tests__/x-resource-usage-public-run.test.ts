@@ -8,7 +8,6 @@ import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import type { ApiTestUser } from "./helpers/api-bdd";
@@ -78,7 +77,6 @@ async function complete(scene: Scene) {
       [200],
     ),
   ).resolves.toMatchObject({ body: { success: true, status: "completed" } });
-  await flushApiTasksForTest();
 }
 
 function session(actor: ApiTestUser) {

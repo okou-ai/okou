@@ -10,7 +10,7 @@ import {
   artifactCatalogRowDeletionScope,
 } from "../../signals/artifacts-page/artifact-catalog-row-actions.ts";
 import { rememberArtifactCatalogScrollTarget$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
@@ -21,7 +21,6 @@ import {
   ArtifactDeleteDialog,
   ArtifactDeleteMoreMenu,
 } from "../okou-page/artifact-deletion.tsx";
-import { shouldHandleLinkClick } from "../router/link-click.ts";
 import { Link } from "../router/link.tsx";
 
 type FavoriteStatus = Computed<Promise<boolean | undefined>>;
@@ -43,18 +42,16 @@ function CatalogFavoriteButton({
 function CatalogFavoriteMenuItem({
   artifactId,
   favorited$,
-  onSelected,
 }: {
   readonly artifactId: string;
   readonly favorited$: FavoriteStatus;
-  readonly onSelected: () => void;
 }) {
   const favorited = useLastResolved(favorited$);
   return favorited === undefined ? null : (
     <ArtifactFavoriteMenuItem
       artifactId={artifactId}
       favorited={favorited}
-      onSelected={onSelected}
+      dismiss$={artifactCatalogRowDeletionScope.dismiss$}
     />
   );
 }
@@ -71,7 +68,7 @@ export function ArtifactCatalogRowActions({
 }) {
   const { t } = useTranslation();
   const scope = artifactCatalogRowDeletionScope;
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const triggerRef = useSet(scope.menuTriggerRef$);
   const menuOpenChanged = useSet(scope.menuOpenChanged$);
   const requestDeletion = useSet(scope.requestFromMenu$);
@@ -105,13 +102,13 @@ export function ArtifactCatalogRowActions({
               selectingDelete: details.reason === "item-press",
               verifyOwnership,
             },
-            pageSignal,
+            viewSignal,
           );
         }}
         onDelete={
           canDelete
             ? () => {
-                requestDeletion(artifact, pageSignal);
+                requestDeletion(artifact, viewSignal);
               }
             : undefined
         }
@@ -119,12 +116,11 @@ export function ArtifactCatalogRowActions({
         <CatalogFavoriteMenuItem
           artifactId={artifact.id}
           favorited$={favorited$}
-          onSelected={dismiss}
         />
         {artifact.chatReference && (
           <DropdownMenuItem
             onClick={() => {
-              detach(addToChat(artifact.id, pageSignal), Reason.DomCallback);
+              detach(addToChat(artifact.id, viewSignal), Reason.DomCallback);
             }}
           >
             <MessageSquarePlus aria-hidden="true" />
@@ -140,10 +136,8 @@ export function ArtifactCatalogRowActions({
               <Link
                 pathname={ROUTES.chat}
                 options={{ pathParams: { threadId: sourceId } }}
-                onClick={(event) => {
-                  if (shouldHandleLinkClick(event)) {
-                    rememberScrollTarget(artifact.id);
-                  }
+                beforeNavigate={() => {
+                  rememberScrollTarget(artifact.id);
                 }}
               />
             }

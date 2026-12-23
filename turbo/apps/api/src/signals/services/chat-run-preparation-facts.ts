@@ -29,7 +29,6 @@ export interface ChatRunPreparationFacts {
   readonly isPlatformTaskThread: boolean;
   readonly hasWorkspace: boolean;
   readonly promptHistory: "completed_predecessor" | "no_run_events" | "read";
-  readonly captureNetworkBodies: boolean;
   readonly currentProject: ProjectReferenceRow | null;
   readonly projectReferences: readonly ProjectReferenceRow[];
 }
@@ -44,7 +43,6 @@ export interface EnqueuedChatInputFacts {
   readonly modelSelection: ChatInputModelSelection;
   readonly sourceNodeAccess?: boolean;
   readonly sourceAutonomyBudget?: number;
-  readonly captureNetworkBodies: boolean;
   readonly projectReferences?: readonly ProjectReferenceRow[];
   /** Route-entry time of the `POST /api/chat/events` request. */
   readonly requestReceivedAt?: number;

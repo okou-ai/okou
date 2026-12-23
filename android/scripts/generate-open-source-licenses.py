@@ -479,12 +479,29 @@ class LicenseCatalog:
                 geist,
             ),
             (
+                # Same Geist Project license text as Geist (ios/Okou/Resources/Fonts).
+                "Geist Mono",
+                "geist-mono",
+                "GeistMono.ttf",
+                "https://vercel.com/font/mono",
+                "OFL-1.1",
+                geist,
+            ),
+            (
                 "Material Symbols Outlined",
                 "material-symbols",
                 "Material Symbols Outlined",
                 "https://developers.google.com/fonts/docs/material_symbols",
                 "Apache-2.0",
                 self.bundled / "Material-Symbols-LICENSE.txt",
+            ),
+            (
+                "Lucide",
+                "lucide",
+                "lucide-static 1.49.0",
+                "https://lucide.dev",
+                "ISC",
+                self.bundled / "Lucide-LICENSE.txt",
             ),
             (
                 "Lobe Icons",

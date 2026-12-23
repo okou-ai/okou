@@ -39,7 +39,6 @@ async function openComputer(
               displayName,
               kind: "desktop",
               lastSeenAt,
-              sshDependencyIds: [],
             },
           ],
         },

@@ -8,7 +8,6 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { instructionsRoutes } from "../instructions";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { captureAblyPublications } from "./helpers/ably-publications";
@@ -84,7 +83,6 @@ describe("Personal Instructions", () => {
     const publications = captureAblyPublications(context);
 
     await save(alice, "Reply in short bullet points.");
-    await flushApiTasksForTest();
 
     expect(publications).toStrictEqual([
       {
@@ -197,7 +195,6 @@ describe("Personal Instructions", () => {
       }),
       [200],
     );
-    await flushApiTasksForTest();
     await join(alice);
 
     await expect(read(alice)).resolves.toStrictEqual(before);

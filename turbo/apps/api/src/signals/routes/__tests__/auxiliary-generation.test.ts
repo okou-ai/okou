@@ -1,8 +1,8 @@
+import { randomUUID } from "node:crypto";
 import type { UserMessageInputPart } from "@okouai/api-contracts/contracts/chat-threads";
 import { mcpSendChatMessageOutputSchema } from "@okouai/api-contracts/contracts/mcp-chat-tools";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { sanitizeArtifactFilename } from "../../../lib/file-url";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise } from "../../utils";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -219,8 +219,6 @@ describe("auxiliary generation outcomes", () => {
         throw new Error("Expected chat send to be accepted");
       }
 
-      await flushApiTasksForTest();
-
       const events = await readThreadLifecycleEvents(
         fixture,
         member.actor,
@@ -288,8 +286,6 @@ describe("auxiliary generation outcomes", () => {
         throw new Error("Expected chat send to be accepted");
       }
 
-      await flushApiTasksForTest();
-
       const events = await readThreadLifecycleEvents(
         fixture,
         member.actor,
@@ -344,8 +340,6 @@ describe("auxiliary generation outcomes", () => {
         throw new Error("Expected chat send to be accepted");
       }
 
-      await flushApiTasksForTest();
-
       const events = await readThreadLifecycleEvents(
         fixture,
         member.actor,
@@ -372,27 +366,32 @@ describe("auxiliary generation outcomes", () => {
         return await releaseTitle.promise;
       });
 
-      const sent = await member.run(() => {
+      const clientThreadId = randomUUID();
+      const sending = member.run(() => {
         return fixture.chat.requestSendEvent(
           member.actor,
-          { prompt: "Prepare the launch checklist", model: member.model },
+          {
+            clientThreadId,
+            prompt: "Prepare the launch checklist",
+            model: member.model,
+          },
           [201],
         );
       });
+      // The thread is committed while the original request is still waiting
+      // for generation. A concurrent user rename must win.
+      await titleRequested.promise;
+      await fixture.chat.renameThread(
+        member.actor,
+        clientThreadId,
+        "Member chosen title",
+      );
+      releaseTitle.resolve("Stale generated title");
+      const sent = await sending;
       if (sent.status !== 201) {
         throw new Error("Expected chat send to be accepted");
       }
-
-      await titleRequested.promise;
-
-      await fixture.chat.renameThread(
-        member.actor,
-        sent.body.threadId,
-        "Member chosen title",
-      );
-
-      releaseTitle.resolve("Stale generated title");
-      await flushApiTasksForTest();
+      expect(sent.body.threadId).toBe(clientThreadId);
 
       const events = await readThreadLifecycleEvents(
         fixture,
@@ -425,8 +424,6 @@ describe("auxiliary generation outcomes", () => {
       if (sent.status !== 201) {
         throw new Error("Expected chat send to be accepted");
       }
-
-      await flushApiTasksForTest();
 
       const events = await readThreadLifecycleEvents(
         fixture,
@@ -467,8 +464,6 @@ describe("auxiliary generation outcomes", () => {
         throw new Error("Expected chat send to be accepted");
       }
 
-      await flushApiTasksForTest();
-
       const events = await readThreadLifecycleEvents(
         fixture,
         member.actor,
@@ -508,8 +503,6 @@ describe("auxiliary generation outcomes", () => {
         throw new Error("Expected chat send to be accepted");
       }
 
-      await flushApiTasksForTest();
-
       const events = await readThreadLifecycleEvents(
         fixture,
         member.actor,
@@ -543,7 +536,6 @@ describe("auxiliary generation outcomes", () => {
         }),
         fixture.api.configureRunnerGroup(),
       ]);
-      await flushApiTasksForTest();
 
       const member = await createBuiltInChatMember(fixture, {
         actor: owner,
@@ -633,8 +625,6 @@ describe("auxiliary generation outcomes", () => {
           text: "<@U_OKOU_BOT> Please fix this",
         });
       });
-
-      await flushApiTasksForTest();
 
       const events = await readThreadLifecycleEvents(fixture, member.actor);
       expect(renamedTitles(events)).toStrictEqual([
@@ -838,7 +828,6 @@ describe("auxiliary generation outcomes", () => {
     if (sent.status !== 201) {
       throw new Error("Expected chat send to be accepted");
     }
-    await flushApiTasksForTest();
     const events = await readThreadLifecycleEvents(
       fixture,
       member.actor,
@@ -1016,8 +1005,6 @@ describe("auxiliary generation outcomes", () => {
       }
       return sent.body.threadId;
     });
-
-    await flushApiTasksForTest();
 
     const events = await readThreadLifecycleEvents(
       fixture,

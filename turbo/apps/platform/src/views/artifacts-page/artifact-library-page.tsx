@@ -1,4 +1,3 @@
-import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import type { KeyboardEvent, ReactNode } from "react";
 import type { ArtifactCatalogCategory } from "@okouai/api-contracts/contracts/artifact-catalog";
 import {
@@ -89,7 +88,7 @@ import type {
   CatalogArtifactSignal,
 } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import { artifactFavoritesEnabled$ } from "../../signals/artifact-favorites.ts";
-import { chatThreadSidebarWidths$ } from "../../signals/chat-page/chat-thread-sidebar-layout.ts";
+import { workspacePanelWidths$ } from "../../signals/chat-page/workspace-panel-layout.ts";
 import { ArtifactDeleteMoreMenu } from "../okou-page/artifact-deletion.tsx";
 import { ArtifactFavoriteMenuItem } from "../okou-page/artifact-favorite-menu-item.tsx";
 import {
@@ -100,7 +99,7 @@ import {
 } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { PageLayout } from "../okou-page/sidebar-layout.tsx";
+
 import {
   ArtifactCatalogCover,
   artifactGalleryKind,
@@ -111,7 +110,7 @@ import {
   ArtifactCatalogRowActions,
   ArtifactCatalogRowDeleteDialog,
 } from "./artifact-catalog-row-actions.tsx";
-import { ArtifactCatalogSidebar } from "./artifact-catalog-sidebar.tsx";
+
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import {
   PAGE_TOOLBAR_LABEL_CLASS,
@@ -295,7 +294,6 @@ function moveArtifactFocus(event: KeyboardEvent<HTMLElement>) {
 function useArtifactPreview(artifact: CatalogArtifact) {
   const { t } = useTranslation();
   const openArtifact = useSet(openArtifactFromTrigger$);
-  const signal = useGet(pageSignal$);
   return {
     label: t(
       ($) => {
@@ -304,11 +302,7 @@ function useArtifactPreview(artifact: CatalogArtifact) {
       { title: artifact.title },
     ),
     open: (trigger: HTMLElement) => {
-      detach(
-        openArtifact(artifact.id, trigger, signal),
-        Reason.DomCallback,
-        "open library artifact",
-      );
+      openArtifact(artifact.id, trigger);
     },
   };
 }
@@ -1204,7 +1198,7 @@ function ArtifactLibraryArtifacts({
   const calendarDayFormat = useLastResolved(displayCalendarDayFormat$);
   const dateLabelFormat = useLastResolved(displayLongDateFormat$);
   const open = useGet(artifactCatalogSidebar.open$);
-  const previewWidth = useGet(chatThreadSidebarWidths$).artifacts;
+  const previewWidth = useGet(workspacePanelWidths$).artifacts;
   const detail = useLastLoadable(artifactCatalogSidebar.detail$);
   if (!results || !calendarDayFormat || !dateLabelFormat) {
     return null;
@@ -1543,46 +1537,33 @@ export function ArtifactLibraryPage({
   readonly scrollTargetId?: string | null;
 }) {
   const open = useGet(artifactCatalogSidebar.open$);
-  const session = useGet(authenticatedSessionKey$);
   const view = useLastResolved(artifactLibraryView$) ?? "grid";
   const closePreview = useSet(closeArtifactCatalogPreview$);
   return (
-    <PageLayout
-      key={session}
-      // The preview takes its width in one step: animating the width would
-      // reflow the whole grid on every frame of the transition.
-      rightSidebar={{
-        animateEntry: false,
-        open,
-        widthKey: "artifacts",
-        content: <ArtifactCatalogSidebar />,
+    <main
+      className="@container flex min-h-0 flex-1 flex-col"
+      onKeyDown={(event) => {
+        // Portalled menus and dialogs bubble here through React; they own
+        // their own Escape.
+        // Text fields keep Escape for themselves: clearing a search or
+        // cancelling an input method must not close a routed preview.
+        if (
+          event.key !== "Escape" ||
+          !open ||
+          event.defaultPrevented ||
+          isEditableTarget(event.target) ||
+          !(event.target instanceof Node) ||
+          !event.currentTarget.contains(event.target)
+        ) {
+          return;
+        }
+        closePreview();
       }}
     >
-      <main
-        className="@container flex min-h-0 flex-1 flex-col"
-        onKeyDown={(event) => {
-          // Portalled menus and dialogs bubble here through React; they own
-          // their own Escape.
-          // Text fields keep Escape for themselves: clearing a search or
-          // cancelling an input method must not close a routed preview.
-          if (
-            event.key !== "Escape" ||
-            !open ||
-            event.defaultPrevented ||
-            isEditableTarget(event.target) ||
-            !(event.target instanceof Node) ||
-            !event.currentTarget.contains(event.target)
-          ) {
-            return;
-          }
-          closePreview();
-        }}
-      >
-        <ArtifactLibraryTabs view={view}>
-          <ArtifactLibraryResults scrollTargetId={scrollTargetId} view={view} />
-        </ArtifactLibraryTabs>
-        <ArtifactCatalogRowDeleteDialog />
-      </main>
-    </PageLayout>
+      <ArtifactLibraryTabs view={view}>
+        <ArtifactLibraryResults scrollTargetId={scrollTargetId} view={view} />
+      </ArtifactLibraryTabs>
+      <ArtifactCatalogRowDeleteDialog />
+    </main>
   );
 }

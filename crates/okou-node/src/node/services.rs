@@ -96,6 +96,11 @@ async fn route(
         (&Method::PUT, "/v1/meta/workspaces") => put_workspaces(&ctx, req).await,
         (&Method::GET, "/v1/fs/list") => fs_list(&ctx, &req).await,
         #[cfg(not(target_os = "android"))]
+        (
+            &Method::GET,
+            "/v1/fs/git/summary" | "/v1/fs/git/status" | "/v1/fs/git/diff" | "/v1/fs/git/file",
+        ) => super::git::read(&req).await,
+        #[cfg(not(target_os = "android"))]
         (&Method::GET, "/v1/fs/search") => fs_search(&ctx, &req).await,
         (&Method::GET, "/v1/fs/read") => fs_read(&req).await,
         (&Method::PUT, "/v1/fs/write") => fs_write(req, labels).await,

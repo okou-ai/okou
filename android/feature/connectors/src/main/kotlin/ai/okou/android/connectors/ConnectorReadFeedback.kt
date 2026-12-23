@@ -103,7 +103,11 @@ fun connectorPolicyFailureError(
     shown: ShownPolicyFailures,
 ): PaneFeedbackError? {
     receipt ?: return null
-    val message = stringResource(R.string.chat_connector_save_failed)
+    val message =
+        stringResource(
+            if (receipt.value.unconfirmed) R.string.chat_connector_save_unconfirmed
+            else R.string.chat_connector_save_failed,
+        )
     return PaneFeedbackError(receipt.order) {
         SideEffect { shown.markShown(receipt) }
         PaneFeedbackFailure(snackbar, receipt, message) { shown.dismiss(receipt) }

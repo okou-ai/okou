@@ -179,6 +179,9 @@ chrome.runtime.onConnect.addListener((channel) => {
   }
   b.channel?.disconnect();
   b.channel = channel;
+  channel.onMessage.addListener((message) => {
+    if (b.channel === channel) b.driver?.confirmClick(message?.click);
+  });
   channel.onDisconnect.addListener(() => {
     if (b.channel === channel) b.channel = undefined;
   });
@@ -533,12 +536,15 @@ async function request(m) {
       const tab = await chrome.tabs.get(b.tabId);
       if (
         tab.incognito ||
-        tab.pendingUrl ||
+        (tab.pendingUrl && !webOrigin(tab.pendingUrl)) ||
         (tab.url !== "about:blank" && !webOrigin(tab.url))
       ) {
         await release(m.binding);
         return { closed: true, error: "Unsupported page" };
       }
+      // The CLI probes the frame immediately after a press. Keep the binding
+      // during a web navigation, but never run a command on a pending page.
+      if (tab.pendingUrl) return { error: "NAVIGATION_PENDING" };
       if (m.method === "Okou.readSnapshotChunk")
         return b.driver.readSnapshotChunk(m.params);
       return { result: await b.driver.execute(m.method, m.params) };

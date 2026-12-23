@@ -297,16 +297,13 @@ runner_e2e_shell_prompt() {
 
 runner_e2e_start_mock_shell_chat_run() {
     local prompt="$1"
-    local capture_network_bodies="${2:-false}"
     local shell_prompt
     runner_e2e_require_mock_codex_profile || return 1
     shell_prompt=$(runner_e2e_shell_prompt "$prompt")
     runner_chat_send \
         "$shell_prompt" \
         "" \
-        "$E2E_MOCK_CODEX_MODEL" \
-        "" \
-        "$capture_network_bodies"
+        "$E2E_MOCK_CODEX_MODEL"
 }
 
 runner_e2e_continue_chat_run() {
@@ -485,6 +482,20 @@ runner_e2e_network_logs() {
     start_time="$(date -u -d '1 hour ago' '+%Y-%m-%dT%H:%M:%SZ')"
     apl="['${dataset}'] | where _time >= datetime(\"${start_time}\") | where runId == \"${run_id}\" | order by _time asc | limit 500"
     _runner_axiom_query "$apl" "${2:-}"
+}
+
+runner_e2e_assert_network_content_omitted() {
+    # Axiom returns nulls for absent columns, including individual header names.
+    jq -e --arg marker "$1" '
+        if tostring | contains($marker) then error("Private marker in network telemetry") end |
+        all(.[] | to_entries[] | select(.value != null);
+            if .key == "request_headers" or .key == "response_headers" then
+                ((.value | type) == "object" and all(.value[]; . == null)) or
+                    error("Populated \(.key) (\(.value | type))")
+            elif .key | test("^(request|response)_(headers|body)($|[._])") then
+                error("Populated HTTP content field (\(.value | type))")
+            else true end)
+    ' >/dev/null
 }
 
 runner_e2e_wait_for_chat_text() {

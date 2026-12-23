@@ -66,11 +66,13 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant7
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant8
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant9
 import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import java.util.Locale
+import okio.utf8Size
 
 internal enum class RuleSource(
     @StringRes val label: Int,
@@ -161,15 +163,75 @@ internal fun WorkflowDetail.canManageAutomation(ruleId: String): Boolean = autom
     it.id == ruleId && it.official == null
 }
 
-internal fun WorkflowDetail.canEdit(editor: WorkflowEdit): Boolean =
+internal fun WorkflowDetail.canEdit(
+    editor: WorkflowEdit,
+    contentEditable: Boolean = canManage,
+): Boolean =
     when (editor) {
-        is WorkflowEdit.Instructions -> canManage
+        is WorkflowEdit.Instructions -> contentEditable
+        is WorkflowEdit.File -> contentEditable && completeFiles() != null
         is WorkflowEdit.Rule -> editor.id?.let(::canManageAutomation) ?: canAddAutomation
     }
 
+// Both the editor and the write boundary evaluate the draft against the current detail.
+internal class WorkflowEditStatus(
+    state: WorkflowState,
+    detail: WorkflowDetail,
+    draft: WorkflowEdit,
+) {
+    private val file = draft as? WorkflowEdit.File
+    private val files = detail.files.orEmpty()
+    val available = !state.writing && detail.canEdit(draft, state.contentEditable)
+    val pathError = file?.let { workflowPathError(it.path, files) }
+    val fitsLimits = file == null || file.fitsFileLimits(files)
+    val replacement = file?.replacementIn(detail)
+    val connectionRequired =
+        (draft as? WorkflowEdit.Rule)?.blockingConnection(detail, state.connections)
+    val canSave =
+        available &&
+            state.issue?.failure != WorkflowWriteFailure.UncertainCreate &&
+            when (draft) {
+                is WorkflowEdit.File ->
+                    draft.differsFrom(replacement) && pathError == null && fitsLimits
+                is WorkflowEdit.Instructions -> draft.canSave
+                is WorkflowEdit.Rule -> draft.canSave && connectionRequired == null
+            }
+}
+
 internal sealed interface WorkflowEdit {
     val changed: Boolean
-    val canSave: Boolean
+
+    data class File(val target: WorkflowFileTarget, val text: String) : WorkflowEdit {
+        constructor(path: String, text: String) : this(WorkflowFileTarget.New(path), text)
+
+        constructor(
+            file: WorkflowDetailFileContentsItem,
+            text: String = file.content,
+        ) : this(WorkflowFileTarget.Existing(file), text)
+
+        val path
+            get() = target.path
+
+        val byteCount = text.takeIf { it.isWorkflowText() }?.utf8Size()
+
+        override val changed
+            get() =
+                when (target) {
+                    is WorkflowFileTarget.New -> path.isNotEmpty() || text.isNotEmpty()
+                    is WorkflowFileTarget.Existing -> text != target.file.content
+                    is WorkflowFileTarget.Conflict -> true
+                }
+
+        // An upload keeps its editable path even when it matches a confirmed file.
+        fun replacementIn(detail: WorkflowDetail?) =
+            if (target is WorkflowFileTarget.Existing) null
+            else detail?.fileContents?.find { it.path == path }
+
+        fun differsFrom(replacement: WorkflowDetailFileContentsItem?) =
+            changed && text != replacement?.content
+
+        override fun toString() = "WorkflowFile"
+    }
 
     data class Instructions(
         val original: InstructionsFields,
@@ -178,7 +240,7 @@ internal sealed interface WorkflowEdit {
         override val changed
             get() = original != value
 
-        override val canSave
+        val canSave
             get() = changed && value.valid
 
         fun updateRequest() = value.changesFrom(original)
@@ -205,7 +267,7 @@ internal sealed interface WorkflowEdit {
                             original.allMail != value.allMail
                 }
 
-        override val canSave
+        val canSave
             get() = (id == null || changed) && value.valid
 
         fun blockingConnection(detail: WorkflowDetail, connected: Set<String>?): RuleSource? {
@@ -219,6 +281,20 @@ internal sealed interface WorkflowEdit {
                 ?.source
         }
     }
+}
+
+internal fun WorkflowEdit.File.updateConfirmed(
+    detail: WorkflowDetail,
+    keepInput: Boolean,
+    contentEditable: Boolean,
+): WorkflowEdit.File? {
+    val files = detail.completeFiles() ?: return null
+    if (target is WorkflowFileTarget.New) return takeIf { contentEditable }
+    val current = files.find { it.path == path }
+    if (!keepInput || current?.content == text) return current?.let { WorkflowEdit.File(it) }
+    if (!contentEditable) return null
+    if (target is WorkflowFileTarget.Existing && current == target.file) return this
+    return copy(target = WorkflowFileTarget.Conflict(path))
 }
 
 internal const val WORKFLOW_DISPLAY_NAME_LIMIT = 256

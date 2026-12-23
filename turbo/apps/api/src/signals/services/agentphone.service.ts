@@ -1,4 +1,3 @@
-import type { PhoneReply } from "../../lib/api-continuation";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 import { agentphoneGroupMessageReceipts } from "@okouai/db/schema/agentphone-group-message-receipt";
@@ -130,6 +129,18 @@ export interface AgentPhoneMessageEvent {
   readonly receivedAt: Date | null;
   readonly recentHistory: readonly AgentPhoneRecentHistoryMessage[];
 }
+
+type PhoneReply = Pick<
+  AgentPhoneMessageEvent,
+  | "channel"
+  | "isGroup"
+  | "messageId"
+  | "conversationId"
+  | "groupId"
+  | "agentphoneAgentId"
+  | "fromNumber"
+  | "toNumber"
+>;
 
 function isAgentPhoneGroupEvent(event: PhoneReply): boolean {
   return event.channel === "imessage" && event.isGroup;
@@ -1246,29 +1257,24 @@ const runAgentForAgentPhone$ = command(
       return;
     }
 
-    requestIO().enqueue({
-      kind: "agentphone-queue",
-      orgId: args.userLink.orgId,
-      userId: args.userLink.userId,
-      chatThreadId: persisted.chatThreadId,
-      createdAt: new Date(args.apiStartTime),
-      eventId: persisted.chatEventId,
-      waitPayload: {
-        channel: args.event.channel,
-        isGroup: args.event.isGroup,
-        messageId: args.event.messageId,
-        conversationId: args.event.conversationId,
-        groupId: args.event.groupId,
-        agentphoneAgentId: args.event.agentphoneAgentId,
-        fromNumber: args.event.fromNumber,
-        toNumber: args.event.toNumber,
+    await set(
+      scheduleAgentPhoneChannelChat$,
+      {
+        orgId: args.userLink.orgId,
+        userId: args.userLink.userId,
+        chatThreadId: persisted.chatThreadId,
+        createdAt: new Date(args.apiStartTime),
+        eventId: persisted.chatEventId,
+        waitPayload: args.event,
       },
-    });
+      signal,
+    );
   },
 );
 
-export const scheduleAgentPhoneChannelChat$ =
-  createEnqueuedChannelChatScheduler(replyAgentPhoneChatQueueWait$);
+const scheduleAgentPhoneChannelChat$ = createEnqueuedChannelChatScheduler(
+  replyAgentPhoneChatQueueWait$,
+);
 
 export const handleAgentPhoneMessage$ = command(
   async (

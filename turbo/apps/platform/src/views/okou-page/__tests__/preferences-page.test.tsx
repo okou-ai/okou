@@ -2,6 +2,7 @@
 import entryCss from "../../css/index.css?inline";
 import { morningBriefPreferenceContract } from "@okouai/api-contracts/contracts/morning-brief-preference";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { defaultPreferences } from "../../../mocks/handlers/api-user-preferences.ts";
 import { test, expect } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import {
@@ -21,20 +22,12 @@ function workspace(
 ) {
   const writtenPalettes = new Set<string>();
   const prefs: UserPreferencesResponse = {
+    ...defaultPreferences(),
     timezone: "UTC",
     locale: "en-US",
     supportedLocales: ["en-US"],
-
-    sendMode: "enter",
-    cloudBrowserEnabledByDefault: true,
-    chatResourcesEnabledByDefault: false,
-    forYouCoverId: null,
     theme,
     colorTheme,
-    presentationFormat: null,
-    debugRunUntil: null,
-    captureNetworkBodiesRemaining: 0,
-    memoryInitialized: true,
   };
   context.mocks.api(userPreferencesContract.get, ({ respond }) => {
     return respond(200, prefs);

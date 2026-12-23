@@ -675,6 +675,7 @@ for (const [variant, host] of [
               name: args[0],
               sender: { tab: tabs[0], documentId, frameId: 0 },
               onDisconnect: event(),
+              onMessage: event(),
               messages: [],
               postMessage(point) {
                 this.messages.push(point);
@@ -811,6 +812,12 @@ for (const [variant, host] of [
     assert.equal((await send("tabs")).tabs[0].busy, true);
     assert.deepEqual(detached, []);
     assert.deepEqual(activity[0].messages[0], { kind: "read" });
+    tabs[0].pendingUrl = "https://example.org/next";
+    assert.deepEqual(
+      await send("cdp", "a", { method: "Accessibility.getFullAXTree" }),
+      { error: "NAVIGATION_PENDING" },
+    );
+    delete tabs[0].pendingUrl;
     documentId = "next";
     chrome.webNavigation.onCommitted.emit({
       tabId: 1,

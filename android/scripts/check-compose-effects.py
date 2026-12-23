@@ -60,6 +60,8 @@ ANIMATE_CONTENT_SIZE_ALLOWED = frozenset(
 CIRCULAR_PROGRESS_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/OkouCircularProgressIndicator.kt"),
+        # A determinate arc on its own clock that holds still with reduced motion.
+        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouRunningSpinner.kt"),
     }
 )
 
@@ -91,6 +93,9 @@ OUTLINED_TEXT_FIELD_ALLOWED = frozenset(
 # The selection field and compact, inline actions own their button layout.
 BUTTON_ALLOWED = frozenset(
     {
+        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/actions/OkouButton.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/actions/OkouProviderButton.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/content/ChatCardButton.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/OkouFormControls.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatListScreen.kt"),
@@ -135,6 +140,7 @@ JSON_BUILDER_ALLOWED = frozenset(
 
 FILTER_CHIP_ALLOWED = frozenset(
     {
+        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/selectionandinput/OkouChip.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceFilterRow.kt"),
     }
 )

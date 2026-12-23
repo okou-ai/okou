@@ -481,9 +481,13 @@ table links inline):
   can start the normal Gmail connector for the indicated account. Use its
   existing provider UI without an intermediate sheet. Closing the card,
   refusing OAuth, an expired attempt or a mismatched account cannot resume.
-- The server creates one input in that chat. Reuse its receipt on foreground,
-  remount or another device. Never synthesize a composer message or repeat
-  a write on an ambiguous response. Keep the picker below independent.
+- When a decision arrives from another device, replace the controls on the
+  original chat and reply with `Files submitted for one run.` for a submission
+  or `This request is closed.` for a rejection or revocation. Keep the result
+  when the card returns to view or the app returns to the foreground.
+- The server creates one input in that chat. Never synthesize a composer
+  message or repeat a write on an ambiguous response. Keep the picker below
+  independent.
 
 ## Gmail attachment picker
 
@@ -562,6 +566,9 @@ and a primary filled `Choose file` button:
   saved-decision callback recovery), Options preview/switcher/prefill/receipt
   reconciliation, Gmail attachment picker, Codex idempotent reset, Workspace
   plan / presentation paywall cards, and Link Wallet consent continuation.
+- Approve a one-run Gmail attachment on Web while its review stays visible
+  on Android. Verify that `Allow once and continue` disappears without a tap,
+  other requests remain usable and returning to the chat shows one input.
 - Check that a long Gmail address wraps without obscuring the reason or
   actions. Verify that distinct scopes remain clear and each choice sends
   the displayed decision once.

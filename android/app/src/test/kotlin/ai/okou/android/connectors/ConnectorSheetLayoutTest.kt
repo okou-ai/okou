@@ -1,39 +1,31 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.CONNECTOR_AUTHORIZATION_URL
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.CONNECTOR_EXAMPLE_DEVICE_CODE
 import ai.okou.android.CONNECTOR_EXAMPLE_EXTERNAL_CODE
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.SettingsSheet
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
 import ai.okou.android.assertDisplayed
 import ai.okou.android.assertMissing
 import ai.okou.android.bounds
-import ai.okou.android.desc
 import ai.okou.android.focus
-import ai.okou.android.node
+import ai.okou.android.politeLiveRegion
 import ai.okou.android.press
 import ai.okou.android.releaseLatches
 import ai.okou.android.runWithManualClock
 import ai.okou.android.setOkouContent
-import ai.okou.android.tag
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
-import ai.okou.android.waitAny
-import ai.okou.android.waitGone
-import ai.okou.android.waitIdle
 import ai.okou.android.waitMainIdle
 import ai.okou.android.withCheckedActivities
 import ai.okou.android.withTestFontScale
 import ai.okou.android.withTouchModeDisabled
 import android.content.Intent
 import android.os.Looper
-import androidx.activity.ComponentActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +34,6 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -67,7 +58,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -85,10 +75,7 @@ import kotlin.time.TestTimeSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -104,10 +91,8 @@ internal fun withAccountsGate(fixture: ConnectorApiFixture, block: () -> Unit) {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
-internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
     private val sheetTag = "connector-sheet"
     private val inputTag = "connector-input"
     private val skeletonTag = "connector-directory-skeleton-row"
@@ -390,14 +375,7 @@ internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
             compose.waitText(denial)
             assertMissing(text(browserError), text(CONNECTOR_EXAMPLE_DEVICE_CODE))
             compose.onAllNodes(hasText(denial)).assertCountEquals(1)
-            node(hasText(denial) and footer)
-                .assertIsDisplayed()
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.LiveRegion,
-                        LiveRegionMode.Polite,
-                    ),
-                )
+            node(hasText(denial) and footer).assertIsDisplayed().assert(politeLiveRegion)
             node(hasText("Continue to provider") and footer)
                 .assertIsDisplayed()
                 .assertIsEnabled()
@@ -440,7 +418,7 @@ internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
     }
 
     @Test
-    fun directAuthorizationKeepsTheFormThroughAccountConfirmation() {
+    fun directAuthorizationKeepsTheFormThroughAccountConfirmation() =
         compose.withConnectorHub(includeGrantExamples = true) { fixture, _ ->
             openServiceConnect("Manual setup", "Manual setup sample")
             compose.waitTag(inputTag)
@@ -467,10 +445,9 @@ internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
             compose.waitText("Example workspace")
             assertEquals(1, fixture.manualRequests.get())
         }
-    }
 
     @Test
-    fun externalCodeKeepsTheFieldAndActionsThroughValidationAndReceiptReadback() {
+    fun externalCodeKeepsTheFieldAndActionsThroughValidationAndReceiptReadback() =
         compose.withConnectorHub(includeGrantExamples = true) { fixture, _ ->
             openExternalCodeForm()
 
@@ -521,7 +498,6 @@ internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
             text("Verified account").assertIsDisplayed()
             assertEquals(3, fixture.externalCodeRequests.get())
         }
-    }
 
     @Test
     fun externalCodeChecksTheOriginalAttemptAfterTheFormIsRecreated() {
@@ -595,7 +571,7 @@ internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
         assertLongSheetFooter(expectedWidth = 640.dp, bottomGap = 22.dp, minHeight = 760.dp)
 
     @Test
-    fun firstAccountReadFailureStaysInTheSectionUntilRecovery() {
+    fun firstAccountReadFailureStaysInTheSectionUntilRecovery() =
         compose.withConnectorHub(
             configure = {
                 it.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
@@ -618,10 +594,9 @@ internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
             assertMissing(text(failure))
             permissions.assertIsEnabled()
         }
-    }
 
     @Test
-    fun permissionFirstReadFailureUsesThePageIllustrationAndKeepsBack() {
+    fun permissionFirstReadFailureUsesThePageIllustrationAndKeepsBack() =
         compose.withConnectorHub(configure = { it.failPermissionReads = true }) { _, _ ->
             openCalendarPermissions()
             val failure = "Couldn’t load"
@@ -634,10 +609,9 @@ internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
             desc("Back").assertIsEnabled().performClick()
             text("Permissions").assertIsDisplayed()
         }
-    }
 
     @Test
-    fun permissionRefreshFeedbackKeepsThePageContentInPlace() {
+    fun permissionRefreshFeedbackKeepsThePageContentInPlace() =
         compose.withConnectorHub { fixture, model ->
             openCalendarPermissions()
             val ready = "读取日历与日程"
@@ -655,7 +629,6 @@ internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
             desc("Back").performClick()
             text("Permissions").assertIsDisplayed()
         }
-    }
 
     @Test
     fun restoringTheRenameKeepsInvalidInputAndReturnsToTheSameAccount() {
@@ -688,7 +661,7 @@ internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
     }
 
     @Test
-    fun confirmedReadsAdoptThePristineNameAndPreserveADirtySelection() {
+    fun confirmedReadsAdoptThePristineNameAndPreserveADirtySelection() =
         compose.withConnectorHub { fixture, _ ->
             openCalendarRename()
             val input = tag(inputTag).performClick()
@@ -717,11 +690,10 @@ internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
 
             assertEquals(0, fixture.renameRequests.get())
         }
-    }
 
     @Test
-    fun aLostRenameResponseKeepsTheDraftWithFieldFeedback() {
-        compose.withConnectorHub(configure = { it.deferRenameCommit = true }) { fixture, _ ->
+    fun aRejectedRenameKeepsTheDraftWithFieldFeedback() =
+        compose.withConnectorHub(configure = { it.rejectRename = true }) { fixture, _ ->
             openCalendarRename()
             val input = tag(inputTag).performClick()
             val draft = "Meeting calendar"
@@ -738,10 +710,9 @@ internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
             assertEquals(saveBounds, save.bounds())
             assertEquals(1, fixture.renameRequests.get())
         }
-    }
 
     @Test
-    fun accountRefreshFeedbackKeepsTheRenameDraftAndDoesNotReplayOnReturn() {
+    fun accountRefreshFeedbackKeepsTheRenameDraftAndDoesNotReplayOnReturn() =
         compose.withConnectorHub { fixture, model ->
             openCalendarRename()
             val rename = hasText("Rename") and isEnabled()
@@ -774,10 +745,9 @@ internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
             node(rename).assertIsDisplayed()
             assertMissing(node(refreshFeedback))
         }
-    }
 
     @Test
-    fun cancellingDisconnectDoesNotReplayAccountRefreshFeedback() {
+    fun cancellingDisconnectDoesNotReplayAccountRefreshFeedback() =
         compose.withConnectorHub { fixture, model ->
             openCalendarAccount()
             val disconnect = hasText("Disconnect account") and isEnabled()
@@ -796,11 +766,10 @@ internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
             node(disconnect).assertIsDisplayed()
             assertMissing(node(refreshFeedback))
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w820dp-h440dp")
-    fun shortAccountRenameKeepsTheFieldAndFooterReachable() {
+    fun shortAccountRenameKeepsTheFieldAndFooterReachable() =
         compose.withConnectorHub { fixture, _ ->
             openCalendarRename()
             val rename = hasText("Rename") and isEnabled()
@@ -822,7 +791,6 @@ internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
             node(rename).assertIsDisplayed()
             assertEquals(0, fixture.renameRequests.get())
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w820dp-h440dp")
@@ -900,7 +868,7 @@ internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
         assertEquals(footer, actions.bounds())
     }
 
-    private fun showLongSheet() {
+    private fun showLongSheet() =
         compose.setOkouContent(dark = false) {
             SettingsSheet(
                 title = "Connector",
@@ -918,5 +886,4 @@ internal class ConnectorSheetLayoutTest : ComposeRuleFixture {
                 repeat(22) { index -> Text("Permission ${index + 1}", Modifier.height(48.dp)) }
             }
         }
-    }
 }

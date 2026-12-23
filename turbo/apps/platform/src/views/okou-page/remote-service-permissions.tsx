@@ -2,7 +2,7 @@ import { accessDurations } from "@okouai/api-contracts/validators/computer-acces
 import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import type {
-  RemoteDeviceDirectoryItem,
+  RemoteDirectoryDevice,
   RemoteServicePolicy,
   RemoteServiceChange,
 } from "@okouai/api-contracts/contracts/remote-devices";
@@ -25,7 +25,7 @@ import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
 import { now } from "../../lib/time.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   controlPolicy,
   deviceAccessAllowed,
@@ -101,14 +101,14 @@ export function serviceSummary(services: RemoteServicePolicy[], time: number) {
   });
 }
 
-type DeviceProps = { readonly device: RemoteDeviceDirectoryItem };
+type DeviceProps = { readonly device: RemoteDirectoryDevice };
 
 export function ServiceChoices({
   device,
   inline,
 }: DeviceProps & { readonly inline?: boolean }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const pending = useGet(remoteDeviceAccessPending$).has(device.id);
   const save = useSet(updateRemoteDeviceAccess$);
   const time = now();

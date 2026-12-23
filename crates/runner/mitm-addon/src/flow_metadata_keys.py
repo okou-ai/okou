@@ -25,11 +25,6 @@ Request context
 - ``NETWORK_LOG_TARGET``: ``dict`` with ``url``, ``host``, and ``port`` from
   trusted authority or authority-validation fallback URL. Read by network-log
   entry construction.
-- ``CAPTURE_BODY``: ``bool`` copied from registry sandbox info by HTTP request
-  classification. Read by ``response()`` to decide whether to add
-  request/response bodies.
-- ``SUPPRESS_REQUEST_BODY_CAPTURE``: ``bool`` written by auth.base request-size
-  handling. Read by body capture to mark oversized request bodies truncated.
 - ``CLI_AGENT_TYPE``: ``str`` copied from validated registry sandbox info. Read by
   model-provider usage protocol selection.
 - ``BROWSER_USER_AGENT``: ``bool`` written during request classification when
@@ -91,6 +86,9 @@ Firewall and auth context
 - ``FIREWALL_ERROR``: optional ``str`` error code for auth, forwarding, or
   registry failures. It is orthogonal to ``FIREWALL_ACTION``: an ``ALLOW``
   decision can still have an auth or forwarding error.
+- ``FIREWALL_ORIGINAL_STATUS``: optional ``int`` before an auth-specific HTTP
+  status translation. Terminal hooks report it in host logs and subscription
+  usage records.
 - ``CONNECTOR_DIAGNOSTIC_SLUG``: optional ``str`` connector slug stored under
   the canonical slug key for a generic connector availability diagnostic.
   Ordinary allowed requests retain private eligibility and catalog lookup
@@ -146,38 +144,17 @@ Firewall and auth context
 
 Response streaming
 ------------------
-- ``RESPONSE_STREAM_STATE``: ``dict`` containing ``total_bytes`` for the
-  general response stream callback. Read for exact response-size logging and
-  removed by stream cleanup.
-- ``RESPONSE_STREAM_CAPTURE``: ``stream_capture.StreamCapture`` written by ``responseheaders()`` via
-  response streaming setup only when body capture or bounded terminal
-  inspection needs raw response bytes. Read by body capture, model JSON usage
-  inspection, and connector fallback parsing. Removed by stream
-  cleanup after terminal hooks.
-  Its retained bytearray and truncation flag have one owner; the public
-  ``CapturedStreamBody`` view is read by capture and usage consumers.
+- ``RESPONSE_STREAM_STATE``: the pass-through callback installed by
+  ``responseheaders()``. It counts forwarded bytes and feeds the selected
+  usage observers. Terminal cleanup closes any pending inspection and
+  releases the callback.
 
 Request streaming
 -----------------
-- ``REQUEST_STREAM_CAPTURE``: ``stream_capture.StreamCapture`` written by
-  ``requestheaders()`` only when this module installs its callback with body
-  capture or bounded billing inspection enabled. Inspection does not enable
-  persisted body capture. A setup attempt that finds an externally owned callable
-  does not create this buffer; repeated addon setup preserves the existing buffer. Read
-  by request body capture and connector billing refinement. Removed by stream
-  cleanup after terminal hooks.
-- ``REQUEST_STREAM_STATE``: ``dict`` containing ``total_bytes`` independently of
-  optional capture. Written only when this module installs its callback and read
-  for request size. A setup attempt that finds an externally owned callable does
-  not create this state; repeated addon setup preserves existing state.
-  Capture/inspection paths also write ``REQUEST_STREAM_CAPTURE``; its bytearray
-  and truncation flag have one owner. Both are removed by stream cleanup.
-- ``REQUEST_STREAM_COMPLETE``: ``bool`` written by ``request()`` after
-  mitmproxy finishes delivering a request whose stream size is tracked by this
-  module. The external-callable no-op path provides no addon stream state from
-  which to establish this marker. Read by connector billing before treating a
-  non-truncated request stream buffer as a complete request body. Removed by
-  stream cleanup.
+- ``REQUEST_STREAM_STATE``: the pass-through callback installed by
+  ``requestheaders()``. It counts forwarded bytes and feeds usage observers.
+  The request hook completes inspection. Terminal cleanup releases the
+  callback after logging and usage reporting.
 
 Model-provider usage
 --------------------
@@ -210,6 +187,8 @@ Model-provider usage
   order and rollback limits.
 Connector usage and parser state
 --------------------------------
+- ``X_REQUEST_BUCKET``: price category for a streamed X write. Starts at
+  the endpoint price and can change only after a complete upload.
 - ``X_NDJSON_STATE``: ``dict`` owned by the X connector NDJSON parser. Written
   when a streaming X response parser is registered and read by X billing.
 - ``X_JSON_STATE``: ``dict`` published by X response parser finalization before
@@ -226,8 +205,6 @@ SANDBOX_PROXY_LOG_PATH: Final = "sandbox_proxy_log_path"
 SANDBOX_AUTH_KEY: Final = "sandbox_token"
 ORIGINAL_URL: Final = "original_url"
 NETWORK_LOG_TARGET: Final = "network_log_target"
-CAPTURE_BODY: Final = "capture_body"
-SUPPRESS_REQUEST_BODY_CAPTURE: Final = "suppress_request_body_capture"
 CLI_AGENT_TYPE: Final = "cli_agent_type"
 BROWSER_USER_AGENT: Final = "browser_user_agent"
 WEBSOCKET_UPGRADE_REQUEST: Final = "websocket_upgrade_request"
@@ -252,6 +229,7 @@ FIREWALL_PARAMS: Final = "firewall_params"
 FIREWALL_BILLABLE: Final = "firewall_billable"
 FIREWALL_ACTION: Final = "firewall_action"
 FIREWALL_ERROR: Final = "firewall_error"
+FIREWALL_ORIGINAL_STATUS: Final = "firewall_original_status"
 CONNECTOR_DIAGNOSTIC_SLUG: Final = "connector_diagnostic_slug"
 CONNECTOR_DIAGNOSTIC_REASON: Final = "connector_diagnostic_reason"
 CONNECTOR_DIAGNOSTIC_ENV_NAMES: Final = "connector_diagnostic_env_names"
@@ -286,9 +264,7 @@ MODEL_USAGE_LONG_CONTEXT_MIN_TOTAL_INPUT_TOKENS: Final = (
 X_RESOURCE_STREAM_REPORTED: Final = "x_resource_stream_reported"
 X_RESOURCE_REPORTED: Final = "x_resource_reported"
 RESPONSE_STREAM_STATE: Final = "response_stream_state"
-RESPONSE_STREAM_CAPTURE: Final = "response_stream_capture"
-REQUEST_STREAM_CAPTURE: Final = "request_stream_capture"
 REQUEST_STREAM_STATE: Final = "request_stream_state"
-REQUEST_STREAM_COMPLETE: Final = "request_stream_complete"
+X_REQUEST_BUCKET: Final = "x_request_bucket"
 X_NDJSON_STATE: Final = "x_ndjson_state"
 X_JSON_STATE: Final = "x_json_state"

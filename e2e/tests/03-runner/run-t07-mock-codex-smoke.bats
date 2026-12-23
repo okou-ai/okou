@@ -7,6 +7,7 @@ load '../../helpers/runner-chat'
 load '../../helpers/runner-api'
 
 setup_file() {
+    bats_require_minimum_version 1.5.0
     runner_e2e_use_mock_codex_profile
     require_runner_api_credentials
 }
@@ -28,7 +29,7 @@ setup() {
     ' <<<"$output"
     assert_success
 
-    run runner_chat_start_mock_codex "echo from codex"
+    run --separate-stderr runner_chat_start_mock_codex "echo from codex"
 
     assert_success
     assert_output --partial '"status":"completed"'

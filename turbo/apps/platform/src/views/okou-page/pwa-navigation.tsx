@@ -33,6 +33,7 @@ function PwaBackLink({
   return (
     <Link
       pathname={pathname}
+      options={{ panel: new URLSearchParams() }}
       aria-label={label}
       className="flex size-11 shrink-0 items-center justify-center rounded-lg text-foreground transition-colors hover:bg-state-hover"
     >

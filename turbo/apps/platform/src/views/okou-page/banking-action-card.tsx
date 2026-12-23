@@ -25,7 +25,7 @@ import type {
   BankingSignals,
 } from "../../signals/chat-page/banking-action-block.ts";
 import { numericDateTimeFormat$ } from "../../signals/locale-formatters.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { Reason, detach } from "../../signals/utils.ts";
 
 type BankingConnection = NonNullable<BankingWorkspaceStatus["connection"]>;
@@ -81,7 +81,7 @@ function useBankingCardController(
   signals: BankingSignals,
   status: BankingWorkspaceStatus,
 ): BankingCardController {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const ui = useGet(signals.uiState$);
   const receipt = useCardReceipt(signals);
   const updateUi = useSet(signals.updateUiState$);
@@ -132,7 +132,7 @@ function useBankingCardController(
     openConnect: (mode, institutionLoginId) => {
       if (!busy) {
         detach(
-          runAction({ type: "connect", mode, institutionLoginId }, pageSignal),
+          runAction({ type: "connect", mode, institutionLoginId }, viewSignal),
           Reason.DomCallback,
         );
       }
@@ -146,7 +146,7 @@ function useBankingCardController(
               accountIds: [...selectedAccountIds],
               duration: ui.duration,
             },
-            pageSignal,
+            viewSignal,
           ),
           Reason.DomCallback,
         );
@@ -154,12 +154,12 @@ function useBankingCardController(
     },
     revoke: () => {
       if (!busy) {
-        detach(runAction({ type: "revoke" }, pageSignal), Reason.DomCallback);
+        detach(runAction({ type: "revoke" }, viewSignal), Reason.DomCallback);
       }
     },
     runContinue: () => {
       if (!busy) {
-        detach(sendFollowup(pageSignal), Reason.DomCallback);
+        detach(sendFollowup(viewSignal), Reason.DomCallback);
       }
     },
     updateAccountSelection: (accountId, selected) => {

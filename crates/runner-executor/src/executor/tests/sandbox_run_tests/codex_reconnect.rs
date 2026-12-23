@@ -135,10 +135,9 @@ async fn codex_reconnect_requires_managed_auth_evidence_for_the_discovery_reques
         entry[field] = value;
         cases.push(jsonl(&entry));
     }
-    cases.push(jsonl(&json!({"response_body": original})));
-    cases.push(serde_json::to_vec(&reconnect_entry()).unwrap());
+    cases.push(serde_json::to_vec(&original).unwrap());
     cases.push(b"malformed JSON\n".to_vec());
-    let mut unfinished = jsonl(&reconnect_entry());
+    let mut unfinished = jsonl(&original);
     unfinished.extend_from_slice(b"{\"type\":");
     cases.push(unfinished);
 

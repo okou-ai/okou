@@ -1,5 +1,12 @@
 import { ActionError, bytesToBase64, list, text, webOrigin } from "./common.js";
-import { choose, findLabel, operation, point, probe } from "./agent-browser.js";
+import {
+  choose,
+  controlValue,
+  findLabel,
+  operation,
+  point,
+  probe,
+} from "./agent-browser.js";
 import { documentAction } from "./pages.js";
 
 // Chrome's debugger is privileged. Reconstruct every request locally. In
@@ -161,6 +168,11 @@ export function controller(tabId, current, show, openBackground, capture) {
   let located;
   let keyboardTarget;
   let down;
+  let pendingClick;
+
+  function confirmClick(id) {
+    if (pendingClick && pendingClick.id === id) pendingClick.resolve(true);
+  }
 
   // Share the isolated activity tracker with element.fill. Use only the
   // extension context reported by Chrome for the snapshot's frame.
@@ -346,8 +358,14 @@ export function controller(tabId, current, show, openBackground, capture) {
         }
         throw new Error("Unconfirmed navigation");
       }
-      case "Page.getLayoutMetrics":
-        return send(method);
+      case "Page.getLayoutMetrics": {
+        const metrics = await send(method);
+        check();
+        if (candidate?.measure)
+          candidate.viewport =
+            metrics.visualViewport ?? metrics.cssVisualViewport;
+        return metrics;
+      }
       case "Page.captureScreenshot": {
         if (
           !capture ||
@@ -377,13 +395,20 @@ export function controller(tabId, current, show, openBackground, capture) {
       }
       case "DOM.getNodeForLocation": {
         if (
-          !candidate?.measure ||
+          !candidate?.viewport ||
           !Number.isInteger(p.x) ||
           !Number.isInteger(p.y)
         )
           break;
-        const { objectId } = candidate;
-        const coords = [p.x, p.y];
+        // agent-browser adds the rounded viewport origin for this CDP lookup.
+        // elementFromPoint and the subsequent mouse events use viewport pixels.
+        const { objectId, viewport } = candidate;
+        // Rust rounds negative half pixels away from zero on RTL pages.
+        const origin = (n) => Math.sign(n) * Math.round(Math.abs(n));
+        const coords = [
+          p.x - origin(viewport.pageX),
+          p.y - origin(viewport.pageY),
+        ];
         const hit = (await call(objectId, hitTest, coords)).result.value;
         candidate = undefined;
         if (hit.blocker || hit.reason) break;
@@ -464,6 +489,7 @@ export function controller(tabId, current, show, openBackground, capture) {
           return scalar(response.result.value);
         }
         if (!objects.has(id)) break;
+        if (op === "value" && isolated(id)) return call(id, controlValue);
         if (op === "connected")
           return call(id, function () {
             return this.isConnected;
@@ -641,6 +667,7 @@ export function controller(tabId, current, show, openBackground, capture) {
           .value;
         if (hit.blocker || hit.reason) break;
         show?.({ kind: "click", x: p.x, y: p.y });
+        const clickId = crypto.randomUUID();
         const outcome = (
           await call(target.objectId, documentAction, [
             "driver.click",
@@ -649,6 +676,7 @@ export function controller(tabId, current, show, openBackground, capture) {
               y: p.y,
               preserveFocus: hit.preserveFocus,
               isolated: isolated(target.objectId),
+              clickId,
             },
           ])
         ).result.value;
@@ -660,18 +688,34 @@ export function controller(tabId, current, show, openBackground, capture) {
         keyboardTarget = objects.get(target.objectId).backendNodeId;
         if (outcome.dispatched) return {};
         const coords = { x: p.x, y: p.y, button: "left", clickCount: 1 };
-        await send(method, { ...coords, type: "mousePressed", buttons: 1 });
-        await send(method, { ...coords, type: "mouseReleased", buttons: 0 });
-        if (outcome.observe && current() && version === documentVersion) {
-          const seen = await call(target.objectId, function () {
-            return globalThis.okouActivity?.clicked.delete(this) ?? false;
-          });
-          if (!seen.result.value) throw new ActionError("CLICK_UNCONFIRMED");
+        // The source document can be gone by the time mouseReleased resolves.
+        // Only the trusted click on this target can acknowledge the press.
+        const { promise, resolve } = Promise.withResolvers();
+        pendingClick = { id: clickId, resolve };
+        let timer;
+        try {
+          await send(method, { ...coords, type: "mousePressed", buttons: 1 });
+          await send(method, { ...coords, type: "mouseReleased", buttons: 0 });
+          timer = setTimeout(() => resolve(false), 1000);
+          if ((await promise) && current()) return {};
+        } catch {
+          // Dispatch itself may fail after the page handled the press.
+          throw new ActionError("CLICK_UNCONFIRMED");
+        } finally {
+          clearTimeout(timer);
+          pendingClick = undefined;
         }
-        return {};
+        throw new ActionError("CLICK_UNCONFIRMED");
       }
     }
     throw new Error("Unsupported action or expired element");
   }
-  return { invalidate, observe, execute, startSnapshot, readSnapshotChunk };
+  return {
+    invalidate,
+    observe,
+    execute,
+    confirmClick,
+    startSnapshot,
+    readSnapshotChunk,
+  };
 }

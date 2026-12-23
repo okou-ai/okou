@@ -49,6 +49,7 @@ final class ComposerDraftStore {
   /// The workspace session's Store, which keeps this composer's graph values.
   let store: CCState.Store
   let signals: ComposerDraftSignals
+  let mentionSearch: ComposerMentionSearch
   var presentation: Computed<ComposerDraftPresentation> { signals.presentation }
   var unsentContent: Computed<Bool> { signals.unsentContent }
   var focusRequest: EditorFocusRequest? { signals.snapshot.focusRequest }
@@ -228,6 +229,7 @@ final class ComposerDraftStore {
     self.didFail = didFail
     let store = graph
     self.store = store
+    mentionSearch = ComposerMentionSearch(store: store, commands: commands)
     editor = ComposerEditor(graph: store)
     voicePlayback = VoiceClipPlayback(artifacts: commands.artifacts)
     let resolvedVoiceStorage =
@@ -432,6 +434,7 @@ final class ComposerDraftStore {
         lifecycleTasks.track(task)
       }
     }
+    mentionSearch.close()
     signals.close()
     debounceTask?.cancel()
     syncTask?.cancel()

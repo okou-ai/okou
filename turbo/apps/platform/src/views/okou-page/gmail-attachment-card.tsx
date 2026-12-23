@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button, cn } from "@okouai/ui";
 import { Check, Paperclip } from "lucide-react";
 import type { GmailAttachmentSignals } from "../../signals/chat-page/gmail-attachment.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatCard } from "./components/chat-card.tsx";
 import {
@@ -14,7 +14,7 @@ import {
 
 function useAttachmentApproval(signals: GmailAttachmentSignals) {
   const status = useGet(signals.status$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const cancel = useSet(signals.cancel$);
   const [operation, approve] = useLoadableSet(signals.approve$);
   const access = useLoadable(signals.access$);
@@ -44,9 +44,11 @@ function useAttachmentApproval(signals: GmailAttachmentSignals) {
     failed,
     cancel,
     connecting: account?.kind === "connect" ? account.email : null,
-    checking: access.state === "loading",
+    checking:
+      access.state === "loading" ||
+      (access.state === "hasData" && !access.data),
     onApprove: () => {
-      detach(approve(retryCheck, pageSignal), Reason.DomCallback);
+      detach(approve(retryCheck, viewSignal), Reason.DomCallback);
     },
   };
 }
@@ -106,10 +108,11 @@ export function GmailAttachmentCard({
 }) {
   const { t } = useTranslation();
   const approval = useAttachmentApproval(signals);
+  const mount = useSet(signals.mount$);
   const { busy, done, submitted } = approval;
   return (
     <ChatCard className="flex w-full min-w-0 flex-col gap-3 p-4 text-left">
-      <div className="flex items-center gap-3">
+      <div ref={mount} className="flex items-center gap-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background">
           <ConnectorIcon icon={connectorCatalogIcon("gmail")} size={23} />
         </span>

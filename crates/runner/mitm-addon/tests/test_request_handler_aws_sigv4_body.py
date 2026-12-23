@@ -49,7 +49,6 @@ from tests.requestheaders_helpers import (
     await_requestheaders_result,
     track_trusted_authority_validations,
 )
-from tests.stream_buffer_helpers import request_stream_capture
 from tests.upstream_connection_helpers import bind_flow_upstream, mark_connected_tls_upstream
 
 _CLIENT_IP = "10.200.0.5"
@@ -104,7 +103,6 @@ def _write_aws_registry(
     tmp_path: Path,
     *,
     base: str = f"https://{STS_HOST}",
-    capture_body: bool = False,
     host_policy: dict[str, object] | None = None,
     rules: list[str] | None = None,
 ) -> Path:
@@ -130,7 +128,6 @@ def _write_aws_registry(
                 "ask": [],
                 "unknownPolicy": "deny",
             },
-            sandbox_fields={"captureNetworkBodies": capture_body},
         ),
     )
 
@@ -189,15 +186,13 @@ def _raw_header_list_size(request_headers: http.Headers) -> int:
     )
 
 
-@pytest.mark.parametrize("capture_body", [False, True])
 async def test_payload_independent_sigv4_signs_before_streaming(
     tmp_path,
     real_flow,
     headers,
     mitm_ctx,
-    capture_body: bool,
 ) -> None:
-    registry_path = _write_aws_registry(tmp_path, capture_body=capture_body)
+    registry_path = _write_aws_registry(tmp_path)
     flow = _header_auth_flow(
         real_flow,
         headers,
@@ -223,10 +218,6 @@ async def test_payload_independent_sigv4_signs_before_streaming(
         streamed_body = b"x" * (STREAM_BUFFER_LIMIT + 17)
         assert callback(streamed_body) == streamed_body
         assert request_streaming.streamed_request_size(flow) == len(streamed_body)
-        if capture_body:
-            assert len(request_stream_capture(flow).buffer) == STREAM_BUFFER_LIMIT
-        else:
-            assert request_streaming.captured_request_stream_body(flow) is None
 
         assert f"Credential={RESOLVED_AWS_ACCESS_KEY_ID}/" in flow.request.headers["authorization"]
         await mitm_addon.request(flow)
@@ -1278,7 +1269,6 @@ def test_payload_dependent_sigv4_rejects_unbounded_framing_before_auth(
     get_headers.assert_not_called()
     assert flow.error is not None
     assert flow.metadata[metadata_keys.FIREWALL_ERROR] == expected_error
-    assert flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] is True
     assert metadata_keys.AWS_SIGV4_REQUEST_INSPECTION not in flow.metadata
     assert aws_sigv4_body_admission.state_for_tests() == (0, 0)
 
@@ -1356,7 +1346,6 @@ def test_payload_dependent_sigv4_rejects_saturated_admission_before_auth(
         flow.metadata[metadata_keys.FIREWALL_ERROR]
         == auth.AWS_SIGV4_REQUEST_BODY_ADMISSION_SATURATED_ERROR
     )
-    assert flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] is True
     assert metadata_keys.AWS_SIGV4_REQUEST_INSPECTION not in flow.metadata
     assert aws_sigv4_body_admission.state_for_tests() == (0, 0)
 

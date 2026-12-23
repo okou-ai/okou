@@ -1,11 +1,17 @@
 import { sql } from "drizzle-orm";
-import { check, pgTable, primaryKey } from "drizzle-orm/pg-core";
+import { check, integer, pgTable, primaryKey } from "drizzle-orm/pg-core";
 import { orgMembersMetadataColumns } from "../columns/org-members-metadata";
 
 /** Per-member preferences and their database constraints. */
 export const orgMembersMetadata = pgTable(
   "org_members_metadata",
-  orgMembersMetadataColumns(),
+  {
+    ...orgMembersMetadataColumns(),
+    // The outgoing API selects this column on every preference read.
+    captureNetworkBodiesRemaining: integer(
+      "capture_network_bodies_remaining",
+    ).default(0),
+  },
   (table) => {
     return [
       primaryKey({ columns: [table.orgId, table.userId] }),

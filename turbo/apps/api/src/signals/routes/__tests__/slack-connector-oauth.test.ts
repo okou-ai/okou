@@ -19,7 +19,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { integrationsSlackRoutes } from "../integrations-slack";
 import { integrationsSlackMessageRoutes } from "../integrations-slack-message";
@@ -315,9 +314,7 @@ async function installedAdminWithoutChat() {
   const org = await createPublicSlackOrgApi(context).installOrg({
     withConnection: true,
   });
-  await flushApiTasksForTest();
   await disconnectChat(org.actor);
-  await flushApiTasksForTest();
   context.mocks.slack.chat.postMessage.mockClear();
   context.mocks.slack.chat.postEphemeral.mockClear();
   return org;
@@ -381,7 +378,6 @@ describe("Slack account connection before installation", () => {
       { teamId, slackUserId },
       member,
     );
-    await flushApiTasksForTest();
 
     expect(completed.searchParams.get("status")).toBe("connected");
     expect(context.mocks.slack.chat.postMessage).not.toHaveBeenCalled();
@@ -432,14 +428,12 @@ describe("Slack account connection before installation", () => {
       { teamId, slackUserId: memberSlackUserId },
       member,
     );
-    await flushApiTasksForTest();
     expect(welcomeRecipients()).toStrictEqual([]);
 
     await installThroughSettings(admin, {
       teamId,
       slackUserId: adminSlackUserId,
     });
-    await flushApiTasksForTest();
 
     expect(welcomeRecipients().sort()).toStrictEqual(
       [memberSlackUserId, adminSlackUserId].sort(),
@@ -471,7 +465,6 @@ describe("Slack account connection before installation", () => {
       { teamId, slackUserId: firstSlackUserId },
       firstMember,
     );
-    await flushApiTasksForTest();
 
     const secondStart = await startAccountConnect(secondMember, {
       workspaceId: teamId,
@@ -482,7 +475,6 @@ describe("Slack account connection before installation", () => {
       { teamId, slackUserId: secondSlackUserId },
       secondMember,
     );
-    await flushApiTasksForTest();
     expect(welcomeRecipients()).toStrictEqual([]);
 
     mockNow(startedAt + 61_000);
@@ -528,7 +520,6 @@ describe("Slack account connection before installation", () => {
       }),
       [307],
     );
-    await flushApiTasksForTest();
 
     expect(locationOf(installed).searchParams.get("status")).toBe("connected");
     expect(failedUserId).not.toBeNull();
@@ -556,7 +547,6 @@ describe("Slack account connection before installation", () => {
       { teamId, slackUserId: failedSlackUserId },
       failedActor,
     );
-    await flushApiTasksForTest();
 
     expect(welcomeRecipients().sort()).toStrictEqual(
       [adminSlackUserId, healthySlackUserId, failedSlackUserId].sort(),
@@ -577,7 +567,6 @@ describe("Slack account connection with an installed bot", () => {
       { teamId: org.slackWorkspaceId, slackUserId: org.slackUserId },
       org.actor,
     );
-    await flushApiTasksForTest();
 
     expect(completed.searchParams.get("status")).toBe("connected");
     const welcome = postedMessages().find((message) => {
@@ -629,7 +618,6 @@ describe("Slack account connection with an installed bot", () => {
       }),
       [307],
     );
-    await flushApiTasksForTest();
 
     expect(locationOf(firstAttempt).searchParams.get("status")).toBe(
       "connected",
@@ -646,7 +634,6 @@ describe("Slack account connection with an installed bot", () => {
       { teamId: org.slackWorkspaceId, slackUserId: org.slackUserId },
       org.actor,
     );
-    await flushApiTasksForTest();
 
     expect(welcomeRecipients()).toStrictEqual([org.slackUserId]);
   });
@@ -710,7 +697,6 @@ describe("Slack account connection with an installed bot", () => {
       { teamId: org.slackWorkspaceId, slackUserId: org.slackUserId },
       org.actor,
     );
-    await flushApiTasksForTest();
 
     expect(completed.searchParams.get("status")).toBe("connected");
     await expect(readStatus(org.actor)).resolves.toMatchObject({

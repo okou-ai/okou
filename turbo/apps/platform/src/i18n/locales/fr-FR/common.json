@@ -186,28 +186,6 @@
       "zoomIn": "Zoomer",
       "zoomOut": "Dézoomer"
     },
-    "annotation": {
-      "attach": "Joindre les annotations",
-      "draftOnly": "Les annotations restent dans le brouillon — modifiables jusqu'à l'envoi",
-      "inkLabel": "Couleur {{color}}",
-      "notePlaceholder": "Que faut-il changer ?",
-      "open": "Annoter",
-      "preparingCopy": "Préparation de la copie annotée de {{filename}}",
-      "redo": "Rétablir",
-      "removeMark": "Supprimer l'annotation",
-      "retryCopy": "Réessayer la copie annotée de {{filename}}",
-      "subtitle_one": "{{count}} annotation",
-      "subtitle_many": "{{count}} annotations",
-      "subtitle_other": "{{count}} annotations",
-      "textPlaceholder": "Saisissez ici",
-      "tools": {
-        "arrow": "Flèche",
-        "box": "Rectangle",
-        "pen": "Dessiner",
-        "text": "Texte"
-      },
-      "undo": "Annuler"
-    },
     "attachments": {
       "cancelUpload": "Annuler le téléchargement {{filename}}",
       "download": "Télécharger {{filename}}",
@@ -1210,12 +1188,10 @@
       "starting": "Démarrage…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} travaille",
       "handBack": "Rendre la main",
       "handBackMessage": "J’ai terminé dans le navigateur. Tu peux continuer.",
       "memberInControl": "Vous avez la main",
-      "takeOver": "Prendre la main",
-      "takeOverMessage": "J’ai pris la main sur le navigateur. Ne l’utilise pas avant que je te le rende."
+      "takeOver": "Prendre la main"
     },
     "reclaimHint_one": "Conservé tant que le panneau est ouvert ; libéré après {{formattedCount}} minute d’inactivité.",
     "reclaimHint_many": "Conservé tant que le panneau est ouvert ; libéré après {{formattedCount}} minutes d’inactivité.",
@@ -2008,8 +1984,45 @@
       "wrongMailbox": "Sélectionnez le compte Gmail indiqué et réessayez."
     },
     "holidayTemplates": {
-      "empty": "Les modèles de fêtes arrivent bientôt. Décrivez votre site ci-dessous pour commencer.",
-      "title": "Modèles de fêtes"
+      "aurora": {
+        "description": "Orientez les miroirs pour allumer les lanternes.",
+        "sample": "Crée un jeu de miroirs pour enfants. À chaque lanterne allumée, fais apparaître un animal différent.",
+        "title": "Miroirs polaires"
+      },
+      "booth": {
+        "description": "Transformez quatre photos en une bande rétro.",
+        "sample": "Crée un photomaton de mariage pour laisser un mot aux mariés et télécharger une bande de photos datée.",
+        "title": "Photomaton de Noël"
+      },
+      "cardPrompt": "Aidez-moi à personnaliser ce modèle de Noël. Demandez-moi d’abord ce que je veux changer. {{url}}",
+      "cards": "Créer une carte",
+      "fill": "Insérer un exemple",
+      "fireworks": {
+        "description": "Illuminez le ciel avec vos photos et vos vœux.",
+        "sample": "Crée un compte à rebours du Nouvel An sur le port. À minuit, fais apparaître nos photos et nos vœux d’équipe dans le feu d’artifice.",
+        "title": "Feu de vœux"
+      },
+      "hint": "Que souhaitez-vous modifier ?",
+      "open": "Ouvrir le site",
+      "reference": "Crée un site inspiré de {{title}} ({{url}}).",
+      "request": "Votre demande",
+      "title": "Atelier de Noël",
+      "together": {
+        "description": "Écrivez dans la neige et illuminez le sapin à deux.",
+        "sample": "Crée un paysage enneigé pour ma sœur et moi. Si nous appuyons en même temps, illumine la maison de notre enfance.",
+        "title": "Neige à deux"
+      },
+      "train": {
+        "description": "Imprimez votre vœu sur un billet pour 2027.",
+        "sample": "Crée un train d’anniversaire avec une année de photos par arrêt et une lettre à l’arrivée.",
+        "title": "Le dernier train de 2026"
+      },
+      "tree": {
+        "description": "Accrochez vos photos et ajoutez un petit mot.",
+        "sample": "Accroche douze photos de famille au sapin, une par mois. Au toucher, chaque photo dévoile un souvenir.",
+        "title": "Sapin étoilé"
+      },
+      "tryIt": "Essayer"
     },
     "homePage": {
       "getStarted": {
@@ -2437,6 +2450,7 @@
       "keepGoing": "Continuez",
       "keepGoingAt": "Continuez · {{timestamp}}",
       "modelChangedTo": "Le modèle a été changé en {{model}}",
+      "modelWorkedFor": "{{model}} a travaillé pendant {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artefact",
       "relatedArtifactCount_many": "{{formattedCount}} artefacts",
       "relatedArtifactCount_other": "{{formattedCount}} artefacts",
@@ -5246,6 +5260,25 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "Aucun changement",
+    "count": "Fichiers · {{n}}",
+    "diff": "Diff",
+    "empty": "Aucune modification du texte",
+    "failed": "Lecture impossible",
+    "file": "Fichier",
+    "noPreview": "Aperçu indisponible",
+    "notRepository": "Aucun dépôt Git",
+    "offline": "Ordinateur indisponible",
+    "resize": "Ajuster la hauteur de la liste des fichiers",
+    "review": "Voir les modifications de {{name}}",
+    "staged": "Indexés",
+    "title": "Modifications de {{name}}",
+    "tooLarge": "Trop de modifications",
+    "unstaged": "Non indexés",
+    "unsupported": "Mettez à jour Okou Node",
+    "untracked": "Non suivis"
+  },
   "projects": {
     "back": "Retour",
     "clearLocalFolder": "Retirer le dossier",
@@ -5951,13 +5984,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Désactivé",
-          "enabled_one": "Activé pour la prochaine exécution de {{count}}",
-          "enabled_many": "Activé pour les prochaines exécutions de {{count}}",
-          "enabled_other": "Activé pour les prochaines exécutions de {{count}}",
-          "title": "Capturer les corps réseau"
-        },
         "indexedDb": {
           "countExplanation": "Le comptage utilise des transactions en lecture seule et ne lit pas le contenu des enregistrements.",
           "description": "Consultez le nombre d’enregistrements dans le cache de chat local IndexedDB.",

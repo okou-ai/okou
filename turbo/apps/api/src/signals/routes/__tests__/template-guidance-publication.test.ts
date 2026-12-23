@@ -16,7 +16,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
@@ -192,10 +191,6 @@ describe("template guidance publication in Runs", () => {
       context.mocks.ably.publish.mockResolvedValue(undefined);
       runs.acceptTelemetryIngest();
       const errors: unknown[] = [];
-      const initialFlush = await settleIncludingAbort(flushApiTasksForTest);
-      if (!initialFlush.ok) {
-        errors.push(initialFlush.error);
-      }
       for (const entry of tracked) {
         if (entry.done) {
           continue;
@@ -212,10 +207,6 @@ describe("template guidance publication in Runs", () => {
         if (!cleaned.ok) {
           errors.push(cleaned.error);
         }
-      }
-      const finalFlush = await settleIncludingAbort(flushApiTasksForTest);
-      if (!finalFlush.ok) {
-        errors.push(finalFlush.error);
       }
       mockOptionalEnv("CONCURRENT_RUN_LIMIT_CAP", previousCap);
       if (errors.length === 1) {
@@ -250,7 +241,6 @@ describe("template guidance publication in Runs", () => {
           [200, 400],
         );
         entry.done = true;
-        await flushApiTasksForTest();
       },
     };
   }
@@ -400,7 +390,6 @@ describe("template guidance publication in Runs", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
       const { events } = await chat.listThreadEvents(actor, sent.body.threadId);
       const launched = events.find((event) => {
         return (
@@ -529,7 +518,6 @@ describe("template guidance publication in Runs", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
       const targetThreadId = queuedHead.body.threadId;
 
       // Raise capacity without triggering a pick yet.
@@ -554,7 +542,6 @@ describe("template guidance publication in Runs", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
 
       const afterLaterSend = await chat.listThreadEvents(actor, targetThreadId);
       const headLaunched = afterLaterSend.events.find((event) => {

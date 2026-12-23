@@ -1,5 +1,5 @@
 import { WorksChannelCardContent } from "./components/works-channel-card-content.tsx";
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Settings, Link2 } from "lucide-react";
 import { surfaceVariants, Button } from "@okouai/ui";
@@ -15,12 +15,11 @@ import {
   TooltipTrigger,
 } from "@okouai/ui/components/ui/tooltip";
 import { useTranslation } from "react-i18next";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   agentPhoneLinkStatus$,
-  createAgentPhoneLinkCode$,
+  openAgentPhoneConnection$,
   disconnectAgentPhone$,
-  setAgentPhoneConnectDialogOpen$,
 } from "../../signals/okou-page/agentphone.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
@@ -45,7 +44,7 @@ function AgentPhoneCardActions({
   const [disconnectLoadable, disconnect] = useLoadableSet(
     disconnectAgentPhone$,
   );
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const disconnecting = disconnectLoadable.state === "loading";
   const isConnected = status?.linked ?? false;
   const connectedPhone = status?.linked ? status.phoneHandle : null;
@@ -124,7 +123,7 @@ function AgentPhoneCardActions({
               disabled={disconnecting}
               className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-left hover:bg-state-hover hover:text-accent-foreground transition-colors disabled:opacity-50 disabled:pointer-events-none"
               onClick={() => {
-                return detach(disconnect(pageSignal), Reason.DomCallback);
+                return detach(disconnect(viewSignal), Reason.DomCallback);
               }}
             >
               {disconnecting
@@ -146,10 +145,9 @@ export function AgentPhoneCard() {
   const { t } = useTranslation();
   const statusLoadable = useLastLoadable(agentPhoneLinkStatus$);
   const [connectionCodeLoadable, createConnectionCode] = useLoadableSet(
-    createAgentPhoneLinkCode$,
+    openAgentPhoneConnection$,
   );
-  const pageSignal = useGet(pageSignal$);
-  const setConnectOpen = useSet(setAgentPhoneConnectDialogOpen$);
+  const viewSignal = useViewSignal();
   const status =
     statusLoadable.state === "hasData" ? statusLoadable.data : null;
   const agentPhoneNumber = status?.agentPhoneNumber ?? null;
@@ -158,16 +156,13 @@ export function AgentPhoneCard() {
       ? connectionCodeLoadable.data
       : null;
   const requestConnectionCode = () => {
-    detach(createConnectionCode(pageSignal), Reason.DomCallback);
+    detach(createConnectionCode(viewSignal), Reason.DomCallback);
   };
 
   const cardActions = (
     <AgentPhoneCardActions
       canConnect={agentPhoneNumber !== null}
-      onConnect={() => {
-        requestConnectionCode();
-        setConnectOpen(true);
-      }}
+      onConnect={requestConnectionCode}
     />
   );
 

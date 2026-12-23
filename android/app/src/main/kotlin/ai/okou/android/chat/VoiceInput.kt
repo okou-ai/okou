@@ -7,7 +7,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -60,9 +59,7 @@ internal class VoiceCapture(val holding: Boolean, val mode: VoiceMode = VoiceMod
 
 private data class VoiceEditorSnapshot(
     val blockId: String?,
-    val text: String,
-    val selection: TextRange,
-    val mentions: List<ComposerInlineMention>,
+    val edit: ComposerTextEdit,
     val destination: DraftSendDestination?,
     val voiceKey: String,
 )
@@ -112,18 +109,17 @@ internal class VoiceInput(
         pending?.cancel()
     }
 
-    private fun snapshot(target: ComposerTarget = this.target): VoiceEditorSnapshot {
-        val currentEditor = activeEditor()
-        currentEditor.synchronize()
+    private fun snapshot(
+        target: ComposerTarget = this.target,
+        currentEditor: ComposerTextController = activeEditor(),
+    ): VoiceEditorSnapshot? {
+        val edit = currentEditor.snapshot(target) ?: return null
         val state = model.uiState.value
-        val mentions = currentEditor.committedMentions(state, target)
         val entry = state.entry(target)
         val voiceKey = entry.voiceKey(state.draftKey(target))
         return VoiceEditorSnapshot(
             currentEditor.blockId,
-            currentEditor.editor.text,
-            snapMentionSelection(currentEditor.editor.selection, null, mentions),
-            mentions,
+            edit,
             entry.sendDestination.takeIf { voiceKey == "new:" },
             voiceKey,
         )
@@ -188,7 +184,7 @@ internal class VoiceInput(
                     }
                     VoiceAction.Send -> {
                         val key = save(draft, result.wav) ?: return@launch
-                        sendAfterUpload(key, input)
+                        if (input != null) sendAfterUpload(key, input)
                     }
                 }
             }
@@ -231,8 +227,8 @@ internal class VoiceInput(
                     sending = false
                     if (
                         state.pendingClip()?.reference != null &&
-                            input.text.isEmpty() &&
-                            input.mentions.isEmpty() &&
+                            input.edit.content.text.isEmpty() &&
+                            input.edit.content.mentions.isEmpty() &&
                             snapshot() == input &&
                             state.canSend(target)
                     ) {
@@ -254,8 +250,11 @@ internal class VoiceInput(
         }
     }
 
+    private val textChangedError
+        get() = if (dictationOnly) R.string.dictation_changed else R.string.voice_changed
+
     private suspend fun dictate(
-        input: VoiceEditorSnapshot,
+        input: VoiceEditorSnapshot?,
         draft: DraftInput,
         recording: ByteArray?,
         clip: DraftChatAttachment?,
@@ -267,6 +266,10 @@ internal class VoiceInput(
         pending = currentCoroutineContext().job
         var settled = false
         try {
+            if (input == null) {
+                error = textChangedError
+                return
+            }
             val wav =
                 recording
                     ?: voiceService.readClip(
@@ -277,8 +280,9 @@ internal class VoiceInput(
                 settled = true
                 return
             }
-            val range = input.selection
-            val transcript = voiceService.dictate(wav, input.text, range.min, range.max)
+            val range = input.edit.selection
+            val transcript =
+                voiceService.dictate(wav, input.edit.content.text, range.min, range.max)
             if (!model.isVoiceAuthorized()) {
                 settled = true
                 return
@@ -294,19 +298,13 @@ internal class VoiceInput(
             if (
                 !currentEditor.editingEnabled ||
                     destination == null ||
-                    currentEditor.blockId != input.blockId ||
-                    currentEditor.committedText(current, destination) != input.text ||
-                    snapshot(destination) != input ||
+                    snapshot(destination, currentEditor) != input ||
                     (clip != null && current.attachments(destination).none { it.key == clip.key })
             ) {
-                error = if (dictationOnly) R.string.dictation_changed else R.string.voice_changed
+                error = textChangedError
                 return
             }
-            val text = input.text.replaceRange(range.min, range.max, transcript)
-            val mentions = input.mentions.afterTextEdit(range.min, range.max, transcript.length)
-            currentEditor.editor.replace(text, TextRange(range.min + transcript.length))
-            currentEditor.commitEdit(text, mentions, destination)
-            currentEditor.recordProgrammaticEdit(text)
+            currentEditor.applyEdit(input.edit.replaceSelection(transcript), destination)
             if (clip != null) model.removeAttachment(clip.key, destination.key)
             insertions++
             settled = true

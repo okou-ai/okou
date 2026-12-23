@@ -26,7 +26,7 @@ def _register_and_report_large_urls(real_flow: RealFlowFactory, path: str, body:
                 metadata_keys.ORIGINAL_URL: original_url,
             }
         )
-        parser = usage.create_connector_response_parser(flow, buffered_response=False)
+        parser = usage.create_connector_response_parser(flow)
         assert parser is not None
         list(parser.feed_steps(body))
         if parser.finish is not None:

@@ -3,7 +3,7 @@ import type { AuditEvent } from "@okouai/api-contracts/contracts/audit-events";
 import { buttonVariants, cn, CopyButton } from "@okouai/ui";
 import { useSet } from "ccstate-react";
 import { ArrowUpRight, ChevronDown } from "lucide-react";
-import type { MouseEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { closeSettingsModal$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
@@ -11,7 +11,6 @@ import { formatShortId } from "../../signals/audit-page/audit-page-model.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { deviceLink } from "../okou-page/remote-device-directory.tsx";
 import { Link } from "../router/link.tsx";
-import { shouldHandleLinkClick } from "../router/link-click.ts";
 import type { AuditEventPresentation } from "./audit-event-row.tsx";
 import { auditPermissionActionText } from "./audit-labels.ts";
 import { AuditActor } from "./audit-shared.tsx";
@@ -53,16 +52,6 @@ function CopyableIdValue({
       />
     </span>
   );
-}
-
-/** Links out of Settings close it, as the usage records do. */
-function useCloseSettingsOnNavigate() {
-  const closeSettings = useSet(closeSettingsModal$);
-  return (clickEvent: MouseEvent<HTMLAnchorElement>) => {
-    if (shouldHandleLinkClick(clickEvent)) {
-      closeSettings();
-    }
-  };
 }
 
 export function ExpiryText({
@@ -202,7 +191,7 @@ function AccessRow({
 
 function ConversationRow({ event }: { readonly event: AuditEvent }) {
   const { t } = useTranslation();
-  const closeOnNavigate = useCloseSettingsOnNavigate();
+  const closeOnNavigate = useSet(closeSettingsModal$);
   if (!event.threadId) {
     return null;
   }
@@ -223,7 +212,7 @@ function ConversationRow({ event }: { readonly event: AuditEvent }) {
       <Link
         pathname={ROUTES.chat}
         options={{ pathParams: { threadId: event.threadId } }}
-        onClick={closeOnNavigate}
+        beforeNavigate={closeOnNavigate}
         className="inline-flex max-w-full items-center gap-1 text-foreground underline-offset-2 hover:underline"
       >
         <span className="truncate">{threadLabel}</span>
@@ -256,7 +245,7 @@ function ManageLink({
   readonly summary: AuditEventPresentation;
 }) {
   const { t } = useTranslation();
-  const closeOnNavigate = useCloseSettingsOnNavigate();
+  const closeOnNavigate = useSet(closeSettingsModal$);
   const target = manageTarget(event, summary);
   if (!target) {
     return null;
@@ -265,7 +254,7 @@ function ManageLink({
     <Link
       pathname={ROUTES.connectors}
       options={target}
-      onClick={closeOnNavigate}
+      beforeNavigate={closeOnNavigate}
       className={cn(
         buttonVariants({ variant: "neutral", size: "sm" }),
         "no-underline",

@@ -107,7 +107,7 @@ test("chat-capability-automations-001 the active release schedule identifies bot
     }),
   ).toHaveAttribute(
     "href",
-    "/workflows/" + record.workflow.id + "/automations",
+    `/workflows/${record.workflow.id}/automations?pnl_type=automations&pnl_threadId=${RUN_THREAD_ID}`,
   );
 });
 

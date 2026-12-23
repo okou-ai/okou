@@ -1,11 +1,4 @@
-import {
-  boolean,
-  integer,
-  jsonb,
-  text,
-  timestamp,
-  varchar,
-} from "drizzle-orm/pg-core";
+import { boolean, jsonb, text, timestamp, varchar } from "drizzle-orm/pg-core";
 import type { ModelSettings } from "@okouai/db/jsonb-contracts/chat-model-settings";
 import type { RecentWorkflowIds } from "@okouai/db/jsonb-contracts/workflow";
 import type { ChatThreadServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
@@ -61,9 +54,6 @@ export function orgMembersMetadataColumns() {
      */
     onboardingCompletedAt: timestamp("onboarding_completed_at"),
     debugRunUntil: timestamp("debug_run_until"),
-    captureNetworkBodiesRemaining: integer(
-      "capture_network_bodies_remaining",
-    ).default(0),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   };

@@ -12,7 +12,8 @@
     <string name="settings_tool_image_generation">画像生成</string>
     <string name="settings_tool_image_model">画像生成モデル</string>
     <string name="settings_tools_unavailable">ツールを一時的に利用できません。</string>
-    <string name="settings_tool_save_failed">変更を確認できませんでした。</string>
+    <string name="settings_tool_save_failed">変更を保存できませんでした。</string>
+    <string name="settings_tool_save_unconfirmed">変更を確認できませんでした。</string>
     <string name="settings_tool_image_save_failed">画像生成モデルの変更を確認できませんでした。</string>
     <string name="settings_preferences_save_failed">設定の変更を確認できませんでした。</string>
     <string name="settings_appearance_sync_failed">外観を同期できなかったため、この端末に適用しました。</string>

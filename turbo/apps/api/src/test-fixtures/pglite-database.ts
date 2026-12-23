@@ -7,6 +7,7 @@ import { MemoryFS, PGlite, type PGliteOptions } from "@electric-sql/pglite";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { btree_gin } from "@electric-sql/pglite/contrib/btree_gin";
 import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
+import { sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { drizzle as nativeDrizzle } from "drizzle-orm/node-postgres";
 import { Client, Pool } from "pg";
@@ -566,6 +567,7 @@ export async function createIsolatedDatabase(
 async function createPgliteDatabase(
   snapshotPath: string,
 ): Promise<PgliteTestDatabase> {
+  const firstUse = !postgresModule.peek();
   const [snapshot, pgliteWasmModule] = await Promise.all([
     snapshotFiles(snapshotPath),
     postgresModule(),
@@ -582,6 +584,24 @@ async function createPgliteDatabase(
     // Session settings are not carried by filesystem snapshots. Keep UTC
     // timestamp-without-time-zone columns consistent with PostgreSQL tests.
     await engine.exec("SET search_path TO public; SET timezone TO 'UTC'");
+    // Every restored session has a cold relation cache. Open table and
+    // index metadata without returning a result per relation.
+    await engine.query(
+      "SELECT sum(pg_relation_size(oid)) FROM pg_catalog.pg_class WHERE relnamespace = 'public'::regnamespace",
+    );
+    if (firstUse) {
+      // Exercise the cold query path once per worker, without reading rows
+      // or constructing a business scenario in the unbound database.
+      const tables = await engine.query(
+        "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = 'public'",
+      );
+      const names = array(object({ tablename: string() })).parse(tables.rows);
+      for (const { tablename } of names) {
+        await database.execute(
+          sql`SELECT * FROM public.${sql.identifier(tablename)} LIMIT 0`,
+        );
+      }
+    }
   });
   if (!ready.ok) {
     return await releaseAfter(Promise.reject(ready.error), async () => {

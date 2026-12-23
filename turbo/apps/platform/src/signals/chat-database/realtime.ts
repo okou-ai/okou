@@ -9,6 +9,7 @@ import {
 import {
   chatThreadIndicators$,
   handleChatThreadReadCursorUpdated$,
+  seedActiveThreadIds$,
   startChatThreadIndicatorsRefresh$,
 } from "../chat-page/chat-thread-indicators.ts";
 import { logger } from "../log.ts";
@@ -76,10 +77,12 @@ const executeCatchUpChatEvent$ = command(
     signal.throwIfAborted();
     const threads = get(canonicalProjectChatThreads$);
     if (!threads.length) {
+      set(seedActiveThreadIds$, {});
       return;
     }
     const indicators = await get(chatThreadIndicators$);
     signal.throwIfAborted();
+    set(seedActiveThreadIds$, indicators.threads);
     const threadIds = [...threads]
       .sort((left, right) => {
         const sortAt = right.sortAt.localeCompare(left.sortAt);

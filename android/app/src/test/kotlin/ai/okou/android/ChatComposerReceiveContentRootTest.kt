@@ -7,14 +7,18 @@ import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerService
+import ai.okou.android.chat.ComposerInlineContent
 import ai.okou.android.chat.ComposerInlineMention
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerMentionTarget
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ComposerTextController
 import ai.okou.android.chat.DraftChatAttachment
+import ai.okou.android.chat.MentionToken
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.StubContentProvider
+import ai.okou.android.chat.insertMention
+import ai.okou.android.chat.replaceSelection
 import ai.okou.android.entry.PendingComposerEntry
 import ai.okou.android.entry.PendingComposerEntryKind
 import ai.okou.android.state.JournalEditor
@@ -57,7 +61,6 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -72,16 +75,13 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -107,7 +107,6 @@ open class ComposerReceiveContentApplication : ComposerRootApplication() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(
     sdk = [35],
@@ -336,17 +335,9 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         )
 }
 
-@RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = TestOkouApplication::class,
-)
-internal class ChatComposerReceiveContentLockTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
+internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
     @Test
     fun lockedComposerLeavesDroppedRichContentUntouchedAndAddsNoAttachment() {
         val target = ComposerTarget()
@@ -601,7 +592,7 @@ internal class ComposerTextControllerTest {
             ComposerInlineMention(0, 9, ComposerMentionTarget.Project("proj-1", "Research"))
 
         withOpenedComposer(target) { model ->
-            model.edit(target, "@Local hi", listOf(localMention))
+            model.edit(target, ComposerInlineContent("@Local hi", listOf(localMention)))
             val editor = JournalEditor(TextFieldState())
             editor.hydrate("@Local hi", null, TextRange(9))
             val controller = ComposerTextController(editor, model, target)
@@ -614,7 +605,7 @@ internal class ComposerTextControllerTest {
             assertEquals(listOf(localMention), controller.liveMentions(listOf(localMention)))
 
             // Simulate external draft replacement arriving before synchronize() runs.
-            model.edit(target, "@Research remote", listOf(remoteMention))
+            model.edit(target, ComposerInlineContent("@Research remote", listOf(remoteMention)))
             editor.adoptExternal("@Research remote", TextRange(16))
 
             assertEquals(listOf(remoteMention), controller.liveMentions(listOf(remoteMention)))
@@ -634,6 +625,77 @@ internal class ComposerTextControllerTest {
     }
 
     @Test
+    fun editsToTheOldTextCannotOverwriteARefreshBeforeTheEditorAdoptsIt() {
+        val target = ComposerTarget()
+        val report = ComposerMentionTarget.Artifact(CHAT_EVENT, "Report")
+        val remote = ComposerInlineContent("Report", listOf(ComposerInlineMention(0, 6, report)))
+        withOpenedComposer(target) { model ->
+            model.edit(target, "@re")
+            val editor = JournalEditor(TextFieldState())
+            editor.hydrate("@re", null, TextRange(3))
+            val controller = ComposerTextController(editor, model, target)
+            val transform = controller.inputTransformationFor(false)
+
+            editor.state.edit {
+                append("s")
+                with(transform) { transformInput() }
+            }
+            model.edit(target, remote)
+            controller.synchronize()
+            assertEquals(remote, model.uiState.value.inlineContent(target))
+
+            editor.state.edit {
+                append("!")
+                with(transform) { transformInput() }
+            }
+            controller.synchronize()
+            assertEquals(remote, model.uiState.value.inlineContent(target))
+            editor.adoptExternal(remote.text, TextRange(6))
+            assertEquals(remote.text, editor.text)
+        }
+    }
+
+    @Test
+    fun pendingEditsKeepTheRefreshedSkillEvenWhenTheSameLabelOccursTwice() {
+        val target = ComposerTarget()
+        val label = "/plan"
+        val text = label + label
+        val skill =
+            ComposerMentionTarget.WorkspaceSkill(CHAT_EVENT, "plan", "plan/SKILL.md", "personal")
+        val refreshed = skill.copy(scope = "workspace")
+        fun bound(second: ComposerMentionTarget) =
+            ComposerInlineContent(
+                text,
+                listOf(ComposerInlineMention(0, 5, skill), ComposerInlineMention(5, 10, second)),
+            )
+        withOpenedComposer(target) { model ->
+            model.edit(target, bound(skill))
+            val editor = JournalEditor(TextFieldState())
+            editor.hydrate(text, null, TextRange(5))
+            val controller = ComposerTextController(editor, model, target)
+            val transform = controller.inputTransformationFor(false)
+
+            editor.state.edit {
+                replace(4, 5, "")
+                selection = TextRange(4)
+                with(transform) { transformInput() }
+            }
+            editor.state.edit {
+                append("!")
+                with(transform) { transformInput() }
+            }
+            model.edit(target, bound(refreshed))
+            editor.adoptExternal(text, TextRange(10))
+            controller.synchronize()
+
+            assertEquals(
+                ComposerInlineContent("$label!", listOf(ComposerInlineMention(0, 5, refreshed))),
+                model.uiState.value.inlineContent(target),
+            )
+        }
+    }
+
+    @Test
     fun liveMentionsStayCurrentAcrossSynchronizeAndProgrammaticEditBeforeRecomposition() {
         val target = ComposerTarget()
         val topic = ComposerMentionTarget.Chat("chat-topic", "Topic")
@@ -641,7 +703,7 @@ internal class ComposerTextControllerTest {
         val shiftedMention = ComposerInlineMention(1, 7, topic)
 
         withOpenedComposer(target) { model ->
-            model.edit(target, "@Topic", listOf(initialMention))
+            model.edit(target, ComposerInlineContent("@Topic", listOf(initialMention)))
             val editor = JournalEditor(TextFieldState())
             editor.hydrate("@Topic", null, TextRange(6))
             val controller = ComposerTextController(editor, model, target)
@@ -684,10 +746,38 @@ internal class ComposerTextControllerTest {
 
             // Programmatic mention insertion updates liveMentions immediately before
             // recomposition.
-            editor.replace("@Topic ", TextRange(7))
-            model.edit(target, "@Topic ", listOf(initialMention))
-            controller.recordProgrammaticEdit("@Topic ")
+            controller.applyEdit(
+                ComposerInlineContent(editor.text)
+                    .insertMention(MentionToken(TextRange(0, 6), "Topic"), topic),
+            )
+            assertEquals("@Topic ", editor.text)
+            assertEquals(TextRange(7), editor.selection)
             assertEquals(listOf(initialMention), controller.liveMentions(emptyList()))
+        }
+    }
+
+    @Test
+    fun selectingAndRetypingTheSameLabelChangesOnlyItsBinding() {
+        val target = ComposerTarget()
+        val text = "@Topic "
+        val topic = ComposerMentionTarget.Chat("chat-topic", "Topic")
+        withOpenedComposer(target) { model ->
+            model.edit(target, text)
+            val editor = JournalEditor(TextFieldState())
+            editor.hydrate(text, null, TextRange(6))
+            val controller = ComposerTextController(editor, model, target)
+            val token = MentionToken(TextRange(0, 6), "Topic")
+            controller.applyEdit(ComposerInlineContent(text).insertMention(token, topic))
+            assertEquals(text, editor.text)
+            assertEquals(TextRange(7), editor.selection)
+            val bound = model.uiState.value.inlineContent(target)
+            assertEquals(listOf(ComposerInlineMention(0, 6, topic)), bound.mentions)
+
+            editor.select(TextRange(6, 0))
+            controller.applyEdit(checkNotNull(controller.snapshot()).replaceSelection("@Topic"))
+            assertEquals(text, editor.text)
+            assertEquals(TextRange(6), editor.selection)
+            assertEquals(ComposerInlineContent(text), model.uiState.value.inlineContent(target))
         }
     }
 
@@ -701,22 +791,19 @@ internal class ComposerTextControllerTest {
                     dispatcher,
                 )
             val owners = ViewModelStore()
-            Dispatchers.setMain(dispatcher)
-            try {
-                val model = createComposerModel(owners, store, withAttachments = true)
-                model.open(target)
-                advanceUntilIdle()
-                assertNotNull(model.uiState.value.journal)
-                test(model)
-            } finally {
+            withTestMain(dispatcher) {
                 try {
-                    owners.clear()
-                    runCurrent()
+                    val model = createComposerModel(owners, store, withAttachments = true)
+                    model.open(target)
+                    advanceUntilIdle()
+                    assertNotNull(model.uiState.value.journal)
+                    test(model)
                 } finally {
                     try {
-                        withContext(NonCancellable) { store.close() }
+                        owners.clear()
+                        runCurrent()
                     } finally {
-                        Dispatchers.resetMain()
+                        withContext(NonCancellable) { store.close() }
                     }
                 }
             }

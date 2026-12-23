@@ -5,22 +5,18 @@ import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.DefaultModelApiFixture
 import ai.okou.android.PaneFeedback
 import ai.okou.android.SettingsRow
-import ai.okou.android.advance
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.bounds
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.focus
-import ai.okou.android.node
+import ai.okou.android.politeLiveRegion
 import ai.okou.android.press
 import ai.okou.android.setOkouContent
 import ai.okou.android.state.SettingsDestination
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitAny
-import ai.okou.android.waitIdle
+import ai.okou.android.withFixtureScope
 import ai.okou.android.withKeyboardInput
 import ai.okou.android.withTestFontScale
 import ai.okou.android.withTouchModeDisabled
@@ -36,7 +32,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -97,7 +92,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
                 object : WorkspaceSession by api.service {
                     override suspend fun userModels(): UserModelCatalog {
                         finishCatalogRead.await()
-                        throw ApiFailure.Http(400, null, null, null)
+                        throw httpError(400)
                     }
                 }
             },
@@ -123,12 +118,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
             row.assertIsNotEnabled()
                 .assertHasNoClickAction()
                 .assertTextEquals("Default model", failure)
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.LiveRegion,
-                        LiveRegionMode.Polite,
-                    ),
-                )
+                .assert(politeLiveRegion)
         }
     }
 
@@ -374,7 +364,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
                 object : WorkspaceSession by api.service {
                     override suspend fun userModels() =
                         initialCatalog.await().let {
-                            if (catalogFails) throw ApiFailure.Http(400, null, null, null)
+                            if (catalogFails) throw httpError(400)
                             api.service.userModels()
                         }
 
@@ -594,7 +584,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
                             ): EmailSubscriptionUpdate {
                                 check(subscribed)
                                 write.await()
-                                throw ApiFailure.Http(400, null, null, null)
+                                throw httpError(400)
                             }
                         }
                     val model =
@@ -642,12 +632,10 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
         fun awaitSave(count: Int, description: String = "Model preference is confirmed") =
             awaitState(description) { fixture.writes.size == count && pending == null }
 
-        fun reforeground(update: DefaultModelApiFixture.() -> Unit = {}) {
-            compose.runOnIdle {
-                model.foreground(false)
-                fixture.update()
-                model.foreground(true)
-            }
+        fun reforeground(update: DefaultModelApiFixture.() -> Unit = {}): Unit = compose.runOnIdle {
+            model.foreground(false)
+            fixture.update()
+            model.foreground(true)
         }
     }
 
@@ -664,10 +652,9 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
                 DefaultModelSetting(model, snackbar, onFeedbackInOverlay = {})
             },
         block: SettingFixture.() -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { api ->
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-            try {
+            withFixtureScope(SupervisorJob() + Dispatchers.Main.immediate) { scope ->
                 val fixture =
                     DefaultModelApiFixture(api, gptModel = gptModel, gptLabel = gptLabel)
                         .apply(configureFixture)
@@ -692,31 +679,26 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
                 val snackbar = SnackbarHostState()
                 compose.setOkouContent { content(model, snackbar) }
                 SettingFixture(fixture, model).block()
-            } finally {
-                scope.cancel()
             }
         }
-    }
 
     private fun setPickerContent(
         choices: () -> List<DefaultModelChoice>,
         selectedId: () -> String,
         effort: () -> ModelEffort?,
         selectEffort: (ModelEffort) -> Unit,
-    ) {
-        compose.setOkouContent {
-            ModelPickerSheet(
-                title = "Default model",
-                choices = choices(),
-                selectedId = selectedId(),
-                effort = effort(),
-                fast = false,
-                select = {},
-                selectEffort = selectEffort,
-                selectFast = {},
-                dismiss = {},
-            )
-        }
+    ) = compose.setOkouContent {
+        ModelPickerSheet(
+            title = "Default model",
+            choices = choices(),
+            selectedId = selectedId(),
+            effort = effort(),
+            fast = false,
+            select = {},
+            selectEffort = selectEffort,
+            selectFast = {},
+            dismiss = {},
+        )
     }
 
     private fun testChoice(

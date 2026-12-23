@@ -186,28 +186,6 @@
       "zoomIn": "Acercar",
       "zoomOut": "Alejar"
     },
-    "annotation": {
-      "attach": "Adjuntar marcas",
-      "draftOnly": "Las marcas se quedan en el borrador — puedes cambiarlas hasta enviar",
-      "inkLabel": "Color {{color}}",
-      "notePlaceholder": "¿Qué debería cambiar?",
-      "open": "Anotar",
-      "preparingCopy": "Preparando la copia con marcas de {{filename}}",
-      "redo": "Rehacer",
-      "removeMark": "Eliminar marca",
-      "retryCopy": "Reintentar la copia con marcas de {{filename}}",
-      "subtitle_one": "{{count}} marca",
-      "subtitle_many": "{{count}} marcas",
-      "subtitle_other": "{{count}} marcas",
-      "textPlaceholder": "Escribe aquí",
-      "tools": {
-        "arrow": "Flecha",
-        "box": "Rectángulo",
-        "pen": "Dibujar",
-        "text": "Texto"
-      },
-      "undo": "Deshacer"
-    },
     "attachments": {
       "cancelUpload": "Cancelar la subida {{filename}}",
       "download": "Descargar {{filename}}",
@@ -1210,12 +1188,10 @@
       "starting": "Iniciando…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} está trabajando",
       "handBack": "Devolver el control",
       "handBackMessage": "He terminado en el navegador. Continúa, por favor.",
       "memberInControl": "Tienes el control",
-      "takeOver": "Tomar el control",
-      "takeOverMessage": "He tomado el control del navegador. No lo uses hasta que te lo devuelva."
+      "takeOver": "Tomar el control"
     },
     "reclaimHint_one": "Se mantiene abierto; se libera tras {{formattedCount}} minuto de inactividad.",
     "reclaimHint_many": "Se mantiene abierto; se libera tras {{formattedCount}} minutos de inactividad.",
@@ -2008,8 +1984,45 @@
       "wrongMailbox": "Elige la cuenta de Gmail indicada e inténtalo de nuevo."
     },
     "holidayTemplates": {
-      "empty": "Pronto habrá plantillas festivas. Para empezar, describe tu sitio web a continuación.",
-      "title": "Plantillas festivas"
+      "aurora": {
+        "description": "Gira los espejos para encender los faroles.",
+        "sample": "Crea un juego de espejos para niños. Al encender cada farol, muestra un animal distinto.",
+        "title": "Espejos de aurora"
+      },
+      "booth": {
+        "description": "Convierte cuatro fotos en una tira vintage.",
+        "sample": "Crea un fotomatón de boda para dejar mensajes a los novios y descargar tiras con la fecha.",
+        "title": "Fotomatón navideño"
+      },
+      "cardPrompt": "Ayúdame a personalizar este diseño navideño. Antes de empezar, pregúntame qué quiero cambiar. {{url}}",
+      "cards": "Crear una tarjeta",
+      "fill": "Usar ejemplo",
+      "fireworks": {
+        "description": "Lanza fuegos artificiales con fotos y deseos.",
+        "sample": "Crea una cuenta atrás de Nochevieja en el puerto. A medianoche, muestra las fotos y los deseos del equipo en los fuegos artificiales.",
+        "title": "Fuegos de deseos"
+      },
+      "hint": "¿Qué quieres cambiar?",
+      "open": "Abrir sitio web",
+      "reference": "Crea un sitio web basado en {{title}} ({{url}}).",
+      "request": "Tu petición",
+      "title": "Taller de Navidad",
+      "together": {
+        "description": "Escribid en la nieve y encended el árbol juntos.",
+        "sample": "Crea un paisaje nevado para mi hermana y para mí. Cuando las dos mantengamos pulsado el botón, que se ilumine la casa de nuestra infancia.",
+        "title": "Nieve en pareja"
+      },
+      "train": {
+        "description": "Imprime tu deseo en un billete hacia 2027.",
+        "sample": "Crea un tren de cumpleaños con fotos de un año en cada parada y una carta al llegar.",
+        "title": "El último tren de 2026"
+      },
+      "tree": {
+        "description": "Cuelga fotos en el árbol y añade un mensaje.",
+        "sample": "Cuelga doce fotos de familia en el árbol, una por mes. Muestra un recuerdo breve al tocar cada foto.",
+        "title": "Árbol de estrellas"
+      },
+      "tryIt": "Probar"
     },
     "homePage": {
       "getStarted": {
@@ -2437,6 +2450,7 @@
       "keepGoing": "Sigue",
       "keepGoingAt": "Sigue adelante · {{timestamp}}",
       "modelChangedTo": "Modelo cambiado a {{model}}",
+      "modelWorkedFor": "{{model}} trabajó durante {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artefacto",
       "relatedArtifactCount_many": "{{formattedCount}} artefactos",
       "relatedArtifactCount_other": "{{formattedCount}} artefactos",
@@ -5246,6 +5260,25 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "Sin cambios",
+    "count": "Archivos · {{n}}",
+    "diff": "Diff",
+    "empty": "Sin cambios de texto",
+    "failed": "No se pueden leer los cambios",
+    "file": "Archivo",
+    "noPreview": "Vista previa no disponible",
+    "notRepository": "No es un repositorio Git",
+    "offline": "Equipo no disponible",
+    "resize": "Ajustar la altura de la lista de archivos",
+    "review": "Ver cambios en {{name}}",
+    "staged": "Preparados",
+    "title": "Cambios en {{name}}",
+    "tooLarge": "Demasiados cambios",
+    "unstaged": "Sin preparar",
+    "unsupported": "Actualiza Okou Node",
+    "untracked": "Sin seguimiento"
+  },
   "projects": {
     "back": "Volver",
     "clearLocalFolder": "Quitar carpeta",
@@ -5951,13 +5984,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Desactivado",
-          "enabled_one": "Activado para la próxima {{count}} ejecución",
-          "enabled_many": "Activado para las próximas {{count}} ejecuciones",
-          "enabled_other": "Activado para las próximas {{count}} ejecuciones",
-          "title": "Capturar cuerpos de red"
-        },
         "indexedDb": {
           "countExplanation": "El recuento usa transacciones de solo lectura y no lee el contenido de los registros.",
           "description": "Inspecciona el recuento de registros en la caché local de chat de IndexedDB.",

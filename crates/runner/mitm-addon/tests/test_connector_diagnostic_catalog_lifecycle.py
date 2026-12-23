@@ -68,7 +68,6 @@ def _capture_registry(tmp_path):
         tmp_path,
         sandbox_info=_sandbox_without_firewalls(
             tmp_path,
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
 
@@ -289,7 +288,6 @@ async def test_allow_reuses_active_names_until_registry_replacement(tmp_path, re
             firewall_name="catalog-a",
             api_entry={"base": "https://runtime.example.com", "auth": {"headers": {}}},
             network_policy=None,
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
     success = real_flow(with_response=False, client_ip="10.200.0.5", host="catalog.example.com")
@@ -387,7 +385,7 @@ def _shared_catalog(inactive_name: str, inactive_token: str) -> dict[str, dict]:
     return {"active-shared": active, inactive_name: inactive}
 
 
-def _builtin_shared_registry(tmp_path, *, capture_network_bodies: bool = False):
+def _builtin_shared_registry(tmp_path):
     return _write_registry(
         tmp_path,
         sandbox_info={
@@ -398,7 +396,6 @@ def _builtin_shared_registry(tmp_path, *, capture_network_bodies: bool = False):
             "firewallToken": "host-firewall-token",
             "networkLogPath": str(tmp_path / "net.jsonl"),
             "proxyLogPath": str(tmp_path / "proxy.jsonl"),
-            "captureNetworkBodies": capture_network_bodies,
             "firewalls": [{"kind": "builtin", "name": "active-shared"}],
             "networkPolicies": {
                 "active-shared": {
@@ -532,7 +529,7 @@ async def test_stream_safe_firewall_request_commit_pins_classification_catalog(
         firewalls=_shared_catalog("inactive-a", "INACTIVE_A_TOKEN"),
         version="catalog-a",
     )
-    registry_path = _builtin_shared_registry(tmp_path, capture_network_bodies=True)
+    registry_path = _builtin_shared_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",

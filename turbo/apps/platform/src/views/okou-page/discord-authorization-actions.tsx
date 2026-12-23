@@ -1,11 +1,10 @@
 import type { DiscordOrgStatus } from "@okouai/api-contracts/contracts/integrations-discord";
 import { Button } from "@okouai/ui";
 import { Link2 } from "lucide-react";
-import { useGet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { connectDiscordFromWorks$ } from "../../signals/okou-page/discord-connect-signals.ts";
 
@@ -40,7 +39,7 @@ export function DiscordAuthorizationActions({
   const [authorizationState, authorize] = useLoadableSet(
     connectDiscordFromWorks$,
   );
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   if (!data || !canAuthorizeDiscord(data)) {
     return null;
   }
@@ -57,7 +56,7 @@ export function DiscordAuthorizationActions({
       })}
       disabled={disabled || authorizationState.state === "loading"}
       onClick={() => {
-        detach(authorize({}, pageSignal), Reason.DomCallback);
+        detach(authorize({}, viewSignal), Reason.DomCallback);
       }}
     >
       <Link2 size={16} aria-hidden="true" />

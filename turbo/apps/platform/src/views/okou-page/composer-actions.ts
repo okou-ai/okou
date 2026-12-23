@@ -7,7 +7,6 @@ import {
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { ensurePushSubscription$ } from "../../lib/push-notifications.ts";
 import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
 import type {
   ComposerPrimaryAction,
@@ -42,14 +41,10 @@ export function useComposerPrimaryAction(
   const choices = useLastResolved(signals.submission.actionsByInput$);
   const input = useGet(signals.submission.inputState$);
   const action = choices?.[input] ?? "disabled";
-  const uploads = useLoadable(signals.draft.attachmentUploadsReady$);
+  const uploads = useLoadable(signals.draft.usableAttachments$);
   const sending = useLastResolved(signals.submission.sending$) ?? false;
   const availableAction =
-    uploads.state === "hasData" && uploads.data
-      ? action
-      : sending
-        ? "stop"
-        : "disabled";
+    uploads.state === "hasData" ? action : sending ? "stop" : "disabled";
   const selectedModelOauthAvailable =
     useLastResolved(signals.model.selectedModelOauthAvailable$) ?? true;
   return selectedModelOauthAvailable &&
@@ -61,49 +56,20 @@ export function useComposerPrimaryAction(
     : "disabled";
 }
 
-export function startComposerSubmission(
-  {
-    action,
-    activate,
-    ensurePushSubscription,
-  }: {
-    action: ComposerPrimaryAction;
-    activate: (signal: AbortSignal) => Promise<boolean>;
-    ensurePushSubscription: (signal: AbortSignal) => Promise<void>;
-  },
-  signal: AbortSignal,
-): void {
-  if (action === "disabled" || action === "stop") {
-    return;
-  }
-  if (action === "send") {
-    detach(ensurePushSubscription(signal), Reason.DomCallback);
-  }
-  detach(activate(signal), Reason.DomCallback);
-}
-
 /** Own keyboard availability beside the controls, not the editor subtree. */
 export function useComposerKeyboard(
   signals: ComposerSignals,
   actions: ComposerActions,
 ) {
   const primaryAction = useComposerPrimaryAction(signals, actions);
-  const ensurePushSubscription = useSet(ensurePushSubscription$);
   const rootSignal = useGet(rootSignal$);
   const sendModeLoadable = useLastLoadable(sendMode$);
   const sendMode =
     sendModeLoadable.state === "hasData" ? sendModeLoadable.data : "enter";
   const submit = () => {
-    startComposerSubmission(
-      {
-        action: primaryAction,
-        activate: (signal) => {
-          return actions.submit(primaryAction, signal);
-        },
-        ensurePushSubscription,
-      },
-      rootSignal,
-    );
+    if (primaryAction !== "disabled" && primaryAction !== "stop") {
+      detach(actions.submit(primaryAction, rootSignal), Reason.DomCallback);
+    }
   };
   return (event: KeyboardEventLike) => {
     const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;

@@ -8,7 +8,6 @@ import ai.okou.android.api.generated.settings.publicImageToolOptions
 import ai.okou.android.auth.WorkspaceIdentity
 import android.graphics.Insets
 import android.view.WindowInsets as PlatformInsets
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
@@ -49,11 +48,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
@@ -71,17 +67,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
-class ModelProviderIconsTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ModelProviderIconsTest : SettingsLayoutFixture() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @After
@@ -148,7 +138,7 @@ class ModelProviderIconsTest {
             assertLeadingIconRow(
                 label = label,
                 row = row,
-                textNode = compose.onNodeWithText(label, useUnmergedTree = true),
+                textNode = text(label, useUnmergedTree = true),
                 verifyNoContentDescription = true,
             )
         }
@@ -175,7 +165,7 @@ class ModelProviderIconsTest {
     @Test
     fun imageModelPickerRendersLeadingVendorIconsForAllPublicAndLegacyModels() {
         renderBuiltInTools(currentImage = "fal-ai/flux-pro/v1.1", paidModels = true)
-        compose.onNodeWithText("Image generation model").assertIsEnabled().performClick()
+        text("Image generation model").assertIsEnabled().performClick()
         val list = compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
         val sampleByVendor =
             listOf(
@@ -202,8 +192,8 @@ class ModelProviderIconsTest {
     @Test
     fun freePlanImageModelPickerShowsEffectiveModelAndKeepsLeadingVendorIconsOnDisabledPaidRows() {
         renderBuiltInTools(currentImage = "fal-ai/flux-pro/v1.1", paidModels = false)
-        compose.onNodeWithText("Nano Banana 3", substring = false).assertIsDisplayed()
-        compose.onNodeWithText("Image generation model").assertIsEnabled().performClick()
+        text("Nano Banana 3", substring = false).assertIsDisplayed()
+        text("Image generation model").assertIsEnabled().performClick()
         val enabledRow = compose.onNode(dialogSelectable("Nano Banana 3")).assertIsSelected()
         compose.onNode(dialogSelectable("Flux Pro v1.1")).assertDoesNotExist()
         val disabledMatcher =
@@ -302,18 +292,15 @@ class ModelProviderIconsTest {
                 "Fable weekly quota",
                 "45% left",
             )
-            .forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+            .forEach { text(it).assertIsDisplayed() }
         compose.onAllNodesWithText("Resets", substring = true).assertCountEquals(3)
 
-        val shortBar =
-            compose.onNodeWithContentDescription("5-hour quota").getUnclippedBoundsInRoot()
-        val weeklyBar =
-            compose.onNodeWithContentDescription("Weekly quota").getUnclippedBoundsInRoot()
-        val fableBar =
-            compose.onNodeWithContentDescription("Fable weekly quota").getUnclippedBoundsInRoot()
-        val fableLabel = compose.onNodeWithText("Fable weekly quota").getUnclippedBoundsInRoot()
+        val shortBar = desc("5-hour quota").getUnclippedBoundsInRoot()
+        val weeklyBar = desc("Weekly quota").getUnclippedBoundsInRoot()
+        val fableBar = desc("Fable weekly quota").getUnclippedBoundsInRoot()
+        val fableLabel = text("Fable weekly quota").getUnclippedBoundsInRoot()
 
-        val updated = compose.onNodeWithText("Updated today at", substring = true)
+        val updated = text("Updated today at", substring = true)
         updated.assertIsDisplayed()
         assertTrue(updated.getUnclippedBoundsInRoot().top >= fableBar.bottom)
         assertTrue(shortBar.right <= weeklyBar.left)
@@ -352,9 +339,9 @@ class ModelProviderIconsTest {
         val labels =
             listOf("5-hour quota", "Weekly quota", "Fable weekly quota", "Sonnet weekly quota")
         val wideBars = labels.map {
-            compose.onNodeWithContentDescription(it).getUnclippedBoundsInRoot()
+            desc(it).getUnclippedBoundsInRoot()
         }
-        val fableLabelWide = compose.onNodeWithText("Fable weekly quota").getUnclippedBoundsInRoot()
+        val fableLabelWide = text("Fable weekly quota").getUnclippedBoundsInRoot()
         assertTrue(wideBars[0].right <= wideBars[1].left)
         assertTrue(wideBars[2].right <= wideBars[3].left)
         assertTrue(fableLabelWide.top >= wideBars[0].bottom)
@@ -366,16 +353,16 @@ class ModelProviderIconsTest {
             fontScale.floatValue = 2.0f
         }
         val stackedBars = labels.map {
-            compose.onNodeWithContentDescription(it).getUnclippedBoundsInRoot()
+            desc(it).getUnclippedBoundsInRoot()
         }
-        val stackedLabels = labels.map { compose.onNodeWithText(it).getUnclippedBoundsInRoot() }
+        val stackedLabels = labels.map { text(it).getUnclippedBoundsInRoot() }
         stackedBars.drop(1).forEach { bar ->
             assertEquals(stackedBars[0].left, bar.left)
             assertEquals(stackedBars[0].right, bar.right)
         }
         stackedLabels.zipWithNext().forEach { (prev, next) -> assertTrue(prev.bottom <= next.top) }
-        labels.forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
-        compose.onNodeWithText("30% left").performScrollTo().assertIsDisplayed()
+        labels.forEach { text(it).performScrollTo().assertIsDisplayed() }
+        text("30% left").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -390,8 +377,8 @@ class ModelProviderIconsTest {
             )
         setQuotaAccounts { state.value }
 
-        compose.onNodeWithText("80% left").assertIsDisplayed()
-        compose.onNodeWithText("60% left").assertIsDisplayed()
+        text("80% left").assertIsDisplayed()
+        text("60% left").assertIsDisplayed()
         compose.onAllNodesWithText("0% left").assertCountEquals(1)
 
         compose.runOnIdle {
@@ -403,8 +390,8 @@ class ModelProviderIconsTest {
                 )
         }
         compose.onAllNodesWithText("0% left").assertCountEquals(3)
-        compose.onNodeWithText("80% left").assertDoesNotExist()
-        compose.onNodeWithText("55% left").assertDoesNotExist()
+        text("80% left").assertDoesNotExist()
+        text("55% left").assertDoesNotExist()
     }
 
     @Test
@@ -412,20 +399,17 @@ class ModelProviderIconsTest {
         val state = mutableStateOf(claudeState(fiveHour = fiveHour(25.0), weekly = weekly(50.0)))
         setQuotaAccounts { state.value }
 
-        val shortDual =
-            compose.onNodeWithContentDescription("5-hour quota").getUnclippedBoundsInRoot()
-        val weeklyDual =
-            compose.onNodeWithContentDescription("Weekly quota").getUnclippedBoundsInRoot()
+        val shortDual = desc("5-hour quota").getUnclippedBoundsInRoot()
+        val weeklyDual = desc("Weekly quota").getUnclippedBoundsInRoot()
         assertTrue(shortDual.right <= weeklyDual.left)
-        compose.onNodeWithText("Fable weekly quota").assertDoesNotExist()
+        text("Fable weekly quota").assertDoesNotExist()
 
         compose.runOnIdle {
             state.value =
                 claudeState(fiveHour = null, weekly = weekly(50.0), modelWindows = emptyList())
         }
-        compose.onNodeWithContentDescription("5-hour quota").assertDoesNotExist()
-        val weeklySingle =
-            compose.onNodeWithContentDescription("Weekly quota").getUnclippedBoundsInRoot()
+        desc("5-hour quota").assertDoesNotExist()
+        val weeklySingle = desc("Weekly quota").getUnclippedBoundsInRoot()
         assertEquals(shortDual.left, weeklySingle.left)
         assertEquals(weeklyDual.right, weeklySingle.right)
     }
@@ -464,11 +448,8 @@ class ModelProviderIconsTest {
                 }
             }
         }
-        compose
-            .onNodeWithContentDescription("Connect account · ChatGPT")
-            .assertTextEquals("Connect account")
-            .assertIsEnabled()
-        val claude = compose.onNodeWithContentDescription("Connect account · Claude")
+        desc("Connect account · ChatGPT").assertTextEquals("Connect account").assertIsEnabled()
+        val claude = desc("Connect account · Claude")
         val reason = "You’ve reached the 10-account limit."
         claude
             .performScrollTo()
@@ -527,7 +508,7 @@ class ModelProviderIconsTest {
                 .decorView
                 .dispatchApplyWindowInsets(insets)
         }
-        val firstOption = compose.onNodeWithText("Okou", useUnmergedTree = true)
+        val firstOption = text("Okou", useUnmergedTree = true)
         val sheet = compose.onNodeWithTag("model-picker")
         assertTrue(sheet.getUnclippedBoundsInRoot().top >= 24.dp)
         firstOption.performTouchInput { down(center) }
@@ -546,18 +527,16 @@ class ModelProviderIconsTest {
 
     private val fixedQuotaNowMillis = 1_765_000_000_000L // 2025-12-06T05:46:40Z
 
-    private fun setQuotaAccounts(state: () -> WorkspaceSettingsState) {
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Column(Modifier.width(360.dp)) {
-                    ModelAccounts(
-                        workspace = "Test workspace",
-                        state = state(),
-                        viewportHeight = 800.dp,
-                        activateAccount = {},
-                        nowMillis = { fixedQuotaNowMillis },
-                    )
-                }
+    private fun setQuotaAccounts(state: () -> WorkspaceSettingsState) = compose.setContent {
+        OkouTheme(dark = false) {
+            Column(Modifier.width(360.dp)) {
+                ModelAccounts(
+                    workspace = "Test workspace",
+                    state = state(),
+                    viewportHeight = 800.dp,
+                    activateAccount = {},
+                    nowMillis = { fixedQuotaNowMillis },
+                )
             }
         }
     }
@@ -718,8 +697,7 @@ class ModelProviderIconsTest {
         heading.performScrollTo().assertIsDisplayed().assertTextEquals(title)
         assertFalse(SemanticsProperties.ContentDescription in heading.fetchSemanticsNode().config)
         val headingBounds = heading.getUnclippedBoundsInRoot()
-        val textBounds =
-            compose.onNodeWithText(title, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val textBounds = text(title, useUnmergedTree = true).getUnclippedBoundsInRoot()
         // 16dp ModelAccountProviderIcon + 8dp SettingsSection heading gap = 24dp.
         assertEquals(title, 24f, (textBounds.left - headingBounds.left).value, 1f)
     }

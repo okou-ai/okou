@@ -132,7 +132,7 @@ final class ComposerEditor {
     let value = text as NSString
     guard caret >= 0, caret <= value.length else { return nil }
     let before = value.substring(to: caret) as NSString
-    guard let expression = try? NSRegularExpression(pattern: #"(?:^|\s)@(\S*)$"#),
+    guard let expression = try? NSRegularExpression(pattern: #"(?:^|\s)@([^\s\uFFFC]*)$"#),
       let match = expression.firstMatch(
         in: before as String, range: NSRange(location: 0, length: before.length)),
       NSMaxRange(match.range) == before.length

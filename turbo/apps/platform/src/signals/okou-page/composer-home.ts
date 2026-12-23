@@ -7,7 +7,13 @@ import {
   type State,
 } from "ccstate";
 import { restoreChatLayoutScroll$ } from "../chat-page/chat-layout.ts";
-import { resetSignal, waitForBrowserPaint } from "../utils.ts";
+import { pageSignal$ } from "../page-signal.ts";
+import {
+  onDomEventFn,
+  onRef,
+  resetSignal,
+  waitForBrowserPaint,
+} from "../utils.ts";
 import type { ComposerTask } from "./composer-task-chips.ts";
 import type {
   WorkflowRecommendationActions,
@@ -126,20 +132,58 @@ function createPrepareWorkflowCommand(actions: WorkflowRecommendationActions) {
   );
 }
 
-function createPrepareExploreCommand(
+function createPromptActions(
   exploreKind$: State<HomeExploreKind | null>,
   clearTask$: Command<boolean, []>,
   actions: WorkflowRecommendationActions,
 ) {
-  return command(async ({ get, set }, prompt: string, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    const kind = get(exploreKind$);
-    set(clearTask$);
-    set(exploreKind$, kind);
-    set(actions.insertPrompt$, prompt);
-    set(actions.focusEditor$);
-    await set(actions.saveDraft$, signal);
-  });
+  const preparePrompt$ = command(
+    async ({ get, set }, prompt: string, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      const kind = get(exploreKind$);
+      set(clearTask$);
+      set(exploreKind$, kind);
+      set(actions.insertPrompt$, prompt);
+      set(actions.focusEditor$);
+      await set(actions.saveDraft$, signal);
+    },
+  );
+  return {
+    prepareExplore$: preparePrompt$,
+    bindHolidayCard$: createHolidayCardRef(preparePrompt$),
+  };
+}
+
+function createHolidayCardRef(
+  preparePrompt$: Command<Promise<void>, [string, AbortSignal]>,
+) {
+  return onRef(
+    command(({ get, set }, frame: HTMLIFrameElement, signal: AbortSignal) => {
+      const origin = new URL(frame.src).origin;
+      window.addEventListener(
+        "message",
+        onDomEventFn((event: MessageEvent<unknown>) => {
+          // The editor can only request the prompt supplied by the host.
+          // Photos and edited text stay in the frame.
+          if (
+            event.data !== "holiday-card.customize" ||
+            event.origin !== origin ||
+            !frame.contentWindow ||
+            event.source !== frame.contentWindow ||
+            !frame.dataset.cardPrompt
+          ) {
+            return;
+          }
+          return set(
+            preparePrompt$,
+            frame.dataset.cardPrompt,
+            get(pageSignal$),
+          );
+        }),
+        { signal },
+      );
+    }),
+  );
 }
 
 /**
@@ -217,7 +261,9 @@ export function createComposerHomeSignals(
   });
   // The collection is a view of Website, never a new submission type.
   const holidayTemplates$ = state(false);
+  const holidayRequests$ = state<ReadonlyMap<string, string>>(new Map());
   const openHolidayTemplates$ = command(({ set }) => {
+    set(holidayRequests$, new Map());
     set(openPage$, "website");
     set(holidayTemplates$, true);
   });
@@ -239,6 +285,7 @@ export function createComposerHomeSignals(
     templateQuery$,
     holidayTemplates$,
     openHolidayTemplates$,
+    holidayRequests$,
     activateCapability$,
     swap$: createHomeSwapCommand(home, openPage$),
   };
@@ -433,10 +480,6 @@ function createHomeDiscoverySignals(
     selectWorkflowKind$,
     openCapability$,
     prepareWorkflow$: createPrepareWorkflowCommand(actions),
-    prepareExplore$: createPrepareExploreCommand(
-      internalExploreKind$,
-      clearTask$,
-      actions,
-    ),
+    ...createPromptActions(internalExploreKind$, clearTask$, actions),
   };
 }

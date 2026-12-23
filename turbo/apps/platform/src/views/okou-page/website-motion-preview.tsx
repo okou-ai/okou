@@ -1,7 +1,7 @@
 import { cn } from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
+import { useSet } from "ccstate-react";
 import type { TemplatePreviewEvents } from "./template-card.tsx";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   startAmbientClip$,
@@ -9,7 +9,7 @@ import {
 } from "../../signals/okou-page/website-motion-preview.ts";
 
 export function useAmbientClipEvents(): TemplatePreviewEvents {
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const start = useSet(startAmbientClip$);
   const stop = useSet(stopAmbientClip$);
   return {

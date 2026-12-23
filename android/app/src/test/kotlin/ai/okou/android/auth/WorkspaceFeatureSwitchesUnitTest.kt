@@ -1,11 +1,12 @@
 package ai.okou.android.auth
 
+import ai.okou.android.completeOnExit
+import ai.okou.android.withTestMain
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -13,10 +14,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -186,7 +185,7 @@ class WorkspaceFeatureSwitchesUnitTest {
                 }
             },
         ) { switches ->
-            try {
+            completeOnExit(firstRelease, secondRelease) {
                 val cancelledCaller = launch { switches.read() }
                 firstEntered.await()
                 cancelledCaller.cancel()
@@ -204,9 +203,6 @@ class WorkspaceFeatureSwitchesUnitTest {
                 secondRelease.complete(Unit)
                 assertEquals(setOf("futureFeature"), replacement.await())
                 assertEquals(setOf("futureFeature"), switches.snapshot.value.full)
-            } finally {
-                firstRelease.complete(Unit)
-                secondRelease.complete(Unit)
             }
         }
     }
@@ -217,17 +213,14 @@ private fun withSwitchStore(
     readEnabled: suspend () -> Set<String>,
     block: suspend TestScope.(WorkspaceFeatureSwitches) -> Unit,
 ) = runTest {
-    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-    val store = ViewModelStore()
-    try {
-        val switches = WorkspaceFeatureSwitches(readEnabled = readEnabled)
-        store.put("switches", switches)
-        block(switches)
-    } finally {
+    withTestMain(StandardTestDispatcher(testScheduler)) {
+        val store = ViewModelStore()
         try {
-            withContext(NonCancellable) { store.clearAndJoin() }
+            val switches = WorkspaceFeatureSwitches(readEnabled = readEnabled)
+            store.put("switches", switches)
+            block(switches)
         } finally {
-            Dispatchers.resetMain()
+            withContext(NonCancellable) { store.clearAndJoin() }
         }
     }
 }

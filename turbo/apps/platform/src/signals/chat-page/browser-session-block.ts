@@ -166,15 +166,17 @@ async function fetchBrowserAcquisition(
   createClient: ApiClientFactory,
   threadId: string,
   nativeViewer: boolean,
+  signal?: AbortSignal,
 ): Promise<BrowserAcquisitionResult> {
   const response = await browserAuthorizationResult(
     accept(
       createClient(browserContract).get({
         params: { threadId },
+        fetchOptions: { signal },
         ...(nativeViewer ? { query: { viewer: "native" as const } } : {}),
       }),
       [200, 404],
-      undefined,
+      signal,
       AUTHORIZATION_OPTIONS,
     ),
   );
@@ -495,6 +497,7 @@ function createBrowserSessionKeepAliveSignals(
 function createBrowserSessionAcquisitionSignals(
   descriptor: BrowserSessionDescriptor,
   viewerRequested$: Computed<boolean>,
+  acquire: typeof fetchBrowserAcquisition,
 ) {
   const reloadRequest$ = state<{
     readonly acquisition: BrowserAcquisitionResult | undefined;
@@ -533,7 +536,7 @@ function createBrowserSessionAcquisitionSignals(
       const lifetime = get(lifetime$);
       const override = get(lifetime.acquisitionOverride$);
       return override === undefined
-        ? await fetchBrowserAcquisition(
+        ? await acquire(
             get(apiClient$),
             descriptor.threadId,
             lifetime.scope.mode === "viewer",
@@ -561,6 +564,7 @@ function createBrowserSessionAcquisitionSignals(
 function createBrowserSessionReadSignals(
   descriptor: BrowserSessionDescriptor,
   viewerRequested$: Computed<boolean>,
+  acquire: typeof fetchBrowserAcquisition,
 ) {
   const {
     reloadRequest$,
@@ -568,7 +572,11 @@ function createBrowserSessionReadSignals(
     lifetime$,
     lifecycleAcquisition$,
     lifecycleSession$,
-  } = createBrowserSessionAcquisitionSignals(descriptor, viewerRequested$);
+  } = createBrowserSessionAcquisitionSignals(
+    descriptor,
+    viewerRequested$,
+    acquire,
+  );
   const session$ = computed(async (get): Promise<BrowserSessionResult> => {
     const lifetime = get(lifetime$);
     const session = await get(lifecycleSession$);
@@ -669,6 +677,7 @@ export function createBrowserSessionSignals(
   threadId: string,
   viewerRequested$: Computed<boolean>,
   onPageInput$?: Command<void, []>,
+  owner?: AbortSignal,
 ): BrowserSessionSignals {
   const descriptor = { threadId, href: `/browsers/${threadId}` };
   const screenshotImageLoad = createImageLoadSignals();
@@ -684,7 +693,13 @@ export function createBrowserSessionSignals(
     panelWindowId$,
     viewerConnection$,
     browserConnection$,
-  } = createBrowserSessionReadSignals(descriptor, viewerRequested$);
+  } = createBrowserSessionReadSignals(
+    descriptor,
+    viewerRequested$,
+    (client, id, viewer) => {
+      return fetchBrowserAcquisition(client, id, viewer, owner);
+    },
+  );
   const replaceAcquisition$ = command(
     (
       { get, set },
@@ -773,3 +788,16 @@ export function browserSessionReclaimHint(
       )
     : null;
 }
+
+export const endSidebarSession$ = command(
+  async (
+    { set },
+    closeSidebar$: Command<void, []>,
+    browser: BrowserSessionSignals,
+    signal: AbortSignal,
+  ) => {
+    signal.throwIfAborted();
+    set(closeSidebar$);
+    await set(browser.close$, signal);
+  },
+);

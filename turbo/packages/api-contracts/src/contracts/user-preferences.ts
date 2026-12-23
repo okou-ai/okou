@@ -15,7 +15,6 @@ import { presentationOutputFormatSchema } from "../validators/presentation-outpu
 import {
   colorThemeSchema,
   DEBUG_RUN_DURATIONS,
-  type UserLocale,
   userLocaleSchema,
 } from "../validators/user-preferences";
 export {
@@ -39,25 +38,29 @@ export type SendMode = zInfer<typeof sendModeSchema>;
 export const themePreferenceSchema = zEnum(["light", "dark", "system"]);
 export type ThemePreference = zInfer<typeof themePreferenceSchema>;
 
-export const userPreferencesResponseSchema = object({
+export const userPreferencesSchema = object({
   timezone: string().nullable(),
   locale: userLocaleSchema.nullable(),
   supportedLocales: array(userLocaleSchema),
   sendMode: sendModeSchema,
   cloudBrowserEnabledByDefault: boolean(),
-  // Retired: always false. The web client floor excludes the Apps that read
-  // it, but installed iOS and Android readers still decode this response.
-  chatResourcesEnabledByDefault: boolean(),
   theme: themePreferenceSchema.nullable(),
   colorTheme: colorThemeSchema.nullable(),
   presentationFormat: presentationOutputFormatSchema.nullable(),
   forYouCoverId: string().min(1).max(64).nullable(),
   debugRunUntil: iso.datetime().nullable(),
-  captureNetworkBodiesRemaining: number().int().min(0),
   // False until this member's memory storage has a HEAD. The Web App then
   // calls the idempotent initialize route before starting runs; run creation
   // fails for a member without memory.
   memoryInitialized: boolean(),
+});
+
+export type UserPreferences = zInfer<typeof userPreferencesSchema>;
+
+export const userPreferencesResponseSchema = userPreferencesSchema.extend({
+  // Installed clients require these response keys until their readers accept omission.
+  chatResourcesEnabledByDefault: boolean().default(false),
+  captureNetworkBodiesRemaining: number().int().min(0).default(0),
 });
 
 export type UserPreferencesResponse = zInfer<
@@ -66,11 +69,6 @@ export type UserPreferencesResponse = zInfer<
 
 export const USER_PREFERENCES_UNINITIALIZED =
   "USER_PREFERENCES_UNINITIALIZED" as const;
-
-export type InitializedUserPreferencesResponse = Omit<
-  UserPreferencesResponse,
-  "timezone" | "locale"
-> & { readonly timezone: string; readonly locale: UserLocale };
 
 export const updateUserPreferencesRequestSchema = object({
   timezone: string().min(1).optional(),
@@ -82,21 +80,11 @@ export const updateUserPreferencesRequestSchema = object({
   presentationFormat: presentationOutputFormatSchema.optional(),
   forYouCoverId: string().min(1).max(64).nullable().optional(),
   debugRunDuration: zEnum(DEBUG_RUN_DURATIONS).optional(),
-  captureNetworkBodiesRemaining: number().int().min(0).optional(),
 }).refine(
   (data) => {
-    return (
-      data.timezone !== undefined ||
-      data.locale !== undefined ||
-      data.sendMode !== undefined ||
-      data.cloudBrowserEnabledByDefault !== undefined ||
-      data.theme !== undefined ||
-      data.colorTheme !== undefined ||
-      data.presentationFormat !== undefined ||
-      data.forYouCoverId !== undefined ||
-      data.debugRunDuration !== undefined ||
-      data.captureNetworkBodiesRemaining !== undefined
-    );
+    return Object.values(data).some((value) => {
+      return value !== undefined;
+    });
   },
   {
     message: "At least one preference must be provided",

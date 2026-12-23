@@ -11,7 +11,8 @@ it is also callable by another workflow with the same two inputs.
 Reusable callers can pass the repository secrets `R2_ACCESS_KEY_ID` and
 `R2_SECRET_ACCESS_KEY` to read the development caches: pre-target
 read-only native JNI libraries (`node-jni-v1` via `android-node.yml`) and Gradle
-dependencies (`dependencies-v1`), plus—when `commit_sha` is verified on `main` or
+dependencies and initialization outputs (`dependencies-v2`), plus—when
+`commit_sha` is verified on `main` or
 the head of a non-Dependabot branch in this repository—the clean Pixel 2 API 35
 Quick Boot snapshot (`gmd-avd-v1`), Gradle Build Cache reads (`gradle-cache-v1`,
 with client-side Gradle pushes disabled via `OKOU_GRADLE_REMOTE_CACHE_PUSH=false`),

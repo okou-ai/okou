@@ -1,6 +1,13 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.okouCallout
+import ai.okou.android.designsystem.foundations.okouCode
+import ai.okou.android.designsystem.foundations.okouColors
+import ai.okou.android.designsystem.foundations.okouLargeTitle
+import ai.okou.android.designsystem.foundations.okouStyle
+import ai.okou.android.designsystem.foundations.okouTitle3
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.fonts.Font as PlatformFont
@@ -116,6 +123,33 @@ val GeistFontFamily =
 
 val OkouTypography = Typography(fontFamily = GeistFontFamily)
 
+/** Geist Mono, the variable face iOS bundles for code, copied from `ios/Okou/Resources/Fonts`. */
+val OkouMonoFontFamily: FontFamily =
+    FontFamily(
+        GeistRegisteredWeights.map { weight -> GeistVariableFont(R.font.geist_mono, weight) },
+    )
+
+/**
+ * The iOS text styles Material has no slot for. `okouTypography` maps every other iOS role to a
+ * `MaterialTheme.typography` slot: Title → headlineMedium, Title 2 → titleLarge, Headline →
+ * titleMedium, Body → bodyLarge, Subheadline → bodyMedium, Footnote → bodySmall, Caption →
+ * labelMedium, Caption 2 → labelSmall.
+ */
+object OkouTextStyles {
+    /** iOS Large title 34 semibold. */
+    val largeTitle = okouLargeTitle(GeistFontFamily)
+    /** iOS Title 3 20 semibold. */
+    val title3 = okouTitle3(GeistFontFamily)
+    /** iOS Callout 16. */
+    val callout = okouCallout(GeistFontFamily)
+    /** Code in Markdown and code blocks: 14.45 sp mono on a 1.45 line. */
+    val code = okouCode(OkouMonoFontFamily)
+    /** iOS `.okou(.body, design: .monospaced)`: 17 sp mono. */
+    val bodyMono = okouStyle(OkouMonoFontFamily, 17)
+    /** iOS `.okou(.caption, design: .monospaced)`: 12 sp mono. */
+    val captionMono = okouStyle(OkouMonoFontFamily, 12)
+}
+
 enum class OkouThemeMode {
     LIGHT,
     DARK,
@@ -155,6 +189,7 @@ fun OkouTheme(
         content = {
             CompositionLocalProvider(
                 LocalOkouDarkMode provides dark,
+                LocalOkouColors provides okouColors(dark),
                 LocalPlatformAnimationScale provides rememberPlatformAnimationScale(),
             ) {
                 WithButtonFocusOutline(colors.onSurface, content = content)

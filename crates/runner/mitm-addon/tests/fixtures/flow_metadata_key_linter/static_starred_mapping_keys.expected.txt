@@ -14,8 +14,8 @@ static_starred_mapping_keys.py:19: use metadata_keys.ORIGINAL_URL for flow.metad
 static_starred_mapping_keys.py:20: use metadata_keys.NETWORK_LOG_TARGET for flow.metadata access
 static_starred_mapping_keys.py:23: use metadata_keys.SANDBOX_RUN_ID for flow.metadata access
 static_starred_mapping_keys.py:24: use metadata_keys.SANDBOX_RUN_ID for flow.metadata access
-static_starred_mapping_keys.py:27: use metadata_keys.CAPTURE_BODY for flow.metadata access
-static_starred_mapping_keys.py:29: use metadata_keys.CAPTURE_BODY for flow.metadata access
+static_starred_mapping_keys.py:27: use metadata_keys.BROWSER_USER_AGENT for flow.metadata access
+static_starred_mapping_keys.py:29: use metadata_keys.BROWSER_USER_AGENT for flow.metadata access
 static_starred_mapping_keys.py:32: use metadata_keys.MODEL_USAGE_PROVIDER for flow.metadata access
-static_starred_mapping_keys.py:33: use metadata_keys.RESPONSE_STREAM_CAPTURE for flow.metadata access
-static_starred_mapping_keys.py:35: use metadata_keys.REQUEST_STREAM_COMPLETE for flow.metadata access
+static_starred_mapping_keys.py:33: use metadata_keys.RESPONSE_ENCODING_NEGOTIATION for flow.metadata access
+static_starred_mapping_keys.py:35: use metadata_keys.REQUEST_STREAM_STATE for flow.metadata access

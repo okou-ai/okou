@@ -11,9 +11,10 @@ import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { modelProviders } from "@okouai/db/schema/model-provider";
+import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
 import {
-  modelProviderAccounts,
   modelProviderAccountSecrets,
+  modelProviderSubscriptionUsage,
 } from "@okouai/db/schema/model-provider-account";
 import { command, computed, type Computed } from "ccstate";
 import {
@@ -23,6 +24,7 @@ import {
   desc,
   eq,
   exists,
+  getTableColumns,
   gte,
   inArray,
   isNull,
@@ -40,6 +42,7 @@ import { alias, QueryBuilder, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import { settle } from "../utils";
+import { visibleUsage } from "./subscription-usage-storage";
 import { fetchClaudeCodeProfileMetadata } from "./claude-code-profile.service";
 import {
   decryptStoredSecretValue,
@@ -134,7 +137,21 @@ function normalizedEmail(value: string | null | undefined): string | null {
   return normalizedText(value)?.toLowerCase() ?? null;
 }
 
-export function accountResponse(account: AccountRow): ModelProviderResponse {
+const resetColumns = Object.freeze({
+  subscriptionResetPeriod:
+    modelProviderSubscriptionUsage.subscriptionResetPeriod,
+  subscriptionNextResetAt:
+    modelProviderSubscriptionUsage.subscriptionNextResetAt,
+});
+
+type ResetFields = {
+  subscriptionResetPeriod: string | null;
+  subscriptionNextResetAt: Date | null;
+};
+
+export function accountResponse(
+  account: AccountRow & ResetFields,
+): ModelProviderResponse {
   const type = account.type as PersonalSubscriptionProviderType;
   return {
     id: account.id,
@@ -211,28 +228,13 @@ export function personalModelProviderAccounts(
 ) {
   return computed(async (get): Promise<ModelProviderListResponse> => {
     const accounts = await get(db$)
-      .select()
+      .select({ ...getTableColumns(modelProviderAccounts), ...resetColumns })
       .from(modelProviderAccounts)
+      .leftJoin(modelProviderSubscriptionUsage, visibleUsage())
       .where(connectedPersonalAccounts(get(scope$)))
       .orderBy(...personalModelProviderAccountOrder());
     return { modelProviders: accounts.map(accountResponse) };
   });
-}
-
-function subscriptionMetadataValues(
-  type: PersonalSubscriptionProviderType,
-  metadata: PersonalProviderAccountMetadata | undefined,
-) {
-  // Unread Google metadata must survive a same-identity update. On insert,
-  // omitting these nullable columns starts the new identity without a plan.
-  const missing = type === ANTIGRAVITY_TYPE ? undefined : null;
-  return {
-    planType: normalizedText(metadata?.planType) ?? missing,
-    subscriptionResetPeriod: null,
-    subscriptionNextResetAt: null,
-    subscriptionUsageCache: null,
-    subscriptionUsageCachedAt: null,
-  };
 }
 
 function accountMetadataValues(args: {
@@ -254,7 +256,10 @@ function accountMetadataValues(args: {
     tokenExpiresAt: args.metadata?.tokenExpiresAt ?? null,
     needsReconnect: false,
     lastRefreshErrorCode: null,
-    ...subscriptionMetadataValues(args.type, args.metadata),
+    // An absent Google plan should survive an update to the same identity.
+    planType:
+      normalizedText(args.metadata?.planType) ??
+      (args.type === ANTIGRAVITY_TYPE ? undefined : null),
     updatedAt: nowDate(),
   };
 }
@@ -567,6 +572,7 @@ function personalAccountOtherPublicationPlan(
         modelProviderAccounts.workspaceName,
       ),
       isActive: sql`CASE WHEN (${retained}) OR (${clearedActive}) THEN false ELSE ${modelProviderAccounts.isActive} END`,
+      subscriptionUsageCache: sql`CASE WHEN ${retained} THEN NULL ELSE ${modelProviderAccounts.subscriptionUsageCache} END`,
       disconnectedAt: sql`CASE WHEN ${retained} THEN ${sql.param(retiredAt, modelProviderAccounts.disconnectedAt)} ELSE ${modelProviderAccounts.disconnectedAt} END`,
       updatedAt: sql`CASE WHEN ${retained} THEN ${sql.param(retiredAt, modelProviderAccounts.updatedAt)} ELSE ${modelProviderAccounts.updatedAt} END`,
     },
@@ -661,6 +667,11 @@ function personalAccountMutationPublicationPlan(
   const id = mutation.selected?.id ?? crypto.randomUUID();
   const values = {
     ...mutation.values,
+    // Device sign-in exchanged the code on the server. A paste has not.
+    subscriptionUsageCache:
+      args.type === CODEX_TYPE && args.authSession
+        ? { codexWorkspaceConfirmed: true }
+        : null,
     atomGrantId: null,
   };
   return {
@@ -710,7 +721,9 @@ function personalAccountPublicationResult(
   result:
     | {
         readonly ok: true;
-        readonly value: readonly { readonly account: AccountRow | null }[];
+        readonly value: readonly (ResetFields & {
+          readonly account: AccountRow | null;
+        })[];
       }
     | { readonly ok: false; readonly error: unknown },
   created: boolean,
@@ -718,12 +731,13 @@ function personalAccountPublicationResult(
   if (!result.ok) {
     throw personalAccountPublicationError(result.error);
   }
-  const account = result.value[0]?.account;
-  if (!account) {
+  const [row] = result.value;
+  if (!row?.account) {
     throw new Error("Expected subscription account mutation to return");
   }
+  const { account, ...reset } = row;
   return {
-    provider: accountResponse(account),
+    provider: accountResponse({ ...account, ...reset }),
     created,
   };
 }
@@ -881,9 +895,10 @@ const commitPersonalAccountPublication$ = command(
           ...(secrets ? [secrets] : []),
           ...(consent ? [consent] : []),
         )
-        .select({ account: personalAccountPublicationColumns })
+        .select({ account: personalAccountPublicationColumns, ...resetColumns })
         .from(sql`(SELECT 1) AS personal_publication_result`)
         .leftJoin(written, sql`true`)
+        .leftJoin(modelProviderSubscriptionUsage, visibleUsage(written))
         .where(consentPlan.checked),
     );
     return personalAccountPublicationResult(result, !mutation.selected);
@@ -1103,9 +1118,13 @@ export const activatePersonalModelProviderAccount$ = command(
     const rows = await withAccountConflict(
       db
         .with(target, deactivated, activated)
-        .select()
+        .select({
+          account: alias(modelProviderAccounts, "activated_account"),
+          ...resetColumns,
+        })
         .from(target)
-        .leftJoin(activated, eq(activated.id, target.id)),
+        .leftJoin(activated, eq(activated.id, target.id))
+        .leftJoin(modelProviderSubscriptionUsage, visibleUsage(activated)),
     );
     signal.throwIfAborted();
     if ("status" in rows) {
@@ -1115,11 +1134,11 @@ export const activatePersonalModelProviderAccount$ = command(
     if (!row) {
       return notFound("Resource not found");
     }
-    const account = row.activated_account;
+    const { account, ...reset } = row;
     if (!account) {
       return conflict(ACCOUNT_CONFLICT_MESSAGE);
     }
-    const result = accountResponse(account);
+    const result = accountResponse({ ...account, ...reset });
     await set(publishPersonalModelProvidersChangedSafely$, args);
     signal.throwIfAborted();
     return result;
@@ -1192,7 +1211,6 @@ function retainedAccountValues(
   return {
     ...disconnectionIdentityValues(input.accounts, input.identities),
     subscriptionUsageCache: null,
-    subscriptionUsageCachedAt: null,
     isActive: false,
     disconnectedAt,
     updatedAt: disconnectedAt,

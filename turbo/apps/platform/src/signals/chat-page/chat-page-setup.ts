@@ -4,21 +4,16 @@ import { createElement } from "react";
 import { ChatThreadPage } from "../../views/okou-page/chat-thread-page.tsx";
 import { updatePage$ } from "../react-router.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
-import { hash$, searchParams$ } from "../route.ts";
+import { hash$ } from "../route.ts";
 import {
   setupLeftThread$,
   setupLeftThreadNotFound$,
-  setupRightThread$,
-  setupRightThreadNotFound$,
-  unloadRightThread$,
 } from "./chat-thread-panes.ts";
-import { SIDEBAR_PARAM } from "./chat-thread-pane-navigation.ts";
 import { createThreadMetaLookup } from "./chat-thread-event-sourcing.ts";
 import { recordBootstrapThreadMetadataTiming$ } from "../../lib/posthog.ts";
-import { restoreNarrowSidebarScroll$ } from "./chat-layout.ts";
+import { restoreNarrowPanelScroll$ } from "./chat-layout.ts";
 
 const resolveLeftThreadMeta$ = createThreadMetaLookup();
-const resolveRightThreadMeta$ = createThreadMetaLookup();
 
 function chatEventIdFromHash(hash: string): string | null {
   // Run admission gives the launch input the run ID, so both links use the
@@ -61,18 +56,6 @@ const setupResolvedLeftThread$ = command(
   },
 );
 
-const setupResolvedRightThread$ = command(
-  async ({ set }, threadId: string, signal: AbortSignal): Promise<void> => {
-    const { meta } = await set(resolveRightThreadMeta$, threadId, signal);
-    signal.throwIfAborted();
-    if (meta) {
-      await set(setupRightThread$, meta, signal);
-      return;
-    }
-    await set(setupRightThreadNotFound$, threadId, signal);
-  },
-);
-
 const internalSetupChatPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const threadId = get(currentChatThreadId$);
@@ -83,21 +66,12 @@ const internalSetupChatPage$ = command(
     set(setupAmbientClips$, signal);
     set(updatePage$, createElement(ChatThreadPage), "chat");
 
-    const sidebarThreadId = get(searchParams$).get(SIDEBAR_PARAM);
     const initialEventId = chatEventIdFromHash(get(hash$));
-    const rightThreadId =
-      sidebarThreadId && sidebarThreadId !== threadId ? sidebarThreadId : null;
-
-    await Promise.all([
-      set(setupResolvedLeftThread$, threadId, initialEventId, signal),
-      rightThreadId
-        ? set(setupResolvedRightThread$, rightThreadId, signal)
-        : set(unloadRightThread$),
-    ]);
+    await set(setupResolvedLeftThread$, threadId, initialEventId, signal);
     signal.throwIfAborted();
     // Same-thread navigation retains the viewport but ends the old page's
     // closing await. The new page explicitly adopts its preserved reading.
-    await set(restoreNarrowSidebarScroll$, signal);
+    await set(restoreNarrowPanelScroll$, signal);
   },
 );
 

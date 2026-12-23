@@ -721,14 +721,21 @@ test("Cards open with Enter and Space, switch previews, and return focus without
   await expect(
     screen.findByText("Second launch preview"),
   ).resolves.toBeInTheDocument();
-  const switchedPreview = screen.getByTestId("artifact-sidebar");
   expect(
     getButtonByName("Created Sort descending", getCatalogMain()),
   ).toHaveTextContent("Created");
   expect(secondRow).toHaveAttribute("aria-current", "true");
   expect(firstRow).not.toHaveAttribute("aria-current");
-  expect(queryParams().get("artifact")).toBeNull();
+  expect(queryParams().get("pnl_type")).toBe("artifact");
+  expect(queryParams().get("pnl_artifactId")).toBe(SECOND_ID);
+  window.history.back();
+  await screen.findByText("First launch preview");
+  expect(queryParams().get("pnl_artifactId")).toBe(FIRST_ID);
+  window.history.forward();
+  await screen.findByText("Second launch preview");
+  expect(getCatalogViewport()).toBe(viewport);
   expect(queryParams().get("view")).toBe("keep");
+  const switchedPreview = screen.getByTestId("artifact-sidebar");
   click(getButtonByName("Close artifact", switchedPreview));
 
   await waitFor(() => {
@@ -770,7 +777,7 @@ test("A routed preview closes back to its original Library query", async () => {
   );
 
   await setupLibraryPage(
-    `/artifacts?tab=file&q=release&direction=asc&artifact=${FIRST_ID}`,
+    `/artifacts?tab=file&q=release&direction=asc&threadId=page&pnl_extra=1&pnl_type=artifact&pnl_artifactId=${FIRST_ID}`,
   );
 
   const preview = await screen.findByTestId("artifact-sidebar");
@@ -780,12 +787,12 @@ test("A routed preview closes back to its original Library query", async () => {
   expect(
     getButtonByName("Created Sort descending", getCatalogMain()),
   ).toHaveTextContent("Created");
-  expect(queryParams().get("artifact")).toBe(FIRST_ID);
+  expect(queryParams().get("pnl_artifactId")).toBe(FIRST_ID);
   click(getButtonByName("Close artifact", preview));
 
   await waitFor(() => {
     expect(screen.queryByTestId("artifact-sidebar")).not.toBeInTheDocument();
-    expect(queryParams().has("artifact")).toBeFalsy();
+    expect(queryParams().has("pnl_artifactId")).toBeFalsy();
   });
   await expect(
     findArtifactAction("release-notes.txt"),
@@ -801,6 +808,15 @@ test("A routed preview closes back to its original Library query", async () => {
   expect(queryParams().get("tab")).toBe("file");
   expect(queryParams().get("q")).toBe("release");
   expect(queryParams().get("direction")).toBe("asc");
+  expect(queryParams().get("threadId")).toBe("page");
+  expect(queryParams().has("pnl_extra")).toBeFalsy();
+  window.history.back();
+  await screen.findByText("Release preview");
+  expect(queryParams().get("pnl_extra")).toBe("1");
+  window.history.forward();
+  await waitFor(() => {
+    expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+  });
 });
 
 test.each(["search", "category", "direction"] as const)(
@@ -870,7 +886,7 @@ test.each(["search", "category", "direction"] as const)(
     );
 
     await setupLibraryPage(
-      `/artifacts?tab=file&q=launch&direction=asc&artifact=${FIRST_ID}`,
+      `/artifacts?tab=file&q=launch&direction=asc&pnl_type=artifact&pnl_artifactId=${FIRST_ID}`,
     );
 
     await expect(
@@ -896,7 +912,7 @@ test.each(["search", "category", "direction"] as const)(
 
     await waitFor(() => {
       expect(screen.queryByTestId("artifact-sidebar")).not.toBeInTheDocument();
-      expect(queryParams().has("artifact")).toBeFalsy();
+      expect(queryParams().has("pnl_artifactId")).toBeFalsy();
     });
     expect(queryParams().get("tab")).toBe(changedQuery.kind ?? null);
     expect(queryParams().get("category")).toBe(changedQuery.category ?? null);
@@ -917,7 +933,7 @@ test.each(["search", "category", "direction"] as const)(
       findArtifactAction("verification-result.txt"),
     ).resolves.toBeInTheDocument();
     expect(screen.queryByTestId("artifact-sidebar")).not.toBeInTheDocument();
-    expect(queryParams().has("artifact")).toBeFalsy();
+    expect(queryParams().has("pnl_artifactId")).toBeFalsy();
     expect(queryParams().get("q")).toBe("verification");
   },
 );

@@ -49,15 +49,42 @@ jobs:
         with:
           ref: ${{ inputs.source_sha }}
           persist-credentials: false
-      - name: Select the native cache for eligible builds
-        id: node-key
-        if: >-
+      - name: Hash native sources and locked dependencies
+        id: node-inputs
+        if: &cache-eligible >-
           github.actor != 'dependabot[bot]' &&
           (github.event_name != 'pull_request' ||
           (github.event.pull_request.user.login != 'dependabot[bot]' &&
           github.event.pull_request.head.repo.full_name == github.repository))
         env:
-          INPUTS: ${{ hashFiles('rust-toolchain.toml', '.cargo/**', 'crates/.cargo/**', 'crates/Cargo.toml', 'crates/Cargo.lock', 'crates/okou-node-android/**', 'crates/okou-node/src/**', 'crates/okou-node/build.rs', 'crates/okou-node/Cargo.toml', 'crates/ably-subscriber/src/**', 'crates/ably-subscriber/Cargo.toml', 'crates/ably-subscriber/build.rs', 'android/ndk-version.txt', 'android/scripts/build-node.py') }}
+          SOURCES: ${{ hashFiles('rust-toolchain.toml', '.cargo/**', 'crates/.cargo/**', 'crates/Cargo.toml', 'crates/okou-node-android/**', 'crates/okou-node/src/**', 'crates/okou-node/build.rs', 'crates/okou-node/Cargo.toml', 'crates/ably-subscriber/src/**', 'crates/ably-subscriber/Cargo.toml', 'crates/ably-subscriber/build.rs', 'android/ndk-version.txt', 'android/scripts/build-node.py') }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCES" =~ ^[a-f0-9]{64}$ ]]
+          # Capture can check out another revision. Treat it as data and never import its code.
+          python3 -I - <<'PY' >> "$GITHUB_OUTPUT"
+          import hashlib
+          import json
+          import os
+          import tomllib
+
+          with open("crates/Cargo.lock", "rb") as f:
+              lock = tomllib.load(f)
+          # Keep all versions of a referenced name, even for version/source-qualified edges.
+          keep_versions = {"okou-node-android"}
+          for package in lock["package"]:
+              keep_versions.update(dep.split()[0] for dep in package.get("dependencies", []))
+          for package in lock["package"]:
+              if "source" not in package and package["name"] not in keep_versions:
+                  del package["version"]
+          inputs = json.dumps([os.environ["SOURCES"], lock], sort_keys=True).encode()
+          print("digest=" + hashlib.sha256(inputs).hexdigest())
+          PY
+      - name: Select the native cache for eligible builds
+        id: node-key
+        if: *cache-eligible
+        env:
+          INPUTS: ${{ steps.node-inputs.outputs.digest }}
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
           R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
           ALLOW_MISSING_R2_SECRETS: ${{ inputs.allow_missing_r2_secrets }}

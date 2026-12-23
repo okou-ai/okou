@@ -1,3 +1,4 @@
+import type { ComposerSignals } from "../../../signals/okou-page/composer-signals.ts";
 import { LoadingSkeleton } from "../../components/loading-skeleton.tsx";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-providers";
@@ -22,12 +23,7 @@ import {
   ScrollBar,
   cn,
 } from "@okouai/ui";
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useSet,
-} from "ccstate-react";
+import { useLastLoadable, useLastResolved, useSet } from "ccstate-react";
 import { ChevronDown, Settings, Zap } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -38,12 +34,12 @@ import {
 } from "../../../signals/external/user-models.ts";
 import { isRunModelFastModeAvailable } from "../../../signals/okou-page/model-default-selection.ts";
 import {
-  openSubscriptionLinkingSettings$,
+  chooseModelSubscription$,
   PERSONAL_SUBSCRIPTION_PROVIDERS,
   SUBSCRIPTION_PROVIDERS,
   subscriptionLinkingEnabled$,
 } from "../../../signals/okou-page/subscription-linking.ts";
-import { pageSignal$ } from "../../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../../signals/utils.ts";
 import { SCROLL_FADE_Y_WHEN_OVERFLOWING } from "../scroll-fade.ts";
 import {
@@ -71,6 +67,7 @@ import {
 import { ProviderIcon } from "./settings/provider-icons.tsx";
 
 interface ComposerModelPanelProps {
+  model: ComposerSignals["model"];
   value: ModelProviderSelection;
   onChange: (selection: ModelProviderSelection | null) => void;
   placeholder: string;
@@ -92,16 +89,15 @@ interface ComposerModelPanelProps {
 function ComposerModelPanelBody({
   value,
   onChange,
-  onClose,
-}: Pick<ComposerModelPanelProps, "value" | "onChange"> & {
-  onClose: () => void;
-}) {
+  model,
+}: Pick<ComposerModelPanelProps, "value" | "onChange" | "model">) {
   const { t } = useTranslation();
   const subscriptionLinkingEnabled =
     useLastResolved(subscriptionLinkingEnabled$) ?? false;
   const modelsLoadable = useLastLoadable(userModels$);
   const modelsResponse = useLastResolved(userModels$);
-  const changeModel = useExplicitModelSelectionChange({ value, onChange });
+  const { select: changeModel, selecting } =
+    useExplicitModelSelectionChange(model);
   const chatModelsLabel = t(($) => {
     return $.settings.models.picker.chatModels;
   });
@@ -159,18 +155,16 @@ function ComposerModelPanelBody({
           <ScrollArea.Content>
             <RadioGroup
               aria-label={chatModelsLabel}
+              disabled={selecting}
               value={
                 state.selection
                   ? selectedModelControlValue(state.selection.selectedModel)
                   : null
               }
               onValueChange={(controlValue: string) => {
-                const model = selectedModelFromControlValue(controlValue);
-                changeModel(
-                  value.selectedModel === model
-                    ? value
-                    : { selectedModel: model },
-                );
+                changeModel({
+                  selectedModel: selectedModelFromControlValue(controlValue),
+                });
               }}
               className="flex flex-col gap-0.5 py-1"
             >
@@ -188,10 +182,7 @@ function ComposerModelPanelBody({
               />
             </RadioGroup>
             {subscriptionLinkingEnabled && (
-              <ComposerModelPlanActions
-                models={state.models}
-                onClose={onClose}
-              />
+              <ComposerModelPlanActions models={state.models} model={model} />
             )}
           </ScrollArea.Content>
         </ScrollArea.Viewport>
@@ -201,7 +192,7 @@ function ComposerModelPanelBody({
         <ComposerModelPanelOptions
           value={value}
           onChange={onChange}
-          disabled={!configurable}
+          disabled={selecting || !configurable}
           ultrafastAvailable={ultrafastAvailable}
           fastImpact={
             fastAvailable ? (
@@ -383,15 +374,15 @@ const PLAN_ACTION_ROW_CLASS = cn(
  */
 function ComposerModelPlanActions({
   models,
-  onClose,
+  model,
 }: {
   models: readonly V2ModelItem[];
-  onClose: () => void;
+  model: ComposerSignals["model"];
 }) {
   const { t } = useTranslation();
-  const { title, plans, connect } = useConnectProvider("composer_model_panel");
-  const openSettings = useSet(openSubscriptionLinkingSettings$);
-  const pageSignal = useGet(pageSignal$);
+  const { title, plans } = useConnectProvider("composer_model_panel");
+  const choose = useSet(chooseModelSubscription$);
+  const viewSignal = useViewSignal();
   return (
     <div className="flex flex-col gap-0.5 pb-1">
       {SUBSCRIPTION_PROVIDERS.filter((providerType) => {
@@ -412,8 +403,10 @@ function ComposerModelPlanActions({
               aria-describedby={detailId}
               className={PLAN_ACTION_ROW_CLASS}
               onClick={() => {
-                onClose();
-                connect(providerType);
+                detach(
+                  choose(model.setModelPickerOpen$, providerType, viewSignal),
+                  Reason.DomCallback,
+                );
               }}
             >
               <ProviderIcon type={providerType} size={16} />
@@ -435,9 +428,8 @@ function ComposerModelPlanActions({
         type="button"
         className={cn(PLAN_ACTION_ROW_CLASS, "text-muted-foreground")}
         onClick={() => {
-          onClose();
           detach(
-            openSettings("composer_model_panel", pageSignal),
+            choose(model.setModelPickerOpen$, null, viewSignal),
             Reason.DomCallback,
           );
         }}
@@ -554,6 +546,7 @@ function ComposerModelPanelTriggerLabel({
 }
 
 export function ComposerModelPanel({
+  model,
   value,
   onChange,
   placeholder,
@@ -631,9 +624,7 @@ export function ComposerModelPanel({
         <ComposerModelPanelBody
           value={value}
           onChange={onChange}
-          onClose={() => {
-            onOpenChange(false);
-          }}
+          model={model}
         />
       </PopoverContent>
     </Popover>

@@ -3,6 +3,7 @@
 package ai.okou.android.instructions
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -32,6 +33,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 internal abstract class PersonalInstructionsModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
     protected val identity =
@@ -39,9 +42,6 @@ internal abstract class PersonalInstructionsModelTestFixture {
 
     protected val PersonalInstructionsModel.state
         get() = uiState.value
-
-    protected fun httpError(code: Int, errorCode: String? = null, message: String? = null) =
-        ApiFailure.Http(code, errorCode, message, null)
 
     protected fun networkError(message: String) = ApiFailure.Network(IOException(message))
 
@@ -63,7 +63,7 @@ internal abstract class PersonalInstructionsModelTestFixture {
         val writes = mutableListOf<Pair<String, String>>()
         var read: suspend () -> PersonalInstructions = { saved }
         var write: suspend (String, String) -> PersonalInstructions = { content, version ->
-            if (version != saved.version) throw ApiFailure.Http(409, null, null, null)
+            if (version != saved.version) throw httpError(409)
             updateSaved(content = content, version = saved.version + "-next")
         }
 
@@ -134,11 +134,7 @@ internal abstract class PersonalInstructionsModelTestFixture {
             )[PersonalInstructionsModel::class.java]
         }
 
-        fun openModel(clearPrevious: Boolean = false) =
-            create(clearPrevious).also {
-                it.open()
-                runCurrent()
-            }
+        fun openModel(clearPrevious: Boolean = false) = create(clearPrevious).also { it.openNow() }
 
         fun advanceTimeBy(ms: Long) = scope.advanceTimeBy(ms)
 
@@ -147,6 +143,11 @@ internal abstract class PersonalInstructionsModelTestFixture {
         fun advance(ms: Long) {
             scope.advanceTimeBy(ms)
             scope.runCurrent()
+        }
+
+        fun PersonalInstructionsModel.openNow() {
+            open()
+            runCurrent()
         }
 
         fun PersonalInstructionsModel.refreshNow() {
@@ -166,8 +167,7 @@ internal abstract class PersonalInstructionsModelTestFixture {
 
         fun PersonalInstructionsModel.reopen() {
             closePanel()
-            open()
-            runCurrent()
+            openNow()
         }
 
         fun <T> CompletableDeferred<T>.completeNow(value: T) {
@@ -232,8 +232,6 @@ private inline fun <T> withDeferred(
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixture() {
     @Test
     fun workspaceEvictionRetiresAnAttachedWindowsReadBeforeRecovery() = check {
@@ -292,8 +290,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         other.closePanel()
         advanceTimeBy(600_000)
         val next = service.holdRead()
-        other.open()
-        runCurrent()
+        other.openNow()
         assertEquals(InstructionsRequest.Refreshing, model.state.request)
         assertEquals("Updated elsewhere", model.state.content)
         assertEquals("Updated elsewhere", other.state.content)
@@ -305,8 +302,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         other.closePanel()
         advanceTimeBy(600_000)
         val reopened = service.holdRead()
-        model.open()
-        runCurrent()
+        model.openNow()
         model.assertPhase(InstructionsPhase.Loading)
         assertNull(model.state.saved)
         assertFalse(model.state.canEdit)
@@ -320,8 +316,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         service.reads = 0
         service.read = { throw networkError("refresh unavailable") }
         advanceTimeBy(599_999)
-        model.open()
-        runCurrent()
+        model.openNow()
         assertEquals(1, service.reads)
         assertEquals(InstructionsRequest.Refreshing, model.state.request)
         assertEquals("Original", model.state.content)
@@ -341,8 +336,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         assertFalse(model.state.canEdit)
 
         val response = service.holdRead()
-        model.open()
-        runCurrent()
+        model.openNow()
         model.assertPhase(InstructionsPhase.Loading)
         assertNull(model.state.saved)
         response.completeExceptionally(networkError("cold read unavailable"))
@@ -482,7 +476,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
 
     @Test
     fun featureLocal403DoesNotRetireWorkspaceAndNulNeverBecomesASave() = check {
-        service.read = { throw httpError(403, "FORBIDDEN", "Unavailable") }
+        service.read = { throw httpError(403, "FORBIDDEN", message = "Unavailable") }
         val model = openModel()
         model.assertPhase(InstructionsPhase.Unavailable)
         assertTrue(failures.isEmpty())
@@ -493,7 +487,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         assertFalse(model.state.canSave)
         assertNoWrites()
         model.edit("Write denied")
-        service.write = { _, _ -> throw httpError(403, "FORBIDDEN", "Unavailable") }
+        service.write = { _, _ -> throw httpError(403, "FORBIDDEN", message = "Unavailable") }
         model.saveNow()
         model.assertPhase(InstructionsPhase.Unavailable)
         assertNull(store.freshConfirmed(identity))
@@ -633,8 +627,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         val first = create()
         val second = create()
         first.open()
-        second.open()
-        runCurrent()
+        second.openNow()
         first.edit("First draft")
         second.edit("Latest accepted draft")
         assertEquals("Latest accepted draft", first.state.content)
@@ -761,8 +754,6 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFixture() {
     @Test
     fun discardConfirmationSurvivesARefreshButCannotClearNewInputInAnotherWindow() = check {
@@ -882,17 +873,15 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
         val first = createModel("first")
         val sibling = model(secondary, "secondary", identity)
         first.open()
-        sibling.open()
-        runCurrent()
+        sibling.openNow()
         assertEquals(base, store.freshConfirmed(identity))
         assertEquals(base, sibling.state.saved)
         assertNull(store.freshConfirmed(identity.copy(sessionId = "other-session")))
 
         // 401 on read evicts the cached snapshot and shared owner state even when onFailure
         // synchronously retires the active controller while a sibling window stays attached.
-        service.read = { throw ApiFailure.Http(401, null, null, null) }
-        first.refresh()
-        runCurrent()
+        service.read = { throw httpError(401) }
+        first.refreshNow()
         assertFalse(active)
         assertNull(store.freshConfirmed(identity))
         assertNull(sibling.state.saved)
@@ -906,8 +895,7 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
         val reauthenticatedIdentity = identity.copy(sessionId = "session-b")
         val second = createModel("second", reauthenticatedIdentity)
         secondary.clear()
-        second.open()
-        runCurrent()
+        second.openNow()
         assertEquals(base, store.freshConfirmed(reauthenticatedIdentity))
         assertNull(store.freshConfirmed(identity))
 
@@ -915,8 +903,7 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
         // journal before session retirement.
         service.write = { _, _ -> throw ApiFailure.Unauthenticated() }
         second.edit("Updated instructions")
-        second.save()
-        runCurrent()
+        second.saveNow()
         assertFalse(active)
         assertNull(store.freshConfirmed(reauthenticatedIdentity))
         assertNull(store.load(reauthenticatedIdentity).draft)
@@ -929,18 +916,15 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
         val third = createModel("third", reauthenticatedIdentity)
         val keptWindow = model(secondary, "kept", reauthenticatedIdentity)
         third.open()
-        keptWindow.open()
-        runCurrent()
+        keptWindow.openNow()
         keptWindow.edit("Updated instructions")
-        service.read = { throw ApiFailure.Http(401, null, null, null) }
-        third.refresh()
-        runCurrent()
+        service.read = { throw httpError(401) }
+        third.refreshNow()
         assertNull(keptWindow.state.saved)
         assertEquals("Updated instructions", keptWindow.state.draft?.content)
 
-        service.read = { throw ApiFailure.Http(503, null, null, 0) }
-        keptWindow.refresh()
-        runCurrent()
+        service.read = { throw httpError(503, retryAfter = 0) }
+        keptWindow.refreshNow()
         // Advance past the 2 bounded retry delays (3s + 3s) if retryAfterSeconds = 0.
         assertNull(keptWindow.state.saved)
         assertEquals("Updated instructions", keptWindow.state.draft?.content)
@@ -955,8 +939,7 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
         // in-flight read so its late response cannot repopulate the shared owner.
         val staleRead = CompletableDeferred<PersonalInstructions>()
         service.read = { staleRead.await() }
-        keptWindow.refresh()
-        runCurrent()
+        keptWindow.refreshNow()
         assertEquals(InstructionsRequest.Reading, keptWindow.state.request)
         val rescopedIdentity = reauthenticatedIdentity.copy(authorizationScope = "scope-b")
         active = true
@@ -966,14 +949,12 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
         runCurrent()
         assertNull(store.freshConfirmed(reauthenticatedIdentity))
         assertNull(rescoped.state.saved)
-        rescoped.open()
-        runCurrent()
+        rescoped.openNow()
         assertEquals("Rescoped instructions", rescoped.state.saved?.content)
         assertEquals("Rescoped instructions", store.freshConfirmed(rescopedIdentity)?.content)
         assertNull(keptWindow.state.saved)
         service.read = { base }
-        keptWindow.refresh()
-        runCurrent()
+        keptWindow.refreshNow()
         assertNull(store.freshConfirmed(reauthenticatedIdentity))
         assertEquals("Rescoped instructions", rescoped.state.saved?.content)
 
@@ -993,8 +974,7 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
         // rather than remaining stuck in Idle, and the replacement scope does not inherit
         // a 403 Unavailable verdict from the retired scope.
         val openWindow = model(owners, "open", identity.copy(authorizationScope = "s1"))
-        openWindow.open()
-        runCurrent()
+        openWindow.openNow()
         assertEquals(InstructionsPhase.Ready, openWindow.state.phase)
 
         val grantedScope = identity.copy(authorizationScope = "s2")
@@ -1002,12 +982,10 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
         assertEquals(InstructionsPhase.Failed, openWindow.state.phase)
         assertEquals(InstructionsPhase.Idle, granted.state.phase)
 
-        granted.open()
-        runCurrent()
+        granted.openNow()
         granted.edit("Draft survives 403 and rescope")
-        service.write = { _, _ -> throw ApiFailure.Http(403, null, null, null) }
-        granted.save()
-        runCurrent()
+        service.write = { _, _ -> throw httpError(403) }
+        granted.saveNow()
         assertEquals(InstructionsPhase.Unavailable, granted.state.phase)
 
         val recoveredScope = identity.copy(authorizationScope = "s3")
@@ -1017,9 +995,8 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
 
         // Offline reopen in the new scope settles to Failed (keeping the draft editable)
         // instead of inheriting the previous scope's Unavailable verdict.
-        service.read = { throw ApiFailure.Http(503, null, null, 0) }
-        recovered.open()
-        runCurrent()
+        service.read = { throw httpError(503, retryAfter = 0) }
+        recovered.openNow()
         assertEquals(InstructionsPhase.Failed, recovered.state.phase)
         assertTrue(recovered.state.canEdit)
         assertFalse(recovered.state.canSave)
@@ -1027,22 +1004,19 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
         // Once confirmed, closing for 10 minutes with an unsaved draft still expires the
         // 10-minute confirmation so Save waits for re-confirmation on reopen.
         service.read = { base }
-        recovered.refresh()
-        runCurrent()
+        recovered.refreshNow()
         assertTrue(recovered.state.canSave)
         recovered.closePanel()
         advanceTimeBy(600_000)
 
         val heldReopen = CompletableDeferred<PersonalInstructions>()
         service.read = { heldReopen.await() }
-        recovered.open()
-        runCurrent()
+        recovered.openNow()
         assertNull(recovered.state.saved)
         assertFalse(recovered.state.canSave)
         assertEquals("Draft survives 403 and rescope", recovered.state.draft?.content)
 
-        heldReopen.complete(base.copy(version = "v2"))
-        runCurrent()
+        heldReopen.completeNow(base.copy(version = "v2"))
         assertEquals("v2", recovered.state.saved?.version)
         assertTrue(recovered.state.canSave)
     }

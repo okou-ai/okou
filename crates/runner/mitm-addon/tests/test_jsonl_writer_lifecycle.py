@@ -68,11 +68,12 @@ def test_completed_payloads_are_released_before_worker_idles(
             worker = jsonl_writer._worker
             assert worker is not None
 
+            url = "https://target.example.com/audit/" + "x" * 15_000
             for record_id in range(batch_size):
                 logging_utils.log_http_network_entry(
                     log_path,
-                    {"id": record_id, "response_body": "x" * 15_000},
-                    "https://target.example.com/audit",
+                    {"id": record_id, "type": "http"},
+                    url,
                 )
             item_refs = _write_item_refs(log_path)
             assert len(item_refs) == batch_size + 1
@@ -93,7 +94,7 @@ def test_completed_payloads_are_released_before_worker_idles(
             expected_ids = ["gate", *range(batch_size)] if append_result == "success" else ["gate"]
             assert [row["id"] for row in rows] == expected_ids
             if append_result == "success":
-                assert all(row["response_body"] == "x" * 15_000 for row in rows[1:])
+                assert all(row["url"] == url for row in rows[1:])
                 log.warn.assert_not_called()
             else:
                 log.warn.assert_called_once()

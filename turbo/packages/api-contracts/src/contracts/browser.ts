@@ -193,6 +193,19 @@ export const browserContract = c.router({
     },
     summary: "Open a chat thread's managed browser",
   },
+  takeOver: {
+    method: "POST",
+    path: "/api/chat-threads/:threadId/browser/take-over",
+    headers: authHeadersSchema,
+    pathParams: browserThreadParamsSchema,
+    body: emptyBodySchema,
+    responses: {
+      200: emptyBodySchema,
+      400: apiErrorSchema,
+      ...authorizationBaseErrors,
+    },
+    summary: "Ask the current Run to leave the browser to the member",
+  },
   close: {
     method: "POST",
     path: "/api/chat-threads/:threadId/browser/close",

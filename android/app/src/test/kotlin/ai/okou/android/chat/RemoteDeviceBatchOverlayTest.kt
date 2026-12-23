@@ -1,21 +1,16 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposeRuleFixture
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.assertMissing
+import ai.okou.android.completeOnExit
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.node
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitAny
 import ai.okou.android.withKeyboardInput
-import androidx.activity.ComponentActivity
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,7 +24,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
@@ -44,16 +38,11 @@ import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
-internal class RemoteDeviceBatchOverlayTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
 
     private val threadId = "11111111-1111-4111-8111-111111111111"
     private val otherThreadId = "44444444-4444-4444-8444-444444444444"
@@ -76,8 +65,7 @@ internal class RemoteDeviceBatchOverlayTest : ComposeRuleFixture {
 
             // Before directory resolves, stay blank until 250ms then show skeleton and withhold
             // Review.
-            tag("remote_device_name_skeleton").assertDoesNotExist()
-            text("Review").assertDoesNotExist()
+            assertMissing(tag("remote_device_name_skeleton"), text("Review"))
             advance(300)
             tag("remote_device_name_skeleton").assertIsDisplayed()
             text("Review").assertDoesNotExist()
@@ -134,12 +122,9 @@ internal class RemoteDeviceBatchOverlayTest : ComposeRuleFixture {
             service = remoteDeviceService(directory = { RemoteDeviceDirectorySnapshot(devices) }),
             changes = changes,
         ) {
-            HistoryMarkdown(
+            ActionCardMarkdown(
                 source = "[Other chat](${link(otherThreadId)})\n\n[This chat](${link(threadId)})",
-                style = MaterialTheme.typography.bodyLarge,
-                artifacts = null,
                 messageId = "reply",
-                artifactTurnKey = "reply",
                 actionContext = ConversationActionContext(threadId),
             )
         }
@@ -169,7 +154,7 @@ internal class RemoteDeviceBatchOverlayTest : ComposeRuleFixture {
         val recordedDurations = mutableListOf<RemoteDeviceDuration>()
         var failFirstSend = true
         compose.withKeyboardInput {
-            try {
+            completeOnExit(approveGate, firstSendGate, retrySendGate) {
                 val request = batchRequest(followup = "Continue")
                 val service =
                     remoteDeviceService(
@@ -227,10 +212,6 @@ internal class RemoteDeviceBatchOverlayTest : ComposeRuleFixture {
                 waitAny(hasText("Follow-up sent"), 5_000)
                 tag("remote_device_batch_sheet").assertDoesNotExist()
                 assertEquals(listOf(RemoteDeviceDuration.HOURS_24), recordedDurations)
-            } finally {
-                approveGate.complete(Unit)
-                firstSendGate.complete(Unit)
-                retrySendGate.complete(Unit)
             }
         }
     }
@@ -299,8 +280,7 @@ internal class RemoteDeviceBatchOverlayTest : ComposeRuleFixture {
         text("Access duration").assertIsDisplayed()
         text("1 hour").assertIsDisplayed().performClick()
         text("24 hours").performClick()
-        text("Access duration").assertIsDisplayed()
-        text("24 hours").assertIsDisplayed()
+        assertDisplayed("Access duration", "24 hours")
         assertTrue(text("Allow").getUnclippedBoundsInRoot().right <= 272.dp)
         assertTrue(text("Cancel").getUnclippedBoundsInRoot().right <= 272.dp)
 
@@ -314,8 +294,7 @@ internal class RemoteDeviceBatchOverlayTest : ComposeRuleFixture {
         compose.runOnIdle { mounted = false }
         text("24 hours").assertDoesNotExist()
         compose.runOnIdle { mounted = true }
-        text("Access duration").assertIsDisplayed()
-        text("24 hours").assertIsDisplayed()
+        assertDisplayed("Access duration", "24 hours")
     }
 
     @Test
@@ -387,8 +366,7 @@ internal class RemoteDeviceBatchOverlayTest : ComposeRuleFixture {
             sheetText("Allow").assertIsEnabled().performClick()
             tag("remote_device_batch_sheet").assertDoesNotExist()
             text("Access allowed").assertIsDisplayed()
-            text("Review").assertDoesNotExist()
-            text("Continue").assertDoesNotExist()
+            assertMissing("Review", "Continue")
         }
     }
 
@@ -448,7 +426,7 @@ internal class RemoteDeviceBatchOverlayTest : ComposeRuleFixture {
         width: Dp? = null,
         onCards: (ConversationActionCards) -> Unit = {},
         content: @Composable () -> Unit,
-    ) {
+    ) =
         compose.setRemoteDeviceCardContent(
             service = service,
             composer = composer,
@@ -459,5 +437,4 @@ internal class RemoteDeviceBatchOverlayTest : ComposeRuleFixture {
             onCards = onCards,
             content = content,
         )
-    }
 }

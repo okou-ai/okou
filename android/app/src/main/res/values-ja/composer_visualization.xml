@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="visualization_title">可視化</string>
+    <string name="visualization_format">出力形式</string>
+    <string name="visualization_none">指定なし</string>
+    <string name="visualization_types">グラフの種類</string>
+    <string name="visualization_clear">選択を解除</string>
+    <string name="visualization_edit">可視化の設定を編集</string>
+    <string name="visualization_presentation">プレゼンテーション</string>
+    <string name="visualization_website">ウェブサイト</string>
+    <string name="visualization_spreadsheet">スプレッドシート</string>
+    <string name="visualization_report">レポート</string>
+    <string name="visualization_bar">棒グラフ</string>
+    <string name="visualization_line">折れ線グラフ</string>
+    <string name="visualization_pie">円グラフ</string>
+    <string name="visualization_scatter">散布図</string>
+    <string name="visualization_area">面グラフ</string>
+    <string name="visualization_stacked_bar">積み上げ棒グラフ</string>
+    <string name="visualization_heatmap">ヒートマップ</string>
+    <string name="visualization_bubble">バブルチャート</string>
+    <string name="visualization_radar">レーダーチャート</string>
+    <string name="visualization_sankey">サンキー図</string>
+    <string name="visualization_gantt">ガントチャート</string>
+    <string name="visualization_bar_race">棒グラフレース</string>
+    <string name="visualization_candlestick">ローソク足チャート</string>
+    <string name="visualization_funnel">ファネルチャート</string>
+    <string name="visualization_nested_donut">多重ドーナツグラフ</string>
+    <string name="visualization_route_map">経路マップ</string>
+    <string name="visualization_choropleth_map">コロプレスマップ</string>
+    <string name="visualization_word_cloud">ワードクラウド</string>
+</resources>

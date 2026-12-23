@@ -83,7 +83,11 @@ test("message-port-019 Split conversations receive the right rows when the secon
   const page = await startPage({
     context,
     ...workspace.pageOptions,
-    path: "/chats/" + primary.thread.id + "?sidebar=" + side.thread.id,
+    path:
+      "/chats/" +
+      primary.thread.id +
+      "?pnl_type=chat&pnl_threadId=" +
+      side.thread.id,
   });
   await Promise.all(
     chapters.map((c) => {

@@ -24,7 +24,7 @@ import {
   Search,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { ComposerProjectSignals } from "../../signals/projects/composer-project.ts";
 import {
   formatDisplayPath,
@@ -89,11 +89,13 @@ function ProjectLocation({
 }
 
 function BoundLocation({
+  projectId,
   connectionId,
   path,
   signals,
 }: {
   signals: ComposerSignals;
+  projectId: string;
   connectionId: string;
   path: string;
 }) {
@@ -114,7 +116,7 @@ function BoundLocation({
             connectionId={connectionId}
             device={device}
             path={displayPath}
-            cwd={path}
+            projectId={projectId}
           >
             <ProjectComputer connectionId={connectionId} title={label} />
             <span className="sr-only">{label}</span>
@@ -151,7 +153,7 @@ function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
   const search = useGet(picker.search$);
   const setSearch = useSet(picker.setSearch$);
   const select = useSet(picker.select$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const openEditor = useSet(openProjectEditor$);
   const placeholder = t(($) => {
     return $.projects.searchLocation;
@@ -334,6 +336,7 @@ export function ComposerProjectRow({
     return (
       <div className="flex h-8 min-w-0 max-w-56 items-center gap-1 text-sm text-foreground">
         <BoundLocation
+          projectId={project.id}
           connectionId={project.connectionId}
           path={project.path}
           signals={signals}

@@ -1,10 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.chat.BrowserAuthorizationModel.ApprovalState.*
 import ai.okou.android.chat.BrowserAuthorizationModel.Entry as AuthEntry
 import ai.okou.android.chat.FollowupState.*
+import ai.okou.android.completeOnExit
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
 import java.util.concurrent.CountDownLatch
@@ -368,9 +370,6 @@ class BrowserSessionModelTest {
 
     private fun gate() = CompletableDeferred<Unit>()
 
-    private fun http(code: Int, retryAfter: Long? = null) =
-        ApiFailure.Http(code, null, null, retryAfter)
-
     private fun req(token: String, prompt: String? = "Continue") =
         BrowserAuthorizationTarget(token, targetThreadId, prompt)
 
@@ -504,12 +503,12 @@ class BrowserSessionModelTest {
         val authorized = mutableSetOf<String>()
         browserTest(
             read = { token ->
-                if (failRead) throw http(400)
+                if (failRead) throw httpError(400)
                 auth(if (token == resynced.token) resyncedId else browserId, token in authorized)
             },
             allow = { token ->
                 allowWrites++
-                if (failAllow) throw http(503, 0)
+                if (failAllow) throw httpError(503, retryAfter = 0)
                 authorized += token
             },
             onSend = {},
@@ -554,8 +553,8 @@ class BrowserSessionModelTest {
         var failRead = false
         var failSend = true
         browserTest(
-            read = { if (failRead) throw http(503, 0) else auth(enabled = true) },
-            onSend = { if (failSend) throw http(503, 0) },
+            read = { if (failRead) throw httpError(503, retryAfter = 0) else auth(enabled = true) },
+            onSend = { if (failSend) throw httpError(503, retryAfter = 0) },
         ) {
             activate(request)
             assertEquals(authEntry(), entry(request))
@@ -580,7 +579,7 @@ class BrowserSessionModelTest {
         browserTest(
             read = {
                 reads++
-                throw http(404)
+                throw httpError(404)
             },
         ) {
             activate(request)
@@ -638,13 +637,13 @@ class BrowserSessionModelTest {
             read = { token ->
                 if (token == settled.token) {
                     settledReads++
-                    if (failSettled) throw http(404)
+                    if (failSettled) throw httpError(404)
                     auth(enabled = true)
                 } else if (++inFlightReads == 1) {
                     auth(inFlightId, enabled = false)
                 } else {
                     holdInFlightRead.await()
-                    throw http(404)
+                    throw httpError(404)
                 }
             },
         ) {
@@ -675,7 +674,7 @@ class BrowserSessionModelTest {
             read = { auth(enabled = true) },
             onSend = {
                 sendGate.await()
-                throw http(503)
+                throw httpError(503)
             },
         ) {
             activate(request)
@@ -698,7 +697,7 @@ class BrowserSessionModelTest {
             read = {
                 val gate = holdRead
                 if (gate != null) gate.await()
-                if (failRead) throw http(400)
+                if (failRead) throw httpError(400)
                 auth(enabled = authorized)
             },
         ) {
@@ -744,7 +743,7 @@ class BrowserSessionModelTest {
                     firstStarted.complete(Unit)
                     withContext(NonCancellable) {
                         releaseFirst.await()
-                        throw http(400)
+                        throw httpError(400)
                     }
                 } else {
                     secondStarted.complete(Unit)
@@ -753,7 +752,7 @@ class BrowserSessionModelTest {
                 }
             },
         ) {
-            try {
+            completeOnExit(releaseFirst, releaseSecond) {
                 activate(request)
                 firstStarted.await()
                 deactivate(request)
@@ -768,9 +767,6 @@ class BrowserSessionModelTest {
                 assertEquals(reading, entry(request))
                 release(releaseSecond, settle = true)
                 assertEquals(readyEntry(), entry(request))
-            } finally {
-                releaseFirst.complete(Unit)
-                releaseSecond.complete(Unit)
             }
         }
     }

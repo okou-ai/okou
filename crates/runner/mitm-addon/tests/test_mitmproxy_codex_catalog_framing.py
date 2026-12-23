@@ -69,7 +69,6 @@ def _write_codex_firewall_registry(tmp_path: Path) -> Path:
                 "unknownPolicy": "deny",
             },
             sandbox_fields={
-                "captureNetworkBodies": True,
                 "cliAgentType": "codex",
             },
         ),

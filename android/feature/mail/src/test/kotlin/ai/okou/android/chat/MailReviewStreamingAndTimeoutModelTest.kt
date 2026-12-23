@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.FlowCollector
@@ -47,7 +48,7 @@ class MailReviewStreamingAndTimeoutModelTest {
 
     @Test
     fun nonTimeoutErrorsIgnoreManualRetryAndUnconfirmedWritePrecedesTimeout() = mailTest {
-        fixture.readFailure = httpFailure(409, "OTHER_CONFLICT")
+        fixture.readFailure = httpError(409, "OTHER_CONFLICT")
 
         idle { model.activate(listOf(firstMailId)) }
         assertEquals(MailDraftModel.Error.ReadFailed, errorOf(firstMailId))
@@ -357,7 +358,7 @@ class MailReviewStreamingAndTimeoutModelTest {
         assertEquals("Release review", model.memberReview(firstMailId)?.summary?.subject)
 
         // 401 session failure clears cached summaries (including terminal rows) and reports.
-        streamFlow { throw httpFailure(401) }
+        streamFlow { throw httpError(401) }
         idle { fixture.changes.emit(ChatChanges(resync = true)) }
         assertEquals(1, fixture.sessionFailures.size)
         assertNull(model.memberReview(firstMailId)?.summary)
@@ -365,7 +366,7 @@ class MailReviewStreamingAndTimeoutModelTest {
         assertNull(model.memberReview(secondMailId)?.summary)
 
         // 404 on stream marks batch unavailable and clears member reviews.
-        streamFlow { throw httpFailure(404) }
+        streamFlow { throw httpError(404) }
         idle { fixture.changes.emit(ChatChanges(resync = true)) }
         assertTrue(model.isBatchUnavailable(mailBatchId))
         assertTrue(model.batches.value[mailBatchId]?.unavailable == true)
@@ -602,7 +603,7 @@ class MailReviewStreamingAndTimeoutModelTest {
         activateReviewing(firstMailId)
         model.openAttachmentPreview(firstMailId, attachment)
         deactivate(firstMailId)
-        fixture.readFailure = httpFailure(404)
+        fixture.readFailure = httpError(404)
         activateReviewing(firstMailId)
         assertNull(reviewOf(firstMailId))
     }
@@ -654,5 +655,5 @@ class MailReviewStreamingAndTimeoutModelTest {
         batchMemberReviews.value[mailBatchId]?.get(id)
 
     private fun gmailTimeoutFailure(): ApiFailure.Http =
-        httpFailure(409, "GMAIL_DRAFT_READ_TIMEOUT", "Gmail took too long to respond.")
+        httpError(409, "GMAIL_DRAFT_READ_TIMEOUT", message = "Gmail took too long to respond.")
 }

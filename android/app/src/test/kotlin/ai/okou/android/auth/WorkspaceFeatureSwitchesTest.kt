@@ -1,6 +1,5 @@
 package ai.okou.android.auth
 
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.settings.ConversationSwitches
 import ai.okou.android.settings.DefaultModelStore
@@ -20,13 +19,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
     private fun withSettingsSwitchTest(
         tempPrefix: String,

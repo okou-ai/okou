@@ -16,7 +16,7 @@ import type {
   ConnectorAccountActionSignals,
   ConnectorAccountActionStatus,
 } from "../../signals/chat-page/connector-account-action-block.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { useCardReceiptLabel } from "./use-card-receipt.ts";
 import { ChatCard } from "./components/chat-card.tsx";
@@ -216,7 +216,7 @@ function ReadyConnectorAccountActionCard({
   const { t } = useTranslation();
   const duration = useGet(signals.duration$);
   const select = useSet(signals.duration$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [operation, confirm] = useLoadableSet(signals.confirm$);
   const connectorLoadable = useLastLoadable(signals.connector$);
   const allowed = status.allowed;
@@ -313,7 +313,7 @@ function ReadyConnectorAccountActionCard({
             className="shrink-0"
             disabled={submitting}
             onClick={() => {
-              detach(confirm(!allowed, pageSignal), Reason.DomCallback);
+              detach(confirm(!allowed, viewSignal), Reason.DomCallback);
             }}
           >
             {submitting ? (

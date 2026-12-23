@@ -19,7 +19,6 @@ import mitm_addon
 import response_streaming
 import run_usage
 import runner_control
-import stream_capture
 import usage
 from tests.body_decode_helpers import encode_buffered_fixture_body
 from tests.control_helpers import control_request, exchange, running_control_server
@@ -241,8 +240,6 @@ async def test_native_terminal_hook_owns_inspection_until_completion_or_cancella
             }
     assert flow.response is not None
     assert flow.response.stream is False
-    assert stream_capture.captured_response_stream_body(flow) is None
-    assert "_response_inspection" not in flow.metadata
 
 
 @pytest.mark.parametrize("failure", [None, "trailing-json", "truncated-json", "truncated-frame"])
@@ -286,6 +283,5 @@ async def test_interrupted_capture_only_observes_fully_validated_document(
     assert result["complete"] is False
     assert webhook.usage_events() == []
     assert metadata_keys.MODEL_PROVIDER_USAGE not in flow.metadata
-    assert stream_capture.captured_response_stream_body(flow) is None
     assert not response_streaming.has_pending_response_inspection(flow)
     assert usage.delivery_snapshot()["flows"] == 0

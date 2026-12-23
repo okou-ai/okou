@@ -2888,7 +2888,7 @@ interface OwnedAutomation {
   readonly chatThreadId: string | null;
 }
 
-const publishThreadBoundWorkflowAutomationChanged$ = command(
+export const publishThreadBoundWorkflowAutomationChanged$ = command(
   async (
     { set },
     owner: { readonly userId: string; readonly orgId: string },

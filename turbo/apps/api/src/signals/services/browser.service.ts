@@ -24,7 +24,11 @@ import { browserChatSessions as windows } from "@okouai/db/schema/browser-chat-s
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { publishBrowserSessionChangedSafely$ } from "../external/realtime";
+import { persistRunReminder$ } from "./run-budget-input.service";
+import {
+  publishActiveInputToRunnerGroup$,
+  publishBrowserSessionChangedSafely$,
+} from "../external/realtime";
 import { settleIncludingAbort } from "../utils";
 import {
   controlBrowserOwner$,
@@ -1239,6 +1243,61 @@ const confirmBrowserViewer$ = command(
   },
 );
 
+function browserTakeOver(context$: ReturnType<typeof browserContext>) {
+  return command(
+    async (
+      { get, set },
+      signal: AbortSignal,
+    ): Promise<Result<Record<string, never>>> => {
+      const ctx = await get(context$);
+      signal.throwIfAborted();
+      if (ctx.kind === "error") {
+        return ctx;
+      }
+      const { chatThreadId, orgId, userId } = ctx.owner;
+      const [run] = await get(db$)
+        .select({
+          runId: activeAgentRuns.runId,
+          runnerGroup: activeAgentRuns.runnerGroup,
+        })
+        .from(activeAgentRuns)
+        .where(
+          and(
+            eq(activeAgentRuns.chatThreadId, chatThreadId),
+            eq(activeAgentRuns.orgId, orgId),
+            eq(activeAgentRuns.userId, userId),
+            isNotNull(activeAgentRuns.triggerSource),
+          ),
+        )
+        .limit(1);
+      signal.throwIfAborted();
+      if (run) {
+        const inserted = await set(
+          persistRunReminder$,
+          {
+            candidate: { chatThreadId, runId: run.runId },
+            eventId: crypto.randomUUID(),
+            createdAt: nowDate(),
+            includePending: true,
+            message:
+              "The user has taken over the browser. Do not use it until the user hands it back. You may continue other work.",
+          },
+          signal,
+        );
+        signal.throwIfAborted();
+        if (inserted && run.runnerGroup) {
+          await set(
+            publishActiveInputToRunnerGroup$,
+            run.runnerGroup,
+            run.runId,
+          );
+        }
+      }
+      return { kind: "ok", value: {} };
+    },
+  );
+}
+
 function browserClose(
   context$: ReturnType<typeof browserContext>,
   view$: ReturnType<typeof browserView>,
@@ -1314,6 +1373,7 @@ export function createBrowserGraph(input$: BrowserInputNode) {
     restart$: browserRestart(context$),
     lease$: browserLease(context$, view$),
     resize$: browserResize(context$, view$),
+    takeOver$: browserTakeOver(context$),
     close$: browserClose(context$, view$),
   };
 }

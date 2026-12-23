@@ -6,14 +6,16 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.DefaultModelApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.SettingsApiFixture.Companion as Acct
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.CanonicalOptional
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.cancelAndJoinFixtureJobs
+import ai.okou.android.runStep
 import ai.okou.android.settings.ModelAccountType as SubType
 import ai.okou.android.settings.SettingsNotice as Notice
 import ai.okou.android.state.SettingsDestination as Dest
+import ai.okou.android.testModel
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
@@ -32,7 +34,7 @@ import org.junit.rules.TemporaryFolder
 internal suspend fun TestScope.withSettingsOwner(
     releases: Array<out CompletableDeferred<Unit>>,
     block: suspend (ChatListApiFixture, CoroutineScope) -> Unit,
-) {
+): Unit =
     ChatListApiFixture().use { api ->
         val job = SupervisorJob(backgroundScope.coroutineContext.job)
         try {
@@ -42,7 +44,6 @@ internal suspend fun TestScope.withSettingsOwner(
             cancelAndJoinFixtureJobs(listOf(job))
         }
     }
-}
 
 internal abstract class WorkspaceSettingsModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
@@ -80,9 +81,6 @@ internal abstract class WorkspaceSettingsModelTestFixture {
 
     internal fun gate() = CompletableDeferred<Unit>()
 
-    internal fun http(code: Int, retryAfter: Long? = null) =
-        ApiFailure.Http(code, null, null, retryAfter)
-
     internal fun withSettingsApi(
         configure: SettingsApiFixture.() -> Unit = {},
         immediateMain: Boolean = false,
@@ -92,9 +90,8 @@ internal abstract class WorkspaceSettingsModelTestFixture {
             block(api, SettingsApiFixture(api).apply(configure))
         }
 
-    internal fun TestScope.showAndRun(model: WorkspaceSettingsModel, page: Dest) {
+    internal fun TestScope.showAndRun(model: WorkspaceSettingsModel, page: Dest) = runStep {
         model.visible(page)
-        runCurrent()
     }
 
     internal fun WorkspaceSettingsModel.reopen(page: Dest) {
@@ -136,26 +133,22 @@ internal abstract class WorkspaceSettingsModelTestFixture {
         defaultModelStore: DefaultModelStore? = null,
         nowMillis: () -> Long = System::currentTimeMillis,
     ): WorkspaceSettingsModel =
-        ViewModelProvider(
-                store,
-                viewModelFactory {
-                    initializer {
-                        WorkspaceSettingsModel(
-                            service,
-                            identity,
-                            defaultModelStore ?: defaultModelStore(),
-                            admin,
-                            readWorkspaceAdmin,
-                            authorized,
-                            onSessionFailure,
-                            cache,
-                            nowMillis,
-                            monotonicMillis,
-                            realtimeInvalidations = realtimeInvalidations,
-                        )
-                    }
-                },
-            )[WorkspaceSettingsModel::class.java]
+        store
+            .testModel {
+                WorkspaceSettingsModel(
+                    service,
+                    identity,
+                    defaultModelStore ?: defaultModelStore(),
+                    admin,
+                    readWorkspaceAdmin,
+                    authorized,
+                    onSessionFailure,
+                    cache,
+                    nowMillis,
+                    monotonicMillis,
+                    realtimeInvalidations = realtimeInvalidations,
+                )
+            }
             .also { presentationJobs += checkNotNull(it.viewModelScope.coroutineContext[Job]) }
 }
 
@@ -178,7 +171,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                 object : WorkspaceSession by api.service {
                     override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
                         pendingRead?.await()
-                        if (fail) throw http(400)
+                        if (fail) throw httpError(400)
                         return ModelAccountSubscriptions(emptyList())
                     }
                 }
@@ -187,8 +180,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             assertEquals(emptyList<Any>(), m.accts.value)
             assertNull(m.accts.refreshFailure)
             fail = true
-            m.reopen(Dest.ModelAccounts)
-            runCurrent()
+            runStep { m.reopen(Dest.ModelAccounts) }
             val failed = m.accts
             assertEquals(emptyList<Any>(), failed.value)
             assertNotNull(failed.refreshFailure)
@@ -200,8 +192,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             showAndRun(m, Dest.ModelAccounts)
             assertEquals(emptyList<Any>(), m.accts.value)
             assertNull(m.accts.refreshFailure)
-            release.complete(Unit)
-            runCurrent()
+            runStep { release.complete(Unit) }
             assertNotSame(failed.refreshFailure, checkNotNull(m.accts.refreshFailure))
         }
 
@@ -356,8 +347,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         fixture.activationStatus = 500
         m.activate(Acct.alternateAccount)
         activationStarted.await()
-        m.reopen(Dest.ModelAccounts)
-        runCurrent()
+        runStep { m.reopen(Dest.ModelAccounts) }
         assertFalse(rereadStarted.isCompleted)
         continueActivation.complete(Unit)
         val failed = m.await { it.actionFailures.isNotEmpty() }
@@ -395,8 +385,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         val m = settings(api, service = service)
         showAndRun(m, Dest.ModelAccounts)
         assertEquals("pro", m.accts.value?.first()?.planType)
-        m.reopen(Dest.ModelAccounts)
-        runCurrent()
+        runStep { m.reopen(Dest.ModelAccounts) }
         assertEquals(2, reads)
         fixture.activationStatus = 400
         m.activate(Acct.alternateAccount)
@@ -434,18 +423,22 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
     fun lateAdminAndQueuedWorkspaceReadsHonorTheDismissedBalanceNotice() =
         withSettingsApi { api, fixture ->
             val grantAdmin = CompletableDeferred<Boolean>()
-            var roleReads = 0
+            val releaseBilling = gate()
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun recoveryBilling() =
+                        api.service.recoveryBilling().also {
+                            fixture.billingStatus = 400
+                            releaseBilling.await()
+                        }
+                }
             val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val billing = WorkspaceSettingsRealtimeInvalidation(billing = true)
             val model =
                 settings(
                     api,
-                    readWorkspaceAdmin = {
-                        if (++roleReads == 1) grantAdmin.await()
-                        else {
-                            fixture.billingStatus = 400
-                            true
-                        }
-                    },
+                    service = service,
+                    readWorkspaceAdmin = { grantAdmin.await() },
                     realtimeInvalidations = invalidations,
                 )
             val balance = model.creditBalance
@@ -454,21 +447,29 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
 
             // Only the personal read can run while the first role lookup is pending.
             fixture.usagePackStatus = 400
-            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            invalidations.emit(billing)
             val notice =
                 checkNotNull(balance.state.first { it.refreshFailure != null }.refreshFailure)
             balance.dismissRefreshFailure(notice)
 
-            // Granting access triggers a member pack read. The workspace balance loads, then
-            // the queued billing refresh fails. Neither should repeat the dismissed notice.
+            // The fresh role check grants access. Its member pack failure stays dismissed.
             grantAdmin.complete(true)
-            val late =
-                balance.state.first {
-                    it.memberCredits.initialFailure && it.workspaceCredits.unavailable
-                }
+            val late = balance.state.first { it.memberCredits.initialFailure }
             assertNotNull(late.usagePack.value)
-            assertNotNull(late.workspaceCredits.value)
             assertNull(late.refreshFailure)
+
+            // Queue another refresh behind the authorized balance read and dismiss its notice.
+            invalidations.emit(billing)
+            val next =
+                checkNotNull(balance.state.first { it.refreshFailure != null }.refreshFailure)
+            assertNotSame(notice, next)
+            balance.dismissRefreshFailure(next)
+            releaseBilling.complete(Unit)
+            val queued = balance.state.first { it.workspaceCredits.unavailable }
+            assertTrue(queued.memberCredits.initialFailure)
+            assertNotNull(queued.usagePack.value)
+            assertNotNull(queued.workspaceCredits.value)
+            assertNull(queued.refreshFailure)
         }
 
     @Test
@@ -739,11 +740,49 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         assertEquals("gpt-test", m.defaultModel.state.value.selectedModel)
 
         catalog = updated
-        invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true))
-        runCurrent()
+        runStep { invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true)) }
         assertEquals(2, modelReads)
         assertEquals("auto", m.defaultModel.state.value.selectedModel)
     }
+
+    @Test
+    fun returningToChatResumesAPreferenceReadCancelledByCreditBalance() =
+        withSettingsSession { api ->
+            val fixture = DefaultModelApiFixture(api)
+            val initial = api.service.userModels()
+            fixture.selectAutoElsewhere()
+            val updated = api.service.userModels()
+            var reads = 0
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun userModels(): UserModelCatalog =
+                        when (++reads) {
+                            1 -> initial
+                            2 -> awaitCancellation()
+                            else -> updated
+                        }
+                }
+            val notices = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val defaults =
+                settings(api, service = service, realtimeInvalidations = notices).defaultModel
+            defaults.foreground(true)
+            defaults.showSettings(null)
+            defaults.showConversation(true)
+            assertEquals("gpt-test", defaults.state.first { it.options != null }.selectedModel)
+            notices.emit(WorkspaceSettingsRealtimeInvalidation(defaultModel = true))
+            runCurrent()
+            assertEquals(2, reads)
+
+            defaults.showConversation(false)
+            defaults.showSettings(Dest.CreditBalance)
+            runCurrent()
+            assertEquals(2, reads)
+            defaults.showSettings(null)
+            defaults.showConversation(true)
+            runCurrent()
+            assertEquals("auto", defaults.state.value.selectedModel)
+            assertEquals(3, reads)
+        }
 
     @Test
     fun activateAndResetCancelInFlightAccountsReadWithoutConcurrentRereadOnImmediateDispatcher() =

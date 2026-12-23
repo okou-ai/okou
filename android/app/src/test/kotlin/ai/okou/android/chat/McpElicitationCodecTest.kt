@@ -3,7 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
-import ai.okou.android.historyEventWire
+import ai.okou.android.testHistoryEvent
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.test.runTest
@@ -626,15 +626,13 @@ class McpElicitationCodecTest {
         val plain = "Target environment\nStaging\n\nSend alert\nNo"
         val userDoc = questionDoc(envelope, plain)
         val row =
-            HistoryEvent.decode(
-                historyEventWire(
-                    id = ElicitationTestId,
-                    seq = 1,
-                    type = "input.prompt",
-                    payload = """{"userMessage":$userDoc}""",
-                    run = "22222222-2222-4222-8222-222222222222",
-                    createdAt = "2026-12-20T04:00:00Z",
-                ),
+            testHistoryEvent(
+                id = ElicitationTestId,
+                seq = 1,
+                type = "input.prompt",
+                payload = """{"userMessage":$userDoc}""",
+                run = "22222222-2222-4222-8222-222222222222",
+                createdAt = "2026-12-20T04:00:00Z",
             )
         val transcript =
             projectHistory(
@@ -652,7 +650,6 @@ class McpElicitationCodecTest {
         assertEquals(2, block.questionAnswer?.items?.size)
         assertEquals(plain, message.blocks.userSummaryText())
         assertTrue(message.eligibleForConversationShare(transcript))
-        assertFalse(message.hasIncompleteSharePreview())
 
         suspend fun find(keyword: String) =
             conversationFindResults(

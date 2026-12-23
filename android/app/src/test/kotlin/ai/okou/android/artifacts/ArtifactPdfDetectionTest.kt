@@ -10,6 +10,7 @@ import ai.okou.android.chat.isAttachmentPdf
 import ai.okou.android.chat.resolvedContentType
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
+import ai.okou.android.runStep
 import ai.okou.android.testImageContext
 import android.net.Uri
 import java.io.File
@@ -349,8 +350,7 @@ class ArtifactPdfDetectionTest {
             assertTrue(cachedFile.isFile)
 
             // Re-open, then revoke access with 403 and confirm UI/access retirement.
-            unavailableThreads.value = emptySet()
-            runCurrent()
+            runStep { unavailableThreads.value = emptySet() }
             model.select(null)
             model.select(pdfId, pdfItem)
             val reopenedFile = model.awaitPdfSource(pdfId).file
@@ -679,8 +679,7 @@ class ArtifactPdfDetectionTest {
             visit.selectedIndex = 2
             model.select(farId, itemFar)
             model.await<ArtifactContent.Text>(farId)
-            model.previewStore.prepareNeighbors(visit, index = 2, ready = true)
-            runCurrent()
+            runStep { model.previewStore.prepareNeighbors(visit, index = 2, ready = true) }
             assertNull(reopened.pin())
 
             visit.selectedIndex = 1
@@ -837,8 +836,7 @@ class ArtifactPdfDetectionTest {
             assertEquals(1, downloads.get())
 
             // Simulate background pause + OS reclaiming cacheDir while readers == 0.
-            model.pause()
-            runCurrent()
+            runStep { model.pause() }
             assertTrue(firstSource.file.delete())
             assertNull(firstSource.pin())
 
@@ -851,8 +849,7 @@ class ArtifactPdfDetectionTest {
 
             // If OS trims cacheDir again and re-download fails transiently, drop the dead
             // handle so the UI shows a retryable temporary failure instead of a dead file.
-            model.pause()
-            runCurrent()
+            runStep { model.pause() }
             assertTrue(secondSource.file.delete())
             failDownload = true
             model.resume()
@@ -967,8 +964,7 @@ class ArtifactPdfDetectionTest {
 
                 // Order 1 (config change): ON_STOP pause() runs before ON_DESTROY unmounts viewer.
                 val rotationPin = checkNotNull(firstSource.pin())
-                model.pause()
-                runCurrent()
+                runStep { model.pause() }
                 assertSame(
                     firstSource,
                     (model.observePreview(pdfId).value?.content as? ArtifactContent.Pdf)?.source,
@@ -984,8 +980,7 @@ class ArtifactPdfDetectionTest {
 
                 // Order 2 (tab switch / source detour): viewer unmounts before setActive(false).
                 checkNotNull(secondSource.pin()).close()
-                model.setActive(false)
-                runCurrent()
+                runStep { model.setActive(false) }
                 assertHandleCleared(secondSource)
 
                 model.setActive(true, showCatalog = false)
@@ -998,8 +993,7 @@ class ArtifactPdfDetectionTest {
                 val refreshPin = checkNotNull(thirdSource.pin())
                 try {
                     gateRefresh.set(true)
-                    model.previewStore.refreshActivePreviews()
-                    runCurrent()
+                    runStep { model.previewStore.refreshActivePreviews() }
                     assertTrue(refreshStarted.await(10, TimeUnit.SECONDS))
                 } finally {
                     refreshPin.close()

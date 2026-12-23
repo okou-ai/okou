@@ -314,7 +314,7 @@ class ConnectorApiFixture(
     @Volatile var externalCodeHandler: (() -> MockResponse?)? = null
     @Volatile var loseRenameReply = false
     @Volatile var loseDisconnectReply = false
-    @Volatile var deferRenameCommit = false
+    @Volatile var rejectRename = false
     @Volatile var renameReplyGate: CountDownLatch? = null
     @Volatile var disconnectReplyGate: CountDownLatch? = null
     private val memberPolicies = mutableMapOf<String, Pair<Boolean, String?>>()
@@ -349,7 +349,6 @@ class ConnectorApiFixture(
     val renameRequests = AtomicInteger()
     val disconnectRequests = AtomicInteger()
     val manualRequests = AtomicInteger()
-    private var pendingRename: Pair<String, String?>? = null
     private val entries = buildList {
         add(
             CatalogEntry(
@@ -655,22 +654,20 @@ class ConnectorApiFixture(
         service = ConnectorService(transport) { onReverify?.invoke() }
     }
 
-    fun authorizeGmail(displayName: String? = null) {
+    fun authorizeGmail(displayName: String? = null): Unit =
         synchronized(accounts) {
             accounts[CONNECTOR_GMAIL_ACCOUNT] =
                 FixtureAccount("gmail", displayName, "gmail@example.com")
             oauthCompletion = CONNECTOR_GMAIL_ACCOUNT
         }
-    }
 
-    fun seedStravaReconnectAccount() {
+    fun seedStravaReconnectAccount(): Unit =
         synchronized(accounts) {
             accounts[CONNECTOR_STRAVA_ACCOUNT] =
                 FixtureAccount("strava", "Ada Runner", "ada@strava.example", expired = true)
         }
-    }
 
-    fun authorizeStrava(displayName: String? = null) {
+    fun authorizeStrava(displayName: String? = null): Unit =
         synchronized(accounts) {
             val existing = accounts[CONNECTOR_STRAVA_ACCOUNT]
             accounts[CONNECTOR_STRAVA_ACCOUNT] =
@@ -681,56 +678,48 @@ class ConnectorApiFixture(
                 }
             oauthCompletion = CONNECTOR_STRAVA_ACCOUNT
         }
-    }
 
-    fun reauthorizeCalendar() {
+    fun reauthorizeCalendar(): Unit =
         synchronized(accounts) {
             val id = CONNECTOR_CALENDAR_SECONDARY
             accounts[id] = accounts.getValue(id).copy(scopeMismatch = false)
             oauthCompletion = id
         }
-    }
 
-    fun connectCalendarSecondary() {
+    fun connectCalendarSecondary(): Unit =
         synchronized(accounts) {
             accounts[CONNECTOR_CALENDAR_SECONDARY] =
                 FixtureAccount(CONNECTOR_CALENDAR, "协作日历", "team@example.com")
         }
-    }
 
-    fun selectDefaultAccount(id: String) {
+    fun selectDefaultAccount(id: String): Unit =
         synchronized(accounts) {
             val slug = accounts.getValue(id).slug
             accounts.replaceAll { candidate, account ->
                 if (account.slug == slug) account.copy(isDefault = candidate == id) else account
             }
         }
-    }
 
     fun addAccount(
         slug: String,
         id: String,
         name: String = slug,
         email: String = "$slug@example.com",
-    ) {
+    ): Unit =
         synchronized(accounts) { accounts[id] = FixtureAccount(slug, name, email, enabled = true) }
-    }
 
-    fun removeAccount(id: String) {
-        synchronized(accounts) { accounts.remove(id) }
-    }
+    fun removeAccount(id: String): Unit = synchronized(accounts) { accounts.remove(id) }
 
     fun setFirewallGrant(
         slug: String,
         permission: String,
         action: String,
         expiresAt: Instant? = null,
-    ) {
+    ): Unit =
         synchronized(firewallRules) {
             firewallRules.getOrPut(slug, ::mutableMapOf)[permission] =
                 firewallRule(permission, action, expiresAt)
         }
-    }
 
     private fun firewallRule(permission: String, action: String, expiresAt: Instant?): JsonObject =
         buildJsonObject {
@@ -805,29 +794,25 @@ class ConnectorApiFixture(
         }
     }
 
-    fun setAccountName(id: String, name: String) {
+    fun setAccountName(id: String, name: String): Unit =
         synchronized(accounts) { accounts.getValue(id).name = name }
-    }
 
-    fun addCustomConnector(connector: FixtureCustomConnector) {
+    fun addCustomConnector(connector: FixtureCustomConnector): Unit =
         synchronized(accounts) { customConnectors[connector.id] = connector }
-    }
 
     fun updateCustomConnector(
         id: String,
         update: (FixtureCustomConnector) -> FixtureCustomConnector,
-    ) {
+    ): Unit =
         synchronized(accounts) {
             customConnectors[id]?.let { customConnectors[id] = update(it) }
         }
-    }
 
-    fun removeCustomConnector(id: String) {
+    fun removeCustomConnector(id: String): Unit =
         synchronized(accounts) {
             customConnectors.remove(id)
             accounts.values.removeAll { it.customConnectorId == id }
         }
-    }
 
     fun addCustomAccount(
         connectionId: String,
@@ -840,7 +825,7 @@ class ConnectorApiFixture(
         configuredFieldKeys: List<String> = emptyList(),
         authMethod: String = "manual",
         isDefault: Boolean = true,
-    ) {
+    ): Unit =
         synchronized(accounts) {
             accounts[connectionId] =
                 FixtureAccount(
@@ -856,15 +841,6 @@ class ConnectorApiFixture(
                     configuredFieldKeys = configuredFieldKeys,
                 )
         }
-    }
-
-    fun commitDeferredRename() {
-        synchronized(accounts) {
-            val (id, name) = checkNotNull(pendingRename)
-            accounts.getValue(id).name = name
-            pendingRename = null
-        }
-    }
 
     private fun icon(slug: String): JsonObject {
         val artwork = icons[slug]
@@ -1700,11 +1676,8 @@ class ConnectorApiFixture(
                         val requestBody = body(request)
                         if (requestBody["target"] != account.targetJson()) return rejected(400)
                         renameRequests.incrementAndGet()
+                        if (rejectRename) return rejected(503)
                         val name = requestBody["displayName"]?.jsonPrimitive?.contentOrNull
-                        if (deferRenameCommit) {
-                            pendingRename = id to name
-                            return rejected(503)
-                        }
                         account.name = name
                         if (loseRenameReply) rejected(503) else json(account.row(id))
                     }

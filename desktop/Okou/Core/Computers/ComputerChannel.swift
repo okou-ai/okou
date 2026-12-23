@@ -1,5 +1,23 @@
 import Foundation
 
+public enum DesktopQuality: UInt8, CaseIterable, Sendable {
+  case fullHD = 1
+  case quadHD
+  case ultraHD
+
+  public var height: Int {
+    switch self {
+    case .fullHD: 1080
+    case .quadHD: 1440
+    case .ultraHD: 2160
+    }
+  }
+
+  func accepts(width: Int, height: Int) -> Bool {
+    (1...self.height).contains(height) && (1...(self.height * 16 / 9)).contains(width)
+  }
+}
+
 public struct DesktopFormat: Sendable {
   public let width: Int
   public let height: Int
@@ -29,7 +47,7 @@ public struct ComputerDisplays: Sendable, Equatable {
     (16...(16 + 64 * 9)).contains(size) && (size - 16) % 9 == 0
   }
 
-  init(_ data: Data) throws {
+  init(_ data: Data, quality: DesktopQuality = .fullHD) throws {
     guard Self.validLength(data.count) else { throw ComputerFailure.invalidVideo }
     var rest = data
     func read(_ count: Int) -> Int {
@@ -55,7 +73,7 @@ public struct ComputerDisplays: Sendable, Equatable {
     let valid =
       active == 0
       ? width == 0 && height == 0
-      : ids.contains(active) && (1...1920).contains(width) && (1...1080).contains(height)
+      : ids.contains(active) && quality.accepts(width: width, height: height)
     guard epoch > 0, valid else { throw ComputerFailure.invalidVideo }
     displays = entries
   }
@@ -109,22 +127,35 @@ struct ComputerChannel: Sendable {
     try await write(Data())  // Local FIN closes only the request direction.
   }
 
-  func open(_ grant: ComputerStreamGrant, displaySwitch: Bool) async throws {
-    struct Request: Encodable {
-      let target = "svc:control"
-      let operation: String
-      let authorization: [String: String]
-    }
+  enum Operation: String, Sendable { case desktop, terminal }
+
+  private struct Request: Encodable {
+    let target = "svc:control"
+    let operation: String
+    let authorization: [String: String]
+  }
+
+  func openClipboard(desktop: String) async throws {
+    guard UUID(uuidString: desktop) != nil else { throw ComputerFailure.denied }
+    let request = Request(operation: "desktop", authorization: ["desktop": desktop])
+    _ = try await exchange(request, expecting: "opened")
+  }
+
+  func open(
+    _ grant: ComputerStreamGrant, operation: Operation = .desktop, displaySwitch: Bool,
+    quality: DesktopQuality = .fullHD
+  ) async throws {
     guard UUID(uuidString: grant.id) != nil, !grant.ticket.isEmpty else {
       throw ComputerFailure.denied
     }
-    let request = Request(operation: "desktop", authorization: ["ticket": grant.ticket])
+    let request = Request(operation: operation.rawValue, authorization: ["ticket": grant.ticket])
     _ = try await exchange(request, expecting: "opened")
+    guard operation == .desktop else { return }
     guard try await read(4) == Data("OKS2".utf8) else {
       throw ComputerFailure.unsupported
     }
-    // H.264 and HEVC, embedded cursor, 1080p capture ceiling.
-    try await write(Data([displaySwitch ? 0x2b : 0x0b]))
+    let capabilities: UInt8 = (displaySwitch ? 0x23 : 0x03) | (quality.rawValue << 3)
+    try await write(Data([capabilities]))
   }
 
   private struct Response: Decodable {
@@ -140,6 +171,16 @@ struct ComputerChannel: Sendable {
     return packet
   }
 
+  /// A logical packet (including its header) can span several local mux records.
+  func send(_ packet: Data) async throws {
+    var remaining = packet
+    while !remaining.isEmpty {
+      try Task.checkCancellation()
+      try await write(Data(remaining.prefix(65_536)))
+      remaining = remaining.dropFirst(65_536)
+    }
+  }
+
   func message() async throws -> Data {
     let size = try await read(4).reduce(0) { $0 << 8 | Int($1) }
     guard (1...65_536).contains(size) else { throw ComputerFailure.unsupported }
@@ -148,7 +189,7 @@ struct ComputerChannel: Sendable {
 
   private func exchange(_ request: some Encodable, expecting type: String) async throws -> Data {
     try Task.checkCancellation()
-    try await write(Self.packet(request))
+    try await send(Self.packet(request))
     let data = try await message()
     let reply = try JSONDecoder().decode(Response.self, from: data)
     guard reply.type == type else {
@@ -181,6 +222,7 @@ struct ComputerChannel: Sendable {
   func receivePicture(
     first: Bool,
     displaySwitch: Bool,
+    quality: DesktopQuality = .fullHD,
     display: @Sendable (Data, Bool) async throws -> Void,
     acknowledge: @Sendable () async throws -> Void
   ) async throws -> ComputerDisplays? {
@@ -195,7 +237,7 @@ struct ComputerChannel: Sendable {
       case 3 where (1...65_536).contains(length):
         _ = try await read(length)
       case 4 where displaySwitch && ComputerDisplays.validLength(length):
-        return try await ComputerDisplays(read(length))
+        return try await ComputerDisplays(read(length), quality: quality)
       case 1, 2:
         let key = header[0] == 1
         guard !first || key, (1...16 * 1024 * 1024).contains(length) else {

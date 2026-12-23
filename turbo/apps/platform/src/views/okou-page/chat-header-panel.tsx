@@ -10,12 +10,14 @@ export const CHAT_HEADER_PANEL_CLASS =
   "flex max-h-[min(600px,var(--available-height))] w-[min(440px,calc(100vw-2rem))] flex-col overflow-hidden p-0";
 
 export function ChatHeaderPanelHeader({
+  onClose,
   icon,
   title,
   count,
   closeLabel,
   children,
 }: {
+  readonly onClose?: () => void;
   readonly icon: ReactNode;
   readonly title: string;
   readonly count?: number;
@@ -33,19 +35,30 @@ export function ChatHeaderPanelHeader({
             <span className="ml-2 text-xs text-muted-foreground">{count}</span>
           )}
         </h2>
-        {/* Closing goes through the popover, so its onOpenChange still owns it. */}
-        <PopoverClose
-          render={
-            <Button
-              type="button"
-              variant="quiet"
-              size="icon-sm"
-              aria-label={closeLabel}
-            />
-          }
-        >
-          <X size={16} />
-        </PopoverClose>
+        {onClose ? (
+          <Button
+            type="button"
+            variant="quiet"
+            size="icon-sm"
+            aria-label={closeLabel}
+            onClick={onClose}
+          >
+            <X size={16} />
+          </Button>
+        ) : (
+          <PopoverClose
+            render={
+              <Button
+                type="button"
+                variant="quiet"
+                size="icon-sm"
+                aria-label={closeLabel}
+              />
+            }
+          >
+            <X size={16} />
+          </PopoverClose>
+        )}
       </div>
       {children}
     </div>

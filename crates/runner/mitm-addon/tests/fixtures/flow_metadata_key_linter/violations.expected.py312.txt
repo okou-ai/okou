@@ -89,9 +89,9 @@ violations.py:85: use metadata_keys.FIREWALL_ERROR for flow.metadata access
 violations.py:86: use metadata_keys.AUTH_CACHE_HIT for flow.metadata access
 violations.py:87: use metadata_keys.NETWORK_LOG_TARGET for flow.metadata access
 violations.py:88: use metadata_keys.SANDBOX_NETWORK_LOG_PATH for flow.metadata access
-violations.py:89: use metadata_keys.RESPONSE_STREAM_CAPTURE for flow.metadata access
-violations.py:90: use metadata_keys.CAPTURE_BODY for flow.metadata access
-violations.py:91: use metadata_keys.REQUEST_STREAM_CAPTURE for flow.metadata access
+violations.py:89: use metadata_keys.RESPONSE_ENCODING_NEGOTIATION for flow.metadata access
+violations.py:90: use metadata_keys.BROWSER_USER_AGENT for flow.metadata access
+violations.py:91: use metadata_keys.RESPONSE_STREAM_STATE for flow.metadata access
 violations.py:91: use metadata_keys.REQUEST_STREAM_STATE for flow.metadata access
 violations.py:92: use metadata_keys.TRUSTED_AUTHORITY_HOST for flow.metadata access
 violations.py:93: use metadata_keys.HTTP_REQUEST_START_MONOTONIC for flow.metadata access
@@ -99,7 +99,7 @@ violations.py:94: use metadata_keys.SANDBOX_AUTH_KEY for flow.metadata access
 violations.py:95: use metadata_keys.FIREWALL_API_ID for flow.metadata access
 violations.py:96: use metadata_keys.NETWORK_LOG_TARGET for flow.metadata access
 violations.py:97: use metadata_keys.BROWSER_USER_AGENT for flow.metadata access
-violations.py:98: use metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE for flow.metadata access
+violations.py:98: use metadata_keys.WEBSOCKET_UPGRADE_REQUEST for flow.metadata access
 violations.py:99: use metadata_keys.SANDBOX_RUN_ID for flow.metadata access
 violations.py:101: use metadata_keys.SANDBOX_PROXY_LOG_PATH for flow.metadata access
 violations.py:102: use metadata_keys.SANDBOX_NETWORK_LOG_PATH for flow.metadata access
@@ -177,8 +177,8 @@ violations.py:234: use metadata_keys.FIREWALL_ERROR for flow.metadata access
 violations.py:235: use metadata_keys.AUTH_CACHE_HIT for flow.metadata access
 violations.py:236: use metadata_keys.FIREWALL_NAME for flow.metadata access
 violations.py:237: use metadata_keys.FIREWALL_API_ID for flow.metadata access
-violations.py:238: use metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE for flow.metadata access
-violations.py:239: use metadata_keys.CAPTURE_BODY for flow.metadata access
+violations.py:238: use metadata_keys.WEBSOCKET_UPGRADE_REQUEST for flow.metadata access
+violations.py:239: use metadata_keys.BROWSER_USER_AGENT for flow.metadata access
 violations.py:240: use metadata_keys.CONNECTOR_DIAGNOSTIC_BASE for flow.metadata access
 violations.py:241: use metadata_keys.SANDBOX_RUN_ID for flow.metadata access
 violations.py:242: use metadata_keys.FIREWALL_PERMISSION for flow.metadata access
@@ -187,10 +187,10 @@ violations.py:245: use metadata_keys.NETWORK_LOG_TARGET for flow.metadata access
 violations.py:251: use metadata_keys.SANDBOX_RUN_ID for flow.metadata access
 violations.py:253: use metadata_keys.CONNECTOR_DIAGNOSTIC_BASE for flow.metadata access
 violations.py:257: use metadata_keys.SANDBOX_PROXY_LOG_PATH for flow.metadata access
-violations.py:261: use metadata_keys.CAPTURE_BODY for flow.metadata access
+violations.py:261: use metadata_keys.BROWSER_USER_AGENT for flow.metadata access
 violations.py:265: use metadata_keys.SANDBOX_AUTH_KEY for flow.metadata access
 violations.py:271: use metadata_keys.ORIGINAL_URL for flow.metadata access
-violations.py:277: use metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE for flow.metadata access
+violations.py:277: use metadata_keys.WEBSOCKET_UPGRADE_REQUEST for flow.metadata access
 violations.py:282: use metadata_keys.SANDBOX_RUN_ID for flow.metadata access
 violations.py:288: use metadata_keys.SANDBOX_RUN_ID for flow.metadata access
 violations.py:290: use metadata_keys.FIREWALL_ACTION for flow.metadata access

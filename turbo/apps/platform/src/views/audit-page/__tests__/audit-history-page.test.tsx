@@ -525,10 +525,8 @@ test("filters audit logs by a linked phone before its events are loaded", async 
             {
               id,
               displayName,
-              kind: "desktop",
-              hostKind: "android",
+              kind: "android",
               lastSeenAt: null,
-              sshDependencyIds: [],
             },
           ],
         },

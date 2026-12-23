@@ -103,9 +103,10 @@ import connector_auth_material
 import flow_metadata
 import flow_metadata_keys as metadata_keys
 import http_local_responses
+import http_stream
 import matching
 import request_classification
-import stream_capture
+import response_streaming
 from logging_utils import log_proxy_entry, project_url_for_proxy_log
 
 _HTTP_STATUS_UNAUTHORIZED = 401
@@ -377,6 +378,7 @@ def maybe_replace_response(
         return
 
     _set_failure_metadata(flow, candidate)
+    response_streaming.release_response_stream_state(flow)
     _replace_response_content(
         flow,
         candidate,
@@ -426,7 +428,7 @@ def release_flow_state(flow: http.HTTPFlow) -> None:
     flow.metadata.pop(_CONNECTOR_DIAGNOSTIC_OWNERSHIP_CANDIDATES, None)
     stream = flow.metadata.pop(_CONNECTOR_DIAGNOSTIC_RESPONSE_STREAM, None)
     flow.metadata.pop(_CONNECTOR_DIAGNOSTIC_PROXY_ENTRY_LOGGED, None)
-    stream_capture.replace_owned_stream(flow.response, stream)
+    http_stream.replace_owned_stream(flow.response, stream)
 
 
 def _candidate_from_flow(
@@ -638,7 +640,6 @@ def _replace_response_content(
 ) -> bytes | None:
     if flow.response is None:
         return None
-    stream_capture.clear_response_capture_state(flow)
     # Mapping membership and deletion decode values that we only need to discard.
     flow.response.headers.fields = tuple(
         field

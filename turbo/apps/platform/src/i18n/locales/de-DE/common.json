@@ -185,27 +185,6 @@
       "zoomIn": "Vergrößern",
       "zoomOut": "Herauszoomen"
     },
-    "annotation": {
-      "attach": "Markierungen anhängen",
-      "draftOnly": "Markierungen bleiben im Entwurf — bis zum Senden änderbar",
-      "inkLabel": "Farbe {{color}}",
-      "notePlaceholder": "Was soll sich ändern?",
-      "open": "Markieren",
-      "preparingCopy": "Markierte Kopie von {{filename}} wird vorbereitet",
-      "redo": "Wiederholen",
-      "removeMark": "Markierung entfernen",
-      "retryCopy": "Markierte Kopie von {{filename}} erneut erstellen",
-      "subtitle_one": "{{count}} Markierung",
-      "subtitle_other": "{{count}} Markierungen",
-      "textPlaceholder": "Hier eingeben",
-      "tools": {
-        "arrow": "Pfeil",
-        "box": "Rechteck",
-        "pen": "Zeichnen",
-        "text": "Text"
-      },
-      "undo": "Rückgängig"
-    },
     "attachments": {
       "cancelUpload": "Hochladen abbrechen {{filename}}",
       "download": "{{filename}} herunterladen",
@@ -1201,12 +1180,10 @@
       "starting": "Wird gestartet…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} arbeitet",
       "handBack": "Zurückgeben",
       "handBackMessage": "Ich bin im Browser fertig. Bitte mach weiter.",
       "memberInControl": "Du hast die Kontrolle",
-      "takeOver": "Übernehmen",
-      "takeOverMessage": "Ich habe den Browser übernommen. Bitte nutze ihn nicht, bis ich ihn zurückgebe."
+      "takeOver": "Übernehmen"
     },
     "reclaimHint_one": "Bleibt bei offenem Panel; Freigabe nach {{formattedCount}} Minute Inaktivität.",
     "reclaimHint_other": "Bleibt bei offenem Panel; Freigabe nach {{formattedCount}} Minuten Inaktivität.",
@@ -1990,8 +1967,45 @@
       "wrongMailbox": "Wähle das angezeigte Gmail-Konto und versuche es erneut."
     },
     "holidayTemplates": {
-      "empty": "Festtagsvorlagen sind bald verfügbar. Beschreibe unten deine Website, um loszulegen.",
-      "title": "Festtagsvorlagen"
+      "aurora": {
+        "description": "Drehe die Spiegel, bis alle Laternen leuchten.",
+        "sample": "Erstelle ein Spiegelrätsel für Kinder. Mit jeder leuchtenden Laterne soll ein anderes Tier erscheinen.",
+        "title": "Polarlichtspiegel"
+      },
+      "booth": {
+        "description": "Erstelle einen Fotostreifen aus vier Bildern.",
+        "sample": "Erstelle eine Hochzeitsfotobox mit Grüßen an das Brautpaar und Fotostreifen mit Hochzeitsdatum.",
+        "title": "Weihnachtsfotobox"
+      },
+      "cardPrompt": "Hilf mir, dieses Weihnachtsmotiv anzupassen. Frag mich zuerst, was ich ändern möchte. {{url}}",
+      "cards": "Karte gestalten",
+      "fill": "Beispiel einfügen",
+      "fireworks": {
+        "description": "Lass Fotos und Wünsche am Himmel erstrahlen.",
+        "sample": "Erstelle einen Silvester-Countdown am Hafen. Zeige um Mitternacht unsere Teamfotos und Wünsche im Feuerwerk.",
+        "title": "Wunschfeuerwerk"
+      },
+      "hint": "Was möchtest du ändern?",
+      "open": "Website öffnen",
+      "reference": "Erstelle eine Website nach dem Vorbild von {{title}} ({{url}}).",
+      "request": "Deine Wünsche",
+      "title": "Weihnachtswerkstatt",
+      "together": {
+        "description": "Schreibt in den Schnee und lasst den Baum leuchten.",
+        "sample": "Gestalte eine Schneelandschaft für meine Schwester und mich. Wenn wir beide gedrückt halten, soll unser Elternhaus aufleuchten.",
+        "title": "Schnee zu zweit"
+      },
+      "train": {
+        "description": "Drucke deinen Wunsch auf eine Fahrkarte ins Jahr 2027.",
+        "sample": "Mach daraus einen Geburtstagszug mit einem Fotojahr pro Halt und einem Brief am Ziel.",
+        "title": "Der letzte Zug 2026"
+      },
+      "tree": {
+        "description": "Schmücke den Baum mit Fotos und einem Gruß.",
+        "sample": "Hänge für jeden Monat ein Familienfoto an den Baum. Beim Antippen soll eine kurze Erinnerung erscheinen.",
+        "title": "Sternenbaum"
+      },
+      "tryIt": "Ausprobieren"
     },
     "homePage": {
       "getStarted": {
@@ -2402,6 +2416,7 @@
       "keepGoing": "Fortsetzen",
       "keepGoingAt": "Fortsetzen · {{timestamp}}",
       "modelChangedTo": "Modell wurde auf {{model}} geändert",
+      "modelWorkedFor": "{{model}} arbeitete {{duration}} lang",
       "relatedArtifactCount_one": "{{formattedCount}} Artefakt",
       "relatedArtifactCount_other": "{{formattedCount}} Artefakte",
       "relatedArtifacts": "Zugehörige Artefakte",
@@ -5195,6 +5210,25 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "Keine Änderungen",
+    "count": "Dateien · {{n}}",
+    "diff": "Diff",
+    "empty": "Keine Textänderungen",
+    "failed": "Änderungen nicht lesbar",
+    "file": "Datei",
+    "noPreview": "Keine Dateivorschau verfügbar",
+    "notRepository": "Kein Git-Repository",
+    "offline": "Computer nicht erreichbar",
+    "resize": "Höhe der Dateiliste ändern",
+    "review": "Änderungen in {{name}} ansehen",
+    "staged": "Vorgemerkt",
+    "title": "Änderungen in {{name}}",
+    "tooLarge": "Zu viele Änderungen",
+    "unstaged": "Nicht vorgemerkt",
+    "unsupported": "Okou Node aktualisieren",
+    "untracked": "Unversioniert"
+  },
   "projects": {
     "back": "Zurück",
     "clearLocalFolder": "Ordner entfernen",
@@ -5894,12 +5928,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Deaktiviert",
-          "enabled_one": "Für {{count}} kommende Ausführung aktiviert",
-          "enabled_other": "Für {{count}} kommende Ausführungen aktiviert",
-          "title": "Netzwerk-Bodys erfassen"
-        },
         "indexedDb": {
           "countExplanation": "Die Zählung verwendet schreibgeschützte Transaktionen und liest keine Datensatzinhalte.",
           "description": "Datensatzanzahlen im lokalen IndexedDB-Chat-Cache prüfen.",
