@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1350.0](https://github.com/okou-ai/okou/compare/app-v0.1349.0...app-v0.1350.0) (2026-12-23)
+
+
+### Features
+
+* **app:** show model logos on chat replies behind an alpha switch ([#58966](https://github.com/okou-ai/okou/issues/58966)) ([089eb59](https://github.com/okou-ai/okou/commit/089eb5906c0aebe3a03633bc3be5ea9e859f4f57))
+* **chat:** show inline images and videos in responsive galleries ([#58781](https://github.com/okou-ai/okou/issues/58781)) ([4eaa644](https://github.com/okou-ai/okou/commit/4eaa6445e343b636a4ead5a5991ceccdb2a2bcb5))
+
+
+### Bug Fixes
+
+* **app:** scope conversation drafts, read marks and thread actions to their owners ([#58946](https://github.com/okou-ai/okou/issues/58946)) ([c6ac7cf](https://github.com/okou-ai/okou/commit/c6ac7cfd5e5f633baefe1ff7c07f9a91290aa6d7))
+* **app:** simplify new chat actions on the computer page ([#58952](https://github.com/okou-ai/okou/issues/58952)) ([5f0bfc8](https://github.com/okou-ai/okou/commit/5f0bfc8bbe8b50158179e5132a5ee683e662dd25))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.104.0
+    * @okouai/core bumped to 8.1028.0
+    * @okouai/ui bumped to 1.33.29
+
 ## [0.1349.0](https://github.com/okou-ai/okou/compare/app-v0.1348.0...app-v0.1349.0) (2026-12-23)
 
 

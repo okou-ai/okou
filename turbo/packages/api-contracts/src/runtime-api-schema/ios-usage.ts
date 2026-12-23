@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { scanIosConsumption } from "./ios-consumption";
-import { auditedUnusedRoutes, readIosSubmission } from "./ios-submission";
+import { auditedUnreferencedRoutes, readIosSubmission } from "./ios-submission";
 import { assertUniqueRuntimeApiRoutes } from "./schema";
 
 async function scanBuild(root: string, manifest: string) {
@@ -33,7 +33,7 @@ async function scanBuild(root: string, manifest: string) {
     throw new Error(`No Swift API references found at ${build.commit}.`);
   }
 
-  const audit = auditedUnusedRoutes(build);
+  const audit = auditedUnreferencedRoutes(build);
   if (audit) {
     const differences = [...new Set([...audit, ...unreferenced])].filter(
       (key) => {

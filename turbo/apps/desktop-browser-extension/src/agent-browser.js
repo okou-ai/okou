@@ -5,6 +5,11 @@ export function operation(source) {
   const code =
     typeof source === "string" ? source.replace(/\s+/g, " ").trim() : "";
   if (code === "function() { return this.isConnected; }") return "connected";
+  if (
+    code ===
+    "function() { return typeof this.value === 'string' ? this.value : ''; }"
+  )
+    return "value";
   if (code === "function() { this.focus(); }") return "focus";
   if (code.startsWith("function() { this.select && this.select();"))
     return "clear";
@@ -104,6 +109,38 @@ export function findLabel(expression, nodes) {
 }
 
 // Each of these functions is serialized and runs independently in the tab.
+export function controlValue() {
+  const activity = globalThis.okouActivity;
+  if (
+    !activity ||
+    !this.isConnected ||
+    !this.matches("input,textarea,select") ||
+    ![
+      "text",
+      "search",
+      "email",
+      "url",
+      "tel",
+      "number",
+      "textarea",
+      "select-one",
+      "select-multiple",
+    ].includes(this.type) ||
+    this.matches(":disabled,[readonly],:autofill") ||
+    /(?:^|\s)(?:one-time-code|current-password|new-password|username|cc-\S+|webauthn)(?:$|\s)/i.test(
+      this.getAttribute("autocomplete") ?? "",
+    ) ||
+    getComputedStyle(this).webkitTextSecurity !== "none" ||
+    !this.checkVisibility({
+      visibilityProperty: true,
+      opacityProperty: true,
+    }) ||
+    activity.editing(this, true)
+  )
+    throw new Error("Field unavailable");
+  return this.value;
+}
+
 export function probe() {
   if (!this.isConnected || !this.matches("input,textarea,select"))
     throw new Error("Expected a form control");

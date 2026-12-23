@@ -166,10 +166,10 @@ Xcode upload validation still applies to the final distribution build.
 
 [Archive promotion](ARCHIVE_PROMOTION.md) defines the exact input fingerprints,
 prior-test evidence, immutable shared artifact storage/readiness, and release-target
-mapping. Ordinary merge groups run simulator tests and build unsigned Release
-archives. Release-only groups reuse that archive and its tests only after
-verifying matching prior merge-group records; missing records or mixed groups run
-the complete native path. Publication stamps the release version and build
+mapping. Ordinary queue entries run tests without publishing an archive.
+Only a queued iOS release builds and publishes an unsigned Release archive.
+A metadata-only release can reuse verified simulator evidence for identical
+inputs. Missing evidence or mixed changes require fresh tests. Publication stamps the release version and build
 number into the promoted archive's bundle metadata. The
 production job requires `release-testflight.sh --archive <unsigned.xcarchive>`.
 Its export-only `--verify-archive` mode remains available and never uploads.
