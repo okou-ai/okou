@@ -30,7 +30,9 @@ import {
   X,
 } from "lucide-react";
 
+import { toJsxRuntime } from "hast-util-to-jsx-runtime";
 import type { ReactNode } from "react";
+import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { useTranslation } from "react-i18next";
 import { Link } from "../router/link.tsx";
 import { ResizeSeam } from "../okou-page/resize-seam.tsx";
@@ -50,7 +52,6 @@ import {
   gitDetail$,
   selectGitFile$,
   type FileChoice,
-  type GitHunks,
   type ChangeKind,
 } from "../../signals/projects/project-git-review.ts";
 import {
@@ -137,69 +138,6 @@ export function ProjectGitSummary({
       )}
       <ChevronRight className="ml-auto" size={14} />
     </Link>
-  );
-}
-
-function Patch({ text, hunks }: { text: string; hunks: GitHunks }) {
-  const { t } = useTranslation();
-  if (!hunks.length) {
-    return (
-      <pre className="whitespace-pre-wrap p-3">
-        {text ||
-          t(($) => {
-            return $.projectGit.empty;
-          })}
-      </pre>
-    );
-  }
-  return (
-    <div className="min-w-max font-mono text-xs leading-5">
-      {hunks.map((h) => {
-        let left = h.oldStart,
-          right = h.newStart;
-        return (
-          <div key={h.oldStart + "-" + h.newStart}>
-            <div className="bg-muted px-3 text-muted-foreground">
-              {"@@ -" +
-                h.oldStart +
-                "," +
-                h.oldLines +
-                " +" +
-                h.newStart +
-                "," +
-                h.newLines +
-                " @@"}
-            </div>
-            {h.lines.map((line) => {
-              const added = line.startsWith("+"),
-                removed = line.startsWith("-"),
-                meta = line.startsWith("\\");
-              const key = left + "-" + right + line.slice(0, 1);
-              const old = added || meta ? "" : left++;
-              const next = removed || meta ? "" : right++;
-              return (
-                <div
-                  key={key}
-                  className={cn(
-                    "whitespace-pre pr-3",
-                    added && "bg-emerald-500/10",
-                    removed && "bg-red-500/10",
-                  )}
-                >
-                  <span className="inline-block w-10 select-none text-right text-muted-foreground">
-                    {old}
-                  </span>
-                  <span className="mr-3 inline-block w-10 select-none text-right text-muted-foreground">
-                    {next}
-                  </span>
-                  {line}
-                </div>
-              );
-            })}
-          </div>
-        );
-      })}
-    </div>
   );
 }
 
@@ -676,18 +614,25 @@ function FilePreview({ raw }: { raw: boolean }) {
             })}
           />
         </div>
-      ) : raw && result.data.text === "" ? (
-        <p role="status" className="p-3 text-muted-foreground">
-          {t(($) => {
-            return $.projectGit.emptyFile;
-          })}
-        </p>
-      ) : raw ? (
-        <pre className="p-3">
+      ) : result.data.tree ? (
+        <div data-git-preview="">
+          <style>{result.data.css}</style>
+          {toJsxRuntime(result.data.tree, { Fragment, jsx, jsxs })}
+        </div>
+      ) : result.data.text ? (
+        <pre className="whitespace-pre-wrap p-3 wrap-anywhere">
           <code>{result.data.text}</code>
         </pre>
       ) : (
-        <Patch text={result.data.text} hunks={result.data.hunks} />
+        <p role="status" className="p-3 text-muted-foreground">
+          {raw
+            ? t(($) => {
+                return $.projectGit.emptyFile;
+              })
+            : t(($) => {
+                return $.projectGit.empty;
+              })}
+        </p>
       )}
     </div>
   );

@@ -535,6 +535,17 @@
   ],
   "styleInjections": [
     {
+      "file": "apps/platform/src/views/projects/project-git.tsx",
+      "kind": "third-party-dom-adapter",
+      "syntax": "jsx-style",
+      "fingerprint": "42b5433f2ea7b6c5888247f3ab4b39d4eeea8f1315a465af6f12c426f292d096",
+      "preview": "<style>{result.data.css}</style>",
+      "owner": "frontend-platform",
+      "rationale": "Scope Pierre's core and theme styles to the generated Git preview tree when using its static renderers without a shadow root.",
+      "upstream": "@pierre/diffs FileRenderer and DiffHunksRenderer",
+      "removal": "Remove when Pierre provides an importable light DOM stylesheet or the preview renderer changes."
+    },
+    {
       "file": "apps/platform/src/views/okou-page/presentation-html-preview.ts",
       "kind": "third-party-dom-adapter",
       "syntax": "create-style-element",

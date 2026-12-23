@@ -615,6 +615,15 @@ function terminalChunk() {
     type: "chunk" as const,
   };
 }
+const PREVIEW_FILE = "assets/diffs-Preview1.js";
+function previewChunk() {
+  return {
+    code: "diffs",
+    fileName: PREVIEW_FILE,
+    moduleIds: ["/repo/node_modules/@pierre/diffs/dist/index.js"],
+    type: "chunk" as const,
+  };
+}
 const LAZY_FILE = "assets/katex-KatexHash1.js";
 const VENDOR_FILE = "assets/vendor-Vendor01.js";
 const RUNTIME_FILE = "assets/rolldown-runtime-Runtime1.js";
@@ -640,7 +649,7 @@ function applicationBundleViolations(
 function applicationChunk() {
   return {
     code: "entry",
-    dynamicImports: [TERMINAL_FILE, LAZY_FILE],
+    dynamicImports: [TERMINAL_FILE, PREVIEW_FILE, LAZY_FILE],
     fileName: APP_FILE,
     imports: [RUNTIME_FILE, VENDOR_FILE],
     isEntry: true,
@@ -695,7 +704,7 @@ function validApplicationOutputs() {
   return [
     applicationChunk(),
     terminalChunk(),
-
+    previewChunk(),
     lazyChunk(),
     vendorChunk(),
     runtimeChunk(),
@@ -709,13 +718,13 @@ await test("requires the fixed app, lazy, vendor, and runtime layout", () => {
     applicationBundleViolations([
       applicationChunk(),
       terminalChunk(),
-
+      previewChunk(),
       lazyChunk(),
       vendorChunk(),
       pdfWorkerAsset(),
     ]),
     [
-      `Expected exactly one app entry, 2 lazy chunks, 1 vendor chunk(s), and one Rolldown runtime chunk, but generated: ${APP_FILE} (chunk), ${TERMINAL_FILE} (chunk), ${LAZY_FILE} (chunk), ${VENDOR_FILE} (chunk)`,
+      `Expected exactly one app entry, 3 lazy chunks, 1 vendor chunk(s), and one Rolldown runtime chunk, but generated: ${APP_FILE} (chunk), ${TERMINAL_FILE} (chunk), ${PREVIEW_FILE} (chunk), ${LAZY_FILE} (chunk), ${VENDOR_FILE} (chunk)`,
     ],
   );
   assert.deepEqual(
@@ -724,7 +733,7 @@ await test("requires the fixed app, lazy, vendor, and runtime layout", () => {
       { code: "lazy", fileName: "assets/lazy-Extra001.js", type: "chunk" },
     ]),
     [
-      `Expected exactly one app entry, 2 lazy chunks, 1 vendor chunk(s), and one Rolldown runtime chunk, but generated: ${APP_FILE} (chunk), ${TERMINAL_FILE} (chunk), ${LAZY_FILE} (chunk), ${VENDOR_FILE} (chunk), ${RUNTIME_FILE} (chunk), assets/lazy-Extra001.js (chunk)`,
+      `Expected exactly one app entry, 3 lazy chunks, 1 vendor chunk(s), and one Rolldown runtime chunk, but generated: ${APP_FILE} (chunk), ${TERMINAL_FILE} (chunk), ${PREVIEW_FILE} (chunk), ${LAZY_FILE} (chunk), ${VENDOR_FILE} (chunk), ${RUNTIME_FILE} (chunk), assets/lazy-Extra001.js (chunk)`,
     ],
   );
 });
@@ -733,7 +742,7 @@ await test("keeps the configured dependency behind its own dynamic import", () =
   const violations = applicationBundleViolations([
     { ...applicationChunk(), dynamicImports: [] },
     terminalChunk(),
-
+    previewChunk(),
     {
       ...lazyChunk(),
       moduleIds: [
@@ -746,8 +755,34 @@ await test("keeps the configured dependency behind its own dynamic import", () =
     pdfWorkerAsset(),
   ]);
   assert.deepEqual(violations, [
-    `${APP_FILE}: expected dynamic imports for ${LAZY_FILE}, ${TERMINAL_FILE}`,
+    `${APP_FILE}: expected dynamic imports for ${LAZY_FILE}, ${TERMINAL_FILE}, ${PREVIEW_FILE}`,
     `${LAZY_FILE}: unexpected modules in the configured lazy chunk: /repo/node_modules/react/index.js`,
+  ]);
+});
+
+await test("keeps language grammars behind the Git preview", () => {
+  const grammar = {
+    code: "grammar",
+    type: "chunk" as const,
+    fileName: "assets/typescript-Lang123.js",
+    moduleIds: ["/repo/node_modules/@shikijs/langs/dist/typescript.mjs"],
+  };
+  const outputs = validApplicationOutputs().map((output) => {
+    return output.fileName === PREVIEW_FILE
+      ? { ...previewChunk(), dynamicImports: [grammar.fileName] }
+      : output;
+  });
+  assert.deepEqual(applicationBundleViolations([...outputs, grammar]), []);
+  const eager = outputs.map((output) => {
+    return output.fileName === APP_FILE
+      ? {
+          ...applicationChunk(),
+          imports: [...applicationChunk().imports, grammar.fileName],
+        }
+      : output;
+  });
+  assert.deepEqual(applicationBundleViolations([...eager, grammar]), [
+    `${APP_FILE}: unexpected JavaScript imports: ${grammar.fileName}`,
   ]);
 });
 
@@ -834,7 +869,12 @@ await test("keeps third-party modules only in vendor and rejects extra edges", (
   const violations = applicationBundleViolations([
     {
       ...applicationChunk(),
-      dynamicImports: [TERMINAL_FILE, LAZY_FILE, "assets/lazy-Extra001.js"],
+      dynamicImports: [
+        TERMINAL_FILE,
+        PREVIEW_FILE,
+        LAZY_FILE,
+        "assets/lazy-Extra001.js",
+      ],
       moduleIds: [
         "/repo/apps/platform/src/main.ts",
         "/repo/node_modules/react/index.js",
@@ -848,7 +888,7 @@ await test("keeps third-party modules only in vendor and rejects extra edges", (
       ],
     },
     terminalChunk(),
-
+    previewChunk(),
     lazyChunk(),
     runtimeChunk(),
     pdfWorkerAsset(),
@@ -882,7 +922,7 @@ await test("keeps only the generated Mermaid workspace module in vendor", () => 
       }),
     },
     terminalChunk(),
-
+    previewChunk(),
     lazyChunk(),
     runtimeChunk(),
     pdfWorkerAsset(),
@@ -903,7 +943,7 @@ await test("keeps only the generated Mermaid workspace module in vendor", () => 
         moduleIds: [...vendorChunk().moduleIds, unrelatedWorkspaceModule],
       },
       terminalChunk(),
-
+      previewChunk(),
       lazyChunk(),
       runtimeChunk(),
       pdfWorkerAsset(),
@@ -931,7 +971,7 @@ await test("allows Prism common and rejects non-common entries", () => {
         ],
       },
       terminalChunk(),
-
+      previewChunk(),
       lazyChunk(),
       runtimeChunk(),
       pdfWorkerAsset(),
@@ -955,7 +995,7 @@ await test("rejects server-served template catalog modules from the eager platfo
       },
       vendorChunk(),
       terminalChunk(),
-
+      previewChunk(),
       lazyChunk(),
       runtimeChunk(),
       pdfWorkerAsset(),
@@ -979,7 +1019,7 @@ await test("rejects server-only contracts from the eager platform graph", () => 
       },
       vendorChunk(),
       terminalChunk(),
-
+      previewChunk(),
       lazyChunk(),
       runtimeChunk(),
       pdfWorkerAsset(),
@@ -1144,7 +1184,7 @@ function testCodeSplittingGroups() {
 }
 
 async function writeLazyPackageFixture(root: string): Promise<void> {
-  for (const name of ["katex", "ghostty-web"]) {
+  for (const name of ["katex", "ghostty-web", "@pierre/diffs"]) {
     const directory = path.join(root, "node_modules", name);
     await mkdir(directory, { recursive: true });
     await writeFile(
@@ -1169,7 +1209,7 @@ async function writeExternalWorkerFixture(root: string): Promise<void> {
   await writeFile(path.join(root, "index.html"), clerkDiscoveryFixture());
   await writeFile(
     path.join(sourceDirectory, "main.js"),
-    'import "./main.css"; import localeUrl from "./locale.json?url"; import mermaid from "../packages/mermaid-lite/dist/mermaid.esm.min.mjs"; import vendor from "fixture-vendor"; import pdfFontUrl from "fixture-vendor/NotoSansCJKsc-Regular.otf?url"; globalThis.loadKatex = () => import("katex"); globalThis.openDesktop = () => new Worker(new URL("./desktop-video-worker.js", import.meta.url), { type: "module" }); globalThis.openTerminal = () => import("ghostty-web"); globalThis.exportPdf = () => new Worker(new URL("./message-pdf-worker.js", import.meta.url), { type: "module" }); console.log(localeUrl, mermaid.value, vendor.value, pdfFontUrl);',
+    'import "./main.css"; import localeUrl from "./locale.json?url"; import mermaid from "../packages/mermaid-lite/dist/mermaid.esm.min.mjs"; import vendor from "fixture-vendor"; import pdfFontUrl from "fixture-vendor/NotoSansCJKsc-Regular.otf?url"; globalThis.preview = () => import("@pierre/diffs"); globalThis.loadKatex = () => import("katex"); globalThis.openDesktop = () => new Worker(new URL("./desktop-video-worker.js", import.meta.url), { type: "module" }); globalThis.openTerminal = () => import("ghostty-web"); globalThis.exportPdf = () => new Worker(new URL("./message-pdf-worker.js", import.meta.url), { type: "module" }); console.log(localeUrl, mermaid.value, vendor.value, pdfFontUrl);',
   );
   await writeFile(
     path.join(sourceDirectory, "main.css"),
@@ -1252,9 +1292,9 @@ await test("emits the fixed page topology and both on-demand workers", async () 
     const javaScriptOutputs = result.output.filter((item) => {
       return item.fileName.endsWith(".js");
     });
-    // App entry, vendor, Rolldown runtime, the two lazy chunks,
+    // App entry, vendor, Rolldown runtime, the three lazy chunks,
     // the separately built optional Clerk UI asset, and both on-demand workers.
-    assert.equal(javaScriptOutputs.length, 8);
+    assert.equal(javaScriptOutputs.length, 9);
     assert.equal(
       javaScriptOutputs.filter((item) => {
         return item.type === "chunk" && item.isEntry;
