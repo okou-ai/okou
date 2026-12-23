@@ -134,6 +134,38 @@ describe("submitted iOS build compatibility", () => {
     expect(allRemoved).toHaveLength(152);
   });
 
+  it("accepts only the three audited device removals with the deployed prelaunch floors", async () => {
+    const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
+    const retired = [
+      "ios.remoteDevicesContract.list",
+      "ios.remoteDevicesContract.moveChannel",
+      "ios.remoteDevicesContract.moveConnection",
+    ];
+    const candidate = original.routes.filter(({ id }) => {
+      return !retired.includes(id);
+    });
+    expect(original.routes.length - candidate.length).toBe(3);
+    const args = await submissionLintArgs(
+      dir,
+      pinned,
+      candidate,
+      original.routes,
+    );
+    expect(await runRuntimeApiSchemaCli(args)).toBe(1);
+    const floor = join(dir, "floor.json");
+    const policy = {
+      appStoreMinimumSupportedVersion: null,
+      testFlightMinimumSupportedVersion: "0.105.0",
+    };
+    await writeFile(floor, JSON.stringify(policy));
+    expect(await runRuntimeApiSchemaCli(args)).toBe(0);
+    await writeFile(
+      floor,
+      JSON.stringify({ ...policy, appStoreMinimumSupportedVersion: "0.105.0" }),
+    );
+    expect(await runRuntimeApiSchemaCli(args)).toBe(1);
+  });
+
   it("blocks removal of GET /api/org for production even though build 325 does not use it", async () => {
     const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
     const candidate = original.routes.filter(({ path }) => {
@@ -144,6 +176,13 @@ describe("submitted iOS build compatibility", () => {
       pinned,
       candidate,
       original.routes,
+    );
+    await writeFile(
+      join(dir, "floor.json"),
+      JSON.stringify({
+        appStoreMinimumSupportedVersion: null,
+        testFlightMinimumSupportedVersion: "0.105.0",
+      }),
     );
     const report = join(dir, "report.json");
     expect(

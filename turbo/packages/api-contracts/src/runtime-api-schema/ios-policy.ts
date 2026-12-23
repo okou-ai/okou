@@ -25,6 +25,7 @@ export function iosGatePolicy(
   currentInput: unknown,
   baseInput: unknown,
   availabilityInput: unknown,
+  unusedRoutes?: readonly string[],
 ) {
   const current = iosCompatibilityPolicySchema.parse(currentInput);
   const base = iosCompatibilityPolicySchema.parse(baseInput);
@@ -61,7 +62,22 @@ export function iosGatePolicy(
     }
   }
 
+  // No App Store release preceded build 325. Remove this proof with its audit.
+  const prelaunch =
+    store === null &&
+    base.appStoreMinimumSupportedVersion === null &&
+    beta === "0.105.0" &&
+    base.testFlightMinimumSupportedVersion === beta;
   return {
+    iosRetiredRoutes: prelaunch
+      ? [
+          "GET /api/remote-devices",
+          "PUT /api/remote-devices/:deviceId/channels/:kind/:channelId",
+          "PUT /api/remote-devices/:deviceId/connections/:kind/:connectionId",
+        ].filter((route) => {
+          return unusedRoutes?.includes(route);
+        })
+      : [],
     iosAppStoreFloor: {
       floor: store,
       baseFloor: base.appStoreMinimumSupportedVersion,

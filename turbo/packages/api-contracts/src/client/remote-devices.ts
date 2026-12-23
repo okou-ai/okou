@@ -53,17 +53,6 @@ export const remoteDevicesContract: ClientDescriptor<
       404: true,
     },
   },
-  legacyList: {
-    method: "GET",
-    path: "/api/remote-devices",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
   create: {
     method: "POST",
     path: "/api/remote-devices",
@@ -81,28 +70,6 @@ export const remoteDevicesContract: ClientDescriptor<
     path: "/api/remote-devices/:deviceId",
     statuses: {
       200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-  moveConnection: {
-    method: "PUT",
-    path: "/api/remote-devices/:deviceId/connections/:kind/:connectionId",
-    statuses: {
-      204: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-  legacyMove: {
-    method: "PUT",
-    path: "/api/remote-devices/:deviceId/channels/:kind/:channelId",
-    statuses: {
-      204: true,
       400: true,
       401: true,
       403: true,

@@ -614,10 +614,6 @@ export const iosClientContracts: readonly {
   { id: "ios.projectsContract.delete", route: projectsContract.delete },
   { id: "ios.projectsContract.membership", route: projectsContract.membership },
   {
-    id: "ios.remoteDevicesContract.list",
-    route: remoteDevicesContract.legacyList,
-  },
-  {
     id: "ios.remoteDevicesContract.directory",
     route: remoteDevicesContract.list,
   },
@@ -632,14 +628,6 @@ export const iosClientContracts: readonly {
   {
     id: "ios.remoteDevicesContract.delete",
     route: remoteDevicesContract.delete,
-  },
-  {
-    id: "ios.remoteDevicesContract.moveChannel",
-    route: remoteDevicesContract.legacyMove,
-  },
-  {
-    id: "ios.remoteDevicesContract.moveConnection",
-    route: remoteDevicesContract.moveConnection,
   },
   {
     id: "ios.remoteDevicesContract.approveBatch",

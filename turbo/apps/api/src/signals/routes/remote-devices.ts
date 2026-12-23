@@ -208,22 +208,6 @@ const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-function legacyDirectoryItem({
-  connections,
-  ...device
-}: RemoteDeviceDirectoryItem) {
-  return { ...device, channels: connections };
-}
-
-const legacyList$ = command(async ({ set }, signal: AbortSignal) => {
-  const { body } = await set(list$, signal);
-  signal.throwIfAborted();
-  return {
-    status: 200 as const,
-    body: { devices: body.devices.map(legacyDirectoryItem) },
-  };
-});
-
 const retired$ = command(() => {
   return missing;
 });
@@ -652,24 +636,12 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
     handler: authRoute(runAuth, listForRun$),
   },
   {
-    route: remoteDevicesContract.legacyList,
-    handler: authRoute(ownerAuth, legacyList$),
-  },
-  {
     route: remoteDevicesContract.create,
     handler: authRoute(ownerAuth, retired$),
   },
   {
     route: remoteDevicesContract.rename,
     handler: authRoute(manageAuth, renameDevice$),
-  },
-  {
-    route: remoteDevicesContract.moveConnection,
-    handler: authRoute(ownerAuth, retired$),
-  },
-  {
-    route: remoteDevicesContract.legacyMove,
-    handler: authRoute(ownerAuth, retired$),
   },
   {
     route: remoteDevicesContract.setSharing,
