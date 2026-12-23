@@ -1,4 +1,4 @@
-//! Read a frozen run's cumulative MITM observations without waiting for billing.
+//! Read a frozen run's MITM observations without waiting for billing.
 
 use std::io;
 use std::sync::Arc;
@@ -101,6 +101,31 @@ pub enum RunUsageObservation {
     },
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderAuthFailure {
+    ReconnectRequired,
+    FirewallAuthFailed,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NetworkSnapshot {
+    run_id: RunId,
+    pub codex: Option<ProviderAuthFailure>,
+    pub antigravity: Option<ProviderAuthFailure>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+enum NetworkObservation {
+    Available(NetworkSnapshot),
+    Unavailable {
+        #[serde(rename = "runId")]
+        run_id: RunId,
+    },
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Params {
@@ -138,7 +163,7 @@ impl MitmRunUsage {
     /// One bounded, cancellation-safe read. Saturation fails immediately; there
     /// is no queued work and dropping this future closes its socket and permit.
     /// A missing/stale launch is an error, never a fabricated zero snapshot.
-    pub async fn snapshot(&self) -> io::Result<RunUsageObservation> {
+    async fn read<T: serde::de::DeserializeOwned>(&self, method: &str) -> io::Result<T> {
         let _permit = self
             .admission
             .try_acquire()
@@ -146,16 +171,34 @@ impl MitmRunUsage {
         let target = self.target.as_ref().ok_or_else(|| {
             io::Error::new(io::ErrorKind::NotConnected, "MITM usage launch unavailable")
         })?;
-        let observation: RunUsageObservation = control::exchange(
+        control::exchange(
             &target.directory,
             &target.generation,
-            "usage.snapshot",
+            method,
             Params {
                 run_id: self.run_id,
             },
             Instant::now() + TIMEOUT,
         )
-        .await?;
+        .await
+    }
+
+    /// Read only the latest recovery decision per provider, including non-inference requests.
+    pub async fn network_snapshot(&self) -> io::Result<Option<NetworkSnapshot>> {
+        match self.read("network.snapshot").await? {
+            NetworkObservation::Available(snapshot) if snapshot.run_id == self.run_id => {
+                Ok(Some(snapshot))
+            }
+            NetworkObservation::Unavailable { run_id } if run_id == self.run_id => Ok(None),
+            _ => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "mismatched MITM network observation",
+            )),
+        }
+    }
+
+    pub async fn snapshot(&self) -> io::Result<RunUsageObservation> {
+        let observation = self.read("usage.snapshot").await?;
         let valid = match &observation {
             RunUsageObservation::Unavailable { run_id } => *run_id == self.run_id,
             RunUsageObservation::Available(snapshot) => {

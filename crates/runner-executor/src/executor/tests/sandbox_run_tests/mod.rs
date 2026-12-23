@@ -67,6 +67,7 @@ mod execution_diagnostics;
 mod fresh_sandbox;
 mod home_cache;
 mod idle_pool;
+mod network_snapshot;
 mod proxy_registry;
 mod registry_observation;
 mod reuse;

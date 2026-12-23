@@ -19,16 +19,27 @@ def control(tmp_path):
     directory = tmp_path / "control"
     directory.mkdir(mode=0o700)
     server = runner_control.ControlServer(
-        directory, "generation-1", usage_snapshot=run_usage.snapshot
+        directory,
+        "generation-1",
+        usage_snapshot=run_usage.snapshot,
+        network_snapshot=run_usage.network_snapshot,
     )
     with running_control_server(server):
         yield directory
 
 
+def read_network(control, run_id="run-1"):
+    return _read_snapshot(control, "network.snapshot", run_id)
+
+
 def read_usage(control, run_id="run-1"):
+    return _read_snapshot(control, "usage.snapshot", run_id)
+
+
+def _read_snapshot(control, method, run_id):
     reply = exchange(
         control,
-        control_request("usage.snapshot", params={"runId": run_id}),
+        control_request(method, params={"runId": run_id}),
     )
     assert reply["type"] == "result"
     data = reply["data"]

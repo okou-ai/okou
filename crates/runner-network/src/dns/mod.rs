@@ -25,6 +25,5 @@ mod log;
 mod port;
 mod proxy;
 
-pub use log::{DnsReadinessLogObservation, inspect_readiness_log_segment};
 pub use port::{DnsPortReservation, reserve_port};
 pub use proxy::{DnsProxy, start_on_reserved_port};
