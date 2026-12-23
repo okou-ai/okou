@@ -792,7 +792,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun streamedImagesAndThumbnailControlsKeepTheReadingAnchorAtLargeFontScale() {
+    fun streamingAddsJustOneThumbnailRowBelowTheFrameAtLargeFontScale() {
         ChatListApiFixture().use { api ->
             compose.withViewModel(
                 "streamed gallery",
@@ -810,25 +810,39 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                     width = 240.dp,
                     fontScale = 2f,
                 )
-                val anchor = text("Continue reading").getUnclippedBoundsInRoot()
+                fun anchor() = text("Continue reading").getUnclippedBoundsInRoot()
+                val single = anchor()
                 val frame = desc("First").getUnclippedBoundsInRoot()
                 assertEquals(frame.width, frame.height)
                 desc("Media thumbnails", substring = true).assertDoesNotExist()
+
                 compose.runOnIdle { reply += " · ![Second](/artifacts/bbbbbbbbbb.png)" }
                 waitDesc("Media thumbnails, 1 of 2")
-                assertEquals(anchor, text("Continue reading").getUnclippedBoundsInRoot())
+                val multiple = anchor()
+                assertEquals(single.top + 64.dp, multiple.top)
+                val page = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
+                assertEquals(
+                    frame,
+                    node(hasContentDescription("First") and page).getUnclippedBoundsInRoot(),
+                )
+                val first = node(hasContentDescription("First") and isSelected())
+                first.assertWidthIsEqualTo(56.dp).assertHeightIsEqualTo(56.dp)
+                val tile = first.getUnclippedBoundsInRoot()
+                assertEquals(frame.left, tile.left)
+                assertEquals(frame.bottom + 8.dp, tile.top)
+                text("1/2").assertDoesNotExist()
+
                 compose.runOnIdle { reply += "\n\n![Third](/artifacts/cccccccccc.png)" }
                 waitDesc("Media thumbnails, 1 of 3")
-                assertEquals(frame, desc("First").getUnclippedBoundsInRoot())
-                assertEquals(anchor, text("Continue reading").getUnclippedBoundsInRoot())
-                desc("Media thumbnails, 1 of 3").performClick()
+                assertEquals(multiple, anchor())
                 desc("Third").assertIsDisplayed().performClick()
                 waitDesc("Media thumbnails, 3 of 3")
-                assertEquals(anchor, text("Continue reading").getUnclippedBoundsInRoot())
-                text("3/3").performClick()
-                desc("First").assertDoesNotExist()
-                assertEquals(frame, desc("Third").getUnclippedBoundsInRoot())
-                assertEquals(anchor, text("Continue reading").getUnclippedBoundsInRoot())
+                assertEquals(
+                    frame,
+                    node(hasContentDescription("Third") and page).getUnclippedBoundsInRoot(),
+                )
+                assertEquals(multiple, anchor())
+                text("3/3").assertDoesNotExist()
             }
         }
     }
@@ -853,23 +867,14 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 )
                 val first = hasContentDescription("01") and isSelected()
                 val film = hasContentDescription("Film") and isNotSelected()
-                val button = desc("Media thumbnails, 1 of 3")
-                button.assert(
-                    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"),
-                )
-                node(first).assertDoesNotExist()
-                button.performClick()
-                button.assert(
-                    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"),
-                )
-                waitExists(first, 5_000)
+                node(first).assertIsDisplayed()
                 val page = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
                 node(hasContentDescription("01") and page).performTouchInput { swipeLeft() }
                 waitExists(hasContentDescription("02") and isSelected(), 5_000)
-                text("2/3").assertIsDisplayed()
+                waitDesc("Media thumbnails, 2 of 3")
                 node(film).performClick()
                 waitExists(hasContentDescription("Film") and isSelected(), 5_000)
-                text("3/3").assertIsDisplayed()
+                waitDesc("Media thumbnails, 3 of 3")
                 assertExists(partialText("Before"), partialText("after"))
             }
         }

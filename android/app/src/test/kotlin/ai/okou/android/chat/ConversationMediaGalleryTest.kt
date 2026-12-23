@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -51,10 +52,10 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                 val top = anchor()
                 compose.runOnIdle { media += "[Second](https://a.okou.io/bbbbbbbbbb.png) " }
                 waitDesc("Media thumbnails, 1 of 2")
-                assertEquals(top, anchor())
+                assertEquals(top + 64.dp, anchor())
                 compose.runOnIdle { media += "\n\n![Third](/artifacts/cccccccccc.png) " }
                 waitDesc("Media thumbnails, 1 of 3")
-                assertEquals(top, anchor())
+                assertEquals(top + 64.dp, anchor())
             }
         }
     }
@@ -69,12 +70,37 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
             val source =
                 "![](/artifacts/${fixture.readyReference}) ![](/artifacts/${fixture.deniedReference}) ![](/artifacts/recording1.mp4)"
             withGallery(api, { source }) {
-                text("1/3").performClick()
                 waitExists(hasContentDescription(fixture.filename) and isSelected(), 5_000)
                 node(hasContentDescription("Video") and isNotSelected()).assertIsDisplayed()
                 node(hasContentDescription("Image") and isNotSelected()).performClick()
                 waitDesc("Media thumbnails, 2 of 3")
                 node(hasContentDescription("Image") and isSelected()).assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    fun swipingThePreviewRevealsTheSelectedThumbnailInALongRow() {
+        ChatListApiFixture().use { api ->
+            api.interceptCommand { MockResponse().setResponseCode(404) }
+            val source =
+                ('a'..'f').joinToString(" ") {
+                    "![Photo $it](/artifacts/${it.toString().repeat(10)}.png)"
+                }
+            withGallery(api, { source }) {
+                val row = desc("Media thumbnails, 1 of 6")
+                row.assertWidthIsEqualTo(240.dp).performScrollToIndex(5)
+                desc("Photo f").performClick()
+                waitDesc("Media thumbnails, 6 of 6")
+                desc("Media thumbnails, 6 of 6").performScrollToIndex(0)
+                val page = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
+                node(hasContentDescription("Photo f") and page).performTouchInput { swipeRight() }
+                waitDesc("Media thumbnails, 5 of 6")
+                val selected = node(hasContentDescription("Photo e") and isSelected())
+                selected.assertIsDisplayed()
+                val bounds = selected.getUnclippedBoundsInRoot()
+                val strip = desc("Media thumbnails, 5 of 6").getUnclippedBoundsInRoot()
+                assertTrue(bounds.left >= strip.left && bounds.right <= strip.right)
             }
         }
     }
@@ -166,8 +192,9 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                     }
                     val anchor =
                         text("Reading anchor").performScrollTo().fetchSemanticsNode().boundsInRoot
-                    val frame = desc("Wide").getUnclippedBoundsInRoot()
                     val page = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
+                    val frame =
+                        node(hasContentDescription("Wide") and page).getUnclippedBoundsInRoot()
                     fun assertStable(label: String) {
                         assertEquals(
                             anchor,
@@ -180,7 +207,6 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                         node(hasContentDescription(label) and isSelected()).assertIsDisplayed()
                     }
                     restoration.emulateSavedInstanceStateRestore()
-                    text("1/2").performClick()
                     assertStable("Wide")
                     fun release(source: String, gate: TestGate) {
                         gate.open()

@@ -131,21 +131,23 @@ Personal Instructions, and workflow editors.
 - **Gallery layout.** Give each group one square frame up to `480dp` wide,
   starting with the first item. Fit the entire image or video poster in the
   center, allowing space around it. Use a small preview when available while
-  the selected image loads. Loading, failures, paging and additional items
-  in the same group keep the frame and surrounding text in place.
-- **Gallery interaction.** A single item has no paging controls. For multiple
-  items, swipe to change pages. The top-end tonal button (`1/5`)
-  toggles a horizontal thumbnail strip over the bottom of the image,
-  initially hidden. Inset both controls by `8dp`. Fade the strip in and out
-  in place over `150ms` each, with decelerating entry and accelerating exit.
-  On dismissal, release input and accessibility focus immediately. Reverse
-  from the current opacity if interrupted and skip fades under reduced motion.
-  Announce the button as `Media thumbnails, 1 of 5` with its expanded or
-  collapsed state. Tap a thumbnail to change pages. Keep the current
-  thumbnail visible and announce its label and selection. Use `56dp` buttons
-  with `48dp` cropped previews, `4dp` gaps and a `2dp` Primary selection border.
-  Skip animated paging under reduced motion. Tap the main preview to open
-  that item in the viewer. Preserve the original order and return focus.
+  the selected image loads. A single item has no thumbnail row or extra space.
+  When a second distinct item joins the group, add one `56dp` row `8dp` below
+  the frame. Later appends, loads, failures and page changes keep the frame,
+  row and surrounding text in place.
+- **Gallery interaction.** For multiple items, swipe the main preview or tap
+  a thumbnail. Keep the horizontal thumbnail row visible across the full frame
+  width. Use a `2dp` Primary border to mark the selected item. Keep the entire
+  preview clear of navigation controls and omit visible page counters.
+  Use `56dp` buttons with `48dp` cropped previews and `4dp` gaps. Scroll the
+  selected thumbnail into view. Announce the row as `Media thumbnails, 1 of 5`
+  and each item's label and selection.
+  Fade the row in when a second item arrives and out when one remains, over
+  `150ms` each with decelerating entry and accelerating exit. Release input and
+  accessibility focus when exit starts. Reverse interrupted fades from the
+  current opacity. Skip fades and animated paging under reduced motion.
+  Tap the main preview to open that item in the viewer. Preserve the original
+  order and return focus.
 - **Access & loading:** Describe media using alt text, else authorized
   filename, else `Image` or `Video`. Load thumbnails and video posters on
   viewport entry using the shared disposable media cache without downloading

@@ -19,6 +19,7 @@ import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -422,7 +423,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     }
 
     @Test
-    fun galleryStripFadesBothWaysAndReversesOnRapidToggle() {
+    fun galleryStripFadesBothWaysWhenTheItemCountCrossesOne() {
         ChatListApiFixture().use { api ->
             // Keep the previews empty so image loading cannot change the sampled pixels.
             api.interceptCommand {
@@ -437,10 +438,19 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     MarkdownMediaItem("/artifacts/bbbbbbbbbb.png", "Second", "second"),
                 )
             val platformScale = mutableFloatStateOf(1f)
+            var multiple by mutableStateOf(false)
             compose.setOkouContent {
                 CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                    Box(Modifier.width(240.dp).testTag("gallery")) {
-                        ConversationMediaGallery(items, artifacts, links = null)
+                    // Let the outer box take the window constraints. Capture exactly the square
+                    // and the row's space even when there is only one image.
+                    Box(Modifier.background(Color.White)) {
+                        Box(Modifier.width(240.dp).height(304.dp).testTag("gallery")) {
+                            ConversationMediaGallery(
+                                if (multiple) items else items.take(1),
+                                artifacts,
+                                links = null,
+                            )
+                        }
                     }
                 }
             }
@@ -452,12 +462,23 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     ),
             )
             fun stripPixels(): IntArray {
-                val pixels = tag("gallery").captureToImage().toPixelMap().buffer
-                return pixels.copyOfRange(pixels.size * 3 / 4, pixels.size)
+                val pixels = tag("gallery").captureToImage().toPixelMap()
+                return pixels.buffer.copyOfRange(pixels.width * pixels.width, pixels.buffer.size)
             }
             fun toggle() {
-                text("1/2").performClick()
-                advanceFrame()
+                compose.runOnIdle { multiple = !multiple }
+                // Start sampling on the frame that applies the new item count.
+                repeat(5) {
+                    advanceFrame()
+                    compose.waitForIdle()
+                    val present =
+                        compose
+                            .onAllNodesWithContentDescription("Second")
+                            .fetchSemanticsNodes()
+                            .isNotEmpty()
+                    if (present == multiple) return
+                }
+                error("Thumbnail semantics did not follow the item count")
             }
             val hidden = stripPixels()
             val entering = compose.runWithManualClockResult {
@@ -467,21 +488,24 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             }
             desc("Second").assertIsDisplayed()
             val shown = stripPixels()
+            assertFalse("No thumbnails in the sample", shown.contentEquals(hidden))
+            fun assertFading(phase: String, frame: IntArray) {
+                assertFalse("$phase was fully hidden", frame.contentEquals(hidden))
+                assertFalse("$phase was fully visible", frame.contentEquals(shown))
+            }
+            assertFading("Entry", entering)
             compose.runWithManualClock {
                 toggle()
                 advance(64)
                 desc("Second").assertDoesNotExist()
-                val exiting = stripPixels()
+                assertFading("Exit", stripPixels())
                 toggle()
-                for (frame in listOf(entering, exiting, stripPixels())) {
-                    assertFalse(frame.contentEquals(hidden))
-                    assertFalse(frame.contentEquals(shown))
-                }
+                assertFading("Reversal", stripPixels())
             }
             // Let Compose settle the interrupted transition before comparing the final frame.
             compose.waitForIdle()
             assertArrayEquals(shown, stripPixels())
-            text("1/2").performClick()
+            toggle()
             assertArrayEquals(hidden, stripPixels())
 
             compose.runOnIdle { platformScale.floatValue = 0f }
