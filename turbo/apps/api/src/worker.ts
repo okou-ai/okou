@@ -286,3 +286,5 @@ async function scheduled(
 }
 
 export default { fetch: workerFetch, scheduled };
+
+// (no-op API release marker for the 2026-12-23 page load preview)
