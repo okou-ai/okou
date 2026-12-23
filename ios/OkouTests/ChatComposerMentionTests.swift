@@ -270,9 +270,9 @@ final class ChatComposerMentionTests: XCTestCase {
           {"devices":[
             {"id":"19000000-0000-4000-8000-000000000001","displayName":"Mac","connections":[]},
             {"id":"19000000-0000-4000-8000-000000000002","displayName":"Mac","connections":[
-              {"id":"29000000-0000-4000-8000-000000000002","kind":"desktop","hostKind":"android","displayName":"Phone"}]},
+              {"id":"29000000-0000-4000-8000-000000000002","kind":"android","displayName":"Phone"}]},
             {"id":"19000000-0000-4000-8000-000000000003","displayName":"Mac","connections":[
-              {"id":"29000000-0000-4000-8000-000000000003","kind":"desktop","displayName":"Studio"}]},
+              {"id":"29000000-0000-4000-8000-000000000003","kind":"standalone","displayName":"Studio"}]},
             {"id":"19000000-0000-4000-8000-000000000004","displayName":"Mac","connections":[
               {"id":"29000000-0000-4000-8000-000000000004","kind":"desktop","displayName":"Work"}]}
           ]}

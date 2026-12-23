@@ -34,7 +34,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -71,17 +70,15 @@ class HistoryWarmingTest {
         return openLease()
     }
 
-    private fun ReadyChatListModel.invalidate(threads: Set<String> = setOf(CHAT_IN_PROJECT)) {
-        realtime.invalidate(ChatChanges(messageThreads = threads))
-        advance(1_000)
+    private fun ReadyChatListModel.resumeWarming() {
+        model.warming.foreground(false)
+        model.warming.foreground(true)
+        runCurrent()
     }
 
-    private suspend fun ReadyChatListModel.warm(
-        threads: Set<String> = setOf(CHAT_IN_PROJECT),
-        phase: ChatReadPhase = ChatReadPhase.Ready,
-    ) {
+    private suspend fun ReadyChatListModel.warm(phase: ChatReadPhase = ChatReadPhase.Ready) {
         val revision = warmingRev
-        invalidate(threads)
+        resumeWarming()
         awaitWarming(revision, phase)
     }
 
@@ -204,8 +201,7 @@ class HistoryWarmingTest {
         ) {
             recoverSnapshots(55, threads)
             val revision = warmingRev
-            realtime.invalidate(ChatChanges(messageThreads = threads.toSet()))
-            scope.advanceTimeBy(1_000)
+            resumeWarming()
             val running = setOf(started.receive(), started.receive())
             runCurrent()
             assertTrue(started.tryReceive().isFailure)
@@ -225,7 +221,7 @@ class HistoryWarmingTest {
             withGate(recoveringThreads.size) { gate ->
                 recoverSnapshots(55) { null.also { gate.hold() } }
                 val revision = warmingRev
-                invalidate(recoveringThreads.toSet())
+                resumeWarming()
                 gate.awaitEntered()
                 refreshSelectedHistory()
                 gate.open()
@@ -234,7 +230,7 @@ class HistoryWarmingTest {
                     if (id == recoveringThreads.first()) MockResponse().setResponseCode(503)
                     else null
                 }
-                warm(recoveringThreads.toSet(), ChatReadPhase.Failed)
+                warm(ChatReadPhase.Failed)
                 assertEquals(503, (errors.single() as ApiFailure.Http).status)
                 assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
                 val lease = reopenLease()
@@ -252,7 +248,7 @@ class HistoryWarmingTest {
                 withGate(recoveringThreads.size) { gate ->
                     recoverSnapshots(55) { null.also { gate.hold() } }
                     val revision = warmingRev
-                    invalidate(recoveringThreads.toSet())
+                    resumeWarming()
                     gate.awaitEntered()
                     updates.foreground(false)
                     assertEquals(ChatReadPhase.Idle, model.warming.state.value.phase)
@@ -417,8 +413,7 @@ class HistoryWarmingTest {
                         .also { pushBatchReady.await() }
                 else null
             val revision = warmingRev
-            realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_IN_PROJECT)))
-            scope.advanceTimeBy(1_000)
+            resumeWarming()
             try {
                 started.await()
                 val push =
@@ -463,7 +458,7 @@ class HistoryWarmingTest {
                 api.historySnapshot = ::holdResponse
             } else api.historyCatchUp = { holdResponse() }
             val revision = warmingRev
-            invalidate()
+            resumeWarming()
             gate.awaitEntered()
             api.historyRows = { request ->
                 if (request.requestUrl!!.pathSegments[2] == CHAT_IN_PROJECT) {
@@ -552,7 +547,7 @@ class HistoryWarmingTest {
                 if (release.isCompleted) statusResponse(403) else null
             }
             val revision = warmingRev
-            model.warming.invalidate()
+            resumeWarming()
             try {
                 batchReady.await()
                 model.warming.warmThread(CHAT_IN_PROJECT)
@@ -660,7 +655,7 @@ class HistoryWarmingTest {
                     }
                 }
                 val revision = warmingRev
-                invalidate()
+                resumeWarming()
                 firstGate.awaitEntered()
                 history.refresh()
                 history.uiState.first { it.phase == HistoryPhase.Ready }
@@ -679,7 +674,7 @@ class HistoryWarmingTest {
                 updates.foreground(false)
                 allowed.set(true)
                 updates.foreground(true)
-                invalidate()
+                runCurrent()
                 retiredGate.awaitEntered()
                 allowed.set(false)
                 owners.clear()
@@ -734,47 +729,35 @@ class HistoryWarmingTest {
     }
 
     @Test
-    fun burstsShareOneDeadlineAndDemandDuringAHeldBatchGetsOneTrailingCatchUp() = withModel {
+    fun eachForegroundEntryWarmsOnceEvenWhenMessagesArriveDuringTheBatch() = withModel {
         val calls = AtomicInteger()
-        api.historyCatchUp = {
-            calls.incrementAndGet()
-            batch(41)
-        }
-        var revision = warmingRev
-        repeat(20) {
-            realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_IN_PROJECT)))
-            runCurrent()
-        }
-        advance(999)
-        assertEquals(0, calls.get())
-        advance(1)
-        awaitWarming(revision)
-        assertEquals(1, calls.get())
-        revision = warmingRev
+        val revision = warmingRev
         withGate { gate ->
-            api.historyCatchUp = { request ->
-                if (calls.incrementAndGet() == 2) {
-                    gate.hold()
-                    batch(52)
-                } else {
-                    assertEquals(mapOf(CHAT_IN_PROJECT to 52L), cursors(request))
-                    batch(63)
-                }
+            api.historyCatchUp = {
+                calls.incrementAndGet()
+                gate.hold()
+                batch(41)
             }
-            invalidate()
+            updates.foreground(false)
+            updates.foreground(true)
+            runCurrent()
             gate.awaitEntered()
-            repeat(50) { realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_IN_PROJECT))) }
+            updates.foreground(true)
+            repeat(3) { realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_IN_PROJECT))) }
             runCurrent()
             gate.open()
             awaitWarming(revision)
-            revision = warmingRev
-            assertEquals(2, calls.get())
-            advance(999)
-            assertEquals(2, calls.get())
-            advance(1)
-            awaitWarming(revision)
-            assertEquals(3, calls.get())
         }
+        api.historyCatchUp = { request ->
+            calls.incrementAndGet()
+            assertEquals(mapOf(CHAT_IN_PROJECT to 41L), cursors(request))
+            batch(52)
+        }
+        val afterResume = warmingRev
+        updates.foreground(false)
+        updates.foreground(true)
+        awaitWarming(afterResume)
+        assertEquals(2, calls.get())
     }
 
     @Test
@@ -947,11 +930,6 @@ internal class ReadyChatListModel(
         get() = model.history
 
     fun runCurrent() = scope.runCurrent()
-
-    fun advance(ms: Long) {
-        scope.advanceTimeBy(ms)
-        scope.runCurrent()
-    }
 
     fun thread(id: String) = model.uiState.value.threads.single { it.id == id }
 

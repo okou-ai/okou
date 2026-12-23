@@ -4,7 +4,7 @@ import { orgLogoContract } from "@okouai/api-contracts/contracts/org-logo";
 import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { request$ } from "../context/hono";
-import { clerk$ } from "../external/clerk";
+import { clerk$, clerkOrganizationLogoRejection } from "../external/clerk";
 import { settle } from "../utils";
 import type { RouteEntry } from "../route-entry";
 
@@ -20,10 +20,10 @@ const orgLogoNotFound = Object.freeze({
   }),
 });
 
-function orgLogoBadRequest(message: string) {
+function orgLogoBadRequest(message: string, code = "BAD_REQUEST") {
   return {
     status: 400 as const,
-    body: { error: { message, code: "BAD_REQUEST" } },
+    body: { error: { message, code } },
   };
 }
 
@@ -128,6 +128,25 @@ const postOrgLogoInner$ = command(async ({ get }, signal: AbortSignal) => {
   signal.throwIfAborted();
 
   if (!result.ok) {
+    const rejection = clerkOrganizationLogoRejection(result.error);
+    if (rejection === "decode_failed") {
+      return orgLogoBadRequest(
+        "Could not read the image. Check if the file is damaged.",
+        "WORKSPACE_LOGO_DECODE_FAILED",
+      );
+    }
+    if (rejection === "unsupported_type") {
+      return orgLogoBadRequest(
+        "Unsupported image format. Use PNG, JPEG, GIF, or WebP.",
+        "WORKSPACE_LOGO_UNSUPPORTED_TYPE",
+      );
+    }
+    if (rejection === "invalid_body") {
+      return orgLogoBadRequest(
+        "Image upload failed. Choose another image and try again.",
+        "WORKSPACE_LOGO_REJECTED",
+      );
+    }
     if (isOrgLookupNotFound(result.error)) {
       return orgLogoNotFound;
     }

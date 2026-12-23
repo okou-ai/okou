@@ -175,8 +175,6 @@ final class AttachmentFlowFixture: Sendable {
       return try await mentionCandidates?(request)
     }
     switch request.url?.path {
-    case "/api/feature-switches/enabled" where computerDirectory != nil:
-      return ChatHTTPResponse(body: #"{"enabled":["iosComputerMentions"]}"#)
     case "/api/remote-devices/directory":
       return try await computerDirectory?(request)
     case "/api/remotes/overview":

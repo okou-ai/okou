@@ -132,17 +132,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.IosComputerMentions]: {
-    maintainer: "lancy@okou.ai",
-    description: "Mention computers with @ in the iOS chat composer.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.IosComposerComputers]: {
-    maintainer: "lancy@okou.ai",
-    description: "Open Computers below Connectors in Add to chat on iOS.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.DesktopComputers]: {
     maintainer: "lancy@okou.ai",
     description:
@@ -155,6 +144,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Use Chrome profiles on a Mac through Okou Desktop with Computer Control.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.OkouAnimatedAvatar]: {
     maintainer: "tongx@okou.ai",
