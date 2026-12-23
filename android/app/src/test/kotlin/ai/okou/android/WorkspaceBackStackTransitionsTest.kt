@@ -377,7 +377,15 @@ internal class WorkspaceBackStackTransitionsTest {
             current: WorkspaceTarget,
             origin: WorkspaceNavigation? = null,
             hops: List<ConversationLinkReturn> = emptyList(),
-        ) = resolveUnderlayMainBackState(target, current, wide = true, origin, hops, false)
+        ) =
+            resolveUnderlayMainBackState(
+                target,
+                current,
+                wide = true,
+                origin,
+                hops,
+                chatFromWorkflows = false,
+            )
         assertEquals(
             expected,
             underlay(WorkspaceTarget.Chat("chat-a"), WorkspaceTarget.NewChat(null), recovery),

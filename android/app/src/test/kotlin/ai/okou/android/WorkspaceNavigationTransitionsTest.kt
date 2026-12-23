@@ -246,27 +246,37 @@ internal class WorkspaceNavigationTransitionsTest {
     fun resolveMissingChatAndDeleteActiveChatFallbacksFollowPriority() {
         fun checkMissing(
             expected: MissingChatFallback,
-            art: String?,
+            art: String? = null,
             linked: Boolean,
             wf: Boolean,
-            forYou: String,
+            forYou: String = "c1",
         ) = assertEquals(expected, resolveMissingChatFallback("c1", art, linked, wf, forYou))
-        checkMissing(MissingChatFallback.ReturnFromArtifactSource, "c1", true, true, "c1")
-        checkMissing(MissingChatFallback.ReturnFromUnavailableLink, null, true, true, "c1")
-        checkMissing(MissingChatFallback.ReturnToWorkflows, null, false, true, "c1")
-        checkMissing(MissingChatFallback.ReturnToForYou, null, false, false, "c1")
-        checkMissing(MissingChatFallback.ReturnToListWithError, null, false, false, "other")
+        checkMissing(
+            MissingChatFallback.ReturnFromArtifactSource,
+            art = "c1",
+            linked = true,
+            wf = true,
+        )
+        checkMissing(MissingChatFallback.ReturnFromUnavailableLink, linked = true, wf = true)
+        checkMissing(MissingChatFallback.ReturnToWorkflows, linked = false, wf = true)
+        checkMissing(MissingChatFallback.ReturnToForYou, linked = false, wf = false)
+        checkMissing(
+            MissingChatFallback.ReturnToListWithError,
+            linked = false,
+            wf = false,
+            forYou = "other",
+        )
 
         fun checkDelete(
             expected: DeleteActiveChatFallback?,
-            active: String,
-            art: String?,
+            active: String = "c1",
+            art: String? = null,
             wf: Boolean,
         ) = assertEquals(expected, resolveDeleteActiveChatFallback("c1", active, art, wf))
-        checkDelete(null, "c2", "c1", true)
-        checkDelete(DeleteActiveChatFallback.ReturnFromArtifactSource, "c1", "c1", true)
-        checkDelete(DeleteActiveChatFallback.ReturnToWorkflows, "c1", null, true)
-        checkDelete(DeleteActiveChatFallback.ReturnToList, "c1", null, false)
+        checkDelete(null, active = "c2", art = "c1", wf = true)
+        checkDelete(DeleteActiveChatFallback.ReturnFromArtifactSource, art = "c1", wf = true)
+        checkDelete(DeleteActiveChatFallback.ReturnToWorkflows, wf = true)
+        checkDelete(DeleteActiveChatFallback.ReturnToList, wf = false)
     }
 
     @Test

@@ -255,29 +255,29 @@ class SavedUiPayloadTest {
             )
         val validReturn =
             originReturn(
-                "chat-a",
-                "key-1",
-                "art-inline",
-                "rev-1".encodeUtf8(),
-                "link:inline-chat",
-                ConversationAnchor("event-1", 12f),
-                "art-inline",
+                thread = "chat-a",
+                key = "key-1",
+                artifact = "art-inline",
+                rev = "rev-1".encodeUtf8(),
+                focus = "link:inline-chat",
+                anchor = ConversationAnchor("event-1", 12f),
+                link = "art-inline",
             )
         val filteredInMemoryReturn =
             originReturn(
-                "chat-b",
-                "key-2",
-                "${ExternalImagePreviewPrefix}temp-1",
-                revision,
-                "link:ignored",
+                thread = "chat-b",
+                key = "key-2",
+                artifact = "${ExternalImagePreviewPrefix}temp-1",
+                rev = revision,
+                focus = "link:ignored",
             )
         val filteredOversizedFieldsReturn =
             originReturn(
-                "chat-c",
-                "key-3",
-                "art-keep",
-                "x".repeat(80).encodeUtf8(),
-                "f".repeat(MAX_SAVED_ARTIFACT_LINK_CHARS + 1),
+                thread = "chat-c",
+                key = "key-3",
+                artifact = "art-keep",
+                rev = "x".repeat(80).encodeUtf8(),
+                focus = "f".repeat(MAX_SAVED_ARTIFACT_LINK_CHARS + 1),
             )
         withParcel({
             (rememberWorkspaceNavigation() to rememberConversationLinkReturns()) to
@@ -358,7 +358,14 @@ class SavedUiPayloadTest {
             mutate { (host, codeState) ->
                 host.visit =
                     findVisit(
-                            ConversationFindTarget("run", "block", true, 6, "image", true),
+                            ConversationFindTarget(
+                                id = "run",
+                                markdownBlockPath = "block",
+                                isRun = true,
+                                bodyIndex = 6,
+                                markdownImage = "image",
+                                initiallyPositioned = true,
+                            ),
                             restoreFocus = true,
                             selection = TextRange(1, 4),
                             index = 2,

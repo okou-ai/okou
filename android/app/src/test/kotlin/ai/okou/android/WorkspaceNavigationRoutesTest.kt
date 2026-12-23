@@ -161,10 +161,26 @@ internal class WorkspaceNavigationRoutesTest {
         assertNull(state.pending)
 
         assertTrue(state.completeReturn(linkOrigin))
-        assertEquals(ArtifactChatReturn("art-1", rev1, "link:chat", false), state.pending)
+        assertEquals(
+            ArtifactChatReturn(
+                "art-1",
+                revision = rev1,
+                openingFocus = "link:chat",
+                chatUnavailable = false,
+            ),
+            state.pending,
+        )
 
         assertTrue(state.completeReturn(linkOrigin, chatUnavailable = true))
-        assertEquals(ArtifactChatReturn("art-1", rev1, "link:chat", true), state.pending)
+        assertEquals(
+            ArtifactChatReturn(
+                "art-1",
+                revision = rev1,
+                openingFocus = "link:chat",
+                chatUnavailable = true,
+            ),
+            state.pending,
+        )
 
         assertFalse(
             state.completeReturn(null, chatUnavailable = false, fallbackArtifactId = "art-1"),
@@ -172,7 +188,15 @@ internal class WorkspaceNavigationRoutesTest {
         assertNull(state.pending)
 
         assertTrue(state.completeReturn(null, chatUnavailable = true, fallbackArtifactId = "art-1"))
-        assertEquals(ArtifactChatReturn("art-1", null, null, true), state.pending)
+        assertEquals(
+            ArtifactChatReturn(
+                "art-1",
+                revision = null,
+                openingFocus = null,
+                chatUnavailable = true,
+            ),
+            state.pending,
+        )
 
         state.clearPending()
         assertNull(state.pending)
@@ -337,7 +361,14 @@ internal class WorkspaceNavigationRoutesTest {
         val options =
             DefaultModelOptions(
                 listOf(
-                    DefaultModelChoice("gpt-test", "GPT 5.6 Sol", true, emptyList(), null, null),
+                    DefaultModelChoice(
+                        id = "gpt-test",
+                        label = "GPT 5.6 Sol",
+                        canSelect = true,
+                        efforts = emptyList(),
+                        defaultEffort = null,
+                        fastMultiplier = null,
+                    ),
                 ),
             )
         val knownDefaults =
@@ -354,11 +385,11 @@ internal class WorkspaceNavigationRoutesTest {
             ComposerState(ComposerJournal(format = 5, entries = mapOf(target.key to entry)))
         fun picker(defaults: DefaultModelState, state: ComposerState) =
             ChatModelPickerState(
-                defaults,
-                null,
-                state.draftModel(target),
-                state.displaysDraftModel(target),
-                state.canEditDraftModel(target),
+                defaults = defaults,
+                conversation = null,
+                draft = state.draftModel(target),
+                draftReady = state.displaysDraftModel(target),
+                draftEditable = state.canEditDraftModel(target),
             )
 
         val overrideState =
