@@ -6201,6 +6201,7 @@
         "invitationSent": "Invitation sent to {{email}}",
         "invitationUnavailable": "This invitation is no longer available.",
         "left": "You have left the workspace",
+        "logoRejected": "This image cannot be used as a workspace logo. Choose another image.",
         "memberRemoved": "Removed {{email}}",
         "membershipRequestAccepted": "Membership request accepted",
         "membershipRequestRejected": "Membership request rejected",

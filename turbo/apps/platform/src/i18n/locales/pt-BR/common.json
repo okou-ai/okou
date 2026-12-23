@@ -6259,6 +6259,7 @@
         "invitationSent": "Convite enviado para {{email}}",
         "invitationUnavailable": "Este convite não está mais disponível.",
         "left": "Você saiu do espaço de trabalho",
+        "logoRejected": "Esta imagem não pode ser usada como logo. Escolha outra imagem.",
         "memberRemoved": "{{email}} removido",
         "membershipRequestAccepted": "Solicitação de entrada aceita",
         "membershipRequestRejected": "Solicitação de entrada rejeitada",

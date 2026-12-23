@@ -4,7 +4,7 @@ import { orgLogoContract } from "@okouai/api-contracts/contracts/org-logo";
 import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { request$ } from "../context/hono";
-import { clerk$ } from "../external/clerk";
+import { clerk$, isClerkOrganizationLogoRejected } from "../external/clerk";
 import { settle } from "../utils";
 import type { RouteEntry } from "../route-entry";
 
@@ -20,10 +20,10 @@ const orgLogoNotFound = Object.freeze({
   }),
 });
 
-function orgLogoBadRequest(message: string) {
+function orgLogoBadRequest(message: string, code = "BAD_REQUEST") {
   return {
     status: 400 as const,
-    body: { error: { message, code: "BAD_REQUEST" } },
+    body: { error: { message, code } },
   };
 }
 
@@ -128,6 +128,12 @@ const postOrgLogoInner$ = command(async ({ get }, signal: AbortSignal) => {
   signal.throwIfAborted();
 
   if (!result.ok) {
+    if (isClerkOrganizationLogoRejected(result.error)) {
+      return orgLogoBadRequest(
+        "This image cannot be used as a workspace logo. Choose another image.",
+        "WORKSPACE_LOGO_REJECTED",
+      );
+    }
     if (isOrgLookupNotFound(result.error)) {
       return orgLogoNotFound;
     }

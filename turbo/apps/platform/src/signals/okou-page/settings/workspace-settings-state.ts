@@ -467,6 +467,8 @@ const uploadOrgLogo$ = command(
         fetchOptions: { signal },
       }),
       [200],
+      signal,
+      { expectedErrors: { 400: ["WORKSPACE_LOGO_REJECTED"] } },
     );
     signal.throwIfAborted();
   },

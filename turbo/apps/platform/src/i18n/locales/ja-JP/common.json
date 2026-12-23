@@ -6171,6 +6171,7 @@
         "invitationSent": "招待状が {{email}} に送信されました",
         "invitationUnavailable": "この招待はもう利用できません。",
         "left": "ワークスペースを離れました",
+        "logoRejected": "この画像はロゴに使用できません。別の画像を選んで再度保存してください。",
         "memberRemoved": "{{email}} を削除しました",
         "membershipRequestAccepted": "メンバーシップリクエストを受け付けました",
         "membershipRequestRejected": "メンバーシップリクエストが拒否されました",

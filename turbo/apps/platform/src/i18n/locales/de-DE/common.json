@@ -6201,6 +6201,7 @@
         "invitationSent": "Einladung gesendet an {{email}}",
         "invitationUnavailable": "Diese Einladung ist nicht mehr verfügbar.",
         "left": "Sie haben den Arbeitsbereich verlassen",
+        "logoRejected": "Dieses Bild lässt sich nicht als Logo verwenden. Wähle ein anderes Bild.",
         "memberRemoved": "{{email}} entfernt",
         "membershipRequestAccepted": "Mitgliedsantrag angenommen",
         "membershipRequestRejected": "Antrag auf Mitgliedschaft abgelehnt",

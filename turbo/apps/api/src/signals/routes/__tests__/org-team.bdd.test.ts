@@ -7,6 +7,7 @@ import { slackConnectRoutes } from "../slack-connect";
 import { expectApiError, type ApiTestUser } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
+import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
 import { createRouteMocks } from "./helpers/route-test";
 import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
 
@@ -307,6 +308,60 @@ describe("org-team.bdd", () => {
     expectApiError(uploadForbidden.body);
     expect(uploadForbidden.body.error.message).toBe("Access denied");
   });
+
+  it("asks the admin to replace a rejected logo without exposing Clerk details", async () => {
+    const api = createAuthOrgBddApi(context);
+    const admin = api.user({ orgRole: "org:admin" });
+    context.mocks.clerk.organizations.updateOrganizationLogo.mockRejectedValue(
+      new ClerkTransportTestError(400, [
+        { code: "request_body_invalid", message: "Rejected private-logo.png" },
+      ]),
+    );
+
+    const response = await api.requestUploadOrgLogo(
+      admin,
+      logoFormData(
+        new Uint8Array([137, 80, 78, 71]),
+        "private-logo.png",
+        "image/png",
+      ),
+      [400],
+    );
+    expect(response.body).toStrictEqual({
+      error: {
+        code: "WORKSPACE_LOGO_REJECTED",
+        message:
+          "This image cannot be used as a workspace logo. Choose another image.",
+      },
+    });
+  });
+
+  it.each([
+    [400, "unexpected_error"],
+    [503, "service_unavailable"],
+  ] as const)(
+    "keeps unexpected Clerk logo errors visible (%i %s)",
+    async (status, code) => {
+      const api = createAuthOrgBddApi(context);
+      const admin = api.user({ orgRole: "org:admin" });
+      context.mocks.clerk.organizations.updateOrganizationLogo.mockRejectedValue(
+        new ClerkTransportTestError(status, [
+          { code, message: "Upload failed" },
+        ]),
+      );
+
+      const response = await api.requestUploadOrgLogo(
+        admin,
+        logoFormData(
+          new Uint8Array([137, 80, 78, 71]),
+          "brand.png",
+          "image/png",
+        ),
+        [500],
+      );
+      expect(response.body).toStrictEqual({ error: "Internal server error" });
+    },
+  );
 
   it("org-team.bdd-003 (1/2) maps no-org update, admin rename, and admin leave failure arms", async () => {
     const api = createAuthOrgBddApi(context);

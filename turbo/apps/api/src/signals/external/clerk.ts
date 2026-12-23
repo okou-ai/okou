@@ -657,6 +657,15 @@ export function isClerkResourceNotFound(error: unknown): boolean {
   return isClerkAPIResponseError(error) && error.status === 404;
 }
 
+export function isClerkOrganizationLogoRejected(error: unknown): boolean {
+  return (
+    isClerkAPIResponseError(error) &&
+    error.status === 400 &&
+    error.errors.length === 1 &&
+    error.errors[0]?.code === "request_body_invalid"
+  );
+}
+
 export function hasClerkMembershipQuotaError(
   errors: readonly { readonly code: string }[],
 ): boolean {

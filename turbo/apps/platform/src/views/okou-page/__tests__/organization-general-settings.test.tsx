@@ -103,6 +103,47 @@ test("org-general-tab-006 A rejected rename keeps the draft available for retry"
   expect(field).toHaveValue("New Name");
   await expect(action("Save changes")).resolves.toBeEnabled();
 });
+test("A rejected workspace logo explains how to retry and keeps the rename draft", async () => {
+  context.mocks.browser.imageDimensions([
+    { width: 256, height: 256 },
+    { width: 256, height: 256 },
+  ]);
+  context.mocks.api(orgLogoContract.post, ({ body, respond }) => {
+    const file = body.get("file");
+    if (file instanceof File && file.name === "replacement.png") {
+      return respond(200, { logoUrl: logo, hasImage: true });
+    }
+    return respond(400, {
+      error: { code: "WORKSPACE_LOGO_REJECTED", message: "Logo rejected" },
+    });
+  });
+  const field = await general();
+  const panel = screen.getByRole("dialog");
+  const upload = within(panel).getByLabelText("Upload logo");
+  await fill(field, "New Name");
+  await userEvent.upload(
+    upload,
+    new File(["original"], "original.png", { type: "image/png" }),
+  );
+  click(await action("Save changes", panel));
+  await expect(
+    screen.findByText(
+      "This image cannot be used as a workspace logo. Choose another image.",
+    ),
+  ).resolves.toBeInTheDocument();
+  expect(field).toHaveValue("New Name");
+  await expect(action("Save changes", panel)).resolves.toBeEnabled();
+
+  await userEvent.upload(
+    upload,
+    new File(["replacement"], "replacement.png", { type: "image/png" }),
+  );
+  click(await action("Save changes", panel));
+  await expect(
+    screen.findByText("Workspace updated"),
+  ).resolves.toBeInTheDocument();
+  expect(field).toHaveValue("New Name");
+});
 test("org-general-tab-008 Invalid logo files leave the published workspace image in place", async () => {
   existingLogo();
   context.mocks.browser.imageDimensions([

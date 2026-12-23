@@ -31,6 +31,11 @@ function localizedApiError(code: string): string | undefined {
         return $.settings.workspace.toasts.invitationRevokeRateLimited;
       });
     }
+    case "WORKSPACE_LOGO_REJECTED": {
+      return i18n.t(($) => {
+        return $.settings.workspace.toasts.logoRejected;
+      });
+    }
     case CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.AUTHENTICATION_RESPONSE_INVALID: {
       return i18n.t(($) => {
         return $.connectors.custom.connect.errors.authenticationResponseInvalid;

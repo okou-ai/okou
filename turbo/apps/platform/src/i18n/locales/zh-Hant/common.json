@@ -6171,6 +6171,7 @@
         "invitationSent": "邀請已傳送至{{email}}",
         "invitationUnavailable": "此邀請已失效。",
         "left": "你已退出該工作區",
+        "logoRejected": "這張圖片無法用作工作區標識。請換一張圖片後重新儲存。",
         "memberRemoved": "已移除{{email}}",
         "membershipRequestAccepted": "已透過加入申請",
         "membershipRequestRejected": "已拒絕加入申請",

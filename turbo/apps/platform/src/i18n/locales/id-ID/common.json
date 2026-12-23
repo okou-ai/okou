@@ -6171,6 +6171,7 @@
         "invitationSent": "Undangan dikirim ke {{email}}",
         "invitationUnavailable": "Undangan ini sudah tidak tersedia.",
         "left": "Anda telah meninggalkan ruang kerja",
+        "logoRejected": "Gambar ini tidak dapat digunakan sebagai logo. Pilih gambar lain.",
         "memberRemoved": "{{email}} dihapus",
         "membershipRequestAccepted": "Permintaan keanggotaan diterima",
         "membershipRequestRejected": "Permintaan keanggotaan ditolak",
