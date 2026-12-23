@@ -189,7 +189,7 @@
     <string name="settings_proactive_loading">Cargando servicios proactivos</string>
     <string name="settings_proactive_needs_timezone">Selecciona una zona horaria para programar el envío.</string>
     <string name="settings_proactive_read_failed">No se puede cargar este ajuste en este momento.</string>
-    <string name="settings_proactive_refresh_failed">No se pudo sincronizar. Se muestra el último ajuste confirmado.</string>
+    <string name="settings_refresh_failed">No se pudo sincronizar. Se muestra el último ajuste confirmado.</string>
     <string name="settings_proactive_preparing">Preparando la programación…</string>
     <string name="settings_proactive_schedule_failed">Se guardó tu elección. Revisa la programación.</string>
     <string name="settings_morning_brief">Resumen matutino</string>

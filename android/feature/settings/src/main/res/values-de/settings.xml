@@ -187,7 +187,7 @@
     <string name="settings_proactive_loading">Proaktive Dienste werden geladen</string>
     <string name="settings_proactive_needs_timezone">Wähle eine Zeitzone, um den Versand zu planen.</string>
     <string name="settings_proactive_read_failed">Diese Einstellung kann gerade nicht geladen werden.</string>
-    <string name="settings_proactive_refresh_failed">Synchronisierung fehlgeschlagen. Die zuletzt bestätigte Einstellung wird angezeigt.</string>
+    <string name="settings_refresh_failed">Synchronisierung fehlgeschlagen. Die zuletzt bestätigte Einstellung wird angezeigt.</string>
     <string name="settings_proactive_preparing">Zeitplan wird vorbereitet …</string>
     <string name="settings_proactive_schedule_failed">Deine Auswahl wurde gespeichert. Prüfe den Zeitplan.</string>
     <string name="settings_morning_brief">Morgenbriefing</string>

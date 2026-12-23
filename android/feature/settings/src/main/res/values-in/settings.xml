@@ -185,7 +185,7 @@
     <string name="settings_proactive_loading">Memuat layanan proaktif</string>
     <string name="settings_proactive_needs_timezone">Pilih zona waktu untuk menjadwalkan pengiriman.</string>
     <string name="settings_proactive_read_failed">Setelan ini tidak dapat dimuat saat ini.</string>
-    <string name="settings_proactive_refresh_failed">Sinkronisasi gagal. Setelan terakhir yang dikonfirmasi ditampilkan.</string>
+    <string name="settings_refresh_failed">Sinkronisasi gagal. Setelan terakhir yang dikonfirmasi ditampilkan.</string>
     <string name="settings_proactive_preparing">Menyiapkan jadwal…</string>
     <string name="settings_proactive_schedule_failed">Pilihan Anda tersimpan. Periksa jadwalnya.</string>
     <string name="settings_morning_brief">Ringkasan pagi</string>

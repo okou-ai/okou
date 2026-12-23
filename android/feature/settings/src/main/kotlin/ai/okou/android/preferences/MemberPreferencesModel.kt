@@ -7,6 +7,7 @@ import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.nextPaneFeedbackOrder
+import ai.okou.android.settings.SettingsRefreshFailure
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -132,6 +133,7 @@ data class MemberPreferencesState(
     val localTheme: MemberTheme? = null,
     val localColorTheme: MemberColorTheme? = null,
     val savingDebugRun: DebugRunDuration? = null,
+    val debugRunRefreshFailure: SettingsRefreshFailure? = null,
 ) {
     val busy: Boolean
         get() = status == PreferenceStatus.Saving || status == PreferenceStatus.Refreshing
@@ -230,6 +232,7 @@ class MemberPreferencesModel(
     private var readFailures = 0
     private var readRequested = false
     private var debugRunReadRequested = false
+    private var readingDebugRun = false
     private var repairRequested = false
     private var inFlightWrite: PreferenceChange? = null
     private var foreground = false
@@ -293,10 +296,24 @@ class MemberPreferencesModel(
         }
     }
 
-    fun refreshDebugRun() {
+    internal fun refreshDebugRun() {
         if (!current()) return
         debugRunReadRequested = true
         synchronize()
+    }
+
+    internal fun stopDebugRunRefresh() {
+        debugRunReadRequested = false
+        // Leaving the page cancels only the automatic read, never a tap or its readback.
+        if (readingDebugRun && request?.isActive == true) cancelRead()
+        mutable.value.debugRunRefreshFailure?.let(::dismissDebugRunRefreshFailure)
+    }
+
+    internal fun dismissDebugRunRefreshFailure(failure: SettingsRefreshFailure) {
+        val state = mutable.value
+        if (state.debugRunRefreshFailure === failure) {
+            mutable.value = state.copy(debugRunRefreshFailure = null)
+        }
     }
 
     // Each POST starts a new window. Only reads may wait for the shared request slot.
@@ -313,31 +330,36 @@ class MemberPreferencesModel(
                 status =
                     if (duration == null) PreferenceStatus.Refreshing else PreferenceStatus.Saving,
                 savingDebugRun = duration,
+                debugRunRefreshFailure = null,
             )
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
                     if (!current()) return@launch
                     if (syncDebugRun(duration) || !current()) return@launch
+                    if (duration == null) {
+                        mutable.value =
+                            mutable.value.copy(debugRunRefreshFailure = SettingsRefreshFailure())
+                        return@launch
+                    }
                     if (saveNotices.value.none { it.debugRunUnconfirmed }) {
                         saveNotices.value += PreferenceSaveNotice(setOf(PreferenceField.DebugRun))
                     }
-                    if (duration != null) {
-                        // One read serves both this tap and any refresh requested during the write.
-                        debugRunReadRequested = false
-                        mutable.value =
-                            mutable.value.copy(
-                                status = PreferenceStatus.Refreshing,
-                                savingDebugRun = null,
-                            )
-                        syncDebugRun(null)
-                    }
+                    // One read serves both this tap and any refresh requested during the write.
+                    debugRunReadRequested = false
+                    mutable.value =
+                        mutable.value.copy(
+                            status = PreferenceStatus.Refreshing,
+                            savingDebugRun = null,
+                        )
+                    syncDebugRun(null)
                 } finally {
                     mutable.value =
                         mutable.value.copy(status = previousStatus, savingDebugRun = null)
                     finishRequest(checkNotNull(currentCoroutineContext()[Job]), continueSync = true)
                 }
             }
+        readingDebugRun = duration == null
         request = job
         job.start()
     }
@@ -442,6 +464,11 @@ class MemberPreferencesModel(
         if (state.status != PreferenceStatus.Refreshing || repairRequested) return
         readRequested = false
         clearRecovery()
+        cancelRead()
+    }
+
+    private fun cancelRead() {
+        val state = mutable.value
         val status =
             if (state.pending?.isScheduleRepairOnly == true) PreferenceStatus.SaveFailed
             else PreferenceStatus.Ready
@@ -458,6 +485,7 @@ class MemberPreferencesModel(
     private fun finishRequest(job: Job, continueSync: Boolean) {
         if (request !== job) return
         request = null
+        readingDebugRun = false
         if (continueSync || debugRunReadRequested) synchronize()
         scheduleRefresh()
     }

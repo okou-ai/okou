@@ -58,6 +58,11 @@ for workspace readiness or a preference request. Show progress in the tapped
 button. If the change is unconfirmed, show `Couldn’t confirm the run debug
 log cutoff.` and read back the cutoff without repeating the action.
 
+Show automatic refresh failures only on Developer options, keeping the last
+confirmed cutoff visible. Leaving the page clears that feedback and cancels
+pending automatic reads. A submitted tap and its confirmation read can finish
+after navigation.
+
 ## Feature switches
 
 Child page under Developer options (`720dp` cap, shared search bar matching

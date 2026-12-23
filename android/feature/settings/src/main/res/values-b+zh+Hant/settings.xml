@@ -185,7 +185,7 @@
     <string name="settings_proactive_loading">正在載入主動服務</string>
     <string name="settings_proactive_needs_timezone">請先選擇時區以安排傳送。</string>
     <string name="settings_proactive_read_failed">暫時無法載入此設定。</string>
-    <string name="settings_proactive_refresh_failed">同步失敗，正在顯示上次確認的設定。</string>
+    <string name="settings_refresh_failed">同步失敗，正在顯示上次確認的設定。</string>
     <string name="settings_proactive_preparing">正在準備排程…</string>
     <string name="settings_proactive_schedule_failed">設定已儲存，排程需要處理。</string>
     <string name="settings_morning_brief">晨報</string>

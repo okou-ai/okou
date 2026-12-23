@@ -189,7 +189,7 @@
     <string name="settings_proactive_loading">Caricamento dei servizi proattivi</string>
     <string name="settings_proactive_needs_timezone">Scegli un fuso orario per programmare la consegna.</string>
     <string name="settings_proactive_read_failed">Impossibile caricare questa impostazione al momento.</string>
-    <string name="settings_proactive_refresh_failed">Sincronizzazione non riuscita. Viene mostrata l’ultima impostazione confermata.</string>
+    <string name="settings_refresh_failed">Sincronizzazione non riuscita. Viene mostrata l’ultima impostazione confermata.</string>
     <string name="settings_proactive_preparing">Preparazione della pianificazione…</string>
     <string name="settings_proactive_schedule_failed">La scelta è stata salvata. Controlla la pianificazione.</string>
     <string name="settings_morning_brief">Riepilogo del mattino</string>

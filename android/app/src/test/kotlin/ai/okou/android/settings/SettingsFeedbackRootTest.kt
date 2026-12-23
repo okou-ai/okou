@@ -24,6 +24,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasText
 import androidx.test.core.app.ApplicationProvider
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -579,6 +580,28 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
         waitExists(cutoff)
         node(cutoff).performScrollTo().assertIsDisplayed()
         text("5min").assertIsEnabled()
+    }
+
+    @Test
+    fun failedDebugRefreshOnlyShowsOnDeveloperOptions() {
+        app.settings.enabledFeatureSwitches = listOf("_debug")
+        val failRead = AtomicBoolean(false)
+        app.beforePreferenceRead = { if (failRead.get()) throw IOException("offline") }
+        openSettings()
+        await("Developer options")
+        failRead.set(true)
+        openSection("Developer options")
+        val refresh = str(SettingsR.string.settings_refresh_failed)
+        val save = str(SettingsR.string.settings_debug_run_save_failed)
+        awaitShown(refresh)
+        assertMissing(save)
+        failRead.set(false)
+        clickBack()
+        await(str(SettingsR.string.settings_default_model))
+        assertMissing(refresh, save)
+        openSection("Developer options")
+        waitExists(hasText("5min") and isEnabled())
+        assertMissing(refresh, save)
     }
 
     @Test

@@ -355,6 +355,16 @@ fun WorkspaceSettingsFeedback(
                         it::dismissCatalogFailure,
                     )
                 }
+            SettingsDestination.DeveloperOptions ->
+                preferences?.let { member ->
+                    val preferenceState by member.uiState.collectAsStateWithLifecycle()
+                    settingsRefreshError(
+                        snackbar,
+                        preferenceState.debugRunRefreshFailure,
+                        R.string.settings_refresh_failed,
+                        member::dismissDebugRunRefreshFailure,
+                    )
+                }
             SettingsDestination.FeatureSwitches -> {
                 val switchesState by model.featureSwitches.state.collectAsStateWithLifecycle()
                 settingsRefreshError(

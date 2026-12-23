@@ -322,6 +322,7 @@ class MemberPreferencesDebugRunTest {
         val reply = api.stored.copy(debugRunUntil = first)
         val gate = api.holdWrite { reply }
         runStep { model.enableDebugRun(DebugRunDuration.FiveMinutes) }
+        model.stopDebugRunRefresh()
         model.foreground(false)
         api.updateStored { copy(debugRunUntil = latest) }
         model.foreground(true)
@@ -392,6 +393,7 @@ class MemberPreferencesDebugRunTest {
         assertEquals(previous, state.confirmed.debugRunUntil)
         assertTrue(model.notices.value.single().debugRunUnconfirmed)
         assertTrue(state.busy)
+        runStep { model.stopDebugRunRefresh() }
         model.enableDebugRun(DebugRunDuration.SevenDays)
         api.updateStored { copy(debugRunUntil = previous + 1.minutes) }
         complete(read)
@@ -421,9 +423,71 @@ class MemberPreferencesDebugRunTest {
         assertEquals(before, state.confirmed)
         assertEquals(1, api.reads)
         assertEquals(DebugRunDuration.FiveMinutes, api.requests.single().debugRunDuration)
+        assertNull(state.debugRunRefreshFailure)
+    }
+
+    @Test
+    fun automaticDebugFailuresStayOnDeveloperOptionsAndClearOnSuccessOrExit() = check {
+        openForegroundSettings()
+        val before = state.confirmed
+        api.load = { throw offlineError() }
+        runStep { model.refreshDebugRun() }
+        val failure = checkNotNull(state.debugRunRefreshFailure)
+        assertTrue(model.notices.value.isEmpty())
+        assertEquals(before, state.confirmed)
+
+        api.load = { api.stored }
+        runStep { model.refreshDebugRun() }
+        assertNull(state.debugRunRefreshFailure)
+        api.load = { throw offlineError() }
+        runStep { model.refreshDebugRun() }
+        model.dismissDebugRunRefreshFailure(failure)
+        assertNotNull(state.debugRunRefreshFailure)
+        model.stopDebugRunRefresh()
+        assertNull(state.debugRunRefreshFailure)
+        assertTrue(model.notices.value.isEmpty())
+    }
+
+    @Test
+    fun leavingDeveloperOptionsReleasesABlockedReadForTheNextEdit() = check {
+        openForegroundSettings()
+        val gate = CompletableDeferred<Unit>()
+        api.load = {
+            gate.await()
+            throw offlineError()
+        }
+        runStep { model.refreshDebugRun() }
+        assertTrue(state.busy)
+        runStep {
+            model.stopDebugRunRefresh()
+            model.selectTheme(MemberTheme.DARK)
+        }
+        assertEquals(MemberTheme.DARK, state.confirmed.theme)
+        assertFalse(state.busy)
+        complete(gate)
+        assertNull(state.debugRunRefreshFailure)
+        assertTrue(model.notices.value.isEmpty())
+    }
+
+    @Test
+    fun leavingDeveloperOptionsDropsQueuedAndNotYetStartedReads() = check {
+        openForegroundSettings()
+        val gate = api.holdWrite()
+        runStep { model.selectTheme(MemberTheme.DARK) }
+        runStep { model.refreshDebugRun() }
+        model.stopDebugRunRefresh()
+        complete(gate)
+        assertEquals(MemberTheme.DARK, state.confirmed.theme)
+        runStep {
+            model.refreshDebugRun()
+            model.stopDebugRunRefresh()
+        }
+        assertEquals(0, api.reads)
+        assertFalse(state.busy)
 
         runStep { model.refreshDebugRun() }
-        assertTrue(model.notices.value.single().debugRunUnconfirmed)
+        assertEquals(1, api.reads)
+        assertFalse(state.busy)
     }
 
     @Test

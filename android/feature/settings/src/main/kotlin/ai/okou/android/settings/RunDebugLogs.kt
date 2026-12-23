@@ -1,6 +1,5 @@
 package ai.okou.android.settings
 
-import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.OkouActionSurface
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
@@ -10,6 +9,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
 import ai.okou.android.preferences.DebugRunDuration
 import ai.okou.android.preferences.MemberPreferencesModel
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberSystemTimeFormatRevision
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +40,12 @@ import kotlin.time.Instant
 @Composable
 internal fun RunDebugLogs(model: MemberPreferencesModel?) {
     val state = model?.uiState?.collectAsStateWithLifecycle()?.value
-    LaunchedWhileInteractive(model) { model?.refreshDebugRun() }
+    if (model != null && rememberDestinationResumed()) {
+        DisposableEffect(model) {
+            model.refreshDebugRun()
+            onDispose { model.stopDebugRunRefresh() }
+        }
+    }
     SettingsSection(stringResource(R.string.settings_debug_run_title)) {
         SettingsGroup {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -189,7 +189,7 @@
     <string name="settings_proactive_loading">Chargement des services proactifs</string>
     <string name="settings_proactive_needs_timezone">Choisissez un fuseau horaire pour programmer l’envoi.</string>
     <string name="settings_proactive_read_failed">Impossible de charger ce paramètre pour le moment.</string>
-    <string name="settings_proactive_refresh_failed">Échec de la synchronisation. Le dernier paramètre confirmé est affiché.</string>
+    <string name="settings_refresh_failed">Échec de la synchronisation. Le dernier paramètre confirmé est affiché.</string>
     <string name="settings_proactive_preparing">Préparation de la planification…</string>
     <string name="settings_proactive_schedule_failed">Votre choix a été enregistré. Vérifiez la planification.</string>
     <string name="settings_morning_brief">Résumé matinal</string>

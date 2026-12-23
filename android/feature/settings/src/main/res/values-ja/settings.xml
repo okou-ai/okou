@@ -185,7 +185,7 @@
     <string name="settings_proactive_loading">プロアクティブサービスを読み込み中</string>
     <string name="settings_proactive_needs_timezone">配信を予約するにはタイムゾーンを選択してください。</string>
     <string name="settings_proactive_read_failed">現在、この設定を読み込めません。</string>
-    <string name="settings_proactive_refresh_failed">同期できませんでした。最後に確認した設定を表示しています。</string>
+    <string name="settings_refresh_failed">同期できませんでした。最後に確認した設定を表示しています。</string>
     <string name="settings_proactive_preparing">スケジュールを準備中…</string>
     <string name="settings_proactive_schedule_failed">設定を保存しました。スケジュールを確認してください。</string>
     <string name="settings_morning_brief">朝のブリーフィング</string>
