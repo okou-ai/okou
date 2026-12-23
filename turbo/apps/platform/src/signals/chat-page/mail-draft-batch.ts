@@ -447,9 +447,27 @@ function createBatchSummarySignals(batchId: string) {
 }
 
 function createReviewRows(
-  memberDrafts$: State<readonly MailDraftSignals[]>,
+  registry: MailDraftCardSignalsRegistry,
   reviewReader$: Computed<MailReviewReader | null>,
 ) {
+  const memberDrafts$ = state<readonly MailDraftSignals[]>([]);
+  const registerMembers$ = command(
+    ({ get, set }, batch: StoredMailDraftBatch) => {
+      if (get(memberDrafts$).length > 0) {
+        return;
+      }
+      const drafts = batch.drafts.map(({ mailDraftId }) => {
+        const draftHref = `/mail/drafts/${mailDraftId}`;
+        return set(registry.register$, {
+          mailDraftId,
+          href: draftHref,
+          originalUrl: new URL(draftHref, window.location.origin).href,
+        });
+      });
+      set(memberDrafts$, drafts);
+    },
+  );
+
   // One slot per row, so a streamed chunk never copies or invalidates
   // every draft that arrived earlier.
   const entries$ = computed((get) => {
@@ -497,7 +515,7 @@ function createReviewRows(
     });
   });
 
-  return { rowById$, rows$, rememberRows$ };
+  return { memberDrafts$, registerMembers$, rowById$, rows$, rememberRows$ };
 }
 
 function createBatchReviewSignals(
@@ -510,7 +528,6 @@ function createBatchReviewSignals(
     members$,
     commitBatch$,
   } = summary;
-  const memberDrafts$ = state<readonly MailDraftSignals[]>([]);
   const resetReviewSignal$ = resetSignal();
   const reviewReaderState$ = state<MailReviewReader | null>(null);
   const reviewReader$ = computed((get) => {
@@ -519,10 +536,8 @@ function createBatchReviewSignals(
   const reviewStatusesState$ = state<
     ReadonlyMap<string, MailDraftStatus | null>
   >(new Map());
-  const { rowById$, rows$, rememberRows$ } = createReviewRows(
-    memberDrafts$,
-    reviewReader$,
-  );
+  const { memberDrafts$, registerMembers$, rowById$, rows$, rememberRows$ } =
+    createReviewRows(registry, reviewReader$);
   const consumeReviewStream$ = command(
     async ({ get, set }, reader: MailReviewReader, signal: AbortSignal) => {
       for await (const items of reader.items) {
@@ -588,27 +603,31 @@ function createBatchReviewSignals(
   });
 
   const preparePanel$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const request = get(storedBatch$);
-    const batch = await request;
-    signal.throwIfAborted();
-    if (get(storedBatch$) !== request) {
-      return null;
+    const owner = get(members$);
+    // A notice can replace the read while restoring the sidebar from the URL.
+    // Follow the replacement in this session, including when the old read fails.
+    let batch: StoredMailDraftBatch | null;
+    while (true) {
+      const request = get(storedBatch$);
+      const [result] = await Promise.allSettled([request]);
+      signal.throwIfAborted();
+      if (get(members$) !== owner) {
+        return null;
+      }
+      if (get(storedBatch$) !== request) {
+        continue;
+      }
+      if (result.status === "rejected") {
+        throw result.reason;
+      }
+      batch = result.value;
+      break;
     }
     set(commitBatch$, batch);
     if (!batch) {
       return null;
     }
-    if (get(memberDrafts$).length === 0) {
-      const drafts = batch.drafts.map(({ mailDraftId }) => {
-        const draftHref = `/mail/drafts/${mailDraftId}`;
-        return set(registry.register$, {
-          mailDraftId,
-          href: draftHref,
-          originalUrl: new URL(draftHref, window.location.origin).href,
-        });
-      });
-      set(memberDrafts$, drafts);
-    }
+    set(registerMembers$, batch);
     set(registry.subscribe$, signal);
     set(startReview$, signal);
     return batch;
