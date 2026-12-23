@@ -956,7 +956,10 @@ test("opens an independent Git panel connection and reuses it for the patch and 
           }
           if (path === "/v1/fs/git/file") {
             await fileResponse.promise;
-            return { status: 200, body: { text: "newLine" } };
+            return {
+              status: 200,
+              body: { text: "const newLine = '<span>safe</span>';\n" },
+            };
           }
         }
       }
@@ -978,16 +981,20 @@ test("opens an independent Git panel connection and reuses it for the patch and 
     "node-ticket-2",
   ]);
   click(await findFastControl("button", /find\.ts/));
-  await screen.findByText("-oldLine");
+  await expect(screen.findByRole("code")).resolves.toHaveTextContent(
+    "@@ -1 +1 @@ -oldLine +newLine",
+  );
   const selection = new URLSearchParams(location.search);
   expect(selection.get("pnl_gitFile")).toBe("src/find.ts");
   expect(selection.get("pnl_gitKind")).toBe("unstaged");
   expect(selection.get("pnl_gitView")).toBe("diff");
   click(await findFastControl("radio", "File"));
   expect(new URLSearchParams(location.search).get("pnl_gitView")).toBe("file");
-  expect(screen.queryByText(/-oldLine/)).toBeNull();
+  expect(screen.queryByText(/oldLine/)).toBeNull();
   fileResponse.resolve();
-  await screen.findByText("newLine");
+  const source = await screen.findByRole("code");
+  expect(source).toHaveTextContent("const newLine = '<span>safe</span>';");
+  expect(within(source).getByText("const")).toBeInTheDocument();
   const divider = await screen.findByRole("separator", {
     name: "Resize changed files list",
   });
@@ -1001,7 +1008,7 @@ test("opens an independent Git panel connection and reuses it for the patch and 
   const file = await findFastControl("button", /find\.ts/);
   expect(screen.queryByText("newLine")).toBeNull();
   click(file);
-  await screen.findByText("-oldLine");
+  await screen.findByText("oldLine");
   await expect(
     screen.findByRole("separator", { name: "Resize changed files list" }),
   ).resolves.toHaveAttribute("aria-valuenow", "43");
@@ -1188,7 +1195,7 @@ test("message sync keeps the selected diff visible until the refreshed patch arr
   expect(summary.queryByText("−0")).not.toBeInTheDocument();
   click(await findFastControl("button", "Search changes"));
   click(await findFastControl("button", /index\.ts/));
-  await screen.findByText("+firstEdit");
+  await screen.findByText("firstEdit");
   chatEvents.push({
     ...chatEvents[0]!,
     seqId: 2,
@@ -1213,9 +1220,9 @@ test("message sync keeps the selected diff visible until the refreshed patch arr
   await summary.findByText("+23");
   expect(summary.getByText("−12")).toBeInTheDocument();
   await findFastControl("button", /other\.ts/);
-  expect(screen.getByText("+firstEdit")).toBeInTheDocument();
+  expect(screen.getByText("firstEdit")).toBeInTheDocument();
   refreshedPatch.resolve();
-  await screen.findByText("+afterSync");
+  await screen.findByText("afterSync");
   expect(requests).not.toContain("/v1/fs/git/file");
 });
 

@@ -891,9 +891,6 @@ importers:
       dequal:
         specifier: 2.0.3
         version: 2.0.3
-      diff:
-        specifier: 8.0.4
-        version: 8.0.4
       dompurify:
         specifier: 3.5.0
         version: 3.5.0

@@ -3,7 +3,7 @@ import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
 import { gitPanelReader$, type GitStatus, type Reader } from "./project-git.ts";
 
 import { command, computed, state } from "ccstate";
-import { parsePatch } from "diff";
+import { createCodeBlockTree } from "../../lib/markdown/pipeline.ts";
 import { object, string } from "zod";
 import { resetSignal } from "../utils.ts";
 
@@ -19,17 +19,6 @@ export function hasChange(status: GitStatus, choice: FileChoice) {
   });
 }
 const textSchema = object({ text: string() });
-function parseHunks(text: string) {
-  // Avoid creating thousands of DOM nodes for a single large patch.
-  if (text.split("\n", 5001).length > 5000) {
-    return [];
-  }
-  return parsePatch(text).flatMap((patch) => {
-    return patch.hunks;
-  });
-}
-export type GitHunks = ReturnType<typeof parseHunks>;
-
 export const gitSelection$ = computed((get): FileChoice | null => {
   const params = get(panelSearchParams$);
   const file = params.get("pnl_gitFile");
@@ -103,5 +92,8 @@ export const gitDetail$ = computed(async (get) => {
     return null;
   }
   const { text } = textSchema.parse(result);
-  return { text, hunks: choice.raw ? [] : parseHunks(text) };
+  const language = choice.raw
+    ? /\.([a-z0-9_+-]+)$/iu.exec(choice.file)?.[1]
+    : "diff";
+  return { tree: text ? createCodeBlockTree(text, language) : null };
 });
