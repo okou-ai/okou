@@ -87,14 +87,25 @@ fun rememberPaneReadFeedback(
     if (retainOrders != null) {
         SideEffect { if (interactive) announcements.retain(retainOrders) }
     }
+    PaneReadFeedback(snackbar, announcements, notices, extraErrors)
+    WorkspaceFeedbackTimeout(snackbar)
+    return snackbar
+}
+
+/** Present read errors on a pane whose host and timeout outlive its loaded content. */
+@Composable
+fun PaneReadFeedback(
+    snackbar: SnackbarHostState,
+    announcements: PaneReadAnnouncements,
+    notices: List<PaneReadNotice>,
+    extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?>,
+) {
     announcements.RetireOnExit(notices.map { it.order })
     PaneFeedback(
         notices.mapNotNull { paneReadError(it.order, it.message, announcements, snackbar) } +
             extraErrors(snackbar),
         snackbar = snackbar,
     )
-    WorkspaceFeedbackTimeout(snackbar)
-    return snackbar
 }
 
 @Composable

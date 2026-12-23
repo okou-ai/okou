@@ -13,6 +13,7 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.PaneReadSnackbarHost
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.WorkspaceDetailTopBar
@@ -25,8 +26,8 @@ import ai.okou.android.formatRemainingDuration
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentReadSkeleton
-import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberExpiryClock
+import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.searchClearAction
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -51,7 +52,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -108,8 +108,7 @@ internal fun ConnectorPermissionsScreen(
             state.permissions.notice().takeIf { ready },
             state.permissionGrants.notice().takeIf { ready && !readOnly },
         )
-    val resumed = rememberDestinationResumed()
-    SideEffect { if (resumed) announcements.retain(notices.map { it.order }) }
+    val snackbar = rememberPaneReadFeedback(announcements, notices)
 
     fun close() {
         if (saving) return
@@ -175,7 +174,7 @@ internal fun ConnectorPermissionsScreen(
                     change = { permissions, choice ->
                         model?.editPermissions(permissions, choice)
                     },
-                    readFeedback = { ConnectorReadFeedbackHost(notices, announcements) },
+                    readFeedback = { PaneReadSnackbarHost(snackbar) },
                     footer =
                         if (!editable) null
                         else
@@ -215,6 +214,10 @@ internal fun ConnectorPermissionsScreen(
                         )
                     }
                 }
+                PaneReadSnackbarHost(
+                    snackbar,
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                )
             }
         }
     }

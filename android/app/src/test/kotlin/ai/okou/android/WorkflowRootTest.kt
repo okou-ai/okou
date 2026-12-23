@@ -2084,10 +2084,43 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         assertEquals(24.dp, errorBounds.top - paneBounds.top)
         assertEquals(20.dp, errorBounds.left - paneBounds.left)
         assertEquals(20.dp, paneBounds.right - errorBounds.right)
+        tapUnavailableWorkspaceNotification()
+        val failure = str(R.string.auth_switch_workspace_failed)
+        awaitNode(hasText(failure) and hasAnyAncestor(hasTestTag("connector-detail")))
+            .assertIsDisplayed()
+        error.assertIsDisplayed()
         desc("Back").performClick()
         waitFor("View connections")
+        text(failure).assertDoesNotExist()
         subject.assertTextContains("Release summary")
         tag("workflow_save").assertIsNotEnabled()
+    }
+
+    @Test
+    fun switchFailureKeepsItsDeadlineWhenConnectorPermissionsLoad() {
+        openAddAutomation()
+        selectGmailTrigger()
+        awaitText("View connections").performClick()
+        val permissions = awaitText("Permissions")
+        val requested = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        app.connectorFixture.firewallCatalogStarted = requested
+        app.connectorFixture.firewallCatalogGate = release
+        releaseLatches(release) {
+            permissions.performScrollTo().performClick()
+            await { requested.count == 0L }
+            tapUnavailableWorkspaceNotification()
+            val failure = hasText(str(R.string.auth_switch_workspace_failed))
+            val inPermissions =
+                failure and hasAnyAncestor(hasTestTag("connector-permissions-screen"))
+            awaitNode(inPermissions).assertIsDisplayed()
+            advance(2_000)
+            release.countDown()
+            waitForTag("connector-permissions-list")
+            node(inPermissions).assertIsDisplayed()
+            advance(3_500)
+            node(failure).assertDoesNotExist()
+        }
     }
 
     @Test

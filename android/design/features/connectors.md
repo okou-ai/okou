@@ -51,6 +51,9 @@ built-in service has firewall rules; omitted for custom connectors), and
 primary account action (`Connect account` for first account, `Add account`
 thereafter). Direct opens from a workflow use
 [250ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back).
+Keep [notification switch failures](notifications.md#tap-routing-and-tray-sync)
+in the open detail or Permissions pane, including while content is loading
+or unavailable. Returning to the workflow dismisses that pane's Snackbar.
 
 | Region                 | Specification                                                                                                                                                                                                                                                                  |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
