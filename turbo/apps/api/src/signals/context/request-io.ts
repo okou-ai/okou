@@ -84,7 +84,8 @@ export function runInvocation<T>(
   work: () => Promise<T>,
   admit: (
     jobs: readonly ApiContinuation[],
-    wake?: WakeApiTask,
+    wake: WakeApiTask | undefined,
+    deadline: AbortSignal,
   ) => Promise<void>,
   wake?: WakeApiTask,
   onComplete?: (metrics: InvocationMetrics) => Promise<void> | undefined,
@@ -103,7 +104,9 @@ export function runInvocation<T>(
         const [published] = await Promise.all([
           settleIncludingAbort(async () => {
             if (jobs.length) {
-              await admit(jobs, wake);
+              // A committed mutation still needs its follow-up after a
+              // disconnect. Give each nonempty batch an independent deadline.
+              await admit(jobs, wake, AbortSignal.timeout(10_000));
             }
           }),
           io.drain(),

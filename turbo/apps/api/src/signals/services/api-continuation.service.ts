@@ -3,7 +3,6 @@ import { command } from "ccstate";
 import { and, asc, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import {
   continuationSchema,
-  type ApiContinuation,
   type WakeApiTask,
 } from "../../lib/api-continuation";
 import { logger } from "../../lib/log";
@@ -14,10 +13,10 @@ import { writeDb$ } from "../external/db";
 import { settle, settleIncludingAbort } from "../utils";
 import { configureChatRunFinishedEventDispatcher$ } from "./chat-run-finished-event-registration.service";
 import { decryptSecretValue } from "./crypto.utils";
+import { persistContinuations$ } from "./api-continuation-admission";
 import {
   envelope,
   operationKey,
-  sealContinuation,
   singleAttemptKinds,
 } from "./api-continuation-input";
 import { dispatchContinuation$ } from "./api-continuation-dispatch.service";
@@ -26,18 +25,6 @@ const L = logger("api-continuation");
 const kinds = continuationSchema.options.map((shape) => {
   return shape.shape.kind.value;
 });
-
-export const persistContinuations$ = command(
-  async ({ set }, jobs: readonly ApiContinuation[], signal: AbortSignal) => {
-    signal.throwIfAborted();
-    const values = jobs.map(sealContinuation);
-    return await set(writeDb$)
-      .insert(apiTasks)
-      .values(values)
-      .onConflictDoNothing({ target: [apiTasks.kind, apiTasks.taskKey] })
-      .returning({ id: apiTasks.taskKey });
-  },
-);
 
 /** Wake an already committed task. The scheduled scan owns a missed wake. */
 export async function wakeContinuation(id: string, wake?: WakeApiTask) {
@@ -60,13 +47,10 @@ export async function wakeContinuation(id: string, wake?: WakeApiTask) {
   }
 }
 
-export async function admitContinuations(
-  persist: (signal: AbortSignal) => Promise<readonly { id: string }[]>,
+export async function wakeAdmittedContinuations(
+  rows: readonly { id: string }[],
   wake?: WakeApiTask,
 ) {
-  // A committed mutation needs its follow-up even after a disconnect. Give
-  // the insert its own deadline, but keep it on the invocation's graph.
-  const rows = await persist(AbortSignal.timeout(10_000));
   await Promise.all(
     rows.map(({ id }) => {
       return wakeContinuation(id, wake);
@@ -164,10 +148,9 @@ const consume$ = command(
           set(configureChatRunFinishedEventDispatcher$);
           await set(dispatchContinuation$, stored.input, signal);
         },
-        (jobs) => {
-          return admitContinuations((deadline) => {
-            return set(persistContinuations$, jobs, deadline);
-          }, wake);
+        async (jobs, taskWake, deadline) => {
+          const rows = await set(persistContinuations$, jobs, deadline);
+          await wakeAdmittedContinuations(rows, taskWake);
         },
         wake,
       ),

@@ -15,6 +15,7 @@ import type { ContentfulStatusCode, StatusCode } from "hono/utils/http-status";
 import type { ApiContinuation } from "../../lib/api-continuation";
 import { monotonicNow, now } from "../../lib/time";
 import { logger } from "../../lib/log";
+import { persistContinuations$ } from "../services/api-continuation-admission";
 import { initHono$, startApiInvocation$, type RequestBodyPolicy } from "./hono";
 import { requestValidation$ } from "./request";
 import { setRootSignal$ } from "./root";
@@ -58,10 +59,6 @@ declare module "hono" {
 }
 
 interface HonoSignalHandlerOptions {
-  readonly persistContinuations$: Command<
-    ReturnType<PersistContinuations>,
-    Parameters<PersistContinuations>
-  >;
   readonly requestBodyPolicy?: RequestBodyPolicy;
   readonly responseTransforms?: readonly ClientResponseTransform[];
   readonly initializeServices$: Command<void, []>;
@@ -155,7 +152,6 @@ export function honoSignalHandler(
   getSignal: () => AbortSignal,
   {
     initializeServices$,
-    persistContinuations$,
     responseTransforms = [],
     requestBodyPolicy,
 
