@@ -3,8 +3,8 @@
 
 From the checkout root, pass the private Xcode and SwiftLint cache directories.
 RUNNER_TEMP must be job-owned on the same volume, with toolchain.json captured
-and IOS_TEST_DESTINATION already booted. Leave the unsigned archive, package
-and lint inputs in RUNNER_TEMP. Only an isolated simulator failure can propagate exit 70.
+and IOS_TEST_DESTINATION already booted. Leave the package and lint inputs
+in RUNNER_TEMP. Only an isolated simulator failure can propagate exit 70.
 """
 
 import hashlib
@@ -20,21 +20,20 @@ from pathlib import Path
 LOCK = Path(
     "ios/Okou.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 )
-ROOTS = ("okou-ios-ci", "okou-ios-promotion")
+BUILD_ROOT = "okou-ios-ci"
 CACHES = ("SourcePackages", "DerivedData/CompilationCache.noindex")
 
 
 def move_caches(source, destination, *, include_sources=True):
-    for root in ROOTS:
-        for entry in CACHES:
-            if entry == "SourcePackages" and not include_sources:
-                continue
-            src = source / root / entry
-            dst = destination / root / entry
-            if src.resolve() != src or dst.resolve() != dst or not src.is_dir():
-                raise ValueError(f"Unexpected cache path: {entry}")
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            src.rename(dst)
+    for entry in CACHES:
+        if entry == "SourcePackages" and not include_sources:
+            continue
+        src = source / BUILD_ROOT / entry
+        dst = destination / BUILD_ROOT / entry
+        if src.resolve() != src or dst.resolve() != dst or not src.is_dir():
+            raise ValueError(f"Unexpected cache path: {entry}")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        src.rename(dst)
 
 
 def restore(cache, temp, key):
@@ -64,24 +63,22 @@ def restore(cache, temp, key):
     # packages. Re-resolve from the pins after a move, even with the same lock.
     same_paths = record["checkout"] == str(Path.cwd()) and record["temp"] == str(temp)
     if same_paths:
-        for root in ROOTS:
-            subprocess.run(
-                [
-                    sys.executable,
-                    "ios/scripts/prepare-package-sources.py",
-                    "--check-cache",
-                    LOCK,
-                    previous / root,
-                ],
-                check=True,
-            )
+        subprocess.run(
+            [
+                sys.executable,
+                "ios/scripts/prepare-package-sources.py",
+                "--check-cache",
+                LOCK,
+                previous / BUILD_ROOT,
+            ],
+            check=True,
+        )
     move_caches(previous, temp, include_sources=same_paths)
     print("Restored local Xcode compilation caches", flush=True)
     return same_paths
 
 
 def prepare_sources(temp, warm):
-    # Both Xcode invocations use system Git and the same job-local mirrors.
     sources = subprocess.check_output(
         [sys.executable, "ios/scripts/prepare-package-sources.py", LOCK, temp],
         text=True,
@@ -91,8 +88,6 @@ def prepare_sources(temp, warm):
         IOS_PACKAGE_SOURCES_DIR=sources,
         IOS_SWIFTPM_CACHE_HIT=str(warm).lower(),
         IOS_BUILD_CACHE_ENABLED="true",
-        IOS_ARCHIVE_CACHE_ENABLED="true",
-        IOS_ARCHIVE_DIR=str(temp / "okou-ios-promotion"),
     )
 
 
@@ -111,21 +106,19 @@ def run_producers(temp, warm, lint_cache):
         # Start before installing the app's Git rewrites. SwiftLint has its own pins.
         lint = start("ci-swiftlint", lint_cache)
         prepare_sources(temp, warm)
-        archive = start("build-archive")
         packages = start("ci-package-test")
         build = start("ci-test", "build")
         simulator = None
         if build.wait() == 0:
             simulator = start("ci-test", "run").wait()
         package_status = packages.wait()
-        archive_status = archive.wait()
         lint_status = lint.wait()
         print(
             f"App build={build.returncode} packages={package_status} "
-            f"archive={archive_status} simulator={simulator} lint={lint_status}",
+            f"simulator={simulator} lint={lint_status}",
             flush=True,
         )
-        if build.returncode or package_status or archive_status or lint_status:
+        if build.returncode or package_status or lint_status:
             return 1
         return simulator
     finally:
@@ -147,7 +140,6 @@ def main(cache, lint_cache):
     started = time.monotonic()
     temp = Path(os.environ["RUNNER_TEMP"]).resolve()
     tools = temp / "toolchain.json"
-    archive = temp / "okou-ios-promotion"
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     if (
         commit != os.environ["QUEUE_SHA"]
@@ -156,8 +148,7 @@ def main(cache, lint_cache):
     ):
         raise ValueError("Unexpected queue checkout or cache directory")
     cache = cache.resolve()
-    for root in ROOTS:
-        (temp / root).mkdir()
+    (temp / BUILD_ROOT).mkdir()
     key = hashlib.sha256(tools.read_bytes() + LOCK.read_bytes()).hexdigest()
     warm = restore(cache, temp, key)
     print(f"Local SwiftPM checkouts restored: {warm}", flush=True)
@@ -166,19 +157,18 @@ def main(cache, lint_cache):
     if result:
         return result
 
-    for output in (archive / "inputs.json", temp / "package-inputs.json"):
-        subprocess.run(
-            [
-                sys.executable,
-                "ios/scripts/archive-promotion.py",
-                "inputs",
-                "--toolchain",
-                tools,
-                "--output",
-                output,
-            ],
-            check=True,
-        )
+    subprocess.run(
+        [
+            sys.executable,
+            "ios/scripts/archive-promotion.py",
+            "inputs",
+            "--toolchain",
+            tools,
+            "--output",
+            temp / "package-inputs.json",
+        ],
+        check=True,
+    )
     # The linter is built from protected main. Keep its verified tool across
     # unrelated lockfile changes, cold Xcode caches and failed queue builds.
     new_tool = temp / "next-swiftlint-cache"
