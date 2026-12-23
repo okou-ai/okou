@@ -218,6 +218,72 @@ async function startTestWorker(t, contents, options) {
   return runtime;
 }
 
+test("Worker preserves bundle file modes and the seed instruction digest", async (t) => {
+  const runtime = await startTestWorker(
+    t,
+    `
+      import { Buffer } from "node:buffer";
+      import { entriesSync } from "tar";
+      import { prepareContentBundle } from "@okouai/core/content-bundle";
+      import {
+        SINGLE_AGENT_SEED_INSTRUCTIONS,
+        SINGLE_AGENT_SEED_INSTRUCTIONS_BUNDLE,
+      } from "@okouai/core/seed-instructions";
+      import { prepareWorkflowAttachmentBundle } from "@okouai/core/workflow-attachment-bundle";
+
+      function modes(archive) {
+        const result = {};
+        for (const entry of entriesSync(archive, { strict: true })) {
+          result[entry.path] = entry.mode;
+        }
+        return result;
+      }
+
+      export default {
+        async fetch() {
+          const instructions = {
+            path: "instructions.md",
+            content: Buffer.from(SINGLE_AGENT_SEED_INSTRUCTIONS),
+          };
+          const script = { path: "scripts/run.sh", content: Buffer.from("#!/bin/sh\\n"), mode: 0o755 };
+          const seed = await prepareContentBundle([instructions]);
+          const bundle = await prepareContentBundle([
+            instructions,
+            script,
+            { path: "notes.txt", content: Buffer.from("private"), mode: 0o600 },
+            { path: "SKILL.md", content: Buffer.from("skill"), mode: 0o644 },
+          ]);
+          const attachments = await prepareWorkflowAttachmentBundle(
+            "org_test", crypto.randomUUID(),
+            [{ path: "README.md", content: Buffer.from("readme") }, script],
+          );
+          return Response.json({
+            seed: seed.descriptor,
+            expectedSeed: SINGLE_AGENT_SEED_INSTRUCTIONS_BUNDLE,
+            content: modes(bundle.archive),
+            attachments: modes(attachments.archive),
+          });
+        },
+      };
+    `,
+    { name: "bundle-modes" },
+  );
+  const response = await runtime.dispatchFetch("https://worker.test/");
+  assert.equal(response.status, 200);
+  const { seed, expectedSeed, content, attachments } = await response.json();
+  assert.deepEqual(content, {
+    "instructions.md": 0o600,
+    "notes.txt": 0o600,
+    "SKILL.md": 0o644,
+    "scripts/run.sh": 0o755,
+  });
+  assert.deepEqual(attachments, {
+    "README.md": 0o644,
+    "scripts/run.sh": 0o755,
+  });
+  assert.deepEqual(seed, expectedSeed);
+});
+
 test("Worker resumes user export SHA-256 checkpoints across runtimes", async (t) => {
   const runtime = await startTestWorker(
     t,
