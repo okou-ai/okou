@@ -1630,11 +1630,52 @@ class ComposerWorkflowCatalogTest {
             }
         withWorkflowCatalog(service, file) { catalog ->
             catalog.state.first { it.snapshot != null }
-            catalog.accepted("Inspect /tmp/build.log")
-            catalog.accepted("/release-check /usr/bin/env")
+            catalog.accepted(wireMessage(listOf(textDraftPart("Inspect /tmp/build.log"))))
+            catalog.accepted(wireMessage(listOf(textDraftPart("/release-check /usr/bin/env"))))
         }
         val saved = Json.decodeFromString<ComposerWorkflowSnapshot>(file.readText())
         assertEquals(listOf(releaseWorkflow.id), saved.recent)
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun recordsOnlyCommandsTypedInTheBodyAndQuoteNotes() = runTest {
+        val writes = mutableListOf<List<String>>()
+        var reads = 0
+        val service =
+            WorkflowService(
+                recent = { emptyList() },
+                record = { ids ->
+                    writes += ids
+                    ids
+                },
+            ) {
+                reads++
+                listOf(releaseWorkflow, reviewWorkflow)
+            }
+        val skill =
+            ComposerMentionTarget.WorkspaceSkill(
+                    CHAT_PROJECT,
+                    "release-check",
+                    "release-check/SKILL.md",
+                    "workspace",
+                )
+                .messagePart()
+        val title = ComposerMentionTarget.Artifact(CHAT_PERSONAL, "/release-check").messagePart()
+        val quote =
+            Json.parseToJsonElement(
+                    """{"type":"feedback","quote":"/release-check","note":[$skill,
+                        {"type":"text","text":" /review-changes"}]}""",
+                )
+                .jsonObject
+        withWorkflowCatalog(service) { catalog ->
+            catalog.state.first { it.snapshot != null }
+            catalog.accepted(wireMessage(listOf(skill, textDraftPart(" "), title)))
+            catalog.accepted(wireMessage(listOf(title, textDraftPart("/release-check"), quote)))
+            catalog.accepted(wireMessage(listOf(skill, textDraftPart(" /release-check"))))
+        }
+
+        assertEquals(listOf(listOf(reviewWorkflow.id), listOf(releaseWorkflow.id)), writes)
         assertEquals(1, reads)
     }
 
@@ -1676,7 +1717,7 @@ class ComposerWorkflowCatalogTest {
                     ComposerWorkflowSnapshot(listOf(reviewWorkflow), listOf(reviewWorkflow.id)),
                     catalog.state.value.snapshot,
                 )
-                catalog.accepted("/release-check")
+                catalog.accepted(wireMessage(listOf(textDraftPart("/release-check"))))
                 runCurrent()
             } finally {
                 refreshResponse.complete(listOf(reviewWorkflow, releaseWorkflow))
@@ -1702,7 +1743,7 @@ class ComposerWorkflowCatalogTest {
             }
         withWorkflowCatalog(failingWrite, file) { catalog ->
             catalog.state.first { it.snapshot?.recent == confirmed }
-            catalog.accepted("/release-check")
+            catalog.accepted(wireMessage(listOf(textDraftPart("/release-check"))))
             assertEquals(
                 listOf(releaseWorkflow.id, reviewWorkflow.id),
                 catalog.state
@@ -1822,7 +1863,7 @@ class ComposerWorkflowCatalogTest {
             runCurrent()
             assertEquals(listOf(0L), recentAttempts)
 
-            catalog.accepted("/release-check")
+            catalog.accepted(wireMessage(listOf(textDraftPart("/release-check"))))
             assertEquals(
                 listOf(releaseWorkflow.id),
                 catalog.state

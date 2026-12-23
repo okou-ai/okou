@@ -1,5 +1,16 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.generated.SendRequestVariant1UserMessage
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1 as MessageText
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant10 as Feedback
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant1 as NoteText
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant13 as ArtifactReference
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant14 as FileReference
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant15 as SkillReference
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant17 as ComputerReference
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant2 as ChatReference
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant3 as TemplateReference
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant4 as ProjectReference
 import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowSnapshot
 import ai.okou.android.workflows.WorkflowRepository
@@ -51,7 +62,38 @@ private fun Int.isWorkflowCharacter(): Boolean =
             else -> false
         }
 
-internal fun WorkflowRepository.accepted(text: String) = recordUse(sentWorkflowNames(text))
+internal fun WorkflowRepository.accepted(message: SendRequestVariant1UserMessage) =
+    recordUse(sentWorkflowNames(message))
+
+// The display prompt includes quoted passages and labels such as /skill. Keep each
+// inline reference as a non-whitespace boundary so adjacent text cannot start a command.
+internal fun sentWorkflowNames(message: SendRequestVariant1UserMessage): Set<String> {
+    val single = message.parts.singleOrNull()
+    if (single is MessageText) return sentWorkflowNames(single.text)
+    val text = buildString {
+        for (part in message.parts) {
+            when (part) {
+                is MessageText -> append(part.text)
+                is Feedback -> {
+                    append('\n')
+                    for (item in part.note) {
+                        if (item is NoteText) append(item.text) else append('\uFFFC')
+                    }
+                    append('\n')
+                }
+                is ChatReference -> if (part.runId == null) append('\uFFFC')
+                is TemplateReference,
+                is ProjectReference,
+                is ArtifactReference,
+                is FileReference,
+                is SkillReference,
+                is ComputerReference -> append('\uFFFC')
+                else -> Unit
+            }
+        }
+    }
+    return sentWorkflowNames(text)
+}
 
 // Search can match display names and purposes. Sent commands must match workflowNameSchema.
 private val workflowNamePattern = Regex("[a-z0-9][a-z0-9-]{0,62}[a-z0-9]")

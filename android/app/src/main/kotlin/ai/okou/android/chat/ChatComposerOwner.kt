@@ -2580,7 +2580,7 @@ internal class ChatComposerOwner(
         val userInitiated = userInitiatedEventIds.remove(pending.eventId)
         op.connection.accepted(pending.threadId)
         if (disposition == TextDisposition.Accepted) {
-            op.connection.workflowCatalog?.accepted(pending.send.prompt)
+            op.connection.workflowCatalog?.accepted(pending.send.userMessage)
         }
         if (
             userInitiated &&
@@ -2629,7 +2629,7 @@ internal class ChatComposerOwner(
         else list?.acknowledgeOutgoingActivity(pending.send.chatThreadSortEventId)
         op.connection.accepted(pending.threadId)
         if (disposition == TextDisposition.Accepted) {
-            op.connection.workflowCatalog?.accepted(pending.send.prompt)
+            op.connection.workflowCatalog?.accepted(pending.send.userMessage)
         }
         if (
             userInitiated &&

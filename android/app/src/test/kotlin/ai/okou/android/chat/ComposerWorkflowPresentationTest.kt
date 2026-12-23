@@ -234,7 +234,7 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             // A pending send can repopulate the catalog before UI collection resumes.
             compose.runOnUiThread {
                 picker.read = { listOf(beta) }
-                picker.catalog.accepted("/deploy-beta")
+                picker.catalog.accepted(wireMessage(listOf(textDraftPart("/deploy-beta"))))
             }
             picker.awaitCatalogIdle()
             assertEquals(listOf(beta), picker.catalog.state.value.snapshot?.workflows)
@@ -592,7 +592,9 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
     private fun promoteReview(model: ChatComposerModel) {
         // An earlier accepted send can change the recent ordering during this visit.
         val catalog = checkNotNull(model.workflowCatalog)
-        compose.runOnIdle { catalog.accepted("/review-changes") }
+        compose.runOnIdle {
+            catalog.accepted(wireMessage(listOf(textDraftPart("/review-changes"))))
+        }
         awaitMain {
             catalog.state.value.snapshot?.recent?.firstOrNull() ==
                 ComposerWorkflowApiFixture.ReviewId
