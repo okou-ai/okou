@@ -363,6 +363,7 @@ import { ComposerCapabilityTray } from "./composer-capability-tray.tsx";
 import { RAIL_ITEM_ENTER, railItemEnterDelay } from "./composer-rail.tsx";
 import {
   ModelProviderPicker,
+  useExplicitModelSelectionChange,
   type ModelProviderSelection,
 } from "./components/model-provider-picker.tsx";
 import { ChatFeedbackSelection } from "./chat-feedback-selection.tsx";
@@ -4355,7 +4356,9 @@ function AssistantRecoveryModelPicker({
   recovery,
   thread,
   onSelect,
+  disabled,
 }: {
+  readonly disabled: boolean;
   readonly recovery: AssistantErrorRecovery;
   readonly thread: ChatPanelSignals;
   readonly onSelect: (selection: ModelProviderSelection) => void;
@@ -4378,6 +4381,7 @@ function AssistantRecoveryModelPicker({
     <ModelProviderPicker
       value={modelSelection}
       onChange={handleModelSelection}
+      disabled={disabled}
       placeholder={t(($) => {
         return $.chat.errors.recovery.selectModel;
       })}
@@ -4454,19 +4458,16 @@ function AssistantRecoveryActions({
   thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
   const rootSignal = useGet(rootSignal$);
   const numberFormat = useGet(numberFormat$);
   const [retryLoadable, retry] = useLoadableSet(thread.retryAssistantError$);
   const [resetLoadable, resetAndRetry] = useLoadableSet(
     thread.resetCodexSubscriptionAndRetry$,
   );
-  const [selectModelLoadable, selectModel] = useLoadableSet(
-    thread.composer.model.setModelSelection$,
-  );
+  const { select: selectModel, selecting: selectingModel } =
+    useExplicitModelSelectionChange(thread.composer.model);
   const retrying = retryLoadable.state === "loading";
   const resetting = resetLoadable.state === "loading";
-  const selectingModel = selectModelLoadable.state === "loading";
   const actionsDisabled = retrying || resetting || selectingModel;
   const resetAction = recovery.actions.resetAndTryAgain;
   const continueAction =
@@ -4479,9 +4480,8 @@ function AssistantRecoveryActions({
       <AssistantRecoveryModelPicker
         recovery={recovery}
         thread={thread}
-        onSelect={(selection) => {
-          detach(selectModel(selection, pageSignal), Reason.DomCallback);
-        }}
+        onSelect={selectModel}
+        disabled={actionsDisabled}
       />
       {recovery.actions.tryAgain && (
         <Button

@@ -169,10 +169,9 @@ function useModelSubmenus(
 ): { readonly model: SlashSubmenu; readonly effort: SlashSubmenu } {
   const models = useLastResolved(userModels$);
   const onChange = useModelSelectionChange(composer);
-  const changeModel = useExplicitModelSelectionChange({
-    value: selection,
-    onChange,
-  });
+  const { select: changeModel, selecting } = useExplicitModelSelectionChange(
+    composer.model,
+  );
   const { efforts, effort: currentEffort } = useChatEffort(selection);
   if (selection === null) {
     return { model: { items: [] }, effort: { items: [] } };
@@ -198,14 +197,10 @@ function useModelSubmenus(
             state.selection?.selectedModel ?? null,
             runModel.id,
           ),
-          disabled: !isV2ModelConfigurable(runModel),
+          disabled: selecting || !isV2ModelConfigurable(runModel),
           run: () => {
             leave();
-            changeModel(
-              sameSelectedModel(selection.selectedModel, targetModel)
-                ? selection
-                : { selectedModel: targetModel },
-            );
+            changeModel({ selectedModel: targetModel });
           },
         };
       }),
@@ -216,7 +211,7 @@ function useModelSubmenus(
           id: level,
           label: formatChatEffort(level),
           checked: level === currentEffort,
-          disabled: !configurable,
+          disabled: selecting || !configurable,
           run: () => {
             leave();
             const model = selection.selectedModel;
