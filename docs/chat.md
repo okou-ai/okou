@@ -116,9 +116,8 @@ semantics. Refreshing after missing chunk zero waits for the normal durable
 output. Deltas are never written to the database, IndexedDB, or an event log.
 When a persisted `output.*` or terminal `run.*` (`run.completed`, `run.failed`,
 `run.cancelled`) event arrives, the client clears the thread's preview so an
-abandoned preview cannot take the place of newer replies. The API publishes
-deltas through the shared Ably REST client; publication does not depend on
-frontend subscriptions.
+abandoned preview cannot take the place of newer replies. The Runner publishes
+deltas through Ably's REST API even when no frontend is subscribed.
 
 ### Review Checklist
 
