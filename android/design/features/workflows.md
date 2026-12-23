@@ -64,8 +64,11 @@ visible and manageable with its existing permissions.
   A second copy uses the same unexpired session. Keep Close available during
   a request. Never display the instructions or put them in saved state.
   Show waiting feedback after copy and the names of confirmed imports as
-  they arrive. Refresh the catalog and read results again on return. After
-  expiry keep showing results and offer a new copy. A failed copy leaves the
+  they arrive. Refresh the catalog and read results again on return. A desktop
+  import also refreshes the open directory and active command suggestions
+  after the dialog closes. Recheck command IDs before recording recent use
+  because a private import can override a shared name. After expiry keep
+  showing results and offer a new copy. A failed copy leaves the
   previous results intact. Retry a failed result read without copying again.
   Changing providers, closing or leaving the workspace forgets the selection
   and credential. Reopening starts fresh.

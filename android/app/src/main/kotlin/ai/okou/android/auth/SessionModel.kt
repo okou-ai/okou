@@ -1829,10 +1829,6 @@ class SessionModel(
                             onFailure = { workspaceFailure(ticket, snapshot, it) },
                             onRunAccepted = chats.history::invalidate,
                             commandCache = composerJournal.workflowCacheFile(identity),
-                            importChanges =
-                                realtime.changes.mapNotNull {
-                                    if (it.skillImport || it.resync) Unit else null
-                                },
                         )
                         .also { workflows ->
                             workflows.viewModelScope.launch {
@@ -1840,6 +1836,7 @@ class SessionModel(
                                     workflows.realtimeChanged(
                                         automationThreads = changes.automationThreads,
                                         workflowThreads = changes.workflowThreads,
+                                        skillImport = changes.skillImport,
                                         connectorSlugs = changes.connectorSlugs,
                                         accountAccessChanged = changes.connectorAccountAccess,
                                         resync = changes.resync,

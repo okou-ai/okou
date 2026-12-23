@@ -48,7 +48,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import java.time.LocalDate
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
 import org.junit.Assert.assertFalse
@@ -169,7 +168,7 @@ class WorkflowHostUiTest {
     @Test
     fun importCopiesSensitiveInstructionsAndRetriesResultsWithoutACreate() {
         val service = WorkflowModelTestFixture.Service()
-        val imports = WorkflowImports(service, emptyFlow(), { true }, { throw it }, {})
+        val imports = WorkflowImports(service, { true }, { throw it }, {})
         service.startImport = { importSession("clip") }
         service.results = { error("offline") }
         imports.open()
@@ -201,7 +200,7 @@ class WorkflowHostUiTest {
     fun resumedImportDialogShowsCompletedSkillsEvenAfterUploadExpiry() {
         val service = WorkflowModelTestFixture.Service()
         var now = java.time.Instant.parse("2026-10-01T09:00:00Z")
-        val imports = WorkflowImports(service, emptyFlow(), { true }, { throw it }, {}, { now })
+        val imports = WorkflowImports(service, { true }, { throw it }, {}, { now })
         service.startImport = { importSession("expired", now) }
         service.results = { listOf(service.summary) }
         imports.open()

@@ -11,11 +11,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.onStart
 
 internal data class ImportProgress(
     val provider: Provider = Provider.CLAUDECODE,
@@ -36,7 +33,6 @@ internal data class ImportProgress(
 // Keep the scoped credential out of render state, saved state and diagnostics.
 internal class WorkflowImports(
     private val operations: WorkflowOperations,
-    private val changes: Flow<Unit>,
     private val active: () -> Boolean,
     private val report: (Exception) -> Unit,
     private val changed: () -> Unit,
@@ -45,6 +41,7 @@ internal class WorkflowImports(
     private val mutable = MutableStateFlow<ImportProgress?>(null)
     val progress = mutable.asStateFlow()
     private var session: SkillImportSession? = null
+    private val resultRevision = MutableStateFlow(0L)
 
     fun open(provider: Provider = Provider.CLAUDECODE) {
         if (!active() || mutable.value?.copying == true) return
@@ -101,37 +98,41 @@ internal class WorkflowImports(
         }
     }
 
+    fun invalidateResults() {
+        resultRevision.value++
+    }
+
     // Result reads use member authentication and remain valid after the upload token expires.
     suspend fun observe(id: String) {
         fun valid() = active() && mutable.value?.sessionId == id
-        changes
-            .onStart { emit(Unit) }
-            .conflate()
-            .collect {
-                if (!valid()) return@collect
-                val items =
-                    try {
-                        readWithBoundedRetry(::valid) {
-                            operations.importedSkills(id)
-                        }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        currentCoroutineContext().ensureActive()
-                        if (valid()) {
-                            if (error.isAuthorizationLostFailure()) report(error)
-                            else mutable.value = mutable.value?.copy(resultsFailed = true)
-                        }
-                        return@collect
+        val initial = resultRevision.value
+        resultRevision.collect {
+            if (!valid()) return@collect
+            val items =
+                try {
+                    readWithBoundedRetry(::valid) {
+                        operations.importedSkills(id)
                     }
-                currentCoroutineContext().ensureActive()
-                val state = mutable.value ?: return@collect
-                if (!valid()) return@collect
-                val results = items.associate {
-                    it.id to workflowDisplayTitle(it.name, it.displayName)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    if (valid()) {
+                        if (error.isAuthorizationLostFailure()) report(error)
+                        else mutable.value = mutable.value?.copy(resultsFailed = true)
+                    }
+                    return@collect
                 }
-                mutable.value = state.copy(resultsFailed = false, imported = results)
-                if (results != state.imported) changed()
+            currentCoroutineContext().ensureActive()
+            val state = mutable.value ?: return@collect
+            if (!valid()) return@collect
+            val results = items.associate {
+                it.id to workflowDisplayTitle(it.name, it.displayName)
             }
+            mutable.value = state.copy(resultsFailed = false, imported = results)
+            // Member signals already refresh the catalog. Catch up on entry, resume or retry
+            // when a result arrived without a signal.
+            if (resultRevision.value == initial && results != state.imported) changed()
+        }
     }
 }

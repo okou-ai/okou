@@ -8,8 +8,6 @@ import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -28,6 +26,9 @@ internal fun importSession(id: String, now: Instant = Instant.now()) =
     )
 
 internal class WorkflowImportTest : WorkflowModelTestFixture() {
+    private fun WorkflowTestScope.watch(imports: WorkflowImports, id: String) =
+        scope.backgroundScope.launch { imports.observe(id) }.also { runCurrent() }
+
     @Test
     fun selectionStaysLocalAndCopyReusesOnlyTheCurrentProviderAndVisit() = workflowTest {
         showDirectory()
@@ -101,7 +102,7 @@ internal class WorkflowImportTest : WorkflowModelTestFixture() {
     @Test
     fun expiryAndFailedRenewalKeepResultsUntilNewInstructionsAreCopied() = workflowTest {
         var now = Instant.parse("2026-11-21T10:00:00Z")
-        val imports = WorkflowImports(service, emptyFlow(), { true }, { throw it }, {}, { now })
+        val imports = WorkflowImports(service, { true }, { throw it }, {}, { now })
         var created = 0
         service.startImport = { importSession((++created).toString(), now) }
         imports.open()
@@ -119,7 +120,7 @@ internal class WorkflowImportTest : WorkflowModelTestFixture() {
             assertEquals("2", id)
             listOf(service.summary)
         }
-        imports.observe("2")
+        watch(imports, "2")
         imports.copy { error("clipboard denied") }
         assertEquals("2", imports.progress.value?.sessionId)
         assertEquals(service.summary.displayName, imports.progress.value?.imported?.get(workflowId))
@@ -141,7 +142,7 @@ internal class WorkflowImportTest : WorkflowModelTestFixture() {
         service.startImport = { importSession("valid") }
         imports.copy {}
         service.results = { summaryList }
-        imports.copy { imports.observe("valid") }
+        imports.copy { watch(imports, "valid") }
         assertFalse(checkNotNull(imports.progress.value).copying)
         assertEquals(setOf(workflowId), imports.progress.value?.imported?.keys)
     }
@@ -156,22 +157,20 @@ internal class WorkflowImportTest : WorkflowModelTestFixture() {
             imports.copy {}
             val late = CompletableDeferred<List<WorkflowSummary>>()
             service.results = { late.await() }
-            val stale = scope.launch { imports.observe(Provider.CLAUDECODE.name) }
-            runCurrent()
+            val stale = watch(imports, Provider.CLAUDECODE.name)
             val reads = service.catalogReads
             imports.open(Provider.CODEX)
             imports.copy {}
-            late.complete(summaryList)
-            stale.join()
+            completeAndRun(late, summaryList)
+            stale.cancelAndJoin()
             assertEquals(Provider.CODEX.name, imports.progress.value?.sessionId)
             assertTrue(checkNotNull(imports.progress.value).imported.isEmpty())
             val other = CompletableDeferred<List<WorkflowSummary>>()
             service.results = { other.await() }
-            val pending = scope.launch { imports.observe(Provider.CODEX.name) }
-            runCurrent()
+            val pending = watch(imports, Provider.CODEX.name)
             auth.authorized = false
-            other.complete(summaryList)
-            pending.join()
+            completeAndRun(other, summaryList)
+            pending.cancelAndJoin()
             assertTrue(checkNotNull(imports.progress.value).imported.isEmpty())
             assertEquals(reads, service.catalogReads)
             showDirectory(false)
@@ -180,39 +179,78 @@ internal class WorkflowImportTest : WorkflowModelTestFixture() {
 
     @Test
     fun burstDuringAReadConvergesAndAResumeRecoversAfterFailure() = workflowTest {
-        val changes = MutableSharedFlow<Unit>()
-        var refreshes = 0
-        val imports = WorkflowImports(service, changes, { true }, { throw it }, { refreshes++ })
+        service.catalogRead = { emptyList() }
+        showDirectory()
+        val imports = model.imports
         service.startImport = { importSession("live") }
         val first = CompletableDeferred<List<WorkflowSummary>>()
         service.results = { first.await() }
         imports.open()
         imports.copy {}
-        val watching = scope.launch { imports.observe("live") }
-        try {
-            runCurrent()
-            service.results = { summaryList }
-            repeat(3) { changes.emit(Unit) }
-            first.complete(emptyList())
-            runCurrent()
-            assertEquals(setOf(workflowId), imports.progress.value?.imported?.keys)
-            assertEquals(1, refreshes)
-            service.results = { throw httpError(400) }
-            changes.emit(Unit)
-            runCurrent()
-            assertTrue(checkNotNull(imports.progress.value).resultsFailed)
-            assertEquals(setOf(workflowId), imports.progress.value?.imported?.keys)
-        } finally {
-            watching.cancelAndJoin()
-        }
+        val watching = watch(imports, "live")
         service.results = { summaryList }
-        val resumed = scope.launch { imports.observe("live") }
-        try {
-            runCurrent()
-            assertFalse(checkNotNull(imports.progress.value).resultsFailed)
-            assertEquals(1, refreshes)
-        } finally {
-            resumed.cancelAndJoin()
+        service.catalogRead = { summaryList }
+        repeat(3) { model.realtimeChanged(skillImport = true) }
+        completeAndRun(first, emptyList())
+        assertEquals(setOf(workflowId), imports.progress.value?.imported?.keys)
+        assertEquals(catalogList, ui.catalog)
+        assertEquals(2, service.catalogReads)
+        service.results = { throw httpError(400) }
+        model.realtimeChanged(skillImport = true)
+        runCurrent()
+        assertTrue(checkNotNull(imports.progress.value).resultsFailed)
+        assertEquals(setOf(workflowId), imports.progress.value?.imported?.keys)
+        watching.cancelAndJoin()
+        service.results = { summaryList }
+        watch(imports, "live")
+        assertFalse(checkNotNull(imports.progress.value).resultsFailed)
+        assertEquals(3, service.catalogReads)
+    }
+
+    @Test
+    fun desktopUploadRefreshesTheCatalogAfterDismissalWithoutReadingTheSession() = workflowTest {
+        service.catalogRead = { emptyList() }
+        showDirectory()
+        val imports = model.imports
+        service.startImport = { importSession("desktop") }
+        imports.open()
+        imports.copy {}
+        imports.close()
+        service.results = { throw AssertionError("closed session") }
+        service.catalogRead = { summaryList }
+        model.realtimeChanged(skillImport = true)
+        runCurrent()
+        assertNull(imports.progress.value)
+        assertEquals(catalogList, ui.catalog)
+        assertEquals(listOf(catalogList.single().command), commands)
+        assertEquals(1, service.ruleReads)
+        assertEquals(1, service.connectionReads)
+    }
+
+    @Test
+    fun privateImportOverridesACachedSharedCommandInAnyChat() {
+        for (pickerOpen in listOf(false, true)) {
+            workflowTest {
+                val imported = catalogList.single().command
+                service.commandRead = { listOf(imported.copy(id = "shared")) }
+                val visit = scope.launch { model.repository.showSuggestions("one") }
+                try {
+                    runCurrent()
+                    if (!pickerOpen) visit.cancelAndJoin()
+                    service.commandRead = { listOf(imported) }
+                    model.realtimeChanged(skillImport = true)
+                    runCurrent()
+                    if (pickerOpen) assertEquals(listOf(imported), commands)
+                    else assertEquals(1, service.commandReads)
+                    model.repository.recordUse(setOf(imported.name))
+                    runCurrent()
+                    assertEquals(listOf(listOf(imported.id)), service.usageWrites)
+                    assertEquals(2, service.commandReads)
+                    assertEquals(0, service.catalogReads)
+                } finally {
+                    visit.cancelAndJoin()
+                }
+            }
         }
     }
 
@@ -226,13 +264,14 @@ internal class WorkflowImportTest : WorkflowModelTestFixture() {
         imports.copy {}
         service.results = { summaryList }
         service.catalogRead = { summaryList }
-        imports.observe("new")
+        val watching = watch(imports, "new")
         pending.complete(emptyList())
         runCurrent()
         assertEquals(catalogList, ui.catalog)
         assertEquals(catalogList.map { it.command }, commands)
         service.results = { throw httpError(403) }
-        imports.observe("new")
+        watching.cancelAndJoin()
+        watch(imports, "new")
         assertNull(imports.progress.value)
         assertNull(ui.catalog)
     }

@@ -37,11 +37,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.isActive
@@ -326,7 +324,6 @@ class WorkflowModel(
     private val onFailure: (Exception) -> Unit,
     private val onRunAccepted: (String) -> Unit = {},
     commandCache: File? = null,
-    importChanges: Flow<Unit> = emptyFlow(),
     private val monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
 ) : ViewModel() {
     private val operations = service.operations
@@ -357,7 +354,6 @@ class WorkflowModel(
     internal val imports =
         WorkflowImports(
             operations,
-            importChanges,
             active = { authorized() && visible && foreground },
             report = { error ->
                 if (error.isAccessDeniedFailure()) repository.denyAccess()
@@ -520,6 +516,7 @@ class WorkflowModel(
     fun realtimeChanged(
         automationThreads: Set<String> = emptySet(),
         workflowThreads: Set<String> = emptySet(),
+        skillImport: Boolean = false,
         connectorSlugs: Set<String> = emptySet(),
         accountAccessChanged: Boolean = false,
         resync: Boolean = false,
@@ -528,7 +525,9 @@ class WorkflowModel(
             resync || accountAccessChanged || connectorSlugs.any { it in workflowConnectors }
         // Rules carry account-specific fields, including Calendar reconnection warnings.
         val rulesChanged = connectionsChanged || automationThreads.isNotEmpty()
-        val catalogChanged = resync || workflowThreads.isNotEmpty()
+        // A desktop import can shadow a shared command in any chat, even after dismissal.
+        val memberCatalogChanged = resync || skillImport
+        val catalogChanged = memberCatalogChanged || workflowThreads.isNotEmpty()
         if (!rulesChanged && !catalogChanged) return
         if (!authorized()) return
 
@@ -540,6 +539,7 @@ class WorkflowModel(
         ruleStore.invalidateChats(affectedChats, resync)
         if (connectionsChanged) connectionsRead.invalidate()
         if (catalogChanged) repository.invalidateCommands()
+        if (memberCatalogChanged) imports.invalidateResults()
         if (!foreground) return
 
         if (visible || searchingCatalog) {
@@ -554,7 +554,7 @@ class WorkflowModel(
                 },
             )
         }
-        if (catalogChanged) repository.refreshSuggestions(workflowThreads, resync)
+        if (catalogChanged) repository.refreshSuggestions(workflowThreads, memberCatalogChanged)
 
         val threadId = chat.value.threadId ?: return
         if (
