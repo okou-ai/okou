@@ -335,7 +335,6 @@ export function createTranscriptWindow(
 
 // WebKit can shift a retained message even when it supports overflow-anchor.
 // Measure the shift that remains after the browser lays out the new pages.
-// Document coordinates let any intervening wheel or touch motion stand.
 function anchorInPageWindow(
   container: HTMLElement | null,
   position: ThreadScrollPosition | null,
@@ -365,15 +364,15 @@ function anchorInPageWindow(
     );
   };
   const offset = viewportOffset();
-  const top = viewport.scrollTop;
-  return (sameTask: boolean) => {
+  return (current: ThreadScrollPosition | null) => {
     if (!viewport.contains(anchor) || !viewport.clientHeight) {
       return;
     }
-    // During publication even a temporary reduction of scrollHeight can
-    // clamp scrollTop. Across frames, preserve intervening reader movement.
-    const delta =
-      viewportOffset() - offset + (sameTask ? 0 : viewport.scrollTop - top);
+    // A deferred commit can change scrollTop through anchoring or clamping.
+    // Only a newer reading position records movement by the reader.
+    const target =
+      current && current !== position ? current.viewportOffsetTop : offset;
+    const delta = viewportOffset() - target;
     if (Math.abs(delta) >= 1) {
       viewport.scrollTop += delta;
     }
@@ -469,8 +468,9 @@ export function createTranscriptPages(
     await Promise.resolve();
     signal.throwIfAborted();
     for (let frame = 0; frame <= 2; frame++) {
+      const current = get(position$);
       if (
-        get(position$)?.targetEventId !== position?.targetEventId ||
+        current?.targetEventId !== position?.targetEventId ||
         get(measurements.container$) !== container
       ) {
         return;
@@ -479,7 +479,7 @@ export function createTranscriptPages(
         container.querySelector<HTMLElement>("[data-transcript-page]")?.dataset
           .transcriptPage === first
       ) {
-        restore(frame === 0);
+        restore(current);
         return;
       }
       if (frame < 2) {
