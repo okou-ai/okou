@@ -172,6 +172,12 @@ private fun TextLayoutResult.referenceBounds(
     return buildList {
         for (line in getLineForOffset(range.start)..getLineForOffset(range.end - 1)) {
             val from = maxOf(range.start, getLineStart(line))
+            // A message's trailing thin space can wrap alone before the next word.
+            if (
+                from == range.end - 1 &&
+                    layoutInput.text.hasStringAnnotations(Decoration, from, range.end)
+            )
+                break
             val to = minOf(range.end, getLineEnd(line, visibleEnd = true))
             var left = Float.POSITIVE_INFINITY
             var right = Float.NEGATIVE_INFINITY
