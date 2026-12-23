@@ -52,7 +52,7 @@ if ! jq -e '
   all(.[];
     type == "object" and
     (.package | type == "string" and length > 0) and
-    (.binary | type == "string" and length > 0) and
+    (.binary | type == "string" and test("^[a-zA-Z0-9_-]+$")) and
     (.pathEnv | type == "string" and test("^[A-Z][A-Z0-9_]*$"))) and
   ([.[].package] | length == (unique | length)) and
   ([.[].binary] | length == (unique | length)) and
@@ -62,12 +62,19 @@ if ! jq -e '
   exit 1
 fi
 
+output_dir="${CARGO_TARGET_DIR}/${TARGET_TRIPLE}/${RUNNER_BINARY_PROFILE}"
 guest_packages=()
 guest_env=()
 guest_binaries=()
 while IFS=$'\t' read -r package binary path_env; do
-  guest_packages+=("$package")
-  guest_env+=("${path_env}=${CARGO_TARGET_DIR}/${TARGET_TRIPLE}/${RUNNER_BINARY_PROFILE}/${binary}")
+  # Only the current restore step can supply hits. A reused Cargo target
+  # directory may already contain a stale binary for a missed package.
+  if [ -n "${RUNNER_GUEST_CACHE_DIR:-}" ] && [ -f "${RUNNER_GUEST_CACHE_DIR}/${binary}" ]; then
+    install -Dm755 "${RUNNER_GUEST_CACHE_DIR}/${binary}" "${output_dir}/${binary}"
+  else
+    guest_packages+=("$package")
+  fi
+  guest_env+=("${path_env}=${output_dir}/${binary}")
   guest_binaries+=("$binary")
 done < <(jq -r '.[] | [.package, .binary, .pathEnv] | @tsv' "$inventory")
 
@@ -97,7 +104,6 @@ echo "=== Cross-compiling runner with embedded guests and CLI for ${TARGET_TRIPL
     -p runner
 )
 
-output_dir="${CARGO_TARGET_DIR}/${TARGET_TRIPLE}/${RUNNER_BINARY_PROFILE}"
 runner_path="${output_dir}/runner"
 runner_sha=$(sha256sum "$runner_path" | awk '{print $1}')
 runner_size=$(stat -c '%s' "$runner_path")
