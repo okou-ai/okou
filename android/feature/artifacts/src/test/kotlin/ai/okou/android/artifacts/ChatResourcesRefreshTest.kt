@@ -398,6 +398,120 @@ class ChatResourcesRefreshTest {
     }
 
     @Test
+    fun workspaceChangesDuringAppendRefreshTheLoadedRangeOnce() =
+        withResources { api, model, changes ->
+            val query = ArtifactQuery()
+            val catalog = model.observeCatalog(query)
+            val pages = Channel<String>(Channel.UNLIMITED)
+            val release = CountDownLatch(1)
+            api.onPath("/api/artifacts/catalog") { request ->
+                val cursor = request.requestUrl?.queryParameter("cursor")
+                val version = if (release.count != 0L) "old" else "new"
+                val id = "$version-${cursor ?: "first"}"
+                check(pages.trySend(id).isSuccess)
+                if (cursor == null) {
+                    artifactJsonResponse(
+                        singleArtifactCatalogJson(id)
+                            .replace(
+                                """"nextCursor":null""",
+                                """"nextCursor":"second"""",
+                            ),
+                    )
+                } else {
+                    check(release.await(8, TimeUnit.SECONDS))
+                    artifactJsonResponse(singleArtifactCatalogJson(id))
+                }
+            }
+            try {
+                model.setActive(true, query)
+                model.awaitReadyCatalog(query)
+                assertEquals("old-first", pages.receive())
+                model.loadNext()
+                assertEquals("old-second", pages.receive())
+                repeat(3) {
+                    changes.emit(
+                        ArtifactCatalogChange(artifactThreads = setOf(TEST_CHAT_IN_PROJECT)),
+                    )
+                    runCurrent()
+                }
+                assertEquals(ArtifactCatalogRead.More, catalog.value.reading)
+                assertEquals("old-first", catalog.value.page?.items?.single()?.id)
+                release.countDown()
+                val updated = catalog.first { it.page?.items?.firstOrNull()?.id == "new-first" }
+                assertEquals(listOf("new-first", "new-second"), updated.page?.items?.map { it.id })
+                assertEquals("new-first", pages.receive())
+                assertEquals("new-second", pages.receive())
+                runCurrent()
+                assertNull(catalog.value.reading)
+                assertTrue(pages.tryReceive().isFailure)
+            } finally {
+                release.countDown()
+            }
+        }
+
+    @Test
+    fun workspaceResyncRespectsVisibilityAndDoesNotFollowAReplacedQuery() =
+        withResources { api, model, changes ->
+            val all = ArtifactQuery()
+            val files = ArtifactQuery(ArtifactFilter.Files)
+            val resync = ArtifactCatalogChange(resync = true)
+            model.setActive(true, showCatalog = false)
+            runCurrent()
+            changes.emit(resync)
+            runCurrent()
+            assertNull(model.observeCatalog(all).value.reading)
+            model.setActive(true, all)
+            model.awaitReadyCatalog(all)
+            model.pause()
+            changes.emit(resync)
+            runCurrent()
+            assertNull(model.observeCatalog(all).value.reading)
+            withCatalogGate(api, "superseded") { started ->
+                model.resume()
+                assertEquals("ALL", started.receive())
+                changes.emit(resync)
+                runCurrent()
+                api.setCatalogByKind { checkNotNull(it) }
+                model.query(files, debounce = false)
+                val result = model.awaitReadyCatalog(files)
+                assertEquals("file", result.page?.items?.single()?.id)
+            }
+            runCurrent()
+            assertNull(model.observeCatalog(files).value.reading)
+        }
+
+    @Test
+    fun workspaceDenialClearsRowsAndDropsQueuedResync() = withResources { api, model, changes ->
+        val query = ArtifactQuery()
+        val catalog = model.observeCatalog(query)
+        api.setCatalogByKind { "confirmed" }
+        model.setActive(true, query)
+        model.awaitReadyCatalog(query)
+        val started = Channel<Unit>(Channel.UNLIMITED)
+        val release = CountDownLatch(1)
+        api.onPath("/api/artifacts/catalog") {
+            check(started.trySend(Unit).isSuccess)
+            check(release.await(8, TimeUnit.SECONDS))
+            MockResponse().setResponseCode(403)
+        }
+        try {
+            changes.emit(ArtifactCatalogChange(resync = true))
+            started.receive()
+            changes.emit(ArtifactCatalogChange(resync = true))
+            runCurrent()
+            assertEquals("confirmed", catalog.value.page?.items?.single()?.id)
+            release.countDown()
+            catalog.first { it.failedRead == ArtifactCatalogFailure.Denied }
+            runCurrent()
+            assertNull(catalog.value.page)
+            assertNull(catalog.value.reading)
+            assertTrue(started.tryReceive().isFailure)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
     fun freshWorkspaceCatalogIsReusedAcrossHubReentryAndFilterSwitch() =
         withCatalogModel { api, model, clock ->
             val all = ArtifactQuery(ArtifactFilter.All)

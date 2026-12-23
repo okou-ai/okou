@@ -201,7 +201,7 @@ describe("workflow execution distribution", () => {
 
       const held = holdDownloadSigning(context);
       const firstClientEventId = randomUUID();
-      const sent = await chatApi.requestSendEvent(
+      const sending = chatApi.requestSendEvent(
         admin,
         {
           prompt: "Run while sharing is withdrawn",
@@ -209,10 +209,6 @@ describe("workflow execution distribution", () => {
         },
         [201],
       );
-      if (sent.status !== 201) {
-        throw new Error("Expected prompt to be accepted");
-      }
-      const threadId = sent.body.threadId;
       await held.waitForPending();
 
       await accept(
@@ -224,6 +220,11 @@ describe("workflow execution distribution", () => {
         [200],
       );
       held.release();
+      const sent = await sending;
+      if (sent.status !== 201) {
+        throw new Error("Expected prompt to be accepted");
+      }
+      const threadId = sent.body.threadId;
       await flushApiTasksForTest();
 
       asUser(admin);
@@ -294,7 +295,7 @@ describe("workflow execution distribution", () => {
 
       const held = holdDownloadSigning(context);
       const firstClientEventId = randomUUID();
-      const sent = await chatApi.requestSendEvent(
+      const sending = chatApi.requestSendEvent(
         viewer,
         {
           prompt: "Run while workflow is renamed",
@@ -302,10 +303,6 @@ describe("workflow execution distribution", () => {
         },
         [201],
       );
-      if (sent.status !== 201) {
-        throw new Error("Expected prompt to be accepted");
-      }
-      const threadId = sent.body.threadId;
       await held.waitForPending();
 
       await accept(
@@ -324,6 +321,11 @@ describe("workflow execution distribution", () => {
         "Updated personal Instructions",
       );
       held.release();
+      const sent = await sending;
+      if (sent.status !== 201) {
+        throw new Error("Expected prompt to be accepted");
+      }
+      const threadId = sent.body.threadId;
       await flushApiTasksForTest();
 
       const firstEvents = await workflowsBdd.readThreadEvents(threadId);

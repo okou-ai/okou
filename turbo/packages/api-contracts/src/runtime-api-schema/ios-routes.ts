@@ -704,6 +704,14 @@ export const iosClientContracts: readonly {
   },
   { id: "ios.userPreferencesContract.get", route: userPreferencesContract.get },
   { id: "ios.vncConnectionsContract.list", route: vncConnectionsContract.list },
+  {
+    id: "ios.webFilesContract.gmailAttachmentAccess",
+    route: webFilesContract.gmailAttachmentAccess,
+  },
+  {
+    id: "ios.webFilesContract.continueWithGmailAttachments",
+    route: webFilesContract.continueWithGmailAttachments,
+  },
   { id: "ios.webFilesContract.fileUrl", route: webFilesContract.fileUrl },
   { id: "ios.voiceIoQuotaContract.get", route: voiceIoQuotaContract.get },
   {

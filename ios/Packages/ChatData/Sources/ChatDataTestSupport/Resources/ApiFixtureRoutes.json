@@ -204,15 +204,17 @@
     {"method":"POST","path":"/api/voice-io/transcribe/segment","binary":true},
     {"method":"POST","path":"/api/wallet/connect/status","body":479},
     {"method":"POST","path":"/api/wallet/spend/status","body":481},
-    {"method":"GET","path":"/api/web/file-url","query":482},
+    {"method":"POST","path":"/api/web/chats/:threadId/gmail-attachments/:sourceEventId","pathParams":482,"body":484},
+    {"method":"GET","path":"/api/web/file-url","query":485},
+    {"method":"GET","path":"/api/web/chats/:threadId/gmail-attachments/:sourceEventId","pathParams":482},
     {"method":"POST","path":"/api/workflow-automations/:id/enable","pathParams":246},
     {"method":"GET","path":"/api/workflow-automations/:id","pathParams":246},
     {"method":"GET","path":"/api/workflows/for-composer","query":22},
-    {"method":"POST","path":"/api/workflows/recent/import","body":484},
-    {"method":"GET","path":"/api/workflows","query":486},
+    {"method":"POST","path":"/api/workflows/recent/import","body":487},
+    {"method":"GET","path":"/api/workflows","query":489},
     {"method":"GET","path":"/api/workflows/recent"},
-    {"method":"POST","path":"/api/workflows/recent/use","body":484},
-    {"method":"GET","path":"/api/workflows/:workflowId","pathParams":487}
+    {"method":"POST","path":"/api/workflows/recent/use","body":487},
+    {"method":"GET","path":"/api/workflows/:workflowId","pathParams":490}
   ],
   "rules": [
     {"exclusiveMinimum":0,"maximum":200,"types":["integer"]},
@@ -697,11 +699,14 @@
     {"properties":{"state":478},"required":["state"],"types":["object"]},
     {"format":"uri","maxLength":8192,"types":["string"]},
     {"properties":{"threadId":4,"approvalUrl":480},"required":["threadId","approvalUrl"],"types":["object"]},
+    {"properties":{"threadId":4,"sourceEventId":4},"required":["threadId","sourceEventId"],"types":["object"]},
+    {"literals":["allow_once"],"types":["string"]},
+    {"additionalProperties":36,"properties":{"decision":483,"sourceUrl":13,"authorizedConnectionId":4},"required":["decision","sourceUrl"],"types":["object"]},
     {"properties":{"file_id":27},"required":["file_id"],"types":["object"]},
     {"items":4,"types":["array"]},
-    {"properties":{"workflowIds":483},"required":["workflowIds"],"types":["object"]},
+    {"properties":{"workflowIds":486},"required":["workflowIds"],"types":["object"]},
     {"literals":["workspace"],"types":["string"]},
-    {"properties":{"scope":485},"types":["object"]},
+    {"properties":{"scope":488},"types":["object"]},
     {"properties":{"workflowId":4},"required":["workflowId"],"types":["object"]}
   ]
 }

@@ -1,6 +1,6 @@
 {
   "name": "api",
-  "version": "3.106.5",
+  "version": "3.107.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -30,8 +30,7 @@
     "check-types:admission": "bash scripts/check-types.sh admission",
     "check-types:core": "bash scripts/check-types.sh core",
     "check-types:bootstrap": "bash scripts/check-types.sh bootstrap",
-    "check-types:tests": "bash scripts/check-types.sh tests",
-    "lark:official:scopes": "tsx scripts/print-lark-official-scopes.ts"
+    "check-types:tests": "bash scripts/check-types.sh tests"
   },
   "dependencies": {
     "@aws-sdk/client-kms": "^3.1192.0",

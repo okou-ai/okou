@@ -222,7 +222,6 @@ import { createPermissionBatchCardSignalsRegistry } from "./permission-batch-sig
 import { createGmailAttachmentRegistry } from "./gmail-attachment.ts";
 import { createSubscriptionResetCardSignalsRegistry } from "./subscription-reset-block.ts";
 import { createPlanUpgradeCardSignalsRegistry } from "./plan-upgrade-block.ts";
-import { createPresentationPaywallNotification } from "./presentation-paywall-notification.ts";
 import { serverUnreadAt$ } from "./sidebar-unread-threads.ts";
 import {
   createThreadActivitySummarySignals,
@@ -1829,10 +1828,8 @@ function createChatEventPresentationLifecycle({
   syncVisibleEventTrees$,
   enableSidebarEntryAnimations$,
   initialEventsReady$,
-  latestRunId$,
 }: {
   readonly chatEvents: ChatEventSignals;
-  readonly latestRunId$: Computed<string | null>;
   readonly eventChangeHandler: ChatEventChangeHandler;
   readonly syncVisibleEventTrees$: Command<
     Promise<void>,
@@ -1841,8 +1838,6 @@ function createChatEventPresentationLifecycle({
   readonly enableSidebarEntryAnimations$: Command<void, []>;
   readonly initialEventsReady$: State<boolean>;
 }) {
-  const setupPresentationPaywallNotification$ =
-    createPresentationPaywallNotification(chatEvents, latestRunId$);
   const setup$ = command(
     async ({ set }, signal: AbortSignal): Promise<void> => {
       set(
@@ -1851,7 +1846,6 @@ function createChatEventPresentationLifecycle({
         eventChangeHandler,
         signal,
       );
-      set(setupPresentationPaywallNotification$, signal);
       await set(syncVisibleEventTrees$, false, signal);
       set(enableSidebarEntryAnimations$);
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
@@ -2032,7 +2026,6 @@ function createChatThreadMessagePipeline({
     syncVisibleEventTrees$: renderWindow.ensureVisibleEventTrees$,
     enableSidebarEntryAnimations$: effects.sidebar.enableEntryAnimations$,
     initialEventsReady$,
-    latestRunId$: projections.latestRunId$,
   });
   // Recovery belongs to the latest run even while its rows are outside the window.
   const assistantErrorRecovery = createAssistantErrorRecoverySignals({
@@ -2430,6 +2423,9 @@ function createChatRenderWindow({
     allSemanticChatGroups$,
     threadScrollPosition$,
   );
+  const pageByEvent$ = computed((get) => {
+    return get(transcriptWindow.index$)?.pageByEvent;
+  });
   const includesTail$ = computed((get) => {
     const range = get(transcriptWindow.range$);
     return !range || range.end === get(allSemanticChatGroups$).length;
@@ -2471,6 +2467,7 @@ function createChatRenderWindow({
     syncRun$,
     includesTail$,
     hasLaterReply$: transcriptWindow.hasLaterReply$,
+    pageByEvent$,
     renderedGroups$: renderedVisibleChatGroups$,
     threadScrollPosition$,
   });
@@ -2544,6 +2541,7 @@ function createChatRenderWindow({
 
   return {
     transcriptPages,
+    pageByEvent$,
     visibleRows$,
     syncVisibleRows$,
     ensureVisibleEventTrees$,
@@ -3167,6 +3165,7 @@ export function createChatPanelSignals(
     threadId,
     messages.scroll,
     messages.allSemanticChatGroups$,
+    messages.pageByEvent$,
     feedback.close$,
   );
   const locator = createChatConversationLocatorSignals({

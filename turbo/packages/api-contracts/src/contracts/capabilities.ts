@@ -5,7 +5,6 @@ export const CAPABILITIES = [
   "subscription-usage:read",
   "wechat:read",
   "wechat:write",
-  "lark:read",
   "lark:write",
   "banking:read",
   "data-search:read",

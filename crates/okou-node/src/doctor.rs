@@ -1,7 +1,8 @@
 //! Local diagnostics. Desktop probes must run in the service session, never
 //! under the terminal's privacy grants or display environment.
+use crate::terminal::{ask, local_desktop, tr};
 use std::fs::{self, File};
-use std::io::{self, IsTerminal, Write};
+use std::io;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::Stdio;
@@ -155,23 +156,7 @@ async fn query(path: &Path, request: Request) -> io::Result<Report> {
     Ok(serde_json::from_slice(&bytes)?)
 }
 
-fn confirm(message: &str) -> io::Result<bool> {
-    if !io::stdin().is_terminal()
-        || !io::stdout().is_terminal()
-        || ["SSH_TTY", "SSH_CONNECTION", "SSH_CLIENT"]
-            .iter()
-            .any(|key| std::env::var_os(key).is_some())
-    {
-        return Ok(false);
-    }
-    print!("{message} [y/N] ");
-    io::stdout().flush()?;
-    let mut answer = String::new();
-    io::stdin().read_line(&mut answer)?;
-    Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
-}
-
-pub async fn desktop(path: &Path, fix: bool) -> io::Result<bool> {
+pub async fn desktop(path: &Path, fix: bool, verbose: bool) -> io::Result<bool> {
     let request = if fix && cfg!(target_os = "macos") {
         Request::Recheck
     } else {
@@ -192,22 +177,49 @@ pub async fn desktop(path: &Path, fix: bool) -> io::Result<bool> {
             "The service has no display. Start okou-node run from the graphical session or refresh the systemd user service environment.",
         );
     }
-    report.print();
+    if verbose {
+        report.print();
+    }
     if fix
         && report.guide
-        && confirm(
-            "Allow Okou Node to guide Accessibility and Screen Recording setup? This enables desktop access for authorized users.",
+        && local_desktop()
+        && ask(
+            tr(
+                "Allow Okou Node to guide Accessibility and Screen Recording setup? This enables desktop access for authorized users.",
+                "要为 Okou Node 开启辅助功能和屏幕录制吗？获得桌面权限的人将能查看和操作这台 Mac。",
+            ),
+            false,
         )?
     {
         let guided = timeout(Duration::from_secs(22), query(path, Request::Guide)).await??;
-        guided.print();
+        if verbose {
+            guided.print();
+        }
         if guided.issues == 0 {
             return Ok(true);
         }
-        println!("After reviewing System Settings press Return to recheck, or Ctrl-D to skip.");
+        if verbose {
+            println!(
+                "{}",
+                tr(
+                    "After reviewing System Settings press Return to recheck, or Ctrl-D to skip.",
+                    "检查完系统设置后按回车重新检查，或按 Ctrl-D 跳过。"
+                )
+            );
+        } else {
+            println!(
+                "{}",
+                tr(
+                    "In System Settings, enable Accessibility and Screen Recording for Okou Node.app, then press Return to recheck or Ctrl-D to skip.",
+                    "请在系统设置中为 Okou Node.app 开启辅助功能和屏幕录制，按回车重新检查，或按 Ctrl-D 跳过。"
+                )
+            );
+        }
         if io::stdin().read_line(&mut String::new())? > 0 {
             report = timeout(Duration::from_secs(22), query(path, Request::Recheck)).await??;
-            report.print();
+            if verbose {
+                report.print();
+            }
         }
     }
     Ok(report.issues == 0)
@@ -280,7 +292,7 @@ pub async fn run(fix: bool) -> io::Result<bool> {
     {
         let embedded = embedded_path(&home_dir()?);
         if embedded.with_added_extension("doctor").exists() {
-            match desktop(&embedded, fix).await {
+            match desktop(&embedded, fix, true).await {
                 Ok(ready) => {
                     if !config_path()?.exists() && instance::status(&config_path()?)?.is_none() {
                         return Ok(ready);
@@ -385,7 +397,7 @@ async fn standalone(fix: bool) -> io::Result<bool> {
         connectivity(&config.api_url, &mut report).await;
     }
     report.print();
-    match desktop(&path, fix).await {
+    match desktop(&path, fix, true).await {
         Ok(ready) => Ok(ready && report.issues == 0),
         Err(err)
             if matches!(

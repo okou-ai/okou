@@ -19,7 +19,9 @@ private actor Wire {
   func write(_ data: Data) { output.append(data) }
 
   nonisolated var channel: ComputerChannel {
-    ComputerChannel(read: { try await self.read($0) }, write: { await self.write($0) })
+    ComputerChannel(
+      read: { try await self.read($0) }, write: { await self.write($0) },
+      readChunk: { try await self.read(1) })
   }
 }
 

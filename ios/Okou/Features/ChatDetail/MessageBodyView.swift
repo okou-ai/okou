@@ -8,15 +8,17 @@ struct MessageActionContext: Hashable, Sendable {
   let threadID: String
   let isStreaming: Bool
   let htmlPreviewEnabled: Bool
+  let attachmentEventID: String?
   let separatesQuestions: Bool
 
   init(
     threadID: String, isStreaming: Bool = false, htmlPreviewEnabled: Bool = false,
-    separatesQuestions: Bool = false
+    attachmentEventID: String? = nil, separatesQuestions: Bool = false
   ) {
     self.threadID = threadID
     self.isStreaming = isStreaming
     self.htmlPreviewEnabled = htmlPreviewEnabled
+    self.attachmentEventID = attachmentEventID
     self.separatesQuestions = separatesQuestions
   }
 }
@@ -203,6 +205,13 @@ private struct MessageRenderUnitView: View {
       .padding(.vertical, OkouSpace.md)
       .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
       .modifier(ChatCardSurface())
+    case .gmailAttachment(let request):
+      if let approvals = message.approvals, let connectors = message.connectorActions,
+        let store = approvals.gmailAttachment(request, connectors: connectors)
+      {
+        GmailAttachmentCard(store: store, loadsState: message.loadsActions)
+          .id(ObjectIdentifier(store))
+      }
     case .mailDraft(let id):
       if let approvals = message.approvals {
         MailDraftCard(

@@ -246,7 +246,7 @@ interface ComposerSubmissionSignals extends ReturnType<
   typeof createComposerPrimaryActionSignals
 > {
   readonly sending$: Computed<Promise<boolean>>;
-  readonly hasCurrentInvocation$: Computed<boolean>;
+  readonly currentInvocation$: Computed<ComposerPrimaryAction | null>;
   /**
    * Sends what the composer currently holds. The second argument is agent-only
    * context for this one send: it reaches the run's prompt through the
@@ -1206,9 +1206,11 @@ function createComposerSubmissionSignals(
     readonly owner: ComposerVoiceInputOwner;
     readonly action: ComposerPrimaryAction;
   } | null>(null);
-  const hasCurrentInvocation$ = computed((get) => {
+  const currentInvocation$ = computed((get) => {
     const invocation = get(invocation$);
-    return invocation !== null && invocation.owner === get(owner$);
+    return invocation !== null && invocation.owner === get(owner$)
+      ? invocation.action
+      : null;
   });
   const primaryAction = createComposerPrimaryActionSignals({
     options,
@@ -1268,7 +1270,7 @@ function createComposerSubmissionSignals(
   );
 
   return {
-    hasCurrentInvocation$,
+    currentInvocation$,
     ...primaryAction,
     submitCurrentInput$,
     activatePrimaryAction$,

@@ -3,12 +3,10 @@ import {
   feishuConnectContract,
   larkConnectContract,
 } from "@okouai/api-contracts/client/feishu-connect";
-import { larkOfficialContract } from "@okouai/api-contracts/client/lark-official";
 import {
   FEISHU_PLATFORMS,
   type FeishuPlatform,
 } from "@okouai/core/feishu-platform";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
@@ -27,25 +25,19 @@ function createChannelConnection(platform: FeishuPlatform) {
     get(reload$);
     const features = await get(featureSwitches$);
     const client = get(apiClient$);
-    const [custom, official] = await Promise.all([
-      features[FEISHU_PLATFORMS[platform].featureSwitch]
-        ? accept(
-            client(
-              platform === "lark" ? larkConnectContract : feishuConnectContract,
-            ).getStatus({}),
-            [200],
-          )
-        : null,
-      platform === "lark" && features[FeatureSwitchKey.LarkOfficialBot]
-        ? accept(client(larkOfficialContract).getStatus({}), [200])
-        : null,
-    ]);
+    const custom = features[FEISHU_PLATFORMS[platform].featureSwitch]
+      ? await accept(
+          client(
+            platform === "lark" ? larkConnectContract : feishuConnectContract,
+          ).getStatus({}),
+          [200],
+        )
+      : null;
     return (
       custom?.body.isConnected === true ||
       custom?.body.installations?.some((installation) => {
         return installation.isConnected;
-      }) === true ||
-      official?.body.isConnected === true
+      }) === true
     );
   });
 }

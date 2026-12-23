@@ -434,7 +434,7 @@ public actor HostRuntime {
   private func publishConnectionStatus() async {
     guard running, acceptingCommands else { return }
     state.status = presenceReady ? "online" : "error"
-    state.lastError = presenceReady ? nil : "Computer offline. Reconnect to go online."
+    state.lastError = presenceReady ? nil : String(localized: "Connection lost. Reconnect to continue.")
     await publish()
   }
   private func requestStateRefresh(generation current: Int, connection: Connection) {

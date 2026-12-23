@@ -11,6 +11,33 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.107.0](https://github.com/okou-ai/okou/compare/api-v3.106.5...api-v3.107.0) (2026-12-23)
+
+
+### Features
+
+* **browser:** unify cloud and chrome page controls on upstream agent-browser ([#58766](https://github.com/okou-ai/okou/issues/58766)) ([54dbc57](https://github.com/okou-ai/okou/commit/54dbc57415efddfa4d91d05da7770c9bc9b4a35d))
+
+
+### Refactoring
+
+* retire the lark official bot integration ([#58868](https://github.com/okou-ai/okou/issues/58868)) ([f04f452](https://github.com/okou-ai/okou/commit/f04f452fe25e64725afaf908bc87daf33023f939))
+
+
+### Performance Improvements
+
+* **api:** await web chat dispatch before responding ([#58857](https://github.com/okou-ai/okou/issues/58857)) ([07ce0db](https://github.com/okou-ai/okou/commit/07ce0db53fb982a8919fea6a6c318d4c50560409))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.101.1
+    * @okouai/core bumped to 8.1026.0
+    * @okouai/db bumped to 3.52.4
+    * @okouai/pi-agent-runtime bumped to 1.59.39
+
 ## [3.106.5](https://github.com/okou-ai/okou/compare/api-v3.106.4...api-v3.106.5) (2026-12-23)
 
 

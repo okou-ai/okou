@@ -63,7 +63,6 @@ const crossRequestStateOwners = {
   "src/lib/email-markdown.ts": ["markdown"],
   "src/lib/env-schema.ts": ["apiEnvSchema"],
   "src/lib/env.ts": ["environmentScope"],
-  "src/lib/lark-official-app.ts": ["larkOfficialApp"],
   "src/lib/log.ts": ["loggerRegistry", "debugPatterns", "getAxiomLogger"],
   "src/lib/request-runtime.ts": ["requestRuntime"],
   "src/lib/s3-client.ts": ["nodeS3Transport", "nodeClient"],

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.284.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.283.3...runner-rs-v0.284.0) (2026-12-23)
+
+
+### Features
+
+* **browser:** unify cloud and chrome page controls on upstream agent-browser ([#58766](https://github.com/okou-ai/okou/issues/58766)) ([54dbc57](https://github.com/okou-ai/okou/commit/54dbc57415efddfa4d91d05da7770c9bc9b4a35d))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.283.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.283.2...runner-rs-v0.283.3) (2026-12-23)
 
 ### Release Dependencies
