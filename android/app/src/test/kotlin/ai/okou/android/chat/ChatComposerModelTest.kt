@@ -1379,6 +1379,22 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
+    fun reconnectAsTheJournalLoadsSharesTheScheduledInitialRead() = check { service, _, create ->
+        val reads = mutableListOf<ServerDraftTarget>()
+        service.draftRead = {
+            reads += it
+            plainDraftDocument("Current draft")
+        }
+        val model = create(false, identity)
+        model.open(existing)
+        model.uiState.first { it.journal != null }
+        assertTrue(reads.isEmpty())
+        runStep { model.draftChanged(ChatChanges(resync = true)) }
+        assertEquals(listOf(existingRemote), reads)
+        assertEquals("Current draft", model.entry().text)
+    }
+
+    @Test
     fun reconnectsDuringTheInitialReadShareOneFollowUpRead() = check { service, _, create ->
         val initial = service.gate()
         var reads = 0

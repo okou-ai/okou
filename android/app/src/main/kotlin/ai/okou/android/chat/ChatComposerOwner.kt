@@ -209,11 +209,12 @@ internal class ChatComposerOwner(
     }
 
     fun resyncDraft(connection: Connection, editor: ComposerTarget?): String? {
-        val state = mutable.value
-        // open() reads after restoration and, for New Chat, after context verification.
-        if (editor == null || state.journal == null) return null
-        val target = serverTarget(state.draftKey(editor)) ?: return null
-        draftSynchronizer.synchronize(connection, target, refresh = true)
+        if (editor == null) return null
+        val target = serverTarget(mutable.value.draftKey(editor)) ?: return null
+        // open() waits for restoration to finish even after the journal becomes visible.
+        // A first-send handoff can point at a different chat than the one open() will read.
+        val opening = restoring?.isActive == true && target.threadId == editor.threadId
+        if (!opening) draftSynchronizer.synchronize(connection, target, refresh = true)
         return target.threadId ?: "new"
     }
 
