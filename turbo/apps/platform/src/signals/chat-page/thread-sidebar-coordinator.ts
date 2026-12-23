@@ -1,4 +1,7 @@
-import { showGitDialog$ } from "../projects/project-git-dialog.ts";
+import {
+  createGitReview,
+  type GitTarget,
+} from "../projects/project-git-review.ts";
 import type { NodeTab } from "../remote-node.ts";
 import { command, computed, state } from "ccstate";
 import {
@@ -282,18 +285,13 @@ export const openThreadArtifacts$ = command(
 );
 
 export const openProjectGit$ = command(
-  ({ get, set }, projectId: string, pane?: ChatPanelSignals) => {
-    const thread = pane ?? get(currentLeftThread$) ?? get(currentRightThread$);
-    if (thread) {
-      set(
-        openOnThread$,
-        thread,
-        { type: "project-git", projectId },
-        get(pageSignal$),
-      );
-    } else {
-      set(showGitDialog$, projectId);
-    }
+  ({ get, set }, projectId: string, thread: ChatPanelSignals) => {
+    set(
+      openOnThread$,
+      thread,
+      { type: "project-git", projectId },
+      get(pageSignal$),
+    );
   },
 );
 
@@ -485,19 +483,35 @@ export const openThreadMailDraft$ = command(
 
 // Project and new-chat composers have no thread to own their sidebar.
 type RemoteTarget = Extract<ThreadSidebarTarget, { type: NodeTab }>;
-const workspaceRemote$ = state<(RemoteTarget & { page: number }) | null>(null);
-export const workspaceRemoteTarget$ = computed((get) => {
-  const target = get(workspaceRemote$);
+const resetWorkspaceGit$ = resetSignal();
+const workspaceSidebar$ = state<
+  ((RemoteTarget | GitTarget) & { page: number }) | null
+>(null);
+export const workspaceSidebarTarget$ = computed((get) => {
+  const target = get(workspaceSidebar$);
   return target?.page === get(pageVersion$) ? target : null;
 });
-export const closeWorkspaceRemote$ = command(({ set }) => {
-  set(workspaceRemote$, null);
+export const openWorkspaceGit$ = command(
+  ({ get, set }, projectId: string, signal: AbortSignal) => {
+    const owner = set(resetWorkspaceGit$, signal);
+    set(workspaceSidebar$, {
+      page: get(pageVersion$),
+      type: "project-git",
+      projectId,
+      review: createGitReview(owner),
+    });
+  },
+);
+export const closeWorkspaceSidebar$ = command(({ set }) => {
+  set(resetWorkspaceGit$);
+  set(workspaceSidebar$, null);
 });
 
 export const openThreadRemote$ = command(
   ({ get, set }, threadId: string | undefined, target: RemoteTarget) => {
     if (!threadId) {
-      set(workspaceRemote$, {
+      set(resetWorkspaceGit$);
+      set(workspaceSidebar$, {
         page: get(pageVersion$),
         ...target,
       });

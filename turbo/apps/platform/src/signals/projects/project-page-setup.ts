@@ -1,5 +1,10 @@
 import { setupAmbientClips$ } from "../okou-page/website-motion-preview.ts";
-import { detachedNavigateTo$ } from "../route.ts";
+import { openWorkspaceGit$ } from "../chat-page/thread-sidebar-coordinator.ts";
+import {
+  detachedNavigateTo$,
+  searchParams$,
+  replaceSearchParams$,
+} from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
@@ -37,6 +42,12 @@ export const setupProjectPage$ = command(
     set(get(workspaceChatComposerSignals$).setup$, signal);
     set(setTalkDraft$, workspaceDraft.draft);
     set(resetChatPageModelSelection$);
+    const params = new URLSearchParams(get(searchParams$));
+    if (params.get("sidebar") === "git") {
+      set(openWorkspaceGit$, projectId, signal);
+      params.delete("sidebar");
+      set(replaceSearchParams$, params);
+    }
     set(updatePage$, createElement(HomeChatPage, { project: true }), "chat");
     set(setupProjectPageKeyboardShortcuts$, projectId, signal);
     await set(hideAppSkeleton$, signal);

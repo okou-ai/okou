@@ -38,6 +38,11 @@ interface ProjectStatusChatThreadListRow extends ChatThreadListRowBase {
  * scrolling and keyboard navigation agree on positions.
  */
 export type ChatThreadListRow =
+  | (ChatThreadListRowBase & {
+      readonly kind: "project-git";
+      readonly projectId: string;
+      readonly project: Project;
+    })
   | ProjectChatThreadListRow
   | ThreadChatThreadListRow
   | ProjectStatusChatThreadListRow;
@@ -119,6 +124,15 @@ function projectGroupRows({
     },
   ];
   if (expanded) {
+    if (project.connectionId && project.path) {
+      rows.push({
+        kind: "project-git",
+        key: `project-git:${projectId}`,
+        projectId,
+        project,
+        projectEnd: false,
+      });
+    }
     if (threadIds.length === 0) {
       rows.push({
         kind: "project-empty",

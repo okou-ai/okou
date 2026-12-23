@@ -755,14 +755,31 @@ test("reviews the project status, patch and file through one FS session", async 
     threads: [thread],
     path: "/chats/" + thread.id,
   });
-  const summary = await findFastControl("button", "Review changes in Website");
+  const summary = await findFastControl("link", "Review changes in Website");
   await within(summary).findByText("fix/search");
   click(await findFastControl("button", "Website changes"));
   click(await findFastControl("button", /find\.ts/));
   await screen.findByText("-oldLine");
   click(await findFastControl("button", "File"));
   await screen.findByText("newLine");
+  const divider = await screen.findByRole("separator", {
+    name: "Resize changed files list",
+  });
+  fireEvent.keyDown(divider, { key: "ArrowDown" });
+  expect(divider).toHaveAttribute("aria-valuenow", "43");
+  click(summary);
+  await waitFor(() => {
+    expect(location.pathname).toBe("/projects/" + local.id);
+  });
+  const file = await findFastControl("button", /find\.ts/);
+  expect(screen.queryByText("newLine")).toBeNull();
+  click(file);
+  await screen.findByText("-oldLine");
+  await expect(
+    screen.findByRole("separator", { name: "Resize changed files list" }),
+  ).resolves.toHaveAttribute("aria-valuenow", "43");
   expect(node.fsSessionTickets()).toStrictEqual([
+    "node-ticket-1",
     "node-ticket-1",
     "node-ticket-1",
     "node-ticket-1",
@@ -773,7 +790,7 @@ test("limits sidebar Git reads to visible folders and releases the shared comput
   installDesktopDevice();
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
     function (this: HTMLElement) {
-      return this.getAttribute("aria-label") === "Chat threads" ? 72 : 0;
+      return this.getAttribute("aria-label") === "Chat threads" ? 180 : 0;
     },
   );
   const folders = Array.from({ length: 24 }, (_, index) => {
@@ -801,6 +818,15 @@ test("limits sidebar Git reads to visible folders and releases the shared comput
     },
   });
   await projectEditor(context, folders);
+  for (const index of [0, 1, 2]) {
+    const header = await findFastControl(
+      "button",
+      "Show or hide chats in Folder " + index,
+    );
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    click(header);
+    await findFastControl("link", "Review changes in Folder " + index);
+  }
   await screen.findByText("branch-0");
   await screen.findByText("branch-1");
   expect(node.fsSessionTickets()).toStrictEqual([

@@ -1,3 +1,7 @@
+import {
+  createGitReview,
+  type GitTarget,
+} from "../projects/project-git-review.ts";
 import { createNodeSidebar, type NodeSidebarSlot } from "../remote-node.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
 import {
@@ -263,15 +267,20 @@ export type ThreadSidebarTarget =
       readonly fromMailBatchId?: string;
     }
   | { readonly type: "email-batch"; readonly signals: MailDraftBatchSignals }
-  | { readonly type: "project-git"; readonly projectId: string }
+  | GitTarget
   | { readonly type: "remote-access" }
   | { readonly type: "browser" }
   | { readonly type: "automations" };
 
-export type ThreadSidebarOpenTarget = Exclude<
-  ThreadSidebarTarget,
-  { readonly type: "artifact" | "email-draft" | "email-batch" }
->;
+export type ThreadSidebarOpenTarget =
+  | Pick<GitTarget, "type" | "projectId">
+  | Exclude<
+      ThreadSidebarTarget,
+      {
+        readonly type:
+          "artifact" | "email-draft" | "email-batch" | "project-git";
+      }
+    >;
 
 type NonMailThreadSidebarTarget = Exclude<
   ThreadSidebarTarget,
@@ -650,6 +659,15 @@ function createSidebarMailCloseCommands(
   return { close$, deleteMailDraft$ };
 }
 
+function sidebarTarget(
+  target: ThreadSidebarOpenTarget,
+  owner: AbortSignal,
+): NonMailThreadSidebarTarget {
+  return target.type === "project-git"
+    ? { ...target, review: createGitReview(owner) }
+    : target;
+}
+
 export function createThreadSidebarSignals(
   threadId: string,
   mailRegistry: MailDraftCardSignalsRegistry,
@@ -710,8 +728,8 @@ export function createThreadSidebarSignals(
 
   const open$ = command(
     ({ set }, target: ThreadSidebarOpenTarget, signal: AbortSignal): void => {
-      set(startSession$, signal);
-      set(publishTarget$, target);
+      const owner = set(startSession$, signal);
+      set(publishTarget$, sidebarTarget(target, owner));
     },
   );
 

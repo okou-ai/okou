@@ -1,11 +1,12 @@
+import { GitSidebar } from "./thread-sidebar.tsx";
 import { workspaceNode } from "../../signals/remote-node.ts";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
 import { PersonalSubscriptionDialogs } from "./subscription-linking.tsx";
 import {
-  workspaceRemoteTarget$,
-  closeWorkspaceRemote$,
+  workspaceSidebarTarget$,
+  closeWorkspaceSidebar$,
   activeThreadSidebar$,
   activeThreadSidebarFullscreen$,
   threadSidebarLayoutRootRef$,
@@ -327,8 +328,8 @@ export function ChatWorkspace({ children }: { readonly children: ReactNode }) {
   // A route can change before its setup releases the previous thread graph.
   const active = route === "chat" ? threadSidebar : null;
   const fullscreen = active !== null && threadFullscreen;
-  const target = useGet(workspaceRemoteTarget$);
-  const close = useSet(closeWorkspaceRemote$);
+  const target = useGet(workspaceSidebarTarget$);
+  const close = useSet(closeWorkspaceSidebar$);
   const node = route === "home" || route === "project" ? target : null;
   return (
     <PageLayout
@@ -337,6 +338,8 @@ export function ChatWorkspace({ children }: { readonly children: ReactNode }) {
         open: active !== null || node !== null,
         content: active ? (
           <ChatThreadSidebarPane />
+        ) : node?.type === "project-git" ? (
+          <GitSidebar target={node} onClose={close} />
         ) : node ? (
           <RemoteNodeSidebar
             key={node.connectionId + node.type}

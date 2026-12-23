@@ -458,7 +458,7 @@ function visibleProjectIds(
     const start = Math.max(0, Math.floor(scrollTop / rowHeight));
     const end = Math.ceil((scrollTop + clientHeight) / rowHeight);
     return rows.slice(start, end).flatMap((row) => {
-      return row.kind === "project" ? [row.projectId] : [];
+      return row.kind === "project-git" ? [row.projectId] : [];
     });
   });
 }

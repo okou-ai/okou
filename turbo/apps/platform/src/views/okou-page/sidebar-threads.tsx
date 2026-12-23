@@ -1,4 +1,4 @@
-import { ProjectGitDialog } from "../projects/project-git.tsx";
+import { ProjectGitSummary } from "../projects/project-git.tsx";
 import { threadRowKey } from "../../signals/chat-page/chat-thread-list-rows.ts";
 import {
   mountRemoteHostStatus$,
@@ -539,7 +539,6 @@ function SidebarRowMenu({
   return (
     <TooltipProvider delay={200}>
       <ProjectPresence rows={rows} />
-      <ProjectGitDialog />
       <DropdownMenu
         onOpenChange={(open, { trigger }) => {
           const threadId = trigger?.closest<HTMLElement>(
@@ -1647,6 +1646,9 @@ function ChatThreadListRowContent({
     return (
       <ProjectRow row={row} rowIndex={index} touch={touch} layout={layout} />
     );
+  }
+  if (row.kind === "project-git") {
+    return <ProjectGitSummary project={row.project} list={layout === "list"} />;
   }
   if (row.kind !== "thread") {
     return <ProjectStatusRow row={row} layout={layout} />;

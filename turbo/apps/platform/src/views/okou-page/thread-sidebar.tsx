@@ -575,20 +575,19 @@ function ThreadBrowserSessionPanel({
   );
 }
 
-function ThreadGitPanel({
-  thread,
-  projectId,
+export function GitSidebar({
+  target,
+  onClose,
 }: {
-  readonly thread: ChatPanelSignals;
-  readonly projectId: string;
+  target: Extract<ThreadSidebarTarget, { type: "project-git" }>;
+  onClose: () => void;
 }) {
-  const close = useSet(thread.sidebar.close$);
   return (
-    <aside className="flex h-full min-h-0 min-w-0 flex-col bg-card">
+    <aside className="flex h-full w-full min-h-0 min-w-0 flex-col bg-card">
       <ProjectGitPanel
-        projectId={projectId}
+        target={target}
         header={(title) => {
-          return <ThreadSidebarHeader title={title} onClose={close} />;
+          return <ThreadSidebarHeader title={title} onClose={onClose} />;
         }}
       />
     </aside>
@@ -620,6 +619,7 @@ export function ThreadSidebarSlot({
   readonly thread: ChatPanelSignals;
   readonly target: ThreadSidebarTarget;
 }) {
+  const close = useSet(thread.sidebar.close$);
   switch (target.type) {
     case "artifacts": {
       return <ThreadArtifactsPanel thread={thread} />;
@@ -634,7 +634,7 @@ export function ThreadSidebarSlot({
       );
     }
     case "project-git": {
-      return <ThreadGitPanel thread={thread} projectId={target.projectId} />;
+      return <GitSidebar target={target} onClose={close} />;
     }
     case "remote-access": {
       return <ThreadComputers key={thread.threadId} thread={thread} />;
