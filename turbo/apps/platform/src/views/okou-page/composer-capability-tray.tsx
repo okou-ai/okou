@@ -673,6 +673,8 @@ export function CapabilityCloseButton({
   );
 }
 
+const COMPOSER_TRAY = "@container -mb-6 max-h-[min(50dvh,32rem)]";
+
 /** Existing conversations keep their messages while opening the home tray. */
 export function ComposerCapabilityTray({
   signals,
@@ -684,25 +686,27 @@ export function ComposerCapabilityTray({
   if (selected === null) {
     return null;
   }
-  return (
-    <div
-      data-template-scroller=""
-      className="@container -mb-6 max-h-[min(50dvh,32rem)] overflow-y-auto [scrollbar-width:none]"
-    >
-      {pages && isCreateTask(selected) ? (
+  if (pages && isCreateTask(selected)) {
+    return (
+      <div className={cn(COMPOSER_TRAY, "flex flex-col")}>
         <CreateTemplatePage
           signals={signals}
           selected={selected}
           closeButton={<CapabilityCloseButton signals={signals} />}
         />
-      ) : (
-        <CapabilityTray
-          signals={signals}
-          selected={selected}
-          closeButton={<CapabilityCloseButton signals={signals} />}
-          className=""
-        />
-      )}
+      </div>
+    );
+  }
+  return (
+    <div
+      className={cn(COMPOSER_TRAY, "overflow-y-auto [scrollbar-width:none]")}
+    >
+      <CapabilityTray
+        signals={signals}
+        selected={selected}
+        closeButton={<CapabilityCloseButton signals={signals} />}
+        className=""
+      />
     </div>
   );
 }

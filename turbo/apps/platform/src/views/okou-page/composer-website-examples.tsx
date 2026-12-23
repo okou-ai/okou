@@ -1,4 +1,4 @@
-import { Button, Input, RailViewport, TabsContent } from "@okouai/ui";
+import { Button, cn, Input, RailViewport, TabsContent } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { ArrowUpRight, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -23,6 +23,7 @@ import { TemplateCoverImage } from "./website-motion-preview.tsx";
 import { TemplateSuggestionCard } from "./composer-template-suggestion.tsx";
 import { templateCardSkeletons } from "./template-card.tsx";
 import {
+  TEMPLATE_PAGE_FILL,
   TemplateCategoryBody,
   type TemplatePage,
   TemplateCategoryFilter,
@@ -72,7 +73,7 @@ export function ComposerWebsiteExamples({
     <section
       aria-label={copy.title}
       aria-busy={isLoading || undefined}
-      className="flex min-w-0 flex-col"
+      className={cn("flex min-w-0 flex-col", page && TEMPLATE_PAGE_FILL)}
     >
       <TemplateCategoryFilter
         page={page}
@@ -84,7 +85,10 @@ export function ComposerWebsiteExamples({
         })}
         search={<WebsiteExampleSearch filters={filters} label={copy.search} />}
       >
-        <TabsContent value={category} className="min-w-0">
+        <TabsContent
+          value={category}
+          className={cn("min-w-0", page && TEMPLATE_PAGE_FILL)}
+        >
           <TemplateCategoryBody page={page}>
             <div className="@container">
               {isLoading ? (
