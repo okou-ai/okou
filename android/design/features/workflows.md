@@ -88,6 +88,8 @@ After an edit is forbidden, disable submission while checking the
 role. If the workflow is still visible, retain unsaved changes in the editor
 and explain why editing is unavailable. Resume when access returns or allow
 discard. Remove inaccessible content when the workflow is no longer visible.
+If the detail read before saving or deleting a file is denied, immediately
+remove the workflow, its draft and its command without waiting for a retry.
 
 Only the owner sees `Delete workflow`. Name the workflow and explain that
 deleting it permanently removes its files and every member’s automations.

@@ -1095,6 +1095,26 @@ class WorkflowModel(
         job.start()
     }
 
+    // File changes also read the detail. A denied read invalidates the cached content,
+    // while a rejected PATCH may only mean the workflow is now read-only.
+    private suspend fun fetchVisibleWorkflow(id: String): WorkflowDetail? {
+        val detail =
+            try {
+                operations.workflow(id)
+            } catch (error: ApiFailure.Http) {
+                if (error.status != 403 && error.status != 404) throw error
+                null
+            }
+        currentCoroutineContext().ensureActive()
+        if (!authorized()) return null
+        if (detail != null && detail.id != id) throw ApiFailure.IncompatibleResponse()
+        if (detail == null || detail.official != null) {
+            publishUnavailableWorkflow(id)
+            return null
+        }
+        return detail
+    }
+
     private suspend fun readDetail(id: String) {
         repository.hydrate()
         val state = mutable.value
@@ -1117,11 +1137,7 @@ class WorkflowModel(
         retryReads({ if (!detailPendingRefresh) publishDetailFailure(it) }) {
             detailPendingRefresh = false
             val sequence = repository.nextSequence()
-            val response = read {
-                operations.workflow(id).also {
-                    if (it.id != id) throw ApiFailure.IncompatibleResponse()
-                }
-            }
+            val response = read { fetchVisibleWorkflow(id) }
             if (!authorized() || selected != id) {
                 detailPendingRefresh = false
                 return@retryReads null
@@ -1129,10 +1145,7 @@ class WorkflowModel(
             val detail = response.getOrNull()
             val error = response.exceptionOrNull()
             when {
-                error?.isAccessDeniedFailure() == true ||
-                    (error as? ApiFailure.Http)?.status == 404 ||
-                    detail?.official != null -> {
-                    detailPendingRefresh = false
+                error?.isUnauthenticatedFailure() == true -> {
                     publishUnavailableWorkflow(id)
                     null
                 }
@@ -1170,7 +1183,6 @@ class WorkflowModel(
                     (failure as? ApiFailure.Http)?.status == 404 ||
                     access?.visibility == WorkflowAccessVisibility.PRIVATE && !access.canManage
             ) {
-                detailPendingRefresh = false
                 publishUnavailableWorkflow(id)
                 return null
             }
@@ -1216,6 +1228,10 @@ class WorkflowModel(
     }
 
     private fun publishUnavailableWorkflow(id: String, deleted: Boolean = false) {
+        if (selected == id) {
+            detailPendingRefresh = false
+            readsAfterWrite.remove(WorkflowReadScope.Detail)
+        }
         pendingRuleReads.forEach { it.remove(id) }
         repository.remove(id)
         ruleStore.removeWorkflow(id)
@@ -1436,10 +1452,8 @@ class WorkflowModel(
         if (detail.completeFiles() == null) return
         mutate(contentWrite = true) {
             // A second editor may have changed another path since the detail opened.
-            val latest = operations.workflow(detail.id)
-            if (latest.id != detail.id) throw ApiFailure.IncompatibleResponse()
-            if (latest.official != null || latest.canManage != detail.canManage)
-                throw WorkflowFileConflict()
+            val latest = fetchVisibleWorkflow(detail.id) ?: return@mutate
+            if (latest.canManage != detail.canManage) throw WorkflowFileConflict()
             val request =
                 withContext(Dispatchers.Default) { latest.fileUpdate(path, expected, replacement) }
             if (!authorized() || selected != detail.id) return@mutate
@@ -1543,8 +1557,6 @@ class WorkflowModel(
                     // a rule and editing instructions address the workflow itself.
                     if (status == 404) {
                         if (ruleId == null) {
-                            if (selected == detail.id)
-                                readsAfterWrite.remove(WorkflowReadScope.Detail)
                             publishUnavailableWorkflow(detail.id)
                         } else {
                             ruleStore.removeRule(detail.id, ruleId)

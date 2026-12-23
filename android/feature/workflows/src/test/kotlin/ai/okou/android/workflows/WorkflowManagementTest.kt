@@ -546,6 +546,31 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
 
 internal class WorkflowFilesTest : WorkflowModelTestFixture() {
     @Test
+    fun deniedFilePreflightClearsContentWithoutAnotherRead() = workflowTest {
+        val file = WorkflowDetailFileContentsItem("notes", "old")
+        service.detail =
+            service.detail.copy(
+                files = listOf(WorkflowDetailFilesItem(file.path, 3.0)),
+                fileContents = listOf(file),
+            )
+        openWorkflow()
+        val reads = service.detailReads
+        service.detailRead = {
+            if (service.detailReads == reads + 1) throw httpError(403)
+            throw networkError()
+        }
+        editAndSave(WorkflowEdit.File(file.path, "new", file.content))
+
+        assertEquals(WorkflowReadFailure.Unavailable, ui.detailFailure)
+        assertNull(ui.detail)
+        assertNull(ui.editor)
+        assertTrue(ui.catalog.orEmpty().isEmpty())
+        assertTrue(commands.orEmpty().isEmpty())
+        assertTrue(service.workflowUpdates.isEmpty())
+        assertEquals(reads + 1, service.detailReads)
+    }
+
+    @Test
     fun fileSaveUsesOnlyFreshSiblingsAndStopsAtAChangedTarget() = workflowTest {
         val file = WorkflowDetailFileContentsItem("notes", "one")
         val sibling = WorkflowDetailFileContentsItem("more", "old")
