@@ -1,6 +1,6 @@
 import { command, computed, state } from "ccstate";
 import { pageVersion$ } from "../page-signal.ts";
-import { onRef } from "../utils.ts";
+import { onRef, resetSignal } from "../utils.ts";
 import { changePanel$ } from "./panel-location.ts";
 import {
   createMailDraftCardSignalsRegistry,
@@ -105,6 +105,7 @@ export const setupMailPanel$ = command(({ get, set }, signal: AbortSignal) => {
   }
 });
 
+const resetMailSelection$ = resetSignal();
 export const selectMailPanel$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const location = get(threadMailLocation$);
@@ -112,12 +113,23 @@ export const selectMailPanel$ = command(
     if (!resources || !location || location.view === "list") {
       return;
     }
+    const selection = set(resetMailSelection$, signal);
     const batchId =
       location.view === "batch" ? location.batchId : location.fromBatchId;
     if (batchId) {
       const batch = set(resources.batches.register$, batchId);
       set(resources.batches.subscribe$, signal);
-      await set(batch.preparePanel$, signal);
+      // A pending confirmation belongs to this selection, even when the
+      // draft registry survives to retain the outcome of a provider write.
+      selection.addEventListener(
+        "abort",
+        () => {
+          set(batch.cancel$);
+        },
+        { once: true },
+      );
+      await set(batch.preparePanel$, selection);
+      signal.throwIfAborted();
       return;
     }
     if (location.view === "detail") {
