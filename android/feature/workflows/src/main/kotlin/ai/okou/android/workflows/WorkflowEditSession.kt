@@ -62,33 +62,26 @@ internal sealed class WorkflowEditSession {
     }
 
     class File(initial: WorkflowEdit.File) : WorkflowEditSession() {
-        val path = TextFieldState(initial.path)
+        val path = (initial.target as? WorkflowFileTarget.New)?.let { TextFieldState(it.path) }
         val content = TextFieldState(initial.text)
-        private val storedPath = initial.path.takeIf { initial.original != null }
-        private var baseline by mutableStateOf(initial)
+        private var target by mutableStateOf(initial.target)
         override val draft by
             derivedStateOf(structuralEqualityPolicy()) {
-                baseline.copy(path = targetPath(path.text), text = content.text.toString())
+                val text = content.text.toString()
+                if (path != null) WorkflowEdit.File(workflowInputPath(path.text), text)
+                else WorkflowEdit.File(target, text)
             }
-
-        fun targetPath(input: CharSequence): String {
-            val raw = input.toString()
-            // A conflict clears the original text, but must not rename the stored file.
-            if (raw == storedPath) return raw
-            // Compose displays pasted CR as zero width and LF as a space in a single-line field.
-            return raw.replace("\r", "").replace('\n', ' ').trim()
-        }
 
         override fun receiveConfirmed(detail: WorkflowDetail, contentEditable: Boolean): Boolean =
             Snapshot.withMutableSnapshot {
                 val current = draft
                 if (contentEditable && current.changed && detail.completeFiles() == null)
                     return@withMutableSnapshot true
-                val keep = !canAdoptConfirmedForm(current.changed, path, content)
+                val keep = !canAdoptConfirmedForm(current.changed, content)
                 val latest =
                     current.updateConfirmed(detail, keep, contentEditable)
                         ?: return@withMutableSnapshot false
-                baseline = latest
+                target = latest.target
                 if (!keep) content.replaceTextPreservingSelection(latest.text)
                 true
             }

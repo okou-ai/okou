@@ -13,7 +13,26 @@ import okio.utf8Size
 internal const val MAX_WORKFLOW_FILES = 500
 internal const val MAX_WORKFLOW_BYTES = 5 * 1024 * 1024
 
-internal class WorkflowFileConflict : Exception()
+internal class WorkflowFileConflict(val latest: WorkflowDetail? = null) : Exception()
+
+internal sealed interface WorkflowFileTarget {
+    val path: String
+
+    data class New(override val path: String) : WorkflowFileTarget
+
+    data class Existing(val file: WorkflowDetailFileContentsItem) : WorkflowFileTarget {
+        override val path
+            get() = file.path
+    }
+
+    // The original changed or disappeared. Keep its exact path and require review
+    // of any file now at that path before replacing it.
+    data class Conflict(override val path: String) : WorkflowFileTarget
+}
+
+// Compose displays pasted CR as zero width and LF as a space in a single-line field.
+internal fun workflowInputPath(input: CharSequence): String =
+    input.toString().replace("\r", "").replace('\n', ' ').trim()
 
 private fun String.isChildOf(parent: String) = startsWith(parent) && getOrNull(parent.length) == '/'
 
@@ -82,10 +101,11 @@ internal fun WorkflowDetail.fileUpdate(
     val metadata = files.orEmpty().associateBy { it.path }
     if (
         fileContents == null ||
-            current.any { it.content.utf8Size().toDouble() != metadata[it.path]?.size } ||
-            current.find { it.path == path }?.content != expected
+            current.any { it.content.utf8Size().toDouble() != metadata[it.path]?.size }
     )
         throw WorkflowFileConflict()
+    // Only a complete, byte-checked response can replace the detail on conflict.
+    if (current.find { it.path == path }?.content != expected) throw WorkflowFileConflict(this)
     val files =
         current
             .filterNot { it.path == path }
@@ -93,14 +113,14 @@ internal fun WorkflowDetail.fileUpdate(
             .toMutableList()
     if (replacement != null) {
         if (workflowPathError(path, this.files.orEmpty()) != null || !replacement.isWorkflowText())
-            throw WorkflowFileConflict()
+            throw WorkflowFileConflict(this)
         files.add(UpdateWorkflowRequestFilesItem(path, replacement))
     }
     if (
         files.size > MAX_WORKFLOW_FILES ||
             files.sumOf { it.content.utf8Size() } > MAX_WORKFLOW_BYTES
     )
-        throw WorkflowFileConflict()
+        throw WorkflowFileConflict(this)
     return UpdateWorkflowRequest(files = files)
 }
 

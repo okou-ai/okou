@@ -309,6 +309,61 @@ class WorkflowHostUiTest {
     }
 
     @Test
+    fun openFileFollowsTheSharedRoleWithoutReopening() = withModel { model ->
+        val file = WorkflowDetailFileContentsItem("notes.txt", "one")
+        val detail =
+            testWorkflowDetail()
+                .copy(
+                    visibility = WorkflowDetailVisibility.PUBLIC,
+                    canManage = false,
+                    files = listOf(WorkflowDetailFilesItem(file.path, 3.0)),
+                    fileContents = listOf(file),
+                )
+        val editing = WorkflowEditSession.File(WorkflowEdit.File(file))
+        val pending = WorkflowState().copy(detail = detail, editing = editing)
+        val state = mutableStateOf(pending)
+        compose.setContent {
+            OkouTheme {
+                WorkflowEditor(
+                    detail = detail,
+                    editing = editing,
+                    state = state.value,
+                    model = model,
+                    wide = false,
+                    feedback = {},
+                    discarding = false,
+                    onCancel = {},
+                    onViewConnection = null,
+                    restoreConnectionFocus = false,
+                    onConnectionFocusRestored = {},
+                )
+            }
+        }
+        val save = compose.onNodeWithTag("workflow_save")
+        val field = compose.onNodeWithContentDescription("File content")
+        compose.onNodeWithText(file.content).assertIsDisplayed()
+        field.assertDoesNotExist()
+        save.assertDoesNotExist()
+
+        val editor =
+            WorkflowAccess(
+                WorkflowAccessVisibility.ORGANIZATION,
+                WorkflowAccessOrganizationRole.EDITOR,
+                true,
+                false,
+            )
+        compose.runOnIdle { state.value = pending.copy(sharing = WorkflowSharing.Shared(editor)) }
+        field.assertIsEnabled()
+        save.assertIsNotEnabled()
+        val viewer =
+            editor.copy(organizationRole = WorkflowAccessOrganizationRole.VIEWER, canEdit = false)
+        compose.runOnIdle { state.value = pending.copy(sharing = WorkflowSharing.Shared(viewer)) }
+        field.assertDoesNotExist()
+        save.assertDoesNotExist()
+        compose.onNodeWithText(file.content).assertIsDisplayed()
+    }
+
+    @Test
     fun deletingAFileRequiresNewConfirmationOnlyWhenItsOwnContentsChange() = withModel { model ->
         val path = "notes.txt"
         fun detail(notes: String, other: String) =

@@ -509,7 +509,7 @@ internal fun WorkflowEditor(
     val status = WorkflowEditStatus(state, detail, editor)
     val available = status.available
     val file = editor as? WorkflowEdit.File
-    val readOnly = file?.readOnly == true
+    val readOnly = state.viewingFile
     val existing = status.replacement
     val connectionRequired = status.connectionRequired
     val connector = connectionRequired?.connector
@@ -532,7 +532,10 @@ internal fun WorkflowEditor(
             },
             destructive = true,
         ) {
-            Text(existing.path)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(existing.path)
+                SelectionContainer { Text(existing.content) }
+            }
         }
     }
     val inputMode = LocalInputModeManager.current
@@ -591,7 +594,8 @@ internal fun WorkflowEditor(
                     when (editor) {
                         is WorkflowEdit.File ->
                             if (readOnly) R.string.workflow_files
-                            else if (editor.original == null) R.string.workflow_upload
+                            else if (editor.target is WorkflowFileTarget.New)
+                                R.string.workflow_upload
                             else R.string.workflow_edit_file
                         is WorkflowEdit.Instructions -> R.string.workflow_edit_instructions
                         is WorkflowEdit.Rule ->
@@ -613,7 +617,7 @@ internal fun WorkflowEditor(
                 when (editing) {
                     is WorkflowEditSession.File -> {
                         val draft = editing.draft
-                        if (draft.original == null)
+                        if (editing.path != null)
                             WorkflowField(
                                 R.string.workflow_file_path,
                                 editing.path,
@@ -624,7 +628,7 @@ internal fun WorkflowEditor(
                                     workflowValidation(
                                         256,
                                         stringResource(UiR.string.okou_field_required),
-                                        normalize = editing::targetPath,
+                                        normalize = ::workflowInputPath,
                                         invalidMessage =
                                             stringResource(
                                                 status.pathError ?: R.string.workflow_invalid_path,

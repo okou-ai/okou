@@ -356,7 +356,7 @@ fun WorkflowDetailHost(
             if (!wide || editor != null) {
                 WorkspaceDetailTopBar(
                     title =
-                        if ((editor?.draft as? WorkflowEdit.File)?.readOnly == true)
+                        if (editor != null && state.viewingFile)
                             stringResource(R.string.workflow_files)
                         else if (editor != null) stringResource(UiR.string.okou_action_edit)
                         else stringResource(R.string.workspace_workflows),

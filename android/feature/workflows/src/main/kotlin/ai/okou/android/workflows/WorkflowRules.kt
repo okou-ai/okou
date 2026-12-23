@@ -169,7 +169,7 @@ internal fun WorkflowDetail.canEdit(
 ): Boolean =
     when (editor) {
         is WorkflowEdit.Instructions -> contentEditable
-        is WorkflowEdit.File -> (contentEditable || editor.readOnly) && completeFiles() != null
+        is WorkflowEdit.File -> contentEditable && completeFiles() != null
         is WorkflowEdit.Rule -> editor.id?.let(::canManageAutomation) ?: canAddAutomation
     }
 
@@ -201,28 +201,36 @@ internal class WorkflowEditStatus(
 internal sealed interface WorkflowEdit {
     val changed: Boolean
 
-    data class File(
-        val path: String,
-        val text: String,
-        val original: String? = null,
-        val readOnly: Boolean = false,
-    ) : WorkflowEdit {
+    data class File(val target: WorkflowFileTarget, val text: String) : WorkflowEdit {
+        constructor(path: String, text: String) : this(WorkflowFileTarget.New(path), text)
+
+        constructor(
+            file: WorkflowDetailFileContentsItem,
+            text: String = file.content,
+        ) : this(WorkflowFileTarget.Existing(file), text)
+
+        val path
+            get() = target.path
+
         val byteCount = text.takeIf { it.isWorkflowText() }?.utf8Size()
 
         override val changed
             get() =
-                !readOnly &&
-                    text != original &&
-                    (original != null || path.isNotEmpty() || text.isNotEmpty())
+                when (target) {
+                    is WorkflowFileTarget.New -> path.isNotEmpty() || text.isNotEmpty()
+                    is WorkflowFileTarget.Existing -> text != target.file.content
+                    is WorkflowFileTarget.Conflict -> true
+                }
 
         // An upload keeps its editable path even when it matches a confirmed file.
         fun replacementIn(detail: WorkflowDetail?) =
-            if (original == null) detail?.fileContents?.find { it.path == path } else null
+            if (target is WorkflowFileTarget.Existing) null
+            else detail?.fileContents?.find { it.path == path }
 
         fun differsFrom(replacement: WorkflowDetailFileContentsItem?) =
             changed && text != replacement?.content
 
-        override fun toString() = "WorkflowFile(readOnly=$readOnly)"
+        override fun toString() = "WorkflowFile"
     }
 
     data class Instructions(
@@ -280,15 +288,13 @@ internal fun WorkflowEdit.File.updateConfirmed(
     keepInput: Boolean,
     contentEditable: Boolean,
 ): WorkflowEdit.File? {
-    if (!detail.canEdit(this, contentEditable)) return null
-    if (original == null) return this
-    val content = detail.fileContents?.find { it.path == path }?.content
-    // A different target must be confirmed as a replacement. Never silently rebase
-    // an unsaved edit onto text the member has not reviewed.
-    if (keepInput && !readOnly && content != original && content != text)
-        return copy(original = null)
-    if (content == null) return null
-    return copy(original = content, text = if (keepInput) text else content)
+    val files = detail.completeFiles() ?: return null
+    if (target is WorkflowFileTarget.New) return takeIf { contentEditable }
+    val current = files.find { it.path == path }
+    if (!keepInput || current?.content == text) return current?.let { WorkflowEdit.File(it) }
+    if (!contentEditable) return null
+    if (target is WorkflowFileTarget.Existing && current == target.file) return this
+    return copy(target = WorkflowFileTarget.Conflict(path))
 }
 
 internal const val WORKFLOW_DISPLAY_NAME_LIMIT = 256

@@ -84,6 +84,9 @@ permission on shared detail, including when the catalog first reveals
 sharing. Closing a detail releases file contents and the shared role. Opening
 the same workflow again from chat can show cached metadata while checking
 the role, but must wait for confirmation before enabling shared edits.
+An open file follows the current role. Show selectable text while waiting
+for permission or viewing a file. Enable editing in place when access arrives.
+If an editor becomes a viewer, keep an unchanged file open for reading.
 After an edit is forbidden, disable submission while checking the
 role. If the workflow is still visible, retain unsaved changes in the editor
 and explain why editing is unavailable. Resume when access returns or allow
@@ -102,12 +105,13 @@ available and shows an error.
 ## Supporting files
 
 List relative paths under `Instructions`. Open a file to read or edit its
-text. `Add file` offers a blank document or the system file picker. Keep
-the path editable for additions. Match the single-line field when checking
-and saving a new name. Ignore carriage returns, treat line feeds as spaces
-and trim surrounding whitespace. Preserve an existing file’s exact path
-when a refresh requires confirmation or the original disappears. Accept
-UTF-8 text and relative paths of 1–256 characters. Keep Save disabled if a
+text. `Add file` offers a blank document or the system file picker. Only
+new files and imports have a path field. Match the single-line field when
+checking and saving a new name. Ignore carriage returns, treat line feeds
+as spaces and trim surrounding whitespace. Preserve an existing file’s
+exact path when a refresh requires confirmation or the original disappears.
+
+Accept UTF-8 text and relative paths of 1–256 characters. Keep Save disabled if a
 path or file contains a NUL or an incomplete Unicode character. Encoding it
 could change the text or make the path match another file. Reject empty or dot
 segments, `..`, backslashes, the generated root `SKILL.md`, file and
@@ -116,12 +120,18 @@ to 500 files and 5 MiB of content. A replacement frees the previous file’s
 slot and bytes. Explain a failed import beside `Add file`, including when no
 system picker is available.
 
-Confirm replacement or deletion against the reviewed path and text. A
-change to that text invalidates confirmation even at the same byte count.
-Keep modified text as an addition if its original disappears. An addition
-matching an existing path and text needs neither Save nor a discard prompt.
+Confirm replacement or deletion against the reviewed path and text. Show
+the existing path and selectable text before replacement. Canceling returns
+to the draft. A change to that text invalidates confirmation even at the
+same byte count. Keep modified text as an addition if its original disappears.
+An addition matching an existing path and text needs neither Save nor a
+discard prompt.
+
 For all file changes, read the full set again, stop on missing or inconsistent
-contents or a changed target, and preserve the latest siblings. The API
+contents or a changed target, and preserve the latest siblings. When a
+complete read reveals a conflict, show that version and keep the draft.
+Refresh the shared role separately. Read the detail again if the response
+was incomplete or the server rejected the write with a conflict. The API
 replaces the entire set without a client revision precondition. Another
 write between the final read and the start of the update can still be lost.
 

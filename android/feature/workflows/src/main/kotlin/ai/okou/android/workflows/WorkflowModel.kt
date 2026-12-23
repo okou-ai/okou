@@ -79,6 +79,9 @@ internal constructor(
     internal val contentEditable
         get() = detail?.canManage == true || access?.canEdit == true
 
+    internal val viewingFile
+        get() = editing is WorkflowEditSession.File && !contentEditable && !hasUnsavedEdits
+
     constructor(
         catalog: List<WorkflowCatalogItem>? = null,
         catalogStartedAt: TimeMark? = null,
@@ -1009,7 +1012,7 @@ class WorkflowModel(
             current.detail?.visibility != detail?.visibility ||
                 current.detail?.canManage != detail?.canManage
         )
-            loadMissingAccess()
+            loadSharedAccess()
     }
 
     private fun cancelWriteUnlessCaller(caller: Job? = null) {
@@ -1049,14 +1052,14 @@ class WorkflowModel(
     }
 
     // A newer catalog or content response can reveal sharing without returning the role.
-    private fun loadMissingAccess() {
+    private fun loadSharedAccess(refresh: Boolean = false) {
         val state = mutable.value
         val detail = state.detail ?: return
         if (
             visible &&
                 foreground &&
                 detail.visibility == WorkflowDetailVisibility.PUBLIC &&
-                state.access == null &&
+                (refresh || state.access == null) &&
                 WorkflowReadScope.Detail !in readsAfterWrite
         )
             loadDetail(detail.id, accessOnly = true)
@@ -1387,7 +1390,8 @@ class WorkflowModel(
         when (editor) {
             is WorkflowEdit.File -> {
                 if (status.replacement != replacing) return
-                changeFile(detail, editor.path, editor.original ?: replacing?.content, editor.text)
+                val existing = (editor.target as? WorkflowFileTarget.Existing)?.file
+                changeFile(detail, editor.path, (existing ?: replacing)?.content, editor.text)
             }
             is WorkflowEdit.Instructions ->
                 mutate(contentWrite = true) { updateContent(it, editor.updateRequest()) }
@@ -1469,7 +1473,7 @@ class WorkflowModel(
         // Paths and sizes cannot identify a version. Only a complete read supplies the text.
         if (selected == id && !confirmed.files.isNullOrEmpty() && confirmed.completeFiles() == null)
             readsAfterWrite.add(WorkflowReadScope.Detail)
-        else if (selected == id) loadMissingAccess()
+        else if (selected == id) loadSharedAccess()
     }
 
     private fun saveRule(editor: WorkflowEdit.Rule) {
@@ -1542,6 +1546,7 @@ class WorkflowModel(
         mutable.value = mutable.value.copy(writing = true, toggles = toggles, issue = null)
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
+                val startSequence = repository.nextSequence()
                 try {
                     action(detail)
                     if (authorized() && selected == detail.id)
@@ -1610,7 +1615,11 @@ class WorkflowModel(
                                     )
                             }
                         }
-                        readsAfterWrite.add(WorkflowReadScope.Detail)
+                        val latest = (error as? WorkflowFileConflict)?.latest
+                        if (latest != null && visible) {
+                            publishDetail(latest, startSequence)
+                            loadSharedAccess(refresh = true)
+                        } else readsAfterWrite.add(WorkflowReadScope.Detail)
                     } else {
                         invalidateCachedDetail(detail.id)
                     }

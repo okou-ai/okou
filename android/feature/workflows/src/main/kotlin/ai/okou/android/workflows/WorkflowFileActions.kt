@@ -109,25 +109,15 @@ internal fun WorkflowFileRow(
     path: String,
     enabled: Boolean,
 ) {
-    val content = detail.fileContents?.firstOrNull { it.path == path }?.content
-    val ready = enabled && content != null
-    var deleting by remember(detail.id, path, content) { mutableStateOf(false) }
+    val file = detail.fileContents?.firstOrNull { it.path == path }
+    val ready = enabled && file != null
+    var deleting by remember(detail.id, file) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         OkouActionSurface(
             enabled = ready,
             modifier = Modifier.weight(1f),
             treatment = OkouActionTreatment.Text,
-            onClick = {
-                if (content != null)
-                    model.edit(
-                        WorkflowEdit.File(
-                            path,
-                            content,
-                            content,
-                            readOnly = !state.contentEditable,
-                        ),
-                    )
-            },
+            onClick = { if (file != null) model.edit(WorkflowEdit.File(file)) },
         ) {
             Text(path, Modifier.fillMaxWidth())
         }
@@ -143,12 +133,12 @@ internal fun WorkflowFileRow(
                     },
                 )
             }
-            if (deleting && content != null)
+            if (deleting && file != null)
                 WorkflowChangeDialog(
                     state,
                     stringResource(R.string.workflow_delete_file),
                     { deleting = false },
-                    { model.deleteFile(detail.id, path, content) },
+                    { model.deleteFile(detail.id, path, file.content) },
                     enabled = enabled,
                 ) {
                     Text(stringResource(R.string.workflow_delete_file_note, path))
