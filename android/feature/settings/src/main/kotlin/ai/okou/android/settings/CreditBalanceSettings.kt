@@ -160,6 +160,7 @@ class CreditBalanceSettings(
     private val workspaceDismissed = DismissedOrderSlot()
     private val orgMembersDismissed = DismissedOrderSlot()
     private var workspaceAccessConfirmed = false
+    private var workspaceMembersRequested = false
     private var orgMembersSkipAdminCheck = false
     private var orgMembersAccessConfirmed = false
 
@@ -243,12 +244,15 @@ class CreditBalanceSettings(
             },
             read = {
                 workspaceDismissed.promoteOnStart()
-                // Only retry the role lookup until it succeeds for this refresh.
-                if (!workspaceAccessConfirmed) {
+                // A billing change during retry also needs a fresh role check for the directory.
+                if (!workspaceAccessConfirmed || workspaceMembersRequested) {
                     val dismissedAtStart = workspaceDismissed.active
                     if (!confirmWorkspaceCreditAccess(dismissedAtStart)) return@CoalescedRead null
                     workspaceAccessConfirmed = true
-                    refreshOrgMembers(dismissedAtStart, skipAdminCheck = true)
+                    if (workspaceMembersRequested) {
+                        workspaceMembersRequested = false
+                        refreshOrgMembers(dismissedAtStart, skipAdminCheck = true)
+                    }
                 }
                 service.recoveryBilling()
             },
@@ -278,6 +282,7 @@ class CreditBalanceSettings(
                 mutable.update { it.copy(workspaceCredits = failed) }
             },
             onFinish = {
+                workspaceMembersRequested = false
                 mutable.update {
                     it.copy(workspaceCredits = it.workspaceCredits.withoutActiveRead())
                 }
@@ -377,14 +382,21 @@ class CreditBalanceSettings(
         orgMembersSnapshots.clear()
     }
 
-    fun refreshOnBillingInvalidation() {
+    fun refreshOnCreditInvalidation(billing: Boolean) {
         // Both cards belong to the same refresh even when one must wait for an earlier read.
         val dismissedAtStart = mutable.value.dismissedOrder
         if (canReadUsagePack()) {
             usagePackDismissed.record(dismissedAtStart, usagePackRead.running)
             usagePackRead.refresh()
         }
-        if (canReadWorkspaceCredits()) {
+        // A running directory read can outlive the balance page. Queue its own follow-up
+        // before a page change can cancel the workspace read.
+        if (billing && (visible != SettingsDestination.CreditBalance || orgMembersRead.running)) {
+            refreshOrgMembers(dismissedAtStart, skipAdminCheck = false)
+        } else if (billing) {
+            workspaceMembersRequested = true
+        }
+        if (canReadWorkspaceCredits() && (billing || mutable.value.showWorkspaceCredits)) {
             workspaceDismissed.record(dismissedAtStart, workspaceCreditsRead.running)
             workspaceCreditsRead.refresh()
         }
@@ -487,8 +499,9 @@ class CreditBalanceSettings(
         refreshUsagePack(dismissedAtStart)
         refreshWorkspaceCredits(dismissedAtStart)
         if (
-            visible == SettingsDestination.MemberCreditBalances ||
-                visible == SettingsDestination.CreditUsage
+            !orgMembersRead.running &&
+                (visible == SettingsDestination.MemberCreditBalances ||
+                    visible == SettingsDestination.CreditUsage)
         ) {
             refreshOrgMembers(dismissedAtStart, skipAdminCheck = false)
         }
@@ -549,15 +562,16 @@ class CreditBalanceSettings(
 
     private fun refreshWorkspaceCredits(dismissedAtStart: Long?) {
         if (!canReadWorkspaceCredits() || workspaceCreditsRead.running) return
+        workspaceMembersRequested = !orgMembersRead.running
         workspaceDismissed.record(dismissedAtStart, running = false)
         workspaceCreditsRead.join()
     }
 
     private fun refreshOrgMembers(dismissedAtStart: Long?, skipAdminCheck: Boolean) {
-        if (!canReadOrgMembers() || orgMembersRead.running) return
-        orgMembersSkipAdminCheck = skipAdminCheck
-        orgMembersDismissed.record(dismissedAtStart, running = false)
-        orgMembersRead.join()
+        if (!canReadOrgMembers()) return
+        if (!orgMembersRead.running) orgMembersSkipAdminCheck = skipAdminCheck
+        orgMembersDismissed.record(dismissedAtStart, orgMembersRead.running)
+        orgMembersRead.refresh()
     }
 
     private suspend fun confirmWorkspaceCreditAccess(dismissedAtStart: Long?): Boolean {

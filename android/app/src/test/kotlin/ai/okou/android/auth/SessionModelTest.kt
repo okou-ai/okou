@@ -3,6 +3,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.CHAT_DATE
+import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CONNECTOR_AUTHORIZATION_URL
 import ai.okou.android.CONNECTOR_CALENDAR
@@ -42,8 +43,6 @@ import ai.okou.android.chat.ConversationWorkspaceRequest
 import ai.okou.android.chat.FollowupState
 import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.ProjectExpansionStore
-import ai.okou.android.chat.RealtimePhase
-import ai.okou.android.chat.RealtimeSnapshot
 import ai.okou.android.chat.RemoteDeviceAccessTarget
 import ai.okou.android.chat.RemoteDeviceActionModel
 import ai.okou.android.chat.RemoteDeviceActionService
@@ -85,6 +84,9 @@ import ai.okou.android.settings.DefaultModelPreferenceUpdate
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.EnabledFeatureSwitches
 import ai.okou.android.settings.ModelUsageRange
+import ai.okou.android.settings.UsagePackCredits
+import ai.okou.android.settings.UsagePackCreditsResponse
+import ai.okou.android.state.SettingsDestination
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testConfirmedChat
 import ai.okou.android.testImageContext
@@ -172,7 +174,9 @@ abstract class SessionModelTestFixture {
             mailDrafts = canonical.mailDrafts
         }
 
-        override suspend fun usagePackCredits() = canonical.usagePackCredits()
+        var readUsagePack: suspend () -> UsagePackCreditsResponse = canonical::usagePackCredits
+
+        override suspend fun usagePackCredits() = readUsagePack()
 
         override suspend fun orgMembers() = canonical.orgMembers()
 
@@ -1077,19 +1081,63 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun realtimeOrganizationAndBillingChangesRefreshWorkspaceOrganizationAndCancelOnSwitch() {
+    fun usageEventsForMultipleThreadsRefreshOnlyTheVisiblePersonalBalanceOnce() {
+        var credits = 50L
+        var packReads = 0
+        var organizationReads = 0
+        check(
+            configure = { resource ->
+                resource.verifyOrganization = {
+                    organizationReads++
+                    testOrganization(resource.identity.workspaceId)
+                }
+                resource.readUsagePack = {
+                    packReads++
+                    UsagePackCreditsResponse(UsagePackCredits(credits, credits, 0))
+                }
+            },
+        ) { model, resources ->
+            model.foregroundChanged(true)
+            runCurrent()
+            val ready = model.readyWorkspace()
+            ready.updates.foreground(true)
+            runCurrent()
+            val beforeUsage = organizationReads
+            val changes = ChatChanges(usageThreads = setOf(CHAT_PERSONAL, CHAT_IN_PROJECT))
+            val realtime = resources.single().realtime
+            val balance = ready.settings.creditBalance.state
+            ready.settings.visible(SettingsDestination.CreditBalance)
+            runCurrent()
+            assertEquals(50L, balance.value.usagePack.value?.totalCredits)
+            assertFalse(balance.value.showWorkspaceCredits)
+            credits = 35L
+            realtime.invalidate(changes)
+            runCurrent()
+            assertEquals(35L, balance.value.usagePack.value?.totalCredits)
+            assertEquals(2, packReads)
+            assertEquals(beforeUsage, organizationReads)
+
+            ready.settings.visible(null)
+            realtime.invalidate(changes)
+            runCurrent()
+            assertEquals(2, packReads)
+        }
+    }
+
+    @Test
+    fun realtimeResyncOrganizationAndBillingRefreshMetadataAndCancelOnSwitch() {
         val auth = TestAuthentication()
         var orgAReads = 0
         var orgAComputerLimit = 2L
         var orgARole = OrganizationRole.MEMBER
-        var secondRefreshGate: CompletableDeferred<Organization>? = null
+        var heldRefresh: CompletableDeferred<Organization>? = null
         check(
             auth,
             configure = { resource ->
                 if (resource.identity.workspaceId == "org-a") {
                     resource.verifyOrganization = {
                         orgAReads++
-                        val gate = secondRefreshGate
+                        val gate = heldRefresh
                         if (gate != null) {
                             gate.await()
                         } else {
@@ -1107,47 +1155,41 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         ) { model, resources ->
             model.foregroundChanged(true)
             runCurrent()
-            val orgAResource = resources.single()
+            val realtime = resources.single().realtime
             assertEquals(1, orgAReads)
-            // Initial realtime connect and generic resyncs do not duplicate the startup
-            // organization fetch.
+            // Hold the foreground resync while two reconnects arrive.
+            val firstRefresh = CompletableDeferred<Organization>()
+            heldRefresh = firstRefresh
             model.readyWorkspace().updates.foreground(true)
             runCurrent()
-            orgAResource.realtime.snapshot.value =
-                RealtimeSnapshot(
-                    RealtimePhase.Connected,
-                    revision = 1,
-                    changes = ChatChanges(resync = true),
-                )
-            runCurrent()
+            repeat(2) {
+                realtime.invalidate(ChatChanges(resync = true))
+                runCurrent()
+            }
+            assertEquals(2, orgAReads)
             assertEquals(2L, model.readyWorkspace().organization.computerLimit)
             assertEquals(OrganizationRole.MEMBER, model.readyWorkspace().organization.role)
-            assertEquals(1, orgAReads)
+            orgAComputerLimit = 6L
+            heldRefresh = null
+            firstRefresh.complete(model.readyWorkspace().organization)
+            runCurrent()
+            assertEquals(3, orgAReads)
+            assertEquals(6L, model.readyWorkspace().organization.computerLimit)
 
             // computerAccessLimitChanged -> ChatChanges(organization = true) refreshes
             // computerLimit
             orgAComputerLimit = 10L
-            orgAResource.realtime.snapshot.value =
-                RealtimeSnapshot(
-                    RealtimePhase.Connected,
-                    revision = 2,
-                    changes = ChatChanges(remoteDevices = true, organization = true),
-                )
+            realtime.invalidate(ChatChanges(remoteDevices = true, organization = true))
             runCurrent()
-            assertEquals(2, orgAReads)
+            assertEquals(4, orgAReads)
             assertEquals(10L, model.readyWorkspace().organization.computerLimit)
 
             // billing:changed -> ChatChanges(billing = true) refreshes role/plan metadata
             orgAComputerLimit = 25L
             orgARole = OrganizationRole.ADMIN
-            orgAResource.realtime.snapshot.value =
-                RealtimeSnapshot(
-                    RealtimePhase.Connected,
-                    revision = 3,
-                    changes = ChatChanges(billing = true),
-                )
+            realtime.invalidate(ChatChanges(billing = true))
             runCurrent()
-            assertEquals(3, orgAReads)
+            assertEquals(5, orgAReads)
             assertEquals(25L, model.readyWorkspace().organization.computerLimit)
             assertEquals(OrganizationRole.ADMIN, model.readyWorkspace().organization.role)
 
@@ -1156,23 +1198,21 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             orgAComputerLimit = 40L
             orgARole = OrganizationRole.MEMBER
             model.foregroundChanged(false)
+            realtime.invalidate(ChatChanges(resync = true))
+            runCurrent()
+            assertEquals(5, orgAReads)
             model.foregroundChanged(true)
             runCurrent()
-            assertEquals(4, orgAReads)
+            assertEquals(6, orgAReads)
             assertEquals(40L, model.readyWorkspace().organization.computerLimit)
             assertEquals(OrganizationRole.MEMBER, model.readyWorkspace().organization.role)
 
             // In-flight organization refresh is cancelled and ignored when switching workspaces
             val staleRefresh = CompletableDeferred<Organization>()
-            secondRefreshGate = staleRefresh
-            orgAResource.realtime.snapshot.value =
-                RealtimeSnapshot(
-                    RealtimePhase.Connected,
-                    revision = 4,
-                    changes = ChatChanges(organization = true),
-                )
+            heldRefresh = staleRefresh
+            realtime.invalidate(ChatChanges(organization = true))
             runCurrent()
-            assertEquals(5, orgAReads)
+            assertEquals(7, orgAReads)
 
             model.chooseWorkspace("org-b", model.uiState.value.generation)
             runCurrent()
