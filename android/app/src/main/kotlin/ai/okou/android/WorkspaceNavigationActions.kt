@@ -1115,7 +1115,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         state.restoreForYouEntry = false
         chrome.restoreConversationActionsFocus = false
         chrome.restoreShareFocus = false
-        models.chats?.let { owner -> owner.shareVisit.value?.let(owner::closeConversationShare) }
+        models.sharing?.let { owner -> owner.visit.value?.let(owner::close) }
         chrome.restoreSearchFocus = false
         chrome.restoreSettingsFocus = false
         platform.focus.clearFocus()
@@ -1239,7 +1239,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             chrome.restoreConversationActionsFocus = chrome.restoreShareFocus
             chrome.restoreShareFocus = false
         }
-        models.chats?.closeConversationShare(visit)
+        models.sharing?.close(visit)
     }
 
     fun isProjectDraftTargetActive(draft: ComposerTarget): Boolean =
@@ -1490,7 +1490,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         chrome.restoreShareFocus = restoreFocus
         platform.focus.clearFocus()
         platform.keyboard?.hide()
-        models.chats?.shareConversation(threadId)
+        models.sharing?.open(threadId)
     }
 
     fun createWorkflow(focused: Boolean) {

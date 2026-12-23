@@ -407,8 +407,6 @@ internal constructor(
     private val remoteAccessVerified: () -> Boolean = { true },
     initiallyInForeground: Boolean = true,
     private val onNotificationsMayBeRead: ((Long) -> Unit)? = null,
-    private val shareService: ConversationShareService? = null,
-    private val onShareCreated: (String) -> Unit = {},
     runUsageService: ConversationRunUsageService? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatListUiState(filter = initialFilter))
@@ -464,49 +462,6 @@ internal constructor(
             runUsageService = runUsageService,
             remoteAccessVerified = remoteAccessVerified,
         )
-    private val mutableShareVisit = MutableStateFlow<ConversationShareVisit?>(null)
-    internal val shareVisit = mutableShareVisit.asStateFlow()
-    internal val conversationSharingAvailable: Boolean
-        get() = shareService != null && current() && remoteAccessVerified()
-
-    private fun shareHistory(threadId: String): HistoryTranscript? =
-        history.uiState.value
-            .takeIf {
-                it.thread?.id == threadId && it.phase != HistoryPhase.Missing
-            }
-            ?.transcript
-
-    internal fun canShareConversation(threadId: String): Boolean {
-        if (!conversationSharingAvailable) return false
-        val transcript = shareHistory(threadId) ?: return false
-        return transcript.messages.asReversed().any { it.eligibleForConversationShare(transcript) }
-    }
-
-    internal fun shareConversation(threadId: String, replyId: String? = null): Boolean {
-        val service = shareService ?: return false
-        if (mutableShareVisit.value != null || !canShareConversation(threadId)) return false
-        val visit =
-            ConversationShareVisit(
-                threadId,
-                service,
-                viewModelScope,
-                history = { shareHistory(threadId) },
-                authorized = { current() && remoteAccessVerified() },
-                onSessionFailure = onFailure,
-                onCreated = { onShareCreated(threadId) },
-                replyId = replyId,
-            )
-        mutableShareVisit.value = visit
-        visit.prepare()
-        return true
-    }
-
-    internal fun closeConversationShare(visit: ConversationShareVisit) {
-        if (mutableShareVisit.value !== visit) return
-        visit.close()
-        mutableShareVisit.value = null
-    }
-
     private val sync = ChatListSync(service, dispatcher)
     private var confirmed: CachedChats? = null
     private var persistedCacheEpoch: Long? = null

@@ -27,6 +27,7 @@ import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationShareVisit
+import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectMoveFocus
@@ -171,6 +172,7 @@ internal data class WorkspaceModels(
     val controls: RunControlsModel? = dependencies.controls
     val projectExpansion: ProjectExpansionModel? = dependencies.projectExpansion
     val recovery: AssistantRecoveryModel? = dependencies.recovery
+    val sharing: ConversationSharingModel? = dependencies.sharing
     val artifacts: ArtifactCatalogModel? = dependencies.artifacts
     val chatArtifacts: ArtifactCatalogModel? = dependencies.chatArtifacts
     val workspaceSearch: WorkspaceSearchModel? = dependencies.workspaceSearch

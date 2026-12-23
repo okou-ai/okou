@@ -476,7 +476,7 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
             },
         canShare = {
             frame.workspaceReady &&
-                actionableThread?.id?.let { models.chats?.canShareConversation(it) } == true
+                actionableThread?.id?.let { models.sharing?.canShare(it) } == true
         },
         onShare =
             actionableThread?.let { selected ->
@@ -1110,6 +1110,7 @@ private fun WorkspaceConversationTranscriptHost(
                             it.destination?.isRun == true
                     }
                 val activeListOwner = checkNotNull(models.listOwner)
+                val sharing = models.sharing
                 val hasArtifactActions = chatTarget == null || pageThread != null
                 val chatArtifacts = models.chatArtifacts
                 val chatArtifactFocusKey = frame.navigation.chatArtifactFocusKey
@@ -1217,16 +1218,13 @@ private fun WorkspaceConversationTranscriptHost(
                     actionOrgId = models.actionOrgId,
                     actionUserId = models.actionUserId,
                     shareVisit = pageContext.pageShareVisit,
-                    isSharing = { activeListOwner.shareVisit.value != null },
+                    isSharing = { sharing?.visit?.value != null },
                     onShareReply =
                         if (
-                            chatTarget != null &&
-                                frame.workspaceReady &&
-                                activeListOwner.conversationSharingAvailable
+                            chatTarget != null && frame.workspaceReady && sharing?.available == true
                         ) {
                             { replyId ->
-                                activeListOwner.shareConversation(threadId, replyId).also { opened
-                                    ->
+                                sharing.open(threadId, replyId).also { opened ->
                                     if (opened) state.platform.cancelNotificationRouting()
                                 }
                             }

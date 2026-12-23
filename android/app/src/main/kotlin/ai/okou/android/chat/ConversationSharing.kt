@@ -13,13 +13,17 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.api.writeDidNotExecute
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -226,6 +230,70 @@ internal fun conversationShareRows(
     return eligible
 }
 
+/** One share visit for the selected conversation in a verified workspace. */
+class ConversationSharingModel
+internal constructor(
+    private val service: ConversationShareService?,
+    private val history: StateFlow<ConversationUiState>,
+    private val authorized: () -> Boolean,
+    private val onSessionFailure: (Exception) -> Unit,
+    private val onCreated: (String) -> Unit,
+) : ViewModel() {
+    private val mutableVisit = MutableStateFlow<ConversationShareVisit?>(null)
+    internal val visit = mutableVisit.asStateFlow()
+    private var selectionJob: Job? = null
+
+    internal val available: Boolean
+        get() = service != null && authorized()
+
+    private fun ConversationUiState.matches(threadId: String) =
+        thread?.id == threadId && phase != HistoryPhase.Missing
+
+    internal fun canShare(threadId: String): Boolean {
+        if (!available) return false
+        val transcript = history.value.takeIf { it.matches(threadId) }?.transcript ?: return false
+        return transcript.messages.asReversed().any { it.eligibleForConversationShare(transcript) }
+    }
+
+    internal fun open(threadId: String, replyId: String? = null): Boolean {
+        val service = service ?: return false
+        if (mutableVisit.value != null || !canShare(threadId)) return false
+        val generation = history.value.generation
+        fun current(state: ConversationUiState) =
+            state.generation == generation && state.matches(threadId)
+
+        val visit =
+            ConversationShareVisit(
+                threadId,
+                service,
+                viewModelScope,
+                history = { history.value.takeIf(::current)?.transcript },
+                authorized = { authorized() && current(history.value) },
+                onSessionFailure = onSessionFailure,
+                onCreated = { onCreated(threadId) },
+                replyId = replyId,
+            )
+        mutableVisit.value = visit
+        selectionJob = viewModelScope.launch {
+            history.first { !current(it) }
+            close(visit)
+        }
+        visit.prepare()
+        return true
+    }
+
+    internal fun close(visit: ConversationShareVisit) {
+        if (mutableVisit.value !== visit) return
+        selectionJob?.cancel()
+        visit.close()
+        mutableVisit.value = null
+    }
+
+    override fun onCleared() {
+        mutableVisit.value?.let(::close)
+    }
+}
+
 /** Selection and write identity belong to one authorized conversation visit. */
 internal class ConversationShareVisit(
     val threadId: String,
@@ -254,6 +322,7 @@ internal class ConversationShareVisit(
                             row.message.id.takeIf { row.message.hasInlineOptions() }
                         }
                 }
+            if (!active()) return@launch
             val prepared = mutable.value.copy(rows = rows, inlineOptionsIds = inlineOptionsIds)
             mutable.value =
                 if (replyId == null) prepared
@@ -375,6 +444,7 @@ internal class ConversationShareVisit(
                         UUID.randomUUID().toString(),
                         CreateConversationShareRequestAudience.valueOf(current.audience.name),
                     )
+            if (!active()) return@launch
             attempt = request
             setProgress(ConversationShareProgress.Creating)
             try {

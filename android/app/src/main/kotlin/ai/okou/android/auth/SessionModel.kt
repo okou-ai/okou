@@ -16,6 +16,7 @@ import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ConversationActionCards
+import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectExpansionStore
 import ai.okou.android.chat.RunControlOwners
@@ -107,6 +108,7 @@ data class ReadyWorkspace(
     val composer: ChatComposerModel,
     val controls: RunControlsModel,
     val recovery: AssistantRecoveryModel,
+    val sharing: ConversationSharingModel,
     val entries: WorkspaceEntryModels,
     internal val namePresentation: WorkspaceNamePresentation,
     val forYou: ai.okou.android.foryou.ForYouModel? = null,
@@ -1335,8 +1337,6 @@ class SessionModel(
                 verification == null || (verification.isCompleted && !verification.isCancelled)
             },
             initiallyInForeground = foreground.value,
-            shareService = owner.conversationSharing,
-            onShareCreated = artifactChanges()::shareCreated,
             runUsageService = owner.conversationRunUsage,
             onNotificationsMayBeRead =
                 notificationReconciler?.let { reconciler ->
@@ -1960,6 +1960,15 @@ class SessionModel(
                 )
                 .also { it.foreground(foreground.value) }
         }
+        val sharing = store.workspaceModel {
+            ConversationSharingModel(
+                service = owner.conversationSharing,
+                history = opened.chats.history.uiState,
+                authorized = { current(ticket, snapshot) },
+                onSessionFailure = { workspaceFailure(ticket, snapshot, it) },
+                onCreated = store.artifactChanges()::shareCreated,
+            )
+        }
         workspaceSetup?.pendingCreatedWorkspace = null
         setUiState(
             mutable.value.copy(
@@ -1974,6 +1983,7 @@ class SessionModel(
                         opened.composer,
                         opened.controls,
                         opened.recovery,
+                        sharing,
                         opened.entries,
                         namePresentation = opened.namePresentation,
                         forYou = opened.forYou,
