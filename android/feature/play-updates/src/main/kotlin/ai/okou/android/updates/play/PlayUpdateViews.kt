@@ -34,12 +34,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.retain.RetainedEffect
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -89,18 +89,18 @@ internal fun PlayUpdateSession(
     createManager: () -> AppUpdateManager,
     content: @Composable (PlayUpdateStatus, (PlayRequest) -> Unit) -> Unit,
 ) {
-    // A configuration change must not lose a submitted restart or its result.
-    // Only the flow survives. The launcher and listener registration belong to this activity.
+    // A later lookup cannot distinguish a failed transfer from a cancellation.
+    // Keep observing through recreation, but launch consent only from the current window.
     val flow = retain { PlayUpdateFlow(createManager()) }
+    RetainedEffect(flow) {
+        flow.observe()
+        onRetire { flow.stopObserving() }
+    }
     val launcher =
         rememberLauncherForActivityResult(
             ActivityResultContracts.StartIntentSenderForResult(),
             flow::confirmationResult,
         )
-    DisposableEffect(flow) {
-        flow.observe()
-        onDispose { flow.stopObserving() }
-    }
     // Cancel pending consent launches if this window leaves the foreground.
     val request: (PlayRequest) -> Unit =
         if (rememberDestinationResumed()) {

@@ -69,8 +69,10 @@ Keep the required decision for the installed version across restarts.
   downloaded update. While Play is processing an installation request,
   keep the installation progress visible across foreground returns,
   configuration changes and a switch to the required screen. When Android
-  recreates the window, preserve the pending request and its result without
-  offering a second restart.
+  recreates the window, preserve the pending request without offering a
+  second restart. Keep listening for Play results during recreation so a
+  failed download or installation still offers recovery, while cancellation
+  returns quietly.
   Returning to the foreground with the same offer does
   not clear an installation failure. Keep `Retry check` available until the
   user checks again or Play reports a new operation, a different version
