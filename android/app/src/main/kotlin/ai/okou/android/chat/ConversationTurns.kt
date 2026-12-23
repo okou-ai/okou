@@ -138,6 +138,7 @@ internal fun conversationContent(
                         preview.attachments.forEach { add(it.historyBlock()) }
                     },
                 rejected = preview.disposition == TextDisposition.Rejected,
+                visualization = preview.visualization,
             )
     }
     val turns = conversationTurns(messages, liveRuns, local)

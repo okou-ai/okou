@@ -326,7 +326,9 @@ private fun OutgoingMessageBubble(
             color = colors.surfaceContainerHigh,
             contentColor = colors.onSurface,
         ) {
-            val voiceOnly = message.blocks.singleOrNull()?.kind == HistoryBlockKind.Voice
+            val voiceOnly =
+                message.blocks.singleOrNull()?.kind == HistoryBlockKind.Voice &&
+                    message.visualization == null
             Column(
                 if (voiceOnly) Modifier else Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -344,6 +346,13 @@ private fun OutgoingMessageBubble(
                         artifactActions,
                         entry.preview?.attachmentFiles.orEmpty(),
                     )
+                message.visualization?.let {
+                    Text(
+                        it.summary(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
                 MessageStatus(message)
             }
         }
@@ -682,6 +691,7 @@ private fun MessageBody(
                     mutedForeground = mutedForeground,
                     quoteBorderColor = quoteBorderColor,
                     trigger = message.trigger,
+                    standaloneVoice = message.visualization == null,
                 )
             } else {
                 for ((index, block) in (markdown?.blocks ?: message.blocks).withIndex()) {
@@ -790,6 +800,7 @@ internal fun UserMessageBlocks(
     quoteBorderColor: Color,
     trigger: HistoryTrigger?,
     forShare: Boolean = false,
+    standaloneVoice: Boolean = true,
 ) {
     // Attachments render together in ChatMessageAttachments below the text body, so omit them here
     // to match Web's bodyParts grouping across inline runs and consecutive feedback quotes.
@@ -804,7 +815,11 @@ internal fun UserMessageBlocks(
                         stringResource(R.string.voice_message),
                         color = mutedForeground,
                     )
-                else VoiceMessagePlayer(block.voiceClipIds, standalone = blocks.size == 1)
+                else
+                    VoiceMessagePlayer(
+                        block.voiceClipIds,
+                        standalone = standaloneVoice && blocks.size == 1,
+                    )
                 index += 1
             }
             block.kind == HistoryBlockKind.Feedback -> {

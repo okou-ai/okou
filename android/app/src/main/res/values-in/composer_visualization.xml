@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="visualization_title">Visualisasi</string>
+    <string name="visualization_format">Format keluaran</string>
+    <string name="visualization_none">Tanpa preferensi</string>
+    <string name="visualization_types">Jenis bagan</string>
+    <string name="visualization_clear">Hapus pilihan</string>
+    <string name="visualization_edit">Edit visualisasi</string>
+    <string name="visualization_presentation">Presentasi</string>
+    <string name="visualization_website">Situs web</string>
+    <string name="visualization_spreadsheet">Spreadsheet</string>
+    <string name="visualization_report">Laporan</string>
+    <string name="visualization_bar">Grafik batang</string>
+    <string name="visualization_line">Grafik garis</string>
+    <string name="visualization_pie">Diagram lingkaran</string>
+    <string name="visualization_scatter">Diagram pencar</string>
+    <string name="visualization_area">Grafik area</string>
+    <string name="visualization_stacked_bar">Grafik batang bertumpuk</string>
+    <string name="visualization_heatmap">Peta panas</string>
+    <string name="visualization_bubble">Grafik gelembung</string>
+    <string name="visualization_radar">Grafik radar</string>
+    <string name="visualization_sankey">Diagram Sankey</string>
+    <string name="visualization_gantt">Bagan Gantt</string>
+    <string name="visualization_bar_race">Peringkat batang animasi</string>
+    <string name="visualization_candlestick">Grafik lilin</string>
+    <string name="visualization_funnel">Grafik corong</string>
+    <string name="visualization_nested_donut">Grafik donat bertingkat</string>
+    <string name="visualization_route_map">Peta rute</string>
+    <string name="visualization_choropleth_map">Peta koroplet</string>
+    <string name="visualization_word_cloud">Awan kata</string>
+</resources>

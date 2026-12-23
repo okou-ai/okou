@@ -100,6 +100,13 @@ creates no transcript notice.
 
 ## Structured feedback and inline references
 
+- **Visualization choices:** Below the message, wrap the selected output and
+  chart names in a compact `bodySmall` line in `OnSurfaceVariant`. Use the
+  [composer labels](composer.md#visualization) in selection order. Keep the
+  summary from the submitted message while sending, on failure and in history.
+  Changes in the local draft leave the message unchanged. Show only recognized
+  choices, never private instructions or an older automatic report default.
+  Omit the entire row when there are no explicit choices.
 - **Inline references:** Keep adjacent plain text and valid inline references
   (chats, Projects, artifacts, templates, workspace files, workspace skills) in
   one continuous selectable `bodyLarge` `OnSurface` paragraph. Render chat,
@@ -532,6 +539,9 @@ the full-page empty state when no rules deliver here.
 - System-managed rules are read-only.
 
 ## Verification
+
+- Verify explicit Report and chart-only messages after reload, including
+  mixed languages, wrapped labels, light/dark themes and large text.
 
 - Check sent voice playback from the time and icon, pause, resume, delayed
   buffering, failure, clip advancement and replay. Verify mixed text stays

@@ -125,15 +125,20 @@ quotes exist, and `Send`), keeping the shared composer card frame.
 ## Draft persistence
 
 Existing chats store individual drafts (text, inline mentions, quotes,
-attachments); Home New Chat and Project New Chat share one workspace new-chat
-draft (entry point chooses default destination; reopening restores chosen
+attachments). Home New Chat and Project New Chat share one workspace new-chat
+draft (entry point chooses default destination, reopening restores chosen
 destination). Retain input, selection, scroll, and keyboard across resize,
 Back, and returns.
 
+- **Visualization choices** stay on this Android device with the local draft.
+  Keep them through chat switches, reopen and changes to the shared draft from
+  another device. Fork choices last only while the fork editor is open.
+  Changing or clearing a choice never writes a shared draft.
 - **First-send handoff:** When the first message establishes a chat, move any
-  follow-up text, recording, or file/camera pick into that new chat unless the
-  chat already has a draft or the user started editing from another New Chat
-  entry; on creation failure, keep follow-up edits with the restored draft.
+  follow-up text, visualization choices, recording, or file/camera pick into
+  that chat unless it already has a draft or the user started editing from
+  another New Chat entry. Leave independent workspace content in New Chat.
+  On creation failure, keep follow-up edits with the restored draft.
 - **Indicators & sync:** Update list draft indicators on meaningful local edits
   (pending/queued sends do not count as drafts). Persist locally and sync
   text, inline references, editable quotes, uploaded files, and voice clips
@@ -242,14 +247,35 @@ chevron.
 **Attachments** (`Photos and videos` `image`, `Take photo` `photo_camera` when
 camera exists, `Files` `folder`, `Record voice` `mic`), **References**
 (`Workflows`), and **Chat settings**
-(`Model`—hidden when `Okou` is the sole selectable choice and selected; omitted
-in For You).
+(`Model`—hidden when `Okou` is the sole selectable choice and selected—and
+[`Visualization`](#visualization)). Omit these settings in For You.
 
-Drill-down to `Workflows` and `Model` runs inside the same adaptive panel using
+Drill-down to `Workflows`, `Model` and `Visualization` runs in the same panel using
 [compact horizontal transitions](../shared/motion.md#adaptive-panel-transitions)
 (Back steps one level; drag/scrim dismisses directly and restores draft,
 captured cursor, and keyboard or `+` focus). Route active conversation
 Snackbars over the open panel without shifting content.
+
+### Visualization
+
+In new chats, replies and forks, open `Visualization` (`bar_chart`) for the
+current message. Use the [shared form controls](../shared/components.md#mixed-form-sheets)
+in one scrolling page. Under `Output format`, choose one of `No preference`,
+`Presentation`, `Website`, `Spreadsheet` and `Report`. Under `Chart types`, check
+any combination. Apply each change to this draft immediately. `Clear selections`
+removes both choices. Opening, choosing or leaving never submits the message.
+
+Show the selected format and charts in selection order above the editor in a
+single-line `labelLarge` action with `bar_chart` and a separate `close` action.
+Ellipsize overflow while announcing all choices. Tap the summary to edit and
+return directly to the composer. When the row would crowd the editor above the
+keyboard, keep the summary in Chat options and announce it on `+`.
+
+A preference alone cannot enable Send. Only submission attaches the current
+choices to a message. Free the editor immediately and keep the saved choice
+until acceptance. Reopen it if the app exits before confirmation. Retry sends
+the same message. If the user picks or clears a preference in the meantime,
+keep that change even if the next selection matches the submitted one.
 
 ### Per-chat settings
 
@@ -419,6 +445,12 @@ optimistically (`Couldn’t skip the automation.` on failure); stopping a run
 hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
 
 ## Verification
+
+- Check chart-only, multiple charts, edit, clear, switching and reopen.
+  Verify no shared draft write for choices alone and no choices in body
+  saves, including during a late read or write. Check accepted and rejected
+  sends, exit before confirmation, repeated picks, explicit clear and retry.
+  Verify keyboard return and reachable Send at 200%.
 
 - Verify regular vs. compact composer bounds, IME inset tracking, voice tap and
   hold-to-record circular reveal (including RTL and 60s cap), and quoted

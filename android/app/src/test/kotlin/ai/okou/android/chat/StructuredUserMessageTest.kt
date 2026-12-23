@@ -87,6 +87,46 @@ class StructuredUserMessageTest {
     private fun partsMsg(vararg parts: String, type: String = "input.prompt") =
         message(eventParts(*parts, type = type))
 
+    @Test
+    fun reloadExposesOnlyRecognizedVisualizationChoicesAndNeverTheDefaultReport() {
+        fun context(value: String) = """{"type":"additional_info","text":${JsonPrimitive(value)}}"""
+        val legacy = "# Visualization\n- Preferred output format: report"
+        val charts = "$legacy\n- Preferred chart types: line, future, bar, line"
+        val explicit =
+            "# Visualization Selection\n- User-selected output format: report\n- User-selected chart types: pie, secret"
+        val body = txt("Show quarterly results")
+        assertNull(partsMsg(context(legacy), body).visualization)
+        assertEquals(
+            VisualizationSelection(
+                charts = listOf(VisualizationChart.Line, VisualizationChart.Bar),
+            ),
+            partsMsg(context(charts), body).visualization,
+        )
+        val event =
+            eventParts(
+                context("Private notes\n\n$charts\n\n$explicit\n\nOther private context"),
+                body,
+            )
+        val restored = message(HistoryEvent.decode(event.archiveJson()))
+        assertEquals(
+            VisualizationSelection(VisualizationOutput.Report, listOf(VisualizationChart.Pie)),
+            restored.visualization,
+        )
+        assertEquals("Show quarterly results", restored.blocks.single().text)
+        assertNull(
+            partsMsg(
+                    context(charts),
+                    context("# Visualization Selection\n- User-selected output format: unknown"),
+                    body,
+                )
+                .visualization,
+        )
+        assertNull(
+            partsMsg(context("Unrelated\n- User-selected chart types: bar"), body).visualization,
+        )
+        assertNull(partsMsg(txt(explicit)).visualization)
+    }
+
     private fun assertRoundTrip(event: HistoryEvent, label: String = "") =
         assertEquals(
             label,

@@ -737,7 +737,10 @@ internal class ChatComposerOwner(
             else journal.entries
         mutable.value =
             state.copy(
-                journal = journal.copy(entries = entries, drafts = journal.drafts - target.key),
+                journal =
+                    journal
+                        .withVisualization(target.key, null)
+                        .copy(entries = entries, drafts = journal.drafts - target.key),
             )
         draft.attachments.forEach { attachmentUploads.discard(it.key) }
     }
@@ -782,6 +785,23 @@ internal class ChatComposerOwner(
                 draft.editedText(edited)
             } else draft.withEditedBlock(blockId, edited) ?: return
         journal.commitDraftEdit(connection, target, key, updated, debounce = true)
+    }
+
+    fun editVisualization(
+        connection: Connection,
+        target: ComposerTarget,
+        change: (VisualizationSelection) -> VisualizationSelection,
+    ) {
+        val state = mutable.value
+        if (!connection.current() || !state.canEditVisualization(target)) return
+        val journal = state.journal ?: return
+        val key = target.draftKey(journal)
+        val current = state.visualization(target)
+        val selection = change(current ?: VisualizationSelection()).nonEmpty()
+        if (current == selection) return
+        if (key == "new:") journal.followUp?.editedFrom(target.key)
+        val updated = journal.withVisualization(key, selection?.let { DraftVisualization(it) })
+        if (target.fork != null) mutable.value = state.copy(journal = updated) else replace(updated)
     }
 
     data class FeedbackRemovalResult(val nextFocusBlockId: String?)
@@ -1556,15 +1576,20 @@ internal class ChatComposerOwner(
         val attachments = uploaded.filterNot { it.voice }.map { checkNotNull(it.reference) }
         val hasBody = ComposerInlineContent(entry.text, draft.mentions).hasContent
         val hasText = hasBody || hasVoice || draft.hasFeedback || draft.hasStructuredContent
+        val visualization = state.visualization(target)
         val structuredMessage =
             if (
                 hasVoice ||
+                    visualization != null ||
                     draft.structuredParts != null ||
                     draft.mentions.isNotEmpty() ||
                     draft.hasFeedback
-            )
-                wireMessage(draft.sendMessageParts())
-            else null
+            ) {
+                val parts = draft.sendMessageParts()
+                wireMessage(
+                    if (visualization == null) parts else listOf(visualization.part()) + parts,
+                )
+            } else null
         val threadId = target.threadId ?: newProjectOperationId(store.wallMillis())
         val eventId = UUID.randomUUID().toString()
         val draftModel = state.draftModel(target).takeIf { target.threadId == null }
@@ -1689,9 +1714,12 @@ internal class ChatComposerOwner(
         val cleared =
             if (target.fork != null) draft.cleared()
             else draftSynchronizer.session(draftKey).submit(draft, eventId)
+        val next =
+            if (visualization == null) journal
+            else journal.withVisualization(draftKey, DraftVisualization(visualization, eventId))
         userInitiatedEventIds.add(pending.eventId)
         replace(
-            journal.copy(
+            next.copy(
                 entries =
                     journal.entries +
                         (op.key to
@@ -2495,14 +2523,28 @@ internal class ChatComposerOwner(
                                 pending.firstInput?.let { DraftSendDestination(pending.projectId) },
                         ))
         val newChat = pending.createsChat && !fork
-        val source = if (newChat) "new:" else destination
+        val source =
+            when {
+                fork -> op.key
+                newChat -> "new:"
+                else -> destination
+            }
+        val accepted =
+            disposition != TextDisposition.Rejected && disposition != TextDisposition.Revoked
+        val choice = journal.visualizations[source]
+        var visualizations = journal.visualizations
+        if (accepted && choice?.submittedEventId == pending.eventId)
+            visualizations = visualizations - source
         var drafts = journal.drafts
         if (!fork) {
             val local = drafts[source]
             // Late acceptance can find a draft already synced for the confirmed chat.
             val move =
                 !destinationHasDraft &&
+                    destination !in visualizations &&
                     pending.firstInput?.followUp?.moveTo(pending.threadId) == true
+            if (move && choice != null && choice.submittedEventId == null)
+                visualizations = visualizations - source + (destination to choice)
             if (local != null) {
                 val followUp = move && local.dirty && local.hasContent
                 if (followUp)
@@ -2510,9 +2552,6 @@ internal class ChatComposerOwner(
                         drafts +
                             (destination to
                                 local.copy(dirty = true, sync = null, resetAfterSend = false))
-                val accepted =
-                    disposition != TextDisposition.Rejected &&
-                        disposition != TextDisposition.Revoked
                 val settled =
                     draftSynchronizer
                         .session(source)
@@ -2530,6 +2569,7 @@ internal class ChatComposerOwner(
             journal.copy(
                 entries = entries,
                 drafts = drafts,
+                visualizations = visualizations,
                 newChatModel = journal.newChatModel.takeIf { !pending.createsChat || fork },
                 awaitingProjectChildren =
                     if (namedProject == null) journal.awaitingProjectChildren

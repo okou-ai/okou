@@ -577,6 +577,7 @@ internal fun ChatComposerField(
     val restoreFocusOnResize = remember(shortWindow) { anyEditorFocused }
     val sendFocus = remember(editorKey) { FocusRequester() }
     val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
+    var openVisualization by remember(editorKey) { mutableStateOf(false) }
     var inputBeforeOptions by
         remember(activeController) { mutableStateOf<ComposerDraftPosition?>(null) }
     val hasDraft = state.hasDraft
@@ -1137,7 +1138,7 @@ internal fun ChatComposerField(
             (maxHeight - headroom).coerceAtLeast(
                 minOf(maxHeight, minimumTextHeight + cardVerticalPadding * 2),
             )
-        val textSpace = viewport - cardVerticalPadding * 2
+        val contentSpace = viewport - cardVerticalPadding * 2
         val recording = voice?.input?.capture?.holding == false
         val overVoiceLimit = clips.voiceOverLimit
         val voiceStatus =
@@ -1145,6 +1146,17 @@ internal fun ChatComposerField(
                 voice?.input?.converting == true ||
                 (voice?.input?.error ?: 0) != 0 ||
                 overVoiceLimit
+        val visualization = state.visualization
+        val visualizationEnabled =
+            editingEnabled && !workspacePreparing && state.canEditVisualization
+        val showVisualization =
+            visualization != null &&
+                contentSpace >=
+                    minimumTextHeight +
+                        48.dp +
+                        (if (state.hasFeedback) 48.dp else 0.dp) +
+                        (if (voiceStatus) 48.dp else 0.dp)
+        val textSpace = if (showVisualization) contentSpace - 48.dp else contentSpace
         val useSheetLayout =
             (target.fork != null || target.suggestionId != null) && clips.isEmpty() && !voiceStatus
         val layout =
@@ -1200,6 +1212,14 @@ internal fun ChatComposerField(
                     )
                     .padding(vertical = cardVerticalPadding),
             ) {
+                if (showVisualization) {
+                    VisualizationSummary(
+                        selection = visualization,
+                        enabled = visualizationEnabled,
+                        edit = { openVisualization = true },
+                        clear = { model.editVisualization(target) { VisualizationSelection() } },
+                    )
+                }
                 val attachmentContent: @Composable (Dp) -> Unit = { horizontalPadding ->
                     val progress by
                         remember(inputState, attachments) {
@@ -1361,8 +1381,12 @@ internal fun ChatComposerField(
                         activeBlock?.id,
                         anyEditorFocused,
                         activeFocus,
-                        defaultModel,
-                        modelPicker,
+                        visualization = visualization,
+                        visualizationEnabled = visualizationEnabled,
+                        openVisualizationDirectly = openVisualization,
+                        onDirectVisualizationOpened = { openVisualization = false },
+                        defaultModel = defaultModel,
+                        modelPicker = modelPicker,
                         conversationSnackbar = conversationSnackbar,
                         onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,
                         buttonFocus = attachmentOptionsFocus,
@@ -1813,6 +1837,8 @@ internal data class ComposerTargetSlice(
     val canSend: Boolean,
     val feedbackCount: Int = 0,
     val editorBlocks: List<ComposerEditorBlock> = emptyList(),
+    val visualization: VisualizationSelection? = null,
+    val canEditVisualization: Boolean = false,
 ) {
     val hasFeedback: Boolean
         get() = feedbackCount > 0
@@ -1841,6 +1867,8 @@ internal fun rememberComposerTargetSlice(
                 state.canSend(target),
                 feedbackCount = draft?.feedbackBlocks?.size ?: 0,
                 editorBlocks = draft?.editorBlocks().orEmpty(),
+                visualization = state.visualization(target),
+                canEditVisualization = state.canEditVisualization(target),
             )
         }
     }

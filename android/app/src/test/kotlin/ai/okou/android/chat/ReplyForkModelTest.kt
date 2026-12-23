@@ -34,6 +34,28 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun aForkKeepsItsChoiceOnRejectionButNeverInTheWorkspaceJournal() =
+        checkOpened { service, store, model ->
+            val target = model.openFork()
+            val choice = VisualizationSelection(VisualizationOutput.Spreadsheet)
+            model.editVisualization(target) { choice }
+            model.edit(existing, "Source draft")
+            advanceUntilIdle()
+            assertTrue(store.journal().visualizations.isEmpty())
+            service.firstWrite = { throw httpError(422) }
+            editAndSend(model, target, "Compare")
+            advanceUntilIdle()
+            assertEquals(choice, model.uiState.value.visualization(target))
+            assertEquals(
+                wireMessage(listOf(choice.part(), textDraftPart("Compare"))),
+                service.firstInputs.single().userMessage,
+            )
+            model.closeFork(target)
+            assertNull(model.uiState.value.visualization(target))
+            assertTrue(store.journal().visualizations.isEmpty())
+        }
+
+    @Test
     fun voiceBelongsOnlyToTheOpenForkAndSendsWithItsSource() = check { service, _, create ->
         val uploaded = mutableListOf<String>()
         service.enableAttachments { uploaded += it.key }

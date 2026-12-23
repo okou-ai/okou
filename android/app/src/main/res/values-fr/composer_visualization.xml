@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="visualization_title">Visualisation</string>
+    <string name="visualization_format">Format de sortie</string>
+    <string name="visualization_none">Sans préférence</string>
+    <string name="visualization_types">Types de graphiques</string>
+    <string name="visualization_clear">Effacer la sélection</string>
+    <string name="visualization_edit">Modifier la visualisation</string>
+    <string name="visualization_presentation">Présentation</string>
+    <string name="visualization_website">Site web</string>
+    <string name="visualization_spreadsheet">Feuille de calcul</string>
+    <string name="visualization_report">Rapport</string>
+    <string name="visualization_bar">Graphique en colonnes</string>
+    <string name="visualization_line">Graphique en courbes</string>
+    <string name="visualization_pie">Diagramme circulaire</string>
+    <string name="visualization_scatter">Nuage de points</string>
+    <string name="visualization_area">Graphique en aires</string>
+    <string name="visualization_stacked_bar">Graphique en colonnes empilées</string>
+    <string name="visualization_heatmap">Carte thermique</string>
+    <string name="visualization_bubble">Graphique à bulles</string>
+    <string name="visualization_radar">Graphique radar</string>
+    <string name="visualization_sankey">Diagramme de Sankey</string>
+    <string name="visualization_gantt">Diagramme de Gantt</string>
+    <string name="visualization_bar_race">Classement animé en barres</string>
+    <string name="visualization_candlestick">Graphique en chandeliers</string>
+    <string name="visualization_funnel">Graphique en entonnoir</string>
+    <string name="visualization_nested_donut">Graphique en anneaux imbriqués</string>
+    <string name="visualization_route_map">Carte des itinéraires</string>
+    <string name="visualization_choropleth_map">Carte choroplèthe</string>
+    <string name="visualization_word_cloud">Nuage de mots</string>
+</resources>
