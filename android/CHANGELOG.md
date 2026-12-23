@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.207.0](https://github.com/okou-ai/okou/compare/android-v0.206.0...android-v0.207.0) (2026-12-23)
+
+
+### Features
+
+* **android:** align the app with the ios design and add a design system ([#58782](https://github.com/okou-ai/okou/issues/58782)) ([a5b7def](https://github.com/okou-ai/okou/commit/a5b7deff5427ea97b27c61f621973027ebc2525e))
+* **android:** review and approve gmail workflow triggers in chat ([#59024](https://github.com/okou-ai/okou/issues/59024)) ([7c5aeca](https://github.com/okou-ai/okou/commit/7c5aecaf06830ba3484ad91e537a39251f9c7fe6))
+
+
+### Bug Fixes
+
+* **android:** count draft reference names and paths in unicode code points ([#59058](https://github.com/okou-ai/okou/issues/59058)) ([032b8b0](https://github.com/okou-ai/okou/commit/032b8b0144176d9fe04be79b6261b14e399d72d4))
+* **android:** finish artifact paging and report only the final refresh failure ([#59048](https://github.com/okou-ai/okou/issues/59048)) ([077a34d](https://github.com/okou-ai/okou/commit/077a34dce633d9ea0251f574b0e0b6d15fc8e6a5))
+* **android:** keep reply galleries stable while media loads and streams ([#59026](https://github.com/okou-ai/okou/issues/59026)) ([2237dcc](https://github.com/okou-ai/okou/commit/2237dcc6db4474489faf4a14d7dad21c49f8f741))
+* **android:** protect annotated images and run-only attachments ([#58953](https://github.com/okou-ai/okou/issues/58953)) ([4074b5c](https://github.com/okou-ai/okou/commit/4074b5c98680c8d161f0d3480149ed3638afbcc9))
+* **android:** refresh the active draft on foreground reconnect ([#59046](https://github.com/okou-ai/okou/issues/59046)) ([8f42cf1](https://github.com/okou-ai/okou/commit/8f42cf1dd0180272cd1300c7cb1ab28a063fc2f4))
+
+
+### Refactoring
+
+* **android:** own selected conversation history in the workspace ([#59052](https://github.com/okou-ai/okou/issues/59052)) ([ffc93d1](https://github.com/okou-ai/okou/commit/ffc93d104113741a408d9df4c291ca9876c43159))
+* retire the vm6.ai preview domain ([#59067](https://github.com/okou-ai/okou/issues/59067)) ([525723d](https://github.com/okou-ai/okou/commit/525723d518938fcd6b2bdefaa4a9bf374f9f8358))
+
+
+### Performance Improvements
+
+* **android:** use parallel gc for release and play ci builds ([#59057](https://github.com/okou-ai/okou/issues/59057)) ([56e2e98](https://github.com/okou-ai/okou/commit/56e2e98394aca8a5fd1d9e41a71e63a6ef89de74))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.206.0](https://github.com/okou-ai/okou/compare/android-v0.205.0...android-v0.206.0) (2026-12-23)
 
 

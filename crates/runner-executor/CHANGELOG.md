@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.12](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.11...runner-executor-v0.38.12) (2026-12-23)
+
+
+### Refactoring
+
+* **runner:** decouple runtime behavior from network logs ([#59066](https://github.com/okou-ai/okou/issues/59066)) ([c44461b](https://github.com/okou-ai/okou/commit/c44461b513a4e651de7d48ba8d188915f5162da5))
+
 ## [0.38.11](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.10...runner-executor-v0.38.11) (2026-12-23)
 
 

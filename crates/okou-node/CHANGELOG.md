@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.44.0](https://github.com/okou-ai/okou/compare/okou-node-v1.43.0...okou-node-v1.44.0) (2026-12-23)
+
+
+### Features
+
+* show git line changes in project sidebar rows ([#59081](https://github.com/okou-ai/okou/issues/59081)) ([b2ffcd1](https://github.com/okou-ai/okou/commit/b2ffcd10dd4400a6ee4534e1aff9a763f1f9e403))
+
 ## [1.43.0](https://github.com/okou-ai/okou/compare/okou-node-v1.42.1...okou-node-v1.43.0) (2026-12-23)
 
 

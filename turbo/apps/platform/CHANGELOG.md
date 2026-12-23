@@ -14,6 +14,38 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1354.0](https://github.com/okou-ai/okou/compare/app-v0.1353.0...app-v0.1354.0) (2026-12-23)
+
+
+### Features
+
+* **app:** promote reply model avatars to beta and label active runs ([#59069](https://github.com/okou-ai/okou/issues/59069)) ([5557696](https://github.com/okou-ai/okou/commit/555769660cc2d1d4154391752c2ad15c94aaf576))
+* **platform:** reuse markdown syntax highlighting for git previews ([#59074](https://github.com/okou-ai/okou/issues/59074)) ([7f22fa5](https://github.com/okou-ai/okou/commit/7f22fa597f11d95ca37b824c35195ccde01e3973))
+* show git line changes in project sidebar rows ([#59081](https://github.com/okou-ai/okou/issues/59081)) ([b2ffcd1](https://github.com/okou-ai/okou/commit/b2ffcd10dd4400a6ee4534e1aff9a763f1f9e403))
+
+
+### Bug Fixes
+
+* **android:** count draft reference names and paths in unicode code points ([#59058](https://github.com/okou-ai/okou/issues/59058)) ([032b8b0](https://github.com/okou-ai/okou/commit/032b8b0144176d9fe04be79b6261b14e399d72d4))
+* **app:** let the canvas show through the template page header ([#59072](https://github.com/okou-ai/okou/issues/59072)) ([ba992d8](https://github.com/okou-ai/okou/commit/ba992d84a7336495637364437dddcf651e20a54c))
+* **app:** retry failed built-in templates without losing the active draft ([#58975](https://github.com/okou-ai/okou/issues/58975)) ([b4df5e4](https://github.com/okou-ai/okou/commit/b4df5e4af3722b17b61e9d7393117b118985e945))
+* **chat:** refresh git and cached events when a run finishes ([#59073](https://github.com/okou-ai/okou/issues/59073)) ([126f7ef](https://github.com/okou-ai/okou/commit/126f7ef6ecf6f1bf611615112dfb6177bf2994a6))
+
+
+### Refactoring
+
+* retire the vm6.ai preview domain ([#59067](https://github.com/okou-ai/okou/issues/59067)) ([525723d](https://github.com/okou-ai/okou/commit/525723d518938fcd6b2bdefaa4a9bf374f9f8358))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.106.0
+    * @okouai/connectors bumped to 3.38.2
+    * @okouai/core bumped to 8.1030.0
+    * @okouai/ui bumped to 1.34.2
+
 ## [0.1353.0](https://github.com/okou-ai/okou/compare/app-v0.1352.0...app-v0.1353.0) (2026-12-23)
 
 
