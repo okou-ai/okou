@@ -273,8 +273,10 @@ the directory loads to keep card layout stable.
   action. Show a changed default account for confirmation before continuing.
   A targeted reconnect must still match its verified account. A recorded
   message outcome prevents another send. Keep that outcome with the card
-  across chat switches, even if it arrived after the send reported an error
-  and the next transcript does not include it yet.
+  across chat switches, even if it arrives while the card is unavailable
+  after a send error and the next transcript does not include it yet. Keep
+  the card unavailable until a successful access check. When access returns,
+  show the recorded outcome without repeating the permission change or message.
 
 ## Personal banking access
 

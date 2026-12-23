@@ -99,6 +99,71 @@ class ConnectorPolicyCommitTest {
     }
 
     @Test
+    fun aLateSendReceiptSurvivesAChatSwitchWhileThePermissionIsMissing() =
+        receiptWhileUnavailable(404, FollowupDelivery.Sent)
+
+    @Test
+    fun revocationDuringAccessLossPreventsAnotherGrantAndMessage() =
+        receiptWhileUnavailable(403, FollowupDelivery.Revoked)
+
+    private fun receiptWhileUnavailable(status: Int, delivery: FollowupDelivery) =
+        runTest(timeout = 10.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                val receipts = MutableStateFlow<FollowupDelivery?>(null)
+                val messages = ConnectorTestContinuation(receipts)
+                val store =
+                    ConnectorPolicyApprovalStore(
+                        fixture.service,
+                        messages,
+                        {},
+                        { throw it },
+                        backgroundScope,
+                    )
+                val action = batch.copy(items = listOf(calendar), batch = false)
+                val request = ConnectorConversationRequest(thread, "Continue", action)
+                suspend fun afterRefresh() =
+                    store.entries.first { it[id]?.phase != Phase.Reading }.getValue(id)
+
+                store.activate(id, request)
+                messages.rejectSend = true
+                store.confirmPolicy(id, store.awaitPhase(Phase.Ready))
+                val _ = store.entries.first { it[id]?.followup == FollowupState.Failed }
+
+                fixture.firewallGrantReadStatus = status
+                store.onChatChanges(ChatChanges(connectorPermissions = true))
+                assertEquals(Phase.Unavailable, afterRefresh().phase)
+                receipts.value = delivery
+                testScheduler.runCurrent()
+                assertEquals(Phase.Unavailable, store.currentEntry(id)?.phase)
+                receipts.value = null
+                store.deactivate(id)
+                val _ = receipts.subscriptionCount.first { it == 0 }
+
+                // Neither a transient error nor a repeated denial confirms access.
+                fixture.firewallGrantReadStatus = 500
+                store.activate(id, request)
+                assertEquals(Phase.Unavailable, afterRefresh().phase)
+                fixture.firewallGrantReadStatus = status
+                store.onChatChanges(ChatChanges(connectorPermissions = true))
+                assertEquals(Phase.Unavailable, afterRefresh().phase)
+                fixture.firewallGrantReadStatus = null
+                if (delivery == FollowupDelivery.Revoked) {
+                    fixture.setFirewallGrant(calendar.slug, calendar.name, "deny")
+                }
+                messages.rejectSend = false
+                store.onChatChanges(ChatChanges(connectorPermissions = true))
+                val restored = afterRefresh()
+                assertEquals(Phase.Applied, restored.phase)
+                assertEquals(delivery.toFollowupState(), restored.followup)
+                store.retryFollowup(id)
+                store.confirmPolicy(id, restored)
+                assertEquals(restored, store.currentEntry(id))
+                assertEquals(1, fixture.firewallWrites.size)
+                assertTrue(messages.accepted.isEmpty())
+            }
+        }
+
+    @Test
     fun preservesAnotherWritersShorterGrantDuringReverification() =
         concurrentGrant(PermissionDuration.Always)
 

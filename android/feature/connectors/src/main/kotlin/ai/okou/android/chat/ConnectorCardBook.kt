@@ -6,6 +6,7 @@ import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,7 +73,8 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     val cards = ConversationCardTracker<String>(scope)
 
     private val phaseBeforeRead = mutableMapOf<String, Phase>()
-    private val receipts = mutableMapOf<String, Receipt>()
+    private val receiptJobs = mutableMapOf<String, Job>()
+    private val receipts = mutableMapOf<String, FollowupState>()
     private val mutable = MutableStateFlow<Map<String, E>>(emptyMap())
     val entries = mutable.asStateFlow()
 
@@ -86,12 +88,15 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 if (entry?.request == request) normalize(entry) else entry
             }
 
-    private val E.canReconcile: Boolean
-        get() = request.prompt != null && phase != Phase.Unavailable && phase != Phase.Applying
+    // A receipt settles the message, but cannot establish that a missing target has returned.
+    private fun E.canShowReceipt(id: String): Boolean =
+        request.prompt != null &&
+            phase != Phase.Unavailable &&
+            !(phase == Phase.Reading && phaseBeforeRead[id] == Phase.Unavailable)
 
     fun reconcile(id: String, entry: E): E {
         val prepared = normalize(entry)
-        if (!prepared.canReconcile) return prepared
+        if (prepared.phase == Phase.Applying || !prepared.canShowReceipt(id)) return prepared
         val next = prepared.followup.reconcile(continuation.recorded(entry.request.threadId, id))
         return if (next == prepared.followup) prepared
         else withOutcome(prepared, Phase.Applied, next)
@@ -160,7 +165,9 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 }
                 if (!publishRecorded(id, current)) {
                     val phase =
-                        if (error.isConnectorUnavailable()) Phase.Unavailable else Phase.ReadFailed
+                        if (entry.phase == Phase.Unavailable || error.isConnectorUnavailable())
+                            Phase.Unavailable
+                        else Phase.ReadFailed
                     put(id, withOutcome(current, phase, current.followup))
                 }
                 report(error)
@@ -177,9 +184,9 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     private fun finishRead(id: String) {
         val previous = phaseBeforeRead.remove(id) ?: return
         val entry = entries.value[id] ?: return
-        if (entry.phase == Phase.Reading && !publishRecorded(id, entry)) {
-            put(id, withOutcome(entry, previous, entry.followup))
-        }
+        if (entry.phase != Phase.Reading) return
+        val restored = withOutcome(entry, previous, entry.followup)
+        if (!publishRecorded(id, restored)) put(id, restored)
     }
 
     private fun drainRefresh(id: String, request: ConnectorConversationRequest) {
@@ -197,26 +204,19 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         }
     }
 
-    // Keep one subscription until the last copy, authorization panel and job have all left.
-    // A receipt can arrive after the send job failed and disappear on the next chat switch.
+    // Subscribe only while the card is in use. Keep the outcome until the card itself is evicted,
+    // even if it was unavailable when the receipt arrived and the next chat has no transcript yet.
     private fun watchReceipt(id: String, request: ConnectorConversationRequest) {
-        if (request.prompt == null || id in receipts) return
+        if (request.prompt == null || id in receiptJobs) return
         val source = continuation.observeRecorded(request.threadId, id) ?: return
-        receipts[id] = Receipt(id, source)
-    }
-
-    private inner class Receipt(id: String, source: Flow<FollowupDelivery?>) {
-        var outcome = FollowupState.Idle
-            private set
-
-        val job =
+        receiptJobs[id] =
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 source.collect { delivery ->
                     if (delivery == null) return@collect
-                    outcome = outcome.reconcile(delivery)
+                    receipts[id] = (receipts[id] ?: FollowupState.Idle).reconcile(delivery)
                     val entry = entries.value[id] ?: return@collect
                     // A confirmed batch still has to finish applying the user's choices.
-                    if (!entry.canReconcile) return@collect
+                    if (entry.phase == Phase.Applying || !entry.canShowReceipt(id)) return@collect
                     if (entry.phase == Phase.Reading) {
                         cancelRead(id)
                         onPrune(id)
@@ -230,11 +230,11 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
             }
     }
 
-    fun hasReceipt(id: String) = receipts[id]?.outcome?.isReceipt == true
+    fun hasReceipt(id: String) = id in receipts
 
     fun publishRecorded(id: String, entry: E): Boolean {
-        if (entry.request.prompt == null) return false
-        val prior = receipts[id]?.outcome?.takeIf { it.isReceipt } ?: entry.followup
+        if (!entry.canShowReceipt(id)) return false
+        val prior = receipts[id] ?: entry.followup
         val outcome = prior.reconcile(continuation.recorded(entry.request.threadId, id))
         if (!outcome.isReceipt) return false
         put(id, withOutcome(entry, Phase.Applied, outcome))
@@ -246,7 +246,7 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         put(id, withOutcome(entry, Phase.Applied, FollowupState.Sending))
         try {
             val delivery = continuation.send(entry.request.threadId, id, prompt)
-            val outcome = (receipts[id]?.outcome ?: entry.followup).reconcile(delivery)
+            val outcome = (receipts[id] ?: entry.followup).reconcile(delivery)
             val published = put(id, withOutcome(entry, Phase.Applied, outcome))
             if (published.followup == FollowupState.Sent) onAccepted(entry.request.threadId)
         } catch (error: ApiFailure) {
@@ -294,8 +294,9 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
             entry.followup == FollowupState.Sending
 
     fun evict(id: String, retain: Boolean) {
-        receipts.remove(id)?.job?.cancel()
+        receiptJobs.remove(id)?.cancel()
         val evicted = cards.keyToEvict(id, retain) ?: return
+        receipts.remove(evicted)
         var removed: E? = null
         mutable.update { current ->
             removed = current[evicted]
