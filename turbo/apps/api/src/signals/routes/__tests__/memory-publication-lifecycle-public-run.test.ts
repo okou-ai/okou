@@ -126,7 +126,6 @@ test(
         path: string;
         authorization: string | null;
         generation: string | null;
-        threadNotified: boolean;
         archive: CommittedMemoryArchive;
       }[] = [];
       const messageTopic = `chatThreadMessageCreated:${run.run.threadId}`;
@@ -141,11 +140,6 @@ test(
             authorization: request.headers.get("authorization"),
             generation: request.headers.get(
               "x-okou-runner-heartbeat-generation",
-            ),
-            threadNotified: context.mocks.ably.publish.mock.calls.some(
-              ([topic]) => {
-                return topic === messageTopic;
-              },
             ),
             archive:
               webhookMemoryArchiveContract.read.responses[200].shape.archive
@@ -167,8 +161,8 @@ test(
       // Only count notifications sent during this completion.
       context.mocks.ably.publish.mockClear();
       const controller = new AbortController();
-      // The request now joins its peer hint. Cancel while that hint is
-      // blocked, after publication, and verify completion still succeeds.
+      // The request owns peer warming. The delivery Workflow must be able
+      // to notify the thread even while the peer request is blocked.
       const completion = owner.completePublication(
         run,
         prepared.versionId,
@@ -176,13 +170,16 @@ test(
         controller.signal,
       );
       const peerSignal = await peerRequest.promise;
+      await flushApiTasksForTest();
+      expect(context.mocks.ably.publish).toHaveBeenCalledWith(messageTopic, {
+        syncThroughSeqId: expect.any(Number),
+      });
       expect(peerSignal.aborted).toBeFalsy();
       controller.abort();
       expect(peerSignal.aborted).toBeTruthy();
       releasePeer.resolve();
       const completed = await completion;
       expect(completed.body).toMatchObject({ status: "completed" });
-      await flushApiTasksForTest();
       await owner.completePublication(run, prepared.versionId);
       await accept(archive.read({ headers: run.headers }), [401]);
       const published = await readPublished(run);
@@ -204,7 +201,6 @@ test(
           path: `/runners/${peer.runnerId}/control/memory-warm`,
           authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
           generation: String(peer.heartbeatGeneration),
-          threadNotified: true,
           archive: {
             versionId: prepared.versionId,
             archiveSize: expectedArchive.length,
