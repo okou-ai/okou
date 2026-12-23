@@ -80,6 +80,28 @@ final class ComputerDesktopTests: XCTestCase {
     } catch ComputerConnectionFailure.unsupported {}
   }
 
+  func testFolderIndexUsesOnlyTheFileStreamAndQuotesTheWholeQuery() async throws {
+    let peer = DesktopPeer(response(#"{"type":"opened"}"#))
+    let entries = try await ComputerFileSearch.search(
+      peer.channel, root: "/my work", query: "A+B&x"
+    ) {
+      let body = """
+        {"items":[{"path":"docs","kind":"directory"},{"path":"docs/A+B&x","kind":"file"}],"truncated":false}
+        """
+      return Data("HTTP/1.1 200 OK\r\ncontent-length: \(body.utf8.count)\r\n\r\n\(body)".utf8)
+    }
+    let sent = await peer.received
+    let length = sent.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+    let header = try JSONDecoder().decode(
+      [String: String].self, from: sent.dropFirst(4).prefix(length))
+    XCTAssertEqual(header, ["target": "svc:control", "operation": "fs"])
+    let request = String(decoding: sent.dropFirst(4 + length), as: UTF8.self)
+    XCTAssertTrue(
+      request.hasPrefix("GET /v1/fs/search?workspace=/my%20work&q=A%2BB%26x&limit=8 HTTP/1.1\r\n"))
+    XCTAssertEqual(entries.map(\.path), ["docs", "docs/A+B&x"])
+    XCTAssertEqual(entries.map(\.kind), [.directory, .file])
+  }
+
   func testTerminalGrantOpensOnlyTheTerminalAndLeavesTheFirstMessageIntact() async throws {
     let first = #"{"type":"list","ids":[]}"#
     let peer = DesktopPeer(response(#"{"type":"opened"}"#) + response(first))

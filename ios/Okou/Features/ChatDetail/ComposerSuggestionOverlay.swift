@@ -35,13 +35,9 @@ extension View {
               switch presentation.content {
               case .mentions(let draft, let source, let devices):
                 StoreProvider(draft.store) {
-                  let menu = ComposerMentionMenu(
-                    editor: draft.editor, source: source, availableHeight: availableHeight)
-                  if let devices {
-                    ComputerMentionMenu(menu: menu, resources: devices)
-                  } else {
-                    menu
-                  }
+                  ProjectMentionMenu(
+                    draft: draft, source: source, devices: devices, availableHeight: availableHeight
+                  )
                 }
               case .workflows(let suggestions):
                 ComposerWorkflowMenu(suggestions: suggestions, availableHeight: availableHeight)

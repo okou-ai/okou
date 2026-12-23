@@ -85,6 +85,8 @@ public actor ChatCache {
   ) throws -> ProjectSnapshot {
     try Task.checkCancellation()
     try snapshot.validate()
+    var snapshot = snapshot
+    snapshot.includesFolderBindings = true
     let data = try JSONEncoder().encode(snapshot)
     return try withDatabase { database in
       try database.transaction {
@@ -108,6 +110,7 @@ public actor ChatCache {
     let data = try query.blob(at: 0)
     do {
       let snapshot = try JSONDecoder().decode(ProjectSnapshot.self, from: data)
+      guard snapshot.includesFolderBindings == true else { return nil }
       try snapshot.validate()
       return snapshot
     } catch {

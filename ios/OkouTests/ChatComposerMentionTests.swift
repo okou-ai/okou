@@ -152,6 +152,117 @@ final class ChatComposerMentionTests: XCTestCase {
     XCTAssertTrue(sent.hasTextContent)
   }
 
+  func testProjectScopeAndWebRankingPreserveFileAndFolderIdentity() throws {
+    let project = try JSONDecoder().decode(
+      ChatProject.self,
+      from: Data(
+        #"{"id":"74000000-0000-4000-8000-000000000099","name":"App Launch","createdAt":0,"updatedAt":0}"#
+          .utf8))
+    let threads = (1...5).map { index in
+      ChatThread(
+        id: MentionNavigationFixture.thread(index), title: "Launch \(index)",
+        projectId: project.id, createdAt: .now, updatedAt: .now, sortAt: .now)
+    }
+    var source = ComposerMentionSource(
+      threads: threads, projects: [project], threadID: threads[0].id)
+    let files = (1...9).map { index in
+      ComposerMentionSuggestion(
+        referenceID: project.id, title: "Launch/\(index)",
+        kind: index == 1 ? .directory : .file)
+    }
+    let rows = source.suggestions(for: "", files: files)
+    XCTAssertEqual(rows.map(\.title), (1...8).map { "Launch/\($0)" } + ["App Launch"])
+    XCTAssertEqual(Set(rows.map(\.id)).count, rows.count)
+    XCTAssertEqual(
+      rows[0].part,
+      .object([
+        "type": .string("workspace_file"),
+        "workspaceId": .string(project.id), "path": .string("Launch/1"),
+        "entryKind": .string("directory")
+      ]))
+    XCTAssertEqual(rows[1].part["entryKind"]?.string, "file")
+    let matches = source.suggestions(for: "lAunCh")
+    XCTAssertEqual(matches.map(\.kind), [.chat, .chat, .chat, .project])
+    XCTAssertEqual(matches.first?.detail, "App Launch")
+    XCTAssertEqual(source.request(for: "")?.project.id, project.id)
+    source = ComposerMentionSource(
+      threads: threads, projects: [project], threadID: MentionNavigationFixture.thread(9))
+    XCTAssertNil(source.request(for: ""))
+  }
+
+  func testKeyboardPicksTheRightProjectAndSameNamedArtifactAndSendsTheirIDs() async throws {
+    let project = try JSONDecoder().decode(
+      ChatProject.self,
+      from: Data(
+        #"{"id":"74000000-0000-4000-8000-000000000099","name":"Launch","createdAt":0,"updatedAt":0}"#
+          .utf8))
+    let threadID = MentionNavigationFixture.thread(41)
+    let fixture = AttachmentFlowFixture(mentionCandidates: { request in
+      guard request.url?.path == "/api/chat-threads/\(threadID)/artifact-mention-candidates"
+      else { throw URLError(.unsupportedURL) }
+      if request.url?.query == "keyword=Launch" {
+        return ChatHTTPResponse(
+          body: #"{"projectId":"\#(project.id)","artifacts":[],"nextCursor":null}"#)
+      }
+      guard request.url?.query == "keyword=plan" else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(
+        body: """
+          {"projectId":"\(project.id)","nextCursor":null,"artifacts":[
+            {"id":"\(MentionNavigationFixture.thread(51))","kind":"file","title":"Plan.pdf",
+              "sourceChatThread":{"id":"\(threadID)","title":"Research"}},
+            {"id":"\(MentionNavigationFixture.thread(52))","kind":"file","title":"Plan.pdf",
+              "sourceChatThread":{"id":"\(MentionNavigationFixture.thread(42))","title":"Design"}}]}
+          """)
+    })
+    let workspace = fixture.http.workspace()
+    defer { await workspace.close().value }
+    await workspace.prepareWorkspaceComposer()
+    let source = ComposerMentionSource(
+      threads: [
+        ChatThread(
+          id: threadID, title: "Research", projectId: project.id,
+          createdAt: .now, updatedAt: .now, sortAt: .now)
+      ], projects: [project], projectID: project.id)
+    let host = UIHostingController(
+      rootView: MentionComposerHarness(workspace: workspace, source: source))
+    let window = try await mountMentionHost(host)
+    defer { unmount(window) }
+    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
+    try await focusMentionInput(input)
+    let composer = workspace.newComposer
+    input.insertText("@Launch")
+    try await waitForBusinessResult { composer.editor.mentionSuggestions.first?.kind == .project }
+    input.insertText("\n")
+    try await waitForBusinessResult(watching: composer) {
+      composer.document.parts.first?["projectId"]?.string == project.id
+    }
+    input.insertText("@plan")
+    try await waitForBusinessResult {
+      composer.editor.mentionSuggestions.map(\.detail) == ["Research", "Design"]
+    }
+    try mentionKey(UIKeyCommand.inputDownArrow, input: input, host: host.view)
+    input.insertText("\n")
+    try await waitForBusinessResult(watching: composer) {
+      composer.document.parts.contains { $0["type"]?.string == "artifact" }
+    }
+    await workspace.sendNewChat()
+    let request = try XCTUnwrap(fixture.state.value.withLock { $0.messages.first })
+    let sent = try JSONDecoder().decode(MentionSend.self, from: request)
+    XCTAssertEqual(
+      sent.userMessage.parts,
+      [
+        .object([
+          "type": .string("project"), "projectId": .string(project.id),
+          "nameSnapshot": .string("Launch")
+        ]),
+        .object(["type": .string("text"), "text": .string(" ")]),
+        .object([
+          "type": .string("artifact"), "artifactId": .string(MentionNavigationFixture.thread(52)),
+          "titleSnapshot": .string("Plan.pdf")
+        ])
+      ])
+  }
+
   func testKeyboardSelectsTheIntendedDesktopAndSendsItsIdentityAfterEditing() async throws {
     let fixture = AttachmentFlowFixture(computerDirectory: { request in
       XCTAssertEqual(request.value(forHTTPHeaderField: "X-Okou-Service-Access"), "1")

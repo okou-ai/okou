@@ -38,7 +38,8 @@ final class AttachmentFlowFixture: Sendable {
     fileChecks: [String: HTTPResponseGate] = [:],
     threadList: ChatHTTPFixture.Handler? = nil,
     feed: ChatHTTPFixture.Handler? = nil,
-    computerDirectory: ChatHTTPFixture.Handler? = nil
+    computerDirectory: ChatHTTPFixture.Handler? = nil,
+    mentionCandidates: ChatHTTPFixture.Handler? = nil
   ) {
     let state = self.state
     http = ChatHTTPFixture.api { request in
@@ -46,6 +47,11 @@ final class AttachmentFlowFixture: Sendable {
       let id = state.value.withLock { $0.firstThreadID } ?? Self.threadID
       if request.httpMethod == "GET", path.hasPrefix("/api/chat-threads/\(id)/inputs/") {
         return try Self.statusResponse(request, state: state, id: id)
+      }
+      if request.httpMethod == "GET", path.hasSuffix("/artifact-mention-candidates"),
+        let mentionCandidates
+      {
+        return try await mentionCandidates(request)
       }
       if path == "/api/chat-drafts/composer" {
         return try Self.composerDraftResponse(request, path: path, state: state)
