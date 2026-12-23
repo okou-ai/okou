@@ -55,6 +55,51 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
+    private fun SemanticsNodeInteraction.clickAction() =
+        checkNotNull(assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1200dp-h800dp")
+    fun leavingForYouIgnoresTheOldPresetButAllowsANewTapOnReturn() {
+        openFeed()
+        val preset = text("Start a new chat and send")
+        val oldSend = preset.performScrollTo().clickAction()
+        val openChat = tag("chat_$CHAT_PERSONAL").clickAction()
+        compose.runOnIdle {
+            assertTrue(openChat())
+            assertTrue(oldSend())
+        }
+        waitDesc(str(R.string.composer_message))
+        assertTrue(feed.composer.inputs.isEmpty())
+        assertTrue(feed.consumes.isEmpty())
+
+        tag("for_you_entry").performClick()
+        awaitText(FIRST_SUGGESTION_TITLE)
+        preset.performScrollTo().performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertEquals(1, feed.consumes.size)
+        assertEquals(1, feed.composer.created.size)
+        assertEquals(
+            "Organize the interview notes.",
+            feed.composer.inputs.values.single().string("prompt"),
+        )
+    }
+
+    @Test
+    fun aPresetHiddenByTheDirectionEditorCannotReplaceTheDraft() {
+        openFeed()
+        val preset = text("Continue in the original chat").performScrollTo().clickAction()
+        openDirectionEditor()
+        input.performTextInput("Write a different note")
+        compose.runOnIdle { assertTrue(preset()) }
+        send.assertIsEnabled().performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertTrue(feed.consumes.isEmpty())
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
+        assertEquals("Write a different note", accepted.string("prompt"))
+    }
+
     @Test
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
     fun switchingBetweenChatAndItsDirectionKeepsBothDraftsAndIgnoresTheDepartingSend() {
@@ -65,14 +110,8 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         waitDesc(str(R.string.composer_message))
         input.performTextInput("Chat draft")
 
-        val openCard =
-            checkNotNull(
-                tag("for_you_entry").fetchSemanticsNode().config[SemanticsActions.OnClick].action,
-            )
-        val oldSend =
-            checkNotNull(
-                send.assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action,
-            )
+        val openCard = tag("for_you_entry").clickAction()
+        val oldSend = send.clickAction()
         // The list can switch the target before the old editor has recomposed.
         compose.runOnIdle {
             assertTrue(openCard())

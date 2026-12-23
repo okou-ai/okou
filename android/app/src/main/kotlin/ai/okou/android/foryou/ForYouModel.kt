@@ -397,6 +397,9 @@ internal constructor(
         val card = state.current?.takeIf { it.id == cardId } ?: return
         if (!authorized() || !visible || !foreground || state.busy) return
         if (action is ForYouAction.SendDirection && state.direction?.cardId != cardId) return
+        if (action is ForYouAction.Choose || action == ForYouAction.OpenDirection) {
+            if (state.direction != null || state.feedbackOpen) return
+        }
         // Keep the interrupted refresh pending until this action settles.
         deckDirty = deckDirty || deck?.isActive == true
         deck?.cancel()

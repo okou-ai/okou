@@ -986,6 +986,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             val forYouState = models.forYouState
             val composer = models.composer
             if (forYou != null && forYouState != null && forYouScene != null) {
+                val isCurrentDestination = { state.forYouVisible }
                 ForYouScreen(
                     forYou,
                     forYouState,
@@ -994,6 +995,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                     wide = listWidth != null,
                     scene = forYouScene,
                     hasDirectionInput = { cardId -> composer?.hasDirectionInput(cardId) == true },
+                    isCurrentDestination = isCurrentDestination,
                     attemptedOption = { cardId ->
                         models.composerInput
                             ?.value
@@ -1005,7 +1007,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                         WorkspaceForYouEditor(
                             model = forYou,
                             busy = forYouState.value.busy,
-                            isCurrentDestination = { state.forYouVisible },
+                            isCurrentDestination = isCurrentDestination,
                             composer = composer,
                             attachmentPicker = frame.attachmentPicker,
                             direction = direction,

@@ -259,6 +259,7 @@ internal fun ForYouScreen(
     editorState: RecentPageState,
     wide: Boolean,
     scene: ForYouScene,
+    isCurrentDestination: () -> Boolean,
     hasDirectionInput: (String) -> Boolean,
     attemptedOption: (String) -> String?,
     directionEditor: @Composable (ForYouDirection, Boolean, Dp, Modifier, SnackbarHostState, (Boolean) -> Unit, (Boolean) -> Unit) -> Unit,
@@ -303,6 +304,9 @@ internal fun ForYouScreen(
             }
     PaneFeedback(errors = listOf(readError, actionError), snackbar = snackbar) {
         ForYouFeedbackMessage(model, snackbar, cardNotice)
+    }
+    fun act(id: String, action: ForYouAction) {
+        if (isCurrentDestination()) model.act(id, action)
     }
     val dockFocus = remember { ForYouDockFocus() }
     var pendingOption by remember(card?.id) { mutableStateOf<String?>(null) }
@@ -373,24 +377,26 @@ internal fun ForYouScreen(
                             // never lands on the next; the dock sets the front card's.
                             val focusReturn = rememberForYouFocusReturn()
                             if (selected) SideEffect { dockFocus.focusReturn = focusReturn }
+                            val active = selected && LocalDestinationInteractive.current
                             ForYouCardBody(
-                                model,
                                 state,
                                 front,
                                 attemptedOption,
                                 room,
                                 inset,
                                 selected,
-                                active = selected && LocalDestinationInteractive.current,
+                                active = active,
                                 focusReturn = focusReturn,
                                 dockFocus = dockFocus,
                                 pendingOption = pendingOption?.takeIf { state.busy },
                                 composing = { scene.progressFor(front.id, direction) },
                                 collapse = collapse.takeIf { selected && direction != null },
-                                choose = { option ->
-                                    if (!state.busy) pendingOption = option.id
-                                    model.act(front.id, ForYouAction.Choose(option))
-                                    if (!model.state.value.busy) pendingOption = null
+                                onAction = { action ->
+                                    if (active) {
+                                        act(front.id, action)
+                                        if (action is ForYouAction.Choose && model.state.value.busy)
+                                            pendingOption = action.option.id
+                                    }
                                 },
                             )
                         }
@@ -437,13 +443,13 @@ internal fun ForYouScreen(
                                                         ForYouFocusReturn.Direction.takeIf {
                                                             input.inputMode == InputMode.Keyboard
                                                         }
-                                                    model.act(id, ForYouAction.OpenDirection)
+                                                    act(id, ForYouAction.OpenDirection)
                                                 }
                                             },
                                             dismissOpen = state.feedbackOpen && direction == null,
                                             showDismiss = { show ->
                                                 val id = state.current?.id
-                                                if (id != null) {
+                                                if (id != null && (!show || isCurrentDestination())) {
                                                     if (show)
                                                         dockFocus.focusReturn?.value =
                                                             ForYouFocusReturn.Feedback.takeIf {
@@ -455,7 +461,7 @@ internal fun ForYouScreen(
                                             },
                                             respond = { kind ->
                                                 state.current?.id?.let {
-                                                    model.act(it, ForYouAction.Respond(kind))
+                                                    act(it, ForYouAction.Respond(kind))
                                                 }
                                             },
                                             directionFocus = dockFocus.direction,
@@ -925,7 +931,6 @@ private fun ForYouTitle(
 
 @Composable
 private fun ForYouCardBody(
-    model: ForYouModel,
     state: ForYouState,
     card: ForYouCard,
     attemptedOption: (String) -> String?,
@@ -938,7 +943,7 @@ private fun ForYouCardBody(
     pendingOption: String?,
     composing: () -> Float,
     collapse: (() -> Unit)?,
-    choose: (ForYouOption) -> Unit,
+    onAction: (ForYouAction) -> Unit,
 ) {
     val slide = rememberScrollState()
     val titleFocus = remember { FocusRequester() }
@@ -1046,7 +1051,7 @@ private fun ForYouCardBody(
                                         if (!direction) {
                                             focusReturn.value =
                                                 ForYouFocusReturn.Source.takeIf { keyboard }
-                                            model.act(card.id, ForYouAction.Source(sourceId))
+                                            onAction(ForYouAction.Source(sourceId))
                                         }
                                     },
                                     modifier =
@@ -1064,7 +1069,7 @@ private fun ForYouCardBody(
                         },
                         actions = {
                             SuggestionDirections(state, card, attemptedOption, pendingOption) { option ->
-                                if (!direction) choose(option)
+                                if (!direction) onAction(ForYouAction.Choose(option))
                             }
                         },
                     )
@@ -1098,7 +1103,7 @@ private fun ForYouCardBody(
                         actions = {
                             OkouActionButton(
                                 label = stringResource(R.string.for_you_credit_expiry_acknowledge),
-                                onClick = { model.act(card.id, ForYouAction.DismissEvent) },
+                                onClick = { onAction(ForYouAction.DismissEvent) },
                                 enabled = !state.busy,
                                 treatment = OkouActionTreatment.Outline,
                                 leadingIcon = {
@@ -1124,7 +1129,7 @@ private fun ForYouCardBody(
                                 AutomationDetails(card)
                             }
                         },
-                        actions = { AutomationActions(model, state, card) },
+                        actions = { AutomationActions(state, card, onAction) },
                     )
             }
         }
@@ -1242,11 +1247,11 @@ private fun AutomationDetails(card: ForYouCard.Automation) {
 /** A card's actions are compact, side by side at their own width; Enable is its one commitment. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForYouCard.Automation) {
+private fun AutomationActions(state: ForYouState, card: ForYouCard.Automation, onAction: (ForYouAction) -> Unit) {
     var chosen by remember(card.id) { mutableStateOf<ForYouAction?>(null) }
     val choose = { action: ForYouAction ->
         chosen = action
-        model.act(card.id, action)
+        onAction(action)
     }
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),

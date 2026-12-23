@@ -499,6 +499,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                             wide = false,
                             scene = rememberForYouScene(state),
                             hasDirectionInput = { false },
+                            isCurrentDestination = { showingDetail },
                             attemptedOption = { null },
                             directionEditor = { _, _, _, _, _, _, _ -> error("No direction open") },
                         )
