@@ -20,7 +20,6 @@ import ai.okou.android.settingsRowClickable
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,7 +50,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -67,10 +65,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -95,11 +89,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
 import kotlin.time.Instant
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.launch
 
 private val CreditUsageTabLabelInset = 16.dp
 private val CreditUsageTailThreshold = 240.dp
@@ -181,16 +172,7 @@ fun CreditUsagePage(
         state = state,
         showTeamTab = showTeamTab,
         orgMembers = orgMembers,
-        myRowPositions =
-            if (
-                state.selectedTab == CreditUsageTab.Mine &&
-                    !state.myData.value?.rows.isNullOrEmpty()
-            ) {
-                val scope = rememberCoroutineScope()
-                remember(model, scroll, state.myRange, state.timezone) {
-                    UsageRowPositions(scroll, scope)
-                }
-            } else null,
+        myRowPositions = rememberUsageRowPositions(model, scroll, state),
         waitingForWorkspace = model == null,
         startupReadFailed = startupReadFailed,
         onSelectTab = { model?.selectTab(it) },
@@ -428,7 +410,7 @@ private fun MyCreditUsageBody(
                                 }
                             }
                         CreditUsageRow(
-                            modifier = Modifier.onPlaced { positions?.placed(it) },
+                            modifier = positions?.modifier ?: Modifier,
                             title = displayTitle,
                             subtitle = timestamp,
                             unavailable = row.threadId == null,
@@ -635,43 +617,6 @@ private fun CreditUsageSummaryHeader(
                     )
                 }
             }
-        }
-    }
-}
-
-// The Settings column scrolls in pixels. Keyed rows keep their coordinates across insertions.
-internal class UsageRowPositions(
-    private val scroll: ScrollState,
-    private val scope: CoroutineScope,
-) {
-    private val rows = mutableSetOf<LayoutCoordinates>()
-    private var anchor: LayoutCoordinates? = null
-    private var top = 0f
-
-    // After composition the removed rows have detached, but survivors still have their old bounds.
-    fun capture() {
-        rows.removeAll { !it.isAttached }
-        if (scroll.value == 0 || scroll.isScrollInProgress) return
-        val first =
-            rows
-                .asSequence()
-                .filter { !it.boundsInWindow().isEmpty }
-                .minByOrNull { it.positionInRoot().y } ?: return
-        anchor = first
-        top = first.positionInRoot().y
-    }
-
-    fun release() {
-        anchor = null
-    }
-
-    fun placed(coordinates: LayoutCoordinates) {
-        rows.add(coordinates)
-        if (anchor !== coordinates) return
-        release()
-        val delta = coordinates.positionInRoot().y - top
-        if (delta != 0f && !scroll.isScrollInProgress) {
-            scope.launch(start = CoroutineStart.UNDISPATCHED) { scroll.scrollBy(delta) }
         }
     }
 }
