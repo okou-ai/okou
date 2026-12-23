@@ -178,7 +178,8 @@ internal data class ConversationActionCardStores(
     val browserAuthorizations: BrowserAuthorizationModel? = null,
     val codexResets: CodexResetModel? = null,
     val conversationHandoffs: ConversationHandoffModel? = null,
-    val gmailActions: ConversationGmailActions? = null,
+    val gmailAttachments: ConversationGmailAttachments? = null,
+    val gmailTriggers: GmailTriggerModel? = null,
     val mailDrafts: MailDraftModel? = null,
     val mailReconnectAuthorization: ConnectorModel? = null,
     val browserSessions: BrowserSessionModel? = null,
@@ -219,8 +220,11 @@ private constructor(
     val conversationHandoffs: ConversationHandoffModel?
         get() = stores.conversationHandoffs
 
-    internal val gmailActions
-        get() = stores.gmailActions
+    internal val gmailAttachments
+        get() = stores.gmailAttachments
+
+    internal val gmailTriggers
+        get() = stores.gmailTriggers
 
     val mailDrafts: MailDraftModel?
         get() = stores.mailDrafts
@@ -450,7 +454,8 @@ private constructor(
         connectors?.onAuthorizationReturn(attemptId) == true
 
     internal fun dismissOverlays() {
-        gmailActions?.clear()
+        gmailAttachments?.model?.clear()
+        gmailTriggers?.clear()
         connectors?.authorization?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()
         when (val review = overlays.state.value.activeMailReview?.review) {
@@ -479,7 +484,8 @@ private constructor(
         bankingActions?.closeEditor()
         browserUserActions?.clear()
         elicitationActions?.clear()
-        gmailActions?.clear()
+        gmailAttachments?.model?.clear()
+        gmailTriggers?.clear()
         optionsActions?.clear()
     }
 
@@ -561,18 +567,33 @@ private constructor(
                                 history = history,
                             )
                         },
-                    gmailActions =
-                        ConversationGmailActions(
-                            owner.gmailAttachments,
-                            owner.gmailTriggers,
-                            owner,
-                            history,
-                            featureSwitches.snapshot,
-                            overlayAuthorization,
-                            scope,
-                            refreshAfterSend,
-                        ) { error ->
-                            if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+                    gmailAttachments =
+                        owner.gmailAttachments?.let { service ->
+                            ConversationGmailAttachments(
+                                service,
+                                featureSwitches.snapshot,
+                                overlayAuthorization,
+                                scope,
+                                refreshAfterSend,
+                                { error ->
+                                    if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+                                },
+                            )
+                        },
+                    gmailTriggers =
+                        owner.gmailTriggers?.let { service ->
+                            GmailTriggerModel(
+                                service,
+                                owner,
+                                history,
+                                scope,
+                                featureSwitches.snapshot,
+                                { overlayAuthorization?.authorizeGmail(it) },
+                                refreshAfterSend,
+                                { error ->
+                                    if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+                                },
+                            )
                         },
                     mailDrafts =
                         owner.mailDrafts?.let { service ->

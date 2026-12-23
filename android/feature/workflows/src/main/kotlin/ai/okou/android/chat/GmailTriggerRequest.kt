@@ -1,8 +1,9 @@
 package ai.okou.android.chat
 
-import java.nio.ByteBuffer
-import java.security.MessageDigest
-import java.util.UUID
+import com.github.f4b6a3.uuid.factory.standard.NameBasedSha1Factory
+
+// Match Web's gmailTriggerId UUIDv5. This identifies a receipt and grants no access.
+private val triggerIds = NameBasedSha1Factory("5aa21bf4-8499-4f5c-94b5-36c5f45942cd")
 
 /** Only the server interprets the workflow and filters in the saved fragment. */
 @ConsistentCopyVisibility
@@ -12,24 +13,11 @@ private constructor(
     val eventId: String,
     val sourceUrl: String,
 ) {
-    // Same UUIDv5 as gmailTriggerId on Web. The watch and the input share this identity.
-    val id: String = run {
-        val bytes =
-            ByteBuffer.allocate(16)
-                .putLong(namespace.mostSignificantBits)
-                .putLong(namespace.leastSignificantBits)
-        val hash = MessageDigest.getInstance("SHA-1")
-        hash.update(bytes.array())
-        val digest = hash.digest("${threadId.lowercase()}:${eventId.lowercase()}".toByteArray())
-        digest[6] = (digest[6].toInt() and 0x0f or 0x50).toByte()
-        digest[8] = (digest[8].toInt() and 0x3f or 0x80).toByte()
-        ByteBuffer.wrap(digest).run { UUID(long, long).toString() }
-    }
+    val id = triggerIds.create("${threadId.lowercase()}:${eventId.lowercase()}").toString()
 
     override fun toString() = "GmailTriggerRequest($eventId)"
 
     companion object {
-        private val namespace = UUID.fromString("5aa21bf4-8499-4f5c-94b5-36c5f45942cd")
         private val link = Regex("""\[[^\]]+]\(([^)]+)\)""")
 
         fun parse(threadId: String, eventId: String, source: String): GmailTriggerRequest? {

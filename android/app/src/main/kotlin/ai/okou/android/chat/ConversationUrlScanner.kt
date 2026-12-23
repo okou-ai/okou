@@ -16,7 +16,8 @@ internal data class ConversationActionContext(
     val userId: String? = null,
     val htmlPreviewEnabled: Boolean = false,
     val chatFormsEnabled: Boolean = false,
-    val gmailActionsEnabled: Boolean = false,
+    val gmailAttachmentsEnabled: Boolean = false,
+    val gmailTriggersEnabled: Boolean = false,
 )
 
 internal sealed interface ConversationActionBlock {

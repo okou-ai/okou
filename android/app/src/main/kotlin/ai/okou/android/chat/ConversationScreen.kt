@@ -292,18 +292,25 @@ internal fun ConversationRoute(
                     it.runId == summarizeRun
                 }
             val conversationRow by rememberConversationRow(listState, threadId)
-            val gmailActionsEnabled =
-                remoteAccessVerified &&
-                    onFollowup != null &&
-                    thread != null &&
-                    !missing &&
-                    shareVisit == null &&
+            val gmailActionsEnabled = thread != null && !missing && shareVisit == null
+            val gmailAttachmentsEnabled =
+                gmailActionsEnabled &&
                     actionCards
-                        ?.gmailActions
+                        ?.gmailAttachments
                         ?.switches
                         ?.collectAsStateWithLifecycle()
                         ?.value
-                        ?.get(GmailActionSwitch) == true
+                        ?.get(GmailAttachmentSwitch) == true
+            val gmailTriggersEnabled =
+                gmailActionsEnabled &&
+                    remoteAccessVerified &&
+                    onFollowup != null &&
+                    actionCards
+                        ?.gmailTriggers
+                        ?.switches
+                        ?.collectAsStateWithLifecycle()
+                        ?.value
+                        ?.get(GmailAttachmentSwitch) == true
             val rowActionContext =
                 remember(
                     threadId,
@@ -311,7 +318,8 @@ internal fun ConversationRoute(
                     actionUserId,
                     htmlPreviewEnabled,
                     chatFormsEnabled,
-                    gmailActionsEnabled,
+                    gmailAttachmentsEnabled,
+                    gmailTriggersEnabled,
                 ) {
                     ConversationActionContext(
                         threadId = threadId,
@@ -319,7 +327,8 @@ internal fun ConversationRoute(
                         userId = actionUserId,
                         htmlPreviewEnabled = htmlPreviewEnabled,
                         chatFormsEnabled = chatFormsEnabled,
-                        gmailActionsEnabled = gmailActionsEnabled,
+                        gmailAttachmentsEnabled = gmailAttachmentsEnabled,
+                        gmailTriggersEnabled = gmailTriggersEnabled,
                     )
                 }
             val completion = presentation?.completion?.takeIf { activity == null }

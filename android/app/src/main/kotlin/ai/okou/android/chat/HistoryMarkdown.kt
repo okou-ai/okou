@@ -150,19 +150,14 @@ internal fun markdownLinkFocusReply(focusKey: String?): String? =
 internal fun ConversationActionContext.forReply(
     message: HistoryMessage,
 ): ConversationActionContext =
-    if (
-        gmailActionsEnabled &&
-            (message.role != HistoryRole.Assistant ||
-                message.status != null ||
-                message.sourceSeqId == null)
-    )
-        copy(gmailActionsEnabled = false)
+    if (gmailTriggersEnabled && (!message.isOutputReply() || message.sourceSeqId == null))
+        copy(gmailTriggersEnabled = false)
     else this
 
 // Eligibility is per assistant event, even if Markdown splits it into several blocks.
 private fun gmailAction(
     blocks: List<HistoryBlock>,
-    threadId: String,
+    context: ConversationActionContext,
     messageId: String,
 ): ConversationActionBlock.External? {
     val source =
@@ -174,15 +169,17 @@ private fun gmailAction(
             ?.text ?: return null
     if ("#gmail-trigger?" in source) {
         if (
-            "#gmail-attachment?" in source ||
+            !context.gmailTriggersEnabled ||
+                "#gmail-attachment?" in source ||
                 source.indexOf("#gmail-trigger?") != source.lastIndexOf("#gmail-trigger?")
         )
             return null
-        return GmailTriggerRequest.parse(threadId, messageId, source)?.let {
+        return GmailTriggerRequest.parse(context.threadId, messageId, source)?.let {
             ConversationActionBlock.GmailTrigger(it)
         }
     }
-    return GmailAttachmentRequest.parse(threadId, messageId, source)?.let {
+    if (!context.gmailAttachmentsEnabled) return null
+    return GmailAttachmentRequest.parse(context.threadId, messageId, source)?.let {
         ConversationActionBlock.GmailAttachment(it.sourceUrl, it)
     }
 }
@@ -205,12 +202,13 @@ internal class ReplyMarkdown(
 ) {
     private val gmailAction =
         if (
-            actionContext?.gmailActionsEnabled == true &&
+            actionContext != null &&
+                (actionContext.gmailAttachmentsEnabled || actionContext.gmailTriggersEnabled) &&
                 messageId != null &&
                 !requireUrlTerminator &&
                 readOnlyOptions == null
         ) {
-            gmailAction(blocks, actionContext.threadId, messageId)
+            gmailAction(blocks, actionContext, messageId)
         } else null
     val parsed = blocks.mapIndexed { index, block ->
         if (block.kind != HistoryBlockKind.Text) emptyList()

@@ -21,7 +21,12 @@ class GmailAttachmentRenderingTest {
                 blocks = listOf(HistoryBlock(HistoryBlockKind.Text, source)),
                 interactiveLinks = true,
                 requireUrlTerminator = streaming,
-                actionContext = ConversationActionContext(thread, gmailActionsEnabled = enabled),
+                actionContext =
+                    ConversationActionContext(
+                        thread,
+                        gmailAttachmentsEnabled = enabled,
+                        gmailTriggersEnabled = enabled,
+                    ),
                 messageId = id,
             )
             .startsWithCard
@@ -53,7 +58,12 @@ class GmailAttachmentRenderingTest {
         assertFalse(renders(link, streaming = true))
         assertFalse(renders(link, id = null))
         assertFalse(renders(link, id = "temporary"))
-        val context = ConversationActionContext(thread, gmailActionsEnabled = true)
+        val context =
+            ConversationActionContext(
+                thread,
+                gmailAttachmentsEnabled = true,
+                gmailTriggersEnabled = true,
+            )
         fun hasGmailAction(
             vararg sources: String,
             status: String? = null,
@@ -86,6 +96,7 @@ class GmailAttachmentRenderingTest {
         assertTrue(hasGmailAction("Please review.\n\n$link"))
         assertFalse(hasGmailAction(link, status = "run.completed"))
         assertFalse(hasGmailAction(link, seq = null))
+        assertTrue(hasGmailAction(url, seq = null))
         assertFalse(hasGmailAction(link, url))
         assertFalse(hasGmailAction(url, link))
         assertFalse(hasGmailAction(trigger, link))

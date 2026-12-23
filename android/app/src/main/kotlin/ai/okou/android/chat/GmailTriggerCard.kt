@@ -18,14 +18,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 internal fun GmailTriggerCard(card: GmailTriggerRequest, modifier: Modifier) {
-    val actions = LocalConversationActionCards.current?.gmailActions
-    val model = actions?.triggers
+    val model = LocalConversationActionCards.current?.gmailTriggers
     if (model == null) {
         ConversationActionWithoutModel(modifier)
         return
     }
-    val switches by actions.switches.collectAsStateWithLifecycle()
-    if (switches[GmailActionSwitch] != true) return
+    val switches by model.switches.collectAsStateWithLifecycle()
+    if (switches[GmailAttachmentSwitch] != true) return
     key(model, card) {
         val state by remember {
             model.observe(card)

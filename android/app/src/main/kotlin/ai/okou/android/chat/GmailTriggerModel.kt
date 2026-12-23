@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVari
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1Type
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7Type
+import ai.okou.android.auth.FeatureSwitchSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 internal sealed interface GmailTriggerState {
     data object Checking : GmailTriggerState
@@ -44,7 +46,7 @@ internal class GmailTriggerModel(
     composer: ChatComposerService,
     private val history: StateFlow<ConversationUiState>,
     scope: CoroutineScope,
-    private val enabled: () -> Boolean,
+    val switches: StateFlow<FeatureSwitchSnapshot>,
     private val authorize: suspend (String?) -> String?,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
@@ -52,6 +54,12 @@ internal class GmailTriggerModel(
     private val continuation = ChatActionContinuation(composer, history)
     private val entries = MutableStateFlow<Map<GmailTriggerRequest, GmailTriggerState>>(emptyMap())
     private val jobs = ConversationCardTracker<GmailTriggerRequest>(scope)
+
+    init {
+        scope.launch {
+            switches.collect { if (it[GmailAttachmentSwitch] != true) clear() }
+        }
+    }
 
     private fun project(
         card: GmailTriggerRequest,
@@ -76,7 +84,7 @@ internal class GmailTriggerModel(
 
     private fun active(card: GmailTriggerRequest): Boolean {
         val state = history.value
-        return enabled() &&
+        return switches.value[GmailAttachmentSwitch] == true &&
             state.thread?.id.equals(card.threadId, ignoreCase = true) &&
             state.phase != HistoryPhase.Missing &&
             continuation.recorded(card.threadId, card.id) == null
@@ -89,7 +97,8 @@ internal class GmailTriggerModel(
     fun check(card: GmailTriggerRequest) {
         val state = current(card)
         if (
-            !active(card) || state is GmailTriggerState.Created || state == GmailTriggerState.Closed
+            !active(card) ||
+                (state != GmailTriggerState.Checking && state !is GmailTriggerState.Unavailable)
         )
             return
         jobs.launchExclusive(card, onStarted = { set(card, GmailTriggerState.Checking) }) {

@@ -4,6 +4,7 @@ import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
+import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.chat.GmailTriggerFixture.card
 import ai.okou.android.chat.GmailTriggerFixture.event
 import ai.okou.android.chat.GmailTriggerFixture.id
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -56,6 +58,8 @@ internal class GmailTriggerModelTest {
     private val connection = "db4ed18e-0102-4fc8-934c-a02b0bdb63b7"
     private val path = "/api/chat-threads/$thread/events/$event/gmail-trigger"
     private val history = MutableStateFlow(ConversationUiState(thread = testConfirmedChat(thread)))
+    private val enabled = FeatureSwitchSnapshot(full = setOf(GmailAttachmentSwitch))
+    private val switches = MutableStateFlow(enabled)
     private val composer = RecordingChatComposerService()
     private val accepted = mutableListOf<String>()
     private val prompt = "Check the Gmail trigger and continue."
@@ -69,8 +73,8 @@ internal class GmailTriggerModelTest {
                         GmailTriggerService(transport),
                         composer,
                         history,
-                        this,
-                        { true },
+                        backgroundScope,
+                        switches,
                         { error("Unexpected OAuth") },
                         { accepted.add(it) },
                         { throw it },
@@ -122,15 +126,14 @@ internal class GmailTriggerModelTest {
     @Test
     fun cancelledOrStaleAuthorizationDoesNotCreate() = withMockApiTransport { server, transport ->
         runTest {
-            var enabled = true
             val result = CompletableDeferred<String?>()
             val model =
                 GmailTriggerModel(
                     GmailTriggerService(transport),
                     composer,
                     history,
-                    this,
-                    { enabled },
+                    backgroundScope,
+                    switches,
                     { result.await() },
                     { error("Unexpected send") },
                     { throw it },
@@ -140,9 +143,9 @@ internal class GmailTriggerModelTest {
             model.approve(card, ready, prompt)
             result.complete(null)
             val restored = model.observe(card).first { it == ready } as GmailTriggerState.Review
-            enabled = false
+            switches.value = FeatureSwitchSnapshot()
             model.approve(card, restored, prompt)
-            enabled = true
+            switches.value = enabled
             model.cancel(card)
             model.approve(card, restored, prompt)
             assertEquals(GmailTriggerState.Closed, model.current(card))
@@ -160,8 +163,8 @@ internal class GmailTriggerModelTest {
                         GmailTriggerService(transport),
                         composer,
                         history,
-                        this,
-                        { true },
+                        backgroundScope,
+                        switches,
                         {
                             assertNull(it)
                             connection
@@ -201,8 +204,8 @@ internal class GmailTriggerModelTest {
                         GmailTriggerService(transport),
                         composer,
                         history,
-                        this,
-                        { true },
+                        backgroundScope,
+                        switches,
                         {
                             assertEquals(inbox, it)
                             connection
@@ -246,8 +249,8 @@ internal class GmailTriggerModelTest {
                         GmailTriggerService(transport),
                         composer,
                         history,
-                        this,
-                        { true },
+                        backgroundScope,
+                        switches,
                         {
                             started.complete(Unit)
                             grant.await()
@@ -260,6 +263,7 @@ internal class GmailTriggerModelTest {
                 started.await()
                 history.value = historyWithInput(thread, id)
                 grant.complete(connection)
+                yield()
                 model.awaitCreated(FollowupState.Sent)
                 model.clear()
                 model.check(card)

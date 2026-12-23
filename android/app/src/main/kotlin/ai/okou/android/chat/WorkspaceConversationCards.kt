@@ -241,8 +241,10 @@ internal fun BankingConversationCard(
 @Composable
 internal fun WorkspaceCardAuthorizations(cards: ConversationActionCards) {
     // Hidden verification still needs the authorization hosts' resume/stop callbacks.
-    cards.connectors?.authorization?.let { ConnectorConversationAuthorizationHost(it) }
-    cards.gmailActions?.let { GmailAuthorizationHost(it) }
+    cards.connectors?.let {
+        ConnectorConversationAuthorizationHost(it.authorization)
+        GmailAuthorizationHost(it.overlayAuthorization)
+    }
     cards.mailDrafts?.let { model ->
         cards.mailReconnectAuthorization?.let { MailReconnectAuthorizationHost(model, it) }
     }

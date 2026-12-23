@@ -44,17 +44,16 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
             val cards = viewModel {
                 ConversationActionCards.forTesting { scope ->
                     ConversationActionCardStores(
-                        gmailActions =
-                            ConversationGmailActions(
-                                attachmentService = null,
-                                triggerService = GmailTriggerService(transport),
+                        gmailTriggers =
+                            GmailTriggerModel(
+                                service = GmailTriggerService(transport),
                                 composer = composer,
                                 history = history,
                                 switches =
                                     MutableStateFlow(
-                                        FeatureSwitchSnapshot(full = setOf(GmailActionSwitch)),
+                                        FeatureSwitchSnapshot(full = setOf(GmailAttachmentSwitch)),
                                     ),
-                                authorization = null,
+                                authorize = { error("Unexpected OAuth") },
                                 scope = scope,
                                 onAccepted = {},
                                 onSessionFailure = { throw it },
@@ -66,7 +65,7 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
                 Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
                     ActionCardMarkdown(
                         source,
-                        ConversationActionContext(thread, gmailActionsEnabled = true),
+                        ConversationActionContext(thread, gmailTriggersEnabled = true),
                         event,
                     )
                 }

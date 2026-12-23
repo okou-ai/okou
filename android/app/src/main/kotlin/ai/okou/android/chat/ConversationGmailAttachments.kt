@@ -19,59 +19,32 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal const val GmailActionSwitch = "_googleOAuthRemediation"
+internal const val GmailAttachmentSwitch = "_googleOAuthRemediation"
 
-internal class ConversationGmailActions(
-    attachmentService: GmailAttachmentService?,
-    triggerService: GmailTriggerService?,
-    composer: ChatComposerService,
-    history: StateFlow<ConversationUiState>,
+internal class ConversationGmailAttachments(
+    service: GmailAttachmentService,
     val switches: StateFlow<FeatureSwitchSnapshot>,
-    val authorization: ConversationConnectorAuthorization?,
+    authorization: ConversationConnectorAuthorization?,
     scope: CoroutineScope,
     onAccepted: (String) -> Unit,
     onSessionFailure: (ApiFailure) -> Unit,
 ) {
-    private fun enabled() = switches.value[GmailActionSwitch] == true
-
-    private suspend fun authorize(reconnectId: String?) =
-        withTimeoutOrNull(15.minutes) { authorization?.authorizeGmail(reconnectId) }
-
-    val attachments = attachmentService?.let {
+    val model =
         GmailAttachmentModel(
-            it,
+            service,
             scope,
-            enabled = ::enabled,
-            authorize = { access -> authorize(access.reconnectId) },
+            enabled = { switches.value[GmailAttachmentSwitch] == true },
+            authorize = { access -> authorization?.authorizeGmail(access.reconnectId) },
             onAccepted = onAccepted,
             onSessionFailure = onSessionFailure,
             recorded = { card -> history.value.recordedInput(card.threadId, card.inputId) },
         )
-    }
-
-    val triggers = triggerService?.let {
-        GmailTriggerModel(
-            it,
-            composer,
-            history,
-            scope,
-            ::enabled,
-            ::authorize,
-            onAccepted,
-            onSessionFailure,
-        )
-    }
 
     init {
         scope.launch {
-            switches.collect { if (it[GmailActionSwitch] != true) clear() }
+            switches.collect { if (it[GmailAttachmentSwitch] != true) model.clear() }
         }
         scope.launch { history.collect { attachments?.onHistoryChanged() } }
-    }
-
-    fun clear() {
-        attachments?.clear()
-        triggers?.clear()
     }
 }
 
@@ -79,6 +52,10 @@ private val gmailOwner = ConversationAuthorizationOwner.Gmail
 
 /** Only this attempt can consume the verified account result. No default-account lookup. */
 internal suspend fun ConversationConnectorAuthorization.authorizeGmail(
+    reconnectId: String?,
+): String? = withTimeoutOrNull(15.minutes) { verifyGmailAccount(reconnectId) }
+
+private suspend fun ConversationConnectorAuthorization.verifyGmailAccount(
     reconnectId: String?,
 ): String? {
     if (owner.value != null || !tryAcquire(gmailOwner, "gmail")) return null
@@ -136,8 +113,7 @@ internal suspend fun ConversationConnectorAuthorization.authorizeGmail(
 }
 
 @Composable
-internal fun GmailAuthorizationHost(cards: ConversationGmailActions) {
-    val authorization = cards.authorization ?: return
+internal fun GmailAuthorizationHost(authorization: ConversationConnectorAuthorization) {
     val owner by authorization.owner.collectAsStateWithLifecycle()
     if (owner != gmailOwner) return
     val connector = authorization.connector
