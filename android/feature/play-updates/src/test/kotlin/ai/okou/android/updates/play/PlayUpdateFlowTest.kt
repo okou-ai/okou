@@ -160,6 +160,37 @@ class PlayUpdateFlowTest {
     }
 
     @Test
+    fun aWithdrawnOfferClearsDownloadProgressOnReturn() = runTest {
+        checkOffer()
+        startDownload()
+        play.setTotalBytesToDownload(200)
+        play.setBytesDownloaded(100)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(50, flow.status.progress?.percent)
+
+        play.setUpdateNotAvailable()
+        flow.refresh(false, launcher)
+        assertEquals(PlayCheck.Current, flow.status.step)
+        assertFalse(flow.status.hasUpdate)
+        assertNull(flow.status.progress)
+    }
+
+    @Test
+    fun aWithdrawnDownloadCannotRestartFromAnEarlierInstallAction() = runTest {
+        checkOffer()
+        startDownload()
+        play.downloadCompletes()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(PlayDelivery.Downloaded, flow.status.step)
+
+        play.setUpdateNotAvailable()
+        flow.refresh(false, launcher, PlayRequest.Install)
+        assertFalse(play.isInstallSplashScreenVisible)
+        assertEquals(PlayCheck.Current, flow.status.step)
+        assertFalse(flow.status.hasUpdate)
+    }
+
+    @Test
     fun anOldDownloadActionCannotInstallACompletedUpdate() = runTest {
         checkOffer()
         startDownload()

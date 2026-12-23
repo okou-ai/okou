@@ -65,8 +65,9 @@ update, keep its progress and the eventual restart action on the required screen
 Keep the required decision for the installed version across restarts.
 
 - Distinguish waiting for Play from a failed download. Recheck availability
-  before a new attempt. Retry installation only when Play still has a
-  downloaded update. While Play is processing an installation request,
+  before a new attempt. When Play withdraws an update, clear its progress
+  and restart action. Install only when Play confirms a downloaded update
+  is still in progress. While Play is processing an installation request,
   keep the installation progress visible across foreground returns,
   configuration changes and a switch to the required screen. When Android
   recreates the window, preserve the pending request without offering a

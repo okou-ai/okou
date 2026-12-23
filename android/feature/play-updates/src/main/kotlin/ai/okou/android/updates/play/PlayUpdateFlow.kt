@@ -114,11 +114,19 @@ private fun PlayUpdateStatus.reconcile(
     request: PlayRequest,
     resume: Boolean,
 ): PlayUpdateStatus {
+    // Play only defines installStatus for an update in progress. A withdrawn offer
+    // can still carry the previous download's status.
+    val install =
+        when (info.updateAvailability()) {
+            UpdateAvailability.UPDATE_NOT_AVAILABLE -> return PlayUpdateStatus(PlayCheck.Current)
+            UpdateAvailability.UPDATE_AVAILABLE -> null
+            UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS -> info.installStatus()
+            else -> return copy(check = PlayCheck.Failed, request = request)
+        }
     val version = info.availableVersionCode()
     val offer = PlayUpdateStatus(PlayCheck.Available, version)
     // After recreation a result may arrive before we know which version it belongs to.
     val failure = delivery?.takeIf { it.failed && (versionCode == null || versionCode == version) }
-    val install = info.installStatus()
     if (install == InstallStatus.DOWNLOADED) {
         return offer.copy(
             delivery =
@@ -135,12 +143,6 @@ private fun PlayUpdateStatus.reconcile(
             )
         InstallStatus.PENDING -> return offer.copy(delivery = PlayDelivery.Waiting)
         else -> Unit
-    }
-    when (info.updateAvailability()) {
-        UpdateAvailability.UPDATE_NOT_AVAILABLE -> return PlayUpdateStatus(PlayCheck.Current)
-        UpdateAvailability.UPDATE_AVAILABLE,
-        UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS -> Unit
-        else -> return copy(check = PlayCheck.Failed, request = request)
     }
     val check = info.offer(options)
     val attempt =
