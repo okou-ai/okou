@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 use uuid::Uuid;
 
+pub const PRODUCTION_APP_URL: &str = "https://app.okou.ai";
 pub const DEFAULT_API_URL: &str = "https://api.okou.ai";
 pub const PROD_OAUTH_ISSUER: &str = "https://clerk.okou.ai";
 pub const PROD_OAUTH_CLIENT_ID: &str = "FisY1lP8QRoJRT2H";

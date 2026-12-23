@@ -278,11 +278,32 @@ impl Host for Device {
             let _ = self.running.set_connected(false);
         };
         let control = async {
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            let mut show_chat_hint = true;
             while let Some(request) = requests.recv().await {
                 match request.route {
                     "updateRequested" => update_requested.notify_one(),
                     "v3Ready" | "v3Offline" => {
-                        let _ = self.running.set_connected(request.route == "v3Ready");
+                        let online = request.route == "v3Ready";
+                        let _ = self.running.set_connected(online);
+                        #[cfg(any(target_os = "macos", target_os = "linux"))]
+                        if self.service.is_none()
+                            && std::io::IsTerminal::is_terminal(&std::io::stdout())
+                        {
+                            let state = if online {
+                                crate::terminal::tr("is online", "已上线")
+                            } else {
+                                crate::terminal::tr("is offline", "已离线")
+                            };
+                            println!("{} {state}", self.options.host_name);
+                            if online && show_chat_hint {
+                                crate::terminal::print_chat_hint(
+                                    &self.options.host_name,
+                                    &self.options.api_url,
+                                );
+                                show_chat_hint = false;
+                            }
+                        }
                     }
                     _ => {
                         let checking = request.route == "v3-access";

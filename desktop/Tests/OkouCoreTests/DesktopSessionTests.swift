@@ -445,7 +445,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(view.state.canAuthenticateHost)
     XCTAssertTrue(view.state.retryingConnection)
     XCTAssertFalse(view.state.preparing)
-    XCTAssertEqual(view.state.error, "Unable to verify Desktop account")
+    XCTAssertEqual(view.state.error, String(localized: "We couldn’t verify your account. Try again."))
     let recovered = expectation(description: "The existing retry re-verifies the account")
     view.conditions = [
       ("recovered", { $0.signedIn && $0.developerToolsAvailable && $0.error == nil }, recovered)

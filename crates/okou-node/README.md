@@ -121,7 +121,7 @@ Anyone authorized to control this node's desktop can interact with the
 login screen. Use a dedicated, trusted account on a single-user machine.
 Leave this disabled on multi-user or untrusted shared hosts.
 
-After installing the dependencies above, run `okou-node install` as the
+After installing the dependencies above, run `okou-node install --login-screen` as the
 enrolled user in an interactive terminal. On a machine with GDM and sudo,
 the installer offers to enable remote access to the X11 login screen.
 Choose **yes** to authorize setup through sudo. The command installs
@@ -131,7 +131,7 @@ active node connections. The node continues running as your user.
 
 Press Enter to skip this step. Without sudo, on authorization failure,
 or during a noninteractive install, ordinary user service installation
-continues. Run `okou-node install` interactively later to opt in.
+continues. Run `okou-node install --login-screen` interactively later to opt in.
 `install --no-start` only writes the user service definition.
 An existing private socket for your account skips the prompt.
 
@@ -159,21 +159,33 @@ dbus-run-session -- xvfb-run -a /usr/bin/python3 -I linux/test_screen.py
 
 ## Install
 
-Run these commands on the target Mac or Linux machine as the account that
-will run the node. The ordinary user service needs no root access. Use the
-browser link printed by `login` to authorize the device.
+Run this as the account that will host the node. Ordinary setup needs no sudo.
 
 ```sh
 curl -fsSL https://node.okou.ai | sh
-~/.local/bin/okou-node login
-~/.local/bin/okou-node install
 ```
 
-`login` enrolls the device. `install` writes the user service, starts it and
-waits up to 30 seconds for the node to report a live connection. Check
-`~/.local/bin/okou-node status` to see enrollment, the service file, the
-running mode and connectivity separately. For example, a registered device
-can have an installed service file while the process is stopped.
+In a terminal the installer starts `okou-node setup`. Sign in using the browser
+link (another device works over SSH), check the code and choose whether to run
+in the background. The setup command reuses an existing enrollment and shows
+status without interrupting a running node. A connected user service can keep
+running after you close the terminal. Desktop checks are optional.
+Set `LC_MESSAGES=zh_CN.UTF-8` in your environment for Chinese setup prompts.
+
+For unattended installation use `curl -fsSL https://node.okou.ai | sh -s -- --install-only`.
+CI and sessions without a controlling terminal also skip interactive setup.
+The separate `okou-node login`, `okou-node install` and foreground
+`okou-node run` commands remain available. Service installation waits up to
+30 seconds for a new, matching process to connect. Use `okou-node status`
+for a summary or `okou-node status --verbose` for configuration, identity and
+runtime details. Redirected status output keeps the detailed format.
+
+If your shell cannot find the command, run `~/.local/bin/okou-node doctor`.
+Setup and `doctor --fix` can offer to add the default directory to PATH
+for Bash or Zsh. Only an explicit yes changes the displayed startup file.
+Open a new terminal afterwards. To undo, remove the marked Okou Node block.
+Custom locations, unsupported shells and conflicting commands require manual
+PATH configuration.
 
 - **macOS** uses launchd. An SSH-only session uses Background in
   `user/<uid>`. A desktop session uses Aqua in `gui/<uid>`. A user agent
@@ -308,7 +320,7 @@ require manual updates.
 ```sh
 okou-node update --check
 okou-node update           # apply now, interrupting active service connections
-okou-node status           # compare CLI and running versions
+okou-node status --verbose # compare CLI and running versions
 ```
 
 Owners can also request an update from the Computers list or with

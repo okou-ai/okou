@@ -29,6 +29,12 @@ public final class Preferences {
       return id
     }
   }
+  public func takeConnectionGuide(status: String) throws -> Bool {
+    guard status == "online", !bool("connectionGuideShown") else { return false }
+    try set("connectionGuideShown", .bool(true))
+    return true
+  }
+
   public func bool(_ key: String) -> Bool { values[key]?.bool == true }
   public func number(_ key: String) -> Double? { values[key]?.number }
   public func string(_ key: String) -> String? { values[key]?.string }
