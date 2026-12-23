@@ -291,6 +291,13 @@ class AndroidNodeHostControllerTest {
         advanceUntilIdle()
         assertFalse(dir.exists())
         assertTrue(engine.closedHandles.isEmpty())
+
+        // Pausing while idle must stay Idle instead of fabricating Paused(hostId = null).
+        controller.pause()
+        advanceUntilIdle()
+        assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+        assertNull(controller.state.value.hostId)
+        assertFalse(dir.exists())
         controller.close()
     }
 
@@ -477,8 +484,9 @@ class AndroidNodeHostControllerTest {
             assertEquals(1, engine.closedHandles.size)
             assertEquals(null, engine.replies.single().third)
 
-            // Backgrounding while already in Error must not wipe the error state.
+            // Backgrounding or pausing while already in Error must not wipe the error state.
             controller.onAppBackgrounded()
+            controller.pause()
             advanceUntilIdle()
             assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
             assertEquals(AndroidNodeHostError.Authentication, controller.state.value.error)
@@ -758,6 +766,223 @@ class AndroidNodeHostControllerTest {
         assertNotEquals(firstInstallId, secondInstallId)
         UUID.fromString(secondInstallId)
         controller.close()
+    }
+
+    @Test
+    fun workspacesIsolatePersistedIdentityAndColdReopenUnlinkDeletesPersistedHost() = runTest {
+        val sharedDir = File(tempDir.root, "multi-workspace-store")
+        val apiA =
+            FakeHostApi().apply {
+                registerHandler = { _, _ ->
+                    AndroidHostRegistered(
+                        hostId = "host-ws-a",
+                        connectionGeneration = 1L,
+                        v3Channel = "ch-a",
+                        relayUrls = listOf("https://relay.example"),
+                        relayToken = "okr1.a",
+                    )
+                }
+            }
+        val apiB =
+            FakeHostApi().apply {
+                registerHandler = { _, _ ->
+                    AndroidHostRegistered(
+                        hostId = "host-ws-b",
+                        connectionGeneration = 1L,
+                        v3Channel = "ch-b",
+                        relayUrls = listOf("https://relay.example"),
+                        relayToken = "okr1.b",
+                    )
+                }
+            }
+        val apiOtherUser =
+            FakeHostApi().apply {
+                registerHandler = { _, _ ->
+                    AndroidHostRegistered(
+                        hostId = "host-user-2",
+                        connectionGeneration = 1L,
+                        v3Channel = "ch-u2",
+                        relayUrls = listOf("https://relay.example"),
+                        relayToken = "okr1.u2",
+                    )
+                }
+            }
+        val (controllerA, _, _) =
+            newController(api = apiA, dir = sharedDir, userId = "user-1", workspaceId = "org-a")
+        val (controllerB, _, _) =
+            newController(api = apiB, dir = sharedDir, userId = "user-1", workspaceId = "org-b")
+        val (controllerOtherUser, _, _) =
+            newController(
+                api = apiOtherUser,
+                dir = sharedDir,
+                userId = "user-2",
+                workspaceId = "org-a",
+            )
+
+        controllerA.start()
+        controllerB.start()
+        controllerOtherUser.start()
+        advanceUntilIdle()
+
+        val installA = apiA.registerCalls.single()
+        val installB = apiB.registerCalls.single()
+        val installOtherUser = apiOtherUser.registerCalls.single()
+        assertNotEquals(installA, installB)
+        assertNotEquals(installA, installOtherUser)
+        assertNotEquals(installB, installOtherUser)
+
+        // Unlinking workspace A deletes only workspace A's host and persisted identity.
+        controllerA.unlink()
+        advanceUntilIdle()
+        assertEquals(listOf("host-ws-a"), apiA.deleteCalls)
+        assertTrue(apiB.deleteCalls.isEmpty())
+        assertEquals(AndroidNodeHostStatus.Connecting, controllerB.state.value.status)
+
+        controllerA.close()
+        controllerB.close()
+        controllerOtherUser.close()
+
+        // Cold reopen of workspace B without calling start(): unlink reads persisted hostId from
+        // disk, deletes it on the server, and leaves user-2/org-a untouched.
+        val coldApiB = FakeHostApi()
+        val (coldControllerB, _, _) =
+            newController(api = coldApiB, dir = sharedDir, userId = "user-1", workspaceId = "org-b")
+        coldControllerB.unlink()
+        advanceUntilIdle()
+        assertEquals(listOf("host-ws-b"), coldApiB.deleteCalls)
+        assertEquals(AndroidNodeHostStatus.Idle, coldControllerB.state.value.status)
+        assertNull(coldControllerB.state.value.hostId)
+        coldControllerB.close()
+
+        // Reopening user-2/org-a still reuses its intact installationId.
+        val reopenApiOtherUser = FakeHostApi()
+        val (reopenOtherUser, _, _) =
+            newController(
+                api = reopenApiOtherUser,
+                dir = sharedDir,
+                userId = "user-2",
+                workspaceId = "org-a",
+            )
+        reopenOtherUser.start()
+        advanceUntilIdle()
+        assertEquals(installOtherUser, reopenApiOtherUser.registerCalls.single())
+        reopenOtherUser.close()
+    }
+
+    @Test
+    fun addressChangedAndRefreshCredentialsRetryTransientSyncFailures() = runTest {
+        val api = FakeHostApi()
+        var failRemaining = 0
+        var nextRelayToken = "okr1.initial"
+        api.syncStateHandler = { hostId, _, _ ->
+            if (failRemaining > 0) {
+                failRemaining -= 1
+                if (failRemaining % 2 == 0) {
+                    throw ApiFailure.Network(IOException("transient drop"))
+                } else {
+                    throw ApiFailure.Http(503, "UNAVAILABLE", "try again", null)
+                }
+            }
+            AndroidHostStateSyncResult(
+                hostId = hostId,
+                relayUrls = listOf("https://relay.example"),
+                relayToken = nextRelayToken,
+            )
+        }
+        val engine = FakeHostEngine()
+        // Fail the very first initial syncState once; retry must recover automatically.
+        failRemaining = 1
+        val (controller, _, _) = newController(api = api, engine = engine)
+        controller.start()
+        advanceUntilIdle()
+
+        assertEquals(2, api.syncStateCalls.size)
+        assertEquals(1, engine.registrationCounter.get())
+
+        // AddressChanged triggers a fresh registration and syncState call.
+        engine.sendEvent(EmbeddedHostEvent.Ready)
+        engine.sendEvent(EmbeddedHostEvent.AddressChanged)
+        advanceUntilIdle()
+        assertEquals(AndroidNodeHostStatus.Online, controller.state.value.status)
+        assertEquals(3, api.syncStateCalls.size)
+        assertEquals(2, engine.registrationCounter.get())
+
+        // One-shot RefreshCredentials survives transient syncState failures, renews relays,
+        // and republishes the refreshed endpoint registration.
+        nextRelayToken = "okr1.rotated"
+        engine.configureRelaysReturn = true
+        failRemaining = 2
+        engine.sendEvent(EmbeddedHostEvent.RefreshCredentials)
+        advanceUntilIdle()
+
+        assertEquals(7, api.syncStateCalls.size)
+        assertEquals("okr1.rotated", engine.relayConfigs.last().second)
+
+        // Extended outage exhausting all bounded retries terminates cleanly (no infinite spin),
+        // then recovers automatically once Ready signals reconnect.
+        nextRelayToken = "okr1.after-outage"
+        engine.configureRelaysReturn = false
+        failRemaining = 6
+        engine.sendEvent(EmbeddedHostEvent.RefreshCredentials)
+        advanceUntilIdle()
+
+        // 1 initial attempt + 5 bounded retries = 6 failed syncState calls.
+        assertEquals(13, api.syncStateCalls.size)
+        assertEquals("okr1.rotated", engine.relayConfigs.last().second)
+
+        engine.sendEvent(EmbeddedHostEvent.Ready)
+        advanceUntilIdle()
+
+        assertEquals(14, api.syncStateCalls.size)
+        assertEquals("okr1.after-outage", engine.relayConfigs.last().second)
+        controller.close()
+    }
+
+    @Test
+    fun identityStorePropagatesReadErrorsAndRejectsCorruptFilesWithoutOverwriting() = runTest {
+        val dir = File(tempDir.root, "corrupt-store")
+        dir.mkdirs()
+        val storageKey = scopeHash(listOf("https://api.example/", "user-1", "org-1"))
+        val store = FileAndroidHostIdentityStore(directoryProvider = { dir }, storageKey)
+        val file = File(dir, "$storageKey.json")
+
+        // 1. Corrupt JSON throws IOException and never fabricates/overwrites a new UUID.
+        val corruptJson = "{not-valid-json"
+        file.writeText(corruptJson, Charsets.UTF_8)
+        assertTrue(runCatching { store.read() }.exceptionOrNull() is IOException)
+        assertTrue(
+            runCatching { store.getOrCreateInstallationId() }.exceptionOrNull() is IOException,
+        )
+        assertEquals(corruptJson, file.readText(Charsets.UTF_8))
+
+        val (controller, api, engine) = newController(identityStore = store)
+        controller.start()
+        advanceUntilIdle()
+        assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+        assertEquals(AndroidNodeHostError.Network, controller.state.value.error)
+        assertTrue(api.registerCalls.isEmpty())
+        assertTrue(engine.createdIdentities.isEmpty())
+        assertEquals(corruptJson, file.readText(Charsets.UTF_8))
+        controller.close()
+
+        // 2. Non-UUID installationId is also treated as corrupt and never silently replaced.
+        val invalidUuidJson = """{"installationId":"not-a-uuid","hostId":"host-1"}"""
+        file.writeText(invalidUuidJson, Charsets.UTF_8)
+        assertTrue(runCatching { store.read() }.exceptionOrNull() is IOException)
+        assertEquals(invalidUuidJson, file.readText(Charsets.UTF_8))
+
+        // 3. Non-file path (directory colliding with target path) fails loudly.
+        assertTrue(file.delete())
+        assertTrue(file.mkdir())
+        assertTrue(runCatching { store.read() }.exceptionOrNull() is IOException)
+
+        // 4. Invalid workspace storage keys are rejected up front.
+        for (badKey in listOf("", "  ", "a/b", "a\\b", "..")) {
+            assertTrue(
+                runCatching { FileAndroidHostIdentityStore({ dir }, badKey) }.exceptionOrNull()
+                    is IllegalArgumentException,
+            )
+        }
     }
 
     @Test

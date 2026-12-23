@@ -20,9 +20,11 @@ import ai.okou.android.api.generated.remotedevices.SyncNodeHostStateRequestHostK
 import ai.okou.android.api.generated.remotedevices.SyncNodeHostStateRequestIrohTransport
 import ai.okou.android.api.generated.remotedevices.SyncNodeHostStateRequestPermissions
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.UUID
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -327,14 +329,26 @@ class FileAndroidHostIdentityStore(
     @Synchronized
     override fun read(): StoredAndroidHostIdentity? {
         val file = targetFile()
-        if (!file.isFile) return null
-        val parsed =
+        if (!file.exists()) return null
+        if (!file.isFile) throw IOException("Android host identity path is not a regular file")
+        val raw =
             try {
-                OkouJson.decodeFromString<StoredAndroidHostIdentity>(file.readText(Charsets.UTF_8))
-            } catch (_: Exception) {
+                file.readText(Charsets.UTF_8)
+            } catch (_: FileNotFoundException) {
                 return null
             }
-        return parsed.takeIf { isValidUuid(it.installationId) }
+        val parsed =
+            try {
+                OkouJson.decodeFromString<StoredAndroidHostIdentity>(raw)
+            } catch (error: SerializationException) {
+                throw IOException("Corrupt Android host identity store", error)
+            } catch (error: IllegalArgumentException) {
+                throw IOException("Corrupt Android host identity store", error)
+            }
+        if (!isValidUuid(parsed.installationId)) {
+            throw IOException("Corrupt Android host identity store")
+        }
+        return parsed
     }
 
     @Synchronized
@@ -374,12 +388,12 @@ class FileAndroidHostIdentityStore(
         val target = File(dir, fileName)
         val tmp = File(dir, "$fileName.${UUID.randomUUID()}.tmp")
         try {
-            tmp.writeText(OkouJson.encodeToString(value), Charsets.UTF_8)
+            tmp.outputStream().use { output ->
+                output.write(OkouJson.encodeToString(value).toByteArray(Charsets.UTF_8))
+                output.fd.sync()
+            }
             if (!tmp.renameTo(target)) {
-                if (target.exists()) target.delete()
-                if (!tmp.renameTo(target)) {
-                    throw IOException("Could not persist Android host identity")
-                }
+                throw IOException("Could not persist Android host identity")
             }
         } finally {
             if (tmp.exists()) tmp.delete()

@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.Build
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
@@ -312,7 +313,11 @@ class AndroidNodeHostController(
     }
 
     suspend fun pause() {
-        stopInternal(targetStatus = AndroidNodeHostStatus.Paused, error = null)
+        stopInternal(
+            targetStatus = AndroidNodeHostStatus.Paused,
+            error = null,
+            onlyWhenActive = true,
+        )
     }
 
     suspend fun stop() {
@@ -651,16 +656,34 @@ class AndroidNodeHostController(
         initialRegistration: AndroidHostTransportRegistration,
     ) {
         coroutineScope {
+            val syncDirty = AtomicBoolean(true)
             val syncTrigger = Channel<Unit>(Channel.CONFLATED)
             val syncWorker = launch {
-                synchronizeStateOnce(
-                    currentGeneration = currentGeneration,
-                    host = host,
-                    initialRegistration = initialRegistration,
-                )
-                for (trigger in syncTrigger) {
-                    if (!isCurrent(currentGeneration)) break
-                    synchronizeStateOnce(currentGeneration, host, initialRegistration = null)
+                var pendingInitial: AndroidHostTransportRegistration? = initialRegistration
+                while (currentCoroutineContext().isActive && isSessionRunning(currentGeneration)) {
+                    var attempt = 0
+                    while (
+                        currentCoroutineContext().isActive && isSessionRunning(currentGeneration)
+                    ) {
+                        syncDirty.set(false)
+                        val initial = pendingInitial
+                        pendingInitial = null
+                        val synced =
+                            synchronizeStateOnce(
+                                currentGeneration = currentGeneration,
+                                host = host,
+                                initialRegistration = initial,
+                            )
+                        if (synced) break
+                        syncDirty.set(true)
+                        if (!isSessionRunning(currentGeneration)) return@launch
+                        if (attempt >= SYNC_RETRY_DELAYS_MS.size) break
+                        val delayMs = SYNC_RETRY_DELAYS_MS[attempt++]
+                        val wake = withTimeoutOrNull(delayMs) { syncTrigger.receiveCatching() }
+                        if (wake != null && wake.isClosed) return@launch
+                    }
+                    if (!isSessionRunning(currentGeneration)) break
+                    if (syncTrigger.receiveCatching().isClosed) break
                 }
             }
             try {
@@ -681,6 +704,9 @@ class AndroidNodeHostController(
                             updateStateIfCurrent(currentGeneration) {
                                 it.copy(status = AndroidNodeHostStatus.Online, error = null)
                             }
+                            if (syncDirty.get()) {
+                                syncTrigger.trySend(Unit)
+                            }
                         }
                         EmbeddedHostEvent.Offline -> {
                             updateStateIfCurrent(currentGeneration) {
@@ -698,6 +724,7 @@ class AndroidNodeHostController(
                         }
                         EmbeddedHostEvent.AddressChanged,
                         EmbeddedHostEvent.RefreshCredentials -> {
+                            syncDirty.set(true)
                             syncTrigger.trySend(Unit)
                         }
                         is EmbeddedHostEvent.RealtimeToken -> {
@@ -722,11 +749,11 @@ class AndroidNodeHostController(
         currentGeneration: Long,
         host: ActiveHost,
         initialRegistration: AndroidHostTransportRegistration?,
-    ) {
+    ): Boolean {
         try {
             val transport =
                 initialRegistration ?: engine.registration(host.hostHandle, host.installationId)
-            if (!isCurrent(currentGeneration)) return
+            if (!isSessionRunning(currentGeneration)) return true
             val synced =
                 api.syncState(
                     hostId = host.hostId,
@@ -737,13 +764,13 @@ class AndroidNodeHostController(
                     osVersion = host.deviceInfo.osVersion,
                     transport = transport,
                 )
-            if (!isCurrent(currentGeneration)) return
+            if (!isSessionRunning(currentGeneration)) return true
             if (synced.relayUrls.isNotEmpty()) {
                 val changed =
                     engine.configureRelays(host.hostHandle, synced.relayUrls, synced.relayToken)
-                if (changed && isCurrent(currentGeneration)) {
+                if (changed && isSessionRunning(currentGeneration)) {
                     val refreshed = engine.registration(host.hostHandle, host.installationId)
-                    if (!isCurrent(currentGeneration)) return
+                    if (!isSessionRunning(currentGeneration)) return true
                     api.syncState(
                         hostId = host.hostId,
                         connectionGeneration = host.connectionGeneration,
@@ -755,13 +782,16 @@ class AndroidNodeHostController(
                     )
                 }
             }
+            return true
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            if (!isCurrent(currentGeneration)) return
+            if (!isSessionRunning(currentGeneration)) return true
             if (isTerminalAuthorityFailure(error)) {
                 requestSessionTermination(currentGeneration, mapError(error))
+                return true
             }
+            return false
         }
     }
 
@@ -937,6 +967,13 @@ class AndroidNodeHostController(
     private fun isCurrent(expectedGeneration: Long): Boolean =
         synchronized(stateLock) { !closed && generation == expectedGeneration }
 
+    private fun isSessionRunning(expectedGeneration: Long): Boolean =
+        synchronized(stateLock) {
+            !closed &&
+                generation == expectedGeneration &&
+                terminatingGeneration != expectedGeneration
+        }
+
     private fun publishStateIfCurrent(
         expectedGeneration: Long,
         next: AndroidNodeHostState,
@@ -997,6 +1034,7 @@ class AndroidNodeHostController(
 
     companion object {
         private const val UNREGISTER_TIMEOUT_MS = 5_000L
+        private val SYNC_RETRY_DELAYS_MS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L)
         private const val COMPUTER_LIMIT_REACHED_CODE = "COMPUTER_LIMIT_REACHED"
         private const val INVALID_IROH_TRANSPORT_CODE = "INVALID_IROH_TRANSPORT"
 
