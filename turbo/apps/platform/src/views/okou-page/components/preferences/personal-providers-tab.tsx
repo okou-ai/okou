@@ -418,7 +418,7 @@ const PERSONAL_ACCOUNT_ROW_CLASS = cn(
 const ACCOUNT_IDENTITY_CLASS =
   "flex min-h-10 min-w-0 items-center gap-2.5 @max-3xs:gap-1";
 const ACCOUNT_DETAILS_CLASS =
-  "col-span-full flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @2xl:contents";
+  "col-span-full grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 @max-2xs:grid-cols-[3.5rem_minmax(0,1fr)] @2xl:contents";
 const ACCOUNT_MENU_CLASS =
   "col-start-2 row-start-1 flex min-h-10 items-center justify-end @2xl:col-start-5";
 
@@ -562,7 +562,7 @@ function OAuthAccountTableRow({
       <div className={ACCOUNT_DETAILS_CLASS}>
         <div role="cell" className="min-w-0 max-w-full wrap-anywhere">
           {plan ? (
-            <Badge className="text-[11px] font-normal text-muted-foreground">
+            <Badge className="max-w-full text-[11px] font-normal whitespace-normal text-muted-foreground">
               {plan}
             </Badge>
           ) : (
@@ -596,7 +596,7 @@ function OAuthAccountTableRow({
         </div>
         <div
           role="cell"
-          className="min-w-0 max-w-full empty:hidden @2xl:empty:block"
+          className="min-w-0 empty:hidden @max-2xs:col-span-full @max-2xs:justify-self-end @2xs:w-25 @2xl:w-auto @2xl:empty:block"
         >
           <OAuthAccountResetControl
             account={account}
@@ -798,7 +798,7 @@ function OAuthAccountIdentity({
               : `${statusLabel} · ${creditBalance.text}`
           }
           tone={account.needsReconnect ? "warning" : "success"}
-          className="@max-3xs:gap-1 @max-3xs:[&>span]:whitespace-normal"
+          className="@max-2xl:gap-1 @max-2xl:[&>span]:whitespace-normal"
         />
         {updatedAt && now() - Date.parse(updatedAt) >= STALE_USAGE_MS && (
           <SubscriptionUsageUpdatedAt compact timestamp={updatedAt} />
