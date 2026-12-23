@@ -4467,12 +4467,12 @@
         "industry": "选择你的领域",
         "ready": "你的第一个任务",
         "skills": "导入你的技能",
-        "sources": "连接你的工作"
+        "sources": "连接常用工具"
       },
       "experience": {
-        "copy": "直接使用 Okou 开始，或连接你已有的 Codex、Claude Code 订阅。",
-        "no": "使用 Okou 开始",
-        "noCopy": "让 Okou 帮你开始第一个任务。",
+        "copy": "你可以直接使用 Okou，也可以连接已有的 Codex 或 Claude Code 订阅。",
+        "no": "直接使用 Okou",
+        "noCopy": "让 Okou 帮你完成第一个任务。",
         "title": "你想怎样开始使用 Okou？",
         "trust": "连接订阅后，任务会使用该订阅的额度，而非 Okou 积分。可以稍后连接，原订阅的用量限制仍然适用。"
       },
@@ -4534,7 +4534,7 @@
         }
       },
       "industry": {
-        "copy": "告诉我们你从事什么工作，Okou 会推荐一件适合你先尝试的任务。",
+        "copy": "告诉我们你平时做什么，Okou 会根据你的工作推荐第一个任务。",
         "title": "你主要做哪类工作？"
       },
       "mobile": {
@@ -4547,14 +4547,14 @@
         "industryCopy": "我们会推荐适合你的首个任务。",
         "industryTitle": "选择你的工作领域",
         "instructions": "操作说明",
-        "newCopy": "帮你开始第一个任务。",
-        "newTitle": "从 Okou 开始",
+        "newCopy": "让 Okou 帮你完成第一个任务。",
+        "newTitle": "直接使用 Okou",
         "pasteIntoProvider": "粘贴到 {{provider}} 并发送。",
         "permissionsLabel": "权限与隐私",
         "planCopy": "用现有订阅运行任务。",
         "promptTitle": "你想完成什么？",
         "readyTitle": "开始你的第一个任务",
-        "skillsCopy": "在 {{provider}} 中有保存的技能？可以从电脑导入，也可以稍后再做。",
+        "skillsCopy": "你可以从电脑导入保存在 {{provider}} 里的技能，也可以稍后再导入。",
         "skillsTitle": "导入你的技能",
         "sourcesCopy": "先连接一个工具，也可以跳过，稍后再连接。",
         "startTask": "开始任务"
@@ -4721,7 +4721,7 @@
       "prompt": {
         "characterCount": "{{current}} / {{max}} 个字符（含输出指令）",
         "connectorsDescription": "连接应用，让 Okou 更了解你的工作。",
-        "connectorsTitle": "连接你的工作工具",
+        "connectorsTitle": "连接常用工具",
         "fileTooLarge": "{{filename}} 超过 10 MB 上限。粘贴的文本仍保留在提示词中。",
         "intro": "连接应用，让结果更贴合需求，并选择输出格式。",
         "tooLong": "请缩短提示词或取消选择输出格式后继续。输出指令也计入字符数上限。",
@@ -4730,20 +4730,20 @@
       },
       "skills": {
         "copied": "已复制",
-        "copy": "如果你在 {{provider}} 中保存过技能，可以导入，让 Okou 沿用你的工作方式。也可以跳过，稍后再导入。",
+        "copy": "把保存在 {{provider}} 里的技能导入 Okou，就能沿用你熟悉的工作方式。你也可以跳过这一步，稍后再导入。",
         "copyError": "无法复制提示词。",
         "copyPrompt": "复制提示词",
         "guide": {
           "claudeCode": {
             "openApp": "打开 Claude 应用，切换到 {{control}} 标签页",
             "openAppNote": "Code 在你的电脑上运行，所以能读取你的技能文件夹。",
-            "stayLocal": "保持会话为 {{control}}",
-            "stayLocalNote": "Chat 和云端会话看不到你电脑上的文件。"
+            "stayLocal": "确认会话模式为 {{control}}",
+            "stayLocalNote": "使用 Chat 或云端会话时，Claude 无法读取你电脑上的文件。"
           },
           "codex": {
-            "keepOpen": "保持打开，直到技能出现在下方",
+            "keepOpen": "技能出现在下方之前，请不要关闭 Codex",
             "openApp": "打开 Codex 应用，点击 {{control}}",
-            "openAppNote": "请使用你电脑上的应用，这样它才能读取你的技能文件夹。"
+            "openAppNote": "请使用 Codex 桌面应用，以便读取电脑上的技能文件夹。"
           },
           "controls": {
             "codeTab": "Code",
@@ -4763,20 +4763,20 @@
           }
         },
         "hideFullPrompt": "收起完整提示词",
-        "importedCopy": "已导入为 Okou 工作流。",
-        "importedCount_other": "已导入 {{count}} 个 · 继续等待",
+        "importedCopy": "已保存为 Okou 工作流。",
+        "importedCount_other": "已导入 {{count}} 个技能 · 等待后续导入",
         "importedLabel": "已导入的技能",
-        "importedTitle": "工作流已导入 Okou",
+        "importedTitle": "技能已导入 Okou",
         "loadingResults": "正在加载已导入的技能…",
-        "preparing": "正在打开导入会话…",
-        "promptCopy": "它会读取你本机上的技能，并写入 Okou。",
+        "preparing": "正在准备导入…",
+        "promptCopy": "运行后，应用会读取电脑上的技能并将其导入 Okou。",
         "promptLabel": "技能导入提示词",
-        "promptTitle": "在{{provider}}中运行",
+        "promptTitle": "在 {{provider}} 中运行这段提示词",
         "resultsError": "无法加载已导入的技能。",
         "showFullPrompt": "查看完整提示词",
-        "startError": "无法打开导入会话。",
-        "title": "把你已有的技能导入 Okou",
-        "waiting": "导入的技能会在到达后显示在这里。"
+        "startError": "无法开始导入。",
+        "title": "将已有技能导入 Okou",
+        "waiting": "导入的技能会逐一显示在这里。"
       },
       "slack": {
         "add": "添加到 Slack",
@@ -4791,16 +4791,16 @@
         "otherTelegram": "Telegram"
       },
       "sources": {
-        "copy": "连接一个日常工具，让第一个任务贴近你的实际工作；也可以跳过，稍后再连接。",
+        "copy": "连接一个常用工具，Okou 就能根据你的日常工作推荐第一个任务。你也可以跳过这一步，稍后再连接。",
         "permissions": "Okou 会用少量信息推荐你的第一个任务。开启建议后，同一份信息还可用于生成一张「为你推荐」卡片。你决定 Okou 能访问什么、授权多久。",
         "securityLink": "了解 Okou 如何保护你的数据",
         "skipDialog": {
-          "connect": "继续连接",
-          "description": "你现在就可以开始一个任务。需要 Okou 使用邮件、文档或数据时，再连接相应工具。",
-          "skip": "仍然跳过",
-          "title": "先不连接工具，继续开始？"
+          "connect": "返回选择工具",
+          "description": "暂时不连接工具也能开始任务。等需要 Okou 处理邮件、文档或其他数据时，再连接相应的工具。",
+          "skip": "暂时跳过",
+          "title": "先不连接工具，直接开始吗？"
         },
-        "title": "连接一个工作工具"
+        "title": "连接常用工具"
       },
       "startingPrompt": {
         "exact": {
@@ -6905,7 +6905,7 @@
     },
     "skillImport": {
       "action": "导入技能",
-      "description": "在你的技能所在的地方运行这段提示词。每个技能都会成为一个私有工作流。",
+      "description": "在保存技能的应用中运行这段提示词。每个技能都会在 Okou 中保存为一个私有工作流。",
       "emptyAction": "从 Claude Code 或 Codex 导入",
       "providerLabel": "导入来源",
       "source": {

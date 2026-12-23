@@ -4467,7 +4467,7 @@
         "industry": "分野を選ぶ",
         "ready": "最初のタスク",
         "skills": "スキルをインポート",
-        "sources": "仕事をつなぐ"
+        "sources": "仕事で使うツールを接続"
       },
       "experience": {
         "copy": "Okou ですぐに始めるか、お持ちの Codex または Claude Code のプランを接続できます。",
@@ -4534,7 +4534,7 @@
         }
       },
       "industry": {
-        "copy": "どのようなお仕事をしていますか？仕事に合った最初のタスクを提案します。",
+        "copy": "お仕事の内容に合わせて、最初に試すタスクをご提案します。",
         "title": "どんな仕事をしていますか？"
       },
       "mobile": {
@@ -4554,7 +4554,7 @@
         "planCopy": "契約中のプランでタスクを実行。",
         "promptTitle": "何をしたいですか？",
         "readyTitle": "最初のタスクを始める",
-        "skillsCopy": "{{provider}} にスキルはありますか？パソコンからインポートするか、後で行えます。",
+        "skillsCopy": "{{provider}} に保存したスキルは、パソコンからインポートできます。後からでも構いません。",
         "skillsTitle": "スキルをインポート",
         "sourcesCopy": "ツールを1つ接続するか、スキップして後から接続できます。",
         "startTask": "タスクを開始"
@@ -4730,18 +4730,18 @@
       },
       "skills": {
         "copied": "コピーしました",
-        "copy": "{{provider}} に保存したスキルがあれば、インポートしていつもの仕事の進め方を Okou でも使えます。スキップして後からインポートすることもできます。",
+        "copy": "{{provider}} に保存したスキルをインポートすると、Okou でもいつもの手順で作業できます。このステップをスキップして、後からインポートすることもできます。",
         "copyError": "プロンプトをコピーできませんでした。",
         "copyPrompt": "プロンプトをコピー",
         "guide": {
           "claudeCode": {
             "openApp": "Claude アプリを開き、{{control}} タブに切り替える",
             "openAppNote": "Code はお使いのコンピューター上で動くため、スキルのフォルダを読み取れます。",
-            "stayLocal": "セッションを {{control}} のままにする",
+            "stayLocal": "セッションが {{control}} に設定されていることを確認する",
             "stayLocalNote": "Chat やクラウドのセッションからは、お使いのコンピューター上のファイルは見えません。"
           },
           "codex": {
-            "keepOpen": "スキルが下に表示されるまで開いたままにする",
+            "keepOpen": "下にスキルが表示されるまで Codex を開いたままにする",
             "openApp": "Codex アプリを開き、{{control}} を始める",
             "openAppNote": "スキルのフォルダを読み取れるよう、お使いのコンピューター上のアプリを使ってください。"
           },
@@ -4764,19 +4764,19 @@
         },
         "hideFullPrompt": "プロンプト全文を隠す",
         "importedCopy": "Okou のワークフローとしてインポートしました。",
-        "importedCount_other": "{{count}} 件インポート済み · 続きを待っています",
+        "importedCount_other": "{{count}} 件インポート済み · 次のスキル待ち",
         "importedLabel": "インポートしたスキル",
         "importedTitle": "スキルを Okou にインポートしました",
         "loadingResults": "インポートしたスキルを読み込み中…",
-        "preparing": "インポートセッションを開いています…",
-        "promptCopy": "手元のスキルを読み取り、Okou に書き込みます。",
+        "preparing": "インポートの準備中…",
+        "promptCopy": "パソコンに保存されているスキルを読み取り、Okou にインポートします。",
         "promptLabel": "スキルインポート用プロンプト",
-        "promptTitle": "{{provider}} で実行してください",
+        "promptTitle": "{{provider}} でこのプロンプトを実行",
         "resultsError": "インポートしたスキルを読み込めませんでした。",
         "showFullPrompt": "プロンプト全文を表示",
-        "startError": "インポートセッションを開けませんでした。",
+        "startError": "インポートを開始できませんでした。",
         "title": "作成済みのスキルを Okou に取り込む",
-        "waiting": "インポートされたスキルは、届き次第ここに表示されます。"
+        "waiting": "インポートしたスキルをここに表示"
       },
       "slack": {
         "add": "Slack に追加",
@@ -4800,7 +4800,7 @@
           "skip": "今はスキップ",
           "title": "ツールを接続せずに始めますか？"
         },
-        "title": "仕事のツールを接続"
+        "title": "仕事で使うツールを接続"
       },
       "startingPrompt": {
         "exact": {
@@ -6905,7 +6905,7 @@
     },
     "skillImport": {
       "action": "スキルをインポート",
-      "description": "スキルがある環境でこのプロンプトを実行してください。各スキルは非公開のワークフローになります。",
+      "description": "スキルを保存したアプリでこのプロンプトを実行してください。スキルごとに非公開のワークフローが作成されます。",
       "emptyAction": "Claude Code または Codex からインポート",
       "providerLabel": "インポート元",
       "source": {

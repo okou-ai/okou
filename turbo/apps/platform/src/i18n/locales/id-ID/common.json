@@ -4467,7 +4467,7 @@
         "industry": "Pilih bidang Anda",
         "ready": "Tugas pertama Anda",
         "skills": "Impor skill Anda",
-        "sources": "Hubungkan pekerjaan Anda"
+        "sources": "Hubungkan alat kerja"
       },
       "experience": {
         "copy": "Langsung mulai dengan Okou, atau hubungkan paket Codex atau Claude Code yang sudah Anda miliki.",
@@ -4555,7 +4555,7 @@
         "promptTitle": "Apa yang ingin diselesaikan?",
         "readyTitle": "Mulai tugas pertama",
         "skillsCopy": "Punya skill di {{provider}}? Impor dari komputer Anda, atau lakukan nanti.",
-        "skillsTitle": "Impor keterampilan",
+        "skillsTitle": "Impor skill Anda",
         "sourcesCopy": "Hubungkan satu alat, atau lewati dan hubungkan nanti.",
         "startTask": "Mulai tugas"
       },
@@ -4741,7 +4741,7 @@
             "stayLocalNote": "Chat dan sesi cloud tidak bisa melihat file di komputer Anda."
           },
           "codex": {
-            "keepOpen": "Biarkan terbuka sampai skill Anda muncul di bawah",
+            "keepOpen": "Biarkan Codex tetap terbuka hingga skill Anda muncul di bawah ini",
             "openApp": "Buka aplikasi Codex dan mulai {{control}}",
             "openAppNote": "Gunakan aplikasi di komputer Anda agar bisa membaca folder skill Anda."
           },
@@ -4763,20 +4763,20 @@
           }
         },
         "hideFullPrompt": "Sembunyikan prompt lengkap",
-        "importedCopy": "Diimpor sebagai workflow Okou.",
-        "importedCount_other": "{{count}} diimpor · menunggu lainnya",
+        "importedCopy": "Disimpan sebagai alur kerja di Okou.",
+        "importedCount_other": "{{count}} diimpor · menunggu skill lain",
         "importedLabel": "Skill yang diimpor",
         "importedTitle": "Skill Anda sudah ada di Okou",
         "loadingResults": "Memuat skill yang diimpor…",
         "preparing": "Membuka sesi impor Anda…",
-        "promptCopy": "Ia membaca skill di komputer Anda dan menuliskannya ke Okou.",
+        "promptCopy": "Prompt ini membaca skill yang tersimpan di komputer Anda dan mengimpornya ke Okou.",
         "promptLabel": "Prompt impor skill",
-        "promptTitle": "Jalankan ini di {{provider}}",
+        "promptTitle": "Jalankan prompt ini di {{provider}}",
         "resultsError": "Skill yang diimpor tidak dapat dimuat.",
         "showFullPrompt": "Tampilkan prompt lengkap",
         "startError": "Sesi impor tidak dapat dibuka.",
-        "title": "Bawa skill Anda ke Okou",
-        "waiting": "Skill yang diimpor muncul di sini begitu tiba."
+        "title": "Impor skill Anda ke Okou",
+        "waiting": "Skill yang diimpor muncul di sini."
       },
       "slack": {
         "add": "Tambahkan ke Slack",
@@ -6905,7 +6905,7 @@
     },
     "skillImport": {
       "action": "Impor skill",
-      "description": "Jalankan prompt ini di tempat skill Anda berada. Setiap skill menjadi alur kerja pribadi.",
+      "description": "Jalankan prompt ini di aplikasi tempat Anda menyimpan skill. Setiap skill akan menjadi alur kerja pribadi.",
       "emptyAction": "Impor dari Claude Code atau Codex",
       "providerLabel": "Impor dari",
       "source": {

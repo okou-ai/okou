@@ -4542,7 +4542,7 @@
         "industry": "Scegli il tuo ambito",
         "ready": "La tua prima attività",
         "skills": "Importa le tue skill",
-        "sources": "Collega il tuo lavoro"
+        "sources": "Collega uno strumento di lavoro"
       },
       "experience": {
         "copy": "Inizia subito con Okou o collega un piano Codex o Claude Code che hai già.",
@@ -4630,7 +4630,7 @@
         "promptTitle": "Cosa vuoi fare?",
         "readyTitle": "Inizia la prima attività",
         "skillsCopy": "Hai delle skill in {{provider}}? Importale dal tuo computer, oppure fallo più tardi.",
-        "skillsTitle": "Importa le tue competenze",
+        "skillsTitle": "Importa le tue skill",
         "sourcesCopy": "Collega uno strumento, oppure salta il passaggio e fallo più tardi.",
         "startTask": "Avvia attività"
       },
@@ -4816,7 +4816,7 @@
             "stayLocalNote": "La chat e le sessioni cloud non vedono i file sul tuo computer."
           },
           "codex": {
-            "keepOpen": "Tienila aperta finché le tue skill non compaiono qui sotto",
+            "keepOpen": "Tieni aperto Codex finché le tue skill non compaiono qui sotto",
             "openApp": "Apri l'app Codex e avvia una {{control}}",
             "openAppNote": "Usa l'app sul tuo computer, così può leggere le cartelle delle tue skill."
           },
@@ -4838,22 +4838,22 @@
           }
         },
         "hideFullPrompt": "Nascondi prompt completo",
-        "importedCopy": "Importato come workflow di Okou.",
+        "importedCopy": "Salvata come flusso di lavoro in Okou.",
         "importedCount_one": "{{count}} importata · in attesa di altre",
         "importedCount_many": "{{count}} importate · in attesa di altre",
         "importedCount_other": "{{count}} importate · in attesa di altre",
         "importedLabel": "Skill importate",
         "importedTitle": "Le tue skill sono in Okou",
-        "loadingResults": "Caricamento delle competenze importate…",
+        "loadingResults": "Caricamento delle skill importate…",
         "preparing": "Apertura della sessione di importazione…",
-        "promptCopy": "Legge le skill sul tuo computer e le scrive in Okou.",
+        "promptCopy": "Il prompt legge le skill salvate sul computer e le importa in Okou.",
         "promptLabel": "Prompt per l’importazione delle skill",
-        "promptTitle": "Esegui questo in {{provider}}",
-        "resultsError": "Impossibile caricare le competenze importate.",
+        "promptTitle": "Esegui questo prompt in {{provider}}",
+        "resultsError": "Impossibile caricare le skill importate.",
         "showFullPrompt": "Mostra prompt completo",
         "startError": "Non è stato possibile aprire la sessione di importazione.",
-        "title": "Porta le tue skill in Okou",
-        "waiting": "Le skill importate compaiono qui man mano che arrivano."
+        "title": "Importa le tue skill in Okou",
+        "waiting": "Le skill importate appariranno qui."
       },
       "slack": {
         "add": "Aggiungi a Slack",
@@ -7000,7 +7000,7 @@
     },
     "skillImport": {
       "action": "Importa skill",
-      "description": "Esegui questo prompt dove si trovano le tue skill. Ognuna diventa un workflow privato.",
+      "description": "Esegui questo prompt nell’app in cui hai salvato le skill. Ogni skill diventa un flusso di lavoro privato.",
       "emptyAction": "Importa da Claude Code o Codex",
       "providerLabel": "Importa da",
       "source": {
@@ -7008,7 +7008,7 @@
         "codex": "Importato da Codex"
       },
       "title": "Importa le tue skill",
-      "viewWorkflows": "Vedi workflow"
+      "viewWorkflows": "Vedi flussi di lavoro"
     },
     "workspace": {
       "copyDescription": "Crea il tuo flusso privato in questo spazio di lavoro. Vengono copiate solo le tue automazioni.",
