@@ -318,31 +318,19 @@ class MemberPreferencesModel(
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
                     if (!current()) return@launch
-                    val response =
-                        if (duration == null) service.preferences()
-                        else
-                            service.updatePreferences(
-                                MemberPreferencesUpdate(debugRunDuration = duration),
-                            )
-                    currentCoroutineContext().ensureActive()
-                    if (!current()) return@launch
-                    val until = response.debugRunUntil
-                    if (duration != null && until == null) throw ApiFailure.IncompatibleResponse()
-                    // A full refresh during Settings could discard device-only appearance choices.
-                    val state = mutable.value
-                    mutable.value =
-                        state.copy(confirmed = state.confirmed.copy(debugRunUntil = until))
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    if (!current()) return@launch
-                    onFailure(error)
-                    if (!current()) return@launch
+                    if (syncDebugRun(duration) || !current()) return@launch
                     if (saveNotices.value.none { it.debugRunUnconfirmed }) {
                         saveNotices.value += PreferenceSaveNotice(setOf(PreferenceField.DebugRun))
                     }
-                    if (duration != null) debugRunReadRequested = true
+                    if (duration != null) {
+                        // The readback belongs to this tap, even if its notice was dismissed.
+                        mutable.value =
+                            mutable.value.copy(
+                                status = PreferenceStatus.Refreshing,
+                                savingDebugRun = null,
+                            )
+                        syncDebugRun(null)
+                    }
                 } finally {
                     mutable.value =
                         mutable.value.copy(status = previousStatus, savingDebugRun = null)
@@ -351,6 +339,28 @@ class MemberPreferencesModel(
             }
         request = job
         job.start()
+    }
+
+    private suspend fun syncDebugRun(duration: DebugRunDuration?): Boolean {
+        try {
+            val response =
+                if (duration == null) service.preferences()
+                else service.updatePreferences(MemberPreferencesUpdate(debugRunDuration = duration))
+            currentCoroutineContext().ensureActive()
+            if (!current()) return false
+            val until = response.debugRunUntil
+            if (duration != null && until == null) throw ApiFailure.IncompatibleResponse()
+            // A full refresh during Settings could discard device-only appearance choices.
+            val state = mutable.value
+            mutable.value = state.copy(confirmed = state.confirmed.copy(debugRunUntil = until))
+            return true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (current()) onFailure(error)
+            return false
+        }
     }
 
     private fun select(change: PreferenceChange, field: PreferenceField) {

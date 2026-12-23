@@ -378,6 +378,32 @@ class MemberPreferencesDebugRunTest {
     }
 
     @Test
+    fun failedReadbackDoesNotRepeatADismissedDebugRunNotice() = check {
+        openForegroundSettings()
+        val before = state.confirmed
+        val read = CompletableDeferred<Unit>()
+        api.write = { throw IOException("lost response") }
+        api.load = {
+            read.await()
+            throw offlineError()
+        }
+        runStep { model.enableDebugRun(DebugRunDuration.FiveMinutes) }
+        val notice = model.notices.value.single()
+        assertTrue(notice.debugRunUnconfirmed)
+        assertTrue(state.busy)
+        model.dismissNotice(notice.order)
+        complete(read)
+        assertTrue(model.notices.value.isEmpty())
+        assertFalse(state.busy)
+        assertEquals(before, state.confirmed)
+        assertEquals(1, api.reads)
+        assertEquals(DebugRunDuration.FiveMinutes, api.requests.single().debugRunDuration)
+
+        runStep { model.refreshDebugRun() }
+        assertTrue(model.notices.value.single().debugRunUnconfirmed)
+    }
+
+    @Test
     fun clearedOwnerCannotPublishALateDebugDeadline() = check {
         val gate = CompletableDeferred<Unit>()
         api.write = {
