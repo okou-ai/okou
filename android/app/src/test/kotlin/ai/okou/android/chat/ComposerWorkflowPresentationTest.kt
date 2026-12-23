@@ -13,10 +13,13 @@ import ai.okou.android.waitMainIdle
 import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowService
 import ai.okou.android.workflows.ComposerWorkflowSnapshot
+import ai.okou.android.workflows.WorkflowDirectoryState
 import ai.okou.android.workflows.WorkflowModel
 import ai.okou.android.workflows.WorkflowRepository
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.State
@@ -42,6 +45,7 @@ import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -56,6 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -79,6 +84,43 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             picker.awaitIdle()
             block(picker)
         }
+
+    @Test
+    fun aLateCatalogKeepsTheFirstSlashChoiceVisibleUnlessTheReaderHasScrolled() {
+        val position = LazyListState()
+        var state by mutableStateOf(WorkflowDirectoryState())
+        var skills by mutableStateOf<ComposerSkills>(ComposerSkills.Loading)
+        compose.setOkouContent {
+            Box(Modifier.height(96.dp)) {
+                ComposerWorkflowRows(
+                    state,
+                    state.snapshot.slashCandidates("", skills),
+                    position,
+                    highlighted = null,
+                    focusableRows = false,
+                ) {}
+            }
+        }
+        text("Loading skills").assertIsDisplayed()
+        val rows = (1..5).map { skill.copy(name = "check-$it") }
+        compose.runOnIdle { skills = ComposerSkills.Loaded(rows) }
+        text("/check-1").assertIsDisplayed()
+        compose.runOnIdle {
+            state =
+                WorkflowDirectoryState(ComposerWorkflowSnapshot(listOf(alpha, beta), emptyList()))
+        }
+        text("/deploy-alpha").assertIsDisplayed()
+        compose.runOnIdle {
+            assertFalse(position.canScrollBackward)
+            position.requestScrollToItem(3)
+        }
+        text("/check-2").assertIsDisplayed()
+        compose.runOnIdle {
+            state = WorkflowDirectoryState(ComposerWorkflowSnapshot(listOf(beta), emptyList()))
+        }
+        text("/check-2").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(2, position.firstVisibleItemIndex) }
+    }
 
     @Test
     fun labelsAndOrderingStayStableButRenamesAndDeletionsRetireVisibleChoices() =

@@ -415,7 +415,8 @@ precedence over a known rejection.
 In a connected Project, include skills from its authorized workspace list.
 Use the selected destination for New Chat and the chat’s current Project
 for replies. Read on opening a slash query and filter locally. Discard the
-list when the workspace, target editor or visit changes. Keep workflows
+list when the workspace, target editor or visit changes. While results arrive,
+keep the list at the top until the user navigates or scrolls. Keep workflows
 available while skills load or if access fails. Show local text for
 `Loading skills` or `Couldn’t load skills`. Keep `+` actions separate from slash search.
 

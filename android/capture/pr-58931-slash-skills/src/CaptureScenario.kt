@@ -223,6 +223,7 @@ class CaptureScenario {
                         )
                         .click()
                     awaitIme(scenario, true)
+                    check(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END))
                     checkNotNull(device.waitObject(send))
                     snap("note")
                     checkNotNull(device.waitObject(send)).click()

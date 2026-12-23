@@ -519,6 +519,14 @@ internal fun ComposerWorkflowRows(
             snapshot.workflows.isEmpty() -> R.string.composer_workflow_empty
             else -> R.string.composer_workflow_no_match
         }
+    // A second source can insert matches before the first visible key. Keep the top
+    // visible on initial load without moving a reader who has scrolled or selected a row.
+    val first = if (hasSkills) candidates.rows.firstOrNull()?.id else null
+    LaunchedEffect(position, first) {
+        if (interactive && first != null && highlighted == null && !position.canScrollBackward) {
+            position.requestScrollToItem(0)
+        }
+    }
     LazyColumn(Modifier.fillMaxWidth(), state = position) {
         if (grouped) {
             item("recent-heading") { WorkflowHeading(R.string.composer_workflow_recent) }
@@ -551,7 +559,7 @@ internal fun ComposerWorkflowRows(
             )
         }
         if (status != null)
-            item("status") {
+            item {
                 Text(
                     stringResource(status),
                     modifier =
