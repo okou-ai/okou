@@ -35,10 +35,22 @@ class FirewallAuthFetchSaturatedError(Exception):
     """Raised when firewall auth fetch admission is saturated."""
 
 
-class FirewallAuthCacheEntryIdentity:
-    """Credential-free process-local identity for one cached auth result."""
+@dataclass(eq=False, slots=True)
+class _ClientRetryBudget:
+    """The one rejected credential generation that clients may retry."""
 
-    __slots__ = ()
+    rejection: FirewallAuthCacheEntryIdentity | None = None
+
+
+@dataclass(frozen=True, eq=False, slots=True)
+class FirewallAuthCacheEntryIdentity:
+    """Identify a result without retaining credentials in a flow.
+
+    All results of one auth state share a retry budget. A flow keeps it even
+    after a new auth identity replaces that state.
+    """
+
+    retry_budget: _ClientRetryBudget = field(default_factory=_ClientRetryBudget, repr=False)
 
 
 @dataclass(frozen=True)
@@ -73,7 +85,7 @@ class _FirewallHeaderCacheEntry:
     """Cached /firewall/auth response data for a single firewall key."""
 
     payload: FirewallAuthPayload
-    identity: FirewallAuthCacheEntryIdentity = field(default_factory=FirewallAuthCacheEntryIdentity)
+    identity: FirewallAuthCacheEntryIdentity
     expires_at: object = None
 
 
@@ -81,6 +93,7 @@ class _FirewallHeaderCacheEntry:
 class _FirewallAuthState:
     """Per-auth-identity lifecycle state."""
 
+    retry_budget: _ClientRetryBudget = field(default_factory=_ClientRetryBudget)
     cache: _FirewallHeaderCacheEntry | None = None
     in_flight: asyncio.Task[dict] | None = None
     force_refresh_pending: bool = False
@@ -212,13 +225,33 @@ def request_force_refresh(cache_key: FirewallAuthCacheKey) -> None:
 def invalidate_cached_firewall_headers(
     cache_key: FirewallAuthCacheKey,
     cache_entry_identity: FirewallAuthCacheEntryIdentity,
-) -> None:
-    """Invalidate the matching entry; only application keys force OAuth refresh."""
+    *,
+    allow_client_retry: bool = False,
+) -> bool:
+    """Invalidate the matching entry and report whether to signal a client retry.
+
+    Only application keys force OAuth refresh.
+    """
     state = _find_auth_state(cache_key)
-    if state is None or state.cache is None or state.cache.identity is not cache_entry_identity:
-        return
-    state.cache = None
-    request_force_refresh(cache_key)
+    if (
+        state is not None
+        and state.cache is not None
+        and state.cache.identity is cache_entry_identity
+    ):
+        state.cache = None
+        request_force_refresh(cache_key)
+
+    if not allow_client_retry:
+        return False
+
+    # The first rejected generation always has a replacement coming: the refresh
+    # requested above, a renewal that already started or finished, or the fetch
+    # for a new auth identity. No later generation can retry, even if it
+    # outlasts the refresh cooldown.
+    budget = cache_entry_identity.retry_budget
+    if budget.rejection is None:
+        budget.rejection = cache_entry_identity
+    return budget.rejection is cache_entry_identity
 
 
 def reconcile_registry_cache_ownership(active_run_generations: dict[str, int]) -> None:
@@ -302,6 +335,7 @@ def seed_cached_headers_for_tests(
     """Seed cached firewall auth payload for focused cache lifecycle tests."""
     state = _get_auth_state(cache_key)
     state.cache = _FirewallHeaderCacheEntry(
+        identity=FirewallAuthCacheEntryIdentity(state.retry_budget),
         payload=FirewallAuthPayload(
             headers=dict(headers),
             resolved_secrets=list(resolved_secrets or []),
@@ -421,6 +455,7 @@ async def _fetch_and_cache_firewall_headers(
     request: FirewallAuthRequest,
     *,
     force_refresh: bool,
+    stale_entry: _FirewallHeaderCacheEntry | None = None,
 ) -> dict:
     """Own one shared fetch through completion and update its cache state."""
     try:
@@ -434,15 +469,19 @@ async def _fetch_and_cache_firewall_headers(
                 "Billable firewall auth response did not include a valid cache expiry"
             )
         cache_entry = _FirewallHeaderCacheEntry(
+            identity=FirewallAuthCacheEntryIdentity(state.retry_budget),
             payload=result.payload,
             expires_at=result.expires_at,
         )
 
-        # A 401 can request a forced refresh while this non-forced fetch is
-        # in flight. Return the current result to its initiating request, but
-        # do not let it repopulate shared cache ahead of the pending refresh.
-        marker_appeared_during_non_forced_fetch = not force_refresh and state.force_refresh_pending
-        if not marker_appeared_during_non_forced_fetch:
+        # A 401 for the stale entry can request a forced refresh while this
+        # non-forced fetch is in flight. A different result already replaced
+        # the rejected credential. Otherwise return the current result to its
+        # initiating request, but do not let it repopulate shared cache ahead
+        # of the pending refresh.
+        if not force_refresh and stale_entry is not None and result.payload != stale_entry.payload:
+            state.force_refresh_pending = False
+        if force_refresh or not state.force_refresh_pending:
             state.cache = cache_entry
 
         return _build_token_meta(
@@ -517,6 +556,7 @@ async def get_firewall_headers(
                 state,
                 request,
                 force_refresh=force_refresh,
+                stale_entry=state.cache,
             )
             try:
                 fetch_task = asyncio.create_task(fetch_coroutine)
