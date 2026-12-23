@@ -24,6 +24,13 @@ The detail can still supply instructions. Keep edited fields intact and refresh
 untouched fields. Remove inaccessible data on confirmed access loss and ignore
 earlier responses for that data.
 
+When a private workflow changes its command and the shared workflow takes
+back the old name, offer the old name only for the shared workflow. Until
+the private workflow's new name is known, hide its obsolete entry and rule
+actions. Show its details and personal rules again under the confirmed name.
+A shared workflow overridden by a private one stays visible and manageable
+with its existing permissions.
+
 - **Grouping:** In `All` scope (blank or searching), split matching workflows
   into two segmented groups—`Only me` above `Workspace shared`—omitting empty
   groups. Show purpose, visibility, and trigger per row (single-trigger icons:
@@ -122,6 +129,10 @@ preset editor.
 - Verify `Only me` above `Workspace shared` grouping, fixed `New` slot across
   loading/empty/search states, command badge contrast, and `Use in chat`
   handoff + return.
+- Rename a private workflow that overrides a shared one. Verify both names,
+  the private rules and the recent workflow after sending, including when
+  the shared detail opens before search finishes. Verify that a removed
+  workflow stays unavailable after an older refresh completes.
 - Verify all automation source displays (including duplicate-title Notion/Form
   disambiguation, webhook IDs, and Gmail/Calendar `View connections` round-trip).
 - Verify weekly chip wrapping, monthly `1–31` selection, canonical dirty-state

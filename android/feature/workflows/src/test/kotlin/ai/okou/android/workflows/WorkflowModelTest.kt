@@ -2757,7 +2757,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         assertEquals(listOf(chatRule.copy(workflow = null)), model.chatAutomations.value.rules)
 
         val store = WorkflowRuleStore(8, monotonicTimeSource { currentTime })
-        store.replaceChat("cached-chat", listOf(chatRule), WorkflowRuleOwners())
+        store.replaceChat("cached-chat", listOf(chatRule), WorkflowRuleOwners(start = 0))
         store.replaceDirectory(
             listOf(
                 service.automationItem(openRule, openSummary),
@@ -2765,8 +2765,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
                 service.automationItem(directoryOnlyRule, directoryOnlySummary),
                 service.automationItem(chatRule.copy(workflow = null), chatSummary),
             ),
-            WorkflowRuleOwners(),
-            emptySet(),
+            WorkflowRuleOwners(start = 0),
         )
         store.prune(directoryLoaded = false) { id ->
             id == openSummary.id || id == cachedSummary.id
@@ -2776,7 +2775,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         assertEquals(emptyList<WorkflowAutomation>(), store.forWorkflow(directoryOnlySummary.id))
         assertEquals(
             listOf(chatRule.copy(workflow = null)),
-            store.cachedChat("cached-chat")?.values?.flatten(),
+            store.cachedChat("cached-chat", emptySet())?.values?.flatten(),
         )
     }
 

@@ -222,7 +222,7 @@ class WorkflowServiceTest {
             )
         val variants =
             listOf(
-                base.copy(catalog = emptyList()),
+                WorkflowState(catalog = emptyList(), catalogStartedAt = mark),
                 base.copy(catalogStartedAt = null),
                 base.copy(rules = emptyMap()),
                 base.copy(connections = setOf("gmail")),

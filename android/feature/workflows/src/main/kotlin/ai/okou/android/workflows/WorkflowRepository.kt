@@ -110,10 +110,19 @@ class WorkflowRepository(
         commandRead?.cancel()
     }
 
-    internal fun update(id: String, update: WorkflowDirectoryUpdate?, fromSequence: Long) {
-        pendingCommands?.record(id, update, fromSequence)
-        val previous = state.value.snapshot?.workflows ?: return
-        publish(previous.updatedCommands(id, update))
+    internal fun confirm(item: WorkflowCatalogItem, sequence: Long): WorkflowDirectoryChanges {
+        catalogRead.pending?.confirm(item, sequence)
+        pendingCommands?.confirm(item, sequence)
+        val changes = WorkflowDirectoryChanges().apply { confirm(item) }
+        state.value.snapshot?.let { publish(changes.commands(it.workflows)) }
+        return changes
+    }
+
+    internal fun remove(id: String) {
+        catalogRead.pending?.changes?.deny(id)
+        pendingCommands?.changes?.deny(id)
+        val previous = state.value.snapshot ?: return
+        publish(previous.workflows.filterNot { it.id == id })
     }
 
     internal fun denyAccess() {
@@ -150,9 +159,7 @@ class WorkflowRepository(
             val commands = service.composerWorkflows()
             currentCoroutineContext().ensureActive()
             commandSequence = attempt.sequence
-            return attempt.updates.fold(commands) { current, (id, update) ->
-                current.updatedCommands(id, update)
-            }
+            return attempt.changes.commands(commands)
         } finally {
             if (pendingCommands === attempt) pendingCommands = null
         }
@@ -352,17 +359,4 @@ class WorkflowRepository(
         // Replacement sessions with the same scope can reopen the same atomic file.
         val cacheIo = Dispatchers.IO.limitedParallelism(1)
     }
-}
-
-// The disk snapshot knows just the winning command, without management metadata.
-private fun List<ComposerWorkflow>.updatedCommands(
-    id: String,
-    update: WorkflowDirectoryUpdate?,
-): List<ComposerWorkflow> {
-    if (update == null) return filterNot { it.id == id }
-    val item = update.item
-    // A rename can match two distinct rows, one by ID and another by the new name.
-    val commands = mapNotNullTo(mutableListOf(), update::applyTo)
-    if (item.canUse && commands.none { it.id == id }) commands.add(item.command)
-    return commands
 }

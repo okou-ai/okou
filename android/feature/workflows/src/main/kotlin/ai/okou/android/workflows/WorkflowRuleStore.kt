@@ -7,15 +7,17 @@ import ai.okou.android.api.generated.workflows.WorkspaceWorkflowAutomations
 import kotlin.time.TimeSource
 
 // Owner information confirmed while one chat or directory rule request is in flight.
-internal class WorkflowRuleOwners {
+internal class WorkflowRuleOwners(private val start: Long) {
     var catalog: Map<String, WorkflowCatalogItem>? = null
     var commands: ComposerWorkflowSnapshot? = null
+    val newerDetails = mutableSetOf<String>()
     private val removed = mutableSetOf<String>()
     private val labels = mutableMapOf<String, WorkflowShadow>()
 
-    fun confirm(item: WorkflowCatalogItem) {
+    fun confirm(item: WorkflowCatalogItem, sequence: Long, winner: WorkflowShadow?) {
+        if (sequence > start) newerDetails.add(item.id)
         labels[item.id] = item.commandLabel
-        item.shadowedBy?.let { labels[it.id] = it }
+        if (winner != null) labels[winner.id] = winner
     }
 
     fun remove(id: String) {
@@ -65,17 +67,19 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
 
     fun rule(id: String, ruleId: String) = groups[id]?.byId?.get(ruleId)
 
-    fun directory() = buildMap {
-        for ((id, group) in groups) if (!group.system) put(id, group.rows)
+    fun directory(unresolved: Set<String>) = buildMap {
+        for ((id, group) in groups) if (!group.system && id !in unresolved) put(id, group.rows)
     }
 
-    fun chat(threadId: String): ChatRuleGroups = buildMap {
+    fun chat(threadId: String, unresolved: Set<String>): ChatRuleGroups = buildMap {
         for (group in groups.values) {
-            if (group.threadId == threadId) put(group.owner, group.chatRows)
+            if (group.threadId == threadId && group.owner.id !in unresolved)
+                put(group.owner, group.chatRows)
         }
     }
 
-    fun cachedChat(threadId: String) = chats.getFresh(threadId)?.let { chat(threadId) }
+    fun cachedChat(threadId: String, unresolved: Set<String>) =
+        chats.getFresh(threadId)?.let { chat(threadId, unresolved) }
 
     fun replaceChat(
         threadId: String,
@@ -100,8 +104,8 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
     fun replaceDirectory(
         response: WorkspaceWorkflowAutomations,
         owners: WorkflowRuleOwners,
-        newerDetails: Set<String>,
     ) {
+        val newerDetails = owners.newerDetails
         val directory = response.groupBy { it.workflow.id }
         groups.entries.removeAll { (id, group) ->
             !group.system && id !in newerDetails && id !in directory

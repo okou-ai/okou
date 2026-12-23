@@ -3,7 +3,9 @@ package ai.okou.android.workflows
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowDetailShadowedBy
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
+import ai.okou.android.api.generated.workflows.WorkflowSummary
 import ai.okou.android.api.generated.workflows.WorkflowSummaryShadowedBy
 import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility
 import ai.okou.android.state.WorkflowTab
@@ -36,21 +38,9 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
         for (commandsFirst in listOf(false, true)) {
             workflowTest {
                 val mine = catalogList.single().command
-                val shared =
-                    service.summary.copy(
-                        id = "shared",
-                        displayName = "Team review",
-                        visibility = WorkflowSummaryVisibility.PUBLIC,
-                        canManage = false,
-                    )
+                val shared = sharedSummary()
                 service.catalogRead = { listOf(shared) }
-                service.detail =
-                    service.detail.copy(
-                        id = shared.id,
-                        displayName = shared.displayName,
-                        visibility = WorkflowDetailVisibility.PUBLIC,
-                        canManage = false,
-                    )
+                service.detail = sharedDetail()
                 showDirectory()
                 val detail = service.holdDetail()
                 selectAndRun(shared.id)
@@ -107,13 +97,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
     fun onlyTheFullCatalogCanFilterAPendingRuleList() {
         for (visible in listOf(false, true)) {
             workflowTest {
-                val shared =
-                    service.summary.copy(
-                        id = "shared",
-                        displayName = "Team review",
-                        visibility = WorkflowSummaryVisibility.PUBLIC,
-                        canManage = false,
-                    )
+                val shared = sharedSummary()
                 val other = service.summary.copy(id = "other", name = "deploy")
                 val catalog = service.holdCatalog()
                 val rules = service.holdRules()
@@ -271,39 +255,219 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
         assertEquals(draft, ui.editor)
     }
 
+    private fun WorkflowTestScope.sharedSummary() =
+        service.summary.copy(
+            id = "shared",
+            displayName = "Team review",
+            visibility = WorkflowSummaryVisibility.PUBLIC,
+            canManage = false,
+            canPublish = false,
+        )
+
+    private fun WorkflowTestScope.overriddenCatalog(): List<WorkflowSummary> {
+        val mine = service.summary
+        return listOf(
+            mine,
+            sharedSummary()
+                .copy(
+                    shadowedBy = WorkflowSummaryShadowedBy(mine.id, mine.name, mine.displayName),
+                ),
+        )
+    }
+
+    private fun WorkflowTestScope.sharedDetail(): WorkflowDetail {
+        val shared = sharedSummary()
+        return service.detail.copy(
+            id = shared.id,
+            displayName = shared.displayName,
+            visibility = WorkflowDetailVisibility.PUBLIC,
+            canManage = false,
+            canPublish = false,
+            automations = emptyList(),
+        )
+    }
+
+    @Test
+    fun aPrivateRenameKeepsTheWorkflowAndItsRulesWhenTheSharedCommandReturns() {
+        for (catalogFirst in listOf(true, false)) {
+            for (rulesFirst in listOf(true, false)) {
+                workflowTest {
+                    val rule = service.weeklyRule()
+                    service.setSingleRule(rule)
+                    service.catalogRead = { overriddenCatalog() }
+                    openWorkflow()
+                    val catalog = service.holdCatalog()
+                    val rules = service.holdRules()
+                    selectAndRun(null)
+                    val detail = service.holdDetail()
+                    val shared = sharedSummary()
+                    selectAndRun(shared.id)
+
+                    // All three responses describe the same rename on another client.
+                    val moved = service.summary.copy(name = "moved")
+                    val rows = listOf(moved, shared)
+                    val updated = listOf(service.automationItem(rule, moved))
+                    model.repository.recordUse(setOf(moved.name))
+                    runCurrent()
+                    if (rulesFirst) completeAndRun(rules, updated)
+                    if (catalogFirst) completeAndRun(catalog, rows)
+                    completeAndRun(detail, sharedDetail())
+                    if (!catalogFirst) completeAndRun(catalog, rows)
+                    if (!rulesFirst) completeAndRun(rules, updated)
+
+                    assertEquals(rows.map { it.toCatalogItem() }, ui.catalog)
+                    assertEquals(rows.map { it.toCatalogItem().command }, commands)
+                    assertEquals(listOf(rule), rulesFor())
+                    assertEquals(shared.id, model.useTarget(shared.toCatalogItem().command)?.id)
+                    assertEquals(listOf(listOf(moved.id)), service.usageWrites)
+                    assertEquals(2, service.catalogReads)
+                    assertEquals(0, service.commandReads)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun commandLabelsCanResolveARenameWithoutLosingTheCachedDetailOrRules() {
+        for (commandsFirst in listOf(true, false)) {
+            workflowTest {
+                val rule = service.weeklyRule().copy(chatThreadId = "one")
+                service.setSingleRule(rule)
+                service.catalogRead = { overriddenCatalog() }
+                service.chatRead = { listOf(service.boundRule()) }
+                showChat("one")
+                openWorkflow()
+                assertEquals(
+                    service.summary.name,
+                    model.chatAutomations.value.groups?.keys?.single()?.name,
+                )
+                val detail = service.holdDetail()
+                val shared = sharedSummary()
+                selectAndRun(shared.id)
+                val response = CompletableDeferred<List<ComposerWorkflow>>()
+                service.commandRead = { response.await() }
+                model.repository.refresh()
+                runCurrent()
+
+                val moved = service.summary.copy(name = "moved").toCatalogItem()
+                val latest = listOf(moved.command, shared.toCatalogItem().command)
+                if (commandsFirst) completeAndRun(response, latest)
+                completeAndRun(detail, sharedDetail())
+                if (!commandsFirst) {
+                    assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+                    completeAndRun(response, latest)
+                }
+
+                assertEquals(latest, commands)
+                assertEquals(listOf(moved, shared.toCatalogItem()), ui.catalog)
+                assertEquals(listOf(rule), rulesFor())
+                assertEquals(moved.name, model.chatAutomations.value.groups?.keys?.single()?.name)
+                val _ = service.holdDetail()
+                selectAndRun(moved.id)
+                assertEquals(moved.command, ui.detail?.toCommand())
+                assertEquals(listOf(rule), automations)
+                assertNull(model.useTarget(service.summary.toCatalogItem().command))
+                assertEquals(moved.id, model.useTarget(moved.command)?.id)
+                assertEquals(1, service.catalogReads)
+                assertEquals(1, service.commandReads)
+            }
+        }
+    }
+
+    @Test
+    fun aRenamedSharedWorkflowKeepsItsNewNameAndRulesUnderAPrivateOverride() {
+        for (commandsFirst in listOf(true, false)) {
+            workflowTest {
+                val mine = service.summary
+                val shared = sharedSummary()
+                service.catalogRead = { listOf(mine, shared.copy(name = "earlier")) }
+                showDirectory()
+                val detail = service.holdDetail()
+                selectAndRun(shared.id)
+                val response = CompletableDeferred<List<ComposerWorkflow>>()
+                service.commandRead = { response.await() }
+                model.repository.refresh()
+                runCurrent()
+
+                val current = listOf(mine.toCatalogItem().command)
+                val rule = service.weeklyRule()
+                val renamed =
+                    sharedDetail()
+                        .copy(
+                            shadowedBy =
+                                WorkflowDetailShadowedBy(mine.id, mine.name, mine.displayName),
+                            automations = listOf(rule),
+                        )
+                if (commandsFirst) completeAndRun(response, current)
+                completeAndRun(detail, renamed)
+                if (!commandsFirst) completeAndRun(response, current)
+
+                assertEquals(current, commands)
+                assertNull(model.useTarget(renamed.toCommand()))
+                assertEquals(overriddenCatalog().map { it.toCatalogItem() }, ui.catalog)
+                assertEquals(listOf(rule), ui.rules?.get(shared.id))
+            }
+        }
+    }
+
+    @Test
+    fun aDirectLinkCannotReuseTheDisplacedPrivateNameBeforeTheFirstListArrives() = workflowTest {
+        val _ = service.holdCatalog()
+        val mine = service.detail
+        openWorkflow()
+        assertEquals(mine.id, model.useTarget(mine.toCommand())?.id)
+        service.detail = sharedDetail()
+        selectAndRun(service.detail.id)
+        assertEquals(service.detail.id, model.useTarget(service.detail.toCommand())?.id)
+
+        val pending = service.holdDetail()
+        selectAndRun(mine.id)
+        assertNull(model.useTarget(mine.toCommand()))
+        val moved = mine.copy(name = "moved")
+        completeAndRun(pending, moved)
+        assertEquals(mine.id, model.useTarget(moved.toCommand())?.id)
+        assertNull(ui.catalog)
+        assertEquals(1, service.catalogReads)
+        assertEquals(0, service.commandReads)
+    }
+
+    @Test
+    fun aFullRemovalClearsAConflictingRuleEvenIfTheCommandReappears() = workflowTest {
+        val rule = service.weeklyRule()
+        service.setSingleRule(rule)
+        service.catalogRead = { overriddenCatalog() }
+        showDirectory()
+        val shared = sharedSummary()
+        service.detail = sharedDetail()
+        selectAndRun(shared.id)
+        assertEquals(listOf(shared.toCatalogItem()), ui.catalog)
+        assertNull(rulesFor())
+
+        service.catalogRead = { listOf(shared) }
+        openSearch()
+        val moved = service.summary.copy(name = "moved").toCatalogItem().command
+        service.commandRead = { listOf(moved, shared.toCatalogItem().command) }
+        model.repository.refresh()
+        runCurrent()
+        assertEquals(listOf(moved, shared.toCatalogItem().command), commands)
+        assertEquals(listOf(shared.toCatalogItem()), ui.catalog)
+        assertNull(rulesFor())
+    }
+
     @Test
     fun aSharedDetailReplacesThePrivateCommandEvenWhenTheOldCatalogArrivesLast() {
         for (catalogFirst in listOf(true, false)) {
             workflowTest {
                 val mine = service.summary
-                val shared =
-                    mine.copy(
-                        id = "shared",
-                        displayName = "Team review",
-                        visibility = WorkflowSummaryVisibility.PUBLIC,
-                        canManage = false,
-                    )
-                val oldRows =
-                    listOf(
-                        mine,
-                        shared.copy(
-                            shadowedBy =
-                                WorkflowSummaryShadowedBy(mine.id, mine.name, mine.displayName),
-                        ),
-                    )
+                val shared = sharedSummary()
+                val oldRows = overriddenCatalog()
                 val directory = service.holdCatalog()
                 showDirectory()
                 if (catalogFirst) {
                     completeAndRun(directory, oldRows)
                     selectAndRun(mine.id)
                 }
-                service.detail =
-                    service.detail.copy(
-                        id = shared.id,
-                        displayName = shared.displayName,
-                        visibility = WorkflowDetailVisibility.PUBLIC,
-                        canManage = false,
-                    )
+                service.detail = sharedDetail()
                 selectAndRun(shared.id)
                 if (!catalogFirst) completeAndRun(directory, oldRows)
                 assertEquals(listOf(shared.toCatalogItem()), ui.catalog)
@@ -322,19 +486,9 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
     @Test
     fun aNewPrivateDetailShadowsTheCachedSharedWorkflowWithoutRemovingIt() = workflowTest {
         val mine = service.detail
-        val shared =
-            service.summary.copy(
-                id = "shared",
-                visibility = WorkflowSummaryVisibility.PUBLIC,
-                canManage = false,
-            )
+        val shared = sharedSummary()
         service.catalogRead = { listOf(shared) }
-        service.detail =
-            mine.copy(
-                id = shared.id,
-                visibility = WorkflowDetailVisibility.PUBLIC,
-                canManage = false,
-            )
+        service.detail = sharedDetail()
         openDetail(shared.id)
         service.detail = mine
         selectAndRun(mine.id)
@@ -369,7 +523,9 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
             }
         }
     }
+}
 
+internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
     @Test
     fun anUnrelatedDetailDoesNotDropAnAcceptedCommandWaitingForItsId() {
         for (fromCatalog in listOf(true, false)) {
