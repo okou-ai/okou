@@ -136,8 +136,10 @@ async fn status(root: &Path, include_files: bool) -> Result<Value> {
             ".",
         ],
     )?;
-    // Keep a single porcelain record in memory for the thread list. Never
-    // collect paths (or require UTF-8 filenames) to count changes.
+    // Keep counting even when the optional line totals exceed their budget.
+    // Only paths outside HEAD's diff need individual reads.
+    let mut new_files = Vec::new();
+    let mut can_count_lines = !include_files;
     let mut records = BufReader::new(child.stdout.take().ok_or("git_failed")?).split(0);
     let mut count = 0;
     let mut files = Vec::new();
@@ -147,15 +149,28 @@ async fn status(root: &Path, include_files: bool) -> Result<Value> {
     while let Some(record) = records.next_segment().await.map_err(|_| "git_failed")? {
         if matches!(record.first(), Some(b'?' | b'1' | b'u')) {
             count += 1;
-            if !include_files {
-                continue;
-            }
             bytes += record.len() + 1;
             if count > MAX_FILES || bytes as u64 > MAX_BYTES {
-                return Err("too_large");
+                if include_files {
+                    return Err("too_large");
+                }
+                can_count_lines = false;
+            }
+            if !include_files {
+                can_count_lines &= !record.starts_with(b"u ");
+                if !can_count_lines || (oid.is_some() && !record.starts_with(b"? ")) {
+                    continue;
+                }
             }
         }
-        let row = std::str::from_utf8(&record).map_err(|_| "unsupported_encoding")?;
+        let row = match std::str::from_utf8(&record) {
+            Ok(row) => row,
+            Err(_) if !include_files && !record.starts_with(b"# ") => {
+                can_count_lines = false;
+                continue;
+            }
+            Err(_) => return Err("unsupported_encoding"),
+        };
         if let Some(name) = row.strip_prefix("# branch.head ") {
             if name != "(detached)" {
                 branch = Some(name.to_owned());
@@ -184,16 +199,75 @@ async fn status(root: &Path, include_files: bool) -> Result<Value> {
         let file = path
             .strip_prefix(prefix.trim_end_matches('\n'))
             .ok_or("invalid_path")?;
-        files.push(json!({"path":file,"xy":xy}));
+        if include_files {
+            files.push(json!({"path":file,"xy":xy}));
+        } else if !xy.ends_with('D') {
+            new_files.push(file.to_owned());
+        }
     }
     if !child.wait().await.map_err(|_| "git_failed")?.success() {
         return Err("git_failed");
     }
     if include_files {
-        Ok(json!({"branch":branch,"oid":oid,"files":files}))
-    } else {
-        Ok(json!({"branch":branch,"oid":oid,"count":count}))
+        return Ok(json!({"branch":branch,"oid":oid,"files":files}));
     }
+    if can_count_lines && count > 0 {
+        let tracked = oid.is_some() && count > new_files.len();
+        let totals = line_totals(root, tracked, &new_files);
+        if let Ok(Ok(lines)) = tokio::time::timeout(Duration::from_secs(1), totals).await {
+            return Ok(json!({"branch":branch,"oid":oid,"count":count,"lines":lines}));
+        }
+    }
+    Ok(json!({"branch":branch,"oid":oid,"count":count}))
+}
+
+async fn line_totals(root: &Path, tracked: bool, new_files: &[String]) -> Result<Value> {
+    let mut additions = 0_u64;
+    let mut deletions = 0_u64;
+    if tracked {
+        // Compare the final working tree once, even for partially staged files.
+        let stats = git(
+            root,
+            &[
+                "diff",
+                "--numstat",
+                "-z",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-renames",
+                "--ignore-submodules=all",
+                "HEAD",
+                "--",
+                ".",
+            ],
+            false,
+        )
+        .await?;
+        for record in stats.split_terminator('\0') {
+            let mut fields = record.splitn(3, '\t');
+            let added = fields.next().ok_or("git_failed")?;
+            let deleted = fields.next().ok_or("git_failed")?;
+            if (added, deleted) == ("-", "-") {
+                continue;
+            }
+            additions += added.parse::<u64>().map_err(|_| "git_failed")?;
+            deletions += deleted.parse::<u64>().map_err(|_| "git_failed")?;
+        }
+    }
+    // Untracked files (and every file before the first commit) are all
+    // additions. Share one read budget instead of spawning Git per path.
+    let mut remaining = MAX_BYTES;
+    for file in new_files {
+        let bytes = file_bytes(root, file, remaining).await?;
+        remaining -= bytes.len() as u64;
+        if !bytes.contains(&0) {
+            additions += bytes.iter().filter(|&&b| b == b'\n').count() as u64;
+            if !bytes.is_empty() && !bytes.ends_with(b"\n") {
+                additions += 1;
+            }
+        }
+    }
+    Ok(json!({"additions": additions, "deletions": deletions}))
 }
 
 async fn checked_path(root: &Path, file: &str) -> Result<()> {
@@ -223,19 +297,25 @@ async fn checked_path(root: &Path, file: &str) -> Result<()> {
     }
     Ok(())
 }
-async fn file_text(root: &Path, file: &str) -> Result<Value> {
+
+async fn file_bytes(root: &Path, file: &str, limit: u64) -> Result<Vec<u8>> {
     checked_path(root, file).await?;
     let mut bytes = Vec::new();
     tokio::fs::File::open(root.join(file))
         .await
         .map_err(|_| "invalid_path")?
-        .take(MAX_BYTES + 1)
+        .take(limit + 1)
         .read_to_end(&mut bytes)
         .await
         .map_err(|_| "invalid_path")?;
-    if bytes.len() as u64 > MAX_BYTES {
+    if bytes.len() as u64 > limit {
         return Err("too_large");
     }
+    Ok(bytes)
+}
+
+async fn file_text(root: &Path, file: &str) -> Result<Value> {
+    let bytes = file_bytes(root, file, MAX_BYTES).await?;
     if bytes.contains(&0) {
         return Err("unsupported_encoding");
     }

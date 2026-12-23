@@ -17,6 +17,7 @@ import {
   useSet,
 } from "ccstate-react";
 import {
+  FileDiff,
   GitBranch,
   GitCommitHorizontal,
   ChevronRight,
@@ -77,20 +78,29 @@ function Branch({ status }: { status: GitSummary }) {
   );
 }
 
-function FileCount({ count }: { count: number }) {
-  const { t } = useTranslation();
+function ChangeStats({ count, lines }: GitSummary) {
+  if (!count) {
+    return null;
+  }
   return (
-    <span className="shrink-0">
-      {count
-        ? t(
-            ($) => {
-              return $.projectGit.count;
-            },
-            { n: count },
-          )
-        : t(($) => {
-            return $.projectGit.clean;
-          })}
+    <span className="ml-2 flex shrink-0 items-center gap-1.5">
+      <FileDiff size={14} />
+      {lines && (lines.additions > 0 || lines.deletions > 0) ? (
+        <>
+          {lines.additions > 0 && (
+            <span className="text-emerald-700 dark:text-emerald-300">
+              +{lines.additions}
+            </span>
+          )}
+          {lines.deletions > 0 && (
+            <span className="text-red-700 dark:text-red-300">
+              −{lines.deletions}
+            </span>
+          )}
+        </>
+      ) : (
+        count
+      )}
     </span>
   );
 }
@@ -105,6 +115,7 @@ export function ProjectGitSummary({
   const summary = useGet(gitSummaries$).get(folderKey(project))?.summary;
   const { t } = useTranslation();
   const base = folderBasename(project.path ?? "");
+  const description = `project-git-${list ? "list" : "sidebar"}-${project.id}`;
   return (
     <Link
       pathname="/projects/:projectId"
@@ -121,20 +132,29 @@ export function ProjectGitSummary({
         },
         { name: project.name },
       )}
+      aria-describedby={description}
       title={project.path ?? undefined}
       className={cn(
         "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 text-nav-copy-muted hover:bg-state-hover hover:text-nav-copy focus-visible:ring-2 focus-visible:ring-ring [&>svg]:shrink-0",
         list ? "h-14 text-base" : "h-8 text-sm",
       )}
     >
-      {summary ? (
-        <>
-          <Branch status={summary} />
-          <FileCount count={summary.count} />
-        </>
-      ) : (
-        <span className="truncate opacity-70">{base}</span>
-      )}
+      <span
+        id={description}
+        className={cn(
+          "flex min-w-0 items-center gap-2 [&>svg]:shrink-0",
+          summary && "font-mono",
+        )}
+      >
+        {summary ? (
+          <>
+            <Branch status={summary} />
+            <ChangeStats {...summary} />
+          </>
+        ) : (
+          <span className="truncate opacity-70">{base}</span>
+        )}
+      </span>
       <ChevronRight className="ml-auto" size={14} />
     </Link>
   );
@@ -473,7 +493,12 @@ function Review({ project, reader }: { project: Project; reader: Reader }) {
         )}
         {ready && ready.count > 0 && (
           <span className="shrink-0 text-xs text-muted-foreground">
-            <FileCount count={ready.count} />
+            {t(
+              ($) => {
+                return $.projectGit.count;
+              },
+              { n: ready.count },
+            )}
           </span>
         )}
       </div>

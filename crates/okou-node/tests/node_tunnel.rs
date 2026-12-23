@@ -1668,7 +1668,10 @@ async fn browser_reviews_project_git_changes_over_fs() {
         serde_json::from_str::<Value>(response.split_once("\r\n\r\n").unwrap().1).unwrap()
     };
     let summary = decode(client.http("svc:fs", query("summary", "")).await);
-    assert_eq!(summary, json!({"branch":"main","oid":null,"count":2}));
+    assert_eq!(
+        summary,
+        json!({"branch":"main","oid":null,"count":2,"lines":{"additions":2,"deletions":0}})
+    );
     let status = decode(client.http("svc:fs", query("status", "")).await);
     assert_eq!(status["branch"], "main");
     assert_eq!(
@@ -1684,6 +1687,25 @@ async fn browser_reviews_project_git_changes_over_fs() {
         let value = decode(client.http("svc:fs", query(op, extra)).await);
         assert!(value["text"].as_str().unwrap().contains(want), "{value}");
     }
+    git(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-m",
+        "base",
+    ]);
+    // The index and working copy differ. Count only the net change from HEAD
+    // inside the project, plus the unterminated line in the untracked file.
+    git(&["add", "app/one.txt"]);
+    std::fs::write(sub.join("one.txt"), "first\nsecond\n").unwrap();
+    std::fs::write(sub.join("new file"), "new\nlast").unwrap();
+    std::fs::write(sub.join("image"), b"binary\0\n").unwrap();
+    std::fs::write(repo.join("outside"), "ignored\n").unwrap();
+    let summary = decode(client.http("svc:fs", query("summary", "")).await);
+    assert_eq!(summary["count"], 3);
+    assert_eq!(summary["lines"], json!({"additions":4,"deletions":1}));
     let invalid = client
         .http("svc:fs", query("file", "&file=../outside"))
         .await;
@@ -1739,6 +1761,7 @@ async fn browser_reviews_project_git_limits_over_fs() {
     let summary = client.http("svc:fs", request("summary", "")).await;
     let value = serde_json::from_str::<Value>(summary.split_once("\r\n\r\n").unwrap().1).unwrap();
     assert_eq!(value["count"], 1001);
+    assert!(value.get("lines").is_none());
     assert!(value.get("files").is_none());
     assert!(client.http("svc:fs", status()).await.contains("too_large"));
     std::fs::write(repo.join("big"), vec![b'x'; 512 * 1024 + 1]).unwrap();

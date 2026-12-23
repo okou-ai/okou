@@ -669,7 +669,11 @@ directory, even for a project inside a larger repository.
 
 - `GET /v1/fs/git/summary?path=` → `{branch, oid, count}`. Counts changed
   paths once each, including untracked files, without sending their names.
-  The detail list limit does not apply to this count.
+  The detail list limit does not apply to this count. Optional
+  `lines: {additions, deletions}` reports net working-tree changes against HEAD
+  within the directory, including new text files. Binary changes contribute
+  no lines. If line stats are unavailable (older node, conflicts, or the
+  size or time budget is exceeded), the file count remains available.
 - `GET /v1/fs/git/status?path=` → `{branch, oid, files: [{path, xy}]}`.
   A detached HEAD has a null branch. The short oid may be null before the
   first commit. Status uses porcelain v2 XY codes and `??` for untracked files.

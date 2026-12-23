@@ -1054,6 +1054,9 @@ test("limits sidebar Git reads to visible folders and releases the computer afte
     await findFastControl("link", "Review changes in Folder " + index);
   }
   await screen.findByText("branch-0");
+  await expect(
+    findFastControl("link", "Review changes in Folder 0"),
+  ).resolves.toHaveAccessibleDescription("branch-0");
   await screen.findByText("branch-1");
   expect(node.fsSessionTickets()).toStrictEqual([
     "node-ticket-1",
@@ -1096,13 +1099,13 @@ test("a run finishing in an unopened chat refreshes the project panel and summar
   });
   click(await findFastControl("button", "Show or hide chats in Docs"));
   const summary = await findFastControl("link", "Review changes in Docs");
-  await within(summary).findByText("Files · 1");
+  await within(summary).findByText("1");
   click(summary);
   await findFastControl("button", /intro\.md/);
 
   files.push({ path: "install.md", xy: "??" });
   context.mocks.ably.trigger("chatRunFinished", { threadId: thread.id });
-  await within(summary).findByText("Files · 2");
+  await within(summary).findByText("2");
   await expect(
     findFastControl("button", /install\.md/),
   ).resolves.toBeInTheDocument();
@@ -1131,7 +1134,14 @@ test("message sync keeps the selected diff visible until the refreshed patch arr
       if (path === "/v1/fs/git/summary") {
         return {
           status: 200,
-          body: { branch, oid: null, count: files.length },
+          body: {
+            branch,
+            oid: null,
+            count: files.length,
+            lines: updated
+              ? { additions: 23, deletions: 12 }
+              : { additions: 1, deletions: 0 },
+          },
         };
       }
       if (path === "/v1/fs/git/status") {
@@ -1174,7 +1184,8 @@ test("message sync keeps the selected diff visible until the refreshed patch arr
     await findFastControl("link", "Review changes in Search"),
   );
   await screen.findByText("Original request");
-  await summary.findByText("Files · 1");
+  await summary.findByText("+1");
+  expect(summary.queryByText("−0")).not.toBeInTheDocument();
   click(await findFastControl("button", "Search changes"));
   click(await findFastControl("button", /index\.ts/));
   await screen.findByText("+firstEdit");
@@ -1199,7 +1210,8 @@ test("message sync keeps the selected diff visible until the refreshed patch arr
     threadId: thread.id,
   });
   await screen.findByText("Find the new match");
-  await summary.findByText("Files · 2");
+  await summary.findByText("+23");
+  expect(summary.getByText("−12")).toBeInTheDocument();
   await findFastControl("button", /other\.ts/);
   expect(screen.getByText("+firstEdit")).toBeInTheDocument();
   refreshedPatch.resolve();

@@ -18,6 +18,10 @@ const headSchema = object({
 });
 const summarySchema = headSchema.extend({
   count: number().int().nonnegative(),
+  lines: object({
+    additions: number().int().nonnegative(),
+    deletions: number().int().nonnegative(),
+  }).optional(),
 });
 export type GitSummary = Infer<typeof summarySchema>;
 const statusSchema = headSchema
