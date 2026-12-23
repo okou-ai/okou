@@ -27,7 +27,7 @@ const kinds = continuationSchema.options.map((shape) => {
   return shape.shape.kind.value;
 });
 
-const persist$ = command(
+export const persistContinuations$ = command(
   async ({ set }, jobs: readonly ApiContinuation[], signal: AbortSignal) => {
     signal.throwIfAborted();
     const values = jobs.map(sealContinuation);
@@ -38,7 +38,6 @@ const persist$ = command(
       .returning({ id: apiTasks.taskKey });
   },
 );
-const persist = rpcSignalHandler(persist$);
 
 /** Wake an already committed task. The scheduled scan owns a missed wake. */
 export async function wakeContinuation(id: string, wake?: WakeApiTask) {
@@ -62,13 +61,12 @@ export async function wakeContinuation(id: string, wake?: WakeApiTask) {
 }
 
 export async function admitContinuations(
-  jobs: readonly ApiContinuation[],
+  persist: (signal: AbortSignal) => Promise<readonly { id: string }[]>,
   wake?: WakeApiTask,
 ) {
-  if (!jobs.length) {
-    return;
-  }
-  const rows = await persist(AbortSignal.timeout(10_000), jobs);
+  // A committed mutation needs its follow-up even after a disconnect. Give
+  // the insert its own deadline, but keep it on the invocation's graph.
+  const rows = await persist(AbortSignal.timeout(10_000));
   await Promise.all(
     rows.map(({ id }) => {
       return wakeContinuation(id, wake);
@@ -166,7 +164,11 @@ const consume$ = command(
           set(configureChatRunFinishedEventDispatcher$);
           await set(dispatchContinuation$, stored.input, signal);
         },
-        admitContinuations,
+        (jobs) => {
+          return admitContinuations((deadline) => {
+            return set(persistContinuations$, jobs, deadline);
+          }, wake);
+        },
         wake,
       ),
       signal,

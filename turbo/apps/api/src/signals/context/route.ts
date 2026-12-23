@@ -12,6 +12,7 @@ import { createStore, type Command, type Computed } from "ccstate";
 import type { Context, Handler } from "hono";
 import type { ContentfulStatusCode, StatusCode } from "hono/utils/http-status";
 
+import type { ApiContinuation } from "../../lib/api-continuation";
 import { monotonicNow, now } from "../../lib/time";
 import { logger } from "../../lib/log";
 import { initHono$, startApiInvocation$, type RequestBodyPolicy } from "./hono";
@@ -45,7 +46,22 @@ export type JsonResponseObserver = (
   observation: JsonResponseObservation,
 ) => void;
 
+type PersistContinuations = (
+  jobs: readonly ApiContinuation[],
+  signal: AbortSignal,
+) => Promise<readonly { id: string }[]>;
+
+declare module "hono" {
+  interface ContextVariableMap {
+    persistContinuations?: PersistContinuations;
+  }
+}
+
 interface HonoSignalHandlerOptions {
+  readonly persistContinuations$: Command<
+    ReturnType<PersistContinuations>,
+    Parameters<PersistContinuations>
+  >;
   readonly requestBodyPolicy?: RequestBodyPolicy;
   readonly responseTransforms?: readonly ClientResponseTransform[];
   readonly initializeServices$: Command<void, []>;
@@ -139,6 +155,7 @@ export function honoSignalHandler(
   getSignal: () => AbortSignal,
   {
     initializeServices$,
+    persistContinuations$,
     responseTransforms = [],
     requestBodyPolicy,
 
@@ -153,6 +170,9 @@ export function honoSignalHandler(
     store.set(setRootSignal$, signal);
     store.set(initHono$, context, contract, apiStartTime, requestBodyPolicy);
     store.set(initializeServices$);
+    context.set("persistContinuations", (jobs, deadline) => {
+      return store.set(persistContinuations$, jobs, deadline);
+    });
 
     // Mirror the contract client order: path/query validation
     // precedes auth and downstream services, so a malformed request returns

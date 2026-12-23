@@ -50,7 +50,10 @@ import {
   type InvocationMetrics,
 } from "./signals/context/request-io";
 import type { WakeApiTask } from "./lib/api-continuation";
-import { admitContinuations } from "./signals/services/api-continuation.service";
+import {
+  admitContinuations,
+  persistContinuations$,
+} from "./signals/services/api-continuation.service";
 import { honoSignalHandler } from "./signals/context/route";
 import {
   flushAxiom,
@@ -507,7 +510,15 @@ export function createAppWithRoutes({
           throw result.error;
         }
       },
-      admitContinuations,
+      (jobs, wake) => {
+        const persist = c.get("persistContinuations");
+        if (!persist) {
+          throw new Error("API tasks require a signal route");
+        }
+        return admitContinuations((deadline) => {
+          return persist(jobs, deadline);
+        }, wake);
+      },
       currentRequestRuntime()?.wakeApiTask ?? wakeApiTask,
       (result) => {
         return recordRequestLifecycle(c, timing, result);
@@ -552,6 +563,7 @@ export function createAppWithRoutes({
     const { route } = entry;
     const routeHandler = honoSignalHandler(entry.handler, route, getSignal, {
       initializeServices$: initializeApiServices$,
+      persistContinuations$,
 
       requestBodyPolicy: entry.requestBodyPolicy,
       responseTransforms: entry.responseTransforms,

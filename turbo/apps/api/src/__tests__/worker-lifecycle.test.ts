@@ -327,7 +327,9 @@ test("worker-lifecycle-009 leaves delivery and settlement for fresh Workers when
   await expect(delivery.tasks.consumeContinuation(id)).resolves.toBe("idle");
   expect(signals).toStrictEqual(["chatIndicatorsChanged"]);
 
-  // Delivery also wakes the released-slot pick and push. Recover each key once.
+  // In addition to settlement, delivery must persist both the released-slot
+  // pick and push before its own receipt is complete. Recover each key once.
+  expect(delivery.workflowKeys).toHaveLength(3);
   const recovery = workerHost();
   for (const key of delivery.workflowKeys) {
     await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe(
