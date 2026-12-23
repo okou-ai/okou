@@ -1,18 +1,13 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.chat.ChatAttachmentReference
-import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
@@ -334,10 +329,10 @@ class ArtifactLinkAccessTest {
     }
 
     @Test
-    fun linkEditorCacheReusesEvictsLeastRecentlyUsedAndInvalidatesOnDenial() = runTest {
-        val blockedRead = CountDownLatch(1)
-        val releaseRead = CountDownLatch(1)
-        withMainViewModels(onFinally = { releaseRead.countDown() }) { api, owners ->
+    fun linkEditorCacheReusesEvictsLeastRecentlyUsedAndInvalidatesOnDenial() =
+        withArtifactCatalogModel { api, model, _ ->
+            val blockedRead = CountDownLatch(1)
+            val releaseRead = CountDownLatch(1)
             val evictedSource = ArtifactLinkSource.File(artifactId(0))
             val kept = ArtifactLinkSource.File(artifactId(1))
             api.onVisibility(evictedSource.id) {
@@ -346,34 +341,34 @@ class ArtifactLinkAccessTest {
                 filePolicy(evictedSource.id, "private")
             }
             api.onVisibility(kept.id) { filePolicy(kept.id, "public") }
-            val model = ArtifactCatalogModel(api.artifacts) { throw it }
-            owners.put("catalog", model)
+            try {
+                val first = model.linkEditor(evictedSource)
+                assertSame(first, model.linkEditor(evictedSource))
+                first.refresh()
+                testScheduler.runCurrent()
+                assertTrue(blockedRead.await(10, TimeUnit.SECONDS))
+                assertEquals(ArtifactLinkPhase.Loading, first.state.value.phase)
 
-            val first = model.linkEditor(evictedSource)
-            assertSame(first, model.linkEditor(evictedSource))
-            first.refresh()
-            testScheduler.runCurrent()
-            assertTrue(blockedRead.await(10, TimeUnit.SECONDS))
-            assertEquals(ArtifactLinkPhase.Loading, first.state.value.phase)
+                val keptEditor = model.linkEditor(kept)
+                assertEquals(ArtifactAudience.PUBLIC, keptEditor.refreshReady().usable?.audience)
+                for (index in 2..MaxCachedLinkEditors) {
+                    model.linkEditor(ArtifactLinkSource.File(artifactId(index)))
+                }
 
-            val keptEditor = model.linkEditor(kept)
-            assertEquals(ArtifactAudience.PUBLIC, keptEditor.refreshReady().usable?.audience)
-            for (index in 2..MaxCachedLinkEditors) {
-                model.linkEditor(ArtifactLinkSource.File(artifactId(index)))
+                // Evicting the oldest entry cancels its in-flight read and returns a fresh editor.
+                assertEquals(ArtifactLinkPhase.Idle, first.state.value.phase)
+                assertSame(keptEditor, model.linkEditor(kept))
+                assertNotSame(first, model.linkEditor(evictedSource))
+
+                // Denial invalidation clears confirmed access even on an already-held editor.
+                model.evictDeniedCatalogs()
+                assertEquals(ArtifactLinkPhase.Idle, keptEditor.state.value.phase)
+                assertNull(keptEditor.state.value.usable)
+                assertNotSame(keptEditor, model.linkEditor(kept))
+            } finally {
+                releaseRead.countDown()
             }
-
-            // Evicting the oldest entry cancels its in-flight read and returns a fresh editor.
-            assertEquals(ArtifactLinkPhase.Idle, first.state.value.phase)
-            assertSame(keptEditor, model.linkEditor(kept))
-            assertNotSame(first, model.linkEditor(evictedSource))
-
-            // Denial invalidation clears confirmed access even on an already-held editor.
-            model.evictDeniedCatalogs()
-            assertEquals(ArtifactLinkPhase.Idle, keptEditor.state.value.phase)
-            assertNull(keptEditor.state.value.usable)
-            assertNotSame(keptEditor, model.linkEditor(kept))
         }
-    }
 
     @Test
     fun resetDraftClearsAbandonedEditWithoutClearingUnconfirmedSave() = runTest {
@@ -406,12 +401,11 @@ class ArtifactLinkAccessTest {
     }
 
     @Test
-    fun sharedLinkCacheSharesConfirmedAccessAndInvalidationAcrossModels() = runTest {
-        withMainViewModels { api, owners ->
+    fun sharedLinkCacheSharesConfirmedAccessAndInvalidationAcrossModels() =
+        withArtifactCatalogModel { api, chatArtifacts, owners ->
             val id = artifactId(111)
             val source = ArtifactLinkSource.File(id)
             api.onVisibility(id) { filePolicy(id, "public", "viewer") }
-            val chatArtifacts = ArtifactCatalogModel(api.artifacts) { throw it }
             val workspaceArtifacts =
                 ArtifactCatalogModel(
                     api.artifacts,
@@ -420,7 +414,6 @@ class ArtifactLinkAccessTest {
                 ) {
                     throw it
                 }
-            owners.put("chat-artifacts", chatArtifacts)
             owners.put("artifacts", workspaceArtifacts)
 
             val chatEditor = chatArtifacts.linkEditor(source)
@@ -438,7 +431,6 @@ class ArtifactLinkAccessTest {
             assertNull(chatEditor.state.value.usable)
             assertNotSame(chatEditor, workspaceArtifacts.linkEditor(source))
         }
-    }
 
     @Test
     fun linkCacheTrimRetainsNewlyCreatedEntryWhenExistingEntriesAreBusy() = runTest {
@@ -567,26 +559,6 @@ class ArtifactLinkAccessTest {
             } finally {
                 onFinally()
             }
-        }
-    }
-
-    private suspend fun TestScope.withMainViewModels(
-        onFinally: () -> Unit = {},
-        block: suspend (ArtifactsTestApi, ViewModelStore) -> Unit,
-    ) {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val owners = ViewModelStore()
-        try {
-            ArtifactsTestApi().use { api ->
-                try {
-                    block(api, owners)
-                } finally {
-                    onFinally()
-                }
-            }
-        } finally {
-            owners.clear()
-            Dispatchers.resetMain()
         }
     }
 

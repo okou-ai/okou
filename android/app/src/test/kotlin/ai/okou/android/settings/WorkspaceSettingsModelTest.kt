@@ -10,6 +10,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.settings.ModelAccountType as SubType
 import ai.okou.android.settings.SettingsNotice as Notice
 import ai.okou.android.state.SettingsDestination as Dest
@@ -28,6 +29,21 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+internal suspend fun TestScope.withSettingsOwner(
+    releases: Array<out CompletableDeferred<Unit>>,
+    block: suspend (ChatListApiFixture, CoroutineScope) -> Unit,
+) {
+    ChatListApiFixture().use { api ->
+        val job = SupervisorJob(backgroundScope.coroutineContext.job)
+        try {
+            block(api, backgroundScope + job)
+        } finally {
+            releases.forEach { it.complete(Unit) }
+            cancelAndJoinFixtureJobs(listOf(job))
+        }
+    }
+}
+
 internal abstract class WorkspaceSettingsModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
     internal val presentationJobs = mutableListOf<Job>()
@@ -44,18 +60,21 @@ internal abstract class WorkspaceSettingsModelTestFixture {
             else StandardTestDispatcher(testScheduler),
         )
         try {
-            ChatListApiFixture().use { block(it) }
-        } finally {
-            try {
-                withContext(NonCancellable) {
-                    stores.forEach { it.clear() }
-                    stores.clear()
-                    presentationJobs.joinAll()
-                    presentationJobs.clear()
+            ChatListApiFixture().use { api ->
+                try {
+                    block(api)
+                } finally {
+                    try {
+                        stores.forEach { it.clear() }
+                    } finally {
+                        cancelAndJoinFixtureJobs(presentationJobs)
+                    }
                 }
-            } finally {
-                Dispatchers.resetMain()
             }
+        } finally {
+            stores.clear()
+            presentationJobs.clear()
+            Dispatchers.resetMain()
         }
     }
 

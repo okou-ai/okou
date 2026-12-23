@@ -9,8 +9,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 suspend fun cancelAndJoinFixtureJobs(jobs: Collection<Job>) {
+    jobs.forEach { it.cancel() }
+    joinFixtureJobs(jobs)
+}
+
+suspend fun joinFixtureJobs(jobs: Collection<Job>) {
     withContext(NonCancellable) {
-        jobs.forEach { it.cancel() }
         // Use a real deadline while runTest drives the owners and HTTP callbacks return from I/O.
         withContext(Dispatchers.Default) { withTimeout(5.seconds) { jobs.joinAll() } }
     }

@@ -24,10 +24,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.job
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.test.*
 import kotlinx.coroutines.withContext
 import okhttp3.mockwebserver.Dispatcher
@@ -120,8 +118,7 @@ internal suspend fun TestScope.withConnectorModelEnv(
             try {
                 store.clear()
             } finally {
-                // HTTP continuations can still return from IO after the store cancels the scopes.
-                withContext(NonCancellable) { jobs.joinAll() }
+                cancelAndJoinFixtureJobs(jobs)
             }
         } finally {
             Dispatchers.resetMain()
@@ -799,8 +796,8 @@ class ConnectorConversationModelTest {
                     }
             },
         ) { _, service ->
-            try {
-                withConnectorModelEnv(service) { env ->
+            withConnectorModelEnv(service) { env ->
+                try {
                     val id = "30000000-0000-4000-8000-000000000028"
                     env.auth.activate(id, authorizeRequest("gmail", "Continue"))
                     awaitLatch(started)
@@ -809,9 +806,9 @@ class ConnectorConversationModelTest {
                     env.auth.deactivate(id)
                     runCurrent()
                     assertNull(env.auth.entries.value[id])
+                } finally {
+                    gate.countDown()
                 }
-            } finally {
-                gate.countDown()
             }
         }
     }

@@ -1,7 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.api.ApiFailure
-import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -74,7 +73,10 @@ class ArtifactActionsTest {
         result.await()
     }
 
-    private fun ArtifactsTestApi.directory(chat: ArtifactCatalogModel, owners: ViewModelStore) =
+    private fun ArtifactsTestApi.directory(
+        chat: ArtifactCatalogModel,
+        owners: ArtifactCatalogOwners,
+    ) =
         ArtifactCatalogModel(
                 artifacts,
                 sharedLinkEditors = chat.linkEditors,

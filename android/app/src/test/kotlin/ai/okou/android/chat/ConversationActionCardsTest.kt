@@ -6,6 +6,7 @@ import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.auth.WorkspaceFeatureSwitches
+import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.chat.BrowserUserActionState as ActionState
@@ -13,7 +14,7 @@ import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.PermissionDuration
-import ai.okou.android.drainScopeJobs
+import ai.okou.android.joinFixtureJobs
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.settings.ModelAccountFramework
 import ai.okou.android.settings.ModelAccountSubscription
@@ -162,8 +163,8 @@ class ConversationActionCardsTest {
 
     @Test
     fun oneEditorRemainsOpenUntilTheConversationChangesOrNavigationDismissesIt() =
-        runCardsTest(timeout = 5.seconds) { harness ->
-            withBrowserAndElicitation(harness) { cards, browserModel, elicitationModel ->
+        runCardsWithFixture(::BrowserUserActionFixture) { api, harness ->
+            withBrowserAndElicitation(api, harness) { cards, browserModel, elicitationModel ->
                 browserModel.activate(browserInputRequest)
                 val _ =
                     browserModel.observe(browserInputRequest).first {
@@ -294,99 +295,91 @@ class ConversationActionCardsTest {
 
     @Test
     fun dismissOverlaysHidesConnectorAuthorizationAndMailReconnect() =
-        runCardsTest(timeout = 5.seconds) { harness ->
-            ConnectorApiFixture().use { connectorApi ->
-                val connectorModel =
-                    harness.own(
-                        "connectors",
-                        ConnectorModel(
-                            connectorApi.service,
-                            authorized = { true },
-                            snapshotClock = TimeSource.Monotonic,
-                            sessionFailure = { throw it },
-                        ),
+        runCardsWithFixture(::ConnectorApiFixture) { connectorApi, harness ->
+            val connectorModel = harness.connectorModel("connectors", connectorApi)
+            val overlays = ConversationCardOverlaySlot()
+            val overlay = ConversationConnectorAuthorization(connectorModel, overlays)
+            val switches = harness.switches()
+            val draft = mailDraft()
+            val cards =
+                harness.cards(overlays = overlays) { scope ->
+                    ConversationActionCardStores(
+                        connectors =
+                            ConnectorCardStores(
+                                connectorApi.service,
+                                TestChatComposerService(),
+                                overlay,
+                                {},
+                                { throw it },
+                                scope = scope,
+                            ),
+                        mailDrafts =
+                            mailDraftModel(
+                                testMailDraftService(get = { draft }),
+                                switches,
+                                scope,
+                                overlay,
+                            ),
                     )
-                val overlays = ConversationCardOverlaySlot()
-                val overlay = ConversationConnectorAuthorization(connectorModel, overlays)
-                val switches = harness.switches()
-                val draft = mailDraft()
-                val cards =
-                    harness.cards(overlays = overlays) { scope ->
-                        ConversationActionCardStores(
-                            connectors =
-                                ConnectorCardStores(
-                                    connectorApi.service,
-                                    TestChatComposerService(),
-                                    overlay,
-                                    {},
-                                    { throw it },
-                                    scope = scope,
-                                ),
-                            mailDrafts =
-                                mailDraftModel(
-                                    testMailDraftService(get = { draft }),
-                                    switches,
-                                    scope,
-                                    overlay,
-                                ),
-                        )
-                    }
+                }
 
-                val connectorCards = checkNotNull(cards.connectors?.authorization)
-                val authId = "auth-card"
-                connectorCards.activate(
-                    authId,
+            val connectorCards = checkNotNull(cards.connectors?.authorization)
+            val authId = "auth-card"
+            connectorCards.activate(
+                authId,
+                ConnectorConversationRequest(
+                    threadId,
+                    null,
+                    ConnectorConversationAction.Authorize("gmail", null),
+                ),
+            )
+            val ready =
+                connectorCards.entries.first { it[authId]?.phase == ConnectorCardPhase.Ready }
+            val permissionReview =
+                ConversationCardOverlay.Permissions(
+                    "permission-card",
                     ConnectorConversationRequest(
                         threadId,
                         null,
-                        ConnectorConversationAction.Authorize("gmail", null),
+                        ConnectorConversationAction.Permissions(
+                            listOf(Permission("github", "repo:read")),
+                            allow = true,
+                            duration = PermissionDuration.Day,
+                            batch = false,
+                        ),
                     ),
                 )
-                val ready =
-                    connectorCards.entries.first { it[authId]?.phase == ConnectorCardPhase.Ready }
-                val permissionReview =
-                    ConversationCardOverlay.Permissions(
-                        "permission-card",
-                        ConnectorConversationRequest(
-                            threadId,
-                            null,
-                            ConnectorConversationAction.Permissions(
-                                listOf(Permission("github", "repo:read")),
-                                allow = true,
-                                duration = PermissionDuration.Day,
-                                batch = false,
-                            ),
-                        ),
-                    )
-                assertTrue(cards.showOverlay(permissionReview))
-                assertFalse(
-                    overlay.tryAcquire(ConversationAuthorizationOwner.ConnectorCard, "gmail"),
-                )
-                assertTrue(cards.closeOverlay(permissionReview))
-                connectorCards.openAuthorization(authId, ready.getValue(authId).account)
-                val _ = connectorCards.authorizing.first { it?.entryId == authId }
-                assertFalse(cards.showOverlay(permissionReview))
+            assertTrue(cards.showOverlay(permissionReview))
+            assertFalse(
+                overlay.tryAcquire(ConversationAuthorizationOwner.ConnectorCard, "gmail"),
+            )
+            assertTrue(cards.closeOverlay(permissionReview))
+            connectorCards.openAuthorization(authId, ready.getValue(authId).account)
+            val _ = connectorCards.authorizing.first { it?.entryId == authId }
+            assertFalse(cards.showOverlay(permissionReview))
 
-                cards.dismissOverlays()
-                assertNull(connectorCards.authorizing.value)
+            cards.dismissOverlays()
+            assertNull(connectorCards.authorizing.value)
 
-                val mailDrafts = checkNotNull(cards.mailDrafts)
-                mailDrafts.activate(listOf(firstMailId))
-                val _ = mailDrafts.state.first { it[firstMailId]?.draft == draft }
-                mailDrafts.openReconnect(firstMailId, draft)
-                assertNotNull(mailDrafts.reconnect.value)
-                assertFalse(cards.showOverlay(permissionReview))
+            val mailDrafts = checkNotNull(cards.mailDrafts)
+            mailDrafts.activate(listOf(firstMailId))
+            val _ = mailDrafts.state.first { it[firstMailId]?.draft == draft }
+            mailDrafts.openReconnect(firstMailId, draft)
+            assertNotNull(mailDrafts.reconnect.value)
+            assertFalse(cards.showOverlay(permissionReview))
 
-                cards.dismissOverlays()
-                assertNull(mailDrafts.reconnect.value)
-            }
+            cards.dismissOverlays()
+            assertNull(mailDrafts.reconnect.value)
         }
 
     @Test
     fun clearingViewModelStoreCancelsSharedScopeAndClearsStatefulStores() =
-        runCardsTest(timeout = 5.seconds) { harness ->
+        runCardsWithFixture(::BrowserUserActionFixture) { api, harness ->
             val composer = RecordingChatComposerService(send = { awaitCancellation() })
-            withBrowserAndElicitation(harness, composer) { cards, browserModel, elicitationModel ->
+            withBrowserAndElicitation(api, harness, composer) {
+                cards,
+                browserModel,
+                elicitationModel ->
                 val ownerJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
 
                 browserModel.activate(browserInputRequest)
@@ -401,7 +394,7 @@ class ConversationActionCardsTest {
 
                 harness.store.clear()
                 runCurrent()
-                withContext(NonCancellable) { ownerJob.join() }
+                joinFixtureJobs(listOf(ownerJob))
 
                 assertTrue(ownerJob.isCancelled)
                 assertEquals(FollowupState.Idle, elicitationModel.observe(request).first().entry)
@@ -838,6 +831,7 @@ class ConversationActionCardsTest {
     }
 
     private suspend fun withBrowserAndElicitation(
+        browserApi: BrowserUserActionFixture,
         harness: CardsHarness,
         composer: RecordingChatComposerService = RecordingChatComposerService(),
         block:
@@ -847,36 +841,34 @@ class ConversationActionCardsTest {
                 ElicitationActionModel,
             ) -> Unit,
     ) {
-        BrowserUserActionFixture().use { browserApi ->
-            browserApi.response =
-                browserInputResponse(
-                    state = ActionState.PENDING,
-                    fields =
-                        listOf(
-                            browserInputField("password", FieldKind.PASSWORD, InputType.PASSWORD),
-                        ),
-                )
-            val history = MutableStateFlow(ConversationUiState())
-            val cards = harness.cards { scope ->
-                ConversationActionCardStores(
-                    browserUserActions =
-                        BrowserUserActionModel(
-                            browserApi.service,
-                            ChatActionContinuation(browserApi.composer.service),
-                            {},
-                            { throw it },
-                            scope = scope,
-                        ),
-                    elicitationActions =
-                        ElicitationActionModel(composer, history, {}, { throw it }, scope = scope),
-                )
-            }
-            block(
-                cards,
-                checkNotNull(cards.browserUserActions),
-                checkNotNull(cards.elicitationActions),
+        browserApi.response =
+            browserInputResponse(
+                state = ActionState.PENDING,
+                fields =
+                    listOf(
+                        browserInputField("password", FieldKind.PASSWORD, InputType.PASSWORD),
+                    ),
+            )
+        val history = MutableStateFlow(ConversationUiState())
+        val cards = harness.cards { scope ->
+            ConversationActionCardStores(
+                browserUserActions =
+                    BrowserUserActionModel(
+                        browserApi.service,
+                        ChatActionContinuation(browserApi.composer.service),
+                        {},
+                        { throw it },
+                        scope = scope,
+                    ),
+                elicitationActions =
+                    ElicitationActionModel(composer, history, {}, { throw it }, scope = scope),
             )
         }
+        block(
+            cards,
+            checkNotNull(cards.browserUserActions),
+            checkNotNull(cards.elicitationActions),
+        )
     }
 
     private fun mailDraftModel(
@@ -932,13 +924,13 @@ class ConversationActionCardsTest {
         val store = ViewModelStore()
         private val jobs = mutableListOf<Job>()
 
-        fun <T : ViewModel> own(key: String, model: T, trackJob: Boolean = true): T {
+        private fun <T : ViewModel> own(key: String, model: T): T {
             store.put(key, model)
-            if (trackJob) jobs += checkNotNull(model.viewModelScope.coroutineContext[Job])
+            jobs += model.viewModelScope.coroutineContext.job
             return model
         }
 
-        fun switches() = own("switches", WorkspaceFeatureSwitches({ emptySet() }), trackJob = false)
+        fun switches() = own("switches", WorkspaceFeatureSwitches({ emptySet() }))
 
         fun connectorModel(key: String, fixture: ConnectorApiFixture): ConnectorModel =
             own(
@@ -1013,7 +1005,7 @@ class ConversationActionCardsTest {
                 store.clear()
                 scope.runCurrent()
             } finally {
-                scope.drainScopeJobs(jobs)
+                cancelAndJoinFixtureJobs(jobs)
             }
         }
     }
