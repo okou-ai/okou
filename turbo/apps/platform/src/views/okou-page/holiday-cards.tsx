@@ -10,6 +10,7 @@ import { useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
+import { holidayDialogChanged$ } from "../../signals/okou-page/website-motion-preview.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 import { TEMPLATE_CARD } from "./template-card.tsx";
 
@@ -78,6 +79,7 @@ export function HolidayCards({
   readonly signals: ComposerSignals;
 }) {
   const bindCard = useSet(signals.taskChips.home.bindHolidayCard$);
+  const dialogChanged = useSet(holidayDialogChanged$);
   const { t } = useTranslation();
   const desktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
   const make = t(($) => {
@@ -90,7 +92,7 @@ export function HolidayCards({
         {designs.map(({ id, title, cover, height }) => {
           return (
             <div key={id}>
-              <Dialog>
+              <Dialog onOpenChange={dialogChanged}>
                 <DialogTrigger
                   aria-label={`${make} · ${title}`}
                   render={<Button variant="quiet" className={TEMPLATE_CARD} />}

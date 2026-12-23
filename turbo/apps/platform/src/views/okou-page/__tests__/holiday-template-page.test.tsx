@@ -2,7 +2,7 @@ import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builti
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   click,
   fill,
@@ -10,6 +10,7 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "../sidebar-breakpoint.ts";
 import {
   findAction,
   queryAction,
@@ -132,6 +133,69 @@ test("Customize with Okou uses only the active card's cover and preserves the ex
   expect(editor).toHaveTextContent("/post/7.webp");
   expect(editor).not.toHaveTextContent("private text");
   await screen.findByRole("region", { name: "Create" });
+});
+
+test("Studio plays only visible covers and pauses them behind dialogs", async () => {
+  const reduced = (query: string) => {
+    return (
+      query === SIDEBAR_DESKTOP_MEDIA_QUERY ||
+      query === "(prefers-reduced-motion: reduce)"
+    );
+  };
+  const media = context.mocks.browser.matchMedia(reduced);
+  const home = await start(true);
+  click(await findAction("button", "Christmas Studio", home));
+  const page = await screen.findByRole("region", { name: "Christmas Studio" });
+  const tree = await findAction("button", "Starlit tree", page);
+  const snow = await findAction("button", "Snow together", page);
+  const first = tree.querySelector("video")!;
+  const last = snow.querySelector("video")!;
+  const rail = tree.closest<HTMLElement>("[data-rail]")!;
+  const scroller = rail.closest<HTMLElement>("[data-template-scroller]")!;
+  vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 900, 500),
+  );
+  vi.spyOn(rail, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(200, 80, 400, 180),
+  );
+  const inside = new DOMRect(210, 90, 180, 100);
+  const treePosition = vi
+    .spyOn(first, "getBoundingClientRect")
+    .mockReturnValue(inside);
+  const snowPosition = vi
+    .spyOn(last, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(610, 90, 180, 100));
+  expect(tree.querySelector("img")?.src).toContain("/tree.webp");
+  expect(first).not.toHaveAttribute("src");
+  media.setMatches((query) => {
+    return query === SIDEBAR_DESKTOP_MEDIA_QUERY;
+  });
+  expect(first.paused).toBeFalsy();
+  expect(first.muted).toBeTruthy();
+  expect(first.loop).toBeTruthy();
+  expect(first).toHaveAttribute("playsinline");
+  expect(last).not.toHaveAttribute("src");
+
+  treePosition.mockReturnValue(new DOMRect(0, 90, 180, 100));
+  snowPosition.mockReturnValue(inside);
+  fireEvent.scroll(rail);
+  await waitFor(() => {
+    expect(last.paused).toBeFalsy();
+  });
+  expect(first.paused).toBeTruthy();
+  expect(last.src).toContain("/snow.mp4");
+  expect(snow.querySelector("img")?.src).toBe(
+    last.src.replace(".mp4", ".webp"),
+  );
+  click(snow);
+  const dialog = await screen.findByRole("dialog");
+  expect(last.paused).toBeTruthy();
+  click(await findAction("button", "Close", dialog));
+  await waitFor(() => {
+    expect(last.paused).toBeFalsy();
+  });
+  media.setMatches(reduced);
+  expect(last.paused).toBeTruthy();
 });
 
 test("a gesture-enabled site keeps its own preview and request after filtering", async () => {

@@ -25,12 +25,35 @@ async function playPreview(video: HTMLVideoElement, url: string) {
   }
 }
 
-function pause(video: HTMLVideoElement) {
+function pause(video: HTMLVideoElement, keepFrame = false) {
   if (!video.paused) {
     video.pause();
   }
-  delete video.dataset.playing;
-  delete video.dataset.active;
+  // Keep the paused frame visible when returning to the rail.
+  if (!keepFrame) {
+    delete video.dataset.playing;
+    delete video.dataset.active;
+  }
+}
+
+function dataConnection() {
+  if (
+    "connection" in navigator &&
+    navigator.connection instanceof EventTarget &&
+    "saveData" in navigator.connection
+  ) {
+    return navigator.connection;
+  }
+  return undefined;
+}
+
+function previewsPaused(rail: HTMLElement | null) {
+  return (
+    document.hidden ||
+    window.matchMedia(REDUCED_MOTION).matches ||
+    (rail &&
+      (rail.dataset.previewPaused !== undefined || dataConnection()?.saveData))
+  );
 }
 
 // The template page scrolls within its own bounds. In the tray the viewport
@@ -43,33 +66,49 @@ function syncPreviews(group: HTMLElement) {
   const viewport = group.closest(
     '[data-template-scroller], [data-slot="scroll-area-root"]',
   );
-  if (
-    !viewport ||
-    document.hidden ||
-    window.matchMedia(REDUCED_MOTION).matches
-  ) {
+  const rail = group.closest<HTMLElement>("[data-rail]");
+  if (!viewport || previewsPaused(rail)) {
     for (const video of clips) {
-      pause(video);
+      pause(video, !!rail);
     }
     return;
   }
   const bounds = viewport.getBoundingClientRect();
+  const horizontal = rail?.getBoundingClientRect() ?? bounds;
+  const left = Math.max(bounds.left, horizontal.left, 0);
+  const right = Math.min(bounds.right, horizontal.right, window.innerWidth);
   for (const video of clips) {
     const rect = video.getBoundingClientRect();
     const visible =
       rect.width > 0 &&
       rect.height > 0 &&
-      rect.left < Math.min(bounds.right, window.innerWidth) &&
-      rect.right > Math.max(bounds.left, 0) &&
+      rect.left < right &&
+      rect.right > left &&
       rect.top < Math.min(bounds.bottom, window.innerHeight) &&
       rect.bottom > Math.max(bounds.top, 0);
     if (!visible) {
-      pause(video);
+      pause(video, !!rail);
     } else if (video.paused && !video.error && video.dataset.previewUrl) {
       detach(playPreview(video, video.dataset.previewUrl), Reason.DomCallback);
     }
   }
 }
+
+export const holidayDialogChanged$ = command(
+  (
+    _,
+    open: boolean,
+    { trigger }: { readonly trigger: Element | undefined },
+  ) => {
+    const rail = trigger
+      ?.closest("[data-template-scroller]")
+      ?.querySelector<HTMLElement>('[data-rail="holiday"]');
+    if (rail) {
+      rail.toggleAttribute("data-preview-paused", open);
+      syncPreviews(rail);
+    }
+  },
+);
 
 // Filtering can move a retained card into view without a scroll event.
 export const commitWebsitePreviews$ = command((_, group: HTMLElement) => {
@@ -102,6 +141,11 @@ export const bindWebsitePreviews$ = onRef(
     const sync = () => {
       syncPreviews(group);
     };
+    const rail = group.closest("[data-rail]");
+    if (rail) {
+      rail.addEventListener("scroll", refresh, { passive: true, signal });
+      dataConnection()?.addEventListener("change", sync, { signal });
+    }
     document.addEventListener("visibilitychange", sync, { signal });
     window
       .matchMedia(REDUCED_MOTION)
