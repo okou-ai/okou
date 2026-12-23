@@ -136,7 +136,8 @@ vertical scroll and pinch zoom inside the presentation).
 
 If the viewer receives a certificate warning, even for an embedded resource,
 cancel the load and show `Couldn’t load preview` immediately. Do not offer a
-bypass or automatically retry. A fresh authorization can reload the same URL.
+bypass or automatically retry on resume. A new authorization received after
+the failure can reload the same URL.
 
 ## Verification
 

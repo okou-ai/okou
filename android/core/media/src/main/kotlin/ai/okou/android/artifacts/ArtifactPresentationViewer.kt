@@ -248,16 +248,13 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
     var currentRead by remember { mutableStateOf(content) }
     var usedRetries by remember(currentRead) { mutableIntStateOf(0) }
     val attempt = remember(currentRead, usedRetries) { HostedDocumentAttempt() }
-    LaunchedEffect(active, content) {
-        // A fresh grant can recover a failed view without reloading a healthy document.
-        if (active && content !== currentRead && attempt.failure != null) {
-            onVisibilityChanged(false)
-            currentRead = content
-        }
+    val failure = attempt.failure
+    // A same-URL refresh received while healthy must not become a retry on resume.
+    LaunchedEffect(content) {
+        if (failure != null) currentRead = content
     }
     key(attempt) {
         val canMountDocument = rememberDestinationActivated(enabled = active)
-        val failure = attempt.failure
         val retryDelay =
             if (failure?.problem == ArtifactProblem.Temporary) {
                 val retriesBeforeDocument =

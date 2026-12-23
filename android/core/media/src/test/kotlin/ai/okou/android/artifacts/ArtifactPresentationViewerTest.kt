@@ -21,6 +21,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.tls.HeldCertificate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -44,6 +45,7 @@ class ArtifactPresentationViewerTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val url = "https://slides.okou.app/deck".toHttpUrl()
+    private var active by mutableStateOf(true)
     private var grant by
         mutableStateOf<HostedPresentation?>(HostedPresentation(url, remainingRetries = 2))
     private val certificate by lazy {
@@ -79,6 +81,33 @@ class ArtifactPresentationViewerTest {
     }
 
     @Test
+    fun returningAfterACertificateErrorCannotReuseAnEarlierRefresh() {
+        val view = showPreview()
+        compose.runOnIdle { view.webViewClient.onPageCommitVisible(view, url.toString()) }
+        compose.runOnIdle { grant = HostedPresentation(url, remainingRetries = 2) }
+        assertSame(view, currentView())
+
+        compose.runOnIdle {
+            view.webViewClient.certificateError(view, "https://assets.example.org/slide.png")
+        }
+        compose.onNodeWithText("Couldn’t load preview").assertIsDisplayed()
+        compose.runOnIdle { active = false }
+        compose.runOnIdle { active = true }
+        compose.onNodeWithText("Couldn’t load preview").assertIsDisplayed()
+        compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
+
+        compose.runOnIdle {
+            active = false
+            grant = HostedPresentation(url, remainingRetries = 2)
+        }
+        compose.runOnIdle {
+            assertTrue(mountedViews().none())
+            active = true
+        }
+        assertNotSame(view, currentView())
+    }
+
+    @Test
     fun leavingPendingPreviewRetiresCallbacksBeforeStoppingTheLoad() {
         val view = showPreview()
         compose.runOnIdle {
@@ -101,7 +130,7 @@ class ArtifactPresentationViewerTest {
                         source = MediaPresentationSource(it),
                         description = "Slides",
                         modifier = Modifier,
-                        active = true,
+                        active = active,
                         animationScale = 0f,
                         chrome = ViewerPageChrome(startupLoading = true),
                     )
@@ -111,16 +140,17 @@ class ArtifactPresentationViewerTest {
         return currentView()
     }
 
-    private fun currentView() = compose.runOnIdle {
-        compose.activity.window.decorView.allViews.filterIsInstance<PresentationWebView>().single()
-    }
+    private fun mountedViews() =
+        compose.activity.window.decorView.allViews.filterIsInstance<PresentationWebView>()
 
-    private fun WebViewClient.certificateError(view: WebView) {
+    private fun currentView() = compose.runOnIdle { mountedViews().single() }
+
+    private fun WebViewClient.certificateError(view: WebView, address: String = url.toString()) {
         val handler = Shadow.newInstanceOf(SslErrorHandler::class.java)
         onReceivedSslError(
             view,
             handler,
-            SslError(SslError.SSL_UNTRUSTED, certificate, url.toString()),
+            SslError(SslError.SSL_UNTRUSTED, certificate, address),
         )
         assertTrue(Shadow.extract<PresentationSslHandlerShadow>(handler).cancelled)
     }
