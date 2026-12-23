@@ -1,11 +1,10 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityFileFixture
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.ComposeTestModels
 import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactSave
@@ -14,22 +13,15 @@ import ai.okou.android.artifacts.ChatArtifactSequence
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.rememberArtifactPreviewActions
-import ai.okou.android.desc
-import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
-import ai.okou.android.node
 import ai.okou.android.releaseLatches
 import ai.okou.android.setOkouContent
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.rememberWorkspaceNavigation
-import ai.okou.android.tag
+import ai.okou.android.testHistoryEvent
 import ai.okou.android.testPngBytes
-import ai.okou.android.text
-import ai.okou.android.waitExists
-import ai.okou.android.waitIdle
 import ai.okou.android.withViewModels
 import android.graphics.Color
-import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,7 +34,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
@@ -57,21 +48,15 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 private fun sentFileEvent(parts: String, id: String = "input", seq: Long = 1) =
-    HistoryEvent.decode(
-        historyEventWire(
-            id,
-            seq,
-            type = "input.prompt",
-            payload = """{"userMessage":{"version":1,"parts":[$parts]}}""",
-        ),
+    testHistoryEvent(
+        id,
+        seq,
+        type = "input.prompt",
+        payload = """{"userMessage":{"version":1,"parts":[$parts]}}""",
     )
 
 private fun pdfPart(id: String) =
@@ -121,16 +106,8 @@ internal class SentAttachmentSharingTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    application = TestOkouApplication::class,
-    qualifiers = "en-rUS-w360dp-h800dp-mdpi",
-)
-internal class SentAttachmentTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
+@Config(qualifiers = "en-rUS-w360dp-h800dp-mdpi")
+internal class SentAttachmentTest : ActivityFileFixture() {
     private val original = ChatAttachmentReference("original", "plan.v2.jpg", "image/jpeg")
     private val marked = ChatAttachmentReference("marked", "plan.v2.annotated.png", "image/png")
     private val part =
