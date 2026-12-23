@@ -541,6 +541,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
     private suspend fun Fixture.refreshDuringSend(
         model: ChatComposerModel,
         readFirst: Boolean,
+        whileReading: () -> Unit = {},
     ): EditableComposerDraft {
         holdSend(model)
         val reading = CompletableDeferred<Unit>()
@@ -552,6 +553,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
         try {
             model.open(target)
             reading.await()
+            whileReading()
             if (readFirst) {
                 releaseRead.countDown()
                 assertNotNull(model.awaitSync().entry(target).pending)
@@ -601,6 +603,95 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
         val draft = f.refreshDuringSend(model, readFirst = false)
         assertEquals("From Web", draft.text)
         assertTrue(f.api.requests.none { it.method == "PUT" || it.method == "PATCH" })
+    }
+
+    @Test
+    fun queuedRefreshReadsTheNewDraftBeforeClearingAnAcceptedSend() = check { f ->
+        f.api.drafts[path] = plainDraftDocument("Original")
+        val model = f.open()
+        model.awaitSync()
+        val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan")
+        val mention = ComposerInlineMention(0, artifact.title.length, artifact)
+        val newer = plainDraftDocument(artifact.title, mentions = listOf(mention))
+        val draft =
+            f.refreshDuringSend(model, readFirst = false) {
+                // The first GET has already captured the old body.
+                f.api.drafts[path] = newer
+                model.open(target)
+                runCurrent()
+            }
+        assertEquals(newer, draft.draftDocument())
+        assertEquals(newer, f.api.drafts[path])
+        assertTrue(f.api.requests.none { it.method == "PUT" || it.method == "PATCH" })
+    }
+
+    @Test
+    fun refreshDuringDebounceProtectsAnUnsupportedWebDraft() = check { f ->
+        val model = f.open()
+        model.awaitSync()
+        model.edit(target, "Keep locally")
+        model.awaitSync(ComposerSync.Saving)
+        val rich =
+            Json.parseToJsonElement(
+                    """{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Web","marks":["bold"]}]},"draftAttachments":null}""",
+                )
+                .jsonObject
+        f.api.drafts[path] = rich
+        val reading = CompletableDeferred<Unit>()
+        f.api.beforeDraftRead = { reading.complete(Unit) }
+        model.open(target)
+        reading.await()
+        val state =
+            model.uiState.first {
+                it.sync(target) != ComposerSync.Loading &&
+                    it.persistence == ComposerPersistence.Durable
+            }
+        assertEquals(ComposerSync.Unsupported, state.sync(target))
+        assertEquals(rich, f.api.drafts[path])
+        assertEquals("Keep locally", f.journal().drafts.getValue(target.key).text)
+        assertTrue(f.api.requests.none { it.method == "PATCH" })
+    }
+
+    @Test
+    fun queuedRefreshStillUsesTheReceiptOfAnInFlightSave() = check { f ->
+        val saved = syncSnapshot(5)
+        f.api.drafts[path] = JsonObject(plainDraftDocument("") + ("sync" to syncSnapshot(4)))
+        val writing = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        f.acceptSyncedDrafts(path) { body ->
+            val clearing = body["sent"] == JsonPrimitive(true)
+            val version = if (clearing) syncSnapshot(6) else saved
+            f.api.drafts[path] = JsonObject(body - "sent" + ("sync" to version))
+            if (!clearing) {
+                writing.complete(Unit)
+                check(release.await(15, TimeUnit.SECONDS))
+            }
+            version
+        }
+        val model = f.open()
+        model.awaitSync()
+        model.edit(target, "Original")
+        try {
+            writing.await()
+            model.send(target)
+            model.uiState.first {
+                it.entry(target).receipt?.disposition == TextDisposition.Accepted
+            }
+            model.open(target)
+            runCurrent()
+        } finally {
+            release.countDown()
+        }
+        val state = model.awaitSync(durable = true)
+        val draft = checkNotNull(state.draft(target))
+        assertFalse(draft.hasContent)
+        assertFalse(draft.needsSave)
+        val requests = f.api.requests.filter { it.requestUrl?.encodedPath == path }
+        assertEquals(listOf("GET", "PUT", "GET", "PUT"), requests.map { it.method })
+        val clear = requests.last().jsonBody()
+        assertEquals(JsonPrimitive(true), clear["sent"])
+        assertEquals(saved, clear["sync"])
+        assertEquals(syncSnapshot(6), draft.sync)
     }
 
     @Test

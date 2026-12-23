@@ -176,7 +176,9 @@ internal class ServerDraftSynchronizer(
         draftWork[target.key] = work
         work.job =
             connection.scope.launch {
-                fun current() = work.current()
+                // A queued refresh gets the next turn before any write or retry. An in-flight
+                // save still records its receipt as long as this worker owns the target.
+                fun canContinue() = work.current() && !work.refresh
                 try {
                     val session = session(target.key)
                     if (refresh || !session.readable) {
@@ -184,21 +186,21 @@ internal class ServerDraftSynchronizer(
                         session.readable = false
                         syncStatus(target.key, ComposerSync.Loading)
                         val document =
-                            ChatDependencyRetry().read(isCurrent = ::current) {
+                            ChatDependencyRetry().read(isCurrent = { work.current() }) {
                                 connection.service.composerDraft(target)
                             }
+                        currentCoroutineContext().ensureActive()
+                        if (!canContinue()) return@launch
                         val remote =
                             if (before?.structuredParts != null) document.structuredContent()
                             else document.editableContent()
-                        currentCoroutineContext().ensureActive()
-                        if (!current()) return@launch
                         if (remote == null) {
                             syncStatus(target.key, ComposerSync.Unsupported)
                             return@launch
                         }
                         applyRead(target, remote, document)
                     }
-                    while (current()) {
+                    while (canContinue()) {
                         val journal = state.value.journal ?: return@launch
                         val draft = journal.drafts[target.key] ?: break
                         val write =
@@ -227,12 +229,14 @@ internal class ServerDraftSynchronizer(
                         if (latest != draft) continue
                         val saved = store.load(identity)
                         currentCoroutineContext().ensureActive()
-                        if (!current()) return@launch
+                        if (!canContinue()) return@launch
                         if (state.value.journal?.drafts?.get(target.key) != draft) continue
                         if (!saved.durable || saved.journal.drafts[target.key] != draft)
                             throw IOException("Draft is not durable")
                         var failures = 0
-                        while (current() && state.value.journal?.drafts?.get(target.key) == draft) {
+                        while (
+                            canContinue() && state.value.journal?.drafts?.get(target.key) == draft
+                        ) {
                             try {
                                 if (!work.save(draft, attachments, write)) return@launch
                                 break
@@ -250,11 +254,11 @@ internal class ServerDraftSynchronizer(
                             }
                         }
                     }
-                    if (current()) syncStatus(target.key, ComposerSync.Saved)
+                    if (canContinue()) syncStatus(target.key, ComposerSync.Saved)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    if (current()) {
+                    if (work.current()) {
                         report(connection, error)
                         syncStatus(
                             target.key,
