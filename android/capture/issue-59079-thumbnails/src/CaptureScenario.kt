@@ -51,9 +51,7 @@ class CaptureScenario {
             replace(app::controlService, api.service)
             replace(app::realtimeService, realtime)
             auth.state.value = testAuthenticationState()
-            launchMainAndTrackReadyJobs()
             val nav = CaptureNavigation(instrumentation)
-            nav.await(app.pkgText("Personal chat")).click()
             fun action(label: String) =
                 app.pkgSelector().clickable(true).hasDescendant(By.desc(label))
             fun image(label: String) =
@@ -84,7 +82,14 @@ class CaptureScenario {
                 )
             }
             fun anchor() = nav.await(app.pkgText("All checks passed.")).visibleBounds.top
-            check(device.waitCondition { realtime.target.value?.runId == HISTORY_RUN })
+            // Finish navigation before streaming. Restore the device scale for the gallery.
+            device.withAnimatorScale(0f) {
+                launchMainAndTrackReadyJobs()
+                nav.await(app.pkgText("Personal chat")).click()
+                nav.await(app.pkgSelector().textContains("Show me the release reports."))
+                check(device.waitCondition { realtime.target.value?.runId == HISTORY_RUN })
+            }
+            stable()
             append(0, overview + "\n")
             image(first)
             stable()
