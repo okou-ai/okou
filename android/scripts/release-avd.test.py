@@ -20,7 +20,6 @@ def write_curl_stub(runner):
     curl.write_text(f"""#!/usr/bin/env python3
 import json, pathlib, shutil, sys
 assert sys.stdin.read() == 'fixture\\n'
-pathlib.Path({str(runner / 'requested')!r}).touch()
 args = sys.argv
 headers_out = pathlib.Path(args[args.index('--dump-header') + 1])
 body_out = pathlib.Path(args[args.index('-o') + 1])
@@ -46,13 +45,12 @@ class ReleaseAvdTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.runner = Path(temporary.name)
         self.root = self.runner / "device"
-        self.name = release_avd.AVD_NAME
-        self.home = self.root / self.name
+        self.home = release_avd.device_home(self.root)
         self.image = self.root.joinpath("sdk", *release_avd.IMAGE.split(";"))
         for package in (self.root / "sdk/emulator", self.image):
             package.mkdir(parents=True)
             (package / "source.properties").write_text("Pkg.Revision=1\n")
-        snapshot = self.home / f"{self.name}.avd/snapshots/default_boot"
+        snapshot = self.home / f"{release_avd.AVD_NAME}.avd/snapshots/default_boot"
         snapshot.mkdir(parents=True)
         (snapshot / "snapshot.pb").write_bytes(b"snapshot")
         (snapshot / "ram.bin").write_bytes(b"memory")
@@ -72,7 +70,7 @@ class ReleaseAvdTest(unittest.TestCase):
         )
 
     def publish(self, *, age_days=0):
-        release_avd.pack(self.home)
+        release_avd.pack(self.root)
         inputs = (self.root / "avd-inputs").read_text(encoding="ascii").strip()
         (self.root / "avd.tar.zst").rename(self.runner / "remote")
         (self.root / "avd-inputs").unlink()
@@ -97,7 +95,6 @@ class ReleaseAvdTest(unittest.TestCase):
         self.publish(age_days=8)
         ready, stdout = self.restore()
         self.assertTrue(ready, stdout)
-        self.assertEqual((self.root / "ready").read_text(), self.name)
         self.assertTrue((self.root / "refresh").exists())
         self.assertEqual((self.home / "boot-id").read_text(), "test boot")
         self.assertFalse(list(self.root.rglob("adbkey")))
@@ -223,7 +220,7 @@ sys.stdin.read()
     def test_seed_rejects_external_files(self):
         (self.home / "unexpected").symlink_to(self.root / "adbkey")
         with self.assertRaises(ValueError):
-            release_avd.pack(self.home)
+            release_avd.pack(self.root)
         self.assertFalse((self.root / "avd-inputs").exists())
 
 

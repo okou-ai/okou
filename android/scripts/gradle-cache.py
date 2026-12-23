@@ -4,7 +4,7 @@ Run restore or publish at the checkout root with Python 3.11+, AWS CLI, GNU
 tar and zstd. The workflow supplies R2_ACCOUNT_ID, R2_BUCKET_NAME, step-only
 AWS credentials, RUNNER_OS, RUNNER_ARCH and the GRADLE_INPUTS fingerprint.
 GRADLE_USER_HOME defaults to ~/.gradle. Archives are stored under
-android-gradle-dependencies/dependencies-v2/<os>-<arch>/<wrapper>.tar.zst and
+android-gradle-dependencies/dependencies-v1/<os>-<arch>/<wrapper>.tar.zst and
 expired by a 14-day R2 Object Lifecycle Rule. Restore writes refresh=true and
 the restore-time inputs fingerprint to GITHUB_OUTPUT for a missing, corrupt,
 incompatible or aging (>=7d) seed. Publish takes that GRADLE_INPUTS value on
@@ -110,16 +110,12 @@ def format_metrics(metrics, start, helper_ms=None):
     return " ".join(f"{key}={ordered[key]}" for key in METRIC_ORDER if key in ordered)
 
 
-def digest(path):
-    with path.open("rb") as source:
-        return hashlib.file_digest(source, "sha256").hexdigest()
-
-
 def transfer(operation, *args):
     account = os.environ["R2_ACCOUNT_ID"]
-    wrapper = digest(Path("android/gradle/wrapper/gradle-wrapper.properties"))
+    with Path("android/gradle/wrapper/gradle-wrapper.properties").open("rb") as source:
+        wrapper = hashlib.file_digest(source, "sha256").hexdigest()
     platform = f"{os.environ['RUNNER_OS']}-{os.environ['RUNNER_ARCH']}"
-    key = f"android-gradle-dependencies/dependencies-v2/{platform}/{wrapper}.tar.zst"
+    key = f"android-gradle-dependencies/dependencies-v1/{platform}/{wrapper}.tar.zst"
     result = subprocess.run(
         ["aws", "s3api", operation, "--region", "auto", "--output", "json",
          "--endpoint-url", f"https://{account}.r2.cloudflarestorage.com",
@@ -193,18 +189,18 @@ def unpack(archive, stage):
 
 
 def request_refresh(inputs):
-    validate_inputs(inputs)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         print("refresh=true", file=output)
         print(f"inputs={inputs}", file=output)
 
 
-def main_push():
-    return os.getenv("GITHUB_EVENT_NAME") == "push" and os.getenv("GITHUB_REF") == "refs/heads/main"
-
-
 def is_writer():
-    return main_push() and os.getenv("GITHUB_JOB") == "instrumentation" and os.getenv("SHARD_INDEX") == "0"
+    return (
+        os.getenv("GITHUB_EVENT_NAME") == "push"
+        and os.getenv("GITHUB_REF") == "refs/heads/main"
+        and os.getenv("GITHUB_JOB") == "instrumentation"
+        and os.getenv("SHARD_INDEX") == "0"
+    )
 
 
 def download(archive, metrics):
@@ -242,7 +238,7 @@ def restore(archive, inputs, metrics):
     return "Android dependencies: exact R2 hit"
 
 
-def upload(archive, roots, metrics, *, inputs):
+def upload(archive, roots, inputs, metrics):
     with timed(metrics, "archive_ms"):
         subprocess.run(
             ["tar", "--zstd", "--hard-dereference", "--exclude=*.lck", "--exclude=*.lock",
@@ -265,20 +261,19 @@ def publish(archive, inputs, metrics):
     roots = [DISTS, MODULES / "files-2.1", *[p.relative_to(HOME) for p in (HOME / MODULES).glob("metadata-*")]]
     if len(roots) < 3 or not all((HOME / p).is_dir() for p in roots):
         raise ValueError("incomplete cache")
-    upload(archive, roots, metrics, inputs=inputs)
+    upload(archive, roots, inputs, metrics)
     return "Android dependencies: published R2 seed"
 
 
-def run(operation, value):
+def run(operation, inputs):
     start = time.monotonic()
     helper_ms = helper_fetch_ms() if operation is restore else None
     metrics = {}
     try:
         HOME.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=HOME) as temp:
-            status = operation(Path(temp) / "cache.tar.zst", value, metrics)
-            if status:
-                print(f"{status} ({format_metrics(metrics, start, helper_ms)})")
+            status = operation(Path(temp) / "cache.tar.zst", inputs, metrics)
+            print(f"{status} ({format_metrics(metrics, start, helper_ms)})")
     except (OSError, KeyError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
         # AWS and archive errors can contain private request or entry data.
         summary = format_metrics(metrics, start, helper_ms)

@@ -328,7 +328,7 @@ def run(apk, artifacts, avd_home, version, *, seed=False, resume=False):
 def smoke(apk, artifacts, version, root):
     restored = False
     if root and (root / "ready").is_file():
-        home = release_avd.device_home(root, (root / "ready").read_text())
+        home = release_avd.device_home(root)
         try:
             run(apk, artifacts, home, version, resume=True)
             restored = True
@@ -349,10 +349,10 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, release_avd.terminate)
     root = Path(os.environ["OKOU_AVD_ROOT"]) if "OKOU_AVD_ROOT" in os.environ else None
     if sys.argv[1:] == ["--save-quick-boot"] and root:
-        home = release_avd.device_home(root, release_avd.AVD_NAME)
+        home = release_avd.device_home(root)
         home.mkdir(parents=True)
         run(None, root, home, None, seed=True)
-        release_avd.pack(home)
+        release_avd.pack(root)
     else:
         apk, artifacts, version = sys.argv[1:]
         smoke(Path(apk), Path(artifacts), version, root)

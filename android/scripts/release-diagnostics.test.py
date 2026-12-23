@@ -365,14 +365,15 @@ else:
             self.assertFalse((root / "cold-start").exists())
 
     def test_quick_boot_discards_stale_devices_but_never_retries_an_install_failure(self):
-        smoke = runpy.run_path(str(SCRIPTS / "release-smoke.py"))["smoke"]
+        module = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
+        smoke = module["smoke"]
         boot_id = "f2758ed9-e92a-428a-b842-3e88006fc801"
         for fault in ("none", "different boot", "installed"):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
-                home = root / "okou-release-smoke-restored"
+                home = module["release_avd"].device_home(root)
                 home.mkdir()
-                (root / "ready").write_text(home.name)
+                (root / "ready").write_text("ready")
                 (home / "boot-id").write_text("old" if fault == "different boot" else boot_id)
                 boots = []
                 installs = []

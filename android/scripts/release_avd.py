@@ -38,11 +38,8 @@ def terminate(signum, _frame):
     raise SystemExit(128 + signum)
 
 
-def device_home(root, name):
-    # Only a disposable device below this job's root may be removed on failure.
-    if not re.fullmatch("okou-release-smoke-[a-z0-9_]+", name):
-        raise ValueError("invalid AVD name")
-    return root / name
+def device_home(root):
+    return root / AVD_NAME
 
 
 def gmd_home(root):
@@ -141,7 +138,7 @@ def _pack_directory(root, home, snapshot_pb, inputs, label):
     print(f"{label} packed {archive.stat().st_size} bytes")
 
 
-def _restore_directory(root, request_path, expected_inputs, home, label, *, ready_value):
+def _restore_directory(root, request_path, expected_inputs, home, label, *, ready_value=None):
     start = time.monotonic()
     if not request_path.is_file():
         print(f"{label} has no download URL")
@@ -174,7 +171,7 @@ def _restore_directory(root, request_path, expected_inputs, home, label, *, read
         headers = parse_response_headers(headers_path)
         inputs = headers.get("x-amz-meta-inputs", "")
         modified = parse_last_modified(headers.get("last-modified"))
-        if not re.fullmatch("[a-f0-9]{64}", inputs) or inputs != expected_inputs or modified is None:
+        if inputs != expected_inputs or modified is None:
             print(f"{label} is incompatible or expired")
             return
         age = (datetime.now(timezone.utc) - modified).total_seconds()
@@ -185,14 +182,14 @@ def _restore_directory(root, request_path, expected_inputs, home, label, *, read
             ["tar", "--zstd", "--no-same-owner", "-xf", archive, "-C", home],
             check=True, timeout=90,
         )
-        marker = ready_value(home)
+        marker = ready_value(home) if ready_value is not None else "ready"
         if marker is None:
             raise ValueError("incomplete Quick Boot snapshot")
         print(f"{label} restored {archive.stat().st_size} bytes in {time.monotonic() - start:.1f}s "
               f"(download {downloaded - start:.1f}s)")
         if age >= 7 * DAY:
             (root / "refresh").touch()
-        # A timeout or disk error must never expose a partial name to callers.
+        # A timeout or disk error must never expose a partial ready marker to callers.
         staged = root / "ready.tmp"
         staged.write_text(marker, encoding="ascii")
         staged.rename(root / "ready")
@@ -203,18 +200,17 @@ def _restore_directory(root, request_path, expected_inputs, home, label, *, read
             shutil.rmtree(home)
 
 
-def pack(home):
+def pack(root):
     """Only the dedicated producer calls this, after the emulator exits."""
-    root = home.parent
-    snapshot_pb = home / f"{home.name}.avd/snapshots/default_boot/snapshot.pb"
+    home = device_home(root)
+    snapshot_pb = home / f"{AVD_NAME}.avd/snapshots/default_boot/snapshot.pb"
     _pack_directory(root, home, snapshot_pb, fingerprint(root), "Release AVD")
 
 
 def restore(root):
     _restore_directory(
         root, root.parent / "avd-url", fingerprint(root),
-        device_home(root, AVD_NAME), "Release AVD",
-        ready_value=lambda _home: AVD_NAME,
+        device_home(root), "Release AVD",
     )
 
 

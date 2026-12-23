@@ -93,7 +93,7 @@ class CacheTest(unittest.TestCase):
 
     def seed_path(self):
         wrapper = hashlib.sha256(self.wrapper.read_bytes()).hexdigest()
-        return (self.root / "store/dependencies-dev/android-gradle-dependencies/dependencies-v2/Linux-X64"
+        return (self.root / "store/dependencies-dev/android-gradle-dependencies/dependencies-v1/Linux-X64"
                 / f"{wrapper}.tar.zst")
 
     def seed(self):

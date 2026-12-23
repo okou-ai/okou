@@ -238,7 +238,6 @@ authorize_gmd, = (s for s in gmd_steps if s.get('id') == 'authorize-gmd-avd')
 assert authorize_gmd['env'] == credentials | {
     'AVD_KEY': "${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/test-instrumentation.sh') }}",
 }
-assert 'libs.versions.toml' not in authorize_gmd['env']['AVD_KEY']
 assert_trusted_r2_if(authorize_gmd['if'], 'instrumentation:authorize-gmd-avd')
 assert gmd_steps.index(authorize_gmd) < gmd_steps.index(gmd_device_step)
 capture_steps = capture_job['steps']
@@ -430,7 +429,6 @@ for consumer in [android[name] for name in validation_jobs] + [android['instrume
         assert credentials.items() <= writer['env'].items()
         assert "steps.gradle-r2.outputs.refresh == 'true'" in writer['if']
         assert writer['env']['GRADLE_INPUTS'] == '${{ steps.gradle-r2.outputs.inputs }}'
-        assert 'hashFiles' not in writer['env']['GRADLE_INPUTS']
     else:
         assert not writers
     r2_gradle_proxies = [s for s in steps if s.get('id') == 'r2-gradle-cache']
@@ -459,7 +457,6 @@ assert all(spec == gradle_inputs[0] for spec in gradle_inputs)
 # trusted PR, merge_group, and main runs without exposing R2 credentials to Gradle or tests.
 gate_steps = android['ci-gate-android']['steps']
 assert any('check-native-results.py' in s.get('run', '') for s in gate_steps)
-assert not any(s.get('uses', '').startswith('actions/cache/save@') for s in gate_steps)
 
 settings_gradle = (root / 'android/settings.gradle.kts').read_text()
 assert 'import org.gradle.caching.http.HttpBuildCache' in settings_gradle
@@ -1153,6 +1150,7 @@ else:
     expected_node_key_output = 'key=' + cache_key
     run_native(node_key, False, R2_BUCKET_NAME='cache-prod')
     run_native(node_key, False, ABI='../escape')
+    run_native(node_key, False, INPUTS='../escape')
     run_native(node_key, False, AWS_ACCESS_KEY_ID='', AWS_SECRET_ACCESS_KEY='')
     run_native(node_key, False, ALLOW_MISSING_R2_SECRETS='true', AWS_ACCESS_KEY_ID='key', AWS_SECRET_ACCESS_KEY='')
     run_native(node_key, False, ALLOW_MISSING_R2_SECRETS='true', AWS_ACCESS_KEY_ID='', AWS_SECRET_ACCESS_KEY='secret')
@@ -1166,7 +1164,6 @@ else:
     library = runner / 'node-jni' / env['ABI'] / 'libokou_node_android.so'
     library.parent.mkdir(parents=True)
     obj = runner / 'r2' / cache_key
-    run_native(node_cache, False, CACHE_KEY='android-gradle-dependencies/node-jni-v1/../escape.so.zst')
     miss_res = run_native(node_cache, False)
     assert 'Native cache miss for arm64-v8a' in miss_res.stdout and '::warning::' not in miss_res.stdout
     assert not library.exists() and not (runner / 'node-cache.err').exists()

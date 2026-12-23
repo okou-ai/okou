@@ -924,7 +924,7 @@ configuration. Only `arm64-v8a` libraries go into the Release APK.
 
 The four workflows cache each compressed library in the private R2 development
 bucket at `android-gradle-dependencies/node-jni-v1/<abi>-<inputs>.so.zst` under
-the existing 14-day lifecycle rule, keyed by ABI and build inputs (including
+the 14-day lifecycle rule, keyed by ABI and build inputs (including
 Cargo configuration files). Writable callers publish with `If-None-Match: *`
 for first-writer-wins immutability so PRs, merge groups, main pushes, captures
 and releases share built libraries across refs. A missing or expired object,
@@ -968,8 +968,8 @@ releases or configure FCM credentials.
 Android CI, capture runs and signed APK builds use the same private R2 bucket
 as Rust sccache. Cache steps use the existing repository variables
 `R2_ACCOUNT_ID`, `R2_USER_STORAGES_BUCKET_NAME` and secrets `R2_ACCESS_KEY_ID`,
-`R2_SECRET_ACCESS_KEY`. Gradle dependency archives are stored directly at
-`android-gradle-dependencies/dependencies-v2/<os>-<arch>/<wrapper-hash>.tar.zst`,
+`R2_SECRET_ACCESS_KEY`. Gradle dependency archives are stored at
+`android-gradle-dependencies/dependencies-v1/<os>-<arch>/<wrapper-hash>.tar.zst`,
 and the bucket expires objects under `android-gradle-dependencies/` after 14
 days via an R2 Object Lifecycle Rule. Gradle resolves additional dependencies
 online when build scripts change.
@@ -988,7 +988,7 @@ files (such as `android/.gradle/`) cannot trigger redundant refreshes. It
 validates the archive with the same checks as readers before uploading it with
 `inputs` object metadata via an atomic R2 `PutObject`.
 
-Readers download the wrapper-scoped seed directly from R2 and validate every
+Readers download the wrapper-scoped seed from R2 and validate every
 tar entry and zstd frame before unpacking into `~/.gradle`. When a seed's
 `inputs` metadata differs from the current `GRADLE_INPUTS`, restore still
 unpacks the compatible warm seed and schedules a refresh on main. When a seed is
@@ -1017,7 +1017,7 @@ from the repository root with GNU tar and zstd for offline transfer tests.
 [Android Capture](../.github/workflows/android-capture.yml) share per-entry Gradle
 Build Cache artifacts across `build`, `lint`, `build-test`, `instrumentation`,
 `release-smoke`, `play-bundle`, and `capture` in the development R2 bucket at
-`android-gradle-dependencies/gradle-cache-v1/<gradle-key>` under the existing
+`android-gradle-dependencies/gradle-cache-v1/<gradle-key>` under the
 14-day lifecycle prefix.
 
 `android/scripts/r2-ci-cache.py` runs under the same runner trust boundary as
@@ -1029,7 +1029,7 @@ cache pushes (`OKOU_GRADLE_REMOTE_CACHE_PUSH=false`, appended after
 `start-gradle-proxy`; the proxy itself stays unchanged). Both the proxy and
 `gmd-avd-v1` snapshot authorization start only when `commit_sha` is verified as
 an ancestor of `main` or the head of a non-Dependabot repository branch
-(unverified/fork targets fall back to pre-target read-only `dependencies-v2` and
+(unverified/fork targets fall back to pre-target read-only `dependencies-v1` and
 `node-jni-v1` restores that exit before target code executes, plus a cold managed
 device).
 `start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy

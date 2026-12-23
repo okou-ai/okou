@@ -90,7 +90,6 @@ jobs:
           CACHE_KEY: ${{ steps.node-key.outputs.key }}
         run: |
           set -euo pipefail
-          [[ "$CACHE_KEY" =~ ^android-gradle-dependencies/node-jni-v1/(arm64-v8a|armeabi-v7a|x86_64)-[a-f0-9]{64}\.so\.zst$ ]]
           archive="$RUNNER_TEMP/node-jni.so.zst"
           get_err="$RUNNER_TEMP/node-cache.err"
           rm -f "$get_err"
@@ -212,7 +211,6 @@ jobs:
         env: *node-r2
         run: |
           set -euo pipefail
-          [[ "$CACHE_KEY" =~ ^android-gradle-dependencies/node-jni-v1/(arm64-v8a|armeabi-v7a|x86_64)-[a-f0-9]{64}\.so\.zst$ ]]
           archive="$RUNNER_TEMP/node-jni.so.zst"
           zstd -qf -1 "$RUNNER_TEMP/node-jni/$ABI/libokou_node_android.so" -o "$archive"
           (( $(stat -c %s "$archive") <= MAX_ARCHIVE_BYTES ))

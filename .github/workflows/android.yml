@@ -389,7 +389,6 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
-
       - name: Refresh Android dependencies in R2
         id: publish-gradle
         if: matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gradle-r2.outputs.refresh == 'true'
