@@ -16,19 +16,8 @@ import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFeedbackTimeout
-import ai.okou.android.artifacts.InlineArtifactImages
-import ai.okou.android.chat.ChatAttachmentPicker
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.ChatComposerField
-import ai.okou.android.chat.ChatComposerModel
-import ai.okou.android.chat.ChatComposerTopInset
-import ai.okou.android.chat.ComposerDestination
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.ComposerWorkflowOverlay
 import ai.okou.android.chat.attachmentReferences
 import ai.okou.android.chat.chatTime
-import ai.okou.android.chat.composerDestinationHeadroom
-import ai.okou.android.chat.isBlankWebDraft
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadErrorRow
 import ai.okou.android.designsystem.foundations.LocalOkouColors
@@ -155,7 +144,6 @@ import androidx.compose.ui.unit.offset
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
 import kotlin.math.roundToInt
 
@@ -267,17 +255,13 @@ private const val PanelBias = 0.4f
 internal fun ForYouScreen(
     model: ForYouModel,
     stateInput: State<ForYouState>,
-    composer: ChatComposerModel,
-    attachmentPicker: ChatAttachmentPicker?,
     cardPositions: RecentPageState,
     editorState: RecentPageState,
     wide: Boolean,
-    compactEditor: Boolean,
-    workflowOverlay: ComposerWorkflowOverlay,
-    appBarHeight: Dp,
-    openUploadedAttachment: ((ChatAttachmentReference) -> Unit)?,
-    attachmentImages: InlineArtifactImages?,
     scene: ForYouScene,
+    hasDirectionInput: (String) -> Boolean,
+    attemptedOption: (String) -> String?,
+    directionEditor: @Composable (ForYouDirection, Boolean, Dp, Modifier, SnackbarHostState, (Boolean) -> Unit, (Boolean) -> Unit) -> Unit,
 ) {
     // Reading here keeps detail updates in this screen's recomposition scope.
     val state = stateInput.value
@@ -340,18 +324,8 @@ internal fun ForYouScreen(
     val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     // As iOS: beside the card an empty input folds back, one with words only lowers the keyboard.
     val collapse = {
-        val composerState = composer.uiState.value
-        val target = direction?.let {
-            ComposerTarget(threadId = it.chat?.id, suggestionId = it.cardId)
-        }
-        if (target != null) {
-            val entry = composerState.entry(target)
-            val empty =
-                entry.text.isBlankWebDraft() &&
-                    entry.pending == null &&
-                    composerState.mentions(target).isEmpty() &&
-                    composerState.attachments(target).isEmpty()
-            if (empty && !voiceBusy) model.closeDirection(target.suggestionId!!)
+        if (direction != null) {
+            if (!voiceBusy && !hasDirectionInput(direction.cardId)) model.closeDirection(direction.cardId)
             else {
                 focus.clearFocus()
                 keyboard?.hide()
@@ -403,7 +377,7 @@ internal fun ForYouScreen(
                                 model,
                                 state,
                                 front,
-                                composer,
+                                attemptedOption,
                                 room,
                                 inset,
                                 selected,
@@ -501,23 +475,18 @@ internal fun ForYouScreen(
                     if (written != null) {
                         editorState.Content(written.cardId) {
                             ForYouDirectionEditor(
-                                model,
-                                state,
-                                composer,
-                                attachmentPicker,
-                                written,
-                                open = direction != null,
-                                inset = inset,
-                                modifier = Modifier.heightIn(max = editorHeight),
-                                snackbar = snackbar,
-                                onOptionsFeedbackInOverlay = { feedbackInOptions = it },
-                                onVoiceBusy = { voiceBusy = it },
-                                compact = compactEditor,
-                                workflowOverlay = workflowOverlay,
-                                appBarHeight = appBarHeight,
-                                openUploadedAttachment = openUploadedAttachment,
-                                attachmentImages = attachmentImages,
-                            )
+                                state, written, direction != null, inset, Modifier.heightIn(max = editorHeight),
+                            ) { modifier ->
+                                directionEditor(
+                                    written,
+                                    direction != null,
+                                    inset,
+                                    modifier,
+                                    snackbar,
+                                    { feedbackInOptions = it },
+                                    { voiceBusy = it },
+                                )
+                            }
                         }
                     }
                 }
@@ -959,7 +928,7 @@ private fun ForYouCardBody(
     model: ForYouModel,
     state: ForYouState,
     card: ForYouCard,
-    composer: ChatComposerModel,
+    attemptedOption: (String) -> String?,
     room: ForYouRoom,
     inset: Dp,
     selected: Boolean,
@@ -1094,7 +1063,7 @@ private fun ForYouCardBody(
                             }
                         },
                         actions = {
-                            SuggestionDirections(state, card, composer, pendingOption) { option ->
+                            SuggestionDirections(state, card, attemptedOption, pendingOption) { option ->
                                 if (!direction) choose(option)
                             }
                         },
@@ -1187,16 +1156,15 @@ private fun ForYouParagraph(text: String, style: TextStyle = MaterialTheme.typog
 private fun SuggestionDirections(
     state: ForYouState,
     card: ForYouCard.Suggestion,
-    composer: ChatComposerModel,
+    attemptedOption: (String) -> String?,
     pendingOption: String?,
     choose: (ForYouOption) -> Unit,
 ) {
-    val composerState by composer.uiState.collectAsStateWithLifecycle()
-    val attempt = composerState.entry(ComposerTarget(suggestionId = card.id))
+    val attempt = attemptedOption(card.id)
     Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
         for (option in card.content.options) {
             if (
-                option.threadId in state.unavailableSources && attempt.suggestionOption != option.id
+                option.threadId in state.unavailableSources && attempt != option.id
             )
                 continue
             val sends = option.threadId == null
@@ -1307,28 +1275,13 @@ private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForY
  */
 @Composable
 private fun ForYouDirectionEditor(
-    model: ForYouModel,
     state: ForYouState,
-    composer: ChatComposerModel,
-    attachmentPicker: ChatAttachmentPicker?,
     direction: ForYouDirection,
     open: Boolean,
     inset: Dp,
     modifier: Modifier,
-    snackbar: SnackbarHostState,
-    onOptionsFeedbackInOverlay: (Boolean) -> Unit,
-    onVoiceBusy: (Boolean) -> Unit,
-    compact: Boolean,
-    workflowOverlay: ComposerWorkflowOverlay,
-    appBarHeight: Dp,
-    openUploadedAttachment: ((ChatAttachmentReference) -> Unit)?,
-    attachmentImages: InlineArtifactImages?,
+    editor: @Composable (Modifier) -> Unit,
 ) {
-    val composerState by composer.uiState.collectAsStateWithLifecycle()
-    val chat = direction.chat
-    val target = ComposerTarget(threadId = chat?.id, suggestionId = direction.cardId)
-    val entry = composerState.entry(target)
-    val pending = entry.pending != null
     val card = state.cards?.firstOrNull { it.id == direction.cardId } as? ForYouCard.Suggestion
     val files =
         remember(card) { card?.content?.customOption?.draft?.attachmentReferences().orEmpty() }
@@ -1345,45 +1298,7 @@ private fun ForYouDirectionEditor(
                 for (file in files) ForYouFileNote(file.filename)
             }
         }
-        ChatComposerField(
-            composer,
-            target,
-            modifier =
-                Modifier.weight(1f, fill = false)
-                    .padding(
-                        // The chip floats above the input's own top inset.
-                        top =
-                            if (chat == null) 0.dp
-                            else composerDestinationHeadroom() - ChatComposerTopInset,
-                    ),
-            sendAvailable =
-                open &&
-                    !state.busy &&
-                    (!entry.text.isBlankWebDraft() || composerState.mentions(target).isNotEmpty()),
-            attachmentPicker = attachmentPicker,
-            openUploadedAttachment = openUploadedAttachment,
-            attachmentImages = attachmentImages,
-            workflowOverlay = workflowOverlay,
-            appBarHeight = appBarHeight,
-            conversationSnackbar = snackbar,
-            onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,
-            inputLabel = R.string.for_you_note,
-            focusOnOpen = open,
-            editAvailable = open && !state.busy && !pending,
-            submitInPlace = { model.act(direction.cardId, ForYouAction.SendDirection(it)) },
-            compactForIme = compact,
-            sendDestination =
-                chat?.let {
-                    ComposerDestination(
-                        it.title?.takeIf(String::isNotBlank)
-                            ?: stringResource(UiR.string.composer_new),
-                        UiR.drawable.okou_ic_chat_bubble,
-                    )
-                },
-            hostDraftPreviewInRoute = true,
-            horizontalInset = inset,
-            onVoiceBusy = onVoiceBusy,
-        )
+        editor(Modifier.weight(1f, fill = false))
     }
 }
 

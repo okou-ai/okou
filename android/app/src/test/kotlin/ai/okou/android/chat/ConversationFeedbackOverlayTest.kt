@@ -591,7 +591,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                 threadId,
                 list,
                 feedback = feedback,
-                workflowOverlay = workflowOverlay,
+                workflowOpen = workflowOverlay?.open == true,
             )
         }
     }

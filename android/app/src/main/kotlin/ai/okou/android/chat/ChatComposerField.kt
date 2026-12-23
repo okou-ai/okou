@@ -320,6 +320,7 @@ internal fun ChatComposerField(
     followup: String? = null,
     onFollowupInserted: () -> Unit = {},
     beforeSend: () -> Unit = {},
+    isCurrentDestination: () -> Boolean = { true },
     sendAvailable: Boolean = true,
     workspacePreparing: Boolean = false,
     defaultModel: DefaultModelSettings? = null,
@@ -890,13 +891,28 @@ internal fun ChatComposerField(
             latestActiveInput.select(resetSelection)
         }
     }
-    fun canRequestSend(current: ComposerState): Boolean = sendAvailable && current.canSend(target)
     val haptics = rememberOkouHaptics()
     val sendMotion = LocalSendMotion.current.takeIf { submitInPlace == null }
-    fun send(skip: AttachmentSkip?): Boolean {
+    // A retained editor can outlive its page or acquire a different draft on first send.
+    // Invalidate callbacks from the previous visit even if the same page becomes active again.
+    val sendVisit =
+        remember(model, target, draftKey, resumed, sendAvailable) {
+            mutableStateOf(resumed && sendAvailable)
+        }
+    DisposableEffect(sendVisit) { onDispose { sendVisit.value = false } }
+
+    fun send(skip: AttachmentSkip?, askToSkip: Boolean = false): Boolean {
+        if (!sendVisit.value || !isCurrentDestination()) return false
         synchronizeAll()
         val current = model.uiState.value
-        if (!canRequestSend(current) || current.attachmentSkip(target) != skip) return false
+        if (current.draftKey(target) != draftKey || !current.canSend(target)) return false
+        val failed = current.attachmentSkip(target)
+        if (failed != skip) {
+            if (askToSkip && failed != null) {
+                attachmentConfirmation = AttachmentSendConfirmation(failed, imeVisible)
+            }
+            return false
+        }
         sendMotion?.takeOff(
             plainText = state.attachments.isEmpty() && mentions.isEmpty() && !state.hasFeedback,
             opensConversation = target.threadId == null,
@@ -1592,15 +1608,7 @@ internal fun ChatComposerField(
                                         }
                                     }
                                     ComposerPrimaryRole.Send -> {
-                                        synchronizeAll()
-                                        val current = model.uiState.value
-                                        if (canRequestSend(current)) {
-                                            val skip = current.attachmentSkip(target)
-                                            if (skip == null) send(null)
-                                            else
-                                                attachmentConfirmation =
-                                                    AttachmentSendConfirmation(skip, imeVisible)
-                                        }
+                                        send(null, askToSkip = true)
                                     }
                                 }
                             },

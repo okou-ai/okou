@@ -2,8 +2,9 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
-import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.ComposerMessagePreview
+import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationFindTarget
@@ -110,12 +111,38 @@ internal data class WorkspaceConversationSession(
 }
 
 @Composable
+internal fun rememberConversationPreviews(
+    input: State<ComposerState>?,
+    threadId: String,
+): List<ComposerMessagePreview> {
+    val previews by
+        remember(input, threadId) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                input?.value?.messagesFor(threadId).orEmpty()
+            }
+        }
+    return previews
+}
+
+@Composable
 internal fun WorkspaceConversationSession.runPresentation(
-    composer: ChatComposerModel?,
-): ConversationRunControls? =
-    if (runControlModel != null && runHistory != null && controlThreadId != null) {
-        conversationRunControls(runControlModel, runHistory, controlThreadId, composer)
-    } else null
+    input: State<ComposerState>?,
+): ConversationRunControls? {
+    if (runControlModel == null || runHistory == null || controlThreadId == null) return null
+    val recoveryInProgress by
+        remember(input, controlThreadId) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                input?.value?.recovering?.keys?.any { it.threadId == controlThreadId } == true
+            }
+        }
+    return conversationRunControls(
+        runControlModel,
+        runHistory,
+        controlThreadId,
+        rememberConversationPreviews(input, controlThreadId),
+        recoveryInProgress,
+    )
+}
 
 @Composable
 internal fun rememberWorkspaceConversationSession(

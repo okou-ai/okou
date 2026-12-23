@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.OkouComposerSurfaceDefaults
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModelProvider
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -53,6 +55,42 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
+    @Test
+    @Config(qualifiers = "en-rUS-w1200dp-h800dp")
+    fun switchingBetweenChatAndItsDirectionKeepsBothDraftsAndIgnoresTheDepartingSend() {
+        openDirection()
+        input.performTextInput("Card note")
+        val chat = tag("chat_$CHAT_PERSONAL")
+        chat.performClick()
+        waitDesc(str(R.string.composer_message))
+        input.performTextInput("Chat draft")
+
+        val openCard =
+            checkNotNull(
+                tag("for_you_entry").fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+            )
+        val oldSend =
+            checkNotNull(
+                send.assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+            )
+        // The list can switch the target before the old editor has recomposed.
+        compose.runOnIdle {
+            assertTrue(openCard())
+            assertTrue(oldSend())
+        }
+        awaitDestination("Personal chat")
+        input.assertTextContains("Card note")
+        send.assertIsEnabled().performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+
+        chat.performClick()
+        waitDesc(str(R.string.composer_message))
+        input.assertTextContains("Chat draft")
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
+        assertEquals("Card note", accepted.string("prompt"))
+    }
+
     @Test
     fun directionCanSendAChatReferenceWithoutOtherText() {
         openDirection()
@@ -335,7 +373,12 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
             tag("chat-options-files").assertIsDisplayed()
             compose.runOnIdle {
                 val model = forYouModel()
-                model.act(FIRST_SUGGESTION, ForYouAction.SendDirection(null))
+                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+                val composer = checkNotNull(session.uiState.value.ready).composer
+                model.act(
+                    FIRST_SUGGESTION,
+                    ForYouAction.SendDirection(composer.directionSubmission(null)),
+                )
                 assertTrue(model.state.value.busy)
             }
             waitUntilMainIdle { submissionGate.started.count == 0L }

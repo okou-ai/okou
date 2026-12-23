@@ -637,7 +637,7 @@ internal fun WorkspaceConversationSubpageHost(
             if (!state.expandedCode) {
                 fullCodeReader(
                     checkNotNull(models.history),
-                    session.runPresentation(models.composer)?.presentation,
+                    session.runPresentation(models.composerInput)?.presentation,
                     page.visit,
                     listWidth != null,
                 )
@@ -983,24 +983,46 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             val forYou = models.forYou
             val forYouState = models.forYouState
             val composer = models.composer
-            if (forYou != null && forYouState != null && composer != null && forYouScene != null) {
+            if (forYou != null && forYouState != null && forYouScene != null) {
                 ForYouScreen(
                     forYou,
                     forYouState,
-                    composer,
-                    frame.attachmentPicker,
                     chrome.forYouPositions,
                     editorState = chrome.forYouEditorState,
                     wide = listWidth != null,
-                    compactEditor = detailBarMetrics.compactForYouEditor,
-                    workflowOverlay = chrome.workflowOverlay,
-                    appBarHeight =
-                        if (detailBarMetrics.compactForYouEditor) 0.dp
-                        else detailBarMetrics.appBarHeight,
-                    openUploadedAttachment = frame.openComposerAttachment,
-                    attachmentImages = models.chatArtifacts?.inlineImages,
                     scene = forYouScene,
-                )
+                    hasDirectionInput = { cardId -> composer?.hasDirectionInput(cardId) == true },
+                    attemptedOption = { cardId ->
+                        models.composerInput
+                            ?.value
+                            ?.entry(ComposerTarget(suggestionId = cardId))
+                            ?.suggestionOption
+                    },
+                ) { direction, open, inset, modifier, snackbar, feedback, onVoiceBusy ->
+                    if (composer != null) {
+                        WorkspaceForYouEditor(
+                            model = forYou,
+                            busy = forYouState.value.busy,
+                            isCurrentDestination = { state.forYouVisible },
+                            composer = composer,
+                            attachmentPicker = frame.attachmentPicker,
+                            direction = direction,
+                            open = open,
+                            inset = inset,
+                            onVoiceBusy = onVoiceBusy,
+                            modifier = modifier,
+                            snackbar = snackbar,
+                            onOptionsFeedbackInOverlay = feedback,
+                            compact = detailBarMetrics.compactForYouEditor,
+                            workflowOverlay = chrome.workflowOverlay,
+                            appBarHeight =
+                                if (detailBarMetrics.compactForYouEditor) 0.dp
+                                else detailBarMetrics.appBarHeight,
+                            openUploadedAttachment = frame.openComposerAttachment,
+                            attachmentImages = models.chatArtifacts?.inlineImages,
+                        )
+                    }
+                }
             }
             return@detail
         }
@@ -1238,18 +1260,28 @@ private fun WorkspaceConversationTranscriptHost(
                             onLaunch = { state.platform.cancelNotificationRouting() },
                         )
                     }
+                val controls =
+                    if (currentMain) session.runPresentation(models.composerInput) else null
                 ConversationRoute(
                     history,
                     threadId,
                     models.listState,
                     Modifier.fillMaxSize(),
                     visible = LocalDestinationInteractive.current,
-                    composer = composer,
+                    localMessages =
+                        if (controls == null)
+                            rememberConversationPreviews(models.composerInput, threadId)
+                        else emptyList(),
+                    isForkOpen = { composer?.replyFork != null },
+                    onRetryRejectedSend =
+                        composer?.let { model ->
+                            { eventId -> model.retryRejectedSend(threadId, eventId) }
+                        },
                     historyAvailable =
                         if (chatTarget == null) session.provisionalChat != null
                         else if (currentMain) !session.awaitingCreatedChat else pageThread != null,
-                    controls = if (currentMain) session.runPresentation(composer) else null,
-                    workflowOverlay = chrome.workflowOverlay,
+                    controls = controls,
+                    workflowOpen = chrome.workflowOverlay.open,
                     feedback =
                         session.conversationSnackbar.takeIf {
                             session.visibleConversationId == threadId &&
@@ -1490,6 +1522,13 @@ private fun WorkspaceConversationBottomBar(
                     followup = followup,
                     onFollowupInserted = onFollowupInserted,
                     conversationLink = LocalConversationComposerLink.current,
+                    isCurrentDestination = {
+                        currentMain &&
+                            state.target == frame.target &&
+                            session.detailPaneVisible &&
+                            session.activeShare == null &&
+                            composer.replyFork == null
+                    },
                     beforeSend = {
                         if (session.wideWelcome) {
                             actions.startNewChat(null, resetDestination = false)

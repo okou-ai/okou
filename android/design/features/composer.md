@@ -557,6 +557,11 @@ clipboard/drag grants survive slow uploads or cold start).
 
 ## Send and queue
 
+Only the active editor can start a send. A tap or confirmation from a covered,
+departing or replaced editor cannot send the draft now on screen. Returning to
+a draft keeps its unsent content. Leaving after submission lets that send
+finish for its original destination.
+
 On `Send`, freeze target, body, and attachments into a pending end-aligned user
 bubble with a `14dp` `OnSurfaceVariant` circular spinner (`Sending…`, static arc at
 reduced motion) in a `16dp` outer-start slot (`8dp` gap, on the bubble's
@@ -645,6 +650,9 @@ failure).
   Scroll with an accessibility action during a reload and check that late
   results preserve the new position.
 
+- Switch between a conversation and a For You direction with unsent text.
+  Verify each draft on return, including after covering the editor, and
+  confirm that only a fresh Send from the active editor submits it.
 - Check chart-only, multiple charts, edit, clear, switching and reopen.
   Verify no shared draft write for choices alone and no choices in body
   saves, including during a late read or write. Check accepted and rejected
