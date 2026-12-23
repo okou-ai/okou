@@ -2,7 +2,7 @@ import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builti
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
 import { findAction } from "./connector-integrations-test-helpers.ts";
@@ -86,4 +86,43 @@ test("built-in template shelves load on demand with two-row skeletons and stay r
   ).resolves.toBeInTheDocument();
   expect(loadedPresentationShelf).not.toHaveAttribute("aria-busy");
   expect(countSkeletons(loadedPresentationShelf)).toBe(0);
+});
+
+test("A failed built-in catalog can be retried in the same session without losing the draft", async () => {
+  const catalog = buildBuiltinTemplatesResponse();
+  let reads = 0;
+  context.mocks.api(builtinTemplatesContract.get, ({ respond }) => {
+    reads += 1;
+    if (reads === 1) {
+      return respond(500, {
+        error: {
+          code: "REQUEST_FAILED",
+          message: "The catalog is temporarily unavailable",
+        },
+      });
+    }
+    return respond(200, catalog);
+  });
+  await setupPage({ context, host: "app.okou.ai", path: "/" });
+  const editor = await screen.findByLabelText("Message");
+  await fill(editor, "Keep this brief.");
+  await clickComposerAddMenuItem("Create");
+  const shelf = await screen.findByRole("group", {
+    name: "Presentation templates",
+  });
+  const retry = await findAction("button", "Retry", shelf);
+  expect(reads).toBe(1);
+  click(retry);
+  const slides = catalog.presentations.find((item) => {
+    return Object.keys(item.cardPreviewImagesByTheme).length > 0;
+  });
+  await expect(
+    findAction("button", slides!.title),
+  ).resolves.toBeInTheDocument();
+  expect(retry).not.toBeInTheDocument();
+  const types = await screen.findByRole("tablist", { name: "Create" });
+  click(await within(types).findByText("Document"));
+  await findAction("button", `Use template ${catalog.documents[0]!.title}`);
+  expect(editor).toHaveTextContent("Keep this brief.");
+  expect(reads).toBe(2);
 });

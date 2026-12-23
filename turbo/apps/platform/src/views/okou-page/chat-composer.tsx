@@ -3,6 +3,7 @@ import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 
+import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
 
@@ -1774,6 +1775,7 @@ export function ComposerPresentationRecommendations({
       aria-label={label}
       aria-busy={isLoading || undefined}
     >
+      <BuiltinTemplateError />
       <TemplateCategoryFilter
         page={page}
         label={t(($) => {

@@ -1,4 +1,4 @@
-import { computed } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { builtinTemplatesContract } from "@okouai/api-contracts/client/builtin-templates";
 import type {
   BuiltinDocumentTemplateItem,
@@ -8,7 +8,7 @@ import type {
   BuiltinWebsiteTemplateItem,
   BuiltinWorkflowTemplateItem,
 } from "@okouai/api-contracts/contracts/builtin-templates";
-import { accept } from "../../lib/accept.ts";
+import { acceptRootRead } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 
@@ -85,14 +85,23 @@ export function createBuiltinTemplateCatalog(
   };
 }
 
+const catalogRevision$ = state(0);
+
+export const retryBuiltinTemplateCatalog$ = command(({ set }) => {
+  set(catalogRevision$, (revision) => {
+    return revision + 1;
+  });
+});
+
 /** Curated built-in template catalogs for the signed-in session. */
 export const builtinTemplateCatalog$ = computed(
   async (get): Promise<BuiltinTemplateCatalog> => {
     get(authenticatedSessionKey$);
+    get(catalogRevision$);
     const client = get(apiClient$)(builtinTemplatesContract, {
       apiBase: "api",
     });
-    const result = await accept(client.get(), [200]);
+    const result = await acceptRootRead(client.get, [200]);
     return createBuiltinTemplateCatalog(result.body);
   },
 );

@@ -3,6 +3,7 @@ import { useGet, useSet } from "ccstate-react";
 import { ArrowUpRight, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { BuiltinWebsiteTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
+import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import { websitePreview } from "./composer-template-catalog.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
@@ -95,14 +96,7 @@ export function ComposerWebsiteExamples({
                   })}
                 </div>
               ) : catalog === null ? (
-                <p
-                  role="status"
-                  className="py-8 text-center text-sm text-muted-foreground"
-                >
-                  {t(($) => {
-                    return $.templates.loadFailed;
-                  })}
-                </p>
+                <BuiltinTemplateError />
               ) : matches.length === 0 && page ? (
                 <TemplateSearchEmpty message={copy.empty} />
               ) : matches.length === 0 ? (

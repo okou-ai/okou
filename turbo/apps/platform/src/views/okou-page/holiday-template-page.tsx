@@ -12,6 +12,7 @@ import { websitePreview } from "./composer-template-catalog.ts";
 import { SearchField } from "./search-field.tsx";
 import { TemplateSearchEmpty } from "./template-category-filter.tsx";
 import { matchesTemplateQuery } from "./template-search.ts";
+import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 
 const holidayBanner = platformStaticAssetUrl(
@@ -130,11 +131,7 @@ export function HolidayTemplatePage({
           isLoading={isLoading}
         />
       ) : catalog === null ? (
-        <TemplateSearchEmpty
-          message={t(($) => {
-            return $.templates.loadFailed;
-          })}
-        />
+        <BuiltinTemplateError />
       ) : websites.length > 0 ? (
         <TemplateSearchEmpty />
       ) : (
