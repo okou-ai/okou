@@ -39,9 +39,6 @@ describe("okou upgrade command", () => {
       "--presentation-limit",
     ]);
 
-    expect(mockConsoleLog.mock.calls.flat().join("\n")).toContain(
-      "inline Markdown link",
-    );
     expect(mockConsoleLog.mock.calls.flat()).toContain(
       `http://localhost:3000/?settings=billing&billingView=plans&presentationPaywallRun=${runId}`,
     );

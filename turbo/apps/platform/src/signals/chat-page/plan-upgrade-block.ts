@@ -23,32 +23,34 @@ type PlanUpgradeCardSignalsRegistry = CardSignalsRegistry<
   PlanUpgradeSignals
 >;
 
-function isPlansUrl(url: URL): boolean {
-  return (
-    url.pathname === "/" &&
-    url.searchParams.get("settings") === "billing" &&
-    url.searchParams.get("billingView") === "plans"
+function planUpgradeKind({ url }: TrustedPlatformLink) {
+  if (
+    url.pathname !== "/" ||
+    url.searchParams.get("settings") !== "billing" ||
+    url.searchParams.get("billingView") !== "plans"
+  ) {
+    return null;
+  }
+
+  const run = uuid().safeParse(
+    url.searchParams.get(PRESENTATION_PAYWALL_RUN_PARAM),
   );
+  return run.success ? "presentation" : "general";
 }
 
-function presentationRunId(url: URL): string | undefined {
-  return uuid().safeParse(url.searchParams.get(PRESENTATION_PAYWALL_RUN_PARAM))
-    .data;
-}
-
-export function presentationUpgradeRunId(href: string): string | undefined {
+export function isPresentationUpgradeLink(href: string): boolean {
   if (!href.includes(PRESENTATION_PAYWALL_RUN_PARAM)) {
-    return undefined;
+    return false;
   }
   const link = parseTrustedPlatformLink(href);
-  return link && isPlansUrl(link.url) ? presentationRunId(link.url) : undefined;
+  return link !== null && planUpgradeKind(link) === "presentation";
 }
 
-export function parsePlanUpgradeUrl({
-  url,
-}: TrustedPlatformLink): PlanUpgradeDescriptor | null {
-  // Leave the assistant's presentation upgrade link in the sentence it wrote.
-  return isPlansUrl(url) && !presentationRunId(url)
+export function parsePlanUpgradeUrl(
+  link: TrustedPlatformLink,
+): PlanUpgradeDescriptor | null {
+  // Presentation limits keep the original link in the chat message.
+  return planUpgradeKind(link) === "general"
     ? { href: "/?settings=billing&billingView=plans" }
     : null;
 }

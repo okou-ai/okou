@@ -39,7 +39,7 @@ import {
   openThreadMailDraft$,
 } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { presentationUpgradeRunId } from "../../signals/chat-page/plan-upgrade-block.ts";
+import { isPresentationUpgradeLink } from "../../signals/chat-page/plan-upgrade-block.ts";
 import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { browserExactDateTimeFormat$ } from "../../signals/locale-formatters.ts";
@@ -390,7 +390,7 @@ function MediaLink({
 }: MediaLinkProps) {
   const openMailDraft = useSet(openThreadMailDraft$);
   const card = rest.node?.data?.card;
-  if (!card && href && presentationUpgradeRunId(href)) {
+  if (!card && href && isPresentationUpgradeLink(href)) {
     return (
       <PresentationUpgradeLink href={href} {...rest}>
         {children}

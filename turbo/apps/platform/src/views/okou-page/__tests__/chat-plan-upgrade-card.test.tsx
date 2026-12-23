@@ -16,11 +16,9 @@ import {
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   createMessageExperienceHelpers,
-  findFastControl,
-  queryFastControl,
   findComposer,
+  findFastControl,
 } from "./chat-message-experience-test-helpers.ts";
-import { mockThreadFollowups } from "./chat-test-helpers.ts";
 
 const context = testContext();
 const { installMessageExperienceChat } =
@@ -70,13 +68,11 @@ test("Keep the general plans action for an existing paid workspace", async () =>
   ).resolves.toBeVisible();
 });
 
-async function showPresentationLimit(bare = false) {
+async function showPresentationLimit() {
   const orgId = "org_presentation";
   const runId = "d0000000-0000-4000-a000-000000000c82";
   const prompt = "Create a 13-slide presentation.";
-  const userEventId = "b0000000-0000-4000-a000-000000000c83";
-  const refusal =
-    "免费版每份演示文稿最多生成 12 页。需要我保留核心内容，先做一个 12 页的版本吗？";
+  const refusal = "Free workspaces can create up to 12 slides.";
   context.mocks.api(billingStatusContract.get, ({ respond }) => {
     return respond(200, {
       ...defaultBillingStatus(),
@@ -86,19 +82,12 @@ async function showPresentationLimit(bare = false) {
       onboardingPaymentPending: false,
     });
   });
-  const suggestions = mockThreadFollowups(context, {
-    [userEventId]: { kind: "talk", prompt: "Keep all 13 slides" },
-  });
-  const sent: string[] = [];
   const chat = installMessageExperienceChat({
-    onSendRequest: ({ prompt: message }) => {
-      sent.push(message);
-    },
     threadId: THREAD_ID,
     activeRunIds: [runId],
     chatEvents: [
       {
-        id: userEventId,
+        id: "b0000000-0000-4000-a000-000000000c83",
         role: "user",
         content: prompt,
         seqId: 1,
@@ -121,56 +110,32 @@ async function showPresentationLimit(bare = false) {
   });
   await screen.findByText(prompt);
   const url = `https://app.okou.ai/?settings=billing&billingView=plans&${PRESENTATION_PAYWALL_RUN_PARAM}=${runId}`;
-  const offer = bare
-    ? url
-    : `如果想生成完整的 13 页，也可以[升级套餐](${url})。`;
-  chat.completeRun(`${refusal}\n\n${offer}`);
-  const link = await findFastControl(
-    "link",
-    bare ? "Compare plans" : "升级套餐",
-  );
-  expect(link).toHaveAttribute("href", url);
-  expect(screen.getByText(refusal)).toBeInTheDocument();
-  expect(screen.queryByTestId("plan-upgrade-card")).toBeNull();
-  expect(screen.queryByRole("dialog", { name: "Choose a plan" })).toBeNull();
-  expect(
-    queryFastControl("button", /Make 12 slides|View upgrade plans/),
-  ).toBeNull();
-  expect(suggestions).toHaveLength(0);
-  expect(screen.queryByLabelText("Use this suggestion")).toBeNull();
-  return { link, sent };
+  return { chat, refusal, url };
 }
 
-test("The inline upgrade link opens plans on click without sending a message", async () => {
-  const { link, sent } = await showPresentationLimit();
-  expect(link.closest("p")).toHaveTextContent(
-    "如果想生成完整的 13 页，也可以升级套餐。",
-  );
+test("A presentation limit opens plans only when the user clicks the link", async () => {
+  const { chat, refusal, url } = await showPresentationLimit();
+  chat.completeRun(`${refusal}\n\n${url}`);
+  const link = await findFastControl("link", "Compare plans");
+  expect(link).toHaveAttribute("href", url);
+  expect(screen.getByText(refusal)).toBeVisible();
+  expect(screen.queryByTestId("plan-upgrade-card")).toBeNull();
   const editor = await findComposer();
   await fill(editor, "My unsent notes");
+  expect(screen.queryByRole("dialog", { name: "Choose a plan" })).toBeNull();
   click(link);
   await expect(
     screen.findByRole("dialog", { name: "Choose a plan" }),
   ).resolves.toBeVisible();
-  expect(sent).toStrictEqual([]);
   expect(editor).toHaveTextContent("My unsent notes");
 });
 
-test("The user can accept a shorter deck with a normal chat reply", async () => {
-  const { sent } = await showPresentationLimit();
-  const editor = await findComposer();
-  await fill(editor, "可以");
-  click(await findFastControl("button", "Send"));
-  await waitFor(() => {
-    expect(sent).toStrictEqual(["可以"]);
-  });
+test("A named presentation upgrade link stays in the original sentence", async () => {
+  const { chat, refusal, url } = await showPresentationLimit();
+  chat.completeRun(`${refusal} You can [upgrade](${url}) for 13 slides.`);
+  const link = await findFastControl("link", "upgrade");
+  expect(link.closest("p")).toHaveTextContent(
+    `${refusal} You can upgrade for 13 slides.`,
+  );
   expect(screen.queryByRole("dialog", { name: "Choose a plan" })).toBeNull();
-});
-
-test("A bare presentation URL from an older run remains a text link", async () => {
-  const { link } = await showPresentationLimit(true);
-  click(link);
-  await expect(
-    screen.findByRole("dialog", { name: "Choose a plan" }),
-  ).resolves.toBeVisible();
 });

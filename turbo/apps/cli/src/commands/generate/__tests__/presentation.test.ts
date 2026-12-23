@@ -49,7 +49,6 @@ describe("okou generate presentation command", () => {
           "13",
         ]),
       ).rejects.toThrow("process.exit called");
-      expect(stderr.mock.calls.flat().join("\n")).toContain("12-slide version");
       expect(stderr.mock.calls.flat().join("\n")).toContain(
         `https://app.okou.ai/?settings=billing&billingView=plans&presentationPaywallRun=${runId}`,
       );

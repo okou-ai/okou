@@ -1,7 +1,5 @@
 import type { ChatThreadFollowupResponse } from "@okouai/api-contracts/contracts/chat-thread-followup";
 import type { LastThreadRunFollowup } from "@okouai/db/jsonb-contracts/chat-thread";
-import { FREE_PRESENTATION_SLIDE_LIMIT } from "@okouai/core/presentation-generation-instructions";
-import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
   chatEventRunlessInputPredicate,
@@ -131,7 +129,6 @@ const loadFollowup$ = command(
         readonly kind: "generate";
         readonly runId: string;
         readonly completedSeqId: number;
-        readonly presentationSlideLimit: number | null;
       }
   > => {
     const turn = followupTurn(request);
@@ -141,10 +138,8 @@ const loadFollowup$ = command(
         completedSeqId: turn.completedSeqId,
         lastRunId: meta.lastRunId,
         followup: meta.followup,
-        planKey: orgPlanEntitlements.planKey,
       })
       .from(turn)
-      .leftJoin(orgPlanEntitlements, eq(orgPlanEntitlements.orgId, turn.orgId))
       .leftJoin(meta, eq(meta.chatThreadId, turn.threadId));
     signal.throwIfAborted();
     if (!row) {
@@ -158,21 +153,10 @@ const loadFollowup$ = command(
     ) {
       return emptyResponse(request.userEventId, "ineligible");
     }
-    const presentationSlideLimit =
-      row.planKey === "limited-free-1" ? FREE_PRESENTATION_SLIDE_LIMIT : null;
     if (followup?.runId === runId) {
-      // A paid workspace may have downgraded since the suggestion was saved.
-      if (
-        presentationSlideLimit !== null &&
-        followup.result.kind === "generate" &&
-        followup.result.generationType === "presentation" &&
-        followup.presentationSlideLimit !== presentationSlideLimit
-      ) {
-        return emptyResponse(request.userEventId, "unavailable");
-      }
       return storedResponse(request.userEventId, followup.result);
     }
-    return { kind: "generate", runId, completedSeqId, presentationSlideLimit };
+    return { kind: "generate", runId, completedSeqId };
   },
 );
 
@@ -205,11 +189,7 @@ export const requestChatThreadFollowup$ = command(
     signal.throwIfAborted();
     const outcome = await generateChatThreadFollowupFromContext(
       key,
-      {
-        context,
-        threadId: request.threadId,
-        presentationSlideLimit: turn.presentationSlideLimit,
-      },
+      { context, threadId: request.threadId },
       signal,
     );
     signal.throwIfAborted();
@@ -222,11 +202,6 @@ export const requestChatThreadFollowup$ = command(
     const followup: LastThreadRunFollowup = {
       runId: turn.runId,
       result: outcome.kind === "none" ? outcome : outcome.followup,
-      ...(turn.presentationSlideLimit !== null &&
-      outcome.kind === "followup" &&
-      outcome.followup.generationType === "presentation"
-        ? { presentationSlideLimit: turn.presentationSlideLimit }
-        : {}),
     };
     const db = set(writeDb$);
     const current = followupTurn(request);
