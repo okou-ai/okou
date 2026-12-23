@@ -36,7 +36,7 @@ import { isOrgTier, type OrgTier } from "@okouai/api-contracts/contracts/orgs";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
-import { accept } from "../../lib/accept.ts";
+import { accept, acceptRootRead } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { capturePresentationCheckoutReturn$ } from "./presentation-checkout-return.ts";
@@ -351,7 +351,7 @@ export const billingStatusAsync$ = computed(async (get) => {
   get(billingReload$);
   get(accountMenuBillingStatusReload$);
   const client = get(apiClient$)(billingStatusContract);
-  const result = await accept(client.get(), [200]);
+  const result = await acceptRootRead(client.get, [200]);
   return result.body;
 });
 
