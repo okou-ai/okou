@@ -350,11 +350,13 @@ const selectedChromeProfiles = array(
   .max(32)
   .optional();
 
+const remoteDeviceNameSchema = string().min(1).max(120);
+
 export const remoteDeviceMentionSchema = object({
   chromeProfiles: selectedChromeProfiles,
   type: literal("remote_device"),
   deviceId: uuid(),
-  nameSnapshot: string().min(1).max(120),
+  nameSnapshot: remoteDeviceNameSchema,
 }).strict();
 
 export const projectMentionSchema = object({
@@ -588,8 +590,7 @@ const draftText = userMessageTextPartSchema
         (!part.remoteDeviceId && !part.chromeProfiles) ||
         (Boolean(part.remoteDeviceId) &&
           part.text.startsWith("@") &&
-          part.text.length > 1 &&
-          part.text.length <= 121)
+          remoteDeviceNameSchema.safeParse(part.text.slice(1)).success)
       );
     },
     { message: "A computer draft span must include its @name label" },
