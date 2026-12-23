@@ -304,6 +304,9 @@ internal data class ChatAutomationState(
     val outcomes: List<FeedbackReceipt<ChatRunOutcome>> = emptyList(),
 ) {
     val rules = groups?.values?.flatten()
+    val needsConnections
+        get() = rules.orEmpty().any { it.source.connector != null }
+
     val outcome
         get() = outcomes.firstOrNull { it.value != ChatRunOutcome.Queued } ?: outcomes.firstOrNull()
 }
@@ -498,7 +501,56 @@ class WorkflowModel(
         }
     }
 
-    fun invalidateChatAutomations(threadId: String) {
+    fun realtimeChanged(
+        automationThreads: Set<String> = emptySet(),
+        workflowThreads: Set<String> = emptySet(),
+        connectorSlugs: Set<String> = emptySet(),
+        accountAccessChanged: Boolean = false,
+        resync: Boolean = false,
+    ) {
+        val connectionsChanged =
+            resync || accountAccessChanged || connectorSlugs.any { it in workflowConnectors }
+        // Rules carry account-specific fields, including Calendar reconnection warnings.
+        val rulesChanged = connectionsChanged || automationThreads.isNotEmpty()
+        val catalogChanged = resync || workflowThreads.isNotEmpty()
+        if (!rulesChanged && !catalogChanged) return
+        if (!authorized()) return
+
+        val affectedChats =
+            if (connectionsChanged && !resync) {
+                val connectors = if (accountAccessChanged) workflowConnectors else connectorSlugs
+                automationThreads + ruleStore.chatsUsing(connectors)
+            } else automationThreads
+        ruleStore.invalidateChats(affectedChats, resync)
+        if (connectionsChanged) connectionsRead.invalidate()
+        if (catalogChanged) repository.invalidateCommands()
+        if (!foreground) return
+
+        if (visible || searchingCatalog) {
+            refresh(
+                buildSet {
+                    if (catalogChanged) add(WorkflowReadScope.Catalog)
+                    if (rulesChanged) {
+                        add(WorkflowReadScope.Rules)
+                        add(WorkflowReadScope.Detail)
+                    }
+                    if (connectionsChanged) add(WorkflowReadScope.Connections)
+                },
+            )
+        }
+        if (catalogChanged) repository.refreshSuggestions(workflowThreads, resync)
+
+        val threadId = chat.value.threadId ?: return
+        if (
+            resync || threadId in affectedChats || connectionsChanged && chatRead?.isActive == true
+        ) {
+            invalidateChatAutomations(threadId)
+        } else if (connectionsChanged && !visible && chat.value.needsConnections) {
+            loadConnections()
+        }
+    }
+
+    internal fun invalidateChatAutomations(threadId: String) {
         if (chat.value.threadId != threadId) return
         // A change published during an earlier read needs a newer snapshot.
         chatRead?.cancel()
@@ -518,6 +570,9 @@ class WorkflowModel(
                         startedAt = markContentReadStart(readClock),
                         failure = chat.value.failure.whileReading(chat.value.rules != null),
                     )
+                // Visible rules still need current connection status if the rule read stalls.
+                val checkingConnections = chat.value.needsConnections
+                if (checkingConnections) loadConnections()
                 retryReads({ chat.value = chat.value.copy(failure = it, startedAt = null) }) {
                     val result = read { readRules { operations.chatAutomations(threadId) } }
                     if (!authorized() || chat.value.threadId != threadId) return@retryReads null
@@ -532,7 +587,7 @@ class WorkflowModel(
                             val (rules, catalog) = result.getOrThrow()
                             ruleStore.replaceChat(threadId, rules, catalog)
                             publishRules(chatReceived = true)
-                            if (chat.value.rules.orEmpty().any { it.source.connector != null })
+                            if (!checkingConnections && chat.value.needsConnections)
                                 loadConnections()
                         }
                     }
@@ -690,7 +745,7 @@ class WorkflowModel(
                 )
                 .reconcileEditor()
         // An older directory read can still need a newer detail after its metadata is evicted.
-        ruleStore.prune(directoryLoaded) { id ->
+        ruleStore.prune(directoryLoaded, chat.value.threadId) { id ->
             id == detail?.id || id in details.keys || pendingRuleReads.any { id in it.newerDetails }
         }
     }
@@ -946,6 +1001,8 @@ class WorkflowModel(
                                     error
                                 }
                                 error != null -> error
+                                // A superseded catalog cannot satisfy a waiting command lookup.
+                                attempt.invalidated -> null
                                 else -> {
                                     range.receipt =
                                         TimedMemorySnapshot(attempt.sequence, readClock.markNow())
@@ -1825,6 +1882,7 @@ private enum class WorkflowReadScope {
     Connections,
 }
 
+private val workflowConnectors = RuleSource.entries.mapNotNull { it.connector }.toSet()
 private val directoryScopes =
     setOf(WorkflowReadScope.Catalog, WorkflowReadScope.Rules, WorkflowReadScope.Connections)
 private val catalogScope = setOf(WorkflowReadScope.Catalog)
@@ -1855,6 +1913,7 @@ internal class WorkflowRangeRead {
 }
 
 internal class WorkflowRangeAttempt(val sequence: Long) {
+    var invalidated = false
     val changes by lazy { WorkflowDirectoryChanges() }
 
     fun confirm(item: WorkflowCatalogItem, fromSequence: Long) {

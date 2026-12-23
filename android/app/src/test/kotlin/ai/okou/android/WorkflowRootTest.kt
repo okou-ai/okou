@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.feature.workflows.R as WorkflowsR
@@ -2126,6 +2127,12 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         )
         ruleNode(ruleId, "View connections").assertIsEnabled()
         tag("workflow_toggle_$ruleId").assertDoesNotExist()
+
+        app.fixture.calendarWarning = null
+        (app.realtimeService as TestRealtimeService).invalidate(
+            ChatChanges(connectorSlugs = setOf("google-calendar")),
+        )
+        awaitAny(hasTestTag("workflow_toggle_$ruleId") and isEnabled())
     }
 
     @Test
