@@ -1475,20 +1475,24 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         val confirm = text(str(R.string.composer_skip_attachments_send))
         send.performClick()
         awaitText(title)
-        val previousConfirm = confirm.clickAction()
+        confirm.assertIsEnabled()
+
         val quote = "Use the revised setup notes."
         refreshDirectionQuote(quote)
         waitGone(hasText(title), 8_000)
-        compose.runOnIdle { assertTrue(previousConfirm()) }
+        confirm.assertDoesNotExist()
         input.assertTextContains(SUGGESTION_NOTE)
         attachment.assertIsDisplayed()
-        assertTrue(feed.composer.inputs.isEmpty())
+        assertTrue(feed.composer.requests.none { it.path == "/api/chat/events" })
 
         send.performClick()
         awaitText(title)
         confirm.performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
-        assertEquals(quote, feed.composer.inputs.values.single().parts()[1].string("quote"))
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(quote, accepted.parts()[1].string("quote"))
+        assertEquals(SUGGESTION_NOTE, accepted.string("prompt"))
+        assertTrue(accepted.parts().none { it.string("type") == "file" })
     }
 
     private fun refreshDirectionQuote(quote: String): ForYouModel {
