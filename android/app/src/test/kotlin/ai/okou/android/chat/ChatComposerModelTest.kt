@@ -1439,6 +1439,28 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun editsAndQuotesHaveMarkersBeforeTheLocalJournalLoads() = check { _, _, create ->
+        val model = create(false, identity)
+        val other = ComposerTarget(CHAT_IN_PROJECT)
+        model.edit(existing, "Typed immediately")
+        model.edit(homeTarget, "New chat")
+        assertEquals(setOf(CHAT_PERSONAL), model.markers(emptySet()))
+
+        model.edit(other, "Another chat")
+        model.edit(existing, "")
+        assertEquals(setOf(CHAT_IN_PROJECT), model.markers(setOf(CHAT_PERSONAL)))
+
+        assertTrue(model.addFeedback(existing, ComposerFeedbackSelection("Quote only")))
+        model.edit(existing, "")
+        assertNull(model.uiState.value.journal)
+        assertEquals(marked, model.markers(emptySet()))
+
+        advanceUntilIdle()
+        assertTrue(model.uiState.value.hasFeedback(existing))
+        assertEquals(marked, model.markers(emptySet()))
+    }
+
+    @Test
     fun emptyFirstReadSupersedesAStaleMarkerEvenAfterARejectedSend() = check { service, _, create ->
         // Web cleared the draft. The first unversioned read is empty before any local edit.
         val stale = SavedDraftMarker.currentOrder()

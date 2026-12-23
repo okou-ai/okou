@@ -330,8 +330,31 @@ internal data class ThreadDraftFlags(
     val saved: Map<String, SavedDraftMarker>,
 )
 
-internal fun ComposerState.listDraftFlags(): ThreadDraftFlags =
-    threadDraftFlags(journal?.drafts.orEmpty(), submittedDraftKeys, savedDraftMarkers)
+private fun String.draftThreadId(): String? =
+    if (startsWith("thread:")) removePrefix("thread:") else null
+
+internal fun ComposerState.listDraftFlags(): ThreadDraftFlags {
+    if (journal != null)
+        return threadDraftFlags(journal.drafts, submittedDraftKeys, savedDraftMarkers)
+
+    // The editor accepts input before local restore. The last edit wins, but a queued
+    // quote remains content even if the plain text is cleared.
+    val overrides = mutableMapOf<String, Boolean>()
+    for (action in openingActions.asReversed()) {
+        when (action) {
+            is OpeningComposerAction.Edit -> {
+                val id = action.target.key.draftThreadId() ?: continue
+                overrides.putIfAbsent(id, action.content.hasContent)
+            }
+            is OpeningComposerAction.AddFeedback -> {
+                val id = action.target.key.draftThreadId() ?: continue
+                overrides[id] = true
+            }
+            is OpeningComposerAction.BeginNew -> Unit
+        }
+    }
+    return ThreadDraftFlags(overrides, savedDraftMarkers)
+}
 
 internal fun threadDraftFlags(
     localDrafts: Map<String, EditableComposerDraft>,
@@ -340,11 +363,12 @@ internal fun threadDraftFlags(
 ): ThreadDraftFlags {
     val overrides = mutableMapOf<String, Boolean>()
     for ((key, draft) in localDrafts) {
-        if (!key.startsWith("thread:") || (!draft.needsSave && key !in submittedDraftKeys)) continue
+        if (!draft.needsSave && key !in submittedDraftKeys) continue
+        val id = key.draftThreadId() ?: continue
         val hasContent = draft.hasContent
         // An empty editor cannot clear a separate draft that Android cannot edit.
         if (!hasContent && savedMarkers[key]?.readOnly == true) continue
-        overrides[key.removePrefix("thread:")] = hasContent
+        overrides[id] = hasContent
     }
     return ThreadDraftFlags(overrides, savedMarkers)
 }

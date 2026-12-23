@@ -175,8 +175,9 @@ Back, and returns.
   On creation failure, keep follow-up edits with the restored draft.
 - **Indicators & sync:** Hide the submitted draft marker immediately on Send,
   including when returning to the list before it refreshes. Pending and queued
-  messages do not count as drafts. Show new input immediately. If sending is
-  rejected, show the saved draft marker in both single- and two-pane layouts
+  messages do not count as drafts. Show new input immediately, including
+  text and quotes added while local drafts load. If sending is rejected,
+  show the saved draft marker in both single- and two-pane layouts
   and in the Status and Chats widget. Selecting a chat does not change its
   marker. Keep local edits visible and use the latest confirmed draft or list
   result when another device changes the draft. Persist locally and sync
