@@ -43,6 +43,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.Assert.assertArrayEquals
@@ -55,6 +56,63 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+
+private fun sentFileEvent(parts: String, id: String = "input", seq: Long = 1) =
+    HistoryEvent.decode(
+        historyEventWire(
+            id,
+            seq,
+            type = "input.prompt",
+            payload = """{"userMessage":{"version":1,"parts":[$parts]}}""",
+        ),
+    )
+
+private fun pdfPart(id: String) =
+    """{"type":"file","fileId":"$id","filenameSnapshot":"report.pdf","contentType":"application/pdf"}"""
+
+internal class SentAttachmentSharingTest {
+    @Test
+    fun invalidAnnotatedPartCannotReintroduceOrShareTheStagedOriginal() {
+        val upload = ChatAttachmentReference("original", "photo.png", "image/png")
+        for (invalid in listOf("null", "123", "\"\"", "\"original\"", "\"ORIGINAL\"")) {
+            val file =
+                """{"type":"file","fileId":"original","filenameSnapshot":"photo.png","contentType":"image/png","annotatedFileId":$invalid}"""
+            val document = Json.parseToJsonElement("""{"version":1,"parts":[$file]}""")
+            val block = projectUserMessageBlocks(document, listOf(upload)).single()
+            assertEquals(upload.filename, block.title)
+            assertNull(block.displayAttachment)
+            val input = sentFileEvent("""{"type":"text","text":"Review"},$file""")
+            val history =
+                projectHistory(
+                    HistoryCheckpoint(
+                        CHAT_PERSONAL,
+                        listOf(input),
+                        HistoryCursor(input.id, input.seqId),
+                    ),
+                )
+            assertTrue(conversationShareRows(history).isEmpty())
+        }
+    }
+
+    @Test
+    fun sharingSkipsEventsThatWouldRepublishRunFilesButKeepsSameNameUploads() {
+        val restricted =
+            sentFileEvent(
+                """${pdfPart("gmail_run_pdf")},{"type":"text","text":"Private"}""",
+                id = "restricted",
+            )
+        val ordinary = sentFileEvent(pdfPart("pdf"), id = "ordinary", seq = 2)
+        val history =
+            projectHistory(
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(restricted, ordinary),
+                    HistoryCursor(ordinary.id, 2),
+                ),
+            )
+        assertEquals(listOf("ordinary"), conversationShareRows(history).map { it.message.id })
+    }
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -75,12 +133,7 @@ internal class SentAttachmentTest : ComposeRuleFixture {
     private val denied = AtomicBoolean(true)
 
     private fun message(parts: String): HistoryMessage {
-        val input =
-            historyEventWire(
-                type = "input.prompt",
-                payload = """{"userMessage":{"version":1,"parts":[$parts]}}""",
-            )
-        val event = HistoryEvent.decode(input)
+        val event = sentFileEvent(parts)
         return projectHistory(
                 HistoryCheckpoint(
                     CHAT_PERSONAL,
@@ -254,9 +307,8 @@ internal class SentAttachmentTest : ComposeRuleFixture {
     @Test
     fun restrictedFilesAreStaticAndAbsentFromTheGalleryBesideASameNameUpload() =
         withFiles { _, model ->
-            val pdf =
-                """{"type":"file","fileId":"pdf","filenameSnapshot":"report.pdf","contentType":"application/pdf"}"""
-            val restricted = pdf.replace("\"pdf\"", "\"gmail_run_pdf\"")
+            val pdf = pdfPart("pdf")
+            val restricted = pdfPart("gmail_run_pdf")
             val image =
                 """{"type":"file","fileId":"gmail_run_image","filenameSnapshot":"private.png","contentType":"image/png"}"""
             val row = ConversationMessage(message("$restricted,$image,$pdf"))

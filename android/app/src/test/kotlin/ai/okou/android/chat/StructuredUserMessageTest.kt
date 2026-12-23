@@ -381,50 +381,6 @@ class StructuredUserMessageTest {
     }
 
     @Test
-    fun invalidAnnotatedPartCannotReintroduceOrShareTheStagedOriginal() {
-        val upload = ChatAttachmentReference("original", "photo.png", "image/png")
-        for (invalid in listOf("null", "123", "\"\"", "\"original\"", "\"ORIGINAL\"")) {
-            val file =
-                filePart(
-                    upload.id,
-                    upload.filename,
-                    upload.contentType,
-                    ""","annotatedFileId":$invalid""",
-                )
-            val document = Json.parseToJsonElement("""{"version":1,"parts":[$file]}""")
-            val block = projectUserMessageBlocks(document, listOf(upload)).single()
-            assertEquals(upload.filename, block.title)
-            assertNull(block.displayAttachment)
-            val input = eventParts(txt("Review"), file)
-            val history =
-                projectHistory(
-                    HistoryCheckpoint(
-                        CHAT_PERSONAL,
-                        listOf(input),
-                        HistoryCursor(input.id, input.seqId),
-                    ),
-                )
-            assertTrue(conversationShareRows(history).isEmpty())
-        }
-    }
-
-    @Test
-    fun sharingSkipsEventsThatWouldRepublishRunFilesButKeepsSameNameUploads() {
-        val restricted =
-            eventParts(filePart("gmail_run_$artifactId"), txt("Private"), id = "restricted")
-        val ordinary = eventParts(filePart(artifactId), id = "ordinary", seq = 2)
-        val history =
-            projectHistory(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    listOf(restricted, ordinary),
-                    HistoryCursor(ordinary.id, 2),
-                ),
-            )
-        assertEquals(listOf("ordinary"), conversationShareRows(history).map { it.message.id })
-    }
-
-    @Test
     fun shareReusesTheFirstSelectedFilenameForEachPhysicalAttachment() {
         val original = filePart("photo", "first.png", "image/png")
         val first = message(eventParts(original, id = "first", seq = 1))
