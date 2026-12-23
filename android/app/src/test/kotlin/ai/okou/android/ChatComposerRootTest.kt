@@ -16,6 +16,7 @@ import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.PendingText
 import ai.okou.android.chat.RunControlPhase
 import ai.okou.android.chat.TextDisposition
+import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.chat.plainText
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.preferences.MemberPreferences
@@ -142,6 +143,13 @@ internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
 
     protected var replacement: ActivityScenario<MainActivity>? = null
     protected var cleanupApplication: ComposerRootApplication? = null
+
+    protected fun openPersonalChat(capture: Boolean = true) {
+        (compose.activity.application as ComposerRootApplication).contextGate.countDown()
+        waitExists(hasText("Personal chat"))
+        text("Personal chat").performClick()
+        if (capture) captureOwners()
+    }
 
     protected fun messageText(eventId: String, text: String) =
         node(
@@ -270,6 +278,28 @@ private fun ActivityScenario<MainActivity>.activity(): MainActivity {
     qualifiers = "en-rUS-w400dp-h800dp",
     application = ComposerRootApplication::class,
 )
+internal class ComposerDraftResyncRootTest : ChatComposerRootTestFixture() {
+    @Test
+    fun foregroundReconnectUpdatesTheFocusedEditorWithoutReopeningTheChat() {
+        val app = compose.activity.application as ComposerRootApplication
+        val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
+        app.fixture.drafts[path] = plainDraftDocument("Original")
+        openPersonalChat()
+        waitExists(hasTestTag("message_input") and hasText("Original"))
+        input().performClick().assertIsFocused()
+
+        app.fixture.drafts[path] = plainDraftDocument("Edited elsewhere")
+        (app.realtimeService as TestRealtimeService).invalidate()
+        waitExists(hasTestTag("message_input") and hasText("Edited elsewhere"))
+        input().assertIsFocused().assertTextContains("Edited elsewhere")
+    }
+}
+
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w400dp-h800dp",
+    application = ComposerRootApplication::class,
+)
 internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     private val rootApp: ComposerRootApplication
         get() = compose.activity.application as ComposerRootApplication
@@ -301,13 +331,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     private fun closeModelPicker() {
         clickPickerBack()
         dismissSheet()
-    }
-
-    private fun openPersonalChat(capture: Boolean = true) {
-        rootApp.contextGate.countDown()
-        waitExists(hasText("Personal chat"))
-        text("Personal chat").performClick()
-        if (capture) captureOwners()
     }
 
     private fun sendNewChat(

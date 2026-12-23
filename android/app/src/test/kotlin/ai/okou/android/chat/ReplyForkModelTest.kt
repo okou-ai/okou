@@ -56,6 +56,38 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
+    fun reconnectSkipsForksSuggestionsAndPausedEditors() = checkOpened { service, _, model ->
+        val reads = mutableListOf<ServerDraftTarget>()
+        service.draftRead = {
+            reads += it
+            plainDraftDocument("Remote reply")
+        }
+        fun reconnect() = runStep { model.draftChanged(ChatChanges(resync = true)) }
+
+        val fork = model.openFork()
+        model.open(fork)
+        model.edit(fork, "Local fork")
+        reconnect()
+        assertTrue(reads.isEmpty())
+        assertEquals("Local fork", model.entry(fork).text)
+        model.pause(fork)
+        model.closeFork(fork)
+        reconnect()
+        assertEquals(listOf(ServerDraftTarget(CHAT_PERSONAL)), reads)
+        assertEquals("Remote reply", model.entry().text)
+
+        reads.clear()
+        model.pause(existing)
+        reconnect()
+        val suggestion = ComposerTarget(threadId = CHAT_PERSONAL, suggestionId = "card")
+        model.open(suggestion)
+        model.edit(suggestion, "Local note")
+        reconnect()
+        assertTrue(reads.isEmpty())
+        assertEquals("Local note", model.entry(suggestion).text)
+    }
+
+    @Test
     fun voiceBelongsOnlyToTheOpenForkAndSendsWithItsSource() = check { service, _, create ->
         val uploaded = mutableListOf<String>()
         service.enableAttachments { uploaded += it.key }

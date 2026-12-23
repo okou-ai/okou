@@ -75,7 +75,10 @@ internal constructor(
             ?: service?.voiceService
     private val owner = store.attach(identity, connection)
 
-    internal fun draftChanged(id: String) = owner.draftChanged(connection, id)
+    private var resumedTarget: ComposerTarget? = null
+
+    internal fun draftChanged(changes: ChatChanges) =
+        owner.draftChanged(connection, changes, replyFork ?: resumedTarget)
 
     internal fun isVoiceAuthorized(): Boolean = connection.current()
 
@@ -192,7 +195,13 @@ internal constructor(
     }
 
     fun open(target: ComposerTarget) {
+        // A fork sheet covers the resumed editor without reopening it on dismissal.
+        if (target.fork == null) resumedTarget = target
         owner.open(connection, target)
+    }
+
+    internal fun pause(target: ComposerTarget) {
+        if (resumedTarget == target) resumedTarget = null
     }
 
     internal suspend fun prefillNew(prefix: String): ComposerPrefillResult =

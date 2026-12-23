@@ -153,6 +153,10 @@ Back, and returns.
   untouched if a quote range is invalid or only one of the range and event
   ID is present. Reject invalid source links and malformed MCP client details
   in either message, even when keeping the source as additional context.
+- **Foreground reconnect:** Silently refresh the open chat or shared New Chat
+  draft once its context is ready. Show remote changes in an untouched editor
+  and preserve newer local input and pending saves. Skip For You and fork
+  editors. A reconnect alone does not refresh inactive drafts.
 
 ### References from another device
 

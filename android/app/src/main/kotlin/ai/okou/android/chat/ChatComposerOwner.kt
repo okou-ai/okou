@@ -198,14 +198,25 @@ internal class ChatComposerOwner(
 
     fun attachmentFile(key: String): File = attachmentUploads.file(key)
 
-    fun draftChanged(connection: Connection, id: String) {
-        val target = ServerDraftTarget(id.takeUnless { it == "new" })
-        if (
-            target.key in mutable.value.journal?.drafts.orEmpty() ||
-                target.threadId == null ||
-                target.threadId == connection.history?.uiState?.value?.thread?.id
-        )
-            draftSynchronizer.synchronize(connection, target, refresh = true)
+    fun draftChanged(connection: Connection, changes: ChatChanges, editor: ComposerTarget?) {
+        val state = mutable.value
+        // open() reads after restoration and, for New Chat, after context verification.
+        val active =
+            if (editor != null && state.journal != null) serverTarget(state.draftKey(editor))
+            else null
+        val targets =
+            if (changes.resync && active != null) changes.draftTargets + (active.threadId ?: "new")
+            else changes.draftTargets
+        for (id in targets) {
+            val target = ServerDraftTarget(id.takeUnless { it == "new" })
+            if (
+                target == active ||
+                    target.key in state.journal?.drafts.orEmpty() ||
+                    target.threadId == null ||
+                    target.threadId == connection.history?.uiState?.value?.thread?.id
+            )
+                draftSynchronizer.synchronize(connection, target, refresh = true)
+        }
     }
 
     fun attach(connection: Connection) {

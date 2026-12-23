@@ -1104,7 +1104,7 @@ internal fun ChatComposerField(
         LifecycleResumeEffect(model, target, submitInPlace == null) {
             model.open(target)
             if (submitInPlace == null) model.observe(target)
-            onPauseOrDispose {}
+            onPauseOrDispose { model.pause(target) }
         }
     }
     val cardOutline = 1.dp
