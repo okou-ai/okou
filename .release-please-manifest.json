@@ -1,12 +1,12 @@
 {
-  "android": "0.199.0",
+  "android": "0.199.1",
   "turbo/apps/browser-extension": "0.5.9",
   "turbo/apps/desktop-browser-extension": "0.2.3",
   "turbo/packages/browser-extension-client": "0.4.7",
   "turbo/packages/core": "8.1025.1",
   "turbo/apps/cli": "11.59.1",
-  "turbo/apps/api": "3.106.2",
-  "turbo/apps/platform": "0.1346.1",
+  "turbo/apps/api": "3.106.3",
+  "turbo/apps/platform": "0.1346.2",
   "turbo/apps/app-worker": "1.19.12",
   "turbo/apps/host-worker": "1.12.143",
   "turbo/packages/api-contracts": "3.99.0",
@@ -56,8 +56,8 @@
   "crates/runner-rpc-proto": "0.6.3",
   "crates/guest-home-mount": "0.2.183",
   "crates/linux-mountinfo": "0.2.0",
-  "ios": "0.126.0",
+  "ios": "0.126.1",
   "crates/okou-node": "1.39.2",
   "crates/okou-node-android": "0.1.5",
-  "desktop": "1.45.0"
+  "desktop": "1.46.0"
 }

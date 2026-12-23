@@ -11,6 +11,14 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.106.3](https://github.com/okou-ai/okou/compare/api-v3.106.2...api-v3.106.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **api:** classify fal image download errors by type and input location ([#58804](https://github.com/okou-ai/okou/issues/58804)) ([5b6c635](https://github.com/okou-ai/okou/commit/5b6c6358c0698a65dfa40b5d6011ccf9dad92293))
+* **api:** preserve account timestamp precision when saving subscription usage ([#58811](https://github.com/okou-ai/okou/issues/58811)) ([96d2aa3](https://github.com/okou-ai/okou/commit/96d2aa32c6af085396875788e664944fb07eba61))
+
 ## [3.106.2](https://github.com/okou-ai/okou/compare/api-v3.106.1...api-v3.106.2) (2026-12-23)
 
 

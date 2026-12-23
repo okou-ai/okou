@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.46.0](https://github.com/okou-ai/okou/compare/desktop-v1.45.0...desktop-v1.46.0) (2026-12-23)
+
+
+### Features
+
+* **desktop:** switch system shortcuts between this mac and remote ([#58812](https://github.com/okou-ai/okou/issues/58812)) ([1071370](https://github.com/okou-ai/okou/commit/10713704722ccb4747f154d0161f0f6708222d56))
+
+
+### Bug Fixes
+
+* **desktop:** match command shortcuts to visible tab order ([#58798](https://github.com/okou-ai/okou/issues/58798)) ([a4f2602](https://github.com/okou-ai/okou/commit/a4f2602738ce7e5b65d418aac99dcd1ac0f3fbbc))
+
 ## [1.45.0](https://github.com/okou-ai/okou/compare/desktop-v1.44.1...desktop-v1.45.0) (2026-12-22)
 
 
