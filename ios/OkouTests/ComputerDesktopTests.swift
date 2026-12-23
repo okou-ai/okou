@@ -370,7 +370,7 @@ final class ComputerDesktopTests: XCTestCase {
     XCTAssertNotNil(canvas.video.hitTest(lowerTouch), "PiP keeps the last usable picture")
   }
 
-  func testKeyboardPreservesTouchMappingUntilItWouldCoverTheDesktop() {
+  func testKeyboardPreservesTouchMappingWhileThereIsRoomAboveTheShortcutBar() {
     let display = CGSize(width: 320, height: 180)
     let bounds = CGRect(x: 0, y: 0, width: 320, height: 460)
     let center = CGPoint(x: 0.5, y: 0.5)
@@ -384,9 +384,14 @@ final class ComputerDesktopTests: XCTestCase {
     let original = CGPoint(x: 160, y: 230)
     XCTAssertEqual(desktop(visibleHeight: 460).point(original), center)
     XCTAssertEqual(desktop(visibleHeight: 340).point(original), center)
-    let shifted = desktop(visibleHeight: 210)
-    XCTAssertEqual(shifted.point(CGPoint(x: 160, y: 120)), center)
-    XCTAssertNil(shifted.point(original))
+    let shifted = desktop(visibleHeight: 300)
+    XCTAssertEqual(shifted.point(CGPoint(x: 160, y: 190)), center)
+    XCTAssertEqual(shifted.point(CGPoint(x: 0, y: 100)), .zero)
+    XCTAssertNil(shifted.point(CGPoint(x: 160, y: 290)))
+    let tight = desktop(visibleHeight: 210)
+    XCTAssertEqual(tight.point(CGPoint(x: 160, y: 105)), center)
+    XCTAssertNil(tight.point(CGPoint(x: 160, y: 200)))
+    XCTAssertNil(tight.point(original))
     let reduced = desktop(visibleHeight: 135)
     XCTAssertEqual(reduced.point(CGPoint(x: 160, y: 67.5)), center)
     XCTAssertNil(reduced.point(CGPoint(x: 30, y: 60)))

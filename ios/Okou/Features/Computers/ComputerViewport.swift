@@ -9,14 +9,16 @@ struct DesktopGeometry {
   let scale: CGFloat
   let anchor: CGPoint
 
-  /// Leave the picture in place if the keyboard covers only the bottom margin.
-  /// Otherwise shift it up and shrink it only when the full height no longer fits.
+  /// Keep the touch map stable while the keyboard clears the picture.
+  /// Use spare letterbox space for a gap above the shortcut bar.
   static func fit(_ size: CGSize, in bounds: CGRect, visible: CGRect) -> CGRect {
     guard size != .zero, !bounds.isEmpty else { return .zero }
     let full = AVMakeRect(aspectRatio: size, insideRect: bounds)
-    guard !visible.isEmpty, full.maxY > visible.maxY else { return full }
+    let clearance = OkouSpace.xl
+    guard !visible.isEmpty, full.maxY + clearance > visible.maxY else { return full }
     var fitted = AVMakeRect(aspectRatio: size, insideRect: visible)
-    fitted.origin.y = visible.maxY - fitted.height
+    // Stop at the visible center so short viewports keep the largest usable picture.
+    fitted.origin.y = max(fitted.minY, visible.maxY - fitted.height - clearance)
     return fitted
   }
 
