@@ -4,7 +4,13 @@ import { command, computed, state, type Computed } from "ccstate";
 import { array, string, uuid } from "zod";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
+import { sessionTokenExpired } from "../api-client-base.ts";
+import {
+  authenticatedSessionKey,
+  authenticatedSessionKey$,
+  clerk$,
+  clerkResourceVersion$,
+} from "../auth.ts";
 import { localStorageSignals } from "../external/local-storage.ts";
 import { rootVersion$ } from "../root-signal.ts";
 import { jsonParseOr } from "../utils.ts";
@@ -49,16 +55,7 @@ const recentWorkflowOwner$ = computed(async (get) => {
     throw new DOMException("Workflow recency owner changed", "AbortError");
   }
   const assertCurrent = () => {
-    if (
-      !clerk.organization ||
-      !clerk.user ||
-      !clerk.session ||
-      JSON.stringify([
-        clerk.organization.id,
-        clerk.user.id,
-        clerk.session.id,
-      ]) !== sessionKey
-    ) {
+    if (authenticatedSessionKey(clerk) !== sessionKey) {
       throw new DOMException("Workflow recency owner changed", "AbortError");
     }
   };
@@ -74,6 +71,7 @@ const recentWorkflowOwner$ = computed(async (get) => {
     storageKey: `recent-workflows:${orgId}:${userId}`,
     storage: localStorageSignals(`recent-workflows:${orgId}:${userId}`),
     readiness$: state<Promise<void> | undefined>(undefined),
+    expiredAt$: state<number | undefined>(undefined),
     writes$: state<Promise<void> | undefined>(undefined),
     revision$: state(0),
   };
@@ -126,12 +124,13 @@ const synchronizeRecentWorkflows$ = command(
       return;
     }
     const localIds = set(readLocalRecentWorkflows$, owner);
-    const response = await accept(
-      owner.client.recent({ fetchOptions: { signal } }),
-      [200],
-      signal,
-      { showErrorToast: false },
-    );
+    const request = owner.client.recent({ fetchOptions: { signal } });
+    if (sessionTokenExpired(await request)) {
+      set(owner.expiredAt$, get(clerkResourceVersion$));
+    }
+    const response = await accept(request, [200], signal, {
+      showErrorToast: false,
+    });
     if (!(await set(isActiveRecentWorkflowOwner$, owner, signal))) {
       return;
     }
@@ -163,9 +162,16 @@ const synchronizeRecentWorkflows$ = command(
 const initializeRecentWorkflows$ = command(
   ({ get, set }, owner: RecentWorkflowOwner, signal: AbortSignal) => {
     const previous = get(owner.readiness$);
-    if (previous) {
+    // Wait for a later Clerk event and new demand. A failed import or write
+    // must never be retried by another keystroke.
+    const expiredAt = get(owner.expiredAt$);
+    if (
+      previous &&
+      (expiredAt === undefined || expiredAt === get(clerkResourceVersion$))
+    ) {
       return previous;
     }
+    set(owner.expiredAt$, undefined);
     const readiness = set(synchronizeRecentWorkflows$, owner, signal);
     set(owner.readiness$, readiness);
     return readiness;
