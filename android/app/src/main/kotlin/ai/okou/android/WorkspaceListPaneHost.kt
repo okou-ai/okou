@@ -38,14 +38,14 @@ internal fun WorkspaceToolbarActionsHost(state: WorkspaceState, frame: Workspace
         LaunchedWhenInteractive(namePresentation) {
             val anchor =
                 if (updateToolbarAction == null) chrome.chatFilterFocus else chrome.settingsFocus
-            anchor.requestFocus()
+            anchor.restoreFocusIfKeyboard(state.platform.returnInputMode)
             namePresentation.finishCreationFocus()
         }
     }
     LaunchedWhenInteractive(chrome.restoreSettingsFocus) {
         if (chrome.restoreSettingsFocus) {
             chrome.restoreSettingsFocus = false
-            chrome.settingsFocus.requestFocus()
+            chrome.settingsFocus.restoreFocusIfKeyboard(state.platform.returnInputMode)
         }
     }
 }
@@ -97,7 +97,7 @@ internal fun WorkspaceListSearchFieldHost(
         LaunchedWhenInteractive(frame.chatFromWorkflows, chrome.restoreSearchFocus) {
             if (chrome.restoreSearchFocus) {
                 chrome.restoreSearchFocus = false
-                chrome.searchEntryFocus.requestFocus()
+                chrome.searchEntryFocus.restoreFocusIfKeyboard(state.platform.returnInputMode)
             }
         }
     }

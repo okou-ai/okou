@@ -17,6 +17,7 @@ import ai.okou.android.entrySpacing
 import ai.okou.android.entryTitleStyle
 import ai.okou.android.entryTopPadding
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.StringRes
@@ -56,6 +57,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -97,6 +99,7 @@ internal fun SessionEntryScreen(
     val showCreateWorkspace = choosing && state.canCreateWorkspace
     var activatedRow by remember { mutableStateOf<EntryRowFocus?>(null) }
     val rowFocus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     var confirmSignOut by remember(state.entryPageGeneration) { mutableStateOf(false) }
     val signOutFocus = remember(state.entryPageGeneration) { FocusRequester() }
@@ -137,22 +140,26 @@ internal fun SessionEntryScreen(
     }
     LaunchedEffect(restoredRow, windowFocused) {
         if (restoredRow != null && windowFocused) {
-            rowFocus.requestFocus()
+            rowFocus.restoreFocusIfKeyboard(inputMode)
             activatedRow = null
         }
     }
     LaunchedEffect(confirmSignOut, canSignOut, windowFocused) {
         if (!confirmSignOut && canSignOut && windowFocused && restoreSignOutFocus) {
-            signOutFocus.requestFocus()
+            signOutFocus.restoreFocusIfKeyboard(inputMode)
             restoreSignOutFocus = false
         }
     }
+    // The shorter loading page would clamp the picker's scroll offset before a failed return.
+    val entryScroll = rememberScrollState()
+    val scroll =
+        if (state.stage == SessionStage.LoadingWorkspace) rememberScrollState() else entryScroll
     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.padding(horizontal = EntryContentGutter)
                 .widthIn(max = EntryContentWidth)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(
                     top = entryTopPadding(windowHeight),
                     bottom = groupSpacing,

@@ -30,6 +30,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -91,6 +92,7 @@ internal fun WorkspaceToolbarActions(
     openProjectCreation: ((restoreFocus: Boolean) -> Unit)?,
 ) {
     val hasUpdate = update != null
+    val inputMode = LocalInputModeManager.current
     val canOpenFilter = selectFilter != null || openProjectCreation != null
     var menu by remember { mutableStateOf<WorkspaceMenuPage?>(null) }
     var restoreMenuFocus by remember { mutableStateOf<FocusRequester?>(null) }
@@ -132,7 +134,7 @@ internal fun WorkspaceToolbarActions(
             val target =
                 if (restoreMenuFocus === filterFocus && (!showFilter || hasUpdate)) settingsFocus
                 else restoreMenuFocus
-            target?.requestFocus()
+            target?.restoreFocusIfKeyboard(inputMode)
             restoreMenuFocus = null
         }
     }
