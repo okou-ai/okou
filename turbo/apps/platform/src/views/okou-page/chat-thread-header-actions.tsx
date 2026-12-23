@@ -1,4 +1,4 @@
-import { threadProjects$ } from "../../signals/projects/project-git.ts";
+import { threadProjects$ } from "../../signals/projects/project-git-workspace.ts";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";

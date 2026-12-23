@@ -1,3 +1,4 @@
+import { syncVisibleGitFolders$ } from "../projects/project-git.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { animationFrame } from "signal-timers";
 import { flushSync } from "react-dom";
@@ -131,6 +132,7 @@ function createSidebarChatThreadDomSignals(restoreScrollPosition: boolean) {
         return;
       }
       set(internalScrollMetrics$, metrics);
+      set(syncVisibleGitFolders$);
     },
   );
   const measureScrollViewport$ = command(({ set }, viewport: HTMLElement) => {
@@ -168,6 +170,7 @@ function createSidebarChatThreadDomSignals(restoreScrollPosition: boolean) {
         return;
       }
       set(internalViewport$, null);
+      set(syncVisibleGitFolders$);
       set(resizeScheduled$, false);
       if (!restoreScrollPosition) {
         set(setScrollMetrics$, emptyScrollMetrics());
@@ -180,6 +183,7 @@ function createSidebarChatThreadDomSignals(restoreScrollPosition: boolean) {
         viewport.scrollTop = get(internalScrollMetrics$).scrollTop;
       }
       set(internalViewport$, viewport);
+      set(syncVisibleGitFolders$);
       set(resizeScheduled$, false);
       set(measureScrollViewport$, viewport);
       window.addEventListener(

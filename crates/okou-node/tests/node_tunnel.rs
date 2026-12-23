@@ -1667,6 +1667,8 @@ async fn browser_reviews_project_git_changes_over_fs() {
         assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
         serde_json::from_str::<Value>(response.split_once("\r\n\r\n").unwrap().1).unwrap()
     };
+    let summary = decode(client.http("svc:fs", query("summary", "")).await);
+    assert_eq!(summary, json!({"branch":"main","oid":null,"count":2}));
     let status = decode(client.http("svc:fs", query("status", "")).await);
     assert_eq!(status["branch"], "main");
     assert_eq!(
@@ -1731,6 +1733,14 @@ async fn browser_reviews_project_git_limits_over_fs() {
     assert_eq!(value["files"], json!([]));
     assert!(value["branch"].is_null());
     assert_eq!(value["oid"].as_str().unwrap().len(), 8);
+    for n in 0..1001 {
+        std::fs::write(repo.join(format!("new-{n}")), "").unwrap();
+    }
+    let summary = client.http("svc:fs", request("summary", "")).await;
+    let value = serde_json::from_str::<Value>(summary.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(value["count"], 1001);
+    assert!(value.get("files").is_none());
+    assert!(client.http("svc:fs", status()).await.contains("too_large"));
     std::fs::write(repo.join("big"), vec![b'x'; 512 * 1024 + 1]).unwrap();
     let large = client.http("svc:fs", request("file", "&file=big")).await;
     assert!(large.contains("too_large"));

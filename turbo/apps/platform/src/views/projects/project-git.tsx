@@ -1,6 +1,6 @@
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { Button, cn } from "@okouai/ui";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { GitBranch, GitCommitHorizontal, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,12 +12,14 @@ import {
   gitReaders$,
   type Reader,
   type GitStatus,
+  type GitSummary,
 } from "../../signals/projects/project-git.ts";
-import type {
-  GitTarget,
-  FileChoice,
-  GitHunks,
-  ChangeKind,
+import {
+  hasChange,
+  type GitTarget,
+  type FileChoice,
+  type GitHunks,
+  type ChangeKind,
 } from "../../signals/projects/project-git-review.ts";
 import {
   gitSplit$,
@@ -29,14 +31,15 @@ import {
 import { folderBasename } from "./composer-project.tsx";
 
 function Summary({ reader, base }: { reader: Reader; base: string }) {
-  const result = useLoadable(reader.snapshot$);
+  const result = useLastLoadable(reader.summary$);
   const status = result.state === "hasData" ? result.data : null;
   if (!status || typeof status === "string") {
     return <span className="truncate opacity-70">{base}</span>;
   }
   return <Branch status={status} />;
 }
-function Branch({ status }: { status: GitStatus }) {
+function Branch({ status }: { status: GitSummary }) {
+  const { count } = status;
   const { t } = useTranslation();
   return (
     <>
@@ -49,12 +52,12 @@ function Branch({ status }: { status: GitStatus }) {
         {status.branch ?? status.oid}
       </span>
       <span className="shrink-0">
-        {status.files.length
+        {count
           ? t(
               ($) => {
                 return $.projectGit.count;
               },
-              { n: status.files.length },
+              { n: count },
             )
           : t(($) => {
               return $.projectGit.clean;
@@ -176,7 +179,9 @@ function FileList({
   const { t } = useTranslation();
   const selection = useGet(review.selection$);
   const choice =
-    selection?.snapshot$ === reader.snapshot$ ? selection.choice : undefined;
+    selection?.status$ === reader.status$ && hasChange(status, selection.choice)
+      ? selection.choice
+      : undefined;
   const select = useSet(review.select$);
   const split = useGet(gitSplit$);
   const resize = useSet(resizeGitSplit$);
@@ -209,11 +214,7 @@ function FileList({
       >
         {groups.map(([kind, label]) => {
           const index = kind === "staged" ? 0 : 1;
-          const files = status.files.filter((f) => {
-            return kind === "untracked"
-              ? f.xy === "??"
-              : f.xy !== "??" && f.xy[index] !== ".";
-          });
+          const files = status[kind];
           if (!files.length) {
             return null;
           }
@@ -292,7 +293,7 @@ function Review({
   review: GitTarget["review"];
 }) {
   const { t } = useTranslation();
-  const result = useLoadable(reader.snapshot$);
+  const result = useLastLoadable(reader.status$);
   const status =
     result.state === "hasData"
       ? result.data
@@ -372,7 +373,12 @@ export function ProjectGitPanel({
         ),
       )}
       {reader && (
-        <Review reader={reader} project={project} review={target.review} />
+        <Review
+          key={folderKey(project)}
+          reader={reader}
+          project={project}
+          review={target.review}
+        />
       )}
     </>
   );

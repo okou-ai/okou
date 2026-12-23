@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use hyper::StatusCode;
 use serde_json::{Value, json};
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 
 use super::http::{self, Request, Response};
@@ -47,8 +47,10 @@ pub(super) async fn read(req: &Request) -> Response {
         {
             return Err("unsafe_filter");
         }
-        if req.uri().path().ends_with("/status") {
-            status(&root).await
+        if req.uri().path().ends_with("/summary") {
+            status(&root, false).await
+        } else if req.uri().path().ends_with("/status") {
+            status(&root, true).await
         } else {
             diff(&root, &file, &kind).await
         }
@@ -66,8 +68,8 @@ pub(super) async fn read(req: &Request) -> Response {
     }
 }
 
-async fn git(root: &Path, args: &[&str], allow_one: bool) -> Result<String> {
-    let mut child = Command::new("git")
+fn spawn_git(root: &Path, args: &[&str]) -> Result<tokio::process::Child> {
+    Command::new("git")
         .current_dir(root)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -89,7 +91,11 @@ async fn git(root: &Path, args: &[&str], allow_one: bool) -> Result<String> {
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|_| "git_unavailable")?;
+        .map_err(|_| "git_unavailable")
+}
+
+async fn git(root: &Path, args: &[&str], allow_one: bool) -> Result<String> {
+    let mut child = spawn_git(root, args)?;
     let out = child.stdout.take().ok_or("git_failed")?;
     let mut bytes = Vec::new();
     out.take(MAX_BYTES + 1)
@@ -106,7 +112,7 @@ async fn git(root: &Path, args: &[&str], allow_one: bool) -> Result<String> {
     String::from_utf8(bytes).map_err(|_| "unsupported_encoding")
 }
 
-async fn status(root: &Path) -> Result<Value> {
+async fn status(root: &Path, include_files: bool) -> Result<Value> {
     let prefix = git(root, &["rev-parse", "--show-prefix"], false)
         .await
         .map_err(|code| {
@@ -116,7 +122,7 @@ async fn status(root: &Path) -> Result<Value> {
                 code
             }
         })?;
-    let output = git(
+    let mut child = spawn_git(
         root,
         &[
             "status",
@@ -129,21 +135,37 @@ async fn status(root: &Path) -> Result<Value> {
             "--",
             ".",
         ],
-        false,
-    )
-    .await?;
+    )?;
+    // Keep a single porcelain record in memory for the thread list. Never
+    // collect paths (or require UTF-8 filenames) to count changes.
+    let mut records = BufReader::new(child.stdout.take().ok_or("git_failed")?).split(0);
+    let mut count = 0;
     let mut files = Vec::new();
+    let mut bytes = 0;
     let mut branch = None;
     let mut oid = None;
-    for row in output.split_terminator('\0') {
+    while let Some(record) = records.next_segment().await.map_err(|_| "git_failed")? {
+        if matches!(record.first(), Some(b'?' | b'1' | b'u')) {
+            count += 1;
+            if !include_files {
+                continue;
+            }
+            bytes += record.len() + 1;
+            if count > MAX_FILES || bytes as u64 > MAX_BYTES {
+                return Err("too_large");
+            }
+        }
+        let row = std::str::from_utf8(&record).map_err(|_| "unsupported_encoding")?;
         if let Some(name) = row.strip_prefix("# branch.head ") {
             if name != "(detached)" {
-                branch = Some(name);
+                branch = Some(name.to_owned());
             }
             continue;
         }
         if let Some(hash) = row.strip_prefix("# branch.oid ") {
-            oid = hash.get(..8);
+            if hash != "(initial)" {
+                oid = hash.get(..8).map(str::to_owned);
+            }
             continue;
         }
         let (xy, path) = if let Some(file) = row.strip_prefix("? ") {
@@ -162,12 +184,16 @@ async fn status(root: &Path) -> Result<Value> {
         let file = path
             .strip_prefix(prefix.trim_end_matches('\n'))
             .ok_or("invalid_path")?;
-        if files.len() >= MAX_FILES {
-            return Err("too_large");
-        }
         files.push(json!({"path":file,"xy":xy}));
     }
-    Ok(json!({"branch":branch,"oid":oid,"files":files}))
+    if !child.wait().await.map_err(|_| "git_failed")?.success() {
+        return Err("git_failed");
+    }
+    if include_files {
+        Ok(json!({"branch":branch,"oid":oid,"files":files}))
+    } else {
+        Ok(json!({"branch":branch,"oid":oid,"count":count}))
+    }
 }
 
 async fn checked_path(root: &Path, file: &str) -> Result<()> {

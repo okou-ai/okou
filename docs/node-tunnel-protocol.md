@@ -657,6 +657,9 @@ Desktop nodes also expose read-only Git review under the same FS grant.
 `path` is the project's absolute directory. File paths are relative to that
 directory, even for a project inside a larger repository.
 
+- `GET /v1/fs/git/summary?path=` → `{branch, oid, count}`. Counts changed
+  paths once each, including untracked files, without sending their names.
+  The detail list limit does not apply to this count.
 - `GET /v1/fs/git/status?path=` → `{branch, oid, files: [{path, xy}]}`.
   A detached HEAD has a null branch. The short oid may be null before the
   first commit. Status uses porcelain v2 XY codes and `??` for untracked files.
@@ -667,7 +670,7 @@ directory, even for a project inside a larger repository.
 
 Reads time out after 10 seconds and reject output above 512 KiB or 1,000
 status entries. A 422 includes a reason such as `not_repository` or `too_large`.
-Older nodes can return 404. The client can keep showing the folder basename.
+Older nodes can return 404 or 405. The client can keep showing the folder basename.
 
 Directory archives are intentionally not part of `svc:fs`; directory transfer
 uses rsync over `svc:exec`.

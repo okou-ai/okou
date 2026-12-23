@@ -2,13 +2,18 @@ import { command, computed, state } from "ccstate";
 import { parsePatch } from "diff";
 import { object, string } from "zod";
 import { resetSignal } from "../utils.ts";
-import type { Reader } from "./project-git.ts";
+import type { GitStatus, Reader } from "./project-git.ts";
 
 export type ChangeKind = "staged" | "unstaged" | "untracked";
 export interface FileChoice {
   readonly file: string;
   readonly kind: ChangeKind;
   readonly raw: boolean;
+}
+export function hasChange(status: GitStatus, choice: FileChoice) {
+  return status[choice.kind].some((file) => {
+    return file.path === choice.file;
+  });
 }
 export interface GitTarget {
   readonly type: "project-git";
@@ -31,7 +36,7 @@ export type GitHunks = ReturnType<typeof parseHunks>;
 // A selection belongs to this sidebar session, never to its shared status.
 export function createGitReview(owner: AbortSignal) {
   const selected$ = state<{
-    snapshot$: Reader["snapshot$"];
+    status$: Reader["status$"];
     choice: FileChoice;
     read: () => Promise<unknown>;
   } | null>(null);
@@ -46,7 +51,7 @@ export function createGitReview(owner: AbortSignal) {
     const path =
       "/v1/fs/git/" + (choice.raw ? "file" : "diff") + "?" + query.toString();
     set(selected$, {
-      snapshot$: reader.snapshot$,
+      status$: reader.status$,
       choice,
       read: reader.fileRequest(path, signal),
     });
@@ -57,6 +62,10 @@ export function createGitReview(owner: AbortSignal) {
   const detail$ = computed(async (get) => {
     const selected = get(selected$);
     if (!selected) {
+      return null;
+    }
+    const status = await get(selected.status$);
+    if (typeof status === "string" || !hasChange(status, selected.choice)) {
       return null;
     }
     const result = await selected.read();

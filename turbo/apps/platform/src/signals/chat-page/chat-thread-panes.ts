@@ -1,3 +1,4 @@
+import { syncVisibleGitFolders$ } from "../projects/project-git.ts";
 import { command, computed, state, type Command } from "ccstate";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
@@ -87,16 +88,19 @@ function createChatThreadPaneSignals(
         throw new Error("chat pane did not derive its panel");
       }
       set(setPane$, { kind: "thread", thread });
+      set(syncVisibleGitFolders$);
       return thread;
     },
   );
   const loadNotFound$ = command(({ set }, threadId: string): void => {
     set(internalThread$, null);
     set(setPane$, { kind: "not-found", threadId });
+    set(syncVisibleGitFolders$);
   });
   const clear$ = command(({ set }): void => {
     set(internalThread$, null);
     set(setPane$, null);
+    set(syncVisibleGitFolders$);
   });
   return {
     loadThread$,

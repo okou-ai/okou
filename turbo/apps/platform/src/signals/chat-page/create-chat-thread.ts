@@ -1,3 +1,4 @@
+import { reloadThreadGit$ } from "../projects/project-git.ts";
 import {
   gmailAttachmentRequest,
   isGmailRunFile,
@@ -1986,6 +1987,7 @@ function createChatThreadMessagePipeline({
     projections.thinkingIndicators$,
   );
   const renderWindow = createChatRenderWindow({
+    threadId,
     syncRun$: agentActivity.sync$,
     allSemanticChatGroups$: projections.allSemanticChatGroups$,
     threadScrollPosition$: position.threadScrollPosition$,
@@ -2278,6 +2280,7 @@ function scrollTargetStartIndex(
 }
 
 interface ChatRenderWindowOptions {
+  readonly threadId: string;
   readonly syncRun$: Command<void, [boolean]>;
   readonly allSemanticChatGroups$: Computed<ChatEventGroup[]>;
   readonly threadScrollPosition$: Computed<ThreadScrollPosition | null>;
@@ -2358,6 +2361,7 @@ function createPreloadPreviousRenderWindowForEvent({
  * same layout computeds; only mounted image refs own object URLs.
  */
 function createEnsureVisibleEventTrees({
+  threadId,
   visibleChatGroups$,
   ensureUserMessageDocuments$,
   ensureEventTrees$,
@@ -2367,6 +2371,7 @@ function createEnsureVisibleEventTrees({
   publishRows$,
   initialEventsReady$,
 }: {
+  readonly threadId: string;
   readonly visibleChatGroups$: Computed<ChatEventGroup[]>;
   readonly ensureUserMessageDocuments$: ChatRenderWindowOptions["ensureUserMessageDocuments$"];
   readonly ensureEventTrees$: ChatRenderWindowOptions["ensureEventTrees$"];
@@ -2385,6 +2390,7 @@ function createEnsureVisibleEventTrees({
       const groups = get(visibleChatGroups$);
       signal.throwIfAborted();
       set(syncVisibleRunUsage$, groups);
+      set(reloadThreadGit$, [threadId]);
       const visibleEvents = groups.flatMap((group) => {
         return group.events;
       });
@@ -2411,6 +2417,7 @@ function createEnsureVisibleEventTrees({
 }
 
 function createChatRenderWindow({
+  threadId,
   syncRun$,
   allSemanticChatGroups$,
   threadScrollPosition$,
@@ -2489,6 +2496,7 @@ function createChatRenderWindow({
    * commands. Parsing stays command-driven — reading the window never parses.
    */
   const ensureVisibleEventTrees$ = createEnsureVisibleEventTrees({
+    threadId,
     visibleChatGroups$,
     ensureUserMessageDocuments$,
     ensureEventTrees$,

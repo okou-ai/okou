@@ -1,3 +1,4 @@
+import { syncVisibleGitFolders$ } from "../projects/project-git.ts";
 import {
   createGitReview,
   type GitTarget,
@@ -500,11 +501,13 @@ export const openWorkspaceGit$ = command(
       projectId,
       review: createGitReview(owner),
     });
+    set(syncVisibleGitFolders$);
   },
 );
 export const closeWorkspaceSidebar$ = command(({ set }) => {
   set(resetWorkspaceGit$);
   set(workspaceSidebar$, null);
+  set(syncVisibleGitFolders$);
 });
 
 export const openThreadRemote$ = command(
@@ -515,6 +518,7 @@ export const openThreadRemote$ = command(
         page: get(pageVersion$),
         ...target,
       });
+      set(syncVisibleGitFolders$);
       return;
     }
     const thread = [get(currentLeftThread$), get(currentRightThread$)].find(

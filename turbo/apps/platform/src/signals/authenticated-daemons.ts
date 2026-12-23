@@ -1,4 +1,4 @@
-import { setupProjectGit$ } from "./projects/project-git.ts";
+import { setupProjectGit$ } from "./projects/project-git-workspace.ts";
 import { command } from "ccstate";
 import { clerk$, clerkUser$, setupClerk$ } from "./auth.ts";
 import { setupChatDatabaseRealtime$ } from "./chat-database/realtime.ts";
