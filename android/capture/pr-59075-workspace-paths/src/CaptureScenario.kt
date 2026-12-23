@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.remotedevices.WorkspaceFileMatch
 import android.app.LocaleManager
 import android.app.UiModeManager
@@ -25,7 +26,7 @@ class CaptureScenario {
     @Test
     fun paths() {
         capture("normal", 360, 1f, false, "en-US")
-        capture("large", 320, 1.5f, true, "zh-Hans-CN")
+        capture("large", 320, 1.5f, true, "zh-Hans")
         capture("largest", 320, 2f, false, "en-US")
     }
 
@@ -33,6 +34,14 @@ class CaptureScenario {
         runNativeCase("failure-$name.png", "failure-$name.xml") {
             val auth = preserveAuth()
             preserveAppState(clearPreferences = true)
+            replace(
+                app::initialPreferences,
+                testPreferences()
+                    .copy(
+                        locale =
+                            if (lang == "zh-Hans") MemberLocale.ZH_HANS else MemberLocale.EN_US,
+                    ),
+            )
             val fixture = autoClose(ComposerApiFixture())
             val reads = CopyOnWriteArrayList<String>()
             fixture.chats.interceptCommandPath("/api/projects/$CHAT_PROJECT", "GET") {
