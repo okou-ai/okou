@@ -157,7 +157,6 @@ private fun PlayUpdateStatus.reconcile(
     return PlayUpdateStatus(check, version, attempt, request = request)
 }
 
-// The activity owns consent and observation. Play owns the transfer across recreation.
 internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
     var status by mutableStateOf(PlayUpdateStatus())
         private set
