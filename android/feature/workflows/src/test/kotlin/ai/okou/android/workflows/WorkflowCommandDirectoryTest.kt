@@ -375,6 +375,77 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun aSharedDetailConfirmsANewPrivateCommandWhileAnAcceptedSendWaitsForItsId() {
+        for (fromCatalog in listOf(false, true)) {
+            workflowTest {
+                val mine = catalogList.single().command
+                val shared = sharedSummary().copy(description = "Team instructions")
+                val catalog = service.holdCatalog()
+                val commandsRead = CompletableDeferred<List<ComposerWorkflow>>()
+                service.commandRead = { commandsRead.await() }
+                if (fromCatalog) showDirectory()
+                model.repository.recordUse(setOf(mine.name))
+                runCurrent()
+
+                service.detail =
+                    sharedDetail()
+                        .copy(
+                            description = shared.description,
+                            shadowedBy =
+                                WorkflowDetailShadowedBy(mine.id, mine.name, mine.displayName),
+                        )
+                if (fromCatalog) selectAndRun(shared.id) else openWorkflow(shared.id)
+                if (fromCatalog) completeAndRun(catalog, listOf(shared))
+                else completeAndRun(commandsRead, listOf(shared.toCatalogItem().command))
+
+                assertEquals(listOf(mine), commands)
+                assertEquals(listOf(listOf(mine.id)), service.usageWrites)
+                assertNull(model.useTarget(shared.toCatalogItem().command))
+                assertEquals(shared.description, ui.detail?.description)
+                assertFalse(checkNotNull(ui.detail).canManage)
+                assertEquals(if (fromCatalog) 0 else 1, service.commandReads)
+            }
+        }
+    }
+
+    @Test
+    fun aPrivateCommandMovingBetweenTwoSharedNamesSurvivesEitherDetailOrder() {
+        for (oldFirst in listOf(false, true)) {
+            workflowTest {
+                val mine = service.summary.copy(description = "Personal instructions")
+                val old = sharedDetail()
+                val next = sharedSummary().copy(id = "next", name = "deploy")
+                service.catalogRead = { listOf(mine, overriddenCatalog().last(), next) }
+                service.detail = service.detail.copy(description = mine.description)
+                openWorkflow()
+
+                val moved = mine.toCatalogItem().command.copy(name = next.name)
+                val hidden =
+                    old.copy(
+                        id = next.id,
+                        name = next.name,
+                        shadowedBy =
+                            WorkflowDetailShadowedBy(moved.id, moved.name, moved.displayName),
+                    )
+                for (detail in if (oldFirst) listOf(old, hidden) else listOf(hidden, old)) {
+                    service.detail = detail
+                    selectAndRun(detail.id)
+                }
+
+                val _ = service.holdDetail()
+                selectAndRun(moved.id)
+                assertEquals(moved, ui.catalog?.single { it.id == moved.id }?.command)
+                assertEquals(setOf(old.toCommand(), moved), commands?.toSet())
+                assertEquals(moved.id, model.useTarget(moved)?.id)
+                model.repository.recordUse(setOf(moved.name))
+                runCurrent()
+                assertEquals(listOf(listOf(moved.id)), service.usageWrites)
+                assertEquals(0, service.commandReads)
+            }
+        }
+    }
+
+    @Test
     fun aRenamedSharedWorkflowKeepsItsNewNameAndRulesUnderAPrivateOverride() {
         for (commandsFirst in listOf(true, false)) {
             workflowTest {

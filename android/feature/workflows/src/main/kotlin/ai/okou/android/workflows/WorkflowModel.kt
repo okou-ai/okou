@@ -914,7 +914,7 @@ class WorkflowModel(
         val unresolved = mutableSetOf<String>()
         val rows = attempt.changes.catalog(directory, unresolved)
         val membership = WorkflowMembership(rows, unresolved)
-        repository.replaceCatalog(checkNotNull(membership.visible))
+        repository.replaceCatalog(directory, attempt.changes)
         val summaries = rows.associateBy(WorkflowCatalogItem::id)
         val current = mutable.value
         ruleStore.updateCatalog(summaries)
@@ -1458,8 +1458,12 @@ class WorkflowModel(
         // A newer command list may omit this accessible workflow. Its detail still
         // confirms its own management fields, but cannot reclaim the name.
         val changes =
-            if (canUpdateCommands) repository.confirm(item, sequence)
-            else WorkflowDirectoryChanges().apply { confirmSummary(item) }
+            if (canUpdateCommands) {
+                repository.confirm(item, sequence) { id ->
+                    previous.rows?.firstOrNull { it.id == id }?.command
+                        ?: details.getFresh(id)?.toCommand()
+                }
+            } else WorkflowDirectoryChanges().apply { confirmSummary(item) }
         val unresolved = previous.unresolved.toMutableSet()
         unresolved.remove(item.id)
         val rows = previous.rows?.let { changes.catalog(it, unresolved) }

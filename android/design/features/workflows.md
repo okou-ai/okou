@@ -28,8 +28,10 @@ When a private workflow changes its command and the shared workflow takes
 back the old name, offer the old name only for the shared workflow. Until
 the private workflow's new name is known, hide its obsolete entry and rule
 actions. Show its details and personal rules again under the confirmed name.
-A shared workflow overridden by a private one stays visible and manageable
-with its existing permissions.
+If another shared detail identifies the private command, offer it immediately
+even when its old name has already disappeared. Keep the purpose from that
+private ID when known. A shared workflow overridden by a private one stays
+visible and manageable with its existing permissions.
 
 - **Grouping:** In `All` scope (blank or searching), split matching workflows
   into two segmented groups—`Only me` above `Workspace shared`—omitting empty

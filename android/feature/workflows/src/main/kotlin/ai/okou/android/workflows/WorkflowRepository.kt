@@ -105,16 +105,26 @@ class WorkflowRepository(
         state.value.snapshot?.takeIf { commandSequence > start }
 
     // A successful full read satisfies any pending command lookup, including its waiters.
-    internal fun replaceCatalog(rows: List<WorkflowCatalogItem>) {
-        publish(rows.mapNotNull { if (it.canUse) it.command else null })
+    internal fun replaceCatalog(
+        rows: List<WorkflowCatalogItem>,
+        changes: WorkflowDirectoryChanges,
+    ) {
+        val commands = rows.mapNotNull { if (it.canUse) it.command else null }
+        publish(changes.commands(commands, ::cachedCommand))
         commandRead?.cancel()
     }
 
-    internal fun confirm(item: WorkflowCatalogItem, sequence: Long): WorkflowDirectoryChanges {
+    private fun cachedCommand(id: String) = state.value.snapshot?.commandFor(id)
+
+    internal fun confirm(
+        item: WorkflowCatalogItem,
+        sequence: Long,
+        cached: (String) -> ComposerWorkflow?,
+    ): WorkflowDirectoryChanges {
         catalogRead.pending?.confirm(item, sequence)
         pendingCommands?.confirm(item, sequence)
         val changes = WorkflowDirectoryChanges().apply { confirm(item) }
-        state.value.snapshot?.let { publish(changes.commands(it.workflows)) }
+        state.value.snapshot?.let { publish(changes.commands(it.workflows, cached)) }
         return changes
     }
 
@@ -159,7 +169,7 @@ class WorkflowRepository(
             val commands = service.composerWorkflows()
             currentCoroutineContext().ensureActive()
             commandSequence = attempt.sequence
-            return attempt.changes.commands(commands)
+            return attempt.changes.commands(commands, ::cachedCommand)
         } finally {
             if (pendingCommands === attempt) pendingCommands = null
         }

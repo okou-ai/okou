@@ -51,20 +51,22 @@ internal class WorkflowDirectoryChanges {
         overrides.remove(id)
     }
 
-    private fun ComposerWorkflow.withOverride(): ComposerWorkflow {
-        val label = overrides[id] ?: return this
-        return copy(name = label.name, displayName = label.displayName)
-    }
-
-    fun commands(previous: List<ComposerWorkflow>): List<ComposerWorkflow> {
+    fun commands(
+        previous: List<ComposerWorkflow>,
+        cached: (String) -> ComposerWorkflow?,
+    ): List<ComposerWorkflow> {
         if (details.isEmpty() && denied.isEmpty()) return previous
         val byId = previous.associateByTo(linkedMapOf(), ComposerWorkflow::id)
-        for (id in denied) byId.remove(id)
         for ((id, item) in details) byId[id] = item.command
-        return byId.values.mapNotNull { previousCommand ->
-            val command = previousCommand.withOverride()
-            val claim = claims[command.name] ?: return@mapNotNull command
-            command.takeIf { it.id == (claim.shadowedBy?.id ?: claim.id) }
+        // The old name may already have displaced this ID. The shared detail confirms its
+        // new command, but only the private workflow itself can supply its purpose.
+        for ((id, label) in overrides) {
+            byId[id] = label.command((byId[id] ?: cached(id))?.description)
+        }
+        for (id in denied) byId.remove(id)
+        return byId.values.filter { command ->
+            val claim = claims[command.name] ?: return@filter true
+            command.id == (claim.shadowedBy?.id ?: claim.id)
         }
     }
 
@@ -84,9 +86,9 @@ internal class WorkflowDirectoryChanges {
     fun summary(row: WorkflowCatalogItem, unresolved: MutableSet<String>): WorkflowCatalogItem {
         if (row.id in details || row.id in overrides) unresolved.remove(row.id)
         val current =
-            if (row.id in overrides)
-                row.copy(command = row.command.withOverride(), shadowedBy = null)
-            else row
+            overrides[row.id]?.let {
+                row.copy(command = it.command(row.description), shadowedBy = null)
+            } ?: row
         val claim = claims[current.name] ?: return current
         return when {
             claim.id == current.id || claim.shadowedBy?.id == current.id -> current
@@ -100,6 +102,9 @@ internal class WorkflowDirectoryChanges {
         }
     }
 }
+
+private fun WorkflowShadow.command(description: String?) =
+    ComposerWorkflow(id, name, displayName, description)
 
 internal val WorkflowCatalogItem.commandLabel
     get() = WorkflowShadow(id, name, displayName)
