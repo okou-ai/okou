@@ -91,6 +91,7 @@ import { validateProactiveSchedulePreparation } from "./test-proactive-schedule-
 import { validateHostedDomainVerificationInvalidation } from "./test-hosted-domain-verification-invalidation";
 import { validateConnectionGrantRetention } from "./test-connection-grant-retention";
 import { validateTaskLinkRetirement } from "./test-task-link-retirement";
+import { validateApiTaskRetirement } from "./test-api-task-retirement";
 import { validatePhoneUseRetirement } from "./test-phone-use-retirement";
 import {
   validateLegacyRemoteAuthRetirement,
@@ -2834,6 +2835,10 @@ async function main(): Promise<void> {
     await validateTaskLinkRetirement(
       dbUrl1,
       await migrationTimestamp("1824_retire_task_link_storage"),
+    );
+    await validateApiTaskRetirement(
+      dbUrl1,
+      await migrationTimestamp("1830_retire_api_tasks"),
     );
     await runMigrations(dbUrl1);
     console.log("   ✅ Migrations applied successfully\n");

@@ -169,6 +169,7 @@ readonly DESKTOP_MIGRATION_HOP_PATH=turbo/apps/api/src/signals/services/desktop-
 readonly COMPUTER_USE_COMMAND_NOTIFICATIONS_PATH=.github/rollback-floors/computer-use-command-notifications
 readonly THREAD_NODES_GA_API_PATH=.github/rollback-floors/thread-nodes-ga-api
 readonly SANDBOX_LEASE_INDEPENDENT_API_PATH=.github/rollback-floors/sandbox-lease-independent-api
+readonly API_TASK_RETIREMENT_PATH=.github/rollback-floors/api-task-retirement
 readonly THREAD_NODES_RUNNER_PATH=.github/rollback-floors/thread-nodes-runner
 readonly SANDBOX_NETWORK_API_PATH=.github/rollback-floors/sandbox-network-api
 readonly NODE_V3_CALLERS_RUNNER_PATH=.github/rollback-floors/node-v3-callers-runner
@@ -1830,6 +1831,17 @@ if ! sandbox_lease_floor=$(git show "origin/main:${SANDBOX_LEASE_INDEPENDENT_API
 fi
 if ! git merge-base --is-ancestor "$sandbox_lease_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates sandbox lease retirement: ${sandbox_lease_floor}."
+fi
+
+# Before #58909, completing a Run wrote to api_tasks in the same statement.
+# Rolling back the API cannot restore that table.
+if ! api_task_floor=$(git show "origin/main:${API_TASK_RETIREMENT_PATH}") ||
+  [[ ! "$api_task_floor" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$api_task_floor" origin/main; then
+  fail "Cannot resolve the API task retirement floor on main."
+fi
+if ! git merge-base --is-ancestor "$api_task_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates API task retirement: ${api_task_floor}."
 fi
 
 # Installed hosts and draining Guests can keep sending v3 state and network
