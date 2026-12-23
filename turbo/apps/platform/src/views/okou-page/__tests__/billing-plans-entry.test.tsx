@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   billingCreditCheckoutContract,
   billingStatusContract,
@@ -6,7 +7,7 @@ import {
 import { screen, waitFor, within } from "@testing-library/react";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { expect, test } from "vitest";
-import { click } from "../../../__tests__/page-helper.ts";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import {
@@ -243,4 +244,27 @@ test("billing-plans-entry-012 Sidebar top-up entry is hidden when credits cannot
   context.mocks.ably.trigger("billing:changed", {});
   await expect(screen.findByText("Get Team")).resolves.toBeInTheDocument();
   expect(screen.queryByText("Top up from $5")).not.toBeInTheDocument();
+});
+
+test("The holiday Pro card opens the standard plans dialog and leaves top-up and Team upgrades alone", async () => {
+  context.mocks.data.org({ tier: "limited-free-1", role: "admin" });
+  setBilling(context, () => {
+    return billing("limited-free-1", { canBuyCredits: true });
+  });
+  packages(context);
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.HolidayTemplates]: true },
+  });
+  const sidebar = within(await screen.findByTestId("chat-list-column"));
+  await sidebar.findByText("More credits for holiday projects");
+  await sidebar.findByText("Top up from $5");
+  click(await sidebar.findByText("Upgrade to Pro"));
+  const chooser = await screen.findByRole("dialog", { name: "Choose a plan" });
+  click(await action("Close", chooser));
+  context.mocks.data.org({ tier: "pro" });
+  context.mocks.ably.trigger("billing:changed", {});
+  await sidebar.findByText("Get Team");
+  expect(sidebar.queryByText("More credits for holiday projects")).toBeNull();
 });

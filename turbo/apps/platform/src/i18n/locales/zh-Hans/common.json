@@ -1113,6 +1113,7 @@
     "sidebar": {
       "description": "更多积分和云电脑",
       "getPlan": "升级到 {{plan}}",
+      "holidayDescription": "更多积分，轻松做节日设计",
       "topUpFrom": "{{amount}} 起充值"
     },
     "toasts": {

@@ -76,7 +76,8 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.HolidayTemplates]: {
     maintainer: "bingjie@okou.ai",
-    description: "Open the holiday template collection from the Create card.",
+    description:
+      "Show holiday templates in Create and a festive Pro upgrade card in the sidebar.",
     enabled: false,
   },
   [FeatureSwitchKey.ComposerWebsiteCategories]: {

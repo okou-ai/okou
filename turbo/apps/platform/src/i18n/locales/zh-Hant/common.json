@@ -1113,6 +1113,7 @@
     "sidebar": {
       "description": "更多積分和雲端電腦",
       "getPlan": "升級至 {{plan}}",
+      "holidayDescription": "更多積分，輕鬆做節慶設計",
       "topUpFrom": "{{amount}} 起儲值"
     },
     "toasts": {

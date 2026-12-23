@@ -40,8 +40,8 @@ import {
 import {
   HolidayTemplatePage,
   HolidayTemplateEntry,
-  useHolidayTemplates,
 } from "./holiday-template-page.tsx";
+import { useHolidayTemplates } from "./use-holiday-templates.ts";
 
 /**
  * Every capability card shares one anatomy: copy at the top left, its drawing

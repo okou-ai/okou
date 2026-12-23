@@ -1126,6 +1126,7 @@
     "sidebar": {
       "description": "Mais créditos e computadores na nuvem",
       "getPlan": "Fazer upgrade para {{plan}}",
+      "holidayDescription": "Mais créditos para projetos de fim de ano",
       "topUpFrom": "Recarregar a partir de {{amount}}"
     },
     "toasts": {

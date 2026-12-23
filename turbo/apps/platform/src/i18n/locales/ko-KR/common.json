@@ -1113,6 +1113,7 @@
     "sidebar": {
       "description": "더 많은 크레딧과 클라우드 컴퓨터",
       "getPlan": "{{plan}} 플랜으로 업그레이드",
+      "holidayDescription": "연말연시 작업을 위한 더 많은 크레딧",
       "topUpFrom": "{{amount}}부터 충전"
     },
     "toasts": {

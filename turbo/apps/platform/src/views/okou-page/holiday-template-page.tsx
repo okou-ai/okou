@@ -1,9 +1,7 @@
 import type { ReactNode } from "react";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { ArrowRight, Gift } from "lucide-react";
 import { Button, cn } from "@okouai/ui";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
@@ -17,13 +15,6 @@ import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 const holidayBanner = platformStaticAssetUrl(
   "views/okou-page/assets/holiday-templates-efae0d418112.webp",
 );
-
-export function useHolidayTemplates() {
-  return (
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.HolidayTemplates] ===
-    true
-  );
-}
 
 export function HolidayTemplateEntry({
   signals,

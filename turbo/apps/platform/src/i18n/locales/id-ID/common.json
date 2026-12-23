@@ -1113,6 +1113,7 @@
     "sidebar": {
       "description": "Lebih banyak kredit dan komputer cloud",
       "getPlan": "Tingkatkan ke {{plan}}",
+      "holidayDescription": "Lebih banyak kredit untuk proyek hari raya",
       "topUpFrom": "Isi saldo mulai {{amount}}"
     },
     "toasts": {

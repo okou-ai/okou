@@ -1117,6 +1117,7 @@
     "sidebar": {
       "description": "ज़्यादा क्रेडिट और क्लाउड कंप्यूटर",
       "getPlan": "{{plan}} पर अपग्रेड करें",
+      "holidayDescription": "त्योहारों के प्रोजेक्ट के लिए ज़्यादा क्रेडिट",
       "topUpFrom": "{{amount}} से टॉप-अप करें"
     },
     "toasts": {

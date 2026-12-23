@@ -1113,6 +1113,7 @@
     "sidebar": {
       "description": "クレジットとクラウドコンピュータを追加",
       "getPlan": "{{plan}} にアップグレード",
+      "holidayDescription": "ホリデー制作にもっとクレジットを",
       "topUpFrom": "{{amount}} からチャージ"
     },
     "toasts": {
