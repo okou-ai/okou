@@ -6,6 +6,7 @@ import {
 } from "@okouai/api-contracts/contracts/morning-brief-preference";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { defaultPreferences } from "../../../mocks/handlers/api-user-preferences.ts";
 import userEvent from "@testing-library/user-event";
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
@@ -306,19 +307,12 @@ test("settings-refresh-state-008 Saving Morning brief leaves Suggestions usable 
 });
 function generalPreferences(): UserPreferencesResponse {
   return {
+    ...defaultPreferences(),
     timezone: "America/Los_Angeles",
     locale: "en-US",
     supportedLocales: ["en-US"],
     sendMode: "cmd-enter",
     cloudBrowserEnabledByDefault: false,
-    chatResourcesEnabledByDefault: false,
-    forYouCoverId: null,
-    theme: "system",
-    colorTheme: null,
-    presentationFormat: null,
-    debugRunUntil: null,
-    captureNetworkBodiesRemaining: 0,
-    memoryInitialized: true,
   };
 }
 test("settings-refresh-state-007 Morning brief remains available throughout changing the account time zone to Eastern Time", async () => {

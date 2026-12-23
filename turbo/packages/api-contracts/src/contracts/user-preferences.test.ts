@@ -2,14 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   SUPPORTED_USER_LOCALES,
-  type UserPreferencesResponse,
   updateUserPreferencesRequestSchema,
   userLocaleSchema,
   userPreferencesResponseSchema,
 } from "./user-preferences";
 
 describe("user preferences contract", () => {
-  const basePreferences = {
+  const basePreferences = userPreferencesResponseSchema.parse({
     timezone: null,
     locale: null,
     supportedLocales: ["en-US"],
@@ -21,16 +20,7 @@ describe("user preferences contract", () => {
     debugRunUntil: null,
     theme: null,
     colorTheme: null,
-    captureNetworkBodiesRemaining: 0,
     memoryInitialized: true,
-  } satisfies UserPreferencesResponse;
-
-  it("does not accept a network capture allowance as a preference update", () => {
-    expect(
-      updateUserPreferencesRequestSchema.safeParse({
-        captureNetworkBodiesRemaining: 3,
-      }).success,
-    ).toBe(false);
   });
 
   it("accepts Indonesian as a user locale", () => {

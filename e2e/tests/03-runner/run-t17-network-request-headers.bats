@@ -15,17 +15,12 @@ teardown() {
 }
 
 @test "runner omits request and response headers from HTTP telemetry" {
-    # Date formerly retained its value. Give this request a recognizable marker.
-    local marker_checksum marker_epoch marker_value
-    marker_checksum=$(printf '%s' "$TEST_ID" | cksum | awk '{print $1}')
-    marker_epoch=$((946684800 + marker_checksum))
-    marker_value=$(LC_ALL=C date -u --date="@${marker_epoch}" '+%a, %d %b %Y %H:%M:%S GMT')
-
+    local marker_value="okou-private-header-${TEST_ID}"
     local prompt
     prompt=$(cat <<EOF
 curl --silent --show-error --max-time 10 \
     --http1.1 \
-    --header 'Date: ${marker_value}' \
+    --header 'X-Request-Marker: ${marker_value}' \
     --output /dev/null \
     https://www.google.com/robots.txt
 printf 'NETWORK_REQUEST_HEADERS_DONE\n'

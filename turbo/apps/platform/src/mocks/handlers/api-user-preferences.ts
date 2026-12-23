@@ -1,11 +1,12 @@
 import {
   type UserPreferencesResponse,
   userPreferencesContract,
+  userPreferencesResponseSchema,
 } from "@okouai/api-contracts/contracts/user-preferences";
 import { mockApi } from "../msw-contract.ts";
 
-function defaultPreferences(): UserPreferencesResponse {
-  return {
+export function defaultPreferences(): UserPreferencesResponse {
+  return userPreferencesResponseSchema.parse({
     timezone: null,
     locale: null,
     supportedLocales: [
@@ -30,9 +31,8 @@ function defaultPreferences(): UserPreferencesResponse {
     colorTheme: null,
     presentationFormat: null,
     debugRunUntil: null,
-    captureNetworkBodiesRemaining: 0,
     memoryInitialized: true,
-  };
+  });
 }
 
 let mockPreferences = defaultPreferences();

@@ -748,7 +748,7 @@ describe("ChatEvent HTTP contracts", () => {
     expect(
       chatEventsContract.send.body.safeParse({
         ...request,
-        captureNetworkBodies: true,
+        unsupportedField: "value",
       }).success,
     ).toBe(false);
   });

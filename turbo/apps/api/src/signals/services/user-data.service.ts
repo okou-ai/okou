@@ -11,7 +11,7 @@ import {
   themePreferenceSchema,
   userLocaleSchema,
   type UpdateUserPreferencesRequest,
-  type UserPreferencesResponse,
+  type UserPreferences,
   updateUserPreferencesRequestSchema,
 } from "@okouai/api-contracts/contracts/user-preferences";
 import { presentationOutputFormatSchema } from "@okouai/api-contracts/validators/presentation-output-format";
@@ -63,8 +63,8 @@ const RETIRED_CHAT_RESOURCES_PREFERENCE = false;
 export function userPreferences({
   orgId,
   userId,
-}: UserScopedQuery): Computed<Promise<UserPreferencesResponse>> {
-  return computed(async (get): Promise<UserPreferencesResponse> => {
+}: UserScopedQuery): Computed<Promise<UserPreferences>> {
+  return computed(async (get): Promise<UserPreferences> => {
     const db = get(db$);
     const [joined] = await db
       .select({
@@ -101,7 +101,6 @@ export function userPreferences({
       theme: themePreferenceSchema.nullable().parse(joined?.theme ?? null),
       colorTheme: colorThemeSchema.nullable().parse(joined?.colorTheme ?? null),
       forYouCoverId: joined?.forYouCoverId ?? null,
-      captureNetworkBodiesRemaining: 0,
       memoryInitialized: (joined?.headVersionId ?? null) !== null,
       presentationFormat: presentationOutputFormatSchema
         .nullable()
@@ -168,13 +167,13 @@ interface UpdateUserPreferencesArgs extends UserScopedQuery {
 }
 
 type UpdateUserPreferencesResult =
-  | { readonly ok: true; readonly data: UserPreferencesResponse }
+  | { readonly ok: true; readonly data: UserPreferences }
   | { readonly ok: false; readonly message: string };
 
 function mergeUserPreferences(
-  existing: UserPreferencesResponse,
+  existing: UserPreferences,
   preferences: UpdateUserPreferencesRequest,
-): Omit<UserPreferencesResponse, "debugRunUntil"> {
+): Omit<UserPreferences, "debugRunUntil"> {
   return {
     timezone: preferences.timezone ?? existing.timezone,
     locale: preferences.locale ?? existing.locale,
@@ -188,7 +187,6 @@ function mergeUserPreferences(
       preferences.forYouCoverId === undefined
         ? existing.forYouCoverId
         : preferences.forYouCoverId,
-    captureNetworkBodiesRemaining: 0,
     memoryInitialized: existing.memoryInitialized,
     presentationFormat:
       preferences.presentationFormat ?? existing.presentationFormat,

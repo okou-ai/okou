@@ -7,6 +7,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { defaultPreferences } from "../../../mocks/handlers/api-user-preferences.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { captureTemplateSubmission } from "./template-submission-fixtures.ts";
 const context = testContext();
@@ -14,19 +15,11 @@ function preferences(
   presentationFormat: UserPreferencesResponse["presentationFormat"],
 ): UserPreferencesResponse {
   return {
+    ...defaultPreferences(),
     timezone: "UTC",
     locale: "en-US",
     supportedLocales: ["en-US"],
-    sendMode: "enter",
-    cloudBrowserEnabledByDefault: true,
-    chatResourcesEnabledByDefault: false,
-    forYouCoverId: null,
-    theme: "system",
-    colorTheme: null,
     presentationFormat,
-    debugRunUntil: null,
-    captureNetworkBodiesRemaining: 0,
-    memoryInitialized: true,
   };
 }
 

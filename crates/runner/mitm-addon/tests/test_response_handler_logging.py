@@ -642,12 +642,10 @@ def test_request_size_tracks_streamed_bytes_without_logging_body(tmp_path, real_
     assert flow.request.stream is False
 
 
-async def test_stale_registry_flag_cannot_log_http_content(
+async def test_http_log_records_sizes_without_headers_or_bodies(
     tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
 ):
-    reg_path = _write_github_firewall_registry(
-        tmp_path, sandbox_fields={"captureNetworkBodies": True}
-    )
+    reg_path = _write_github_firewall_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",

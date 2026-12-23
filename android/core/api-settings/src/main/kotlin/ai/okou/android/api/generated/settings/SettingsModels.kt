@@ -1145,7 +1145,6 @@ data class UserPreferences(
     val `presentationFormat`: UserPreferencesPresentationFormat?,
     val `forYouCoverId`: String?,
     val `debugRunUntil`: String?,
-    val `captureNetworkBodiesRemaining`: Long,
     val `memoryInitialized`: Boolean,
 )
 

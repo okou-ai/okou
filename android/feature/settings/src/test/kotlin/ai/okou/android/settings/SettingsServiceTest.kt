@@ -520,9 +520,9 @@ class SettingsServiceTest {
             """{"period":{"start":"2026-12-11T00:00:00Z","end":"2026-12-18T00:00:00Z"},"granularity":"day","timezone":"UTC","totals":{"totalTokens":1000,"inputTokens":700,"outputTokens":300,"cacheReadTokens":100,"cacheWriteTokens":50,"requests":4},"models":[{"modelKey":"gpt-5","label":"GPT-5","totalTokens":1000,"inputTokens":700,"outputTokens":300,"cacheReadTokens":100,"cacheWriteTokens":50,"requests":4}],"buckets":[{"bucketStart":"2026-12-18T00:00:00Z","bucketKey":"2026-12-18","label":"Dec 18","totalTokens":1000,"requests":4,"byModel":[{"modelKey":"gpt-5","totalTokens":1000,"inputTokens":700,"outputTokens":300,"cacheReadTokens":100,"cacheWriteTokens":50,"requests":4}]}]}"""
 
         private const val USER_PREFERENCES_JSON =
-            """{"timezone":"Asia/Shanghai","locale":"zh-Hans","supportedLocales":["en-US","zh-Hans"],"sendMode":"enter","cloudBrowserEnabledByDefault":true,"chatResourcesEnabledByDefault":false,"theme":"system","colorTheme":"default","presentationFormat":null,"forYouCoverId":null,"debugRunUntil":null,"captureNetworkBodiesRemaining":0,"memoryInitialized":true}"""
+            """{"timezone":"Asia/Shanghai","locale":"zh-Hans","supportedLocales":["en-US","zh-Hans"],"sendMode":"enter","cloudBrowserEnabledByDefault":true,"chatResourcesEnabledByDefault":false,"theme":"system","colorTheme":"default","presentationFormat":null,"forYouCoverId":null,"debugRunUntil":null,"memoryInitialized":true}"""
 
         private const val USER_PREFERENCES_DARK_JSON =
-            """{"timezone":"Asia/Shanghai","locale":"zh-Hans","supportedLocales":["en-US","zh-Hans"],"sendMode":"enter","cloudBrowserEnabledByDefault":true,"chatResourcesEnabledByDefault":false,"theme":"dark","colorTheme":"default","presentationFormat":null,"forYouCoverId":null,"debugRunUntil":null,"captureNetworkBodiesRemaining":0,"memoryInitialized":true}"""
+            """{"timezone":"Asia/Shanghai","locale":"zh-Hans","supportedLocales":["en-US","zh-Hans"],"sendMode":"enter","cloudBrowserEnabledByDefault":true,"chatResourcesEnabledByDefault":false,"theme":"dark","colorTheme":"default","presentationFormat":null,"forYouCoverId":null,"debugRunUntil":null,"memoryInitialized":true}"""
     }
 }

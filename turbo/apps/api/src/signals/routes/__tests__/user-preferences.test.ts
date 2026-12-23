@@ -124,7 +124,6 @@ describe("/api/user-preferences", () => {
     const first = await withMockNowForTest(start, () => {
       return save({ debugRunDuration: "7d" });
     });
-    expect(first.captureNetworkBodiesRemaining).toBe(0);
     expect(first.debugRunUntil).toBe(
       new Date(start + 7 * 86_400_000).toISOString(),
     );
@@ -135,10 +134,7 @@ describe("/api/user-preferences", () => {
       new Date(start + 30_000 + 3_600_000).toISOString(),
     );
     await save({ theme: "dark" });
-    await expect(read()).resolves.toMatchObject({
-      debugRunUntil: renewed.debugRunUntil,
-      captureNetworkBodiesRemaining: 0,
-    });
+    expect((await read()).debugRunUntil).toBe(renewed.debugRunUntil);
     signIn(actor.userId, newOrg());
     expect((await initialize({ locale: "en-US" })).debugRunUntil).toBeNull();
   });

@@ -771,7 +771,7 @@ budget, released with its state by the end or connection-error hook.
 
 HTTP network logs contain request metadata and byte counts. The addon never
 adds request or response headers, body content, encodings or truncation markers
-to these rows. The Runner also drops these fields when uploading older rows.
+to these rows. The Runner enforces the same exclusions during upload.
 Billing and usage parsers can still inspect content within their own limits.
 
 Production zstd decoding uses `compression.zstd` on the pinned standalone's

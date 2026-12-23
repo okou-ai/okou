@@ -39,7 +39,7 @@ export type SendMode = zInfer<typeof sendModeSchema>;
 export const themePreferenceSchema = zEnum(["light", "dark", "system"]);
 export type ThemePreference = zInfer<typeof themePreferenceSchema>;
 
-export const userPreferencesResponseSchema = object({
+export const userPreferencesSchema = object({
   timezone: string().nullable(),
   locale: userLocaleSchema.nullable(),
   supportedLocales: array(userLocaleSchema),
@@ -53,12 +53,17 @@ export const userPreferencesResponseSchema = object({
   presentationFormat: presentationOutputFormatSchema.nullable(),
   forYouCoverId: string().min(1).max(64).nullable(),
   debugRunUntil: iso.datetime().nullable(),
-  // Older clients require this response key. Always zero until those clients retire.
-  captureNetworkBodiesRemaining: number().int().min(0),
   // False until this member's memory storage has a HEAD. The Web App then
   // calls the idempotent initialize route before starting runs; run creation
   // fails for a member without memory.
   memoryInitialized: boolean(),
+});
+
+export type UserPreferences = zInfer<typeof userPreferencesSchema>;
+
+export const userPreferencesResponseSchema = userPreferencesSchema.extend({
+  // Required on the wire by installed clients. See #58918 for the removal gate.
+  captureNetworkBodiesRemaining: number().int().min(0).default(0),
 });
 
 export type UserPreferencesResponse = zInfer<

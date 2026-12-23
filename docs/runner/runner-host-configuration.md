@@ -63,9 +63,8 @@ the user and framework published with the assignment. Host operations without
 a current Run retain the official Runner attribution.
 
 The Runner uploads network logs after completion using the existing file,
-batch and time limits. Its field allowlist excludes HTTP headers and bodies,
-including those present in older rows. After Axiom confirms a raw batch, the
-Runner emits the corresponding
+batch and time limits. Its field allowlist excludes HTTP headers and bodies.
+After Axiom confirms a raw batch, the Runner emits the corresponding
 `model_provider_request` and `sandbox_network_summary` operations on a
 best-effort basis. DNS rows contribute only to raw logs.
 

@@ -100,8 +100,7 @@ fn network_row(entry: Value, job: &Job) -> Option<Value> {
     Some(Value::Object(fields))
 }
 
-// [NETWORK_LOG_FIELDS] Only these fields may leave the host, including for
-// older JSONL rows that contain HTTP headers or bodies.
+// [NETWORK_LOG_FIELDS] Only these fields may leave the host.
 fn allowed(key: &str, value: &mut Value) -> bool {
     match key {
         "type"
