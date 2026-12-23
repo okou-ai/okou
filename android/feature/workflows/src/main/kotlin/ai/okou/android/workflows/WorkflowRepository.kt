@@ -166,17 +166,29 @@ class WorkflowRepository(
         return snapshot
     }
 
-    private suspend fun readCommands(): List<ComposerWorkflow> {
+    private suspend fun readCommands(): Exception? {
         val attempt = WorkflowRangeAttempt(nextSequence())
+        commandsInvalidated = false
         pendingCommands = attempt
-        try {
-            val commands = service.composerWorkflows()
-            currentCoroutineContext().ensureActive()
+        val commands =
+            try {
+                service.composerWorkflows()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (authorized()) reportSessionFailure(error)
+                return error
+            } finally {
+                if (pendingCommands === attempt) pendingCommands = null
+            }
+        currentCoroutineContext().ensureActive()
+        if (!commandsInvalidated && authorized()) {
             commandSequence = attempt.sequence
-            return attempt.changes.commands(commands, ::cachedCommand)
-        } finally {
-            if (pendingCommands === attempt) pendingCommands = null
+            val workflows = attempt.changes.commands(commands, ::cachedCommand)
+            onCommandsReceived(publish(workflows).byId)
         }
+        return null
     }
 
     private fun canReadRecent(): Boolean {
@@ -243,34 +255,23 @@ class WorkflowRepository(
                 // A successful directory read publishes commands and cancels this job. If the
                 // directory closes or fails instead, the composer still needs its own answer.
                 catalogRead.job?.join()
-                val failure =
-                    retryBoundedRead(authorized) {
-                        val workflows =
-                            try {
-                                var commands: List<ComposerWorkflow>
-                                do {
-                                    commandsInvalidated = false
-                                    commands = readCommands()
-                                } while (commandsInvalidated && authorized())
-                                commands
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Exception) {
-                                reportSessionFailure(error)
-                                return@retryBoundedRead error
-                            }
-                        if (authorized()) {
-                            onCommandsReceived(publish(workflows).byId)
-                        }
-                        null
+                // A signal during the final attempt still needs a fresh read if that attempt fails.
+                do {
+                    val failure = retryBoundedRead(authorized, ::readCommands)
+                    currentCoroutineContext().ensureActive()
+                    if (!authorized()) return@launch
+                    if (failure is ApiFailure.Http && failure.status in setOf(403, 404)) {
+                        denyAccess()
+                        return@launch
                     }
-                if (failure == null || !authorized()) return@launch
-                currentCoroutineContext().ensureActive()
-                if (failure is ApiFailure.Http && failure.status in setOf(403, 404)) {
-                    denyAccess()
-                } else {
-                    mutable.value = mutable.value.copy(failed = true)
-                }
+                    if (
+                        failure != null &&
+                            (!commandsInvalidated || failure.isWorkspaceSessionFailure())
+                    ) {
+                        mutable.value = mutable.value.copy(failed = true)
+                        return@launch
+                    }
+                } while (commandsInvalidated)
             }
             .also { commandRead = it }
     }

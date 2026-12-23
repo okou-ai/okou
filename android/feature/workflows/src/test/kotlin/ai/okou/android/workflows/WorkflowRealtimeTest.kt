@@ -182,6 +182,42 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun resyncDuringTheLastCommandAttemptSurvivesNetworkFailureButStopsOnDenial() {
+        for (denied in listOf(false, true)) {
+            workflowTest {
+                val last = CompletableDeferred<List<ComposerWorkflow>>()
+                val command = catalogList.single().command
+                service.commandRead = {
+                    if (service.commandReads < 3) throw networkError()
+                    last.await()
+                }
+                val visit = scope.launch { model.repository.showSuggestions("one") }
+                try {
+                    advance(6_000)
+                    assertEquals(3, service.commandReads)
+                    model.repository.recordUse(setOf(command.name))
+                    repeat(2) { model.realtimeChanged(resync = true) }
+                    runCurrent()
+                    service.commandRead = { listOf(command) }
+                    failAndRun(last, if (denied) httpError(403) else networkError())
+
+                    if (denied) {
+                        assertNull(commands)
+                        assertTrue(service.usageWrites.isEmpty())
+                        assertEquals(3, service.commandReads)
+                    } else {
+                        assertEquals(listOf(command), commands)
+                        assertEquals(listOf(listOf(command.id)), service.usageWrites)
+                        assertEquals(4, service.commandReads)
+                    }
+                } finally {
+                    visit.cancelAndJoin()
+                }
+            }
+        }
+    }
+
+    @Test
     fun matchingCreationDuringLookupKeepsAcceptedSendsWaitingForTheNewCommand() = workflowTest {
         val old = CompletableDeferred<List<ComposerWorkflow>>()
         val command = catalogList.single().command
