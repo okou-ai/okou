@@ -266,7 +266,9 @@ class WorkflowHostUiTest {
                 true,
                 true,
             )
-        val state = mutableStateOf(WorkflowState().copy(detail = privateDetail))
+        val initial =
+            WorkflowState().copy(detail = privateDetail, sharing = WorkflowSharing.Private)
+        val state = mutableStateOf(initial)
         compose.setContent {
             OkouTheme {
                 WorkflowOwnerActions(model, state.value, checkNotNull(state.value.detail), true)
@@ -278,21 +280,30 @@ class WorkflowHostUiTest {
         save.assertIsNotEnabled()
         val editors = compose.onNodeWithText("Workspace members can edit")
         editors.performClick()
+        // A lost receipt leaves the previous private detail visible during readback.
+        compose.runOnIdle { state.value = state.value.copy(sharing = null) }
+        editors.assertIsSelected().assertIsNotEnabled()
+        save.assertIsNotEnabled()
         // The refreshed workflow can be shared before the separate role read completes.
         compose.runOnIdle { state.value = state.value.copy(detail = shared) }
         editors.assertIsSelected().assertIsNotEnabled()
         save.assertIsNotEnabled()
-        compose.runOnIdle { state.value = state.value.copy(access = viewers) }
+        compose.runOnIdle {
+            state.value = state.value.copy(sharing = WorkflowSharing.Shared(viewers))
+        }
         editors.assertIsSelected()
         save.assertIsEnabled()
         compose.runOnIdle {
             state.value =
                 state.value.copy(
-                    access = viewers.copy(organizationRole = WorkflowAccessOrganizationRole.EDITOR),
+                    sharing =
+                        WorkflowSharing.Shared(
+                            viewers.copy(organizationRole = WorkflowAccessOrganizationRole.EDITOR),
+                        ),
                 )
         }
         save.assertIsNotEnabled()
-        compose.runOnIdle { state.value = state.value.copy(detail = privateDetail) }
+        compose.runOnIdle { state.value = initial }
         compose.onNodeWithText("Only me").assertIsSelected()
         save.assertIsNotEnabled()
     }

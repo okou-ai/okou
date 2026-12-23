@@ -46,6 +46,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+// Private visibility confirms the audience by itself. Shared workflows need the role read.
+internal sealed interface WorkflowSharing {
+    data object Private : WorkflowSharing
+
+    data class Shared(val access: WorkflowAccess) : WorkflowSharing
+}
+
 class WorkflowState
 internal constructor(
     internal val membership: WorkflowMembership,
@@ -63,9 +70,12 @@ internal constructor(
     internal val issue: WorkflowWriteIssue?,
     internal val editing: WorkflowEditSession?,
     val savedRuleId: String?,
-    internal val access: WorkflowAccess? = null,
+    internal val sharing: WorkflowSharing? = null,
     internal val deletedId: String? = null,
 ) {
+    internal val access
+        get() = (sharing as? WorkflowSharing.Shared)?.access
+
     internal val contentEditable
         get() = detail?.canManage == true || access?.canEdit == true
 
@@ -129,13 +139,7 @@ internal constructor(
         issue: WorkflowWriteIssue? = this.issue,
         editing: WorkflowEditSession? = this.editing,
         savedRuleId: String? = this.savedRuleId,
-        access: WorkflowAccess? =
-            this.access?.takeIf {
-                detail != null &&
-                    detail.id == this.detail?.id &&
-                    detail.visibility == this.detail.visibility &&
-                    detail.canManage == this.detail.canManage
-            },
+        sharing: WorkflowSharing? = retainedSharing(detail),
         deletedId: String? = this.deletedId,
     ): WorkflowState =
         WorkflowState(
@@ -154,7 +158,7 @@ internal constructor(
             issue = issue,
             editing = editing,
             savedRuleId = savedRuleId,
-            access = access,
+            sharing = sharing,
             deletedId = deletedId,
         )
 
@@ -176,7 +180,7 @@ internal constructor(
             issue == other.issue &&
             editing == other.editing &&
             savedRuleId == other.savedRuleId &&
-            access == other.access &&
+            sharing == other.sharing &&
             deletedId == other.deletedId
     }
 
@@ -196,7 +200,7 @@ internal constructor(
         result = 31 * result + (issue?.hashCode() ?: 0)
         result = 31 * result + (editing?.hashCode() ?: 0)
         result = 31 * result + (savedRuleId?.hashCode() ?: 0)
-        result = 31 * result + (access?.hashCode() ?: 0)
+        result = 31 * result + (sharing?.hashCode() ?: 0)
         result = 31 * result + (deletedId?.hashCode() ?: 0)
         return result
     }
@@ -416,7 +420,15 @@ class WorkflowModel(
         if (open) {
             if (!retainCurrentVisit) presentCachedRanges()
             refresh()
-        } else stopReads(keepCatalog = searchingCatalog)
+        } else {
+            stopReads(keepCatalog = searchingCatalog)
+            if (!retainCurrentVisit) {
+                // A direct link closes without selecting another ID. Keep only its metadata.
+                val current = mutable.value
+                mutable.value =
+                    current.copy(detail = current.detail?.copy(fileContents = null), sharing = null)
+            }
+        }
     }
 
     fun searchVisibilityChanged(open: Boolean) {
@@ -985,6 +997,7 @@ class WorkflowModel(
                 catalogFailure = null,
                 detail = detail,
                 detailReadStart = current.detailReadStart.takeUnless { lostSelected },
+                sharing = current.confirmedSharing(detail),
                 detailFailure =
                     if (lostSelected) WorkflowReadFailure.Unavailable else current.detailFailure,
                 savedRuleId = current.savedRuleId.takeUnless { lostSelected },
@@ -1190,7 +1203,14 @@ class WorkflowModel(
         val membership = current.membership.withAccess(item)
         publishRules(
             if (selected == id)
-                current.copy(detail = updated, access = access, membership = membership)
+                current.copy(
+                    detail = updated,
+                    sharing =
+                        if (access.visibility == WorkflowAccessVisibility.PRIVATE)
+                            WorkflowSharing.Private
+                        else WorkflowSharing.Shared(access),
+                    membership = membership,
+                )
             else current.copy(membership = membership),
         )
     }
@@ -1382,8 +1402,11 @@ class WorkflowModel(
     }
 
     internal fun share(id: String, request: UpdateWorkflowAccessRequest) {
-        if (selected != id || mutable.value.editing != null) return
+        val state = mutable.value
+        if (selected != id || state.editing != null || state.sharing == null) return
         mutate { before ->
+            // A lost response can mean the change took effect. Wait for the receipt or readback.
+            mutable.value = mutable.value.copy(sharing = null)
             val access = operations.updateWorkflowAccess(id, request)
             currentCoroutineContext().ensureActive()
             if (!authorized()) return@mutate
@@ -1567,9 +1590,9 @@ class WorkflowModel(
                                 }
                                 mutable.value =
                                     current.copy(
-                                        access =
-                                            current.access?.takeUnless {
-                                                contentWrite && status == 403 && !it.canManage
+                                        sharing =
+                                            current.sharing?.takeUnless {
+                                                contentWrite && status == 403 && !detail.canManage
                                             },
                                         issue = WorkflowWriteIssue(failure, ruleId, rejectedDraft),
                                     )
@@ -1655,6 +1678,7 @@ class WorkflowModel(
             if (selectedMatches) {
                 current.copy(
                     detail = detail,
+                    sharing = current.confirmedSharing(detail),
                     detailFailure = null,
                     toggles = toggles,
                     membership = membership,
@@ -1859,6 +1883,18 @@ private fun WorkflowDetail.withSummary(summary: WorkflowCatalogItem): WorkflowDe
         shadowedBy =
             summary.shadowedBy?.let { WorkflowDetailShadowedBy(it.id, it.name, it.displayName) },
     )
+
+private fun WorkflowState.retainedSharing(updated: WorkflowDetail?): WorkflowSharing? =
+    sharing?.takeIf {
+        updated != null &&
+            updated.id == detail?.id &&
+            updated.visibility == detail.visibility &&
+            updated.canManage == detail.canManage
+    }
+
+private fun WorkflowState.confirmedSharing(updated: WorkflowDetail?): WorkflowSharing? =
+    if (updated?.visibility == WorkflowDetailVisibility.PRIVATE) WorkflowSharing.Private
+    else retainedSharing(updated)
 
 private fun WorkflowDetail.withAccess(access: WorkflowAccess) =
     copy(

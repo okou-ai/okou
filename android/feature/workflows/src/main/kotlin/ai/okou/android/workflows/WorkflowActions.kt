@@ -10,7 +10,6 @@ import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequestOrgani
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequestVisibility
 import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole
 import ai.okou.android.api.generated.workflows.WorkflowDetail
-import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
 import androidx.compose.foundation.layout.Box
@@ -111,12 +110,13 @@ internal fun WorkflowOwnerActions(
 ) {
     val name = workflowDisplayTitle(detail.name, detail.displayName)
     val current =
-        when {
-            detail.visibility == WorkflowDetailVisibility.PRIVATE -> Audience.Private
-            state.access == null -> null
-            state.access.organizationRole == WorkflowAccessOrganizationRole.EDITOR ->
-                Audience.Editors
-            else -> Audience.Viewers
+        when (val sharing = state.sharing) {
+            null -> null
+            WorkflowSharing.Private -> Audience.Private
+            is WorkflowSharing.Shared ->
+                if (sharing.access.organizationRole == WorkflowAccessOrganizationRole.EDITOR)
+                    Audience.Editors
+                else Audience.Viewers
         }
     var sharing by remember(detail.id) { mutableStateOf(false) }
     var deleting by remember(detail.id) { mutableStateOf(false) }

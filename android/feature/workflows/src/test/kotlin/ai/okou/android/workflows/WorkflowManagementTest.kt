@@ -329,6 +329,100 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun reopeningFromChatWaitsForTheNewRoleAndReleasesClosedFileBodies() = workflowTest {
+        val file = WorkflowDetailFileContentsItem("notes.txt", "one")
+        service.detail =
+            service.detail.copy(
+                files = listOf(WorkflowDetailFilesItem(file.path, 3.0)),
+                fileContents = listOf(file),
+            )
+        openSharedEditor()
+        val editor = checkNotNull(ui.access)
+        // Closing a direct link hides Workflows without selecting a different ID.
+        showDirectory(false)
+        assertNull(ui.detail?.fileContents)
+        val role = CompletableDeferred<WorkflowAccess>()
+        service.access = { role.await() }
+        openWorkflow()
+        assertEquals(file, ui.detail?.fileContents?.single())
+        assertFalse(ui.contentEditable)
+        editAndSave(editableInstructions().withInstruction("Cannot edit"))
+        model.deleteFile(workflowId, file.path, file.content)
+        assertFalse(ui.isEditing)
+        assertFalse(ui.writing)
+        assertTrue(service.workflowUpdates.isEmpty())
+        completeAndRun(
+            role,
+            editor.copy(organizationRole = WorkflowAccessOrganizationRole.VIEWER, canEdit = false),
+        )
+        assertFalse(ui.contentEditable)
+        service.access = { editor }
+        reforeground()
+        assertTrue(ui.contentEditable)
+    }
+
+    @Test
+    fun privateSharingDoesNotAssumeOnlyMeAfterALostResponse() = workflowTest {
+        openWorkflow()
+        assertEquals(WorkflowSharing.Private, ui.sharing)
+        val readback = service.holdDetail()
+        service.share = { throw networkError("Lost sharing response") }
+        model.share(
+            workflowId,
+            UpdateWorkflowAccessRequest(
+                UpdateWorkflowAccessRequestVisibility.ORGANIZATION,
+                UpdateWorkflowAccessRequestOrganizationRole.EDITOR,
+            ),
+        )
+        runCurrent()
+        assertNull(ui.sharing)
+        completeAndRun(readback, service.detail)
+        assertEquals(WorkflowSharing.Private, ui.sharing)
+    }
+
+    @Test
+    fun lostSharingReceiptRequiresConfirmationBeforeAnotherChange() = workflowTest {
+        val owner =
+            WorkflowAccess(
+                WorkflowAccessVisibility.ORGANIZATION,
+                WorkflowAccessOrganizationRole.EDITOR,
+                true,
+                true,
+            )
+        service.detail = service.detail.copy(visibility = WorkflowDetailVisibility.PUBLIC)
+        service.catalogRead = {
+            listOf(service.summary.copy(visibility = WorkflowSummaryVisibility.PUBLIC))
+        }
+        service.access = { owner }
+        openWorkflow()
+        assertEquals(owner, ui.access)
+        val request =
+            UpdateWorkflowAccessRequest(
+                UpdateWorkflowAccessRequestVisibility.ORGANIZATION,
+                UpdateWorkflowAccessRequestOrganizationRole.VIEWER,
+            )
+        var attempts = 0
+        service.share = {
+            attempts++
+            throw networkError("Lost sharing response")
+        }
+        service.access = { throw networkError() }
+        model.share(workflowId, request)
+        runCurrent()
+        assertNull(ui.access)
+        advance(6_000)
+        assertTrue(ui.detailFailure is WorkflowReadFailure.Failed)
+        assertNull(ui.access)
+        model.share(workflowId, request)
+        runCurrent()
+        assertEquals(1, attempts)
+        val confirmed = owner.copy(organizationRole = WorkflowAccessOrganizationRole.VIEWER)
+        service.access = { confirmed }
+        reforeground()
+        assertEquals(confirmed, ui.access)
+    }
+
+    @Test
     fun viewerCanReadFilesButCannotSubmitChangesAfterLosingTheEditorRole() = workflowTest {
         val existing = WorkflowDetailFileContentsItem("notes.txt", "one")
         service.detail =

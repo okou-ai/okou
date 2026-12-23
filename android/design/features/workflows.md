@@ -70,7 +70,10 @@ The owner opens the detail overflow and selects `Sharing`. Present one
 choice among `Only me`, workspace viewers and workspace editors. Explain
 that unsharing removes other members’ access. Keep the selection when the
 role refreshes and disable Save until the current role is known and the
-selection differs. Confirmed sharing updates the detail and catalog together.
+selection differs. If the save response is lost, keep the choice and wait for
+a fresh confirmation before allowing another change. The previous visibility
+alone cannot confirm that the workflow is still private.
+Confirmed sharing updates the detail and catalog together.
 A successful role read keeps the workflow visible if an earlier catalog
 omitted it. It cannot restore an absent chat command or overwrite a newer
 title, command or purpose.
@@ -78,7 +81,10 @@ title, command or purpose.
 Viewers may read instructions and files, run the workflow and maintain their
 own automations. Editors may also change workflow content. Confirm this
 permission on shared detail, including when the catalog first reveals
-sharing. After an edit is forbidden, disable submission while checking the
+sharing. Closing a detail releases file contents and the shared role. Opening
+the same workflow again from chat can show cached metadata while checking
+the role, but must wait for confirmation before enabling shared edits.
+After an edit is forbidden, disable submission while checking the
 role. If the workflow is still visible, retain unsaved changes in the editor
 and explain why editing is unavailable. Resume when access returns or allow
 discard. Remove inaccessible content when the workflow is no longer visible.
