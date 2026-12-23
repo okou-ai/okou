@@ -99,6 +99,51 @@ class ConnectorPolicyCommitTest {
     }
 
     @Test
+    fun accountChangeRestoresMemberReviewAfterDenialBeforeApproval() =
+        withReview(member) { fixture, messages, _ ->
+            val change = ChatChanges(connectorAccountAccess = true)
+            fixture.denyPolicyReads = true
+            onChatChanges(change)
+            awaitPhase(Phase.Unavailable)
+
+            fixture.denyPolicyReads = false
+            onChatChanges(change)
+            val restored = entries.first { it[id]?.phase != Phase.Reading }.getValue(id)
+            assertEquals(Phase.Ready, restored.phase)
+            assertTrue(restored.needsPolicyChange)
+            assertTrue(fixture.memberApprovals.isEmpty())
+            assertTrue(messages.accepted.isEmpty())
+        }
+
+    @Test
+    fun returningToAnUnavailableMemberRestoresTheReceiptAfterGrantRevocation() {
+        val receipts = MutableStateFlow<FollowupDelivery?>(null)
+        withReview(member, receipts = receipts) { fixture, messages, review ->
+            messages.rejectSend = true
+            confirmPolicy(id, review)
+            val _ = entries.first { it[id]?.followup == FollowupState.Failed }
+            val change = ChatChanges(connectorAccountAccess = true)
+            fixture.setMemberAccess(ConnectorAccountPolicyChoice.Deny)
+            onChatChanges(change)
+            awaitPhase(Phase.Ready)
+
+            fixture.rejectPolicyReadStatus = 404
+            onChatChanges(change)
+            awaitPhase(Phase.Unavailable)
+            deactivate(id)
+            messages.rejectSend = false
+            receipts.value = FollowupDelivery.Sent
+            fixture.rejectPolicyReadStatus = null
+            activate(id, review.request)
+            val restored = entries.first { it[id]?.phase != Phase.Reading }.getValue(id)
+            assertEquals(Phase.Applied, restored.phase)
+            assertEquals(FollowupState.Sent, restored.followup)
+            assertEquals(listOf(member.connectionId), fixture.memberApprovals.toList())
+            assertTrue(messages.accepted.isEmpty())
+        }
+    }
+
+    @Test
     fun deniedMemberStaysUnavailableUntilTheAccessCheckCompletes() =
         withReview(member) { fixture, messages, review ->
             messages.rejectSend = true

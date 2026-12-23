@@ -255,7 +255,10 @@ the directory loads to keep card layout stable.
   scope note once confirmed or recorded), offer the shared `Access duration`
   selector (`1 hour`, `24 hours`, `7 days`, `Always`, persisted in the approval
   store across scroll-off and aligned flush with inline card content), and offer
-  `Continue` if the current policy already allows the account.
+  `Continue` if the current policy already allows the account. Recheck an
+  unavailable account on return or a matching change, even before the first
+  approval. After access returns, show the current review or recorded outcome
+  without automatically approving or sending.
 - **Single & batch firewall permissions:** Show connector, permission, optional
   method/path/reason, and current explicit decisions. Batch reviews group
   unique valid entries by connector in the shared adaptive panel (any malformed

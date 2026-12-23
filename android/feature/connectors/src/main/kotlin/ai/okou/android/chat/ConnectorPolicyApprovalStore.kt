@@ -304,9 +304,9 @@ internal constructor(
             Phase.Initial,
             Phase.ReadFailed,
             Phase.Ready,
-            Phase.ApplyFailed -> Unit
-            Phase.Applied,
-            Phase.Unavailable ->
+            Phase.ApplyFailed,
+            Phase.Unavailable -> Unit
+            Phase.Applied ->
                 if (request.action !is Permissions && entry.followup != FollowupState.Failed) return
             Phase.Reading,
             Phase.Applying -> return
