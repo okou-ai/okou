@@ -3,6 +3,7 @@ package ai.okou.android.capture
 import ai.okou.android.*
 import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.preferences.MemberLocale
 import android.app.LocaleManager
 import android.app.UiModeManager
 import android.content.res.Configuration
@@ -18,7 +19,7 @@ class CaptureScenario {
     @Test
     fun templates() {
         capture("normal", 360, 1f, false, "en-US")
-        capture("large", 320, 1.5f, true, "zh-Hans-CN")
+        capture("large", 320, 1.5f, true, "zh-Hans")
         capture("largest", 320, 2f, false, "en-US")
     }
 
@@ -26,6 +27,8 @@ class CaptureScenario {
         runNativeCase("failure-$name.png", "failure-$name.xml") {
             val auth = preserveAuth()
             preserveAppState(clearPreferences = true)
+            val memberLocale = if (locale == "zh-Hans") MemberLocale.ZH_HANS else MemberLocale.EN_US
+            replace(app::initialPreferences, testPreferences().copy(locale = memberLocale))
             val fixture = autoClose(ComposerApiFixture())
             ComposerTemplateFixture.install(fixture)
             DefaultModelApiFixture(fixture.chats)
@@ -46,8 +49,18 @@ class CaptureScenario {
             onCleanup { mode.nightMode = previous }
             automation.adoptShellPermissionIdentity("android.permission.MODIFY_DAY_NIGHT_MODE")
             mode.nightMode = if (dark) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO
-            val draft = if (scale == 2f) "" else if (dark) "整理周报，用" else "Use "
-            fixture.drafts["/api/chat-drafts/composer"] = plainDraftDocument(draft)
+            val draft = if (scale == 2f) "" else if (dark) "周报" else "Use "
+            val custom =
+                """{"type":"template","titleSnapshot":"周报","template":{
+                "type":"custom","selection":{"userTemplateId":"${ComposerTemplateFixture.CustomId}"}}}"""
+            fixture.drafts["/api/chat-drafts/composer"] =
+                if (dark)
+                    Json.parseToJsonElement(
+                            """{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"用"},$custom]},
+                       "draftAttachments":null}""",
+                        )
+                        .jsonObject
+                else plainDraftDocument(draft)
             withDisplayOverrides(
                 size = "${width*2}x1920",
                 density = 320,
@@ -122,13 +135,10 @@ class CaptureScenario {
                             "previewUrl":"https://example.org/deck","colorSystemId":"color-system:warm-sand",
                             "outputFormat":"pptx"}}}""",
                         )
-                    check(
-                        parts.single { it.jsonObject["type"] == JsonPrimitive("template") } ==
-                            expected,
-                    ) {
-                        "$parts"
-                    }
-                    check(parts.size == if (draft.isEmpty()) 1 else 2) { "$parts" }
+                    check(expected in parts) { "$parts" }
+                    if (dark) check(Json.parseToJsonElement(custom) in parts) { "$parts" }
+                    val count = if (draft.isEmpty()) 1 else if (dark) 3 else 2
+                    check(parts.size == count) { "$parts" }
                     if (scenario.isImeVisible()) {
                         check(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
                         awaitIme(scenario, false)

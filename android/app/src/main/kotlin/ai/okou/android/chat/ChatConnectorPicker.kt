@@ -19,6 +19,7 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.ModelPickerContent
 import ai.okou.android.settings.ModelPickerPage
@@ -313,11 +314,12 @@ internal fun ChatConnectorOptionsButton(
     val pageContent: @Composable ColumnScope.(ComposerOptionsPage) -> Unit = { entryPage ->
         when (entryPage) {
             ComposerOptionsPage.Closed -> Unit
-            ComposerOptionsPage.Templates ->
-                if (templates != null && templateSearch != null) {
+            ComposerOptionsPage.Templates -> {
+                val search = retainLivePageContent(page == entryPage, templateSearch)
+                if (templates != null && search != null) {
                     ComposerTemplatePicker(
                         templates,
-                        templateSearch,
+                        search,
                         presentation.presentationId.takeUnless { configuring },
                         onFocusRestored = {
                             if (presentation.page == ComposerOptionsPage.Templates)
@@ -339,11 +341,12 @@ internal fun ChatConnectorOptionsButton(
                         }
                     }
                 }
+            }
             ComposerOptionsPage.TemplateSettings ->
                 ComposerTemplateSettings(
-                    selectedTemplate,
+                    retainLivePageContent(configuring, selectedTemplate),
                     templates?.builtins?.loading == true,
-                    presentation,
+                    retainLivePageContent(configuring, presentation),
                 ) {
                     presentation = it
                 }

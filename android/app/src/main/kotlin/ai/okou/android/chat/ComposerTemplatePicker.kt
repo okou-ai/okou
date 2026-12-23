@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.R
 import ai.okou.android.SettingsDivider
@@ -14,6 +15,7 @@ import ai.okou.android.designsystem.components.selectionandinput.OkouChoiceRow
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ComposerOptionsPresentation
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,8 +46,9 @@ internal fun ComposerTemplatePicker(
     onFocusRestored: () -> Unit,
     select: (ComposerTemplate) -> Unit,
 ) {
-    val builtins = catalog.builtins
-    val workspace = catalog.workspace
+    val active = LocalDestinationInteractive.current
+    val builtins = retainLivePageContent(active, catalog.builtins)
+    val workspace = retainLivePageContent(active, catalog.workspace)
     val query = search.committedQuery.trim()
     val choices =
         remember(builtins, workspace, query) {
