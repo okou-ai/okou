@@ -1124,7 +1124,7 @@ test("a computer row opens permissions directly and changes Control without gran
   expect(permissions).toHaveAccessibleDescription("Access still active");
   await expect(findFastControl("link", "Terminal")).resolves.toHaveAttribute(
     "href",
-    `/computers?scope=remote-control&terminal=${deviceId}&sidebar=1`,
+    `/computers?scope=remote-control&panel=terminal&connectionId=${deviceId}`,
   );
   await user.click(permissions);
   await findFastControl("menuitem", "Stop and ask next time");
@@ -1489,7 +1489,7 @@ test("a recipient can open the shared desktop and terminal without agent permiss
   for (const label of ["Desktop", "Terminal"]) {
     await expect(findFastControl("link", label)).resolves.toHaveAttribute(
       "href",
-      `/computers?scope=remote-control&${label.toLowerCase()}=${deviceId}&sidebar=1`,
+      `/computers?scope=remote-control&panel=${label.toLowerCase()}&connectionId=${deviceId}`,
     );
   }
 });

@@ -6,8 +6,14 @@ import { createTerminalSignals } from "./remote-terminal.ts";
 import { searchParams$ } from "./route.ts";
 import { onRef } from "./utils.ts";
 
-export const dashboardConnection$ = computed((get) => {
-  return uuid().safeParse(get(searchParams$).get("node")).data;
+export const directoryPanel$ = computed((get): SidebarTarget | null => {
+  const params = get(searchParams$);
+  const initial = params.get("panel");
+  const connectionId = uuid().safeParse(params.get("connectionId")).data;
+  return connectionId &&
+    (initial === "dashboard" || initial === "desktop" || initial === "terminal")
+    ? { initial, connectionId }
+    : null;
 });
 export type NodeTab = "dashboard" | "terminal" | "desktop";
 

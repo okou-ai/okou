@@ -60,9 +60,9 @@ import { createHeaderAutomationSignals } from "./header-automation-menu.ts";
 import { prepareUserMessageFromDraft$ } from "./resolve-draft-attachments.ts";
 import { createSessionOutputStreamSignals } from "./session-output-stream.ts";
 import {
-  createThreadSidebarSignals,
-  type ThreadSidebarSignals,
-} from "./thread-sidebar.ts";
+  createThreadPanelSignals,
+  type ThreadPanelSignals,
+} from "./thread-panel.ts";
 import { createThreadImageNavigationSignals } from "./event-image-navigation.ts";
 
 import type {
@@ -119,7 +119,7 @@ import {
 import { createAssistantErrorRecoverySignals } from "./assistant-error-recovery.ts";
 import { createBankingCardSignalsRegistry } from "./banking-action-block.ts";
 import { createBrowserSessionSignals } from "./browser-session-block.ts";
-import { activeSidebarBrowserThreadId$ } from "./thread-sidebar-coordinator.ts";
+import { activePanelBrowserThreadId$ } from "./panel-coordinator.ts";
 import { createBrowserUserActionCardSignalsRegistry } from "./browser-user-action-block.ts";
 import {
   readOptionsAnswer,
@@ -1520,7 +1520,7 @@ function createPagedEventResources({
   const browserSessionSignals = createBrowserSessionSignals(
     threadId,
     computed((get) => {
-      return get(activeSidebarBrowserThreadId$) === threadId;
+      return get(activePanelBrowserThreadId$) === threadId;
     }),
     onBrowserPageInput$,
   );
@@ -1767,7 +1767,7 @@ function createEventChangeEffects({
   >;
 }) {
   const catalogs = createThreadArtifactCatalogs(threadId);
-  const sidebar = createThreadSidebarSignals(
+  const panel = createThreadPanelSignals(
     threadId,
     mailDraftCardSignals,
     catalogs.gallery,
@@ -1821,14 +1821,14 @@ function createEventChangeEffects({
   const eventChangeHandler: ChatEventChangeHandler = Object.freeze({
     command$: afterEventsChange$,
   });
-  return { sidebar, resourceCatalog: catalogs.resources, eventChangeHandler };
+  return { panel, resourceCatalog: catalogs.resources, eventChangeHandler };
 }
 
 function createChatEventPresentationLifecycle({
   chatEvents,
   eventChangeHandler,
   syncVisibleEventTrees$,
-  enableSidebarEntryAnimations$,
+  enablePanelEntryAnimations$,
   initialEventsReady$,
   latestRunId$,
 }: {
@@ -1839,7 +1839,7 @@ function createChatEventPresentationLifecycle({
     Promise<void>,
     [boolean, AbortSignal]
   >;
-  readonly enableSidebarEntryAnimations$: Command<void, []>;
+  readonly enablePanelEntryAnimations$: Command<void, []>;
   readonly initialEventsReady$: State<boolean>;
 }) {
   const setupPresentationPaywallNotification$ =
@@ -1854,7 +1854,7 @@ function createChatEventPresentationLifecycle({
       );
       set(setupPresentationPaywallNotification$, signal);
       await set(syncVisibleEventTrees$, false, signal);
-      set(enableSidebarEntryAnimations$);
+      set(enablePanelEntryAnimations$);
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
       const result = await settle(set(chatEvents.setup$, signal), signal);
       if (!result.ok) {
@@ -1928,11 +1928,11 @@ function createRefreshArtifactPreviewsCommand(
   artifactCardSignals: ReturnType<
     typeof createPagedEventResources
   >["artifactCardSignals"],
-  sidebar: ThreadSidebarSignals,
+  panel: ThreadPanelSignals,
 ) {
   return command(({ get, set }) => {
     set(artifactCardSignals.refresh$);
-    const target = get(sidebar.target$);
+    const target = get(panel.target$);
     if (target?.type !== "artifact" || target.source.kind !== "attachment") {
       return;
     }
@@ -2032,7 +2032,7 @@ function createChatThreadMessagePipeline({
     chatEvents,
     eventChangeHandler: effects.eventChangeHandler,
     syncVisibleEventTrees$: renderWindow.ensureVisibleEventTrees$,
-    enableSidebarEntryAnimations$: effects.sidebar.enableEntryAnimations$,
+    enablePanelEntryAnimations$: effects.panel.enableEntryAnimations$,
     initialEventsReady$,
     latestRunId$: projections.latestRunId$,
   });
@@ -2046,16 +2046,16 @@ function createChatThreadMessagePipeline({
   });
   return {
     scroll,
-    sidebar: effects.sidebar,
+    panel: effects.panel,
     refreshArtifactPreviews$: createRefreshArtifactPreviewsCommand(
       resources.artifactCardSignals,
-      effects.sidebar,
+      effects.panel,
     ),
     resourceCatalog: effects.resourceCatalog,
     imageNavigation: createThreadImageNavigationSignals(
       threadId,
       projections.allChatGroups$,
-      effects.sidebar,
+      effects.panel,
     ),
     ...lifecycle,
     agentActivity,
@@ -2148,7 +2148,7 @@ interface RunTrackingDeps {
     | "agentActivity"
     | "syncVisibleRows$"
     | "subscribeBrowserSessions$"
-    | "sidebar"
+    | "panel"
     | "refreshArtifactPreviews$"
     | "reloadUsage$"
   >;
@@ -2582,17 +2582,17 @@ const onWorkflowsChanged$ = command(
 function createArtifactRealtimeHandlers(messages: RunTrackingDeps["messages"]) {
   const onArtifactCatalogChanged$ = command(
     async ({ set }, signal: AbortSignal) => {
-      set(messages.sidebar.artifactDetails.restartRequests$, signal);
-      set(messages.sidebar.artifactCatalog.reload$);
+      set(messages.panel.artifactDetails.restartRequests$, signal);
+      set(messages.panel.artifactCatalog.reload$);
       set(messages.refreshArtifactPreviews$);
-      await set(messages.sidebar.refreshPreviewSessions$, signal);
+      await set(messages.panel.refreshPreviewSessions$, signal);
       return false;
     },
   );
   const onArtifactsChanged$ = command(async ({ set }, signal: AbortSignal) => {
-    set(messages.sidebar.artifactCatalog.reloadSelectedArtifactDetail$);
+    set(messages.panel.artifactCatalog.reloadSelectedArtifactDetail$);
     set(messages.refreshArtifactPreviews$);
-    await set(messages.sidebar.refreshPreviewSessions$, signal);
+    await set(messages.panel.refreshPreviewSessions$, signal);
     return false;
   });
   return { onArtifactCatalogChanged$, onArtifactsChanged$ };
@@ -2614,7 +2614,7 @@ function createRunTracking({
       Reason.Daemon,
       "Track thread agent activity",
     );
-    set(messages.sidebar.artifactDetails.restartRequests$, signal);
+    set(messages.panel.artifactDetails.restartRequests$, signal);
     await set(messages.setup$, signal);
     signal.throwIfAborted();
 
@@ -3093,7 +3093,7 @@ function createChatPanelMailSignals(
   threadId: string,
   mailDraftCardSignals: MailDraftCardSignalsRegistry,
   latestRunFinishCreatedAt$: MessageListSignals["latestRunFinishCreatedAt$"],
-  sidebar: ThreadSidebarSignals,
+  panel: ThreadPanelSignals,
 ): ChatPanelSignals["mail"] {
   const mail = createThreadMailSignals(
     threadId,
@@ -3103,7 +3103,7 @@ function createChatPanelMailSignals(
   const prepareLocation$ = command(({ set }, signal: AbortSignal) => {
     set(mail.prepareLocation$, signal);
     detach(
-      set(sidebar.prepareMailBatchLocation$, signal),
+      set(panel.prepareMailBatchLocation$, signal),
       Reason.Daemon,
       "Restore mail batch panel",
     );
@@ -3159,10 +3159,7 @@ export function createChatPanelSignals(
     sendEvent$: chatEvents.sendEvent$,
   });
   const threadOwned = {
-    headerAutomations: createHeaderAutomationSignals(
-      threadId,
-      messages.sidebar,
-    ),
+    headerAutomations: createHeaderAutomationSignals(threadId, messages.panel),
     copyEvent$,
   };
   const feedback = createChatThreadFeedbackSignals(
@@ -3215,19 +3212,19 @@ export function createChatPanelSignals(
       threadId,
       messages.mailDraftCardSignals,
       messages.latestRunFinishCreatedAt$,
-      messages.sidebar,
+      messages.panel,
     ),
     mailDraftBatch: messages.mailDraftBatch,
     resources: createChatResourceSignals(
       messages.resourceCatalog,
       messages.initialEventsReady$,
       relations,
-      messages.sidebar,
+      messages.panel,
     ),
     relations,
     browserPresence,
     ...threadOwned,
-    sidebar: messages.sidebar,
+    panel: messages.panel,
     ...publicChatThreadEventSignals(messages),
     subscribeChatThread$: runTracking.subscribeChatThread$,
     ...createThinkingIndicatorSignals(),

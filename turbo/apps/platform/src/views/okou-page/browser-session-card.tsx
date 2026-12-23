@@ -12,10 +12,10 @@ import {
 import { resolveArtifactImageTransformOrigin } from "../../lib/platform-host.ts";
 import type { ImageLoadSignals } from "../../signals/image-load.ts";
 import {
-  activeSidebarBrowserThreadId$,
+  activePanelBrowserThreadId$,
   openThreadBrowserSession$,
   openThreadBrowserSessionCard$,
-} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+} from "../../signals/chat-page/panel-coordinator.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ArtifactThumbnailImage } from "./artifact-thumbnail.tsx";
@@ -204,7 +204,7 @@ function BrowserSessionUnavailable({
 function BrowserSessionCardState({ signals }: BrowserSessionCardProps) {
   const { t } = useTranslation();
   const sessionLoadable = useLastLoadable(signals.session$);
-  const selectedBrowserThreadId = useGet(activeSidebarBrowserThreadId$);
+  const selectedBrowserThreadId = useGet(activePanelBrowserThreadId$);
   const pageSignal = useGet(pageSignal$);
   const openCard = useSet(openThreadBrowserSessionCard$);
 

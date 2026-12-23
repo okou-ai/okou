@@ -16,7 +16,9 @@ import {
 } from "../../signals/projects/project-git.ts";
 import {
   hasChange,
-  type GitTarget,
+  gitSelection$,
+  gitDetail$,
+  selectGitFile$,
   type FileChoice,
   type GitHunks,
   type ChangeKind,
@@ -81,7 +83,7 @@ export function ProjectGitSummary({
       pathname="/projects/:projectId"
       options={{
         pathParams: { projectId: project.id },
-        searchParams: new URLSearchParams({ sidebar: "git" }),
+        searchParams: new URLSearchParams({ panel: "git" }),
       }}
       aria-label={t(
         ($) => {
@@ -167,22 +169,12 @@ function Patch({ text, hunks }: { text: string; hunks: GitHunks }) {
     </div>
   );
 }
-function FileList({
-  status,
-  reader,
-  review,
-}: {
-  status: GitStatus;
-  reader: Reader;
-  review: GitTarget["review"];
-}) {
+function FileList({ status }: { status: GitStatus }) {
   const { t } = useTranslation();
-  const selection = useGet(review.selection$);
+  const selection = useGet(gitSelection$);
   const choice =
-    selection?.status$ === reader.status$ && hasChange(status, selection.choice)
-      ? selection.choice
-      : undefined;
-  const select = useSet(review.select$);
+    selection && hasChange(status, selection) ? selection : undefined;
+  const select = useSet(selectGitFile$);
   const split = useGet(gitSplit$);
   const resize = useSet(resizeGitSplit$);
   const keyResize = useSet(keyGitSplit$);
@@ -236,7 +228,7 @@ function FileList({
                     aria-pressed={selected}
                     className="flex w-full justify-start gap-2 px-2 text-left font-mono text-xs aria-pressed:bg-state-selected"
                     onClick={() => {
-                      select(reader, { file: f.path, kind, raw: false });
+                      select({ file: f.path, kind, raw: false });
                     }}
                   >
                     <span className="truncate">{base}</span>
@@ -267,7 +259,7 @@ function FileList({
             onPointerDown={(event) => {
               if (event.button === 0) {
                 event.preventDefault();
-                resize(event.currentTarget, event.pointerId, review.owner);
+                resize(event.currentTarget, event.pointerId);
               }
             }}
             onKeyDown={(event) => {
@@ -277,21 +269,13 @@ function FileList({
             }}
             className="z-10"
           />
-          <FileDetail reader={reader} review={review} choice={choice} />
+          <FileDetail choice={choice} />
         </>
       )}
     </div>
   );
 }
-function Review({
-  project,
-  reader,
-  review,
-}: {
-  project: Project;
-  reader: Reader;
-  review: GitTarget["review"];
-}) {
+function Review({ project, reader }: { project: Project; reader: Reader }) {
   const { t } = useTranslation();
   const result = useLastLoadable(reader.status$);
   const status =
@@ -335,7 +319,7 @@ function Review({
           </div>
         </div>
       </div>
-      {ready && <FileList reader={reader} status={ready} review={review} />}
+      {ready && <FileList status={ready} />}
       {typeof status === "string" && (
         <p className="p-4 text-sm text-muted-foreground">{errors[status]}</p>
       )}
@@ -343,15 +327,15 @@ function Review({
   );
 }
 export function ProjectGitPanel({
-  target,
+  projectId,
   header,
 }: {
-  target: GitTarget;
+  projectId: string;
   header: (title: string) => ReactNode;
 }) {
   const { t } = useTranslation();
   const project = useGet(projects$).find((p) => {
-    return p.id === target.projectId;
+    return p.id === projectId;
   });
   const readers = useGet(gitReaders$);
   if (!project?.path || !project.connectionId) {
@@ -373,28 +357,15 @@ export function ProjectGitPanel({
         ),
       )}
       {reader && (
-        <Review
-          key={folderKey(project)}
-          reader={reader}
-          project={project}
-          review={target.review}
-        />
+        <Review key={folderKey(project)} reader={reader} project={project} />
       )}
     </>
   );
 }
-function FileDetail({
-  reader,
-  review,
-  choice,
-}: {
-  reader: Reader;
-  review: GitTarget["review"];
-  choice: FileChoice;
-}) {
+function FileDetail({ choice }: { choice: FileChoice }) {
   const { t } = useTranslation();
-  const result = useLoadable(review.detail$);
-  const select = useSet(review.select$);
+  const result = useLoadable(gitDetail$);
+  const select = useSet(selectGitFile$);
   return (
     <div className="flex min-h-0 flex-1 flex-col border-t border-border">
       <div className="flex items-center gap-1 px-3 py-2">
@@ -413,7 +384,7 @@ function FileDetail({
               aria-pressed={raw === choice.raw}
               className="px-2 text-xs aria-pressed:bg-state-selected"
               onClick={() => {
-                select(reader, { ...choice, raw });
+                select({ ...choice, raw });
               }}
             >
               {raw

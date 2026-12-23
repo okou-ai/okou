@@ -1,17 +1,19 @@
-import { GitSidebar } from "./thread-sidebar.tsx";
+import { gitProjectId$ } from "../../signals/projects/project-git.ts";
+import { sideChatVisible$ } from "../../signals/chat-page/chat-thread-pane-state.ts";
+import { GitPanel } from "./thread-panel.tsx";
 import { workspaceNode } from "../../signals/remote-node.ts";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
 import { PersonalSubscriptionDialogs } from "./subscription-linking.tsx";
 import {
-  workspaceSidebarTarget$,
-  closeWorkspaceSidebar$,
-  activeThreadSidebar$,
-  activeThreadSidebarFullscreen$,
-  threadSidebarLayoutRootRef$,
-} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
-import { PageFrame, type RightSidebar } from "./page-frame.tsx";
+  workspacePanelTarget$,
+  closeWorkspacePanel$,
+  activeThreadPanel$,
+  activeThreadPanelFullscreen$,
+  threadPanelLayoutRootRef$,
+} from "../../signals/chat-page/panel-coordinator.ts";
+import { PageFrame, type WorkspacePanel } from "./page-frame.tsx";
 import type { ReactNode } from "react";
 import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -26,7 +28,9 @@ import {
 import {
   AutomationMenuButton,
   ChatThreadHeaderTitle,
-  ChatThreadSidebarPane,
+  ChatThreadFeedbackSlot,
+  ChatToolPanel,
+  SideChatPanel,
   SettledChatThreadActions,
 } from "./chat-thread-page.tsx";
 
@@ -80,6 +84,7 @@ import { ChatForwardDialogMount } from "./chat-feedback-selection.tsx";
 function ThreadComposerDialogs({ thread }: { thread: ChatPanelSignals }) {
   return (
     <>
+      <ChatThreadFeedbackSlot thread={thread} />
       <ChatForwardDialogMount feedback={thread.feedback} />
     </>
   );
@@ -323,23 +328,27 @@ function SkillImportDialogMount() {
 
 export function ChatWorkspace({ children }: { readonly children: ReactNode }) {
   const route = useGet(activeRoute$);
-  const threadSidebar = useGet(activeThreadSidebar$);
-  const threadFullscreen = useGet(activeThreadSidebarFullscreen$);
+  const threadPanel = useGet(activeThreadPanel$);
+  const threadFullscreen = useGet(activeThreadPanelFullscreen$);
   // A route can change before its setup releases the previous thread graph.
-  const active = route === "chat" ? threadSidebar : null;
+  const active = route === "chat" ? threadPanel : null;
   const fullscreen = active !== null && threadFullscreen;
-  const target = useGet(workspaceSidebarTarget$);
-  const close = useSet(closeWorkspaceSidebar$);
-  const node = route === "home" || route === "project" ? target : null;
+  const target = useGet(workspacePanelTarget$);
+  const git = useGet(gitProjectId$);
+  const close = useSet(closeWorkspacePanel$);
+  const node = route === "chat" ? null : target;
+  const chat = useGet(sideChatVisible$);
   return (
     <PageLayout
-      leftSidebar={<ChatListColumn />}
-      rightSidebar={{
-        open: active !== null || node !== null,
-        content: active ? (
-          <ChatThreadSidebarPane />
-        ) : node?.type === "project-git" ? (
-          <GitSidebar target={node} onClose={close} />
+      sidebar={<ChatListColumn />}
+      panel={{
+        open: chat || git !== null || active !== null || node !== null,
+        content: chat ? (
+          <SideChatPanel />
+        ) : active ? (
+          <ChatToolPanel />
+        ) : git ? (
+          <GitPanel projectId={git} onClose={close} />
         ) : node ? (
           <RemoteNodeSidebar
             key={node.connectionId + node.type}
@@ -351,7 +360,11 @@ export function ChatWorkspace({ children }: { readonly children: ReactNode }) {
             onClose={close}
           />
         ) : null,
-        widthKey: active?.target.type ?? node?.type,
+        widthKey: chat
+          ? "chat"
+          : git
+            ? "git"
+            : (active?.target.type ?? node?.type),
         animateEntry: active?.animateEntry,
         fullscreen,
       }}
@@ -363,12 +376,12 @@ export function ChatWorkspace({ children }: { readonly children: ReactNode }) {
 
 export function PageLayout({
   children,
-  leftSidebar,
-  rightSidebar,
+  sidebar,
+  panel,
 }: {
   readonly children: ReactNode;
-  readonly leftSidebar?: ReactNode;
-  readonly rightSidebar?: RightSidebar;
+  readonly sidebar?: ReactNode;
+  readonly panel?: WorkspacePanel;
 }) {
   const pwaNavigation = useGet(mobileChatViewport$);
   const chatListVisible = useGet(pwaChatListVisible$);
@@ -400,8 +413,8 @@ export function PageLayout({
   const workspaceFooter = pwaNavigation ? <PwaBottomNavigation /> : null;
   return (
     <PageFrame
-      leftSidebar={leftSidebar}
-      rightSidebar={rightSidebar}
+      sidebar={sidebar}
+      panel={panel}
       header={workspaceHeader}
       footer={workspaceFooter}
       pwaNavigation={pwaNavigation}
@@ -413,7 +426,7 @@ export function PageLayout({
 
 function AppLayoutInner({ children }: { children: ReactNode }) {
   const paletteColorTheme = useGet(paletteColorTheme$);
-  const shellRef = useSet(threadSidebarLayoutRootRef$);
+  const shellRef = useSet(threadPanelLayoutRootRef$);
   const pwaNavigation = useGet(mobileChatViewport$);
 
   return (

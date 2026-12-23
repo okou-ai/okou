@@ -1,12 +1,10 @@
+import { restoreThreadTool$ } from "./restore-thread-tool.ts";
 import { syncVisibleGitFolders$ } from "../projects/project-git.ts";
 import { command, computed, state, type Command } from "ccstate";
-import { currentChatThreadId$ } from "../chat-thread-list.ts";
+
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { logger } from "../log.ts";
-import { detachedNavigateTo$, searchParams$ } from "../route.ts";
-import { ROUTES } from "../route-paths.ts";
-import { withoutThreadMailParams } from "./thread-mail-location.ts";
-import { SIDEBAR_PARAM } from "./chat-thread-pane-navigation.ts";
+import { changePanel$, resetPanelThread$ } from "./panel-location.ts";
 import {
   createChatPanelSignals,
   ensureThreadDraft$,
@@ -126,31 +124,26 @@ export const clearChatThreadPanes$ = command(({ set }) => {
   set(rightPane.clear$);
 });
 
-export const unloadRightThread$ = command(({ get, set }) => {
-  const currentRightThread = get(currentRightThread$);
-  if (currentRightThread) {
-    set(currentRightThread.sidebar.dismiss$);
-  }
+export const clearPanelThread$ = command(({ set }) => {
+  set(resetPanelThread$);
   set(rightPane.clear$);
-  const params = get(searchParams$);
-  const next =
-    params.get("mailThread") === currentRightThread?.threadId
-      ? withoutThreadMailParams(params)
-      : new URLSearchParams(params);
-  if (!next.has(SIDEBAR_PARAM)) {
-    return;
-  }
-  const mainThreadId = get(currentChatThreadId$);
-  if (!mainThreadId) {
-    return;
-  }
-  next.delete(SIDEBAR_PARAM);
-  // Closing navigates, the mirror of loadRightThread$. The route reload is
-  // what ends this pane's setup, so no pane-local cancellation is needed.
-  set(detachedNavigateTo$, ROUTES.chat, {
-    pathParams: { threadId: mainThreadId },
-    searchParams: next,
-  });
+});
+export const unloadRightThread$ = command(({ set }) => {
+  set(changePanel$, null);
+});
+
+export const startPanelThread$ = command(({ set }, parent: AbortSignal) => {
+  const signal = set(resetPanelThread$, parent);
+  signal.addEventListener(
+    "abort",
+    () => {
+      if (!parent.aborted) {
+        set(rightPane.clear$);
+      }
+    },
+    { once: true },
+  );
+  return signal;
 });
 
 const resolvePaneThread$ = command(
@@ -182,8 +175,7 @@ const resolvePaneThread$ = command(
   },
 );
 
-// Every path that ends a pane setup goes through the router, so the route
-// signal is the pane's setup lifetime.
+// The main chat belongs to the route. Side Chat has a shorter panel lifetime.
 const setupPaneThread$ = command(
   async (
     { set },
@@ -200,14 +192,17 @@ const setupPaneThread$ = command(
       draftOwner: set(ensureThreadDraft$, threadId),
     });
     set(thread.mail.prepareLocation$, parentSignal);
-    await set(
-      resolvePaneThread$,
-      {
-        thread,
-        initialEventId,
-      },
-      parentSignal,
-    );
+    await Promise.all([
+      set(restoreThreadTool$, thread, parentSignal),
+      set(
+        resolvePaneThread$,
+        {
+          thread,
+          initialEventId,
+        },
+        parentSignal,
+      ),
+    ]);
   },
 );
 

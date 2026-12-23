@@ -8,7 +8,7 @@ import {
   resolveAppAuthUrl,
 } from "./auth.ts";
 import { hash, pathname, pushState, replaceState, search } from "./location.ts";
-import { setPageSignal$ } from "./page-signal.ts";
+import { pageSignal$, setPageSignal$ } from "./page-signal.ts";
 import { rootSignal$ } from "./root-signal.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
 import { detach, onDomEventFn, Reason, resetSignal } from "./utils.ts";
@@ -106,6 +106,7 @@ interface Route {
   analytics?: boolean;
   /** Query changes the mounted page owns without replacing its lifetime. */
   inPlaceSearchParams?: readonly string[];
+  restoreSearch$?: Command<Promise<void>, [AbortSignal]>;
 }
 
 function isInPlaceSearchChange(
@@ -355,6 +356,8 @@ export const initRoutes$ = command(
         set(navigateToDefaultWhenInvalid$);
         if (!inPlace) {
           await set(loadRoute$, signal);
+        } else if (route.restoreSearch$) {
+          await set(route.restoreSearch$, get(pageSignal$));
         }
         if (transition) {
           recordRouteTransition(transition, "navigation_completed", signal);
@@ -397,6 +400,28 @@ const navigate$ = command(
     const newPath = `${pathname}${searchStr ? `?${searchStr}` : ""}${routeHash(options.hash)}`;
     // Navigation query strings can carry authorization codes and tokens.
     L.debug("navigating to", pathname);
+    const current = get(currentRoute$);
+    const inPlace =
+      current?.restoreSearch$ &&
+      current.inPlaceSearchParams &&
+      pathname === get(pathname$) &&
+      routeHash(options.hash) === get(hash$) &&
+      isInPlaceSearchChange(
+        get(searchParams$),
+        options.searchParams ?? new URLSearchParams(),
+        current.inPlaceSearchParams,
+      );
+    if (inPlace && current?.restoreSearch$) {
+      set(
+        options.replace ? replaceSearchParams$ : updateSearchParams$,
+        options.searchParams ?? new URLSearchParams(),
+        get(historyState$),
+        get(hash$),
+      );
+      await set(current.restoreSearch$, get(pageSignal$));
+      signal.throwIfAborted();
+      return;
+    }
     const direction = set(
       pageTransitionDirectionTo$,
       pathname,

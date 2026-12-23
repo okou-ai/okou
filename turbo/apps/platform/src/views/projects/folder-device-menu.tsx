@@ -18,7 +18,7 @@ import { X, ArrowLeft, ChevronRight, CircleSlash, Clock } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { formatLocalDateTime } from "../../i18n/format.ts";
-import { openThreadRemote$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {

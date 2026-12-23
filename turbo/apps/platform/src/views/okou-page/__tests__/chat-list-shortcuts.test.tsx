@@ -107,7 +107,7 @@ test("chat-list-entry-navigation-002 traverses New chat, For you and the most re
 
 test("chat-list-entry-navigation-003 moves the focused side chat while keeping the main conversation open", async () => {
   const path = `/chats/${older.id}`;
-  await openHistory(`${path}?sidebar=${newest.id}`);
+  await openHistory(`${path}?panel=chat&threadId=${newest.id}`);
   const user = userEvent.setup({ delay: null });
   const sideTitle = await screen.findByText("Release notes", {
     selector: '[data-testid="chat-thread-header-title"]',
@@ -119,10 +119,10 @@ test("chat-list-entry-navigation-003 moves the focused side chat while keeping t
   await user.click(composer);
   await user.keyboard(up);
   expect(location.pathname).toBe(path);
-  expect(new URL(location.href).searchParams.get("sidebar")).toBe(newest.id);
+  expect(new URL(location.href).searchParams.get("threadId")).toBe(newest.id);
   await user.keyboard(down);
   await waitFor(() => {
-    expect(new URL(location.href).searchParams.get("sidebar")).toBe(middle.id);
+    expect(new URL(location.href).searchParams.get("threadId")).toBe(middle.id);
     expect(
       screen.getByText("Design notes", {
         selector: '[data-testid="chat-thread-header-title"]',

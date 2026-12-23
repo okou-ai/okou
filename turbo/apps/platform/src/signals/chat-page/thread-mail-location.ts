@@ -1,9 +1,10 @@
+import { withoutPanel, changePanel$ } from "./panel-location.ts";
 import { parseTrustedPlatformLink } from "./trusted-platform-url.ts";
 import { command, computed } from "ccstate";
 import { uuid } from "zod";
 
 import { activeRoute$ } from "../active-route.ts";
-import { hash$, searchParams$, updateSearchParams$ } from "../route.ts";
+import { searchParams$ } from "../route.ts";
 import { parseMailDraftUrl } from "./mail-draft-url.ts";
 
 export type ThreadMailDestination =
@@ -28,24 +29,6 @@ type ThreadMailLocation = { readonly threadId: string } & (
     }
 );
 
-export const THREAD_MAIL_SEARCH_PARAMS = [
-  "mailThread",
-  "mailView",
-  "mailId",
-  "mailFrom",
-  "mailFilter",
-  "mailQuery",
-  "mailBatch",
-] as const;
-
-export function withoutThreadMailParams(params: URLSearchParams) {
-  const next = new URLSearchParams(params);
-  for (const key of THREAD_MAIL_SEARCH_PARAMS) {
-    next.delete(key);
-  }
-  return next;
-}
-
 /** A chat may already be anchored to a particular event; the hash keeps it. */
 export function threadMailRoute(
   params: URLSearchParams,
@@ -53,10 +36,16 @@ export function threadMailRoute(
   threadId: string,
   destination: ThreadMailDestination,
 ) {
-  const next =
-    params.get("mailThread") === threadId
-      ? new URLSearchParams(params)
-      : withoutThreadMailParams(params);
+  const next = withoutPanel(params);
+  if (params.get("mailThread") === threadId) {
+    for (const key of ["mailFilter", "mailQuery"]) {
+      const value = params.get(key);
+      if (value !== null) {
+        next.set(key, value);
+      }
+    }
+  }
+  next.set("panel", "mail");
   next.set("mailThread", threadId);
   next.set("mailView", destination.view);
   if (destination.view === "detail") {
@@ -99,6 +88,9 @@ export const threadMailLocation$ = computed(
       return null;
     }
     const params = get(searchParams$);
+    if (params.get("panel") !== "mail") {
+      return null;
+    }
     const threadId = params.get("mailThread");
     if (!threadId) {
       return null;
@@ -147,11 +139,6 @@ export const closeThreadMailLocation$ = command(
     if (!location || (threadId && location.threadId !== threadId)) {
       return;
     }
-    set(
-      updateSearchParams$,
-      withoutThreadMailParams(get(searchParams$)),
-      {},
-      get(hash$),
-    );
+    set(changePanel$, null);
   },
 );

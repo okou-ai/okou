@@ -180,7 +180,7 @@ test("chat-continuity-history-006 acknowledging a steer replaces the main pendin
   });
   await setupPage({
     context,
-    path: RUN_PATH + "?sidebar=" + side,
+    path: RUN_PATH + "?panel=chat&threadId=" + side,
     ...view.pageOptions,
   });
   const other = (await screen.findByText("Side answer")).closest<HTMLElement>(
@@ -308,7 +308,7 @@ test("chat-continuity-history-007 a thread opened in the side pane shows its own
   });
   await setupPage({
     context,
-    path: RUN_PATH + "?sidebar=" + side,
+    path: RUN_PATH + "?panel=chat&threadId=" + side,
     ...view.pageOptions,
   });
   const sidePane = (

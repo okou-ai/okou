@@ -162,7 +162,7 @@ function ChatThreadListPaneIcon({
       className="grid h-3 w-4 shrink-0 grid-cols-2 overflow-hidden rounded-[2px] border border-current"
     >
       <span className={pane === "main" ? "bg-current" : "bg-transparent"} />
-      <span className={pane === "sidebar" ? "bg-current" : "bg-transparent"} />
+      <span className={pane === "panel" ? "bg-current" : "bg-transparent"} />
     </span>
   );
 }
@@ -639,7 +639,7 @@ function ChatThreadItemLink({
         if (e.metaKey || e.ctrlKey || e.shiftKey) {
           return;
         }
-        if (select(e.altKey ? "sidebar" : "main")) {
+        if (select(e.altKey ? "panel" : "main")) {
           e.preventDefault();
         }
       }}

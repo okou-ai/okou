@@ -11,7 +11,7 @@ import {
   hostedSiteUrlChanges$,
 } from "../hosted-site-url-changes.ts";
 import type { ChatRelationSignals } from "./chat-relations.ts";
-import type { ThreadSidebarSignals } from "./thread-sidebar.ts";
+import type { ThreadPanelSignals } from "./thread-panel.ts";
 
 export const copyChatResourceArtifact$ = command(
   async (
@@ -94,7 +94,7 @@ export function createChatResourceSignals(
   catalog: ArtifactCatalogViewSignals,
   initialEventsReady$: Computed<boolean>,
   relations: Pick<ChatRelationSignals, "origin$" | "chats" | "closeMessages$">,
-  gallery: Pick<ThreadSidebarSignals, "artifactCatalog" | "target$">,
+  gallery: Pick<ThreadPanelSignals, "artifactCatalog" | "target$">,
 ) {
   const panel = createChatResourcePanelSignals(catalog.reload$);
   // Opening resources can retry a failed read from the already-open gallery.

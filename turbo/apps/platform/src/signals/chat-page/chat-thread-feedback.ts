@@ -1,4 +1,9 @@
 import {
+  currentRightThread$,
+  sideChatVisible$,
+} from "./chat-thread-pane-state.ts";
+import { changePanel$ } from "./panel-location.ts";
+import {
   command,
   computed,
   state,
@@ -340,7 +345,9 @@ function rectFromRange(range: Range): ChatThreadFeedbackSelection["rect"] {
   return { top, left, width: right - left, height: bottom - top };
 }
 
-function readFeedbackSelection(): CapturedFeedbackSelection | null {
+function readFeedbackSelection(
+  panelOwner?: string,
+): CapturedFeedbackSelection | null {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
     return null;
@@ -356,7 +363,7 @@ function readFeedbackSelection(): CapturedFeedbackSelection | null {
   }
   const source = resolveFeedbackSource(sourceElement);
   const threadId = resolveSelectionThreadId(sourceElement);
-  if (source?.type === "artifact") {
+  if (source?.type === "artifact" && threadId !== panelOwner) {
     const owningThread = Array.from(
       sourceElement.ownerDocument.querySelectorAll<HTMLElement>(
         THREAD_CONTAINER_SELECTOR,
@@ -416,7 +423,7 @@ function createSelectionState(threadId: string) {
   });
   const capture$ = command(({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
-    const selection = readFeedbackSelection();
+    const selection = readFeedbackSelection(get(currentRightThread$)?.threadId);
     if (!selection || selection.threadId !== threadId) {
       set(close$);
       return;
@@ -435,7 +442,7 @@ function createSelectionState(threadId: string) {
     if (!currentSelection) {
       return;
     }
-    const selection = readFeedbackSelection();
+    const selection = readFeedbackSelection(get(currentRightThread$)?.threadId);
     if (
       !selection ||
       selection.threadId !== threadId ||
@@ -524,6 +531,16 @@ function createStartFeedback(
       ...(selection.source ? { source: selection.source } : {}),
     });
     set(close$);
+    // Quoting a preview opened by Side Chat brings its own composer back.
+    const side = get(currentRightThread$);
+    if (
+      side &&
+      side.threadId === selection.threadId &&
+      !get(sideChatVisible$)
+    ) {
+      set(side.panel.dismiss$);
+      set(changePanel$, { panel: "chat", threadId: side.threadId });
+    }
   });
 }
 

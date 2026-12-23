@@ -145,7 +145,7 @@ async function mount(split = false, mobile = false, review = false) {
   }
   await setupPage({
     context,
-    path: "/chats/" + left + (split ? "?sidebar=" + right : ""),
+    path: "/chats/" + left + (split ? "?panel=chat&threadId=" + right : ""),
     featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: review },
   });
   return mail;
@@ -209,7 +209,7 @@ test("thread-mail-009 The left chat opens its own unfiltered email manager after
   await expect(
     findFastControl("button", "All", list()),
   ).resolves.toHaveAttribute("aria-pressed", "true");
-  expect(params().get("sidebar")).toBe(right);
+  expect(params().get("panel")).toBe("mail");
   expect(params().get("mailFilter")).toBeNull();
   expect(params().get("mailQuery")).toBeNull();
 });

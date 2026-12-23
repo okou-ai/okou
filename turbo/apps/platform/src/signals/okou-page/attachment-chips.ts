@@ -11,12 +11,12 @@ import type { ChatAttachment } from "./chat-draft.ts";
 import {
   openArtifactSidebar$,
   openThreadArtifactSplitView$,
-} from "../chat-page/thread-sidebar-coordinator.ts";
+} from "../chat-page/panel-coordinator.ts";
 import {
   createMarkdownPreviewTree,
   type MarkdownPreviewTreeComputed,
 } from "../markdown-preview-tree.ts";
-import type { ArtifactRefInput } from "../chat-page/thread-sidebar.ts";
+import type { ArtifactRefInput } from "../chat-page/thread-panel.ts";
 import { previewAttachmentFromUrl } from "../chat-page/parse-body-blocks.ts";
 import {
   createTextPreviewComputed,
@@ -238,7 +238,7 @@ const publishLightbox$ = command(
         ? {
             ...entry,
             artifactReads: set(
-              thread.sidebar.artifactDetails.register$,
+              thread.panel.artifactDetails.register$,
               entry.url,
             ),
           }

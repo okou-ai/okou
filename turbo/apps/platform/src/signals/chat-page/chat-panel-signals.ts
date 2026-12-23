@@ -7,7 +7,7 @@ import type { Command, Computed } from "ccstate";
 import type { ChatClipboardPayload } from "../okou-page/clipboard.ts";
 import type { ThreadMeta } from "./chat-thread-event-sourcing.ts";
 import type { HeaderAutomationSignals } from "./header-automation-menu.ts";
-import type { ThreadSidebarSignals } from "./thread-sidebar.ts";
+import type { ThreadPanelSignals } from "./thread-panel.ts";
 import type { ThreadImageNavigationSignals } from "./event-image-navigation.ts";
 import type { BrowserSessionSignals } from "./browser-session-block.ts";
 import type { BrowserPresenceSignals } from "./browser-presence.ts";
@@ -53,7 +53,7 @@ export interface MessageListSignals {
   readonly setup$: Command<Promise<void>, [AbortSignal]>;
   readonly catchUp$: Command<Promise<void>, [AbortSignal]>;
   readonly scroll: ReturnType<typeof createChatThreadScrollSignals>;
-  readonly sidebar: ThreadSidebarSignals;
+  readonly panel: ThreadPanelSignals;
   readonly latestRunId$: Computed<string | null>;
   readonly liveRunId$: Computed<string | null>;
   readonly agentActivity: AgentActivitySignals;
@@ -154,7 +154,7 @@ export interface ChatPanelSignals {
   // -- Thread-owned automation resources -----------------------------------
   readonly headerAutomations: HeaderAutomationSignals;
   // -- Thread-owned utility sidebar -----------------------------------------
-  readonly sidebar: ThreadSidebarSignals;
+  readonly panel: ThreadPanelSignals;
   // -- Clipboard ------------------------------------------------------------
   readonly copyEvent$: Command<
     Promise<boolean>,

@@ -26,7 +26,7 @@ import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signal
 import {
   navigateThreadMail$,
   openThreadMailList$,
-} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+} from "../../signals/chat-page/panel-coordinator.ts";
 import {
   threadMailRoute,
   type ThreadMailDestination,
@@ -121,7 +121,7 @@ function ThreadMailButtonInner({
   const open = useGet(thread.mail.open$);
   const openList = useSet(openThreadMailList$);
   const close = useSet(thread.mail.close$);
-  const target = useGet(thread.sidebar.target$);
+  const target = useGet(thread.panel.target$);
   const pending = useGet(thread.mail.pending$);
   return (
     <>

@@ -1244,6 +1244,7 @@ test.each([
       ),
     });
     const params = new URLSearchParams({
+      panel: "mail",
       mailThread: RUN_THREAD_ID,
       mailView: "batch",
       mailBatch: batchId,
@@ -1530,6 +1531,7 @@ async function openRestoredChat(view: "batch" | "detail") {
     ),
   });
   const params = new URLSearchParams({
+    panel: "mail",
     mailThread: RUN_THREAD_ID,
     mailView: view,
     mailBatch: batchId,

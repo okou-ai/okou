@@ -25,17 +25,17 @@ import {
 } from "../utils.ts";
 
 // Smallest the sidebar may shrink to before its content stops being usable.
-export const CHAT_THREAD_SIDEBAR_MIN_WIDTH = 400;
+export const CHAT_THREAD_PANEL_MIN_WIDTH = 400;
 // Width the chat thread keeps so its composer never collapses. The side panel
 // gets the rest: a 1440px browser screen is scaled to the panel, so its width
 // is what keeps pages legible.
-export const CHAT_THREAD_SIDEBAR_MIN_THREAD_WIDTH = 420;
+export const CHAT_THREAD_PANEL_MIN_THREAD_WIDTH = 420;
 // Share of the space beside the chat list a browser or a preview opens at
 // before resizing.
-export const CHAT_THREAD_SIDEBAR_DEFAULT_SHARE = 0.55;
+export const CHAT_THREAD_PANEL_DEFAULT_SHARE = 0.55;
 // Opening widths for panels whose content has a natural measure: a list only
 // gains empty space past its rows, and a mail body reads at a letter's width.
-const CHAT_THREAD_SIDEBAR_DEFAULT_WIDTHS: Readonly<Record<string, number>> = {
+const CHAT_THREAD_PANEL_DEFAULT_WIDTHS: Readonly<Record<string, number>> = {
   artifacts: 480,
   automations: 480,
   "email-draft": 600,
@@ -69,15 +69,15 @@ function parseSidebarWidths(
 }
 
 /** Fixed width a panel kind opens at, or null when it takes the share. */
-export function chatThreadSidebarDefaultWidth(key: string): number | null {
-  return CHAT_THREAD_SIDEBAR_DEFAULT_WIDTHS[key] ?? null;
+export function workspacePanelDefaultWidth(key: string): number | null {
+  return CHAT_THREAD_PANEL_DEFAULT_WIDTHS[key] ?? null;
 }
 
 const storedSidebarWidths$ = computed((get) => {
   return parseSidebarWidths(get(sidebarWidthsStorage.get$));
 });
 
-export const chatThreadSidebarWidths$ = computed((get) => {
+export const workspacePanelWidths$ = computed((get) => {
   const stored = get(storedSidebarWidths$);
   const live = get(internalLiveSidebarWidth$);
   return live ? { ...stored, [live.key]: live.width } : stored;
@@ -129,7 +129,7 @@ function sidebarDragLayout(
 ): SidebarDragResult {
   const desired = geometry.containerRight - pointerX;
   const maxWithList =
-    geometry.containerWidth - CHAT_THREAD_SIDEBAR_MIN_THREAD_WIDTH;
+    geometry.containerWidth - CHAT_THREAD_PANEL_MIN_THREAD_WIDTH;
   const foldedMax =
     geometry.listWidth === 0
       ? maxWithList
@@ -143,7 +143,7 @@ function sidebarDragLayout(
       width,
       listWidth,
       listHidden,
-      atMin: width <= CHAT_THREAD_SIDEBAR_MIN_WIDTH,
+      atMin: width <= CHAT_THREAD_PANEL_MIN_WIDTH,
       atMax: width >= foldedMax,
     };
   };
@@ -152,7 +152,7 @@ function sidebarDragLayout(
     foldWidth - (listFolded ? CHAT_LIST_RESTORE_DISTANCE : 0);
   if (geometry.listWidth > 0 && desired > foldThreshold) {
     return result(
-      Math.max(CHAT_THREAD_SIDEBAR_MIN_WIDTH, Math.min(desired, foldedMax)),
+      Math.max(CHAT_THREAD_PANEL_MIN_WIDTH, Math.min(desired, foldedMax)),
       geometry.listWidth,
       true,
     );
@@ -160,8 +160,8 @@ function sidebarDragLayout(
   if (desired <= maxWithList || geometry.listWidth === 0) {
     return result(
       Math.max(
-        CHAT_THREAD_SIDEBAR_MIN_WIDTH,
-        Math.min(desired, Math.max(CHAT_THREAD_SIDEBAR_MIN_WIDTH, maxWithList)),
+        CHAT_THREAD_PANEL_MIN_WIDTH,
+        Math.min(desired, Math.max(CHAT_THREAD_PANEL_MIN_WIDTH, maxWithList)),
       ),
       geometry.listWidth,
       geometry.listWidth === 0,
@@ -173,23 +173,23 @@ function sidebarDragLayout(
 /** Width the panel renders at before any resize, as the shell's CSS does. */
 function defaultSidebarWidth(containerWidth: number, key: string): number {
   return Math.max(
-    CHAT_THREAD_SIDEBAR_MIN_WIDTH,
+    CHAT_THREAD_PANEL_MIN_WIDTH,
     Math.min(
-      chatThreadSidebarDefaultWidth(key) ??
-        containerWidth * CHAT_THREAD_SIDEBAR_DEFAULT_SHARE,
-      containerWidth - CHAT_THREAD_SIDEBAR_MIN_THREAD_WIDTH,
+      workspacePanelDefaultWidth(key) ??
+        containerWidth * CHAT_THREAD_PANEL_DEFAULT_SHARE,
+      containerWidth - CHAT_THREAD_PANEL_MIN_THREAD_WIDTH,
     ),
   );
 }
 
-const internalChatThreadSidebarResizing$ = state(false);
-export const chatThreadSidebarResizing$ = computed((get) => {
-  return get(internalChatThreadSidebarResizing$);
+const internalWorkspacePanelResizing$ = state(false);
+export const workspacePanelResizing$ = computed((get) => {
+  return get(internalWorkspacePanelResizing$);
 });
 
-const resetChatThreadSidebarResize$ = resetSignal();
+const resetWorkspacePanelResize$ = resetSignal();
 
-const finishChatThreadSidebarResize$ = command(
+const finishWorkspacePanelResize$ = command(
   async ({ set }, signal: AbortSignal, ownerSignal: AbortSignal) => {
     // Persist the terminal sample before page cancellation can interrupt paint.
     set(commitLiveSidebarWidth$);
@@ -198,7 +198,7 @@ const finishChatThreadSidebarResize$ = command(
     await waitForBrowserPaint(signal);
     signal.throwIfAborted();
     // Capture and the mask are already released; now relinquish transitions.
-    set(resetChatThreadSidebarResize$);
+    set(resetWorkspacePanelResize$);
     await set(refreshWorkspaceLayout$, ownerSignal);
   },
 );
@@ -210,11 +210,11 @@ const changeSidebarWidth$ = command(
   },
 );
 
-const chatThreadSidebarDragMaskEl$ = computed(() => {
+const workspacePanelDragMaskEl$ = computed(() => {
   return createResizeMask("data-chat-thread-sidebar-resize-mask");
 });
 
-const startChatThreadSidebarResize$ = command(
+const startWorkspacePanelResize$ = command(
   (
     { get, set },
     container: HTMLElement,
@@ -246,11 +246,11 @@ const startChatThreadSidebarResize$ = command(
       handleRect.width > 0
         ? startX - (handleRect.left + handleRect.width / 2)
         : 0;
-    const dragSignal = set(resetChatThreadSidebarResize$, ownerSignal);
+    const dragSignal = set(resetWorkspacePanelResize$, ownerSignal);
     // Capture before mounting the mask so a failed capture cannot leave it
     // blocking the page. Events stay on this owner across embedded frames.
     handle.setPointerCapture(pointerId);
-    const dragMaskEl = get(chatThreadSidebarDragMaskEl$);
+    const dragMaskEl = get(workspacePanelDragMaskEl$);
 
     const moveResize = bindWorkspaceResize(
       {
@@ -290,16 +290,16 @@ const startChatThreadSidebarResize$ = command(
           }
         },
         finish: () => {
-          return set(finishChatThreadSidebarResize$, dragSignal, ownerSignal);
+          return set(finishWorkspacePanelResize$, dragSignal, ownerSignal);
         },
         onAbort: () => {
           dragMaskEl.style.cursor = "col-resize";
-          set(internalChatThreadSidebarResizing$, false);
+          set(internalWorkspacePanelResizing$, false);
         },
       },
       dragSignal,
     );
-    set(internalChatThreadSidebarResizing$, true);
+    set(internalWorkspacePanelResizing$, true);
     // Freeze a measurable seam before cancelling an in-flight width animation.
     if (handleRect.width > 0) {
       moveResize(startX);
@@ -307,7 +307,7 @@ const startChatThreadSidebarResize$ = command(
   },
 );
 
-export const chatThreadSidebarResizeHandleRef$ = onRef(
+export const workspacePanelResizeHandleRef$ = onRef(
   command(({ get, set }, handle: HTMLDivElement, mountSignal: AbortSignal) => {
     handle.addEventListener(
       "pointerdown",
@@ -326,7 +326,7 @@ export const chatThreadSidebarResizeHandleRef$ = onRef(
         // Resizing owns this gesture; do not start native text selection.
         event.preventDefault();
         set(
-          startChatThreadSidebarResize$,
+          startWorkspacePanelResize$,
           container,
           handle,
           { pointerId: event.pointerId, startX: event.clientX },
@@ -358,11 +358,11 @@ export const chatThreadSidebarResizeHandleRef$ = onRef(
         const key = handle.dataset.widthKey ?? "";
         const containerWidth = container.getBoundingClientRect().width;
         const maxWidth = Math.max(
-          CHAT_THREAD_SIDEBAR_MIN_WIDTH,
-          containerWidth - CHAT_THREAD_SIDEBAR_MIN_THREAD_WIDTH,
+          CHAT_THREAD_PANEL_MIN_WIDTH,
+          containerWidth - CHAT_THREAD_PANEL_MIN_THREAD_WIDTH,
         );
         const width = Math.min(
-          get(chatThreadSidebarWidths$)[key] ??
+          get(workspacePanelWidths$)[key] ??
             defaultSidebarWidth(containerWidth, key),
           maxWidth,
         );
@@ -374,7 +374,7 @@ export const chatThreadSidebarResizeHandleRef$ = onRef(
             : event.key === "ArrowRight"
               ? width - step
               : event.key === "Home"
-                ? CHAT_THREAD_SIDEBAR_MIN_WIDTH
+                ? CHAT_THREAD_PANEL_MIN_WIDTH
                 : event.key === "End"
                   ? maxWidth
                   : null;
@@ -391,7 +391,7 @@ export const chatThreadSidebarResizeHandleRef$ = onRef(
         return set(
           changeSidebarWidth$,
           key,
-          Math.min(Math.max(next, CHAT_THREAD_SIDEBAR_MIN_WIDTH), maxWidth),
+          Math.min(Math.max(next, CHAT_THREAD_PANEL_MIN_WIDTH), maxWidth),
           signal,
         );
       }),

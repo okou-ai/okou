@@ -10,9 +10,9 @@ import type {
   MailDraftBatchSignals,
 } from "../../signals/chat-page/mail-draft-batch.ts";
 import {
-  activeSidebarMailDraftBatch$,
+  activePanelMailDraftBatch$,
   openThreadMailBatch$,
-} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+} from "../../signals/chat-page/panel-coordinator.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
@@ -219,7 +219,7 @@ function MailDraftBatchCardContent({
 }) {
   const open = useSet(openThreadMailBatch$);
   const signal = useGet(pageSignal$);
-  const selected = useGet(activeSidebarMailDraftBatch$) === signals;
+  const selected = useGet(activePanelMailDraftBatch$) === signals;
   const {
     reviewLabel,
     title,

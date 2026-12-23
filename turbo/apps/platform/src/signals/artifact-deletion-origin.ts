@@ -9,7 +9,7 @@ import {
   currentLeftThread$,
   currentRightThread$,
 } from "./chat-page/chat-thread-pane-state.ts";
-import { closeDeletedThreadArtifact$ } from "./chat-page/thread-sidebar-coordinator.ts";
+import { closeDeletedThreadArtifact$ } from "./chat-page/panel-coordinator.ts";
 import { closeLightboxWithDialogExit$ } from "./okou-page/attachment-chips.ts";
 import { rootSignal$ } from "./root-signal.ts";
 import { detachedNavigateTo$ } from "./route.ts";

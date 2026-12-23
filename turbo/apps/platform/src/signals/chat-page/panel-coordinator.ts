@@ -1,8 +1,9 @@
-import { syncVisibleGitFolders$ } from "../projects/project-git.ts";
 import {
-  createGitReview,
-  type GitTarget,
-} from "../projects/project-git-review.ts";
+  changePanel$,
+  PANEL_SEARCH_PARAMS,
+  commitPanel$,
+} from "./panel-location.ts";
+
 import type { NodeTab } from "../remote-node.ts";
 import { command, computed, state } from "ccstate";
 import {
@@ -15,9 +16,9 @@ import type { MailDraftSignals } from "./mail-draft.ts";
 import type { MailDraftBatchSignals } from "./mail-draft-batch.ts";
 import type {
   ArtifactRefInput,
-  ThreadSidebarOpenTarget,
-  ThreadSidebarTarget,
-} from "./thread-sidebar.ts";
+  ThreadPanelOpenTarget,
+  ThreadPanelTarget,
+} from "./thread-panel.ts";
 import { pageSignal$, pageVersion$ } from "../page-signal.ts";
 import { detach, onDomEventFn, onRef, Reason, resetSignal } from "../utils.ts";
 import {
@@ -25,93 +26,77 @@ import {
   refreshWorkspaceLayout$,
 } from "./workspace-layout.ts";
 import {
-  prepareNarrowSidebarScroll$,
+  prepareNarrowPanelScroll$,
   restoreChatLayoutScroll$,
-  restoreNarrowSidebarScroll$,
+  restoreNarrowPanelScroll$,
 } from "./chat-layout.ts";
 import { artifactCatalogSidebar } from "../artifacts-page/artifact-catalog-instance.ts";
 import { shellDocumentAttributesRef$ } from "../theme.ts";
 import type { TabStripMotion } from "../browser/tab-strip.ts";
-import { createThreadSidebarLayoutMotion } from "./thread-sidebar-layout-motion.ts";
+import { createThreadPanelLayoutMotion } from "./workspace-panel-motion.ts";
 import { workspaceResizing$ } from "./workspace-resize.ts";
 import { animationFrame } from "signal-timers";
+import { hash$, pathname$, pathParams$, searchParams$ } from "../route.ts";
 import {
-  hash$,
-  pathname$,
-  searchParams$,
-  updateSearchParams$,
-} from "../route.ts";
-import {
-  THREAD_MAIL_SEARCH_PARAMS,
   threadMailLocation$,
   threadMailRoute,
   type ThreadMailDestination,
 } from "./thread-mail-location.ts";
 
 // ---------------------------------------------------------------------------
-// Page-level coordinator for the thread-owned utility sidebar. Sidebar state
-// lives in the initiating thread's `ChatPanelSignals`; this module only
-// enforces "at most one utility sidebar per page" across the two thread panes
-// and routes every entry point into that thread-owned state.
-// ---------------------------------------------------------------------------
-
-/**
- * The single open utility sidebar on the page, with its owning thread. Null
- * while every pane's sidebar is closed.
- */
-export const activeThreadSidebar$ = computed(
+// URL selection identifies the only thread that can own the panel session.
+export const activeThreadPanel$ = computed(
   (
     get,
   ): {
     readonly thread: ChatPanelSignals;
-    readonly target: ThreadSidebarTarget;
+    readonly target: ThreadPanelTarget;
     readonly animateEntry: boolean;
   } | null => {
+    const panel = get(searchParams$).get("panel");
+    if (!panel || panel === "chat" || panel === "git") {
+      return null;
+    }
     const mailLocation = get(threadMailLocation$);
     if (mailLocation?.view === "list") {
       return null;
     }
-    for (const thread of [get(currentLeftThread$), get(currentRightThread$)]) {
-      // History can restore mail while another pane retains its utility target.
-      if (
-        !thread ||
-        (mailLocation && mailLocation.threadId !== thread.threadId)
-      ) {
-        continue;
-      }
-      const target = get(thread.sidebar.target$);
-      if (target) {
-        return {
-          thread,
-          target,
-          animateEntry: get(thread.sidebar.animateEntry$),
-        };
-      }
+    const id =
+      mailLocation?.threadId ??
+      get(searchParams$).get("threadId") ??
+      get(pathParams$)?.threadId;
+    const left = get(currentLeftThread$);
+    const thread = left?.threadId === id ? left : get(currentRightThread$);
+    if (!thread || thread.threadId !== id) {
+      return null;
     }
-    return null;
+    const target = get(thread.panel.target$);
+    return target
+      ? { thread, target, animateEntry: get(thread.panel.animateEntry$) }
+      : null;
   },
 );
 
-export const activeThreadSidebarFullscreen$ = computed((get) => {
-  const active = get(activeThreadSidebar$);
-  return active ? get(active.thread.sidebar.fullscreen$) : false;
+export const activeThreadPanelFullscreen$ = computed((get) => {
+  const active = get(activeThreadPanel$);
+  return active ? get(active.thread.panel.fullscreen$) : false;
 });
 
 /** Geometry is acknowledged by its hosts, independently of remote connections. */
 const syncSidebarViewport$ = command(
   ({ get, set }, motion: TabStripMotion | null): void => {
-    const active = get(activeThreadSidebar$);
+    const active = get(activeThreadPanel$);
     if (active?.target.type === "artifact") {
-      set(active.thread.sidebar.imageCanvas.syncLayout$);
+      set(active.thread.panel.imageCanvas.syncLayout$);
     } else if (active?.target.type === "browser") {
       set(active.thread.browserSessionSignals.browser.syncLayout$, motion);
     }
   },
 );
-const sidebarMotion = createThreadSidebarLayoutMotion(syncSidebarViewport$);
+const panelMotion = createThreadPanelLayoutMotion(syncSidebarViewport$);
 const prepareChatListLayout$ = command(({ get, set }, targetWidth: number) => {
   return set(
-    sidebarMotion.prepareChatList$,
+    panelMotion.prepareChatList$,
     targetWidth,
     get(workspaceResizing$),
   );
@@ -124,7 +109,7 @@ const synchronizeWorkspaceLayout$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
-    set(sidebarMotion.commit$, preparation);
+    set(panelMotion.commit$, preparation);
     const artifactOpen = get(artifactCatalogSidebar.open$);
     signal.throwIfAborted();
     if (artifactOpen) {
@@ -136,25 +121,25 @@ const synchronizeWorkspaceLayout$ = command(
 
 // Capture before the route's bubble-phase popstate handler publishes the mail
 // destination. History is a navigation command, not a render/layout receipt.
-const restoreSidebarHistory$ = command(
+const restorePanelScroll$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     const next = new URLSearchParams(window.location.search);
     const previous = get(searchParams$);
     if (
       window.location.pathname !== get(pathname$) ||
-      THREAD_MAIL_SEARCH_PARAMS.every((key) => {
+      PANEL_SEARCH_PARAMS.every((key) => {
         return next.get(key) === previous.get(key);
       })
     ) {
       return;
     }
-    set(prepareNarrowSidebarScroll$);
-    await set(restoreNarrowSidebarScroll$, signal);
+    set(prepareNarrowPanelScroll$);
+    await set(restoreNarrowPanelScroll$, signal);
   },
 );
 
-/** The shared shell owns the sibling list and utility-panel transition listeners. */
-export const threadSidebarLayoutRootRef$ = onRef(
+/** The shared shell owns the sibling list and utility panel transition listeners. */
+export const threadPanelLayoutRootRef$ = onRef(
   command(
     async (
       { get, set },
@@ -171,13 +156,13 @@ export const threadSidebarLayoutRootRef$ = onRef(
           once: true,
         },
       );
-      set(sidebarMotion.mount$, root, signal);
+      set(panelMotion.mount$, root, signal);
       set(
         mountWorkspaceLayout$,
         root,
         {
           prepareChatList$: prepareChatListLayout$,
-          cancelChatList$: sidebarMotion.cancelChatList$,
+          cancelChatList$: panelMotion.cancelChatList$,
         },
         synchronizeWorkspaceLayout$,
         signal,
@@ -205,7 +190,7 @@ export const threadSidebarLayoutRootRef$ = onRef(
       window.addEventListener(
         "popstate",
         onDomEventFn(async () => {
-          await set(restoreSidebarHistory$, get(pageSignal$));
+          await set(restorePanelScroll$, get(pageSignal$));
         }),
         { capture: true, signal },
       );
@@ -214,12 +199,11 @@ export const threadSidebarLayoutRootRef$ = onRef(
   ),
 );
 
-const closeOtherThreadSidebars$ = command(
-  ({ get, set }, thread: ChatPanelSignals): void => {
-    for (const other of [get(currentLeftThread$), get(currentRightThread$)]) {
-      if (other && other.threadId !== thread.threadId) {
-        set(other.sidebar.dismiss$);
-      }
+const dismissPreviousPanel$ = command(
+  ({ get, set }, next?: ChatPanelSignals) => {
+    const previous = get(activeThreadPanel$)?.thread;
+    if (previous && previous !== next) {
+      set(previous.panel.dismiss$);
     }
   },
 );
@@ -228,12 +212,12 @@ const openOnThread$ = command(
   (
     { set },
     thread: ChatPanelSignals,
-    target: ThreadSidebarOpenTarget,
+    target: ThreadPanelOpenTarget,
     signal: AbortSignal,
   ): void => {
     signal.throwIfAborted();
-    set(closeOtherThreadSidebars$, thread);
-    set(thread.sidebar.open$, target, signal);
+    set(dismissPreviousPanel$, thread);
+    set(thread.panel.open$, target, signal);
   },
 );
 
@@ -245,16 +229,16 @@ const openAttachmentOnThread$ = command(
     signal: AbortSignal,
   ): void => {
     signal.throwIfAborted();
-    set(closeOtherThreadSidebars$, thread);
-    set(thread.sidebar.openAttachment$, input, signal);
+    set(dismissPreviousPanel$, thread);
+    set(thread.panel.openAttachment$, input, signal);
   },
 );
 
 export const closeThreadMailDraft$ = command(
   ({ get, set }, thread: ChatPanelSignals, draft: MailDraftSignals): void => {
-    const target = get(thread.sidebar.target$);
+    const target = get(thread.panel.target$);
     if (target?.type === "email-draft" && target.signals === draft) {
-      set(thread.sidebar.close$);
+      set(thread.panel.close$);
     }
   },
 );
@@ -262,7 +246,7 @@ export const closeThreadMailDraft$ = command(
 /** The deleted output's sidebar disappears; keyboard input returns to its chat. */
 export const closeDeletedThreadArtifact$ = command(
   ({ set }, thread: ChatPanelSignals, signal: AbortSignal) => {
-    set(thread.sidebar.close$);
+    set(thread.panel.close$);
     animationFrame(
       () => {
         set(thread.composer.editor.focus$);
@@ -275,7 +259,7 @@ export const closeDeletedThreadArtifact$ = command(
 export const openThreadArtifacts$ = command(
   ({ get, set }, thread: ChatPanelSignals, mode: "reuse" | "refresh") => {
     set(openOnThread$, thread, { type: "artifacts" }, get(pageSignal$));
-    const catalog = thread.sidebar.artifactCatalog;
+    const catalog = thread.panel.artifactCatalog;
     set(catalog.selectArtifact$, null);
     if (mode === "refresh") {
       set(catalog.reload$);
@@ -287,11 +271,13 @@ export const openThreadArtifacts$ = command(
 
 export const openProjectGit$ = command(
   ({ get, set }, projectId: string, thread: ChatPanelSignals) => {
+    set(prepareNarrowPanelScroll$);
+    set(dismissPreviousPanel$);
     set(
-      openOnThread$,
-      thread,
-      { type: "project-git", projectId },
-      get(pageSignal$),
+      changePanel$,
+      get(pathParams$)?.threadId === thread.threadId
+        ? { panel: "git" }
+        : { panel: "git", projectId },
     );
   },
 );
@@ -318,8 +304,8 @@ export const openThreadCatalogArtifact$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    set(closeOtherThreadSidebars$, thread);
-    await set(thread.sidebar.openCatalogArtifact$, artifactId, signal);
+    set(dismissPreviousPanel$, thread);
+    await set(thread.panel.openCatalogArtifact$, artifactId, signal);
   },
 );
 
@@ -346,16 +332,16 @@ const navigatePreparedThreadMail$ = command(
     }
     for (const pane of [get(currentLeftThread$), get(currentRightThread$)]) {
       if (pane) {
-        set(pane.sidebar.dismiss$);
+        set(pane.panel.dismiss$);
       }
     }
     if (destination.view === "detail" || destination.view === "batch") {
-      set(prepareNarrowSidebarScroll$);
+      set(prepareNarrowPanelScroll$);
     }
     if (destination.view === "detail") {
       set(thread.mail.prepareDraft$, destination.mailDraftId, signal);
     }
-    set(updateSearchParams$, params, {}, hash);
+    set(commitPanel$, params);
     detach(
       set(refreshWorkspaceLayout$, signal),
       Reason.DomCallback,
@@ -414,14 +400,14 @@ export const openThreadMailBatch$ = command(
     pageSignal: AbortSignal,
   ): Promise<void> => {
     const signal = set(resetBatchOpen$, pageSignal);
-    const previousSidebar = get(activeThreadSidebar$)?.target;
+    const previousSidebar = get(activeThreadPanel$)?.target;
     const previousMail = get(threadMailLocation$);
     const stored = await get(signals.storedBatch$);
     signal.throwIfAborted();
     // A delayed card click must not replace a newer sidebar destination.
     if (
       !stored ||
-      previousSidebar !== get(activeThreadSidebar$)?.target ||
+      previousSidebar !== get(activeThreadPanel$)?.target ||
       previousMail !== get(threadMailLocation$)
     ) {
       return;
@@ -483,42 +469,34 @@ export const openThreadMailDraft$ = command(
 );
 
 // Project and new-chat composers have no thread to own their sidebar.
-type RemoteTarget = Extract<ThreadSidebarTarget, { type: NodeTab }>;
-const resetWorkspaceGit$ = resetSignal();
-const workspaceSidebar$ = state<
-  ((RemoteTarget | GitTarget) & { page: number }) | null
->(null);
-export const workspaceSidebarTarget$ = computed((get) => {
-  const target = get(workspaceSidebar$);
-  return target?.page === get(pageVersion$) ? target : null;
+type RemoteTarget = Extract<ThreadPanelTarget, { type: NodeTab }>;
+const workspaceRemote$ = state<(RemoteTarget & { page: number }) | null>(null);
+export const workspacePanelTarget$ = computed((get) => {
+  const target = get(workspaceRemote$);
+  const params = get(searchParams$);
+  return target?.page === get(pageVersion$) &&
+    target.type === params.get("panel") &&
+    target.connectionId === params.get("connectionId")
+    ? target
+    : null;
 });
-export const openWorkspaceGit$ = command(
-  ({ get, set }, projectId: string, signal: AbortSignal) => {
-    const owner = set(resetWorkspaceGit$, signal);
-    set(workspaceSidebar$, {
-      page: get(pageVersion$),
-      type: "project-git",
-      projectId,
-      review: createGitReview(owner),
-    });
-    set(syncVisibleGitFolders$);
-  },
-);
-export const closeWorkspaceSidebar$ = command(({ set }) => {
-  set(resetWorkspaceGit$);
-  set(workspaceSidebar$, null);
-  set(syncVisibleGitFolders$);
+export const closeWorkspacePanel$ = command(({ get, set }) => {
+  set(workspaceRemote$, null);
+  set(changePanel$, null);
+  detach(set(restoreNarrowPanelScroll$, get(pageSignal$)), Reason.DomCallback);
 });
 
 export const openThreadRemote$ = command(
   ({ get, set }, threadId: string | undefined, target: RemoteTarget) => {
     if (!threadId) {
-      set(resetWorkspaceGit$);
-      set(workspaceSidebar$, {
+      set(workspaceRemote$, {
         page: get(pageVersion$),
         ...target,
       });
-      set(syncVisibleGitFolders$);
+      set(changePanel$, {
+        panel: target.type,
+        connectionId: target.connectionId,
+      });
       return;
     }
     const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
@@ -555,7 +533,7 @@ export const openThreadBrowserSessionCard$ = command(
   ): Promise<void> => {
     signal.throwIfAborted();
     const alreadySelected =
-      get(activeSidebarBrowserThreadId$) === signals.threadId;
+      get(activePanelBrowserThreadId$) === signals.threadId;
     // Select viewer acquisition before Start captures its async owner.
     set(openThreadBrowserSession$, signals.threadId);
     if (live && !alreadySelected) {
@@ -565,7 +543,7 @@ export const openThreadBrowserSessionCard$ = command(
 );
 
 /**
- * Promote a message attachment into the sidebar of its viewing Chat.
+ * Promote a message attachment into the panel of its viewing Chat.
  */
 export const openThreadArtifactSplitView$ = command(
   ({ get, set }, input: ArtifactRefInput, threadId?: string): boolean => {
@@ -581,7 +559,7 @@ export const openThreadArtifactSplitView$ = command(
   },
 );
 
-/** Open directly on the initiating thread, replacing any utility sidebar. */
+/** Open directly on the initiating thread, replacing any utility panel. */
 export const openArtifactSidebar$ = command(
   ({ get, set }, input: ArtifactRefInput, threadId?: string): boolean => {
     const left = get(currentLeftThread$);
@@ -590,7 +568,7 @@ export const openArtifactSidebar$ = command(
       ? [left, right].find((candidate) => {
           return candidate?.threadId === threadId;
         })
-      : (get(activeThreadSidebar$)?.thread ?? left ?? right);
+      : (get(activeThreadPanel$)?.thread ?? left ?? right);
     if (!thread) {
       return false;
     }
@@ -603,21 +581,21 @@ export const openArtifactSidebar$ = command(
  * Card selection indicators for which mail draft / browser session the open
  * sidebar is showing, page-wide.
  */
-export const activeSidebarMailDraftId$ = computed((get): string | null => {
-  const active = get(activeThreadSidebar$);
+export const activePanelMailDraftId$ = computed((get): string | null => {
+  const active = get(activeThreadPanel$);
   return active?.target.type === "email-draft"
     ? active.target.signals.mailDraftId
     : null;
 });
 
-export const activeSidebarMailDraftBatch$ = computed(
+export const activePanelMailDraftBatch$ = computed(
   (get): MailDraftBatchSignals | null => {
-    const active = get(activeThreadSidebar$);
+    const active = get(activeThreadPanel$);
     return active?.target.type === "email-batch" ? active.target.signals : null;
   },
 );
 
-export const activeSidebarBrowserThreadId$ = computed((get): string | null => {
-  const active = get(activeThreadSidebar$);
+export const activePanelBrowserThreadId$ = computed((get): string | null => {
+  const active = get(activeThreadPanel$);
   return active?.target.type === "browser" ? active.thread.threadId : null;
 });

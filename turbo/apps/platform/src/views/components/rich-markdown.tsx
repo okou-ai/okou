@@ -37,7 +37,7 @@ import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact
 import {
   openThreadMailBatch$,
   openThreadMailDraft$,
-} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+} from "../../signals/chat-page/panel-coordinator.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { browserExactDateTimeFormat$ } from "../../signals/locale-formatters.ts";

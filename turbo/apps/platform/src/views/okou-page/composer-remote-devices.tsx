@@ -3,7 +3,7 @@ import {
   ServicePermissionButton,
   serviceSummary,
 } from "./remote-service-permissions.tsx";
-import { openThreadRemote$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
 
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import { Button } from "@okouai/ui";

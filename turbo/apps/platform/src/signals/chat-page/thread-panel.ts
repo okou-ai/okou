@@ -1,7 +1,5 @@
-import {
-  createGitReview,
-  type GitTarget,
-} from "../projects/project-git-review.ts";
+import { changePanel$, type PanelLocation } from "./panel-location.ts";
+import { pathParams$ } from "../route.ts";
 import { createNodeSidebar, type NodeSidebarSlot } from "../remote-node.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
 import {
@@ -38,8 +36,8 @@ import type {
   MessageArtifactReads,
 } from "./chat-artifact-preview.ts";
 import {
-  prepareNarrowSidebarScroll$,
-  restoreNarrowSidebarScroll$,
+  prepareNarrowPanelScroll$,
+  restoreNarrowPanelScroll$,
 } from "./chat-layout.ts";
 import {
   createMarkdownPreviewTree,
@@ -53,10 +51,7 @@ import type {
   MailDraftBatchCardSignalsRegistry,
   MailDraftBatchSignals,
 } from "./mail-draft-batch.ts";
-import {
-  closeThreadMailLocation$,
-  threadMailLocation$,
-} from "./thread-mail-location.ts";
+import { threadMailLocation$ } from "./thread-mail-location.ts";
 import {
   classifyChatAttachment,
   previewAttachmentFromUrl,
@@ -73,12 +68,12 @@ import {
 } from "../zoomable-image-canvas.ts";
 
 // ---------------------------------------------------------------------------
-// Thread-owned utility sidebar.
+// Thread-owned utility panel.
 //
-// One thread holds at most one open sidebar target; all target types are
+// One thread holds at most one open panel target; all target types are
 // mutually exclusive by construction because they share a single state. The
-// page-level coordinator (`thread-sidebar-coordinator.ts`) additionally keeps
-// at most one utility sidebar open across the left and right thread panes.
+// page-level coordinator (`panel-coordinator.ts`) additionally keeps
+// at most one utility panel open across the left and right thread panes.
 // ---------------------------------------------------------------------------
 
 /**
@@ -239,7 +234,7 @@ function materializeArtifactRef(
   );
 }
 
-export type ThreadSidebarArtifactSource =
+export type ThreadPanelArtifactSource =
   | {
       readonly kind: "catalog";
       readonly artifactId: string;
@@ -251,7 +246,7 @@ export type ThreadSidebarArtifactSource =
       readonly ownerSignal: AbortSignal;
     };
 
-export type ThreadSidebarTarget =
+export type ThreadPanelTarget =
   | {
       readonly type: "terminal" | "desktop" | "dashboard";
       readonly connectionId: string;
@@ -259,7 +254,7 @@ export type ThreadSidebarTarget =
       readonly name: string;
     }
   | { readonly type: "artifacts" }
-  | { readonly type: "artifact"; readonly source: ThreadSidebarArtifactSource }
+  | { readonly type: "artifact"; readonly source: ThreadPanelArtifactSource }
   | {
       readonly type: "email-draft";
       readonly signals: MailDraftSignals;
@@ -267,23 +262,19 @@ export type ThreadSidebarTarget =
       readonly fromMailBatchId?: string;
     }
   | { readonly type: "email-batch"; readonly signals: MailDraftBatchSignals }
-  | GitTarget
   | { readonly type: "remote-access" }
   | { readonly type: "browser" }
   | { readonly type: "automations" };
 
-export type ThreadSidebarOpenTarget =
-  | Pick<GitTarget, "type" | "projectId">
-  | Exclude<
-      ThreadSidebarTarget,
-      {
-        readonly type:
-          "artifact" | "email-draft" | "email-batch" | "project-git";
-      }
-    >;
+export type ThreadPanelOpenTarget = Exclude<
+  ThreadPanelTarget,
+  {
+    readonly type: "artifact" | "email-draft" | "email-batch";
+  }
+>;
 
-type NonMailThreadSidebarTarget = Exclude<
-  ThreadSidebarTarget,
+type NonMailThreadPanelTarget = Exclude<
+  ThreadPanelTarget,
   { readonly type: "email-draft" | "email-batch" }
 >;
 
@@ -291,13 +282,13 @@ interface ThreadAutomationEditor {
   readonly automation: ChatThreadWorkflowAutomation;
 }
 
-export interface ThreadSidebarSignals {
+export interface ThreadPanelSignals {
   readonly node: NodeSidebarSlot;
   readonly readArtifactOwner$: Command<AbortSignal | undefined, []>;
   readonly artifactDetails: ReturnType<typeof createMessageArtifactDetails>;
-  readonly target$: Computed<ThreadSidebarTarget | null>;
+  readonly target$: Computed<ThreadPanelTarget | null>;
   readonly prepareMailBatchLocation$: Command<Promise<void>, [AbortSignal]>;
-  readonly open$: Command<void, [ThreadSidebarOpenTarget, AbortSignal]>;
+  readonly open$: Command<void, [ThreadPanelOpenTarget, AbortSignal]>;
   readonly openCatalogArtifact$: Command<Promise<void>, [string, AbortSignal]>;
   readonly openAttachment$: Command<void, [ArtifactRefInput, AbortSignal]>;
   readonly refreshPreviewSessions$: Command<Promise<void>, [AbortSignal]>;
@@ -313,7 +304,7 @@ export interface ThreadSidebarSignals {
   /** Clear presentation before another navigation owns the URL. */
   readonly dismiss$: Command<void, []>;
   /**
-   * Whether the current sidebar session should animate into the split layout.
+   * Whether the current panel session should animate into the split layout.
    * The first IndexedDB-driven auto-open captures `false`; later opens capture
    * `true` after the initial cache read completes.
    */
@@ -330,8 +321,8 @@ export interface ThreadSidebarSignals {
   >;
   /**
    * Sidebar fullscreen. Artifacts render a fullscreen toggle;
-   * the state belongs to the current sidebar session and
-   * clears whenever the target type changes or the sidebar closes.
+   * the state belongs to the current panel session and
+   * clears whenever the target type changes or the panel closes.
    */
   readonly fullscreen$: Computed<boolean>;
   readonly toggleFullscreen$: Command<void, []>;
@@ -351,18 +342,18 @@ export interface ThreadSidebarSignals {
 const refreshClosedLayout$ = command(
   async ({ set }, signal: AbortSignal): Promise<void> => {
     await Promise.all([
-      set(restoreNarrowSidebarScroll$, signal),
+      set(restoreNarrowPanelScroll$, signal),
       set(refreshWorkspaceLayout$, signal),
     ]);
   },
 );
 
-function createThreadSidebarSessionSignals(dispose$: Command<void, []>) {
-  const resetSidebarSessionSignal$ = resetSignal();
+function createThreadPanelSessionSignals(dispose$: Command<void, []>) {
+  const resetPanelSessionSignal$ = resetSignal();
   const startSession$ = command(({ set }, signal: AbortSignal): AbortSignal => {
     signal.throwIfAborted();
     set(dispose$);
-    const sessionSignal = set(resetSidebarSessionSignal$, signal);
+    const sessionSignal = set(resetPanelSessionSignal$, signal);
     sessionSignal.addEventListener(
       "abort",
       () => {
@@ -372,12 +363,12 @@ function createThreadSidebarSessionSignals(dispose$: Command<void, []>) {
     );
     return sessionSignal;
   });
-  return { resetSidebarSessionSignal$, startSession$ };
+  return { resetPanelSessionSignal$, startSession$ };
 }
 
 function createOpenAttachmentCommand(
   startSession$: Command<AbortSignal, [AbortSignal]>,
-  publishTarget$: Command<void, [NonMailThreadSidebarTarget]>,
+  publishTarget$: Command<void, [NonMailThreadPanelTarget]>,
   previewContext: ThreadArtifactPreviewContext,
   artifactDetails: ReturnType<typeof createMessageArtifactDetails>,
 ) {
@@ -427,7 +418,7 @@ function createOpenAttachmentCommand(
 
 function createOpenCatalogArtifactCommand(
   startSession$: Command<AbortSignal, [AbortSignal]>,
-  publishTarget$: Command<void, [NonMailThreadSidebarTarget]>,
+  publishTarget$: Command<void, [NonMailThreadPanelTarget]>,
   artifactCatalog: ArtifactCatalogViewSignals,
   contentReady$: Computed<Promise<void>>,
   refreshPreviewSessions$: Command<Promise<void>, [AbortSignal]>,
@@ -468,16 +459,16 @@ function registeredBatch(
   });
 }
 
-function createThreadSidebarTargetSignals(
+function createThreadPanelTargetSignals(
   threadId: string,
   mailRegistry: MailDraftCardSignalsRegistry,
-  internalTarget$: State<NonMailThreadSidebarTarget | null>,
+  internalTarget$: State<NonMailThreadPanelTarget | null>,
   mailBatchRegistry?: MailDraftBatchCardSignalsRegistry,
 ) {
   const batches$ = computed((get) => {
     return mailBatchRegistry ? get(mailBatchRegistry.values$) : [];
   });
-  const target$ = computed((get): ThreadSidebarTarget | null => {
+  const target$ = computed((get): ThreadPanelTarget | null => {
     const location = get(threadMailLocation$);
     if (location?.threadId === threadId && location.view === "batch") {
       const signals = registeredBatch(get(batches$), location.batchId);
@@ -598,7 +589,7 @@ function createThreadAutomationEditorSignals() {
   };
 }
 
-function createThreadSidebarPreviewSignals(
+function createThreadPanelPreviewSignals(
   threadId: string,
   artifactCatalog: ArtifactCatalogViewSignals,
 ) {
@@ -620,7 +611,7 @@ function createThreadSidebarPreviewSignals(
 }
 
 function createCancelSidebarMailBatch(
-  target$: Computed<ThreadSidebarTarget | null>,
+  target$: Computed<ThreadPanelTarget | null>,
 ) {
   return command(({ get, set }) => {
     const target = get(target$);
@@ -631,13 +622,12 @@ function createCancelSidebarMailBatch(
 }
 
 function createSidebarMailCloseCommands(
-  threadId: string,
-  target$: Computed<ThreadSidebarTarget | null>,
+  target$: Computed<ThreadPanelTarget | null>,
   dismiss$: Command<void, []>,
 ) {
   const close$ = command(({ set }) => {
     set(dismiss$);
-    set(closeThreadMailLocation$, threadId);
+    set(changePanel$, null);
   });
   const deleteMailDraft$ = command(
     async (
@@ -659,24 +649,44 @@ function createSidebarMailCloseCommands(
   return { close$, deleteMailDraft$ };
 }
 
-function sidebarTarget(
-  target: ThreadSidebarOpenTarget,
-  owner: AbortSignal,
-): NonMailThreadSidebarTarget {
-  return target.type === "project-git"
-    ? { ...target, review: createGitReview(owner) }
-    : target;
+function targetLocation(
+  target: NonMailThreadPanelTarget,
+  owner?: string,
+): PanelLocation {
+  const source = owner ? { threadId: owner } : {};
+  switch (target.type) {
+    case "artifact": {
+      return target.source.kind === "catalog"
+        ? { panel: "artifact", artifactId: target.source.artifactId, ...source }
+        : { panel: "attachment", ...source };
+    }
+    case "terminal":
+    case "dashboard":
+    case "desktop": {
+      return {
+        panel: target.type,
+        connectionId: target.connectionId,
+        ...source,
+      };
+    }
+    case "remote-access": {
+      return { panel: "computers", ...source };
+    }
+    default: {
+      return { panel: target.type, ...source };
+    }
+  }
 }
 
-export function createThreadSidebarSignals(
+export function createThreadPanelSignals(
   threadId: string,
   mailRegistry: MailDraftCardSignalsRegistry,
   artifactCatalog: ArtifactCatalogViewSignals,
   artifactDetails: ReturnType<typeof createMessageArtifactDetails>,
   mailBatchRegistry?: MailDraftBatchCardSignalsRegistry,
-): ThreadSidebarSignals {
-  const internalTarget$ = state<NonMailThreadSidebarTarget | null>(null);
-  const targets = createThreadSidebarTargetSignals(
+): ThreadPanelSignals {
+  const internalTarget$ = state<NonMailThreadPanelTarget | null>(null);
+  const targets = createThreadPanelTargetSignals(
     threadId,
     mailRegistry,
     internalTarget$,
@@ -698,15 +708,15 @@ export function createThreadSidebarSignals(
   const internalFullscreen$ = state(false);
   const automationEditor = createThreadAutomationEditorSignals();
   const imageCanvas = createZoomableImageCanvasSignals();
-  const preview = createThreadSidebarPreviewSignals(threadId, artifactCatalog);
+  const preview = createThreadPanelPreviewSignals(threadId, artifactCatalog);
   const previewContext = { openDiagram$: preview.diagram.open$, threadId };
-  const { resetSidebarSessionSignal$, startSession$ } =
-    createThreadSidebarSessionSignals(preview.diagram.dispose$);
+  const { resetPanelSessionSignal$, startSession$ } =
+    createThreadPanelSessionSignals(preview.diagram.dispose$);
 
   const publishTarget$ = command(
-    ({ get, set }, target: NonMailThreadSidebarTarget): void => {
+    ({ get, set }, target: NonMailThreadPanelTarget): void => {
       set(cancelMailBatch$);
-      set(prepareNarrowSidebarScroll$);
+      set(prepareNarrowPanelScroll$);
       if (get(internalTarget$) === null) {
         set(internalAnimateEntry$, get(internalEntryAnimationsEnabled$));
       }
@@ -718,7 +728,9 @@ export function createThreadSidebarSignals(
         set(artifactCatalog.selectArtifact$, target.source.artifactId);
       }
       set(internalTarget$, target);
-      set(closeThreadMailLocation$);
+      const owner =
+        get(pathParams$)?.threadId === threadId ? undefined : threadId;
+      set(changePanel$, targetLocation(target, owner));
       detach(
         set(refreshWorkspaceLayout$, get(pageSignal$)),
         Reason.DomCallback,
@@ -727,9 +739,9 @@ export function createThreadSidebarSignals(
   );
 
   const open$ = command(
-    ({ set }, target: ThreadSidebarOpenTarget, signal: AbortSignal): void => {
-      const owner = set(startSession$, signal);
-      set(publishTarget$, sidebarTarget(target, owner));
+    ({ set }, target: ThreadPanelOpenTarget, signal: AbortSignal): void => {
+      set(startSession$, signal);
+      set(publishTarget$, target);
     },
   );
 
@@ -750,7 +762,7 @@ export function createThreadSidebarSignals(
 
   const dismiss$ = command(({ get, set }) => {
     set(cancelMailBatch$);
-    set(resetSidebarSessionSignal$);
+    set(resetPanelSessionSignal$);
     set(internalTarget$, null);
     set(internalAnimateEntry$, false);
     set(internalFullscreen$, false);
@@ -768,7 +780,7 @@ export function createThreadSidebarSignals(
     openCatalogArtifact$,
     openAttachment$,
     refreshPreviewSessions$,
-    ...createSidebarMailCloseCommands(threadId, targets.target$, dismiss$),
+    ...createSidebarMailCloseCommands(targets.target$, dismiss$),
     dismiss$,
     animateEntry$: computed((get) => {
       const location = get(threadMailLocation$);

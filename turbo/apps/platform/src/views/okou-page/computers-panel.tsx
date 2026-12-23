@@ -197,7 +197,7 @@ function DeviceList({
 }) {
   const { t } = useTranslation();
   const { mount, devices, load, expiry, time } = useComposerDevices();
-  const panel = thread.sidebar.computers;
+  const panel = thread.panel.computers;
   const monitor = useSet(mountRemoteHostStatus$);
   const id = useGet(panel.deviceId$);
   const toggle = useSet(panel.toggleDevice$);
@@ -260,7 +260,7 @@ export function ComputersPanel({
   readonly thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
-  const panel = thread.sidebar.computers;
+  const panel = thread.panel.computers;
   const mount = useSet(panel.mount$);
   const search = useGet(panel.search$);
   const change = useSet(panel.searchDevices$);

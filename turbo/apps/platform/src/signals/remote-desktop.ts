@@ -24,16 +24,13 @@ export const standaloneDesktopId$ = computed((get) => {
   return uuid().safeParse(get(searchParams$).get("desktop")).data;
 });
 
-export const remoteSidebar$ = computed((get) => {
-  return get(searchParams$).get("sidebar") === "1";
-});
 export const closeRemotePanel$ = command(({ get, set }) => {
   const params = new URLSearchParams(get(searchParams$));
-  params.delete("node");
+  params.delete("connectionId");
   params.delete("desktop");
   params.delete("terminal");
   params.delete("session");
-  params.delete("sidebar");
+  params.delete("panel");
   set(updateSearchParams$, params);
 });
 

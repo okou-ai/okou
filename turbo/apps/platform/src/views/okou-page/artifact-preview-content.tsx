@@ -16,7 +16,7 @@ import {
 } from "../../lib/hosted-site-access.ts";
 import { hostedArtifactReferrerPolicy } from "../../lib/platform-host.ts";
 import { artifactVideoFrameRef$ } from "../../signals/artifact-video-frame.ts";
-import type { ArtifactRef } from "../../signals/chat-page/thread-sidebar.ts";
+import type { ArtifactRef } from "../../signals/chat-page/thread-panel.ts";
 import type { MarkdownPreviewTreeComputed } from "../../signals/markdown-preview-tree.ts";
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
 import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";

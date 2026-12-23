@@ -1,11 +1,13 @@
 import { computed, command } from "ccstate";
 import type { Project } from "@okouai/api-contracts/validators/projects";
-import { bindGitWorkspace$, folderKey, type Folder } from "./project-git.ts";
-import { projects$ } from "./projects.ts";
 import {
-  workspaceSidebarTarget$,
-  activeThreadSidebar$,
-} from "../chat-page/thread-sidebar-coordinator.ts";
+  bindGitWorkspace$,
+  gitProjectId$,
+  folderKey,
+  type Folder,
+} from "./project-git.ts";
+import { projects$ } from "./projects.ts";
+
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import {
   currentLeftThread$,
@@ -52,10 +54,9 @@ const visibleGitFolders$ = computed(async (get) => {
       });
     }
   };
-  const target =
-    get(activeThreadSidebar$)?.target ?? get(workspaceSidebarTarget$);
-  if (target?.type === "project-git") {
-    add(byId.get(target.projectId));
+  const projectId = get(gitProjectId$);
+  if (projectId) {
+    add(byId.get(projectId));
   }
   const threads = get(threadProjects$);
   for (const thread of [get(currentLeftThread$), get(currentRightThread$)]) {

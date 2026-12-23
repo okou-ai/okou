@@ -11,7 +11,7 @@ import {
 } from "../okou-page/attachment-chips.ts";
 import { pageSignal$ } from "../page-signal.ts";
 import type { ChatEventGroup } from "./chat-event.ts";
-import type { ThreadSidebarSignals } from "./thread-sidebar.ts";
+import type { ThreadPanelSignals } from "./thread-panel.ts";
 
 export type EventImageNavigationDirection = "previous" | "next";
 
@@ -31,7 +31,7 @@ export interface EventImageNavigationSignals {
 export interface ThreadImageNavigationSignals {
   readonly openGroupForImage$: Command<string | undefined, [string]>;
   readonly lightbox: EventImageNavigationSignals;
-  readonly sidebar: EventImageNavigationSignals;
+  readonly panel: EventImageNavigationSignals;
 }
 
 function createEventImageNavigation(
@@ -97,7 +97,7 @@ function createEventImageNavigation(
 export function createThreadImageNavigationSignals(
   threadId: string,
   groups$: Computed<readonly ChatEventGroup[]>,
-  sidebar: Pick<ThreadSidebarSignals, "target$" | "openAttachment$">,
+  panel: Pick<ThreadPanelSignals, "target$" | "openAttachment$">,
 ): ThreadImageNavigationSignals {
   return {
     openGroupForImage$: command(({ get }, eventId) => {
@@ -124,10 +124,10 @@ export function createThreadImageNavigationSignals(
         });
       }),
     ),
-    sidebar: createEventImageNavigation(
+    panel: createEventImageNavigation(
       groups$,
       computed((get) => {
-        const target = get(sidebar.target$);
+        const target = get(panel.target$);
         return target?.type === "artifact" &&
           target.source.kind === "attachment"
           ? target.source.ref
@@ -135,7 +135,7 @@ export function createThreadImageNavigationSignals(
       }),
       command(({ get, set }, item, groupId, shareAvailable) => {
         set(
-          sidebar.openAttachment$,
+          panel.openAttachment$,
           { ...item, groupId, shareAvailable },
           get(pageSignal$),
         );

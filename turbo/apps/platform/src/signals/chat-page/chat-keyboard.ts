@@ -438,9 +438,9 @@ export const setChatKeyboardScrollRoot$ = onRef(
       return navigateAdjacentChatThread(pane, direction);
     };
 
-    el.addEventListener("focusin", markActiveThread, { signal });
-    el.addEventListener("pointerdown", markActiveThread, { signal });
-    el.addEventListener("pointerover", markActiveThread, { signal });
+    doc.addEventListener("focusin", markActiveThread, { signal });
+    doc.addEventListener("pointerdown", markActiveThread, { signal });
+    doc.addEventListener("pointerover", markActiveThread, { signal });
     set(
       setupChatPageShortcutActions$,
       {
@@ -458,7 +458,9 @@ export const setChatKeyboardScrollRoot$ = onRef(
         }
         if (
           !isPlainArrowScroll(event) ||
-          !isKeyboardScrollAllowedTarget(el, event.target)
+          (!isKeyboardScrollAllowedTarget(el, event.target) &&
+            (isKeyboardScrollBlockedTarget(event.target) ||
+              !containingThread(event.target)))
         ) {
           return;
         }

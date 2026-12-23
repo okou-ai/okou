@@ -2,12 +2,8 @@ import { ComputersDirectory } from "./computers-directory.tsx";
 
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { SplitPane } from "./page-frame.tsx";
+import { directoryNode, directoryPanel$ } from "../../signals/remote-node.ts";
 import {
-  directoryNode,
-  dashboardConnection$,
-} from "../../signals/remote-node.ts";
-import {
-  remoteSidebar$,
   closeRemotePanel$,
   standaloneDesktopId$,
 } from "../../signals/remote-desktop.ts";
@@ -930,31 +926,24 @@ export function ConnectorsPage() {
 function DevicePanels({ directory }: { readonly directory: ReactNode }) {
   const desktopId = useGet(standaloneDesktopId$);
   const terminalId = useGet(terminalConnection$);
-  const sidebar = useGet(remoteSidebar$);
-  const dashboard = useGet(dashboardConnection$);
+  const panel = useGet(directoryPanel$);
   const close = useSet(closeRemotePanel$);
   const scope = useGet(connectorsScope$);
-  if (isRemoteAccessScope(scope) && (sidebar || (!desktopId && !terminalId))) {
-    const id = terminalId ?? desktopId ?? dashboard;
-    const initial = terminalId
-      ? "terminal"
-      : desktopId
-        ? "desktop"
-        : "dashboard";
+  if (isRemoteAccessScope(scope) && !desktopId && !terminalId) {
     return (
       <>
         <SplitPane
           pwaNavigation={false}
           header={null}
           footer={null}
-          rightSidebar={{
+          panel={{
             widthKey: "remote-node",
-            open: !!id,
-            content: id ? (
+            open: panel !== null,
+            content: panel ? (
               <RemoteNodeSidebar
-                key={initial + id}
-                initial={initial}
-                connectionId={id}
+                key={panel.initial + panel.connectionId}
+                initial={panel.initial}
+                connectionId={panel.connectionId}
                 slot={directoryNode}
                 onClose={close}
               />
@@ -967,32 +956,11 @@ function DevicePanels({ directory }: { readonly directory: ReactNode }) {
       </>
     );
   }
-  const panel = terminalId ? (
-    <StandaloneTerminal
-      key={terminalId}
-      connectionId={terminalId}
-      popout={sidebar}
-    />
-  ) : desktopId ? (
-    <StandaloneDesktop
-      key={desktopId}
-      connectionId={desktopId}
-      popout={sidebar}
-    />
-  ) : null;
-  if (panel) {
-    if (!sidebar) {
-      return panel;
-    }
-    return (
-      <div className="flex min-h-0 min-w-0 flex-1">
-        <div className="hidden min-w-0 flex-1 lg:flex">{directory}</div>
-        <aside className="flex min-h-0 min-w-0 flex-1 border-l border-border/60 lg:basis-1/3">
-          {panel}
-        </aside>
-        <RemoteAccessDialogs />
-      </div>
-    );
+  if (terminalId) {
+    return <StandaloneTerminal key={terminalId} connectionId={terminalId} />;
+  }
+  if (desktopId) {
+    return <StandaloneDesktop key={desktopId} connectionId={desktopId} />;
   }
   return (
     <>

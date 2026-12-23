@@ -1321,7 +1321,8 @@ test.each([true, false])(
     });
     await expect(findFastControl("link", "Terminal")).resolves.toHaveAttribute(
       "href",
-      "/computers?scope=remote-control&terminal=" + connectionId + "&sidebar=1",
+      "/computers?scope=remote-control&panel=terminal&connectionId=" +
+        connectionId,
     );
     click(await findFastControl("link", /Build Mac/));
     const tab = await findFastControl("tab", "Terminal");

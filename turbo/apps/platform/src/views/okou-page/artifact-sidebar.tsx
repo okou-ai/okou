@@ -25,14 +25,14 @@ import {
   useMediaQuery,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
-import type { ArtifactRef } from "../../signals/chat-page/thread-sidebar.ts";
+import type { ArtifactRef } from "../../signals/chat-page/thread-panel.ts";
 import {
   emptyPreviewItem$,
   type ChatArtifactPreviewItem,
 } from "../../signals/chat-page/chat-artifact-preview.ts";
 import { publicAttachmentUrl } from "./attachment-url.ts";
 import type { ArtifactMarkdownSelection } from "../components/artifact-markdown-document.tsx";
-import { THREAD_SIDEBAR_SPLIT_MEDIA_QUERY } from "../../signals/chat-page/chat-layout.ts";
+import { THREAD_PANEL_SPLIT_MEDIA_QUERY } from "../../signals/chat-page/chat-layout.ts";
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
 import type { MarkdownPreviewTreeComputed } from "../../signals/markdown-preview-tree.ts";
 import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";
@@ -105,7 +105,7 @@ export function ArtifactSidebar({
 
   const setArtifactSourceRef = useSet(thread.feedback.setArtifactSourceRef$);
   const imageNavigation = useArtifactImageNavigation(
-    thread.imageNavigation.sidebar,
+    thread.imageNavigation.panel,
   );
   return (
     <>
@@ -114,7 +114,7 @@ export function ArtifactSidebar({
         artifactRef={artifactRef}
         readOwner$={readOwner$}
         fullscreenState={fullscreenState}
-        imageCanvasSignals={thread.sidebar.imageCanvas}
+        imageCanvasSignals={thread.panel.imageCanvas}
         imageNavigation={imageNavigation}
         item={item}
         markdownTree$={artifactRef.markdownTree$}
@@ -139,7 +139,7 @@ export function ArtifactSidebar({
         text$={artifactRef.text$}
         threadId={thread.threadId}
       />
-      <ArtifactDiagramLightbox signals={thread.sidebar.diagram} />
+      <ArtifactDiagramLightbox signals={thread.panel.diagram} />
     </>
   );
 }
@@ -148,7 +148,7 @@ function useMarkdownArtifactSelection(
   selection: ArtifactMarkdownSelection | undefined,
   fullscreen: boolean,
 ): ArtifactMarkdownSelection | undefined {
-  const splitView = useMediaQuery(THREAD_SIDEBAR_SPLIT_MEDIA_QUERY);
+  const splitView = useMediaQuery(THREAD_PANEL_SPLIT_MEDIA_QUERY);
   return splitView && !fullscreen ? selection : undefined;
 }
 

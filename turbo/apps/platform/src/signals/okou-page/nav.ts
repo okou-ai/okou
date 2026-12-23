@@ -1,9 +1,10 @@
+import { sideChatId$ } from "../chat-page/panel-location.ts";
 import { command, computed, state } from "ccstate";
 import { activeRoute$ } from "../active-route.ts";
 import { pageLayout$ } from "../react-router.ts";
-import { detachedNavigateTo$, pathParams$, searchParams$ } from "../route.ts";
+import { detachedNavigateTo$, pathParams$ } from "../route.ts";
 import { ROUTES, type RouteKey } from "../route-paths.ts";
-import { SIDEBAR_PARAM } from "../chat-page/chat-thread-pane-navigation.ts";
+
 import { mobileChatViewport$ } from "./pwa-navigation.ts";
 import {
   setStoredChatListHidden$,
@@ -103,10 +104,10 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
   if (route === "chat") {
     const threadId = get(pathParams$)?.threadId;
     if (typeof threadId === "string" && threadId.length > 0) {
-      const sidebarThreadId = get(searchParams$).get(SIDEBAR_PARAM);
+      const sidebarThreadId = get(sideChatId$);
       const searchParams =
         sidebarThreadId && sidebarThreadId !== threadId
-          ? new URLSearchParams({ [SIDEBAR_PARAM]: sidebarThreadId })
+          ? new URLSearchParams({ panel: "chat", threadId: sidebarThreadId })
           : undefined;
       set(internalLastVisitedChatPage$, {
         pathname: ROUTES.chat,

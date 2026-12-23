@@ -482,7 +482,7 @@ test("Ignore authored destination markers and quote into the viewing chat", asyn
   );
   await setupPage({
     context,
-    path: `/chats/${ATTACHMENT_THREAD_ID}?sidebar=${SECOND_ATTACHMENT_THREAD_ID}`,
+    path: `/chats/${ATTACHMENT_THREAD_ID}?panel=chat&threadId=${SECOND_ATTACHMENT_THREAD_ID}`,
   });
   await openMarkdown();
   await selectPassage(PASSAGE);

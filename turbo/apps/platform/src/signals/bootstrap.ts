@@ -79,7 +79,8 @@ import { setupBrowserAuthorizationPage$ } from "./browser-authorization/browser-
 import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page-setup.ts";
 import { setupMailDraftPage$ } from "./mail-draft/mail-draft-page-setup.ts";
 import { setupMailDraftBatchPage$ } from "./mail-draft/mail-draft-batch-page-setup.ts";
-import { THREAD_MAIL_SEARCH_PARAMS } from "./chat-page/thread-mail-location.ts";
+import { PANEL_SEARCH_PARAMS } from "./chat-page/panel-location.ts";
+import { restorePanelHistory$ } from "./chat-page/restore-panel.ts";
 import { setupSubscriptionResetPage$ } from "./subscription-reset/subscription-reset-page-setup.ts";
 import { setupBrowserUserActionPage$ } from "./browser-user-action/browser-user-action-page-setup.ts";
 import { setupDirectedConnectPage$ } from "./connectors-page/directed-connect-page-setup.ts";
@@ -246,12 +247,15 @@ const ROUTE_CONFIG = [
 
   {
     path: ROUTES.project,
+    inPlaceSearchParams: PANEL_SEARCH_PARAMS,
+    restoreSearch$: restorePanelHistory$,
     setup: setupAuthSidebarPageWrapper(setupProjectPage$),
   },
   // --- New routes ---
   {
     path: ROUTES.chat,
-    inPlaceSearchParams: THREAD_MAIL_SEARCH_PARAMS,
+    inPlaceSearchParams: PANEL_SEARCH_PARAMS,
+    restoreSearch$: restorePanelHistory$,
     setup: setupAuthSidebarPageWrapper(setupChatPage$),
   },
   {
@@ -534,6 +538,8 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.home,
+    inPlaceSearchParams: PANEL_SEARCH_PARAMS,
+    restoreSearch$: restorePanelHistory$,
     setup: setupAuthPageWrapper(setupHomeChatPage$),
   },
 

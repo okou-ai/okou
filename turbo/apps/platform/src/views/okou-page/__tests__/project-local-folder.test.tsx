@@ -780,7 +780,12 @@ test("reviews the project status, patch and file through one FS session", async 
   ]);
   click(await findFastControl("button", /find\.ts/));
   await screen.findByText("-oldLine");
+  const selection = new URLSearchParams(location.search);
+  expect(selection.get("gitFile")).toBe("src/find.ts");
+  expect(selection.get("gitKind")).toBe("unstaged");
+  expect(selection.get("gitView")).toBe("diff");
   click(await findFastControl("button", "File"));
+  expect(new URLSearchParams(location.search).get("gitView")).toBe("file");
   await screen.findByText("newLine");
   const divider = await screen.findByRole("separator", {
     name: "Resize changed files list",
@@ -791,6 +796,7 @@ test("reviews the project status, patch and file through one FS session", async 
   await waitFor(() => {
     expect(location.pathname).toBe("/projects/" + local.id);
   });
+  expect(location.search).toBe("?panel=git");
   const file = await findFastControl("button", /find\.ts/);
   expect(screen.queryByText("newLine")).toBeNull();
   click(file);
@@ -1008,4 +1014,55 @@ test("visible message sync refreshes the open project and reads only the selecte
   await findFastControl("button", /other\.ts/);
   await screen.findByText("+afterSync");
   expect(requests).not.toContain("/v1/fs/git/file");
+});
+
+test("opening Git from Side Chat replaces it with its own Project while the main chat stays mounted", async () => {
+  installDesktopDevice();
+  const website = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/site",
+  };
+  const docs = {
+    ...project("Docs"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/docs",
+  };
+  const main = chatListThread(920, "Review site", { projectId: website.id });
+  const side = chatListThread(921, "Review notes", { projectId: docs.id });
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path, query }) {
+      const branch =
+        query.get("path") === docs.path ? "docs-branch" : "site-branch";
+      if (path === "/v1/fs/git/summary") {
+        return { status: 200, body: { branch, oid: "12345678", count: 1 } };
+      }
+      return {
+        status: 200,
+        body: {
+          branch,
+          oid: "12345678",
+          files: [{ path: branch + ".md", xy: ".M" }],
+        },
+      };
+    },
+  });
+  await projectEditor(context, [website, docs], {
+    threads: [main, side],
+    path: "/chats/" + main.id + "?panel=chat&threadId=" + side.id,
+  });
+  const original = await findFastControl("button", "Website changes");
+  click(await findFastControl("button", "Docs changes"));
+  await findFastControl("button", /docs-branch\.md/);
+  expect(original).toBeInTheDocument();
+  expect(location.pathname).toBe("/chats/" + main.id);
+  expect(location.search).toBe("?panel=git&projectId=" + docs.id);
+  expect(queryFastControl("button", "Docs changes")).toBeNull();
+  window.history.back();
+  await findFastControl("button", "Docs changes");
+  expect(original).toBeInTheDocument();
+  window.history.forward();
+  await findFastControl("button", /docs-branch\.md/);
+  expect(original).toBeInTheDocument();
 });

@@ -1,7 +1,8 @@
+import { sideChatId$ } from "./panel-location.ts";
 import { command, computed, state, type Computed } from "ccstate";
 import { PRESENTATION_PAYWALL_RUN_PARAM } from "@okouai/core/presentation-generation-instructions";
-import { pathname$, searchParams$ } from "../route.ts";
-import { SIDEBAR_PARAM } from "./chat-thread-pane-navigation.ts";
+import { pathname$ } from "../route.ts";
+
 import { pageSignal$ } from "../page-signal.ts";
 import { isFreeBillingPlan$ } from "../okou-page/billing.ts";
 import {
@@ -52,8 +53,7 @@ export function createPresentationPaywallNotification(
     const pathname = get(pathname$);
     return (
       pathname === `/chats/${threadId}` ||
-      (pathname.startsWith("/chats/") &&
-        get(searchParams$).get(SIDEBAR_PARAM) === threadId)
+      (pathname.startsWith("/chats/") && get(sideChatId$) === threadId)
     );
   });
 

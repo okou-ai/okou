@@ -1,3 +1,4 @@
+import { sideChatId, withoutPanel } from "./panel-location.ts";
 import { suggestionFeedbacks } from "@okouai/api-contracts/contracts/suggestion-context";
 import type {
   ChatThreadWorkspace,
@@ -58,7 +59,6 @@ import {
 } from "./optimistic-chat-events.ts";
 import { prepareUserMessageFromDraft$ } from "./resolve-draft-attachments.ts";
 
-const SIDEBAR_PARAM = "sidebar";
 const PWA_COMPOSE_PARAM = "compose";
 
 const L = logger("NewChatThread");
@@ -238,10 +238,12 @@ const routeMainChatThread$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const next = new URLSearchParams(args.searchParams ?? get(searchParams$));
-    if (next.get(SIDEBAR_PARAM) === args.threadId) {
-      next.delete(SIDEBAR_PARAM);
-    }
+    const params = args.searchParams ?? get(searchParams$);
+    const side = sideChatId(params);
+    const next =
+      side && side !== args.threadId
+        ? new URLSearchParams(params)
+        : withoutPanel(params);
     // The mobile compose parameter applies only on the start page.
     next.delete(PWA_COMPOSE_PARAM);
     set(detachedNavigateTo$, "/chats/:threadId", {

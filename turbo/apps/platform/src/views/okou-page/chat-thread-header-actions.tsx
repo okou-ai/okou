@@ -1,3 +1,4 @@
+import { gitProjectId$ } from "../../signals/projects/project-git.ts";
 import { threadProjects$ } from "../../signals/projects/project-git-workspace.ts";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -35,7 +36,7 @@ import {
   openThreadAutomations$,
   openThreadBrowserSession$,
   openThreadMailList$,
-} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+} from "../../signals/chat-page/panel-coordinator.ts";
 import { useChatHeaderTransitioning } from "./chat-header-actions.ts";
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { setChatThreadArchivedWithFeedback$ } from "../../signals/chat-page/chat-thread-archive.ts";
@@ -142,9 +143,9 @@ export function ProjectGitAction({
 }) {
   const { t } = useTranslation();
   const project = useGet(threadProjects$).get(thread.threadId);
-  const target = useGet(thread.sidebar.target$);
+  const git = useGet(gitProjectId$);
   const open = useSet(openProjectGit$);
-  const close = useSet(thread.sidebar.close$);
+  const close = useSet(thread.panel.close$);
   if (!project) {
     return null;
   }
@@ -154,8 +155,7 @@ export function ProjectGitAction({
     },
     { name: project.name },
   );
-  const pressed =
-    target?.type === "project-git" && target.projectId === project.id;
+  const pressed = git === project.id;
   function select() {
     if (pressed && !mobile) {
       close();
@@ -187,8 +187,8 @@ export function ChatComputersAction({
 }) {
   const { t } = useTranslation();
   const open = useSet(openThreadComputers$);
-  const close = useSet(thread.sidebar.close$);
-  const target = useGet(thread.sidebar.target$);
+  const close = useSet(thread.panel.close$);
+  const target = useGet(thread.panel.target$);
   const transitioning = useChatHeaderTransitioning(thread);
 
   const label = t(($) => {
@@ -340,7 +340,7 @@ export function DesktopChatThreadMoreMenu({
   const openBrowser = useSet(openThreadBrowserSession$);
   const openMail = useSet(openThreadMailList$);
   const mailOpen = useGet(thread.mail.open$);
-  const target = useGet(thread.sidebar.target$);
+  const target = useGet(thread.panel.target$);
   return (
     <>
       <DropdownMenu>

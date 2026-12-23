@@ -567,7 +567,7 @@ test("Only the updated conversation gains a message when the worker warms two op
   );
   const options = {
     ...ws.pageOptions,
-    path: "/chats/" + stable.id + "?sidebar=" + changed.id,
+    path: "/chats/" + stable.id + "?panel=chat&threadId=" + changed.id,
   };
   const original = createTestRuntime(context);
   await setupPage({ ...options, context: original });

@@ -72,7 +72,7 @@ function menuChoice(label: string) {
 
 test("Okou rail returns to the last visited chat thread with its sidebar pane, and returns home when clicked inside chat", async () => {
   const threadPath = `/chats/${release.id}`;
-  const expectedReturn = `${threadPath}?sidebar=${incident.id}`;
+  const expectedReturn = `${threadPath}?panel=chat&threadId=${incident.id}`;
   await openChatWorkspace(
     [release, incident],
     `${expectedReturn}#event-00000000-0000-4000-8000-000000000001`,
@@ -113,7 +113,7 @@ test("Okou rail returns to the last visited chat thread with its sidebar pane, a
 
 test("Cmd+Shift+O restores the split chat and filter from Workflows, then returns to the inbox", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
-  const splitChat = `/chats/${release.id}?sidebar=${incident.id}`;
+  const splitChat = `/chats/${release.id}?panel=chat&threadId=${incident.id}`;
   await openChatWorkspace([release, incident, archived], splitChat);
   click(await findFastControl("button", "Open chat list menu"));
   click(await menuChoice("All"));

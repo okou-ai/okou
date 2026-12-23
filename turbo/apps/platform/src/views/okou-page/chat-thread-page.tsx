@@ -263,11 +263,11 @@ import type {
   HeaderWorkflowAutomationEntry,
 } from "../../signals/chat-page/header-automation-menu.ts";
 import {
-  activeThreadSidebar$,
+  activeThreadPanel$,
   openThreadAutomations$,
-} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
-import type { ThreadSidebarSignals } from "../../signals/chat-page/thread-sidebar.ts";
-import { ThreadSidebarSlot } from "./thread-sidebar.tsx";
+} from "../../signals/chat-page/panel-coordinator.ts";
+import type { ThreadPanelSignals } from "../../signals/chat-page/thread-panel.ts";
+import { ThreadPanelSlot } from "./thread-panel.tsx";
 import { openQueueDrawer$ } from "../../signals/queue-page/queue-drawer-state.ts";
 import {
   closeChatThreadEmojiMenu$,
@@ -395,6 +395,8 @@ import { orgPlanCapabilitiesFromBilling } from "../../signals/okou-page/org-plan
 import {
   currentLeftPane$,
   currentRightPane$,
+  unloadRightThread$,
+  currentRightThread$,
 } from "../../signals/chat-page/chat-thread-panes.ts";
 import type { ChatThreadPaneState } from "../../signals/chat-page/chat-thread-pane-state.ts";
 import { setChatKeyboardScrollRoot$ } from "../../signals/chat-page/chat-keyboard.ts";
@@ -480,7 +482,7 @@ export function AutomationMenuButton({
 }) {
   const { t } = useTranslation();
   const openAutomationSidebar = useSet(openThreadAutomations$);
-  const sidebarTarget = useGet(thread.sidebar.target$);
+  const sidebarTarget = useGet(thread.panel.target$);
 
   return (
     <ChatHeaderIconButton
@@ -569,6 +571,8 @@ export function SettledChatThreadActions({
 }
 
 function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
+  const side = useGet(currentRightThread$) === thread;
+  const close = useSet(unloadRightThread$);
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const sharingPhase = useGet(thread.sharing.phase$);
@@ -612,6 +616,21 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
           <ProjectGitAction thread={thread} />
           <ChatComputersAction thread={thread} />
           <DesktopChatThreadMoreMenu thread={thread} />
+          {side && (
+            <ChatHeaderIconButton
+              thread={thread}
+              icon={<X size={18} />}
+              label={t(($) => {
+                return $.actions.close;
+              })}
+              usage={{
+                kind: "action",
+                onClick: () => {
+                  close();
+                },
+              }}
+            />
+          )}
         </div>
       </SettledChatThreadActions>
     </ChatPageHeader>
@@ -1603,17 +1622,17 @@ function headerWorkflowAutomationRows(
 function HeaderWorkflowAutomationCard({
   entry,
   headerAutomations,
-  threadSidebar,
+  threadPanel,
 }: {
   entry: HeaderWorkflowAutomationEntry;
   headerAutomations: HeaderAutomationSignals;
-  threadSidebar: ThreadSidebarSignals;
+  threadPanel: ThreadPanelSignals;
 }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
-  const editor = useGet(threadSidebar.editingAutomation$);
-  const closeEditor = useSet(threadSidebar.closeEditingAutomation$);
-  const setEditingAutomation = useSet(threadSidebar.setEditingAutomation$);
+  const editor = useGet(threadPanel.editingAutomation$);
+  const closeEditor = useSet(threadPanel.closeEditingAutomation$);
+  const setEditingAutomation = useSet(threadPanel.setEditingAutomation$);
   const [runningLoadable, runNow] = useLoadableSet(headerAutomations.runNow$);
   const dateTimeFormat = useGet(mediumDateTimeFormat$);
   const timeFormat = useGet(timeFormat$);
@@ -2154,7 +2173,7 @@ function HeaderAutomationSidebar({
                   key={entry.automation.id}
                   entry={entry}
                   headerAutomations={thread.headerAutomations}
-                  threadSidebar={thread.sidebar}
+                  threadPanel={thread.panel}
                 />
               );
             })}
@@ -2248,29 +2267,9 @@ function ChatThreadPane({
   );
 }
 
-function ChatThreadArea({
-  leftPane,
-  rightPane,
-}: {
-  leftPane: ChatThreadPaneState;
-  rightPane: ChatThreadPaneState;
-}) {
-  const setKeyboardScrollRoot = useSet(setChatKeyboardScrollRoot$);
-
-  return (
-    <div
-      ref={setKeyboardScrollRoot}
-      className="flex w-full flex-1 min-w-0 min-h-0 bg-transparent"
-    >
-      {leftPane && <ChatThreadPane isMain pane={leftPane} />}
-      {rightPane && (
-        <>
-          <div className="w-px shrink-0 bg-divider/60" aria-hidden="true" />
-          <ChatThreadPane pane={rightPane} />
-        </>
-      )}
-    </div>
-  );
+export function SideChatPanel() {
+  const pane = useGet(currentRightPane$);
+  return pane && <ChatThreadPane pane={pane} />;
 }
 
 function ThreadAutomationsSidebarSlot({
@@ -2278,28 +2277,33 @@ function ThreadAutomationsSidebarSlot({
 }: {
   thread: ChatPanelSignals;
 }) {
-  const close = useSet(thread.sidebar.close$);
+  const close = useSet(thread.panel.close$);
   return <HeaderAutomationSidebar thread={thread} onClose={close} />;
 }
 
-export function ChatThreadSidebarPane() {
-  const active = useGet(activeThreadSidebar$);
+export function ChatToolPanel() {
+  const active = useGet(activeThreadPanel$);
   if (!active) {
     return null;
   }
   return active.target.type === "automations" ? (
     <ThreadAutomationsSidebarSlot thread={active.thread} />
   ) : (
-    <ThreadSidebarSlot thread={active.thread} target={active.target} />
+    <ThreadPanelSlot thread={active.thread} target={active.target} />
   );
 }
 
 export function ChatThreadPage() {
   const leftPane = useGet(currentLeftPane$);
-  const rightPane = useGet(currentRightPane$);
+  const setKeyboardScrollRoot = useSet(setChatKeyboardScrollRoot$);
   return (
     <>
-      <ChatThreadArea leftPane={leftPane} rightPane={rightPane} />
+      <div
+        ref={setKeyboardScrollRoot}
+        className="flex w-full flex-1 min-w-0 min-h-0 bg-transparent"
+      >
+        {leftPane && <ChatThreadPane isMain pane={leftPane} />}
+      </div>
       <ChatConnectorActionConnectModal />
       <RemoteDeviceApprovalLinkDialog />
     </>
@@ -2974,7 +2978,11 @@ function ChatThreadNotFound() {
   );
 }
 
-function ChatThreadFeedbackSlot({ thread }: { thread: ChatPanelSignals }) {
+export function ChatThreadFeedbackSlot({
+  thread,
+}: {
+  thread: ChatPanelSignals;
+}) {
   const sharingPhase = useGet(thread.sharing.phase$);
   if (sharingPhase !== "idle") {
     return null;
@@ -3049,7 +3057,6 @@ function ChatThreadBody({ thread }: { thread: ChatPanelSignals }) {
           <RunActivity thread={thread} />
         </ChatThreadMainContent>
       </ChatPageLayout>
-      <ChatThreadFeedbackSlot thread={thread} />
     </>
   );
 }

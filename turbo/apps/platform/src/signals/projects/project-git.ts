@@ -1,3 +1,5 @@
+import { activeRoute$ } from "../active-route.ts";
+import { pathParams$, searchParams$ } from "../route.ts";
 import { command, computed, state, type Computed } from "ccstate";
 import { rootSignal$ } from "../root-signal.ts";
 import { animationFrame } from "signal-timers";
@@ -92,12 +94,9 @@ const openFolder$ = command(({ set }, folder: Folder, parent: AbortSignal) => {
     lifetime.throwIfAborted();
     return await fetchNodeJson(result.value.session, path, lifetime);
   }
-  function fileRequest(path: string, owner: AbortSignal) {
-    const lifetime = AbortSignal.any([owner, signal]);
-    return async () => {
-      const response = await request(path, lifetime);
-      return response?.status === 200 ? response.body : null;
-    };
+  async function fileRequest(path: string, owner: AbortSignal) {
+    const response = await request(path, AbortSignal.any([owner, signal]));
+    return response?.status === 200 ? response.body : null;
   }
   const query = new URLSearchParams({ path: folder.path });
   async function read<T>(
@@ -158,6 +157,29 @@ const workspace$ = computed((get) => {
       scheduled$: state(false),
     }
   );
+});
+
+export const gitProjectId$ = computed((get) => {
+  const params = get(searchParams$);
+  if (params.get("panel") !== "git") {
+    return null;
+  }
+  const route = get(activeRoute$);
+  const path = get(pathParams$);
+  if (route === "project" && typeof path?.projectId === "string") {
+    return path.projectId;
+  }
+  if (route !== "chat") {
+    return null;
+  }
+  const explicit = params.get("projectId");
+  if (explicit) {
+    return explicit;
+  }
+  const workspace = get(boundWorkspace$);
+  return workspace && typeof path?.threadId === "string"
+    ? (get(workspace.threadProjects$).get(path.threadId)?.id ?? null)
+    : null;
 });
 
 export const gitReaders$ = computed((get): ReadonlyMap<string, Reader> => {

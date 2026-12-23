@@ -64,7 +64,7 @@ test.each([
     );
     await setupPage({
       context,
-      path: RUN_PATH + "?sidebar=" + SECOND_ATTACHMENT_THREAD_ID,
+      path: RUN_PATH + "?panel=chat&threadId=" + SECOND_ATTACHMENT_THREAD_ID,
     });
     const title = await screen.findByText("Side notes", {
       selector: '[data-testid="chat-thread-header-title"]',

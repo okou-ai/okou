@@ -88,7 +88,7 @@ import type {
   CatalogArtifactSignal,
 } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import { artifactFavoritesEnabled$ } from "../../signals/artifact-favorites.ts";
-import { chatThreadSidebarWidths$ } from "../../signals/chat-page/chat-thread-sidebar-layout.ts";
+import { workspacePanelWidths$ } from "../../signals/chat-page/workspace-panel-layout.ts";
 import { ArtifactDeleteMoreMenu } from "../okou-page/artifact-deletion.tsx";
 import { ArtifactFavoriteMenuItem } from "../okou-page/artifact-favorite-menu-item.tsx";
 import {
@@ -1203,7 +1203,7 @@ function ArtifactLibraryArtifacts({
   const calendarDayFormat = useLastResolved(displayCalendarDayFormat$);
   const dateLabelFormat = useLastResolved(displayLongDateFormat$);
   const open = useGet(artifactCatalogSidebar.open$);
-  const previewWidth = useGet(chatThreadSidebarWidths$).artifacts;
+  const previewWidth = useGet(workspacePanelWidths$).artifacts;
   const detail = useLastLoadable(artifactCatalogSidebar.detail$);
   if (!results || !calendarDayFormat || !dateLabelFormat) {
     return null;
@@ -1548,7 +1548,7 @@ export function ArtifactLibraryPage({
     <PageLayout
       // The preview takes its width in one step: animating the width would
       // reflow the whole grid on every frame of the transition.
-      rightSidebar={{
+      panel={{
         animateEntry: false,
         open,
         widthKey: "artifacts",

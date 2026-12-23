@@ -9,7 +9,7 @@ import { openDeviceChat$ } from "../../signals/okou-page/device-chat.ts";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { ComputerVersion } from "./computer-version.tsx";
 import { NodeActions } from "./remote-node-actions.tsx";
-import { dashboardConnection$ } from "../../signals/remote-node.ts";
+import { directoryPanel$ } from "../../signals/remote-node.ts";
 import {
   ComputerPresenceBadge,
   useComputerTitle,
@@ -884,8 +884,8 @@ function DeviceLink({
   const options = {
     searchParams: new URLSearchParams({
       ...directoryParams,
-      ...target,
-      sidebar: "1",
+      panel: "desktop" in target ? "desktop" : "terminal",
+      connectionId: "desktop" in target ? target.desktop : target.terminal,
     }),
   };
   return (
@@ -1264,7 +1264,7 @@ function ComputerIdentityWithVersion({
 
 function DeviceCardContent({ device, row }: DeviceOptionsProps) {
   const { t } = useTranslation();
-  const selected = useGet(dashboardConnection$);
+  const selected = useGet(directoryPanel$);
   const paired =
     device.connections.find((c) => {
       return c.kind === "desktop";
@@ -1279,9 +1279,10 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
     params.set("keywords", keywords);
   }
   if (paired) {
-    params.set("node", paired.id);
+    params.set("panel", "dashboard");
+    params.set("connectionId", paired.id);
   }
-  params.set("sidebar", "1");
+
   return (
     <>
       <ComputerIdentityWithVersion device={device} host={host}>
@@ -1299,7 +1300,9 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
           <Link
             pathname="/computers"
             options={{ searchParams: params }}
-            aria-current={paired.id === selected ? "true" : undefined}
+            aria-current={
+              paired.id === selected?.connectionId ? "true" : undefined
+            }
             className="flex min-w-0 flex-1 items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
           >
             {identity}
@@ -1370,8 +1373,8 @@ function ComputerRowActions({
                                 searchParams: new URLSearchParams({
                                   ...directoryParams,
                                   ...(keywords ? { keywords } : {}),
-                                  [tab]: paired.id,
-                                  sidebar: "1",
+                                  panel: tab,
+                                  connectionId: paired.id,
                                 }),
                               }}
                               aria-label={label}

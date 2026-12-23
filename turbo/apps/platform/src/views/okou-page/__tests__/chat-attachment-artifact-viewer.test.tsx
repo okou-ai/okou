@@ -383,7 +383,7 @@ test("chat-attachment-artifact-viewer-006 each open chat navigates only its own 
     path:
       "/chats/" +
       ATTACHMENT_THREAD_ID +
-      "?sidebar=" +
+      "?panel=chat&threadId=" +
       SECOND_ATTACHMENT_THREAD_ID,
     host: "app.okou.ai",
   });
