@@ -64,8 +64,8 @@ internal fun mentionPanelHeight(anchor: IntRect, appBarHeight: Dp): Int? =
 @Composable
 internal fun currentComposerMentionSource(model: ChatComposerModel): ComposerMentionSource {
     val source = checkNotNull(model.mentionSource)
-    val initial = remember(model) { model.currentMentionSource() }
-    return source.collectAsStateWithLifecycle(initialValue = initial).value
+    val initial = remember(model) { source.current() }
+    return source.changes.collectAsStateWithLifecycle(initialValue = initial).value
 }
 
 @Composable

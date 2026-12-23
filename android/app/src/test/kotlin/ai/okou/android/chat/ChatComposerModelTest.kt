@@ -630,6 +630,28 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
+    fun targetedRefreshKeepsNewerTypingAndSavesItToTheSameDraft() =
+        check { service, store, create ->
+            service.drafts[existingRemote] = plainDraftDocument("Original")
+            val model = openModel(create)
+            val read = service.gate()
+            service.draftRead = {
+                read.await()
+                plainDraftDocument("Remote edit")
+            }
+            model.draftChanged(CHAT_PERSONAL)
+            runCurrent()
+            assertEquals(ComposerSync.Loading, model.sync())
+            model.edit(existing, "Keep typing")
+            read.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals("Keep typing", model.entry().text)
+            assertEquals("Keep typing", service.draftText())
+            assertFalse(store.journal().drafts.getValue(existing.key).dirty)
+        }
+
+    @Test
     fun computerPrefillPreservesTheProjectAndDraftAndSendsOnlyOnRequest() =
         check { service, store, create ->
             val target = ComposerMentionTarget.Computer(CHAT_PERSONAL, "Mac")
@@ -1990,6 +2012,25 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             assertNull(second.entry(real).pending)
             assertEquals(Disposition.Accepted, second.entry(real).receipt!!.disposition)
             assertEquals(second.uiState.value.journal, store.journal())
+        }
+
+    @Test
+    fun deletingTheDestinationDuringSendKeepsTheFirstInputAndItsFollowUpTogether() =
+        checkOpened(projectTarget) { service, _, model ->
+            val receipt = service.holdFirstInput()
+            editAndSend(model, projectTarget, "First input")
+            val request = service.firstInputs.single()
+            model.edit(projectTarget, "Follow-up")
+            fun recover() = model.recoverDeletedProjectDraft(projectTarget) { it == CHAT_PROJECT }
+            assertFalse(recover())
+            assertEquals("Follow-up", model.entry(projectTarget).text)
+
+            receipt.complete(Unit)
+            runCurrent()
+            assertFalse(recover())
+            assertEquals(request.clientThreadId, model.entry(projectTarget).createdThreadId)
+            assertEquals("Follow-up", model.entry(ComposerTarget(request.clientThreadId)).text)
+            assertEquals(listOf(request), service.firstInputs)
         }
 
     @Test
