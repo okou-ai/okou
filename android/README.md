@@ -1503,10 +1503,12 @@ failure or an HTTP 408, 429 or 5xx response. It retries only while the draft
 saved to disk is still current. A valid `Retry-After` overrides the default
 three-second delay before each retry. A new edit stops further retries of
 the old version without canceling a PATCH already in flight.
-Opening a draft or receiving a `draftChanged` event for the active editor
-triggers a refresh. Android processes queued refreshes before starting
-another write, including retries and post-send clears. It still records the
-receipt of any save already in flight.
+Opening a draft triggers a refresh. The workspace routes `draftChanged`
+events to the composer. It refreshes the matching draft if it belongs to
+New Chat, the active thread or a thread with a locally tracked draft.
+Android processes queued refreshes before starting another write, including
+retries and post-send clears. It still records the receipt of any save
+already in flight.
 
 A change to a reference can move the caret to its boundary
 even when the visible label stays the same. Sending and clearing a saved draft

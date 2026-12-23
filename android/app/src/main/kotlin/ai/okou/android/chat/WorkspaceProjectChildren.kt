@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -18,11 +19,35 @@ internal fun deleteWorkspaceProject(
         // Migrate before the list publishes optimistic removal.
         if (
             activeDraft != null &&
-                composer?.recoverDeletedProjectDraft(activeDraft, chats.uiState.value, projectId) ==
-                    true
+                composer?.recoverDeletedProjectDraft(activeDraft) { it == projectId } == true
         )
             onRecovered(activeDraft)
     }
+}
+
+internal fun ProjectListUiState.isDeletedForDraft(id: String): Boolean {
+    if (isDeleting(id)) return true
+    if (source != ChatListSource.Network || phase != ChatReadPhase.Ready) return false
+    if (
+        creation?.id == id &&
+            (creation.phase.inProgress || creation.phase == ProjectCreatePhase.Unconfirmed)
+    )
+        return false
+    return rows.none { it.id == id }
+}
+
+internal fun ChatComposerModel.observeProjectDraftRecovery(
+    target: ComposerTarget,
+    chats: ChatListModel,
+    active: () -> Boolean,
+    onRecovered: () -> Unit,
+) = viewModelScope.launch {
+    val projects = chats.uiState.map { it.projectList }.distinctUntilChanged()
+    combine(uiState, projects) { _, list -> list }
+        .collect { list ->
+            if (active() && recoverDeletedProjectDraft(target, list::isDeletedForDraft))
+                onRecovered()
+        }
 }
 
 internal enum class ProjectChildStatus {

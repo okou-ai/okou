@@ -26,6 +26,9 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
+import ai.okou.android.chat.composerMentions
+import ai.okou.android.chat.composerSendActions
+import ai.okou.android.chat.reconcileWorkspaceProjectChildren
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorRealtimeInvalidation
 import ai.okou.android.connectors.ConnectorTarget
@@ -1133,19 +1136,28 @@ class SessionModel(
                         )
                 val composer = store.workspaceModel {
                     ChatComposerModel(
-                        owner,
-                        composerJournal,
-                        identity,
-                        { current(ticket, snapshot) },
-                        { workspaceFailure(ticket, snapshot, it) },
-                        chats::refreshAfterSend,
-                        recovery,
-                        chats.history,
-                        chats,
-                        onMessageAccepted = { mutableMessageAccepted.tryEmit(Unit) },
-                        projectExpansion = projectExpansion,
-                        workflowCatalog = entries.workflows?.repository,
-                    )
+                            owner,
+                            composerJournal,
+                            identity,
+                            { current(ticket, snapshot) },
+                            { workspaceFailure(ticket, snapshot, it) },
+                            chats::refreshAfterSend,
+                            recovery,
+                            chats.history,
+                            sendActions = chats.composerSendActions(),
+                            onMessageAccepted = { mutableMessageAccepted.tryEmit(Unit) },
+                            mentionSource = chats.composerMentions(),
+                            workflowCatalog = entries.workflows?.repository,
+                        )
+                        .also { model ->
+                            model.viewModelScope.reconcileWorkspaceProjectChildren(
+                                model,
+                                chats,
+                                projectExpansion,
+                            ) {
+                                current(ticket, snapshot)
+                            }
+                        }
                 }
                 val featureSwitches = store.workspaceFeatureSwitches(owner, ticket, snapshot)
                 val connectorAuthorization =

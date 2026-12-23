@@ -15,6 +15,7 @@ export interface OptimisticChatEventInput {
 // One ordered local buffer keeps a bubble in place as it moves between
 // sending and retryable. A persistent match retires either state by id.
 export interface OptimisticChatEventEntry extends OptimisticChatEventInput {
+  readonly awaitingCreation?: boolean;
   readonly failedRequest?: UserMessageRequest;
 }
 
@@ -85,6 +86,22 @@ export const userMessageDelivery$ = computed((get) => {
     }
   }
   return delivery;
+});
+
+export const isAwaitingThreadCreation$ = command(({ get }, id: string) => {
+  return get(localChatEvents$).some((entry) => {
+    return entry.threadId === id && entry.awaitingCreation;
+  });
+});
+
+export const finishThreadCreation$ = command(({ set }, id: string) => {
+  set(localChatEvents$, (entries) => {
+    return entries.map((entry) => {
+      return entry.threadId === id && entry.awaitingCreation
+        ? { ...entry, awaitingCreation: false }
+        : entry;
+    });
+  });
 });
 
 export const markUserMessageFailed$ = command(

@@ -50,7 +50,7 @@ import { threeColumnSidebarChatThreadScrollSignals } from "../../signals/chat-pa
 import { ThreeColumnSearchDialog } from "./sidebar-dialogs.tsx";
 import { SidebarUpgradeCard } from "./sidebar-upgrade.tsx";
 import { chatListWidth$ } from "../../signals/okou-page/unified-chat-workspace.ts";
-import { detachedNavigateTo$ } from "../../signals/route.ts";
+import { openThreadFromSearch$ } from "../../signals/chat-page/chat-list-navigation.ts";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
 
 type NavIcon = (props: { size?: number; className?: string }) => ReactNode;
@@ -427,7 +427,7 @@ function LabeledNavRailFrame({
 export function ThreeColumnSearchDialogContainer() {
   const open = useGet(threeColumnSearchOpen$);
   const onOpenChange = useSet(setThreeColumnSearchOpen$);
-  const navigate = useSet(detachedNavigateTo$);
+  const selectThread = useSet(openThreadFromSearch$);
 
   if (!open) {
     return null;
@@ -436,11 +436,7 @@ export function ThreeColumnSearchDialogContainer() {
   return (
     <ThreeColumnSearchDialog
       onOpenChange={onOpenChange}
-      onSelectChatThread={(threadId) => {
-        navigate("/chats/:threadId", {
-          pathParams: { threadId },
-        });
-      }}
+      onSelectChatThread={selectThread}
     />
   );
 }

@@ -1,3 +1,8 @@
+import { authenticatedSessionKey$ } from "../auth.ts";
+import {
+  currentLeftThread$,
+  currentRightThread$,
+} from "./chat-thread-pane-state.ts";
 import { gmailTriggerLink } from "@okouai/api-contracts/validators/gmail-trigger";
 import { createGmailTriggerRegistry } from "./gmail-trigger.ts";
 import {
@@ -2131,24 +2136,49 @@ function createThreadDraftOwner(threadId: string): ThreadDraftOwner {
   return { draft, persistence$ };
 }
 
-const draftCache$ = state(new Map<string, ThreadDraftOwner>());
+// Keep the working set of recent drafts. Live panes, unfinished transfers
+// and edits still waiting for persistence are never evicted.
+const MAX_RECENT_DRAFTS = 24;
+const draftCache$ = computed((get) => {
+  get(authenticatedSessionKey$);
+  return state(new Map<string, ThreadDraftOwner>());
+});
 
 export const ensureThreadDraft$ = command(({ get, set }, threadId: string) => {
-  const cache = get(draftCache$);
+  const cache$ = get(draftCache$);
+  const cache = get(cache$);
   const existing = cache.get(threadId);
-  if (existing) {
-    return existing;
-  }
-  const entry = createThreadDraftOwner(threadId);
+  const entry = existing ?? createThreadDraftOwner(threadId);
   const next = new Map(cache);
+  next.delete(threadId);
   next.set(threadId, entry);
-  set(draftCache$, next);
+  if (next.size > MAX_RECENT_DRAFTS) {
+    const left = get(currentLeftThread$)?.threadId;
+    const right = get(currentRightThread$)?.threadId;
+    for (const [id, owner] of next) {
+      if (next.size <= MAX_RECENT_DRAFTS || id === threadId) {
+        break;
+      }
+      if (
+        id === left ||
+        id === right ||
+        get(owner.draft.composerDraftHandoff$) ||
+        get(get(owner.persistence$).hasUnsavedChanges$)
+      ) {
+        continue;
+      }
+      next.delete(id);
+    }
+  }
+  set(cache$, next);
   return entry;
 });
 
 export const ensureDraft$ = command(
-  ({ set }, threadId: string): DraftSignals => {
-    return set(ensureThreadDraft$, threadId).draft;
+  ({ get, set }, threadId: string): DraftSignals => {
+    const owner = set(ensureThreadDraft$, threadId);
+    set(get(owner.persistence$).prepareLocalDraft$);
+    return owner.draft;
   },
 );
 

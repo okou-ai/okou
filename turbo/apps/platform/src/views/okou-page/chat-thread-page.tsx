@@ -227,10 +227,7 @@ import {
   fastModeEnabled,
   type RunModelChange,
 } from "../../signals/chat-page/run-model-changes.ts";
-import {
-  toggleRunWorkExpanded$,
-  type RunWorkSection,
-} from "../../signals/chat-page/run-work-folding.ts";
+import type { RunWorkSection } from "../../signals/chat-page/run-work-folding.ts";
 import {
   idleRunFinished$,
   idleThinkingIndicatorsShown$,
@@ -271,8 +268,7 @@ import { ThreadSidebarSlot } from "./thread-sidebar.tsx";
 import { openQueueDrawer$ } from "../../signals/queue-page/queue-drawer-state.ts";
 import {
   closeChatThreadEmojiMenu$,
-  emojiMenuThreadId$,
-  emojiMenuTitle$,
+  emojiMenu$,
   openChatThreadEmojiMenu$,
 } from "../../signals/okou-page/sidebar-state.ts";
 import { Link } from "../router/link.tsx";
@@ -299,12 +295,11 @@ import {
   WorkflowAutomationCard,
   type WorkflowAutomationCardRow,
 } from "../workflows-page/workflow-automation-card.tsx";
-import {
-  renameChatThread$,
-  type EnrichedChatEvent,
-  type ChatEventGroup,
-  type UserMessageRenderDocument,
-  type UserMessageRenderPart,
+import type {
+  EnrichedChatEvent,
+  ChatEventGroup,
+  UserMessageRenderDocument,
+  UserMessageRenderPart,
 } from "../../signals/chat-page/chat-event.ts";
 import type { ChatInputEvent } from "../../signals/chat-page/chat-event-types.ts";
 import { retryUserMessage$ } from "../../signals/chat-page/send-raw-event.ts";
@@ -342,11 +337,7 @@ import type {
   ChatPanelSignals,
   ThinkingIndicators,
 } from "../../signals/chat-page/chat-panel-signals.ts";
-import {
-  applyChatThreadEmoji,
-  removeChatThreadEmoji,
-  CHAT_THREAD_EMOJI_OPTIONS,
-} from "../../signals/chat-page/chat-thread-title.ts";
+import { CHAT_THREAD_EMOJI_OPTIONS } from "../../signals/chat-page/chat-thread-title.ts";
 import {
   chatThreadEmojiActiveCategory$,
   chatThreadEmojiGroups$,
@@ -363,7 +354,10 @@ import {
   setChatThreadEmojiQuery$,
   type ChatThreadEmojiItem,
 } from "../../signals/chat-page/chat-thread-emoji.ts";
-import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
+import {
+  changeThreadEmoji$,
+  openRenameChatThreadDialogForThreadId$,
+} from "../../signals/chat-page/chat-thread-rename.ts";
 import { ChatComposer } from "./chat-composer.tsx";
 import { ComposerCapabilityTray } from "./composer-capability-tray.tsx";
 import { RAIL_ITEM_ENTER, railItemEnterDelay } from "./composer-rail.tsx";
@@ -617,68 +611,28 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   );
 }
 
-function useChatThreadEmojiMenuActions({
-  threadId,
-  title,
-}: {
-  threadId: string;
-  title: string | null | undefined;
-}) {
-  const emojiMenuThreadId = useGet(emojiMenuThreadId$);
-  const emojiMenuTitle = useGet(emojiMenuTitle$);
+function useChatThreadEmojiMenuActions(threadId: string) {
+  const menu = useGet(emojiMenu$);
   const openChatThreadEmojiMenu = useSet(openChatThreadEmojiMenu$);
-  const closeChatThreadEmojiMenu = useSet(closeChatThreadEmojiMenu$);
-  const renameChatThread = useSet(renameChatThread$);
+  const closeMenu = useSet(closeChatThreadEmojiMenu$);
+  const [change, changeEmoji] = useLoadableSet(changeThreadEmoji$);
   const pageSignal = useGet(pageSignal$);
-  const open = emojiMenuThreadId === threadId;
-
-  function closeMenu() {
-    closeChatThreadEmojiMenu();
-  }
-
-  function selectEmoji(nextEmoji: string) {
-    const activeThreadId = emojiMenuThreadId;
-    if (!activeThreadId) {
-      return;
+  const open = menu?.threadId === threadId;
+  function selectEmoji(emoji: string | null) {
+    if (open && change.state !== "loading") {
+      detach(changeEmoji(threadId, emoji, pageSignal), Reason.DomCallback);
     }
-    detach(
-      (async () => {
-        await renameChatThread(
-          {
-            threadId: activeThreadId,
-            title: applyChatThreadEmoji(emojiMenuTitle ?? title, nextEmoji),
-          },
-          pageSignal,
-        );
-        closeMenu();
-      })(),
-      Reason.DomCallback,
-    );
   }
-
-  function clearEmoji() {
-    const activeThreadId = emojiMenuThreadId;
-    if (!activeThreadId) {
-      return;
-    }
-    const nextTitle = removeChatThreadEmoji(emojiMenuTitle ?? title);
-    if (!nextTitle) {
-      closeMenu();
-      return;
-    }
-    detach(
-      (async () => {
-        await renameChatThread(
-          { threadId: activeThreadId, title: nextTitle },
-          pageSignal,
-        );
-        closeMenu();
-      })(),
-      Reason.DomCallback,
-    );
-  }
-
-  return { open, openChatThreadEmojiMenu, closeMenu, selectEmoji, clearEmoji };
+  return {
+    open,
+    openChatThreadEmojiMenu,
+    closeMenu,
+    selectEmoji,
+    clearEmoji: () => {
+      selectEmoji(null);
+    },
+    busy: change.state === "loading",
+  };
 }
 
 function ChatThreadEmojiMenuButton({
@@ -691,8 +645,14 @@ function ChatThreadEmojiMenuButton({
   title: string | null | undefined;
 }) {
   const { t } = useTranslation();
-  const { open, openChatThreadEmojiMenu, closeMenu, selectEmoji, clearEmoji } =
-    useChatThreadEmojiMenuActions({ threadId, title });
+  const {
+    open,
+    openChatThreadEmojiMenu,
+    closeMenu,
+    selectEmoji,
+    clearEmoji,
+    busy,
+  } = useChatThreadEmojiMenuActions(threadId);
 
   return (
     <Popover
@@ -748,7 +708,7 @@ function ChatThreadEmojiMenuButton({
           {getShortcutLabel("shift+f2")}
         </kbd>
       </TooltipHint>
-      <PopoverContent align="start" className="w-80 p-0">
+      <PopoverContent align="start" className="w-80 p-0" aria-busy={busy}>
         <ChatThreadEmojiPicker
           hasEmoji={Boolean(emoji)}
           onSelect={selectEmoji}
@@ -2559,7 +2519,7 @@ function ChatThreadRow({
     modelChanges,
   } = useGet(row.model$);
   const runWorkExpanded = useGet(row.runWorkExpanded$);
-  const toggleRunWorkExpanded = useSet(toggleRunWorkExpanded$);
+  const toggleRunWorkExpanded = useSet(row.toggleRunWorkExpanded$);
   const firstAssistantEvent =
     group.events.find(isRenderableAssistantEvent) ?? group.events[0];
   const assistantDate =

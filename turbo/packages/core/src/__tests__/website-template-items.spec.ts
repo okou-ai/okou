@@ -10,30 +10,6 @@ import {
 } from "../resource-registry";
 
 const EXPECTED_WEBSITE_TEMPLATE_IDS = [
-  "website-template:black-slabs",
-  "website-template:blueprint-grid",
-  "website-template:coastal-hotel",
-  "website-template:events-cobalt",
-  "website-template:dot-matrix",
-  "website-template:frame-stack",
-  "website-template:frosted-scatter",
-  "website-template:gallery-wall",
-  "website-template:glass-bloom",
-  "website-template:serif-stack",
-  "website-template:sticker-pop",
-  "website-template:warm-cards",
-  "website-template:culture-stickerbomb",
-  "website-template:hotel-daylight",
-  "website-template:hotel-cumulus",
-  "website-template:restaurant-roundel",
-  "website-template:beauty-riot",
-  "website-template:health-monochrome",
-  "website-template:professional-halftone",
-  "website-template:realestate-axon",
-  "website-template:creative-orbit",
-  "website-template:creator-signature",
-  "website-template:consumer-ember",
-  "website-template:saas-glassline",
   "website-template:beauty-mistgallery",
   "website-template:consumer-limelight",
   "website-template:creative-driftwall",
@@ -47,6 +23,30 @@ const EXPECTED_WEBSITE_TEMPLATE_IDS = [
   "website-template:professional-casefile",
   "website-template:professional-tessera",
   "website-template:restaurant-stacker",
+  "website-template:events-cobalt",
+  "website-template:culture-stickerbomb",
+  "website-template:hotel-daylight",
+  "website-template:hotel-cumulus",
+  "website-template:restaurant-roundel",
+  "website-template:beauty-riot",
+  "website-template:health-monochrome",
+  "website-template:professional-halftone",
+  "website-template:realestate-axon",
+  "website-template:creative-orbit",
+  "website-template:creator-signature",
+  "website-template:consumer-ember",
+  "website-template:saas-glassline",
+  "website-template:black-slabs",
+  "website-template:blueprint-grid",
+  "website-template:coastal-hotel",
+  "website-template:dot-matrix",
+  "website-template:frame-stack",
+  "website-template:frosted-scatter",
+  "website-template:gallery-wall",
+  "website-template:glass-bloom",
+  "website-template:serif-stack",
+  "website-template:sticker-pop",
+  "website-template:warm-cards",
 ] as const;
 
 const EXPECTED_OPEN_DESIGN_WEBSITE_TEMPLATE_IDS = [
@@ -182,12 +182,12 @@ describe("website template items", () => {
 
     const item = WEBSITE_TEMPLATE_ITEMS[0]!;
     expect(item).toMatchObject({
-      id: "website-template:black-slabs",
-      slug: "black-slabs",
-      title: "Black Slabs",
-      templateId: "template:black-slabs",
+      id: "website-template:beauty-mistgallery",
+      slug: "beauty-mistgallery",
+      title: "Mist Gallery",
+      templateId: "template:beauty-mistgallery",
       previewImageUrl:
-        "https://static.vm0.io/vm0/artifact-templates/website/website-studio-v2-20260727-ccff774/black-slabs-preview-960x540.webp",
+        "https://static.vm0.io/vm0/artifact-templates/website/beauty-mistgallery-7dc6065561/beauty-mistgallery-preview-960x540.webp",
     });
   });
 
