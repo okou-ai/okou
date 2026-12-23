@@ -45,6 +45,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
@@ -709,7 +710,7 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
         tag(computerRowKey("dev-owned")).assertIsDisplayed().assertTextContains("Mac Studio")
         tag(computerRowKey("dev-shared")).assertIsDisplayed().assertTextContains("Shared Build Mac")
         tag("computers_scope_filter").performClick()
-        text("Shared with me").performClick()
+        node(hasText("Shared with me") and hasAnyAncestor(isPopup())).performClick()
         tag(computerRowKey("dev-owned")).assertDoesNotExist()
         tag(computerRowKey("dev-shared")).assertIsDisplayed()
         tag("search_type_All").performScrollTo().performClick()
