@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import java.text.SimpleDateFormat
@@ -20,16 +19,11 @@ import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS")
-class LocalActivityDatesTest {
-    @get:Rule val compose = createComposeRule()
+class LocalActivityDatesTest : CoreUiContentFixture() {
 
     @Test
     fun bothOccurrencesOfLocalMidnightBelongToTheSameDay() {

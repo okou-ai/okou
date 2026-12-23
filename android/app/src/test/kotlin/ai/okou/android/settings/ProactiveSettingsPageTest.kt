@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.DefaultModelApiFixture
+import ai.okou.android.LatchGate
 import ai.okou.android.MainActivityFixture
 import ai.okou.android.ProactiveSettingsApiFixture
 import ai.okou.android.TestOkouApplication
@@ -11,6 +12,7 @@ import ai.okou.android.assertMissing
 import ai.okou.android.bounds
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.displayedBounds
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.focus
 import ai.okou.android.openChatListSettings
@@ -99,13 +101,13 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
             withKeyboardProactiveReturn(
                 beforeEnter = { assertTrue(fixture.reads.isEmpty()) },
                 afterReturn = {
-                    desc("Back").performClick()
+                    clickBack()
                     desc("Settings").assertIsDisplayed()
                 },
             ) {
-                assertDisplayed(text(title), text("These settings apply in “Workspace A”."))
+                assertDisplayed(title, "These settings apply in “Workspace A”.")
                 awaitFixtureRead("morning-brief")
-                text("Morning Brief").assertDoesNotExist()
+                assertMissing("Morning Brief")
                 release.countDown()
                 val morning = waitForNode(switchMatcher("Morning Brief"))
                 morning.assertIsOff()
@@ -165,7 +167,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
                     hasText("Time zone") and
                         SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading),
                 )
-            val headingBounds = heading.assertIsDisplayed().bounds()
+            val headingBounds = heading.displayedBounds()
             timezoneChoice("Shanghai (UTC+8)")
                 .assertIsDisplayed()
                 .assertIsSelected()
@@ -241,7 +243,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
     fun intermediateWidthUsesTheMaterialBottomSheetLimit() {
         openProactiveWithMissingTimezone()
         text("Time zone").performClick()
-        assertEquals(608.dp, timezoneChoice("Shanghai (UTC+8)").assertIsDisplayed().bounds().width)
+        assertEquals(608.dp, timezoneChoice("Shanghai (UTC+8)").displayedBounds().width)
     }
 
     @Test
@@ -280,11 +282,11 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
         chooseKathmandu()
         val enabledMorning = switchMatcher("Morning Brief", enabled = true)
         waitForNode(enabledMorning)
-        text("Time zone").assertDoesNotExist()
+        assertMissing("Time zone")
         val notice = hasText(str(SettingsR.string.settings_timezone_schedule_update_failed))
         node(notice).assertIsDisplayed()
         text(str(UiR.string.okou_retry)).assertDoesNotExist()
-        desc("Back").performClick()
+        clickBack()
         text("Time zone").performScrollTo().performClick()
         timezoneChoice("Kathmandu (UTC+5:45)").assertIsSelected().performClick()
         waitIdle { writes.get() == 2 }
@@ -328,7 +330,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
             morning.performClick().assertIsOn().assertTextContains(morningDetail)
             suggestions.performClick().assertIsOn().assertTextContains(suggestionsDetail)
             assertTrue(started.await(5, TimeUnit.SECONDS))
-            text("Saving…").assertDoesNotExist()
+            assertMissing("Saving…")
             assertEquals(morningBounds, morning.bounds())
             assertEquals(suggestionsBounds, suggestions.bounds())
             release.countDown()
@@ -340,20 +342,19 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
 
     @Test
     fun returningToSettingsOverviewDisplaysInFlightToggleFailureSnackbar() {
-        val started = CountDownLatch(1)
-        val release = CountDownLatch(1)
+        val requestGate = LatchGate()
         app.proactive.morningWriteStatus = 400
         app.proactive.beforeMorningWrite = {
-            started.countDown()
-            check(release.await(10, TimeUnit.SECONDS))
+            requestGate.hold(10)
         }
-        releaseLatches(release) {
+        releaseLatches(requestGate.release) {
             openProactive()
             waitForNode(switchMatcher("Morning Brief", enabled = true)).performClick().assertIsOn()
-            assertTrue(started.await(5, TimeUnit.SECONDS))
-            desc("Back").performClick()
+            assertTrue(requestGate.started.await(5, TimeUnit.SECONDS))
+            clickBack()
             waitExists(hasText("Default model") and hasClickAction())
-            release.countDown()
+
+            requestGate.release.countDown()
             waitForNode(hasText(str(SettingsR.string.settings_morning_brief_save_failed)))
         }
     }
@@ -364,7 +365,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
         fixture.cardsEnabled = true
         openProactive()
         waitForNode(hasText("Partially enabled")).performClick()
-        text("Currently only delivers suggestion cards.").assertIsDisplayed()
+        assertDisplayed("Currently only delivers suggestion cards.")
         text("Turn both on").assertIsNotFocused().performClick()
         waitForNode(switchMatcher("Suggestions")).assertIsOn()
         compose.waitUntil(10_000) { fixture.cardsEnabled && fixture.suggestionsEnabled }
@@ -390,7 +391,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
         val entryBounds = entry.assertIsFocused().bounds()
         entry.press(Key.Enter)
         block()
-        desc("Back").performClick()
+        clickBack()
         entry.assertIsFocused().assertIsDisplayed()
         assertEquals(entryBounds, entry.bounds())
         afterReturn()

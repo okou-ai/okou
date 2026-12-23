@@ -14,6 +14,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyStateDefaults
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
+import ai.okou.android.pressSystemBack
 import ai.okou.android.recreate
 import ai.okou.android.releaseLatches
 import ai.okou.android.runAllCleanups
@@ -314,9 +315,9 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         rejected.assertExists()
         assertEquals(requestCount, app.fixture.requests.size)
         assertEquals(large, input.editableText())
-        pressBack()
+        compose.pressSystemBack()
         discard.assertIsDisplayed()
-        pressBack()
+        compose.pressSystemBack()
         assertMissing(discard)
         assertFocusedSelection(input, TextRange(13))
         text("Cancel").performClick()
@@ -324,11 +325,11 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         text("Keep editing").performClick()
         assertMissing(discard)
         assertFocusedSelection(input, TextRange(13))
-        pressBack()
+        compose.pressSystemBack()
         discard.performClick()
         assertMissing(input)
         text("Appearance").assertExists()
-        desc("Back").performClick()
+        clickBack()
         desc("Chats").assertExists()
     }
 
@@ -512,10 +513,6 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
 
     private fun SemanticsNodeInteraction.editableText() =
         fetchSemanticsNode().config[SemanticsProperties.EditableText].text
-
-    private fun pressBack() = compose.runOnIdle {
-        compose.activity.onBackPressedDispatcher.onBackPressed()
-    }
 
     private fun holdSave(block: () -> Unit) {
         val gate = CountDownLatch(1)

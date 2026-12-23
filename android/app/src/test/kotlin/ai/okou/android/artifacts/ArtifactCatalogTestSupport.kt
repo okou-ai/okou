@@ -8,6 +8,11 @@ import ai.okou.android.jsonResponse
 import ai.okou.android.own
 import ai.okou.android.viewModelScopeJobs
 import ai.okou.android.withTestMain
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModelStore
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
@@ -29,6 +34,27 @@ import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.rules.TemporaryFolder
+
+@Composable
+internal fun TestArtifactPreview(
+    preview: ArtifactPreviewState,
+    textSelectionModifier: (@Composable (SelectionState) -> Modifier)? = null,
+    documentActions: ArtifactDocumentActions? = null,
+    position: ScrollState = rememberScrollState(),
+    active: Boolean = true,
+    paging: Boolean = false,
+) {
+    ArtifactPreview(
+        source = ViewerMediaSource.Artifact(preview, model = null),
+        position = position,
+        wide = false,
+        chrome = ViewerPageChrome(),
+        active = active,
+        paging = paging,
+        documentActions = documentActions,
+        textSelectionModifier = textSelectionModifier,
+    )
+}
 
 internal fun buildZipBytes(vararg entries: Pair<String, ByteArray>) =
     buildZipBytes(entries.asList())
@@ -208,7 +234,6 @@ internal fun withArtifactCatalogFixture(
     timeout: Duration = 60.seconds,
     unavailableThreads: Flow<Set<String>> = emptyFlow(),
     query: ArtifactQuery? = null,
-    activate: Boolean = true,
     onSessionFailure: (Exception) -> Unit = { throw it },
     configure: suspend TestScope.(ChatListApiFixture, ArtifactApiFixture) -> Unit = { _, _ -> },
     block: suspend TestScope.(ChatListApiFixture, ArtifactApiFixture, ArtifactCatalogModel) -> Unit,
@@ -218,7 +243,7 @@ internal fun withArtifactCatalogFixture(
         timeout = timeout,
         unavailableThreads = unavailableThreads,
         query = query,
-        activate = activate,
+        activate = true,
         onSessionFailure = onSessionFailure,
         configure = { api ->
             fixture = ArtifactApiFixture(api).apply { install() }
@@ -230,7 +255,6 @@ internal fun withArtifactCatalogFixture(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun withArtifactFileCatalog(
-    timeout: Duration = 60.seconds,
     unavailableThreads: Flow<Set<String>> = emptyFlow(),
     query: ArtifactQuery? = null,
     setup: ArtifactFileRoutes.() -> Unit,
@@ -238,7 +262,6 @@ internal fun withArtifactFileCatalog(
     block: suspend TestScope.(ArtifactCatalogModel) -> Unit,
 ) =
     withArtifactCatalogFixture(
-        timeout = timeout,
         unavailableThreads = unavailableThreads,
         query = query,
         configure = { api, _ -> ArtifactFileRoutes(api).apply(setup).installOn(api) },

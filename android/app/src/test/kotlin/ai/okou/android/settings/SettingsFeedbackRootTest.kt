@@ -1,9 +1,12 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
-import ai.okou.android.auth.SessionModel
+import ai.okou.android.LatchGate
 import ai.okou.android.chat.isAutoDefaultModel
+import ai.okou.android.errorResponse
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.inTag
+import ai.okou.android.pressSystemBack
 import ai.okou.android.state.SettingsDestination
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
@@ -17,7 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.assertIsNotFocused
-import androidx.lifecycle.ViewModelProvider
+import androidx.compose.ui.test.hasText
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -50,8 +53,7 @@ class SettingsFeedbackApplication : TestOkouApplication() {
                 failAccounts.get() &&
                     request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions"
             )
-                jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Unavailable"}}""")
-                    .setResponseCode(400)
+                errorResponse("UNAVAILABLE", "Unavailable", 400)
             else null
         }
         chatService = transport.service
@@ -72,13 +74,11 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
     private fun await(label: String) = waitExists(hasText(label))
 
     private fun awaitShown(vararg labels: String) = labels.forEach {
-        await(it)
-        text(it).assertIsDisplayed()
+        awaitLabel(it).assertIsDisplayed()
     }
 
     private fun awaitClick(label: String) {
-        await(label)
-        text(label).performClick()
+        awaitLabel(label).performClick()
     }
 
     private fun interceptCommands(handler: (RecordedRequest) -> MockResponse?) =
@@ -88,12 +88,7 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
         text(title).performScrollTo().performClick()
     }
 
-    private fun pressBack() = compose.runOnIdle {
-        compose.activity.onBackPressedDispatcher.onBackPressed()
-    }
-
-    private fun sessionReady() =
-        ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready
+    private fun sessionReady() = compose.activity.sessionModel().uiState.value.ready
 
     private fun settingsModel() = compose.runOnIdle { checkNotNull(sessionReady()).settings }
 
@@ -139,7 +134,7 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
         compose.runWithManualClock {
             row.press(Key.Enter)
             advance(128)
-            pressBack()
+            compose.pressSystemBack()
         }
         row.assertIsFocused()
     }
@@ -161,9 +156,8 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
     fun shortWindowProfileDismissalReturnsToSettings() {
         openSettings()
         openSection("Account and security")
-        await("Close profile")
-        text("Close profile").assertIsDisplayed().performClick()
-        text("Account and security").assertIsDisplayed()
+        awaitLabel("Close profile").assertIsDisplayed().performClick()
+        assertDisplayed("Account and security")
     }
 
     @Test
@@ -173,8 +167,7 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
         val row = text("Email updates").performScrollTo()
         row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
         awaitClick("Check your account email")
-        await("Close profile")
-        text("Close profile").assertIsDisplayed().performClick()
+        awaitLabel("Close profile").assertIsDisplayed().performClick()
         row.assertIsFocused()
     }
 
@@ -193,29 +186,27 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
 
     @Test
     fun modelAccountPickerReceivesThePendingSettingsSwitchRead() {
-        val started = CountDownLatch(1)
-        val release = CountDownLatch(1)
+        val requestGate = LatchGate()
         app.settings.enabledFeatureSwitches = listOf("_geminiAntigravity")
         interceptCommands { request ->
             when (request.requestUrl?.encodedPath) {
                 "/api/feature-switches/enabled" -> {
-                    started.countDown()
-                    check(release.await(10, TimeUnit.SECONDS))
+                    requestGate.hold(10)
                     null
                 }
                 "/api/me/3rd-party-subscriptions" -> jsonResponse("""{"subscriptions":[]}""")
                 else -> null
             }
         }
-        releaseLatches(release) {
+        releaseLatches(requestGate.release) {
             openSettings()
             val model = settingsModel()
-            waitMainIdle("Settings starts the switch read") { started.count == 0L }
+            waitMainIdle("Settings starts the switch read") { requestGate.started.count == 0L }
             openSection("Subscriptions")
             awaitClick("Connect account")
             awaitShown("ChatGPT", "Claude")
             assertMissing("Google AI")
-            release.countDown()
+            requestGate.release.countDown()
             waitMainIdle("Settings receives Google AI eligibility") {
                 model.uiState.value.conversationOptions.value?.googleAi == true
             }
@@ -229,8 +220,7 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
         openSettings()
         openSection("Subscriptions")
         val more = hasContentDescription("More actions for ChatGPT, work@example.com")
-        waitExists(more)
-        node(more).performScrollTo().performClick()
+        awaitMatch(more).performScrollTo().performClick()
         awaitClick("Disconnect")
         val title = "Disconnect ChatGPT account?"
         awaitShown(title)
@@ -256,8 +246,7 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
             when (request.requestUrl?.encodedPath) {
                 "/api/v2/models" ->
                     if (failNextCatalog.getAndSet(false)) {
-                        jsonResponse("""{"error":{"code":"BAD_REQUEST","message":"Unavailable"}}""")
-                            .setResponseCode(400)
+                        errorResponse("BAD_REQUEST", "Unavailable", 400)
                     } else jsonResponse(if (linked.get()) claude else auto)
                 "/api/me/3rd-party-subscriptions" ->
                     jsonResponse("""{"subscriptions":[${if (linked.get()) item else ""}]}""")
@@ -272,10 +261,7 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
                     val body = request.body.readUtf8()
                     if (!rejected.getAndSet(true)) {
                         check(body.contains("original") && body.contains("spent-code"))
-                        jsonResponse(
-                                """{"error":{"code":"BAD_REQUEST","message":"Invalid grant"}}""",
-                            )
-                            .setResponseCode(400)
+                        errorResponse("BAD_REQUEST", "Invalid grant", 400)
                     } else {
                         check(body.contains("new-attempt") && body.contains("pasted-code"))
                         linked.set(true)
@@ -356,7 +342,7 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
         openRecoveryFailure("context_window_exceeded")
         await("This chat is too long")
         tag("message_input").performTextInput("Source draft")
-        node(hasText("New chat") and hasAnyAncestor(hasTestTag("conversation"))).performClick()
+        node(hasText("New chat") and inTag("conversation")).performClick()
         assertMissing("This chat is too long")
         recreate()
         val back = PredictiveBackGesture(compose)
@@ -368,22 +354,20 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
 
     @Test
     fun unavailableModelOpensTheSharedPickerAndWaitsForAnEligibleSave() {
-        val saving = CountDownLatch(1)
-        val release = CountDownLatch(1)
+        val savingGate = LatchGate()
         val catalog = modelCatalog("recovery-replacement", "Replacement model", "codex")
         interceptCommands { request ->
             when (request.requestUrl?.encodedPath) {
                 "/api/v2/models" -> jsonResponse(catalog)
                 "/api/chat-threads/$CHAT_PERSONAL/model-selection" -> {
-                    saving.countDown()
-                    check(release.await(10, TimeUnit.SECONDS))
+                    savingGate.hold(10)
                     MockResponse().setResponseCode(204)
                 }
                 else -> null
             }
         }
         val retry = hasText("Try again", ignoreCase = false)
-        releaseLatches(release) {
+        releaseLatches(savingGate.release) {
             openRecoveryFailure("unsupported_model", selectedModel = "auto")
             await("Switch model")
             node(retry).assertDoesNotExist()
@@ -391,13 +375,13 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
             tag("model-picker").assertIsDisplayed()
             tag("chat-model-list").performClick()
             awaitClick("Replacement model")
-            compose.waitUntil("Model selection request started", 10_000) { saving.count == 0L }
-            node(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("model-picker")))
-                .performClick()
+            compose.waitUntil("Model selection request started", 10_000) {
+                savingGate.started.count == 0L
+            }
+            node(hasContentDescription("Back") and inTag("model-picker")).performClick()
             assertMissing(tag("model-picker"), node(retry))
-            release.countDown()
-            waitExists(retry)
-            node(retry).assertIsEnabled()
+            savingGate.release.countDown()
+            awaitMatch(retry).assertIsEnabled()
         }
     }
 
@@ -479,7 +463,7 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
             assertMissing("Default model")
             openAction.focus().assertIsFocused().press(Key.Enter)
             await("google-personal@example.com")
-            pressBack()
+            compose.pressSystemBack()
             waitExists(hasText("Open Subscriptions") and isFocused())
             assertDisplayed("Draft to preserve")
             clickBack()
@@ -570,8 +554,7 @@ internal class SettingsFeedbackRootTest : MainActivityFixture() {
                 model.uiState.value.conversationOptions.value?.debug == true
             }
             val developerRow = hasText(str(SettingsR.string.settings_developer_options))
-            waitExists(developerRow)
-            node(developerRow).performScrollTo().focus().assertIsFocused().press(Key.Enter)
+            awaitMatch(developerRow).performScrollTo().focus().assertIsFocused().press(Key.Enter)
             await(str(SettingsR.string.settings_developer_build_commit))
             assertDisplayed(commitSha)
             text("Push diagnostics").performScrollTo().assertIsDisplayed()

@@ -140,11 +140,19 @@ class LocalizedResourcesTest {
     @Test
     @Config(sdk = [28, 35])
     fun connectorPolicyDurationShowsDaysAndOmitsZeroParts() {
+        for (seconds in listOf(-5, 0, 1, 10)) {
+            assertEquals("1 minute", formatRemainingDuration(Locale.US, seconds.seconds))
+        }
+        assertEquals("45 minutes", formatRemainingDuration(Locale.US, 45.minutes))
         assertEquals("7 days", formatRemainingDuration(Locale.US, 7.days - 1.milliseconds))
         assertEquals("1 hour", formatRemainingDuration(Locale.US, 1.hours))
-        assertEquals("1 minute", formatRemainingDuration(Locale.US, 1.seconds))
         val withHours = formatRemainingDuration(Locale.US, 6.days + 23.hours + 16.minutes)
         assertTrue(withHours.contains("6 days") && withHours.contains("23 hours"))
+        assertEquals(
+            "2 hours, 30 minutes",
+            formatRemainingDuration(Locale.US, 2.hours + 30.minutes),
+        )
+        assertEquals("1 day, 2 hours", formatRemainingDuration(Locale.US, 26.hours))
         val withMinutes = formatRemainingDuration(Locale.US, 1.hours + 3.minutes)
         assertTrue(withMinutes.contains("1 hour") && withMinutes.contains("3 minutes"))
         assertEquals(

@@ -17,6 +17,12 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 
 @OptIn(ExperimentalCoroutinesApi::class)
+internal inline fun TestScope.runStep(action: () -> Unit) {
+    action()
+    runCurrent()
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
 internal open class RemoteDeviceDirectoryFixture {
     class FakeService : RemoteDeviceDirectoryService {
         override var sessions: ComputerSessionAccess? = null
@@ -137,11 +143,6 @@ internal open class RemoteDeviceDirectoryFixture {
             )
     }
 
-    protected inline fun TestScope.runStep(action: () -> Unit) {
-        action()
-        runCurrent()
-    }
-
     protected suspend fun TestScope.invalidateDevices(h: Harness) = runStep {
         h.invalidations.emit(RemoteDeviceRealtimeInvalidation(remoteDevices = true))
     }
@@ -204,7 +205,6 @@ internal open class RemoteDeviceDirectoryFixture {
                 },
             accessDurations = accessDurations,
             sharing = sharing,
-            sharedWithMe = false,
             unifiedAccess = unifiedAccess,
             batchAccess = batchAccess,
             services = services,

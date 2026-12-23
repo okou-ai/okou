@@ -67,14 +67,7 @@ class RunOutputModelTest {
         fun persisted(vararg events: HistoryEvent) {
             current =
                 current.copy(
-                    transcript =
-                        projectHistory(
-                            HistoryCheckpoint(
-                                CHAT_PERSONAL,
-                                events.toList(),
-                                HistoryCursor(events.last().id, events.last().seqId),
-                            ),
-                        ),
+                    transcript = projectEvents(events.toList()),
                 )
             model.reconcile()
         }
@@ -90,10 +83,7 @@ class RunOutputModelTest {
         assertEquals("Hello world", owner.model.state.value.messages.single().blocks.single().text)
         // Rendering chooses persistence even before the projection's reconcile callback runs.
         val row = testHistoryEvent(eventId, 1, payload = """{"content":"Saved answer"}""")
-        val transcript =
-            projectHistory(
-                HistoryCheckpoint(CHAT_PERSONAL, listOf(row), HistoryCursor(row.id, row.seqId)),
-            )
+        val transcript = projectEvents(row)
         assertEquals(
             "Saved answer",
             transcript

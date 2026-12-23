@@ -5,6 +5,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.chat.RunControlPhase as Phase
+import ai.okou.android.errorResponse
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -16,26 +17,16 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-internal abstract class RunControlsModelTestFixture {
-    @get:Rule val temporary = TemporaryFolder()
+internal abstract class RunControlsModelTestFixture : AppFilesFixture() {
     protected val secondRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     protected val automation = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
     protected val twoRuns by lazy { listOf(input("first", 1), input("second", 2, secondRun)) }
@@ -44,9 +35,6 @@ internal abstract class RunControlsModelTestFixture {
 
     protected fun acceptedResponse() =
         jsonResponse("""{"threadId":"$CHAT_PERSONAL"}""").setResponseCode(201)
-
-    protected fun errorResponse(code: String, message: String, status: Int) =
-        jsonResponse("""{"error":{"code":"$code","message":"$message"}}""").setResponseCode(status)
 
     protected fun detailResponse(lastReadAt: String?) =
         jsonResponse("""{"lastReadAt":${lastReadAt?.let { "\"$it\"" } ?: "null"}}""")
@@ -102,11 +90,7 @@ internal abstract class RunControlsModelTestFixture {
 
         init {
             api.historyRows = { request ->
-                if (failRows.get())
-                    jsonResponse(
-                            """{"error":{"code":"READ_FAILED","message":"Read unavailable"}}""",
-                        )
-                        .setResponseCode(503)
+                if (failRows.get()) errorResponse("READ_FAILED", "Read unavailable", 503)
                 else {
                     val id = checkNotNull(request.requestUrl).pathSegments[2]
                     val selected = rows.get().filter { it.threadId == id }
@@ -211,9 +195,8 @@ internal abstract class RunControlsModelTestFixture {
 
     protected fun controlsTest(
         initial: List<String> = listOf(input("input", 1)),
-        retireOnFailure: Boolean = false,
         block: suspend TestScope.(Fixture) -> Unit,
-    ) = runTest { withControls(initial, retireOnFailure, block) }
+    ) = runTest { withControls(initial, block = block) }
 
     protected suspend fun TestScope.withControls(
         initial: List<String> = listOf(input("input", 1)),
@@ -224,8 +207,7 @@ internal abstract class RunControlsModelTestFixture {
         val scopeJobs = mutableListOf<Job>()
         withTestMain(dispatcher) {
             val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-            val cache = ChatCacheStore(context, temporary.newFolder(), dispatcher)
-            try {
+            ChatCacheStore(context, temporary.newFolder(), dispatcher).useCache { cache ->
                 try {
                     val registry = RunControlOwners()
                     val auth = AtomicBoolean(true)
@@ -267,8 +249,6 @@ internal abstract class RunControlsModelTestFixture {
                 } finally {
                     drainScopeJobs(scopeJobs)
                 }
-            } finally {
-                withContext(NonCancellable) { cache.close() }
             }
         }
     }

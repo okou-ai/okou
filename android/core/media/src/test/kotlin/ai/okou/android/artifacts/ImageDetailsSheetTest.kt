@@ -2,12 +2,11 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.LocalPagerSettled
 import ai.okou.android.core.media.R
+import ai.okou.android.keyboardInputModeManager
 import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
@@ -47,13 +46,7 @@ class ImageDetailsSheetTest {
     private val source = mutableStateOf(MediaImageSource())
 
     private fun showViewer(initial: MediaImageSource, keyboard: Boolean = false) {
-        val keyboardMode =
-            object : InputModeManager {
-                override val inputMode = InputMode.Keyboard
-
-                override fun requestInputMode(inputMode: InputMode) =
-                    inputMode == InputMode.Keyboard
-            }
+        val keyboardMode = keyboardInputModeManager()
         source.value = initial
         compose.setContent {
             val mode = if (keyboard) keyboardMode else LocalInputModeManager.current

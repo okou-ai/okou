@@ -19,14 +19,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -299,11 +292,7 @@ class ChatResourcesRefreshTest {
                 assertEquals(1, savedWorkflows.size)
                 assertTrue(savedEvents.tryReceive().isFailure)
 
-                api.commandResponse = { request ->
-                    if (request.requestUrl?.encodedPath == "/api/workflows") {
-                        MockResponse().setResponseCode(403)
-                    } else null
-                }
+                api.onPath("/api/workflows") { MockResponse().setResponseCode(403) }
                 model.setActive(false)
                 model.setActive(true, query)
                 val denied = model.observeCatalog(query).first { it.workflows.denied }
@@ -475,22 +464,18 @@ class ChatResourcesRefreshTest {
             val all = ArtifactQuery()
             val files = ArtifactQuery(ArtifactFilter.Files)
             val resync = ArtifactCatalogChange(resync = true)
-            model.setActive(true, showCatalog = false)
-            runCurrent()
-            changes.emit(resync)
-            runCurrent()
+            runStep { model.setActive(true, showCatalog = false) }
+            runStep { changes.emit(resync) }
             assertNull(model.observeCatalog(all).value.reading)
             model.setActive(true, all)
             model.awaitReadyCatalog(all)
             model.pause()
-            changes.emit(resync)
-            runCurrent()
+            runStep { changes.emit(resync) }
             assertNull(model.observeCatalog(all).value.reading)
             withCatalogGate(api, "superseded") { started ->
                 model.resume()
                 assertEquals("ALL", started.receive())
-                changes.emit(resync)
-                runCurrent()
+                runStep { changes.emit(resync) }
                 api.setCatalogByKind { checkNotNull(it) }
                 model.query(files, debounce = false)
                 val result = model.awaitReadyCatalog(files)
@@ -590,21 +575,18 @@ class ChatResourcesRefreshTest {
             val releaseFiles = CountDownLatch(1)
             val releaseDetour = CountDownLatch(1)
             var allRequests = 0
-            api.commandResponse = { request ->
-                if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
-                    val kind = request.requestUrl?.queryParameter("kind")
-                    check(started.trySend(kind ?: "ALL").isSuccess)
-                    val gate =
-                        when {
-                            kind == "file" -> releaseFiles
-                            allRequests++ == 0 -> releaseAll
-                            else -> releaseDetour
-                        }
-                    check(gate.await(8, TimeUnit.SECONDS))
-                    artifactJsonResponse(
-                        singleArtifactCatalogJson(if (kind == "file") "file-2" else "all-2"),
-                    )
-                } else null
+            api.onCatalog { kind ->
+                check(started.trySend(kind ?: "ALL").isSuccess)
+                val gate =
+                    when {
+                        kind == "file" -> releaseFiles
+                        allRequests++ == 0 -> releaseAll
+                        else -> releaseDetour
+                    }
+                check(gate.await(8, TimeUnit.SECONDS))
+                artifactJsonResponse(
+                    singleArtifactCatalogJson(if (kind == "file") "file-2" else "all-2"),
+                )
             }
             try {
                 // Switching to pinned All retains its catalog even past 10 minutes.
@@ -714,24 +696,20 @@ class ChatResourcesRefreshTest {
             val releaseRelations = CountDownLatch(1)
             val previewStarted = Channel<Unit>(1)
             val releasePreview = CountDownLatch(1)
-            api.commandResponse = { request ->
-                when (request.requestUrl?.encodedPath) {
-                    "/api/artifacts/catalog" ->
-                        artifactJsonResponse(singleArtifactCatalogJson(previewId))
-                    "/api/chat-threads/$TEST_CHAT_PERSONAL/relations/children" -> {
-                        relationsStarted.trySend(Unit)
-                        check(releaseRelations.await(8, TimeUnit.SECONDS))
-                        artifactJsonResponse(EmptyRelations)
-                    }
-                    "/api/artifacts/catalog/$previewId" -> {
-                        previewStarted.trySend(Unit)
-                        check(releasePreview.await(8, TimeUnit.SECONDS))
-                        artifactJsonResponse(
-                            """{"id":"$previewId","title":"Spec","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":null}""",
-                        )
-                    }
-                    else -> null
-                }
+            api.onPath("/api/artifacts/catalog") {
+                artifactJsonResponse(singleArtifactCatalogJson(previewId))
+            }
+            api.onPath("/api/chat-threads/$TEST_CHAT_PERSONAL/relations/children") {
+                relationsStarted.trySend(Unit)
+                check(releaseRelations.await(8, TimeUnit.SECONDS))
+                artifactJsonResponse(EmptyRelations)
+            }
+            api.onPath("/api/artifacts/catalog/$previewId") {
+                previewStarted.trySend(Unit)
+                check(releasePreview.await(8, TimeUnit.SECONDS))
+                artifactJsonResponse(
+                    """{"id":"$previewId","title":"Spec","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":null}""",
+                )
             }
             try {
                 model.setActive(true, chatQuery)
@@ -765,18 +743,15 @@ class ChatResourcesRefreshTest {
             val png = samplePng(color = Color.parseColor("#8D4A35"))
             val requestedSiteCovers = AtomicInteger()
             val coverUrl = api.server.url("/artifact-bytes/site-cover").toString()
-            api.commandResponse = { request ->
-                when (request.requestUrl?.encodedPath) {
-                    "/api/artifacts/catalog/$siteId" ->
-                        websiteDetail(siteId, "Launch site", "fixture", thumbnailUrl = coverUrl)
-                    "/api/host/sites/fixture/preview" ->
-                        sitePreviewResponse("https://fixture.okou.app/", previewImageUrl = coverUrl)
-                    "/artifact-bytes/site-cover" -> {
-                        requestedSiteCovers.incrementAndGet()
-                        pngResponse(png)
-                    }
-                    else -> null
-                }
+            api.onPath("/api/artifacts/catalog/$siteId") {
+                websiteDetail(siteId, "Launch site", "fixture", thumbnailUrl = coverUrl)
+            }
+            api.onPath("/api/host/sites/fixture/preview") {
+                sitePreviewResponse("https://fixture.okou.app/", previewImageUrl = coverUrl)
+            }
+            api.onPath("/artifact-bytes/site-cover") {
+                requestedSiteCovers.incrementAndGet()
+                pngResponse(png)
             }
             model.setActive(true, showCatalog = false)
             val site = model.observePreview(siteId)
@@ -798,17 +773,18 @@ class ChatResourcesRefreshTest {
             assertEquals(1, requestedSiteCovers.get())
         }
 
-    private fun ArtifactsTestApi.setCatalogByKind(idForKind: (String?) -> String) {
+    private fun ArtifactsTestApi.onCatalog(handler: (String?) -> MockResponse) {
         commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
-                artifactJsonResponse(
-                    singleArtifactCatalogJson(
-                        idForKind(request.requestUrl?.queryParameter("kind")),
-                    ),
-                )
-            } else null
+            val url = request.requestUrl
+            if (url?.encodedPath == "/api/artifacts/catalog") handler(url.queryParameter("kind"))
+            else null
         }
     }
+
+    private fun ArtifactsTestApi.setCatalogByKind(idForKind: (String?) -> String) =
+        onCatalog { kind ->
+            artifactJsonResponse(singleArtifactCatalogJson(idForKind(kind)))
+        }
 
     private suspend fun withCatalogGate(
         api: ArtifactsTestApi,
@@ -818,14 +794,12 @@ class ChatResourcesRefreshTest {
     ): Channel<String> {
         val started = Channel<String>(capacity)
         val release = CountDownLatch(1)
-        api.commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
-                check(
-                    started.trySend(request.requestUrl?.queryParameter("kind") ?: "ALL").isSuccess,
-                )
-                check(release.await(8, TimeUnit.SECONDS))
-                artifactJsonResponse(singleArtifactCatalogJson(artifactId))
-            } else null
+        api.onCatalog { kind ->
+            check(
+                started.trySend(kind ?: "ALL").isSuccess,
+            )
+            check(release.await(8, TimeUnit.SECONDS))
+            artifactJsonResponse(singleArtifactCatalogJson(artifactId))
         }
         try {
             block(started)

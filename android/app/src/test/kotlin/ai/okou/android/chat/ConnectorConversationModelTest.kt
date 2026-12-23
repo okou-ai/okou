@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.AcceptedInput
@@ -642,12 +643,10 @@ class ConnectorConversationReceiptTest {
     fun acceptedFollowupSurvivesSwitchingChatsBeforeTheSendFails() {
         val id = "30000000-0000-4000-8000-000000000029"
         val history = chatHistory()
-        val sending = CompletableDeferred<Unit>()
-        val reply = CompletableDeferred<Unit>()
+        val sendGate = SuspendGate()
         val (sent, composer) =
             recordingComposer {
-                sending.complete(Unit)
-                reply.await()
+                sendGate.hold()
                 throw httpError(503)
             }
         fixtureTest(
@@ -661,12 +660,12 @@ class ConnectorConversationReceiptTest {
             val model = env.auth
             val ready = model.activateReady(id, authorizeRequest("gmail", "Continue"))
             model.continueWithAccount(id, ready)
-            sending.await()
+            sendGate.started.await()
             runStep { history.record(promptInput(id, "Continue")) }
             model.deactivate(id)
             history.value = ConversationUiState(thread = testConfirmedChat(CHAT_PERSONAL))
             runCurrent()
-            runStep { reply.complete(Unit) }
+            runStep { sendGate.release.complete(Unit) }
             assertEquals(FollowupState.Sent, model.currentEntry(id)?.followup)
             runStep { model.retryFollowup(id) }
             assertEquals(listOf(id), sent.map { it.clientEventId })
@@ -683,15 +682,13 @@ class ConnectorConversationReceiptTest {
             val model = env.policy
             model.confirmPolicy(id, model.activateReady(id, request))
             model.entries.awaitConnectorFollowup(id, FollowupState.Failed)
-            val started = CompletableDeferred<Unit>()
-            val release = CompletableDeferred<Unit>()
+            val requestGate = SuspendGate()
             fixture.onToken = {
-                started.complete(Unit)
-                release.await()
+                requestGate.hold()
             }
-            completeOnExit(release) {
+            completeOnExit(requestGate.release) {
                 model.retryFollowup(id)
-                started.await()
+                requestGate.started.await()
                 runStep { history.record(promptInput(id, "Continue")) }
                 history.value = ConversationUiState(thread = testConfirmedChat(CHAT_PERSONAL))
                 runCurrent()

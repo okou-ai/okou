@@ -1,6 +1,5 @@
 package ai.okou.android.settings
 
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.preferences.timezoneOptions
 import android.content.Context
@@ -16,7 +15,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS")
 class TimezoneOptionsTest {
     @Test
     fun timezoneOrderAccountsForDaylightSavingAndSortsEqualOffsetsByCity() {

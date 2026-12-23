@@ -2,6 +2,7 @@
 
 package ai.okou.android.chat
 
+import ai.okou.android.AppFilesFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_IN_PROJECT
@@ -9,9 +10,9 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.ContentReadFreshnessMillis
 import ai.okou.android.HISTORY_LAST_EVENT
+import ai.okou.android.SuspendGate
 import ai.okou.android.TestChatBackend
 import ai.okou.android.TestChatService
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.TestRealtimeService
 import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
@@ -46,6 +47,7 @@ import ai.okou.android.completeOnExit
 import ai.okou.android.historyEventWire
 import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.runStep
+import ai.okou.android.settleAfter
 import ai.okou.android.testConfirmedChat
 import ai.okou.android.testHistoryEvent
 import ai.okou.android.testModel
@@ -84,12 +86,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 private val ChatListUiState.failedRowAction
     get() = rowActionFailures.lastOrNull()
@@ -217,10 +214,7 @@ private fun projectEvents(vararg items: ProjectEventsEventsItem) =
 
 private fun singleProjectSnapshot(
     name: String = "Research",
-    id: String = CHAT_PROJECT,
-    eventId: String? = null,
-    seqId: Long = 0,
-) = ProjectSnapshotVariant1(listOf(projectItem(name, id)), eventId, seqId)
+) = ProjectSnapshotVariant1(listOf(projectItem(name)), null, 0)
 
 private fun laterChatEvent(id: String = AltEventId) =
     chatEventWire(id = id, seq = 18, thread = CHAT_IN_PROJECT)
@@ -367,10 +361,7 @@ private fun ChatListUiState.actionsFor(threadId: String, projectId: String? = nu
         rowActions(row, g, g.threads.indexOf(row))
     }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-internal abstract class ChatListModelTestFixture {
-    @get:Rule val temporary = TemporaryFolder()
+internal abstract class ChatListModelTestFixture : AppFilesFixture() {
     private val caches = mutableListOf<ChatCacheStore>()
     protected lateinit var chatModels: WorkspaceChatModels
         private set
@@ -867,8 +858,7 @@ internal abstract class ChatListModelTestFixture {
         onPrepare: (String) -> Unit,
         block: suspend (ChatCacheStore) -> Unit,
     ) {
-        val cache =
-            chatCacheStoreWithDriver(
+        chatCacheStoreWithDriver(
                 temporary.newFolder(),
                 interceptingSqliteDriver { connection, sql ->
                     onPrepare(sql)
@@ -876,11 +866,9 @@ internal abstract class ChatListModelTestFixture {
                 },
                 StandardTestDispatcher(testScheduler),
             )
-        try {
-            block(cache)
-        } finally {
-            withContext(NonCancellable) { cache.close() }
-        }
+            .useCache { cache ->
+                block(cache)
+            }
     }
 
     protected suspend fun ChatCacheStore.saveProjectCheckpoint(
@@ -1158,16 +1146,13 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
         exercise: suspend (ChatListModel) -> Unit,
     ) {
         val root = temporary.newFolder()
-        val disk = testCache(root)
-        try {
+        testCache(root).useCache { disk ->
             withRefreshedModel(service, chatCache = disk, settle = settle) { model ->
                 workspaceCache.saveHistory(historyCheckpoint(clearedId), 1234)
                 workspaceCache.saveReadingAnchor(clearedId, position)
                 workspaceCache.saveReadingAnchor(keptId, position)
                 exercise(model)
             }
-        } finally {
-            withContext(NonCancellable) { disk.close() }
         }
         testCache(root).withLease {
             assertNull(it.loadHistory(clearedId))
@@ -1434,8 +1419,7 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             assertEquals(baseline, model.state.threadIds())
             advanceUntilIdle()
             model.showOutgoingActivity(CHAT_PERSONAL, SortEventId)
-            model.refreshAfterSendFailure(SortEventId, rejected = false)
-            advanceUntilIdle()
+            settleAfter { model.refreshAfterSendFailure(SortEventId, rejected = false) }
             assertEquals(CHAT_PERSONAL, model.state.threads.first().id)
             service.listRead = {
                 page(chatEventWire(id = SortEventId, seq = 19, kind = "sort_touched"))
@@ -1593,8 +1577,7 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
                 attach(old)
                 started.await()
                 val current = attach(replacement)
-                old.clear()
-                runCurrent()
+                runStep { old.clear() }
                 assertEquals(CHAT_IN_PROJECT, current.uiState.value.entry(target).createdThreadId)
                 assertEquals(CHAT_IN_PROJECT, chats.state.acceptedNewChats.single().threadId)
                 reject(detail, httpError(404))
@@ -2166,8 +2149,7 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
             source.statusRead = { EmptyIndicators }
             runRowAction(model, Action.MarkRead, settle = true)
             model.undoRowAction(checkNotNull(model.state.rowUndo))
-            model.clearListRowUndo()
-            advanceUntilIdle()
+            settleAfter { model.clearListRowUndo() }
             val pending = model.state
             pending.assertRowIdle(checkUndo = true, checkFailed = false)
             assertTrue(pending.rowActionFailures.single().fromUndo)
@@ -2263,18 +2245,17 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
             withRefreshedModel(source, settle = true) { model ->
                 model.selectFilter(Filter.Unread)
                 runRowAction(model, Action.MarkRead, settle = true)
-                val captured = gate()
-                val releaseReadback = gate()
+
+                val readbackGate = SuspendGate()
                 source.beforeIndicatorResponse = {
-                    captured.complete(Unit)
-                    releaseReadback.await()
+                    readbackGate.hold()
                 }
                 assertTrue(model.undoRowAction(checkNotNull(model.state.rowUndo)))
-                captured.await()
+                readbackGate.started.await()
                 assertEquals(Action.MarkUnread, model.state.pendingRowActions[CHAT_PERSONAL])
                 assertTrue(model.isUnread())
                 if (readbackFirst) {
-                    release(releaseReadback, settle = true)
+                    release(readbackGate.release, settle = true)
                     assertTrue(model.isUnread())
                     assertNull(model.state.rowUndo)
                 }
@@ -2285,7 +2266,7 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
                     HistoryReadState.Confirmed,
                     openAndDisplayPersonal(model).readState.value,
                 )
-                if (!readbackFirst) release(releaseReadback, settle = true)
+                if (!readbackFirst) release(readbackGate.release, settle = true)
                 val settled = model.state
                 settled.assertRowIdle()
                 assertFalse(settled.isUnread(CHAT_PERSONAL))
@@ -2656,8 +2637,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
             assertTrue(model.state.thread(CHAT_PERSONAL).archived)
             assertEquals(3, inverseWrites)
             assertSame(failed, model.state.rowActionFailures.single())
-            model.undoRowAction(offer)
-            advanceUntilIdle()
+            settleAfter { model.undoRowAction(offer) }
             assertEquals(3, inverseWrites)
         }
     }
@@ -2724,8 +2704,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
             setup = { beforeArchive = { if (it == CHAT_PERSONAL) firstArchive.await() } },
         ) { _, model ->
             model.performRowAction(CHAT_PERSONAL, Action.Archive)
-            model.performRowAction(CHAT_IN_PROJECT, Action.Archive)
-            advanceUntilIdle()
+            settleAfter { model.performRowAction(CHAT_IN_PROJECT, Action.Archive) }
             val undo = model.state.rowUndo
             assertEquals(CHAT_IN_PROJECT, undo?.threadId)
             release(firstArchive, settle = true)
@@ -2742,16 +2721,14 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
         for (status in listOf(204, 400, 404, null)) {
             var deletion: String? = null
             var readbackUnavailable = false
-            val readbackStarted = gate()
-            val releaseReadback = gate()
+            val readbackGate = SuspendGate()
             val source =
                 Service().apply {
                     detailRead = { ThreadDetail(null) }
                     historyRowsRead = { _, cursor -> HistoryPage(emptyList(), cursor, false) }
                     eventsRead = { since ->
                         if (deletion != null) {
-                            readbackStarted.complete(Unit)
-                            releaseReadback.await()
+                            readbackGate.hold()
                         }
                         when {
                             readbackUnavailable -> throw IOException("List readback unavailable")
@@ -2789,8 +2766,8 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                 assertEquals(position, workspaceHistory.restoreAnchor())
                 model.performRowAction(CHAT_PERSONAL, Action.Delete)
                 if (status != 400) {
-                    readbackStarted.await()
-                    completeOnExit(releaseReadback) {
+                    readbackGate.started.await()
+                    completeOnExit(readbackGate.release) {
                         assertEquals(
                             if (status == 204) null else position,
                             workspaceHistory.restoreAnchor(),
@@ -2837,8 +2814,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
 
     @Test
     fun deleteReadbackAfterInboxExitRestoresTheRowWithoutPublishingOldFeedback() {
-        val started = gate()
-        val rejection = gate()
+        val requestGate = SuspendGate()
         var listReads = 0
         refreshedModelTest(
             settle = true,
@@ -2848,8 +2824,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                     if (since == null) page() else EmptyChatEvents
                 }
                 deleteWrite = { _, _ ->
-                    started.complete(Unit)
-                    rejection.await()
+                    requestGate.hold()
                     // A 404 alone does not establish that the chat was already deleted.
                     throw httpError(404)
                 }
@@ -2857,11 +2832,12 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
         ) { _, model ->
             val readsBeforeDelete = listReads
             runRowAction(model, Action.Delete)
-            assertTrue(started.isCompleted)
+            assertTrue(requestGate.started.isCompleted)
             assertEquals(Action.Delete, model.state.pendingRowActions[CHAT_PERSONAL])
             model.listPaneVisibilityChanged(false)
             model.listPaneVisibilityChanged(true)
-            release(rejection, settle = true)
+
+            release(requestGate.release, settle = true)
             val settled = model.state
             assertEquals(CHAT_PERSONAL, settled.threads.single().id)
             assertTrue(listReads > readsBeforeDelete)
@@ -3809,12 +3785,10 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
                 }
             },
         ) { _, model ->
-            model.createProject("First name")
-            advanceUntilIdle()
+            settleAfter { model.createProject("First name") }
             val first = checkNotNull(model.state.projectList.creation)
             assertEquals(ProjectCreatePhase.Unconfirmed, first.phase)
-            model.createProject("New name")
-            advanceUntilIdle()
+            settleAfter { model.createProject("New name") }
             val created = model.singleProject
             assertNotEquals(first.id, created.id)
             assertEquals(listOf(first.id to "First name", created.id to "New name"), writes)
@@ -3845,10 +3819,8 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
                     }
                 }
             withCatchUpModel(service, realtime) { model ->
-                updates.foreground(true)
-                advanceUntilIdle()
-                model.createProject("Research")
-                advanceUntilIdle()
+                settleAfter { updates.foreground(true) }
+                settleAfter { model.createProject("Research") }
                 val attempt = checkNotNull(model.state.projectList.creation)
                 val expectedCalls = if (lookupPending) listOf("POST", "GET") else listOf("POST")
                 assertEquals(expectedCalls, calls)
@@ -3860,8 +3832,7 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
                         projectId = attempt.id,
                         sortOrder = "a0",
                     )
-                realtime.invalidate(ChatChanges(list = true))
-                advanceUntilIdle()
+                settleAfter { realtime.invalidate(ChatChanges(list = true)) }
                 assertEquals(ProjectCreatePhase.Confirmed, model.state.projectList.creation?.phase)
                 assertEquals("Research", model.singleProject.name)
                 model.dismissProjectCreation()
@@ -3895,8 +3866,7 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
                 }
             },
         ) { _, model ->
-            model.createProject("Launch")
-            advanceUntilIdle()
+            settleAfter { model.createProject("Launch") }
             assertEquals(3, attempts)
             assertEquals(0, lookups)
             assertEquals(ProjectCreatePhase.Rejected, model.state.projectList.creation?.phase)
@@ -4393,7 +4363,7 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
 
     private fun backToBackPinEvents(existing: String, first: String, second: String) =
         mutableListOf(
-            chatEventWire(id = seqId(17), seq = 17, thread = existing),
+            chatEventWire(id = seqId(17), thread = existing),
             pinEvent(seqId(18), 18, existing, "pinned", "a0"),
             chatEventWire(id = seqId(19), seq = 19, thread = first),
             chatEventWire(id = seqId(20), seq = 20, thread = second),
@@ -4703,7 +4673,7 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
         var failFollowUpRead = false
         val events =
             mutableListOf(
-                chatEventWire(id = seqId(18), seq = 18, thread = CHAT_PERSONAL),
+                chatEventWire(id = seqId(18), seq = 18),
                 pinEvent(seqId(19), 19, CHAT_PERSONAL, "pinned", "a0"),
                 chatEventWire(id = seqId(20), seq = 20, thread = CHAT_IN_PROJECT),
             )
@@ -4873,8 +4843,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
             assertNull(pending.rowUndo)
             model.dismissRowActionFailure(checkNotNull(pending.failedRowAction))
             confirmedAt = CHAT_DATE
-            realtime.invalidate(ChatChanges(readCursor = true))
-            advanceUntilIdle()
+            settleAfter { realtime.invalidate(ChatChanges(readCursor = true)) }
             val confirmed = model.state
             assertEquals(1, writes)
             assertFalse(confirmed.isUnread(CHAT_PERSONAL))
@@ -5009,8 +4978,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
                 it.phase == HistoryPhase.Ready && it.detailPhase == Phase.Ready
             }
             assertEquals(position, workspaceHistory.restoreReadingAnchor(chat.id))
-            exercise(model, source)
-            advanceUntilIdle()
+            settleAfter { exercise(model, source) }
             assertEquals(retained, workspaceHistory.uiState.value.transcript != null)
             assertEquals(
                 if (retained) position else null,
@@ -5680,20 +5648,18 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
     @Test
     fun aWriteReadbackFromBeforeBackgroundingCannotDelayTheResumedListRead() =
         refreshedModelTest(ArchiveService()) { service, model ->
-            val readbackStarted = gate()
-            val readback = gate()
+            val readbackGate = SuspendGate()
             service.beforeEvents = {
-                readbackStarted.complete(Unit)
-                readback.await()
+                readbackGate.hold()
             }
             runRowAction(model, Action.Archive)
-            assertTrue(readbackStarted.isCompleted)
+            assertTrue(readbackGate.started.isCompleted)
             model.activityForegroundChanged(false)
             runStep { model.activityForegroundChanged(true) }
             assertEquals(Phase.Loading, model.state.listPhase)
             assertFalse(model.state.confirmedThread(CHAT_PERSONAL).archived)
             service.beforeEvents = {}
-            reject(readback, httpError(503, retryAfter = 60))
+            reject(readbackGate.release, httpError(503, retryAfter = 60))
             assertEquals(Phase.Ready, model.state.listPhase)
             assertTrue(model.state.confirmedThread(CHAT_PERSONAL).archived)
         }

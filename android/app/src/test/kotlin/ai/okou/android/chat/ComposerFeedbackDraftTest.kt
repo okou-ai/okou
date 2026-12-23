@@ -8,11 +8,7 @@ import androidx.compose.ui.text.AnnotatedString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ComposerFeedbackDraftTest {
@@ -241,7 +237,6 @@ internal class ComposerFeedbackDraftTest {
         val (withSecond, secondId) = withMid.withAppendedFeedback(sel("Quote two"))
         val (afterFirstRemoved, nextFocus) =
             checkNotNull(withSecond.withRemovedFeedback(firstId, firstId))
-        assertEquals(1, afterFirstRemoved.feedbackBlocks.size)
         assertEquals(secondId, afterFirstRemoved.feedbackBlocks.single().id)
         val mergedGap = afterFirstRemoved.textGaps[0]
         assertEquals(mergedGap.id, nextFocus)
@@ -318,7 +313,6 @@ internal class ComposerFeedbackDraftTest {
                     mentions = listOf(newerMention),
                 ),
             )
-        assertEquals(1, merged.feedbackBlocks.size)
         assertEquals("Rejected quote", merged.feedbackBlocks.single().quote)
         assertEquals("End\n\nNew ${chat.displayToken()}", merged.textGaps[1].text)
         assertEquals(listOf(newerMention.shiftedBy("End\n\n".length)), merged.textGaps[1].mentions)

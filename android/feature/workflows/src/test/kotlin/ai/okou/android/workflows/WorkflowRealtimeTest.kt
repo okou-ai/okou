@@ -7,11 +7,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
@@ -26,8 +22,7 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
         showChat("one")
         showChat("two")
         showChat(null)
-        model.realtimeChanged(automationThreads = setOf("two"))
-        runCurrent()
+        act { model.realtimeChanged(automationThreads = setOf("two")) }
         assertEquals(listOf("one", "two"), reads)
         model.showChatAutomations("one")
         assertEquals(listOf(one), model.chatAutomations.value.rules)
@@ -37,8 +32,7 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
         assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
 
         showChat(null)
-        model.realtimeChanged(resync = true)
-        runCurrent()
+        act { model.realtimeChanged(resync = true) }
         assertEquals(listOf("one", "two", "two"), reads)
         model.showChatAutomations("one")
         assertNull(model.chatAutomations.value.rules)
@@ -64,18 +58,15 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
         }
         try {
             showChat("one")
-            model.realtimeChanged(automationThreads = setOf("two"))
-            runCurrent()
+            act { model.realtimeChanged(automationThreads = setOf("two")) }
             assertEquals(listOf("one"), reads)
-            model.realtimeChanged(automationThreads = setOf("one", "two"))
-            runCurrent()
+            act { model.realtimeChanged(automationThreads = setOf("one", "two")) }
             assertEquals(listOf(rule.paused()), model.chatAutomations.value.rules)
         } finally {
             release(late)
         }
         assertEquals(listOf(rule.paused()), model.chatAutomations.value.rules)
-        model.realtimeChanged(resync = true, automationThreads = setOf("one"))
-        runCurrent()
+        act { model.realtimeChanged(resync = true, automationThreads = setOf("one")) }
         assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
         assertEquals(listOf("one", "one", "one"), reads)
     }
@@ -97,8 +88,7 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
         showChat("one")
         assertTrue(rule.needsConnection(ui.connections))
         service.connectionsRead = { setOf("gmail") }
-        model.realtimeChanged(connectorSlugs = setOf("google-calendar"))
-        runCurrent()
+        act { model.realtimeChanged(connectorSlugs = setOf("google-calendar")) }
         assertFalse(rule.needsConnection(ui.connections))
         assertEquals(1, reads)
         assertEquals(2, service.connectionReads)
@@ -110,8 +100,7 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
             listOf(rule.copy(enabled = true))
         }
         try {
-            model.realtimeChanged(connectorSlugs = setOf("gmail"))
-            runCurrent()
+            act { model.realtimeChanged(connectorSlugs = setOf("gmail")) }
             assertEquals(listOf(rule), model.chatAutomations.value.rules)
             assertTrue(rule.needsConnection(ui.connections))
         } finally {
@@ -121,8 +110,7 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
         assertEquals(2, reads)
         assertEquals(3, service.connectionReads)
         showChat(null)
-        model.realtimeChanged(accountAccessChanged = true)
-        runCurrent()
+        act { model.realtimeChanged(accountAccessChanged = true) }
         assertEquals(2, reads)
         assertEquals(3, service.connectionReads)
         model.showChatAutomations("one")
@@ -138,8 +126,7 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
         editing.editSchedule { it.copy(time = "10:00") }
         val updated = rule.copy(schedule = cronSchedule("0 9 * * 2"))
         service.setSingleRule(updated)
-        model.realtimeChanged(automationThreads = setOf("one"))
-        runCurrent()
+        act { model.realtimeChanged(automationThreads = setOf("one")) }
         assertEquals(listOf(updated), rulesFor())
         assertEquals(listOf(updated), automations)
         assertSame(editing, ui.editing)
@@ -170,14 +157,12 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
         service.catalogRead = { emptyList() }
         openSearch()
         val held = service.holdCatalog()
-        model.realtimeChanged(workflowThreads = setOf("one", "two"), resync = true)
-        runCurrent()
+        act { model.realtimeChanged(workflowThreads = setOf("one", "two"), resync = true) }
         assertEquals(2, service.catalogReads)
         auth.authorized = false
         completeAndRun(held, summaryList)
         assertTrue(checkNotNull(ui.catalog).isEmpty())
-        model.realtimeChanged(resync = true)
-        runCurrent()
+        act { model.realtimeChanged(resync = true) }
         assertEquals(2, service.catalogReads)
         assertEquals(0, service.connectionReads + service.ruleReads + service.detailReads)
     }
@@ -247,12 +232,10 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
         val command = catalogList.single().command
         val previous = listOf(command.copy(id = "previous"))
         service.commandRead = { previous }
-        model.repository.refresh()
-        runCurrent()
+        act { model.repository.refresh() }
         val search = service.holdCatalog()
         openSearch()
-        model.repository.recordUse(setOf(command.name))
-        runCurrent()
+        act { model.repository.recordUse(setOf(command.name)) }
         model.realtimeChanged(resync = true)
         service.commandRead = { throw networkError() }
         model.searchVisibilityChanged(false)
@@ -263,8 +246,7 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
         assertEquals(4, service.commandReads)
 
         service.commandRead = { listOf(command) }
-        model.repository.recordUse(setOf(command.name))
-        runCurrent()
+        act { model.repository.recordUse(setOf(command.name)) }
         assertEquals(listOf(listOf(command.id)), service.usageWrites)
     }
 
@@ -276,8 +258,7 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
         val visit = scope.launch { model.repository.showSuggestions("one") }
         runCurrent()
         visit.cancelAndJoin()
-        model.repository.recordUse(setOf(command.name))
-        runCurrent()
+        act { model.repository.recordUse(setOf(command.name)) }
         model.realtimeChanged(resync = true)
         service.commandRead = { listOf(command) }
         completeAndRun(old, listOf(command.copy(id = "previous")))
@@ -295,8 +276,7 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
                 val command = catalogList.single().command
                 service.commandRead = { listOf(command) }
                 model.realtimeChanged(workflowThreads = setOf("one"))
-                model.repository.recordUse(setOf(command.name))
-                runCurrent()
+                act { model.repository.recordUse(setOf(command.name)) }
                 completeAndRun(old, emptyList())
                 assertEquals(2, service.catalogReads)
                 assertNull(commands)
@@ -356,26 +336,22 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
         val visit = scope.launch { model.repository.showSuggestions("one") }
         try {
             runCurrent()
-            model.repository.recordUse(setOf(command.name))
-            runCurrent()
+            act { model.repository.recordUse(setOf(command.name)) }
             service.commandRead = { listOf(command) }
             repeat(2) { model.realtimeChanged(workflowThreads = setOf("one")) }
             completeAndRun(old, emptyList())
             assertEquals(listOf(command), commands)
             assertEquals(listOf(listOf(command.id)), service.usageWrites)
             assertEquals(2, service.commandReads)
-            model.realtimeChanged(workflowThreads = setOf("two"))
-            runCurrent()
+            act { model.realtimeChanged(workflowThreads = setOf("two")) }
             assertEquals(2, service.commandReads)
             service.commandRead = { emptyList() }
-            model.realtimeChanged(resync = true)
-            runCurrent()
+            act { model.realtimeChanged(resync = true) }
             assertTrue(checkNotNull(commands).isEmpty())
         } finally {
             visit.cancelAndJoin()
         }
-        model.realtimeChanged(workflowThreads = setOf("one"))
-        runCurrent()
+        act { model.realtimeChanged(workflowThreads = setOf("one")) }
         assertEquals(3, service.commandReads)
     }
 }

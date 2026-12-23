@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.ContentComposeFixture
 import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.assertMissing
 import ai.okou.android.setOkouContent
 import android.util.AndroidRuntimeException
@@ -48,7 +47,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 
-@Config(sdk = [35], application = TestOkouApplication::class)
+@Config(sdk = [35])
 internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
     @Test
     fun doubleTildeStrikethroughRendersLineThroughWhileSingleTildeStaysLiteral() {
@@ -57,13 +56,15 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
                 "Range ~100 to ~200 stays plain with ~~~.\n\n" +
                 "| Plan | Price |\n| --- | --- |\n| Pro | ~~$20~~ $15 |"
         renderMarkdown(source, "strike-basic")
-        val firstText = text("Keep old price", substring = true).annotatedText()
+
+        val firstText = partialText("Keep old price").annotatedText()
         assertSpan(firstText, "old price") { it.textDecoration.hasStrike() }
         assertSpan(firstText, "bold strike") { it.textDecoration.hasStrike() }
         assertSpan(firstText, "bold strike") { it.fontWeight == FontWeight.SemiBold }
         assertSpan(firstText, "italic strike") { it.textDecoration.hasStrike() }
         assertSpan(firstText, "italic strike") { it.fontStyle == FontStyle.Italic }
-        val literalText = text("Range ~100 to ~200", substring = true).annotatedText()
+
+        val literalText = partialText("Range ~100 to ~200").annotatedText()
         assertEquals("Range ~100 to ~200 stays plain with ~~~.", literalText.text)
         assertTrue(literalText.spanStyles.none { it.item.textDecoration.hasStrike() })
         val cellText = text("$20 $15").annotatedText()
@@ -78,11 +79,11 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
                 "~~https://example.com/bare~~ and ~~https://example.com/~user~~ and https://example.com/~kept.\n\n" +
                 "Literal ~https://example.com/single~ stays plain."
         renderMarkdown(source, "strike-links", links = recordingLinks(opened))
-        val firstParagraph = text("Old docs and keep old text.", substring = true).annotatedText()
+        val firstParagraph = partialText("Old docs and keep old text.").annotatedText()
         assertLinkStrike(firstParagraph, "Old docs", struck = true)
         assertLinkStrike(firstParagraph, "keep old text", struck = false)
         assertSpan(firstParagraph, "old") { it.textDecoration.hasStrike() }
-        val secondParagraph = text("https://example.com/bare", substring = true).annotatedText()
+        val secondParagraph = partialText("https://example.com/bare").annotatedText()
         assertEquals(
             "https://example.com/bare and https://example.com/~user and https://example.com/~kept.",
             secondParagraph.text,
@@ -95,7 +96,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
         assertTrue(
             singleTildeParagraph.getLinkAnnotations(0, singleTildeParagraph.length).isEmpty(),
         )
-        text("https://example.com/bare", substring = true).performFirstLinkClick()
+        partialText("https://example.com/bare").performFirstLinkClick()
         assertEquals(1, opened.size)
     }
 
@@ -253,7 +254,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
         assertMissing(tag(preview), tag(code))
         compose.runOnIdle { markdown.value = complete }
         waitTag(preview, 5_000)
-        text("More details").assertIsDisplayed()
+        assertDisplayed("More details")
         compose.runOnIdle { enabled.value = false }
         waitTag(code, 5_000)
         tag(preview).assertDoesNotExist()
@@ -295,10 +296,9 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
         renderMarkdown(source, "quote-nested") { Box(Modifier.width(240.dp)) { it() } }
         compose.onAllNodes(hasTestTag("conversation_markdown_quote")).assertCountEquals(2)
         compose.onAllNodes(hasText("│", substring = true)).assertCountEquals(0)
-        text("Quoted heading").assertIsDisplayed()
-        text("First paragraph wrapping", substring = true).assertIsDisplayed()
-        text("Quoted task").assertIsDisplayed()
-        text("Nested quote paragraph").assertIsDisplayed()
+        assertDisplayed("Quoted heading")
+        partialText("First paragraph wrapping").assertIsDisplayed()
+        assertDisplayed("Quoted task", "Nested quote paragraph")
         val copied = conversationMarkdownForCopy(source, imageLabel = "Image")
         assertTrue(copied.contains("│ "))
         assertTrue(copied.contains("[x] Quoted task"))
@@ -344,9 +344,9 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
             }
         }
         tag("conversation_find_hit").assertIsDisplayed()
-        tag("conversation_markdown_quote", useUnmergedTree = true).assertIsDisplayed()
-        text("RTL highlighted quote", useUnmergedTree = true).assertIsDisplayed()
-        node(hasContentDescription("Completed"), useUnmergedTree = true).assertIsDisplayed()
+        unmergedTag("conversation_markdown_quote").assertIsDisplayed()
+        unmergedText("RTL highlighted quote").assertIsDisplayed()
+        unmergedNode(hasContentDescription("Completed")).assertIsDisplayed()
     }
 
     @Test
@@ -390,7 +390,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
             }
         }
         fun assertSourceOnly() {
-            text("<p>Sales</p>", substring = true).assertIsDisplayed()
+            partialText("<p>Sales</p>").assertIsDisplayed()
             assertMissing(tag("conversation_html_placeholder"), tag("conversation_html_preview"))
         }
         waitTag("conversation_code_card", 5_000)

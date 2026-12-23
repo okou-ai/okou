@@ -13,14 +13,11 @@ import ai.okou.android.api.httpError
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.OpeningWorkspace
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.AssistantRecoveryService
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatCheckpoint
 import ai.okou.android.chat.ChatComposerService
@@ -28,7 +25,6 @@ import ai.okou.android.chat.ChatCursor
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ConversationHistorySync
-import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
@@ -36,6 +32,7 @@ import ai.okou.android.chat.SearchRead
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.cursor
 import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.chat.stubAttachmentService
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.feature.updates.R as UpdatesR
@@ -54,7 +51,6 @@ import ai.okou.android.updates.updateRelease
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -80,8 +76,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpRect
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelProvider
-import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -280,21 +274,12 @@ open class FreshWorkspaceAccessApplication : PendingWorkspaceApplication() {
         composerService =
             object : ChatComposerService by TestChatComposerService() {
                 override val attachmentService =
-                    object : ChatAttachmentService {
-                        override suspend fun uploadChatAttachment(
-                            file: File,
-                            attachment: DraftChatAttachment,
-                            progress: (Long) -> Unit,
-                        ) = error("Unexpected upload")
-
-                        override suspend fun saveAttachmentDraft(
-                            target: ServerDraftTarget,
-                            text: String,
-                            attachments: List<ChatAttachmentReference>,
-                        ) {
+                    stubAttachmentService(
+                        upload = { _, _ -> error("Unexpected upload") },
+                        save = { target, text, attachments ->
                             drafts[target] = plainDraftDocument(text, attachments)
-                        }
-                    }
+                        },
+                    )
 
                 override suspend fun newChatReady() = true
 
@@ -366,7 +351,7 @@ internal abstract class PendingWorkspaceStartupFixture : MainActivityFixture() {
     }
 
     protected fun sessionState() = compose.runOnIdle {
-        ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value
+        compose.activity.sessionModel().uiState.value
     }
 }
 
@@ -464,7 +449,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         assertMissing(text("Loading chats…"))
         filter.assertIsEnabled()
         openFilter("Archived")
-        filter.assert(hasState("Archived"))
+        filter.assert(stateDesc("Archived"))
         openFilter("Chats")
         text(CACHED_CHAT).assertIsDisplayed()
         filter.performClick()
@@ -475,9 +460,9 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         val creditBalance = text("Credit balance").assertIsEnabled()
         val creditBounds = creditBalance.bounds()
         val preparing = text(str(R.string.auth_preparing_workspace)).assertIsDisplayed()
-        text("Workspace A").assertDoesNotExist()
+        assertMissing("Workspace A")
         text("Subscriptions").assertIsEnabled()
-        assertExists(text("English"), text("UTC", substring = true))
+        assertExists(text("English"), partialText("UTC"))
         waitAny(hasText("Dark"))
         text("Daydream").assertExists()
         clickBack()
@@ -488,7 +473,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
             app.listResponse.complete(Unit)
         }
         await { listState()?.source == ChatListSource.Network }
-        text("Synced startup chat").assertIsDisplayed()
+        assertDisplayed("Synced startup chat")
         text(CACHED_CHAT).assertDoesNotExist()
         assertEquals(searchBounds, search.bounds())
         assertEquals(avatarBounds, avatar.bounds())
@@ -511,10 +496,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         assertEquals(creditBounds, creditBalance.bounds())
         assertEquals(accountGap, account.bounds().top - timezone.bounds().bottom)
         assertEnabled(text("Appearance"), creditBalance, text("Subscriptions"))
-        assertMissing(
-            text(str(UiR.string.settings_tools)),
-            text(str(SettingsR.string.settings_built_in_tools)),
-        )
+        assertMissing(str(UiR.string.settings_tools), str(SettingsR.string.settings_built_in_tools))
         text("System").assertExists()
     }
 
@@ -644,7 +626,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
             await {
                 advanceFrame()
                 skeleton.assertDoesNotExist()
-                compose.onAllNodes(hasText(empty)).fetchSemanticsNodes().isNotEmpty()
+                hasAny(hasText(empty))
             }
             advance(160)
             text(empty).assertIsDisplayed()
@@ -697,8 +679,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     fun cachedConversationKeepsItsDraftAcrossStagedReadiness() {
         awaitCachedRow()
         tag("chat_$CHAT_PERSONAL").assertIsEnabled().performClick()
-        waitExists(hasText("View full code"))
-        text("View full code").assertIsDisplayed().performClick()
+        awaitLabel("View full code").assertIsDisplayed().performClick()
         waitExists(hasContentDescription("Copy code") and isEnabled())
         tag("conversation_full_code").assertIsDisplayed()
         clickBack()
@@ -857,22 +838,22 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
             failed.completeExceptionally(httpError(503))
         }
         await { sessionState().stage == SessionStage.Unavailable }
-        text("Try again").assertDoesNotExist()
+        assertMissing("Try again")
         text(CACHED_CHAT).assertExists()
         clickBack()
         compose.openChatListSettings()
         text(str(UiR.string.chat_list_first_load_failed)).performScrollTo().assertIsDisplayed()
-        text("Try again").assertDoesNotExist()
+        assertMissing("Try again")
         clickBack()
         tag("chat_list").performScrollToNode(hasText(CACHED_CHAT))
         val row = tag("chat_$CHAT_PERSONAL")
         row.assertIsEnabled().performSemanticsAction(SemanticsActions.OnLongClick)
         text("Mute chat").performClick()
-        row.assert(hasState("Muted, Updating chat…"))
+        row.assert(stateDesc("Muted, Updating chat…"))
         assertEnabled(desc("Settings"), text("New Message"))
         row.performClick()
         tag("conversation").assertExists()
-        text("Try again").assertDoesNotExist()
+        assertMissing("Try again")
         assertExists(tag("conversation"), tag("message_input"))
         desc("Send").assertIsNotEnabled()
         complete(prefs = true)
@@ -896,15 +877,15 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
             chats.refresh()
         }
         await { listState()?.listPhase == ChatReadPhase.Loading }
-        text("Refreshing chats…").assertDoesNotExist()
+        assertMissing("Refreshing chats…")
         val row = hasTestTag("chat_$CHAT_PERSONAL")
         node(row).performSemanticsAction(SemanticsActions.OnLongClick)
         text("Pin chat").performClick()
-        waitAny(row and hasState("Pinned, Updating chat…"))
-        text("Refreshing chats…").assertDoesNotExist()
+        waitAny(row and stateDesc("Pinned, Updating chat…"))
+        assertMissing("Refreshing chats…")
         complete(list = true)
-        waitAny(row and hasState("Pinned"))
-        text("Couldn’t confirm the chat change.").assertDoesNotExist()
+        waitAny(row and stateDesc("Pinned"))
+        assertMissing("Couldn’t confirm the chat change.")
     }
 
     private fun openAuthorizedCache() {
@@ -955,17 +936,12 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         it.assertIsNotEnabled()
     }
 
-    private fun hasState(value: String) =
-        SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value)
-
     private fun await(predicate: () -> Boolean) = compose.waitUntil(10_000, predicate)
 
     private fun openFilter(label: String) {
         desc("Filter").performClick()
         text(label).performClick()
     }
-
-    private fun onIdle(block: () -> Unit) = compose.runOnIdle(block)
 
     private fun complete(
         auth: Boolean = false,

@@ -2,11 +2,13 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ComposerApiFixture
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.CodexResetModel.Phase
 import ai.okou.android.completeOnExit
+import ai.okou.android.runComposerApiTest
 import ai.okou.android.runStep
 import ai.okou.android.settings.ModelAccountFramework
 import ai.okou.android.settings.ModelAccountSubscription
@@ -149,8 +151,8 @@ class ChatActionContinuationTest {
     }
 
     @Test
-    fun recordedMatchesThreadIdCaseInsensitivelyAndLowercasedReceiptKeys() = runTest {
-        ComposerApiFixture().use { api ->
+    fun recordedMatchesThreadIdCaseInsensitivelyAndLowercasedReceiptKeys() =
+        runComposerApiTest { api ->
             val mixedActionId = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE"
             val history =
                 MutableStateFlow(
@@ -166,7 +168,6 @@ class ChatActionContinuationTest {
                 continuation.recorded(CHAT_PERSONAL, mixedActionId),
             )
         }
-    }
 
     @Test
     fun followupStateReconcilePreservesFinalDispositionOverOlderQueuedReceipt() {
@@ -402,14 +403,12 @@ class ChatActionContinuationTest {
             activateReady(cancelForm)
             runStep { model.cancelRequest(cancelForm) }
             val cancelParts = checkNotNull(api.writes.last().userMessage).parts
-            assertEquals(1, cancelParts.size)
             assertTrue(cancelParts.single() is SendRequestVariant1UserMessagePartsItemVariant1)
 
             val plainFieldless = fieldless.copy(requestId = "55555555-5555-4555-8555-555555555555")
             activateReady(plainFieldless)
             runStep { model.submit(plainFieldless) }
             val fieldlessParts = checkNotNull(api.writes.last().userMessage).parts
-            assertEquals(1, fieldlessParts.size)
             assertTrue(fieldlessParts.single() is SendRequestVariant1UserMessagePartsItemVariant1)
         }
 
@@ -463,8 +462,7 @@ class ChatActionContinuationTest {
         var calls = 0
         val firstStarted = CompletableDeferred<Unit>()
         val releaseFirst = CompletableDeferred<Unit>()
-        val secondStarted = CompletableDeferred<Unit>()
-        val releaseSecond = CompletableDeferred<Unit>()
+        val secondGate = SuspendGate()
         val service =
             fakeCodexResetService(
                 onSubscription = { accountId ->
@@ -475,14 +473,13 @@ class ChatActionContinuationTest {
                             throw httpError(400)
                         }
                     } else {
-                        secondStarted.complete(Unit)
-                        releaseSecond.await()
+                        secondGate.hold()
                         codexSubscription(accountId, "fresh@example.com")
                     }
                 },
             )
         withCodexResetModel(service) { model ->
-            completeOnExit(releaseFirst, releaseSecond) {
+            completeOnExit(releaseFirst, secondGate.release) {
                 runStep { model.activate(request) }
                 firstStarted.await()
 
@@ -490,13 +487,13 @@ class ChatActionContinuationTest {
                 assertEquals(null, model.state.value[request])
 
                 runStep { model.activate(request) }
-                secondStarted.await()
+                secondGate.started.await()
                 assertEquals(Phase.Reading, model.state.value[request]?.phase)
 
                 runStep { releaseFirst.complete(Unit) }
                 assertEquals(Phase.Reading, model.state.value[request]?.phase)
 
-                runStep { releaseSecond.complete(Unit) }
+                runStep { secondGate.release.complete(Unit) }
                 assertEquals(Phase.Ready, model.state.value[request]?.phase)
                 assertEquals("fresh@example.com", model.state.value[request]?.account?.accountEmail)
             }

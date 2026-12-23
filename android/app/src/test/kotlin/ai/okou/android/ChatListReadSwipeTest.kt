@@ -83,8 +83,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             val sampleY = (outgoingBounds.top - listBounds.top + 5.dp).toPxInt()
             assertEquals(armed, pendingExitPixels[sampleX, sampleY].toArgb())
 
-            compose.runOnIdle { uiState.setUnread(MENU_CHAT_A, false) }
-            compose.waitForIdle()
+            updateAndSettle { uiState.setUnread(MENU_CHAT_A, false) }
             advanceFrame()
             assertEquals(original, neighbor.bounds().top)
             val readExitPixels = chatList().captureToImage().toPixelMap()
@@ -231,10 +230,10 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         empty.assertDoesNotExist()
         compose.runWithManualClock {
             chatNode(MENU_CHAT_A).swipeRight()
-            compose.mainClock.advanceTimeBy(64)
+            advance(64)
             empty.assertDoesNotExist()
             // The row leaves over the inbox's 250 ms; the empty state follows it.
-            compose.mainClock.advanceTimeBy(300)
+            advance(300)
             chatNode(MENU_CHAT_A).assertDoesNotExist()
             empty.assertIsDisplayed()
         }
@@ -488,11 +487,11 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             text("Mark as read").performClick()
             // As on iOS, the row leaves in place while the next one moves up over 250 ms; it never
             // slides out as a swipe does.
-            compose.mainClock.advanceTimeBy(128)
+            advance(128)
             val during = boundsOf(MENU_CHAT_B).top
             assertTrue("Expected a move: $start -> $during -> $target", during in target..start)
             assertTrue("Expected a move: $start -> $during -> $target", during != start)
-            compose.mainClock.advanceTimeBy(200)
+            advance(200)
             chatNode(MENU_CHAT_A).assertDoesNotExist()
             assertEquals(target, boundsOf(MENU_CHAT_B).top)
         }
@@ -501,7 +500,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
     private fun Dp.toPxInt() = with(compose.density) { roundToPx() }
 
     private fun titleWeight(title: String) =
-        text(title, useUnmergedTree = true).textLayoutResult().layoutInput.style.fontWeight
+        unmergedText(title).textLayoutResult().layoutInput.style.fontWeight
 
     private fun List<ConfirmedChat>.unreadIndicators() =
         Indicators(
@@ -567,7 +566,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             val positions = mutableListOf<Dp>()
             fun advanceFrames(count: Int) {
                 repeat(count) {
-                    compose.mainClock.advanceTimeByFrame()
+                    advanceFrame()
                     positions.add(next.bounds().top)
                 }
             }

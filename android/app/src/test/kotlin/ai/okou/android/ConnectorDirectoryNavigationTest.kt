@@ -86,7 +86,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
         desc("Search").performClick()
         tag("chat_search_query").performTextInput("SCHEDULE-OWNER")
         waitAnyText("Google Calendar")
-        text("Google Calendar").assertIsDisplayed()
+        assertDisplayed("Google Calendar")
         tag("search_type_Connectors").performScrollTo().performClick()
         waitAnyTag("connector-$CONNECTOR_CALENDAR")
         assertDisplayed(tag("connector-$CONNECTOR_CALENDAR"), text("Connected"))
@@ -102,10 +102,9 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
         waitAnyText("team@example.com")
 
         compose.runWithManualClock {
-            desc("Back").performClick()
+            clickBack()
             advance(80)
-            tag("connector-detail", useUnmergedTree = true).assertExists()
-            text("team@example.com", useUnmergedTree = true).assertExists()
+            assertExists(unmergedTag("connector-detail"), unmergedText("team@example.com"))
             advance(250)
         }
         tag("connector-detail").assertDoesNotExist()
@@ -115,7 +114,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
     @Test
     @Config(qualifiers = "en-rUS-w1100dp-h900dp")
     fun cleanDirectoryPermissionsMovesOnlyTheDetailPaneAndRestoresRowFocus() =
-        withTouchModeDisabled {
+        withTouchMode(false) {
             val row = directoryPermissionRow()
             row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
             waitAnyText("Apply")
@@ -124,7 +123,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
 
             val back = PredictiveBackGesture(compose)
             back.assertSlides(permissionsScreen)
-            tag("connector-detail", useUnmergedTree = true).assertExists()
+            unmergedTag("connector-detail").assertExists()
             tag("connector-detail").assertDoesNotExist()
             assertEquals(bounds, directory.bounds())
             back.commit()
@@ -144,7 +143,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
         val back = PredictiveBackGesture(compose)
         back.assertSlides(permissionsScreen)
         back.commit()
-        text("Permissions").assertIsDisplayed()
+        assertDisplayed("Permissions")
         permissionsScreen.assertDoesNotExist()
     }
 
@@ -152,8 +151,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
     fun phoneDirectoryPermissionsGuardsPredictiveBackWithEditsAndDuringSaving() {
         directoryPermissionRow().performClick()
         waitAnyText("Apply")
-        text("读取日历与日程").performClick()
-        text("Allow for 1 hour").performClick()
+        clickThrough("读取日历与日程", "Allow for 1 hour")
         val apply = text("Apply").assertIsEnabled()
         val back = PredictiveBackGesture(compose)
         val bounds = permissionsScreen.bounds()
@@ -180,15 +178,13 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
     }
 
     private fun openConnectorsHub() {
-        waitAnyTag("workspace_search_entry")
-        tag("workspace_search_entry").performClick()
+        awaitAnyMatch(hasTestTag("workspace_search_entry")).performClick()
         tag("search_type_Connectors").performScrollTo().performClick()
     }
 
     private fun permissionsBack() =
         node(
-            hasContentDescription("Back") and
-                hasAnyAncestor(hasTestTag("connector-permissions-screen")),
+            hasContentDescription("Back") and inTag("connector-permissions-screen"),
         )
 
     private fun directoryPermissionRow(
@@ -196,10 +192,8 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
     ): SemanticsNodeInteraction {
         openConnectorsHub()
         val entry = "connector-$slug"
-        waitAnyTag(entry)
-        tag(entry).performClick()
-        waitAnyText("Permissions")
-        return text("Permissions").performScrollTo()
+        awaitAnyMatch(hasTestTag(entry)).performClick()
+        return awaitAnyMatch(hasText("Permissions")).performScrollTo()
     }
 
     private fun waitAnyTag(name: String) = waitAny(hasTestTag(name))

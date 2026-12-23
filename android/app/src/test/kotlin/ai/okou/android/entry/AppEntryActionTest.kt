@@ -2,7 +2,6 @@ package ai.okou.android.entry
 
 import ai.okou.android.MainActivity
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.core.ui.R as UiR
 import android.app.PendingIntent
 import android.content.ComponentName
@@ -12,11 +11,7 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.test.core.app.ApplicationProvider
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -25,7 +20,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS")
 class AppEntryActionTest {
     private val context: Context
         get() = ApplicationProvider.getApplicationContext()
@@ -249,7 +244,6 @@ class AppEntryActionTest {
                 } else {
                     launchedLegacy
                 }
-            assertNotNull(intent)
             assertEquals(expectedAction, intent?.action)
             assertEquals(ComponentName(service, MainActivity::class.java), intent?.component)
         }

@@ -5,7 +5,6 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.RecordingChatComposerService
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
 import ai.okou.android.assertDisplayed
@@ -15,7 +14,9 @@ import ai.okou.android.bounds
 import ai.okou.android.completeOnExit
 import ai.okou.android.connectors.MemberConfirmationCallback
 import ai.okou.android.connectors.MemberConfirmationForm
+import ai.okou.android.displayedBounds
 import ai.okou.android.focus
+import ai.okou.android.inTag
 import ai.okou.android.politeLiveRegion
 import ai.okou.android.press
 import ai.okou.android.resolvePalette
@@ -35,12 +36,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -69,14 +70,14 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
 internal abstract class ConversationActionCardTestFixture : ActivityComposeFixture() {
     private val store = ViewModelStore()
     protected val api = RecordingChatComposerService()
     protected val switches = MutableStateFlow(FeatureSwitchSnapshot())
     protected open val memberConfirmations: MemberConfirmationService? = null
-    protected val inCard = hasAnyAncestor(hasTestTag("elicitation-action-card"))
-    protected val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
+    protected val inCard = inTag("elicitation-action-card")
+    protected val inSheet = inTag("elicitation-action-sheet")
     protected val openableCard = hasTestTag("elicitation-action-card") and hasClickAction()
 
     @After fun dispose(): Unit = compose.runOnUiThread { store.clear() }
@@ -152,6 +153,11 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
         return cards
     }
 
+    protected fun awaitCardText(label: String): SemanticsNodeInteraction {
+        await(label)
+        return text(label)
+    }
+
     protected fun await(label: String) = await(hasText(label))
 
     protected fun await(matcher: SemanticsMatcher) =
@@ -222,16 +228,15 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         val grant = memberGrantRequest()
         withGatedRead(memberGrantForm(), grant) {
             await("Allow “Create a label” in Gmail?")
-            text("Allow “Create a label” in Gmail?").assertIsDisplayed()
-            text("Allow and continue").assertDoesNotExist()
+            assertDisplayed("Allow “Create a label” in Gmail?")
+            assertMissing("Allow and continue")
             compose.runOnIdle {
                 assertEquals(1, backend.reads.size)
                 assertEquals(0, backend.reverifyCount)
                 assertTrue(backend.answers.isEmpty())
             }
         }
-        await("Allow and continue")
-        text("Allow and continue").performClick()
+        awaitCardText("Allow and continue").performClick()
         await("Response submitted")
         compose.runOnIdle {
             assertEquals(1, backend.reverifyCount)
@@ -245,14 +250,12 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
     fun activationLoadsProviderContextAndSubmitsTheChoiceWithoutReverification() {
         withGatedRead(pendingMemberForm()) {
             awaitTag("elicitation-action-loading")
-            text("Submit").assertDoesNotExist()
+            assertMissing("Submit")
         }
         await("Share file?")
-        text("google-drive").assertIsDisplayed()
-        val contextBounds =
-            text("google-drive · share · user@example.com").assertIsDisplayed().bounds()
-        val messageBounds =
-            text("Share launch plan with team@example.com?").assertIsDisplayed().bounds()
+        assertDisplayed("google-drive")
+        val contextBounds = text("google-drive · share · user@example.com").displayedBounds()
+        val messageBounds = text("Share launch plan with team@example.com?").displayedBounds()
         assertTrue(contextBounds.bottom <= messageBounds.top)
         text("Submit").assertIsNotEnabled()
         text("Always allow this file").performClick()
@@ -307,7 +310,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         text("Always allow access to items owned by this person")
             .performScrollTo()
             .assertIsDisplayed()
-        text("Always allow").assertDoesNotExist()
+        assertMissing("Always allow")
         val permission =
             text("Always allow Okou to read email conversations")
                 .performScrollTo()
@@ -325,22 +328,18 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             MemberConfirmationCallback("Refused by the member.", refused = true)
         }
         render { ElicitationActionCard(request) }
-        await("Read email conversations")
         val title =
-            text("Read email conversations")
+            awaitCardText("Read email conversations")
                 .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
                 .bounds()
-        val account = text("Gmail · inbox@example.org").assertIsDisplayed().bounds()
-        val reason = text("Check the latest reply?").assertIsDisplayed().bounds()
+        val account = text("Gmail · inbox@example.org").displayedBounds()
+        val reason = text("Check the latest reply?").displayedBounds()
         assertEquals(title.left, account.left)
         assertEquals(title.left, reason.left)
         assertTrue(title.bottom <= account.top && account.bottom < reason.top)
         val once = text("Allow once").bounds()
         assertTrue(reason.bottom <= once.top)
-        assertMissing(
-            text("Always allow this tool"),
-            text("Always allow Okou to read email conversations"),
-        )
+        assertMissing("Always allow this tool", "Always allow Okou to read email conversations")
         val always = text("Always allow").assertIsDisplayed().assertIsEnabled().bounds()
         val deny = text("Don't allow")
         assertTrue(once.bottom <= always.top && always.bottom <= deny.bounds().top)
@@ -382,9 +381,9 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         val cards = render { ElicitationActionCard(request) }
         await("Couldn’t load this request.")
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        node(hasText("Couldn’t load this request.") and inCard, useUnmergedTree = true)
+        unmergedNode(hasText("Couldn’t load this request.") and inCard)
             .assertTextColor(colors.onSurfaceVariant)
-        text("Try again").assertDoesNotExist()
+        assertMissing("Try again")
         resync(cards) {
             backend.onRead = { _, _ ->
                 pendingMemberForm(memberPayload(fields = "", required = ""))
@@ -413,14 +412,13 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         await("Tell Okou I approved")
         tag("elicitation-action-sheet").assertDoesNotExist()
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        node(hasText("Couldn’t send the follow-up.") and inCard, useUnmergedTree = true)
+        unmergedNode(hasText("Couldn’t send the follow-up.") and inCard)
             .assertTextColor(colors.error)
-        assertMissing(text("Couldn’t submit your response. Try again."), text("Decline to answer"))
+        assertMissing("Couldn’t submit your response. Try again.", "Decline to answer")
         withHeldSend {
             text("Tell Okou I approved").performClick()
-            await("Sending…")
-            text("Sending…").assertIsNotEnabled()
-            text("Submitting…").assertDoesNotExist()
+            awaitCardText("Sending…").assertIsNotEnabled()
+            assertMissing("Submitting…")
         }
         await("Response submitted")
         compose.runOnIdle {
@@ -435,7 +433,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         backend.onRead = { _, _ -> answeredMemberForm("Saved refusal", refused = true) }
         render { ElicitationActionCard(request) }
         await("Tell Okou I declined")
-        assertMissing(text("Allow once"), text("Decline to answer"))
+        assertMissing("Allow once", "Decline to answer")
         text("Tell Okou I declined").performClick()
         await("Response submitted")
         compose.runOnIdle {
@@ -450,14 +448,13 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         val grant = memberGrantRequest()
         withGatedRead(memberGrantForm(), grant) {
             text("1 hour").performClick()
-            text("24 hours").assertIsDisplayed()
+            assertDisplayed("24 hours")
         }
         await("Allow and continue")
-        text("24 hours").performClick()
-        text("Allow and continue").performClick()
+        clickThrough("24 hours", "Allow and continue")
         awaitEnabled("Allow and continue")
-        text("24 hours").assertIsDisplayed()
-        text("Couldn’t submit your response. Try again.").assertDoesNotExist()
+        assertDisplayed("24 hours")
+        assertMissing("Couldn’t submit your response. Try again.")
         compose.runOnIdle {
             assertEquals(1, backend.reverifyCount)
             assertTrue(backend.answers.isEmpty())
@@ -482,8 +479,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         backend.onRead = { _, _ -> pendingMemberForm(payload) }
         backend.onAnswer = { _, _, _, _ -> throw ApiFailure.Network(IOException("response lost")) }
         render { ElicitationActionCard(request) }
-        await("Submit")
-        text("Submit").performClick()
+        awaitCardText("Submit").performClick()
         await("Couldn’t submit your response. Try again.")
         backend.onRead = { _, _ -> answeredMemberForm("Recovered approval", false, payload) }
         text("Submit").performClick()
@@ -511,8 +507,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
         render(fontScale = 2f) { ElicitationActionCard(request) }
         val rootWidth = compose.onRoot().bounds().right
-        await("Tell Okou I approved")
-        val notifyBounds = text("Tell Okou I approved").assertIsDisplayed().bounds()
+        val notifyBounds = awaitCardText("Tell Okou I approved").displayedBounds()
         assertTrue(notifyBounds.right <= rootWidth)
     }
 
@@ -532,8 +527,6 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
 
 internal class ConversationOptionsCardTest : ConversationActionCardTestFixture() {
     private fun awaitConfirmEnabled() = await(hasTestTag("options-action-confirm") and isEnabled())
-
-    private fun subText(value: String) = text(value, substring = true)
 
     private fun renderOptions(
         request: OptionsActionRequest = optionsFixtureRequest(),
@@ -581,16 +574,16 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         assertDisplayed(
             text("Choose outreach angle"),
             text("Variables can be refined after confirming."),
-            subText("name"),
-            subText("{{kept_in_code}}"),
+            partialText("name"),
+            partialText("{{kept_in_code}}"),
         )
-        subText("{{name}}").assertDoesNotExist()
+        partialText("{{name}}").assertDoesNotExist()
         tag("options-action-selector").performClick()
         await("Opens with mutual context")
-        text("Short value proposition for busy leads").assertIsDisplayed()
+        assertDisplayed("Short value proposition for busy leads")
         text("Warm intro").performClick()
         await(hasText("first_name", substring = true))
-        subText("topic").assertIsDisplayed()
+        partialText("topic").assertIsDisplayed()
         tag("options-action-prefill").performClick()
         compose.runOnIdle {
             assertEquals(listOf("Tweak Warm intro to sound more casual"), prefilled)
@@ -613,16 +606,16 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
             tag("options-action-selector"),
             tag("options-action-prefill"),
             tag("options-action-note"),
-            subText("{{recipient}}"),
-            subText("{{company}}"),
+            partialText("{{recipient}}"),
+            partialText("{{company}}"),
         )
         assertDisplayed(
-            subText("<b>Literal</b>"),
-            subText("recipient"),
-            subText("{{   }}"),
-            subText("{{in_code}}"),
-            subText("<div>Block "),
-            subText("company"),
+            partialText("<b>Literal</b>"),
+            partialText("recipient"),
+            partialText("{{   }}"),
+            partialText("{{in_code}}"),
+            partialText("<div>Block "),
+            partialText("company"),
         )
     }
 
@@ -632,8 +625,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         renderOptions(options)
         awaitConfirmEnabled()
         tag("options-action-selector").performClick()
-        await("Warm intro")
-        text("Warm intro").performClick()
+        awaitCardText("Warm intro").performClick()
         tag("options-action-confirm").performClick()
         awaitTag("options-action-confirmed")
         tag("options-action-confirmed").assert(hasText("Warm intro")).assert(politeLiveRegion)
@@ -656,8 +648,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         renderOptions()
         awaitConfirmEnabled()
         tag("options-action-confirm").performClick()
-        await("Couldn’t submit your selection. Try again.")
-        text("Couldn’t submit your selection. Try again.").assert(politeLiveRegion)
+        awaitCardText("Couldn’t submit your selection. Try again.").assert(politeLiveRegion)
         tag("options-action-confirm").assertIsEnabled()
         shouldFail = false
         tag("options-action-confirm").performClick()
@@ -669,8 +660,8 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
     fun readFailureShowsNoteWhileKeepingControlsUsable() {
         api.observe = { _, _ -> throw httpError(503, retryAfter = 0) }
         renderOptions()
-        await("Couldn’t check this request. You can still submit.")
-        text("Couldn’t check this request. You can still submit.").assert(politeLiveRegion)
+
+        awaitCardText("Couldn’t check this request. You can still submit.").assert(politeLiveRegion)
         tag("options-action-confirm").assertIsEnabled()
         tag("options-action-prefill").assertIsEnabled()
     }
@@ -738,9 +729,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         val cardBounds = tag("options-action-card").bounds()
         fun buttonBounds(testTag: String) =
             node(
-                    hasTestTag(testTag) and
-                        hasClickAction() and
-                        hasAnyAncestor(hasTestTag("options-action-card")),
+                    hasTestTag(testTag) and hasClickAction() and inTag("options-action-card"),
                 )
                 .bounds()
         val confirmBounds = buttonBounds("options-action-confirm")

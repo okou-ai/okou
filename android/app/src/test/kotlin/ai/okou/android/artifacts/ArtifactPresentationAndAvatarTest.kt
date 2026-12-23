@@ -4,6 +4,7 @@ import ai.okou.android.ActivityFileFixture
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ContentReadFeedbackDelayMillis
+import ai.okou.android.LatchGate
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
@@ -15,9 +16,11 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.focus
 import ai.okou.android.httpStatusResponse
+import ai.okou.android.inTag
 import ai.okou.android.jsonResponse
 import ai.okou.android.own
 import ai.okou.android.politeLiveRegion
+import ai.okou.android.pressSystemBack
 import ai.okou.android.releaseLatches
 import ai.okou.android.runWithManualClock
 import ai.okou.android.setOkouContent
@@ -70,7 +73,6 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performClick
@@ -91,8 +93,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.pdf.PdfPasswordException
 import androidx.pdf.view.PdfView
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -100,12 +100,6 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -144,7 +138,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 }
             }
             tag("artifact_preview_surface").assertIsDisplayed()
-            tag("artifact_video_play_overlay", useUnmergedTree = true).assertIsDisplayed()
+            unmergedTag("artifact_video_play_overlay").assertIsDisplayed()
             desc("Play").assertIsDisplayed().performClick()
             waitAny(hasContentDescription("Pause"), 5_000)
         }
@@ -343,26 +337,25 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
 
     private fun verifySequencePresentationInFlightAccessLoss(moveFocus: Boolean) =
         withSlidesFixture(nonTouchMode = true, includeImage = true) { env ->
-            val refreshStarted = CountDownLatch(1)
-            val releaseRefresh = CountDownLatch(1)
-            releaseLatches(releaseRefresh) {
+            val refreshGate = LatchGate()
+            releaseLatches(refreshGate.release) {
                 compose.setContent { SlidesSequenceHost(env) }
                 val moreActions = waitForMoreActions()
                 clickOpenInBrowser()
                 denySlidesDetail(env.api, env.slides.id) {
-                    refreshStarted.countDown()
-                    check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                    refreshGate.hold(10)
                 }
                 env.lifecycle.setLifecycle(Lifecycle.State.STARTED)
                 compose.runOnIdle {
                     env.lifecycle.currentState = Lifecycle.State.RESUMED
                     env.model.pauseAndResume()
                 }
-                waitIdle(5_000) { refreshStarted.count == 0L }
+                waitIdle(5_000) { refreshGate.started.count == 0L }
                 browserAction().assertIsFocused()
                 val back = desc("Back to artifacts")
                 if (moveFocus) back.requestFocusAndAssert()
-                releaseRefresh.countDown()
+
+                refreshGate.release.countDown()
                 waitForPreview(env.model, env.slides.id) { it.problem == ArtifactProblem.Denied }
                 assertDeniedState(moreActions)
                 if (moveFocus) {
@@ -656,10 +649,10 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             waitExists(hasText("Paragraph 01", substring = true), 5_000)
             val preview = tag("artifact_preview")
             val paneWidth = preview.bounds().width
-            text("Workspace list item").assertIsDisplayed()
+            assertDisplayed("Workspace list item")
             val verticalScroll =
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
-            val scrollable = node(verticalScroll and hasAnyAncestor(hasTestTag("artifact_preview")))
+            val scrollable = node(verticalScroll and inTag("artifact_preview"))
             fun scrollOffset(): Float =
                 scrollable
                     .fetchSemanticsNode()
@@ -671,7 +664,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             val beforeExpand = scrollOffset()
             assertTrue("Expected document to scroll before expand", beforeExpand > 0f)
             expandPreview(preview, paneWidth)
-            text("Workspace list item").assertDoesNotExist()
+            assertMissing("Workspace list item")
             assertEquals(beforeExpand, scrollOffset(), 1f)
             scrollable.performSemanticsAction(SemanticsActions.ScrollBy) {
                 assertTrue(it(0f, 300f))
@@ -682,7 +675,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 expandedOffset > beforeExpand,
             )
             collapsePreview(preview, paneWidth)
-            text("Workspace list item").assertIsDisplayed()
+            assertDisplayed("Workspace list item")
             assertEquals(expandedOffset, scrollOffset(), 1f)
         }
 
@@ -730,12 +723,12 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             tag("artifact_pdf_password_input").performTextInput("open-sesame")
             text("Unlock").performClick()
             waitTag("artifact_pdf_surface", 5_000)
-            text("Password required").assertDoesNotExist()
+            assertMissing("Password required")
             val preview = tag("artifact_preview")
             val paneWidth = preview.bounds().width
             val initialPdfView = checkNotNull(activePdfView())
             fun assertPdfIntact() {
-                text("Password required").assertDoesNotExist()
+                assertMissing("Password required")
                 assertEquals(1, openCount.get())
                 assertEquals(0, handle.closeCount.get())
                 assertSame(initialPdfView, activePdfView())
@@ -782,7 +775,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 }
                 expandPreview(preview, paneWidth)
                 assertPlayerIntact()
-                pressBack()
+
+                compose.pressSystemBack()
                 desc("Expand preview").assertIsDisplayed()
                 assertEquals(0, onBackCount)
                 assertEquals(paneWidth, preview.bounds().width)
@@ -805,7 +799,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     assertEquals(120, initialWebView.scrollY)
                     initialWebView.scrollTo(0, 240)
                 }
-                pressBack()
+
+                compose.pressSystemBack()
                 desc("Expand preview").assertIsDisplayed()
                 assertEquals(0, onBackCount)
                 assertEquals(paneWidth, preview.bounds().width)
@@ -813,7 +808,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     assertSame(initialWebView, activeWebView())
                     assertEquals(240, initialWebView.scrollY)
                 }
-                pressBack()
+
+                compose.pressSystemBack()
                 assertEquals(1, onBackCount)
             }
         }
@@ -970,16 +966,12 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
 
     private fun assertDeniedState(moreActions: SemanticsNodeInteraction) {
         moreActions.assertDoesNotExist()
-        text("You don’t have access to this artifact").assertIsDisplayed()
+        assertDisplayed("You don’t have access to this artifact")
     }
 
     private fun SemanticsNodeInteraction.requestFocusAndAssert() {
         focus()
         assertIsFocused()
-    }
-
-    private fun pressBack() = compose.runOnIdle {
-        compose.activity.onBackPressedDispatcher.onBackPressed()
     }
 
     private fun WebView.finishPageLoad(url: String, commitVisible: Boolean = true) {
@@ -1002,11 +994,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     }
 
     private fun waitForMoreActions(): SemanticsNodeInteraction {
-        val matcher =
-            hasContentDescription("More actions") and
-                hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
-        waitAny(matcher, 5_000)
-        return node(matcher)
+        val matcher = hasContentDescription("More actions") and inTag("artifact_image_toolbar")
+        return awaitAnyMatch(matcher, 5_000)
     }
 
     private fun browserAction() =

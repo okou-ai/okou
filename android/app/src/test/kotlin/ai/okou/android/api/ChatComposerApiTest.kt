@@ -18,10 +18,10 @@ import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.plainText
 import ai.okou.android.completedEventWire
 import ai.okou.android.historyEventWire
+import ai.okou.android.runComposerApiTest
 import java.io.RandomAccessFile
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -40,8 +40,8 @@ class ChatComposerApiTest {
     @get:Rule val files = TemporaryFolder()
 
     @Test
-    fun directAndMultipartUploadsUseCanonicalCompletionWithoutSigningApiCredentials() = runTest {
-        ComposerApiFixture().use { fixture ->
+    fun directAndMultipartUploadsUseCanonicalCompletionWithoutSigningApiCredentials() =
+        runComposerApiTest { fixture ->
             val requests = CopyOnWriteArrayList<RecordedRequest>()
             val id = UUID.randomUUID().toString()
             val artifact = "/artifacts/de14229e13894503b4f8bb96d59656d6.bin"
@@ -126,11 +126,10 @@ class ChatComposerApiTest {
                 requests.map { it.requestUrl!!.encodedPath },
             )
         }
-    }
 
     @Test
-    fun realtimeDraftPutPreservesTheSignedSnapshotAndReturnsTheReceipt() = runTest {
-        ComposerApiFixture().use { fixture ->
+    fun realtimeDraftPutPreservesTheSignedSnapshotAndReturnsTheReceipt() =
+        runComposerApiTest { fixture ->
             val sync =
                 Json.parseToJsonElement(
                         """{"epoch":3,"revision":4,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}""",
@@ -158,11 +157,10 @@ class ChatComposerApiTest {
                 assertEquals(body, writes.last())
             }
         }
-    }
 
     @Test
-    fun canonicalDraftsRoundTripBothTargetsAndAcceptActualEmpty204Responses() = runTest {
-        ComposerApiFixture().use { fixture ->
+    fun canonicalDraftsRoundTripBothTargetsAndAcceptActualEmpty204Responses() =
+        runComposerApiTest { fixture ->
             val targets = listOf(ServerDraftTarget(), ServerDraftTarget(CHAT_PERSONAL))
             for (target in targets) {
                 assertEquals("", fixture.service.composerDraft(target).plainText())
@@ -198,7 +196,6 @@ class ChatComposerApiTest {
                 }
             }
         }
-    }
 
     private fun input(thread: String, text: String = "你好 👋\n**verbatim**") =
         Json.decodeFromJsonElement<SendRequestVariant1>(
@@ -233,8 +230,8 @@ class ChatComposerApiTest {
     }
 
     @Test
-    fun batchAndPerThreadHistoryShareAcceptedInputsAndContinueTheSameCursor() = runTest {
-        ComposerApiFixture().use { fixture ->
+    fun batchAndPerThreadHistoryShareAcceptedInputsAndContinueTheSameCursor() =
+        runComposerApiTest { fixture ->
             val thread = createNewThread(fixture)
             val cold =
                 listOf(CHAT_PERSONAL, CHAT_IN_PROJECT, thread).associateWith { HistoryCursor() }
@@ -279,11 +276,10 @@ class ChatComposerApiTest {
             }
             assertCaughtUp(fixture, tails)
         }
-    }
 
     @Test
-    fun createdAndSeededHistoryStayConsistentAcrossCatchUpAndEventRows() = runTest {
-        ComposerApiFixture(simulateHistory = false).use { fixture ->
+    fun createdAndSeededHistoryStayConsistentAcrossCatchUpAndEventRows() =
+        runComposerApiTest(simulateHistory = false) { fixture ->
             val simulated = createNewThread(fixture)
             val seeded = createNewThread(fixture)
             val sent = input(simulated, "Created without simulated existing history")
@@ -342,11 +338,10 @@ class ChatComposerApiTest {
                 fixture.service.browserSessions.read(seeded).status,
             )
         }
-    }
 
     @Test
-    fun installedCreateAndSendUse201CanonicalDefaultsAndOriginalInputStatus() = runTest {
-        ComposerApiFixture().use { fixture ->
+    fun installedCreateAndSendUse201CanonicalDefaultsAndOriginalInputStatus() =
+        runComposerApiTest { fixture ->
             assertTrue(fixture.service.newChatReady())
             val thread = UUID.randomUUID().toString()
             val created =
@@ -377,17 +372,15 @@ class ChatComposerApiTest {
                 fixture.requests.all { it.getHeader("Authorization") == "Bearer fixture-token" },
             )
         }
-    }
 
     @Test
-    fun disconnectedAcceptanceIsObservedWithoutAutomaticPostReplay() = runTest {
-        ComposerApiFixture().use { fixture ->
+    fun disconnectedAcceptanceIsObservedWithoutAutomaticPostReplay() =
+        runComposerApiTest { fixture ->
             fixture.disconnectSend = true
             val request = input(CHAT_PERSONAL)
-            try {
+            expectFailure<ApiFailure.Network>("Response should disconnect") {
                 fixture.service.sendInput(request)
-                fail("Response should disconnect")
-            } catch (_: ApiFailure.Network) {}
+            }
             assertEquals(1, fixture.inputs.size)
             assertEquals(1, fixture.requests.count { it.method == "POST" })
             assertEquals(
@@ -401,11 +394,10 @@ class ChatComposerApiTest {
             assertEquals(1, fixture.inputs.size)
             assertEquals(2, fixture.requests.count { it.method == "POST" })
         }
-    }
 
     @Test
-    fun unavailableStatusAndRejectedInputRemainDifferentCanonicalObservations() = runTest {
-        ComposerApiFixture().use { fixture ->
+    fun unavailableStatusAndRejectedInputRemainDifferentCanonicalObservations() =
+        runComposerApiTest { fixture ->
             val request = input(CHAT_PERSONAL)
             assertNull(
                 fixture.service
@@ -435,5 +427,4 @@ class ChatComposerApiTest {
                 assertEquals(expected, observed.disposition)
             }
         }
-    }
 }

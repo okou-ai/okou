@@ -4,9 +4,7 @@ import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -16,6 +14,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
@@ -24,7 +23,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -57,8 +55,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
             else jsonResponse(JsonObject(body + ("runId" to JsonPrimitive(HISTORY_RUN))).toString())
         }
         app.responseGate.countDown()
-        awaitText("Personal chat")
-        text("Personal chat").performClick()
+        awaitAnyMatch(hasText("Personal chat")).performClick()
         awaitText(USAGE_REPLY)
     }
 
@@ -73,7 +70,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
         open()
         val target = "$path/$HISTORY_RUN"
         app.fixture.interceptCommandPath(target, "DELETE") { MockResponse().setResponseCode(204) }
-        val saving = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Saving…")
+        val saving = stateDesc("Saving…")
         val selected = resolvePalette(OkouColorPalette.DEFAULT, dark = false).secondaryContainer
         fun change(removing: Boolean) {
             val before = if (removing) isOn() else isOff()
@@ -144,18 +141,16 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun restoredVoteSurvivesDismissalAndRejectedSubmissionThenCanBeChangedAndRemoved() {
-        val read = CountDownLatch(1)
-        val release = CountDownLatch(1)
+        val readGate = LatchGate()
         app.fixture.interceptCommandPath(path, "GET") {
-            read.countDown()
-            check(release.await(15, TimeUnit.SECONDS))
+            readGate.hold(15)
             jsonResponse(
                 """{"feedback":[{"runId":"$HISTORY_RUN","rating":"up","reasons":[],"comment":""}]}""",
             )
         }
-        releaseLatchesResult(release) {
+        releaseLatchesResult(readGate.release) {
             open(rejectFirst = true)
-            waitMainIdle { read.count == 0L }
+            waitMainIdle { readGate.started.count == 0L }
             text(USAGE_REPLY).assertIsDisplayed()
             val up = node(good).assertIsNotEnabled().captureToImage().toPixelMap()
             assertTrue(
@@ -164,15 +159,13 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
         }
         waitExists(good and isOn())
         openForm()
-        text("Other").performClick()
-        text("Cancel").performClick()
+        clickThrough("Other", "Cancel")
         waitGone(sheet)
         node(good and isOn()).assertIsDisplayed()
         assertTrue(writes.isEmpty())
 
         openForm()
-        text("Incomplete content").performClick()
-        text("Other").performClick()
+        clickThrough("Incomplete content", "Other")
         node(comment).performTextInput("Keep the checklist.")
         val submit = text("Submit feedback")
         submit.performClick()

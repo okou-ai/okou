@@ -279,7 +279,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val workflowOverlay = ComposerWorkflowOverlay()
         fixture.setHistoryEvents(CHAT_IN_PROJECT, promptEvents(1..12, CHAT_IN_PROJECT))
         val model = openConversation(CHAT_IN_PROJECT, feedback, workflowOverlay)
-        text("Prompt number 12").assertIsDisplayed()
+        assertDisplayed("Prompt number 12")
         assertNoReadingFade()
         assertMissing(tag("conversation_jump"))
         val conversation = tag("conversation")
@@ -396,7 +396,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         )
         openNoticeRoute()
         val notice = tag("conversation_model_change").assertIsDisplayed()
-        text("Model: Gemini 4 Carbon").assertIsDisplayed()
+        assertDisplayed("Model: Gemini 4 Carbon")
         val source = tag("trigger_source_${scrollEventId(4)}")
         val bubble = tag("message_body_${scrollEventId(4)}")
         val previous = tag("message_${scrollEventId(2)}")
@@ -408,7 +408,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         assertEquals(24.dp, noticeBounds.top - actionBounds.bottom)
         assertEquals(8.dp, sourceBounds.top - noticeBounds.bottom)
         assertEquals(8.dp, bubble.bounds().top - sourceBounds.bottom)
-        text("Input 4").assertIsDisplayed()
+        assertDisplayed("Input 4")
         assertMissing(text("next-model", substring = false))
     }
 
@@ -421,7 +421,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val prompt = text("Input 1").bounds()
         text("Choose model").performClick()
         compose.waitUntil("model save entered HTTP fixture", 5_000) { saves.get() == 1 }
-        text("Gemini 4 Carbon", substring = true).assertDoesNotExist()
+        partialText("Gemini 4 Carbon").assertDoesNotExist()
         assertEquals(prompt, text("Input 1").bounds())
         releaseSave.countDown()
         waitIdle("model write rolled back") {
@@ -429,7 +429,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                 ?.failures
                 ?.isNotEmpty() == true
         }
-        text("Gemini 4 Carbon", substring = true).assertDoesNotExist()
+        partialText("Gemini 4 Carbon").assertDoesNotExist()
         assertEquals(prompt, text("Input 1").bounds())
         assertEquals(
             "Input 1",
@@ -442,7 +442,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
     fun longModelLabelStaysOnOneLineInTheNarrowTranscriptAtDoubleFontScale() {
         fixture.setChatHistory(input(1, "one", "auto"), input(2, "two", "next-model"))
         openNoticeRoute(fontScale = 2f)
-        val layout = text("Model: Gemini 4 Carbon", useUnmergedTree = true).textLayoutResult()
+        val layout = unmergedText("Model: Gemini 4 Carbon").textLayoutResult()
         assertEquals(1, layout.lineCount)
         val row = tag("conversation_model_change").bounds()
         val viewport = tag("conversation").bounds()

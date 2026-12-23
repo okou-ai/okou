@@ -20,7 +20,7 @@ class ConversationModelChangesTest {
     @Test
     fun modelAndSpeedChangesBelongToDistinctRunsRatherThanSteersOrQueuedInputs() {
         val history =
-            transcript(
+            projectEvents(
                 input(1, "one", "auto"),
                 input(2, "two", "okou-1.0"),
                 input(3, "two", "steer-must-not-replace-capture"),
@@ -52,7 +52,7 @@ class ConversationModelChangesTest {
     @Test
     fun missingHistoricalAnnotationBreaksComparisonAndRejectedInputsDoNotChangeIt() {
         val history =
-            transcript(
+            projectEvents(
                 input(1, "one", "original"),
                 input(2, "two", null),
                 input(3, "three", "next"),
@@ -80,7 +80,7 @@ class ConversationModelChangesTest {
     fun claimedReplacementAddsOnlyTheConfirmedNotice() {
         val queued = input(2, null, null)
         val first = input(1, "one", "original")
-        assertTrue(transcript(first, queued).messages.all { it.modelChange == null })
+        assertTrue(projectEvents(first, queued).messages.all { it.modelChange == null })
         val claimed =
             testHistoryEvent(
                 "event-3",
@@ -90,7 +90,7 @@ class ConversationModelChangesTest {
                 revoke = queued.id,
                 payload = payload(3, "confirmed", null),
             )
-        val history = transcript(first, queued, claimed)
+        val history = projectEvents(first, queued, claimed)
         assertEquals(listOf(first.id, claimed.id), history.messages.map { it.id })
         assertEquals("confirmed", history.messages.last().modelChange?.selection?.selectedModel)
         assertEquals("confirmed", history.messages.last().runModel?.selectedModel)
@@ -139,7 +139,7 @@ class ConversationModelChangesTest {
                 """{"type":"template","titleSnapshot":"Template","template":{"type":"document","selection":{"documentTemplateId":"memo"}}}""",
                 """{"type":"project","projectId":"$CHAT_PERSONAL","nameSnapshot":"Project"}""",
             )
-        val message = transcript(event).messages.single()
+        val message = projectEvents(event).messages.single()
         assertEquals(
             listOf(
                 HistoryBlockKind.Text,
@@ -171,7 +171,7 @@ class ConversationModelChangesTest {
                 "ffffffff-ffff-ffff-ffff-ffffffffffff",
             )
         for (id in ids) {
-            val message = transcript(promptEvent(artifactPart(" ", id))).messages.single()
+            val message = projectEvents(promptEvent(artifactPart(" ", id))).messages.single()
             assertEquals(HistoryBlockKind.Reference, message.blocks.single().kind)
             assertEquals(" ", message.blocks.single().title)
             assertEquals(true, message.visibleInConversation())
@@ -193,7 +193,7 @@ class ConversationModelChangesTest {
             )
         for (part in malformed) {
             val event = promptEvent(part)
-            val block = transcript(event).messages.single().blocks.single()
+            val block = projectEvents(event).messages.single().blocks.single()
             assertEquals(part, HistoryBlockKind.Unsupported, block.kind)
             assertEquals(Json.parseToJsonElement(part).toString(), block.text)
             assertEquals(
@@ -209,7 +209,7 @@ class ConversationModelChangesTest {
         val feedback =
             """{"type":"feedback","quote":"Quoted passage","note":[{"type":"future_note","payload":{"keep":true}},$artifact]}"""
         val event = promptEvent(feedback)
-        val message = transcript(event).messages.single()
+        val message = projectEvents(event).messages.single()
         val block = message.blocks.single()
         assertEquals(HistoryBlockKind.Feedback, block.kind)
         assertEquals("Quoted passage", block.title)
@@ -232,7 +232,7 @@ class ConversationModelChangesTest {
             """{"type":"artifact","artifactId":"$ArtifactId","titleSnapshot":"Report","future":true}"""
         val feedback = """{"type":"feedback","quote":"Quote","note":[$artifact]}"""
         val event = promptEvent(future, feedback)
-        val blocks = transcript(event).messages.single().blocks
+        val blocks = projectEvents(event).messages.single().blocks
         assertEquals(HistoryBlockKind.Unsupported, blocks.first().kind)
         assertEquals(Json.parseToJsonElement(future).toString(), blocks.first().text)
         assertEquals(HistoryBlockKind.Feedback, blocks.last().kind)
@@ -272,7 +272,7 @@ class ConversationModelChangesTest {
                 type = "run.cancelled",
                 payload = """{"error":"Stopped by user"}""",
             )
-        val result = transcript(input, rejected, stopped)
+        val result = projectEvents(input, rejected, stopped)
         assertEquals(listOf("rejected", HISTORY_LAST_EVENT), result.messages.map { it.id })
         assertTrue(result.messages.first().rejected)
         assertEquals(
@@ -281,7 +281,7 @@ class ConversationModelChangesTest {
         )
         assertEquals(HistoryExecution.Cancelled, result.execution)
         assertEquals("run.cancelled", result.messages.last().status)
-        val raw = transcript(input)
+        val raw = projectEvents(input)
         assertEquals(HistoryBlockKind.Unsupported, raw.messages.single().blocks.last().kind)
         assertTrue(raw.messages.single().blocks.last().text.contains("future"))
         val terminal =
@@ -298,11 +298,11 @@ class ConversationModelChangesTest {
                 payload =
                     """{"userMessage":{"version":1,"parts":[{"type":"text","text":"More budget"}]}}""",
             )
-        val content = transcript(budget, terminal)
+        val content = projectEvents(budget, terminal)
         assertEquals(listOf("Final answer"), content.messages.flatMap { it.blocks }.map { it.text })
         val usage =
             testHistoryEvent(type = "usage.recorded", payload = """{"usage":{"futureMetric":5}}""")
-        val usageOnly = transcript(usage)
+        val usageOnly = projectEvents(usage)
         assertTrue(usageOnly.messages.isEmpty())
         assertEquals(setOf(usage.id), usageOnly.persistedIds)
         assertTrue(usage.archiveJson().contains("\"futureMetric\":5"))
@@ -409,9 +409,6 @@ class ConversationModelChangesTest {
                     "}"
         return """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Input $seq"}$annotation]}}"""
     }
-
-    private fun transcript(vararg rows: HistoryEvent): HistoryTranscript =
-        projectEvents(rows.toList())
 }
 
 private const val ArtifactId = "12345678-1234-4234-8234-123456789abc"

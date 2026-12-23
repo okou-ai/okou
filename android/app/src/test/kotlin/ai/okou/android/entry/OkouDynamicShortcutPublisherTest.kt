@@ -5,8 +5,8 @@ import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ConfirmedProject
-import ai.okou.android.chat.ProjectListUiState
 import ai.okou.android.releaseLatches
+import ai.okou.android.settleAfter
 import ai.okou.android.testConfirmedChat
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -22,7 +22,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -227,7 +226,7 @@ class OkouDynamicShortcutPublisherTest {
                 homeSurfaceChat("t3", "10:00:00", title = "Third"),
             )
 
-        publisher.publish(identity, ChatListUiState(threads = threads, confirmedAt = null))
+        publisher.publish(identity, ChatListUiState(threads = threads))
         assertEquals(0, store.publishCalls.size)
         assertEquals(0, store.clearCount)
 
@@ -235,7 +234,6 @@ class OkouDynamicShortcutPublisherTest {
             ChatListUiState(
                 threads = threads,
                 confirmedAt = 1_000L,
-                projectList = ProjectListUiState(),
                 indicators = Indicators(emptyMap(), emptyMap()),
             )
         publisher.publish(identity, confirmed)
@@ -270,7 +268,7 @@ class OkouDynamicShortcutPublisherTest {
         val store = RecordingDynamicShortcutStore()
         val publisher = publisher(store)
         val nonEmpty = confirmedThread("t1", "Alpha")
-        val empty = ChatListUiState(threads = emptyList(), confirmedAt = 2_000L)
+        val empty = ChatListUiState(confirmedAt = 2_000L)
 
         publisher.publish(identity, nonEmpty)
         publisher.publish(identity, empty)
@@ -407,8 +405,7 @@ class OkouDynamicShortcutPublisherTest {
         val owner2 = Any()
         try {
             sync.update(owner1, HomeScreenSource.Clear)
-            sync.update(owner1, HomeScreenSource.Hold)
-            advanceUntilIdle()
+            settleAfter { sync.update(owner1, HomeScreenSource.Hold) }
             assertEquals(1, store.clearCount)
             assertTrue(store.persisted.isEmpty())
 
@@ -417,21 +414,18 @@ class OkouDynamicShortcutPublisherTest {
             assertEquals(1, store.persisted.size)
 
             sync.update(owner1, HomeScreenSource.Clear)
-            sync.update(owner1, HomeScreenSource.Active(identity))
-            advanceUntilIdle()
+            settleAfter { sync.update(owner1, HomeScreenSource.Active(identity)) }
             assertEquals(2, store.clearCount)
             assertTrue(store.persisted.isEmpty())
 
             // Re-publish org-a, hand ownership to owner2 on org-b, and detach stale owner1 before
             // dispatch: owner2's Active(org-b) must survive and clear mismatched org-a shortcuts.
             publisher.publish(identity, confirmed)
-            sync.update(owner1, HomeScreenSource.Active(identity))
-            advanceUntilIdle()
+            settleAfter { sync.update(owner1, HomeScreenSource.Active(identity)) }
             assertEquals(1, store.persisted.size)
 
             sync.update(owner2, HomeScreenSource.Active(identity.copy(workspaceId = "org-b")))
-            sync.detach(owner1)
-            advanceUntilIdle()
+            settleAfter { sync.detach(owner1) }
             assertEquals(3, store.clearCount)
             assertTrue(store.persisted.isEmpty())
         } finally {

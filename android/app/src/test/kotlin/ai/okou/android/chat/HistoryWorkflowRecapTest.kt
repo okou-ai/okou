@@ -1,17 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.WORKFLOW_SHARED
 import ai.okou.android.testHistoryEvent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 private const val IdField = "\"workflowId\":\"$WORKFLOW_RELEASE\","
@@ -26,15 +21,6 @@ internal fun recapEvent(seq: Long, content: String = fence(Snapshot), run: Strin
         seq,
         run = run,
         payload = """{"content":${JsonPrimitive(content)}}""",
-    )
-
-internal fun recapHistory(vararg rows: HistoryEvent) =
-    projectHistory(
-        HistoryCheckpoint(
-            CHAT_PERSONAL,
-            rows.toList(),
-            HistoryCursor(rows.last().id, rows.last().seqId),
-        ),
     )
 
 class HistoryWorkflowRecapTest {
@@ -72,7 +58,7 @@ class HistoryWorkflowRecapTest {
                 message.replace("A-->B", "图".repeat(5500)),
             )
         for (text in invalid) {
-            val block = recapHistory(recapEvent(1, text)).messages.single().blocks.single()
+            val block = projectEvents(recapEvent(1, text)).messages.single().blocks.single()
             assertEquals(text.take(120), HistoryBlockKind.Text, block.kind)
             assertEquals(text, block.text)
         }
@@ -125,7 +111,7 @@ class HistoryWorkflowRecapTest {
                 type = "run.completed",
                 payload = """{"content":$content}""",
             )
-        val messages = recapHistory(user, completion).messages
+        val messages = projectEvents(user, completion).messages
         assertEquals(listOf(HistoryRole.User, HistoryRole.Assistant), messages.map { it.role })
         assertTrue(messages.all { it.blocks.single().kind == HistoryBlockKind.Text })
     }
@@ -142,7 +128,7 @@ class HistoryWorkflowRecapTest {
             )
         val anonymous = fence(Snapshot.replace(IdField, ""))
         val history =
-            recapHistory(
+            projectEvents(
                 recapEvent(1, run = "earlier"),
                 recapEvent(2),
                 steer,
@@ -187,7 +173,7 @@ class HistoryWorkflowRecapTest {
         val text = recapEvent(3, "Preparing")
         val latest = recapEvent(4)
         val done = testHistoryEvent("end", 5, type = "run.completed", payload = "null")
-        val history = recapHistory(first, revised, text, latest, done)
+        val history = projectEvents(first, revised, text, latest, done)
         val row = conversationTurns(history.messages, emptySet()).messages.single()
         assertEquals(first.id, row.key)
         assertFalse(row.includes(first.id))
@@ -200,7 +186,7 @@ class HistoryWorkflowRecapTest {
     @Test
     fun copyReplyIncludesTheSavedCardAndConfirmationButNotWorkHistory() = runTest {
         val history =
-            recapHistory(
+            projectEvents(
                 recapEvent(1, "Preparing"),
                 recapEvent(2),
                 recapEvent(3, "Saved as a **private** workflow"),
@@ -226,7 +212,7 @@ class HistoryWorkflowRecapTest {
 
     @Test
     fun earlierCardStaysOutOfShareSelectionWhileTheRunIsReplying() {
-        val history = recapHistory(recapEvent(1), recapEvent(2, "Working"))
+        val history = projectEvents(recapEvent(1), recapEvent(2, "Working"))
         assertTrue(conversationShareRows(history).isEmpty())
     }
 
@@ -234,7 +220,7 @@ class HistoryWorkflowRecapTest {
     fun findAndCopyUseSavedLabelsWithoutIdsDiagramOrSupersededContent() = runTest {
         val rows =
             listOf(recapEvent(1, fence(Snapshot.replace("Notify", "Obsolete"))), recapEvent(2))
-        val transcript = recapHistory(*rows.toTypedArray())
+        val transcript = projectEvents(*rows.toTypedArray())
         val message = transcript.messages.single()
         val copy = listOf(message).copyText("Image", null, null)
         assertEquals(

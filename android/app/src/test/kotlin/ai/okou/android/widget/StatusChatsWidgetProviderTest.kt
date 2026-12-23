@@ -36,11 +36,7 @@ import java.util.TimeZone
 import kotlin.math.roundToInt
 import kotlinx.coroutines.runBlocking
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -49,7 +45,7 @@ import org.robolectric.annotation.Config
 import org.xmlpull.v1.XmlPullParser
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS")
 class StatusChatsWidgetProviderTest {
     private val app: TestOkouApplication
         get() = ApplicationProvider.getApplicationContext()
@@ -59,32 +55,28 @@ class StatusChatsWidgetProviderTest {
         app.widgetSnapshotStoreOverride = null
     }
 
+    private fun row(
+        threadId: String,
+        title: String,
+        minutesAgo: Int,
+        state: WidgetChatState = WidgetChatState.Idle,
+        hasDraft: Boolean = false,
+    ) = WidgetChatRow(threadId, title, state, hasDraft, NOW_MILLIS - minutesAgo * 60_000L)
+
     private fun sampleSnapshot(
         unreadCount: Int = 1,
         workingCount: Int = 1,
         chats: List<WidgetChatRow> =
             listOf(
-                WidgetChatRow(
-                    threadId = THREAD_1,
-                    title = "Launch readiness review",
-                    state = WidgetChatState.Unread,
+                row(
+                    THREAD_1,
+                    "Launch readiness review",
+                    1,
+                    WidgetChatState.Unread,
                     hasDraft = true,
-                    sortAtMillis = NOW_MILLIS - 60_000L,
                 ),
-                WidgetChatRow(
-                    threadId = THREAD_2,
-                    title = "CI latency audit",
-                    state = WidgetChatState.Working,
-                    hasDraft = false,
-                    sortAtMillis = NOW_MILLIS - 120_000L,
-                ),
-                WidgetChatRow(
-                    threadId = THREAD_3,
-                    title = "Weekly roadmap",
-                    state = WidgetChatState.Idle,
-                    hasDraft = false,
-                    sortAtMillis = NOW_MILLIS - 300_000L,
-                ),
+                row(THREAD_2, "CI latency audit", 2, WidgetChatState.Working),
+                row(THREAD_3, "Weekly roadmap", 5),
             ),
     ): StatusChatsWidgetSnapshot =
         StatusChatsWidgetSnapshot(
@@ -102,13 +94,7 @@ class StatusChatsWidgetProviderTest {
             workingCount = 0,
             chats =
                 listOf(
-                    WidgetChatRow(
-                        threadId = THREAD_3,
-                        title = "Idle chat",
-                        state = WidgetChatState.Idle,
-                        hasDraft = false,
-                        sortAtMillis = NOW_MILLIS - 60_000L,
-                    ),
+                    row(THREAD_3, "Idle chat", 1),
                 ),
         )
 
@@ -140,6 +126,11 @@ class StatusChatsWidgetProviderTest {
 
     private fun View.textOf(id: Int): String = findViewById<TextView>(id).text.toString()
 
+    private fun View.assertLabel(id: Int, label: Int) = assertEquals(str(label), textOf(id))
+
+    private fun View.assertNewChat(id: Int) =
+        assertEquals(ACTION_ENTRY_NEW_CHAT, clickAndTakeIntent(findViewById(id)).action)
+
     private fun View.assertVisible(vararg ids: Int) = ids.forEach {
         assertEquals(View.VISIBLE, findViewById<View>(it).visibility)
     }
@@ -168,13 +159,10 @@ class StatusChatsWidgetProviderTest {
     fun signedOutLayoutShowsPlaceholderAndNoPrivateTitlesAtEverySize() {
         for (size in StatusChatsWidgetSize.entries) {
             val view = inflateStatus(size, snapshot = null)
-            assertEquals(
-                str(R.string.widget_signed_out_title),
-                view.textOf(R.id.widget_sc_signed_out_title),
-            )
-            assertEquals(
-                str(R.string.widget_signed_out_subtitle),
-                view.textOf(R.id.widget_sc_signed_out_subtitle),
+            view.assertLabel(R.id.widget_sc_signed_out_title, R.string.widget_signed_out_title)
+            view.assertLabel(
+                R.id.widget_sc_signed_out_subtitle,
+                R.string.widget_signed_out_subtitle,
             )
 
             val launched = clickAndTakeIntent(view.findViewById(R.id.widget_sc_open_app))
@@ -192,19 +180,10 @@ class StatusChatsWidgetProviderTest {
         assertEquals(THREAD_1, openLead.getStringExtra(EXTRA_ENTRY_THREAD_ID))
 
         val quietView = inflateStatus(StatusChatsWidgetSize.Size2x2, quietSnapshot())
-        assertEquals(
-            str(R.string.widget_nothing_running),
-            quietView.textOf(R.id.widget_sc_small_status),
-        )
-        assertEquals(
-            str(R.string.widget_prompt_placeholder),
-            quietView.textOf(R.id.widget_sc_small_title),
-        )
+        quietView.assertLabel(R.id.widget_sc_small_status, R.string.widget_nothing_running)
+        quietView.assertLabel(R.id.widget_sc_small_title, R.string.widget_prompt_placeholder)
         quietView.assertGone(R.id.widget_sc_small_meta)
-        assertEquals(
-            ACTION_ENTRY_NEW_CHAT,
-            clickAndTakeIntent(quietView.findViewById(R.id.widget_sc_root)).action,
-        )
+        quietView.assertNewChat(R.id.widget_sc_root)
     }
 
     @Test
@@ -235,16 +214,10 @@ class StatusChatsWidgetProviderTest {
             ComponentName(app, MainActivity::class.java),
             clickAndTakeIntent(busyView.findViewById(R.id.widget_sc_header)).component,
         )
-        assertEquals(
-            ACTION_ENTRY_NEW_CHAT,
-            clickAndTakeIntent(busyView.findViewById(R.id.widget_sc_new_chat)).action,
-        )
+        busyView.assertNewChat(R.id.widget_sc_new_chat)
 
         val quietView = inflateStatus(StatusChatsWidgetSize.SizeList, quietSnapshot())
-        assertEquals(
-            str(R.string.widget_prompt_placeholder),
-            quietView.textOf(R.id.widget_sc_header_title),
-        )
+        quietView.assertLabel(R.id.widget_sc_header_title, R.string.widget_prompt_placeholder)
         quietView.assertVisible(R.id.widget_sc_list)
         quietView.assertGone(R.id.widget_sc_header_time, R.id.widget_sc_empty)
 
@@ -255,10 +228,7 @@ class StatusChatsWidgetProviderTest {
             )
         emptyView.assertVisible(R.id.widget_sc_empty)
         emptyView.assertGone(R.id.widget_sc_list, R.id.widget_sc_header_time)
-        assertEquals(
-            ACTION_ENTRY_NEW_CHAT,
-            clickAndTakeIntent(emptyView.findViewById(R.id.widget_sc_empty)).action,
-        )
+        emptyView.assertNewChat(R.id.widget_sc_empty)
     }
 
     @Test

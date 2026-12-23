@@ -73,7 +73,6 @@ class ChatUpdatesModelTest {
         owner.foreground(false)
         owner.foreground(true)
         runStep { owner.foreground(true) }
-        assertEquals(1, observers.size)
         val old = observers.single()
         old(RealtimeSnapshot(RealtimePhase.Unavailable, 99, IOException("late")))
         assertEquals(RealtimePhase.Connecting, owner.phase.value)

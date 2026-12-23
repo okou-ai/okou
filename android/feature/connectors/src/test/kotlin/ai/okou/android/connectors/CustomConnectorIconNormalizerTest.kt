@@ -58,7 +58,6 @@ internal class CustomConnectorIconNormalizerTest {
     fun normalizesNonSquarePngAndJpegToCentered256PngDataUrl() {
         val pngBytes = encodeBitmap(width = 128, height = 64, format = Bitmap.CompressFormat.PNG)
         val pngResult = normalizeCustomConnectorIconBytes(pngBytes, "image/png")
-        assertTrue(pngResult is CustomConnectorIconResult.Success)
         val pngDataUrl = (pngResult as CustomConnectorIconResult.Success).dataUrl
         assertTrue(pngDataUrl.startsWith("data:image/png;base64,"))
         val decodedPng =
@@ -68,7 +67,6 @@ internal class CustomConnectorIconNormalizerTest {
 
         val jpegBytes = encodeBitmap(width = 640, height = 320, format = Bitmap.CompressFormat.JPEG)
         val jpegResult = normalizeCustomConnectorIconBytes(jpegBytes, "image/jpeg")
-        assertTrue(jpegResult is CustomConnectorIconResult.Success)
         val jpegDataUrl = (jpegResult as CustomConnectorIconResult.Success).dataUrl
         val decodedJpeg =
             Base64.getDecoder().decode(jpegDataUrl.removePrefix("data:image/png;base64,"))

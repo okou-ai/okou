@@ -24,12 +24,7 @@ import ai.okou.android.state.WorkspaceTarget
 import androidx.compose.ui.input.InputMode
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okio.ByteString.Companion.encodeUtf8
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class WorkspaceNavigationRoutesTest {
@@ -166,7 +161,6 @@ internal class WorkspaceNavigationRoutesTest {
                 "art-1",
                 revision = rev1,
                 openingFocus = "link:chat",
-                chatUnavailable = false,
             ),
             state.pending,
         )
@@ -191,8 +185,6 @@ internal class WorkspaceNavigationRoutesTest {
         assertEquals(
             ArtifactChatReturn(
                 "art-1",
-                revision = null,
-                openingFocus = null,
                 chatUnavailable = true,
             ),
             state.pending,

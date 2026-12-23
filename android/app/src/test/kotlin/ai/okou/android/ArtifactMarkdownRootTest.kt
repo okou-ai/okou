@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.core.media.R as MediaR
@@ -24,7 +23,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
@@ -37,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelProvider
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.TimeSource
@@ -77,23 +74,20 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
             assertSlides(desc("Back to artifact preview"))
             commit()
         }
-        waitExists(image)
-        node(image).assertIsDisplayed().assertIsNotFocused()
+        awaitMatch(image).assertIsDisplayed().assertIsNotFocused()
     }
 
     @Test
     fun documentImagesPageInOrderAndRefocusTheOpeningOccurrence() = compose.withKeyboardInput {
         val fixture = openDocument()
         val badge = hasContentDescription("Release badge") and hasClickAction()
-        waitExists(badge)
-        node(badge).performClick()
+        awaitMatch(badge).performClick()
         assertEquals(
             "https://example.com/report",
             shadowOf(compose.activity).nextStartedActivity.dataString,
         )
         val first = hasContentDescription("Launch measurement") and hasClickAction()
-        waitExists(first)
-        node(first).performClick()
+        awaitMatch(first).performClick()
         val transform = hasTestTag("artifact_image_transform")
         val original = transform and hasContentDescription("Launch measurement")
         waitExists(original)
@@ -137,8 +131,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
             text(fixture.summary.title).performClick()
             val image = hasContentDescription("Launch measurement")
             val clickable = image and hasClickAction()
-            waitExists(clickable)
-            node(clickable).performClick()
+            awaitMatch(clickable).performClick()
             waitExists(image and hasTestTag("artifact_image_transform"))
         }
     }
@@ -168,8 +161,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         waitTag("conversation")
         tag("chat_search").assertDoesNotExist()
         clickPreviewBack()
-        waitDesc("Collapse preview")
-        desc("Collapse preview").assertIsDisplayed()
+        awaitDescription("Collapse preview").assertIsDisplayed()
         clickPreviewBack("Back to artifacts")
         text(fixture.checklist.title).performClick()
         waitDesc("Expand preview")
@@ -225,8 +217,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     fun fullCodeFromDocumentSurvivesRecreationAndClosesOnAccessLoss() {
         val source = (1..16).joinToString("\n", postfix = "\n") { "val item$it = $it" }
         openDocument(markdown = "~~~kotlin\n$source~~~")
-        awaitText("View full code")
-        text("View full code").performScrollTo().performClick()
+        awaitAnyMatch(hasText("View full code")).performScrollTo().performClick()
         awaitText("Full code")
         tag("conversation_full_code").assertIsDisplayed()
         compose.activityRule.scenario.recreate()
@@ -273,18 +264,17 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         }
         awaitSourceChat(fixture.sourceTitle)
         text("New Message").performClick()
-        waitDesc("draft.md")
-        desc("draft.md").performClick()
+        awaitDescription("draft.md").performClick()
         fun assertUnavailableWithoutReturn() {
             assertConversationUnavailable()
             assertNull(ready.chatArtifacts.previewStore.documentReturn)
         }
         openLink("Open chat", partial = true)
         assertUnavailableWithoutReturn()
-        text("Checklist", substring = true).performFirstLinkClick()
+        partialText("Checklist").performFirstLinkClick()
         awaitText("Overlay chat", partial = true)
         text(app.getString(R.string.conversation_link_unavailable)).assertDoesNotExist()
-        text("Overlay chat", substring = true).performFirstLinkClick()
+        partialText("Overlay chat").performFirstLinkClick()
         assertUnavailableWithoutReturn()
         clickPreviewBack()
         awaitText("Open chat", partial = true)
@@ -320,19 +310,14 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     ): SemanticsMatcher {
         openDocument(images)
         val image = hasContentDescription("Launch measurement") and hasClickAction()
-        waitExists(image)
-        node(image).performClick()
+        awaitMatch(image).performClick()
         waitTag("artifact_image_transform")
         return image
     }
 
     private fun awaitUnavailableImage() =
         waitExists(
-            hasContentDescription("Launch measurement") and
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.StateDescription,
-                    "Image unavailable",
-                ),
+            hasContentDescription("Launch measurement") and stateDesc("Image unavailable"),
         )
 }
 
@@ -373,7 +358,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         document.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, bottom)) }
         compose.waitForIdle()
         assertEquals(bottom, range().value(), 0f)
-        val original = end.assertIsDisplayed().bounds()
+        val original = end.displayedBounds()
         val pager = tag("image_viewer_pager")
         end.performTouchInput { swipeLeft() }
         waitDesc(fixture.site.title)
@@ -420,8 +405,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         val end = text("Document end").performScrollTo().assertIsDisplayed()
         val original = end.bounds()
         end.performTouchInput { swipeRight() }
-        awaitText("Check the release notes")
-        text("Check the release notes").performTouchInput { swipeLeft() }
+        awaitAnyMatch(hasText("Check the release notes")).performTouchInput { swipeLeft() }
         waitExists(openDiagramSource)
         assertEquals(original, end.bounds())
     }
@@ -447,9 +431,9 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         }
         tag("conversation_markdown_quote").assertExists()
         tag("conversation_markdown_divider").assertExists()
-        text("<script>literal</script>", substring = true).assertExists()
-        text("| Task |", substring = true).assertDoesNotExist()
-        val table = compose.onNode(hasTableCopy).performScrollTo()
+        partialText("<script>literal</script>").assertExists()
+        partialText("| Task |").assertDoesNotExist()
+        val table = node(hasTableCopy).performScrollTo()
         compose.runOnIdle { table.copyTable() }
         assertClipboard("Task\tOwner\nProofread\tSam")
     }
@@ -488,10 +472,10 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         openDocument(markdown = MERMAID_LR)
         val diagram = hasTestTag("conversation_mermaid_preview")
         waitExists(diagram)
-        compose.onNode(diagramSource).performClick()
-        text("flowchart LR", substring = true).assertExists()
-        compose.onNode(openDiagramSource).performClick()
-        text("flowchart LR", substring = true).assertDoesNotExist()
+        node(diagramSource).performClick()
+        partialText("flowchart LR").assertExists()
+        node(openDiagramSource).performClick()
+        partialText("flowchart LR").assertDoesNotExist()
         node(diagram).performClick()
         waitTag("artifact_image_transform")
         clickPreviewBack("Back")
@@ -506,7 +490,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         val url = "https://example.org/releases?version=2"
         openDocument(markdown = "[Read notes]($url)\n\n[Open browser](/browsers/$CHAT_PERSONAL)")
         awaitText("Read notes")
-        text(url, substring = true).assertDoesNotExist()
+        partialText(url).assertDoesNotExist()
         val link = text("Read notes")
         link.performFirstLinkClick()
         val intent = shadowOf(compose.activity).nextStartedActivity
@@ -541,7 +525,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         back()
         awaitText("Checklist", partial = true)
         checklist.assertIsFocused()
-        val paragraph = text("same chat", substring = true).performScrollTo()
+        val paragraph = partialText("same chat").performScrollTo()
         val original = paragraph.bounds()
         val chat = activateLink("same chat", 1)
         waitTag("conversation")
@@ -562,13 +546,11 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             openLink("Checklist")
             awaitText("val overlayLine16 = 16", partial = true)
             assertMissing(text("View source conversation"), text("View full code"))
-            waitTag("conversation_mermaid_preview")
-            tag("conversation_mermaid_preview").performScrollTo().performClick()
-            compose.waitForIdle()
+            awaitTagNode("conversation_mermaid_preview").performScrollTo().clickAndSettle()
             tag("artifact_image_transform").assertDoesNotExist()
-            compose.onNode(diagramSource).performScrollTo().performClick()
-            compose.onNode(openDiagramSource).assertExists()
-            text("Overlay chat", substring = true).performScrollTo().performFirstLinkClick()
+            node(diagramSource).performScrollTo().performClick()
+            node(openDiagramSource).assertExists()
+            partialText("Overlay chat").performScrollTo().performFirstLinkClick()
             assertConversationUnavailable()
             assertNull(artifactModel.previewStore.documentReturn)
             clickPreviewBack()
@@ -581,7 +563,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             val intro = "Introduction\n\n".repeat(12)
             openDocument(markdown = "$intro$MERMAID_TD\n\n[Discussion](/chats/$CHAT_PERSONAL)")
             expandMermaidSource()
-            val link = text("Discussion", substring = true).performScrollTo().assertIsDisplayed()
+            val link = partialText("Discussion").performScrollTo().assertIsDisplayed()
             val original = link.bounds()
             link.performFirstLinkClick()
             waitTag("conversation")
@@ -589,7 +571,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             awaitText("Discussion", partial = true)
             waitTag("conversation_mermaid_preview")
             assertEquals(original, link.bounds())
-            assertExists(node(openDiagramSource), text("flowchart TD", substring = true))
+            assertExists(node(openDiagramSource), partialText("flowchart TD"))
         }
 
     @Test
@@ -597,8 +579,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         val denied = AtomicBoolean()
         openSummaryDocument(markdown = "~~~mermaid\nflowchart LR\nA --> B\n~~~", inline = true)
         denySummaryRef(denied)
-        waitTag("conversation_mermaid_preview")
-        tag("conversation_mermaid_preview").performClick()
+        awaitTagNode("conversation_mermaid_preview").performClick()
         waitTag("artifact_image_transform")
         denied.set(true)
         resumeArtifactRoute()
@@ -615,11 +596,8 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         openDocument(markdown = md)
         awaitText("Proposal")
         val axis = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
-        val table =
-            axis and
-                hasAnyDescendant(hasText("Proposal")) and
-                hasAnyAncestor(hasTestTag("image_viewer_pager"))
-        val code = axis and hasAnyAncestor(hasTestTag("conversation_code_card"))
+        val table = axis and hasAnyDescendant(hasText("Proposal")) and inTag("image_viewer_pager")
+        val code = axis and inTag("conversation_code_card")
         for (matcher in listOf(table, code)) {
             val scroll = node(matcher)
             fun range() =
@@ -635,14 +613,14 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
                 compose.waitForIdle()
                 scroll.performTouchInput(swipe)
                 compose.waitForIdle()
-                text("Swipe here").assertIsDisplayed()
+                assertDisplayed("Swipe here")
                 assertEquals(end, range().value(), 1f)
             }
             assertTrue(range().maxValue() > 0f)
             // Inward drag scrolls the block and stays on the document.
             scroll.performTouchInput { swipeLeft() }
             compose.waitForIdle()
-            text("Swipe here").assertIsDisplayed()
+            assertDisplayed("Swipe here")
             assertTrue(range().value() > 0f)
             // Dragging/flinging across the far edge and start edge stays on the document.
             assertEdgeSwipeStays(range().maxValue() - 20f, range().maxValue()) {
@@ -729,7 +707,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
 
     private fun expandMermaidSource() {
         waitExists(diagramSource)
-        compose.onNode(diagramSource).performScrollTo().performClick()
+        node(diagramSource).performScrollTo().performClick()
         waitExists(openDiagramSource)
     }
 
@@ -749,7 +727,7 @@ internal abstract class ArtifactMarkdownRootFixture : ArtifactCatalogRootTestFix
         val link =
             SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
                 hasAnyAncestor(hasText(text, substring = true))
-        node(link, useUnmergedTree = true).assertIsFocused()
+        unmergedNode(link).assertIsFocused()
     }
 
     protected fun openDocument(
@@ -812,7 +790,7 @@ private fun ArtifactMarkdownRootFixture.verifyLinkedOverlayRetires(
         moveToState(Lifecycle.State.RESUMED)
     }
     awaitText(expectedText)
-    text("Check the release notes").assertDoesNotExist()
+    assertMissing("Check the release notes")
 }
 
 private fun ArtifactMarkdownRootFixture.openSummaryDocument(
@@ -845,7 +823,7 @@ private fun ArtifactMarkdownRootFixture.openSummaryDocument(
 }
 
 private fun ArtifactMarkdownRootFixture.awaitMarkdownSourceChat(title: String) {
-    val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+    val session = compose.activity.sessionModel()
     val api = app.fixture
     val milestones = ConcurrentHashMap<String, Long>()
     val start = TimeSource.Monotonic.markNow()
@@ -868,7 +846,7 @@ private fun ArtifactMarkdownRootFixture.awaitMarkdownSourceChat(title: String) {
             val list = session.uiState.value.ready?.chats?.uiState?.value
             if (list == null || list.threads.none { it.title == title }) return@waitUntil false
             mark("source row published")
-            compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
+            hasAny(hasText(title))
         }
     } catch (error: ComposeTimeoutException) {
         val list = session.uiState.value.ready?.chats?.uiState?.value

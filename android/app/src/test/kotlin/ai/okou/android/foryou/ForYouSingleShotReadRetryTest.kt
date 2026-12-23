@@ -1,5 +1,6 @@
 package ai.okou.android.foryou
 
+import ai.okou.android.AppFilesFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
@@ -47,24 +48,11 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
-import org.junit.Rule
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-class ForYouSingleShotReadRetryTest {
-    @get:Rule val temporary = TemporaryFolder()
+class ForYouSingleShotReadRetryTest : AppFilesFixture() {
     private val json = Json { ignoreUnknownKeys = true }
 
     private class Service : ForYouService {
@@ -315,7 +303,7 @@ class ForYouSingleShotReadRetryTest {
 
                 override suspend fun chatEvents(since: Long?): ChatEvents =
                     json.decodeFromString(
-                        """{"events":[${chatEventWire(seq = 17)}],"hasMore":false}""",
+                        """{"events":[${chatEventWire()}],"hasMore":false}""",
                     )
 
                 override suspend fun indicators(): Indicators = Indicators(emptyMap(), emptyMap())
@@ -622,7 +610,6 @@ class ForYouSingleShotReadRetryTest {
                         assertEvicted(checkNotNull(stateAtSessionFailure))
                         assertEvicted(model.state.value)
                         assertEquals(0, service.cardAttempts)
-                        assertEquals(1, transitions.size)
                         assertEvicted(transitions.single())
                     }
                 }
@@ -651,7 +638,6 @@ class ForYouSingleShotReadRetryTest {
                                 assertEvicted(model.state.value)
                                 assertEquals(0, service.cardAttempts)
                             }
-                        assertEquals(1, transitions.size)
                         assertEvicted(transitions.single())
                     }
                 }

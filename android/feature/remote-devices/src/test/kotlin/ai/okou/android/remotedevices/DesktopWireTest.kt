@@ -1,5 +1,6 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.api.expectFailure
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
@@ -49,10 +50,7 @@ internal class DesktopWireTest {
         assertEquals(1, acks)
         assertTrue(runCatching { WireFixture(prefix + display).negotiateDesktop(Avc) }.isFailure)
         val invalid = WireFixture(byteArrayOf(2, 1, 0, 0, 1))
-        assertTrue(
-            runCatching { invalid.readDesktopPacket(false) {} }.exceptionOrNull()
-                is SessionException,
-        )
+        expectFailure<SessionException> { invalid.readDesktopPacket(false) {} }
     }
 
     @Test

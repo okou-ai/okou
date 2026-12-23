@@ -1,10 +1,11 @@
 package ai.okou.android.auth
 
 import ai.okou.android.TestChatComposerService
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.TestRealtimeService
 import ai.okou.android.chat.ChatChanges
+import ai.okou.android.completeOnExit
 import ai.okou.android.instructions.PersonalInstructions
+import ai.okou.android.runStep
 import ai.okou.android.settings.DefaultModelPreference
 import ai.okou.android.settings.UserModelCatalog
 import ai.okou.android.state.SettingsDestination
@@ -14,13 +15,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 class WorkspacePreferenceChangesTest : SessionModelTestFixture() {
     @Test
     fun instructionsFollowOnlyTheOpenForegroundWorkspaceAndCatchUpOnReconnect() {
@@ -41,51 +37,38 @@ class WorkspacePreferenceChangesTest : SessionModelTestFixture() {
                 }
             },
         ) { session, resources ->
-            session.foregroundChanged(true)
-            runCurrent()
+            runStep { session.foregroundChanged(true) }
             val first = session.readyWorkspace()
             val source = resources.single().realtime
-            first.updates.foreground(true)
-            runCurrent()
-            source.invalidate(notice)
-            runCurrent()
+            runStep { first.updates.foreground(true) }
+            runStep { source.invalidate(notice) }
             assertEquals(emptyList<String>(), reads)
 
-            first.instructions.open()
-            runCurrent()
+            runStep { first.instructions.open() }
             first.instructions.edit("Local draft")
-            source.invalidate(notice)
-            runCurrent()
+            runStep { source.invalidate(notice) }
             val edited = first.instructions.uiState.value
             assertEquals("Local draft", edited.content)
             assertEquals("org-a-2", edited.saved?.content)
 
             session.foregroundChanged(false)
-            source.invalidate(notice)
-            runCurrent()
+            runStep { source.invalidate(notice) }
             assertEquals(2, reads.size)
             session.foregroundChanged(true)
-            source.invalidate(notice.copy(resync = true))
-            runCurrent()
+            runStep { source.invalidate(notice.copy(resync = true)) }
             first.instructions.discardEdits(edited.draftRevision)
             assertEquals("org-a-3", first.instructions.uiState.value.content)
             first.instructions.closePanel()
-            source.invalidate(ChatChanges(resync = true))
-            runCurrent()
+            runStep { source.invalidate(ChatChanges(resync = true)) }
             assertEquals(3, reads.size)
 
-            session.chooseWorkspace("org-b", session.uiState.value.generation)
-            runCurrent()
+            runStep { session.chooseWorkspace("org-b", session.uiState.value.generation) }
             val second = session.readyWorkspace()
-            second.updates.foreground(true)
-            runCurrent()
-            second.instructions.open()
-            runCurrent()
-            source.invalidate(notice)
-            runCurrent()
+            runStep { second.updates.foreground(true) }
+            runStep { second.instructions.open() }
+            runStep { source.invalidate(notice) }
             assertEquals("org-b-4", second.instructions.uiState.value.content)
-            resources.last().realtime.invalidate(ChatChanges(resync = true))
-            runCurrent()
+            runStep { resources.last().realtime.invalidate(ChatChanges(resync = true)) }
             assertEquals("org-b-5", second.instructions.uiState.value.content)
             assertEquals(listOf("org-a", "org-a", "org-a", "org-b", "org-b"), reads)
         }
@@ -110,11 +93,9 @@ class WorkspacePreferenceChangesTest : SessionModelTestFixture() {
             }
         }
         check(workspaceFactory = factory) { session, _ ->
-            session.foregroundChanged(true)
-            runCurrent()
+            runStep { session.foregroundChanged(true) }
             val workspace = session.readyWorkspace()
-            workspace.updates.foreground(true)
-            runCurrent()
+            runStep { workspace.updates.foreground(true) }
             val defaults = workspace.settings.defaultModel
             defaults.showSettings(SettingsDestination.Overview)
             defaults.state.first { it.selectedModel == "model-1" }
@@ -123,28 +104,22 @@ class WorkspacePreferenceChangesTest : SessionModelTestFixture() {
             assertEquals(1, reads)
 
             val notice = ChatChanges(defaultModel = true)
-            try {
+            completeOnExit(release) {
                 repeat(4) {
-                    source.invalidate(notice)
-                    runCurrent()
+                    runStep { source.invalidate(notice) }
                 }
                 assertEquals(2, reads)
-            } finally {
-                release.complete(Unit)
             }
             runCurrent()
             assertEquals("model-3", defaults.state.value.selectedModel)
 
             defaults.showSettings(SettingsDestination.BuiltInTools)
-            source.invalidate(notice.copy(resync = true))
-            runCurrent()
+            runStep { source.invalidate(notice.copy(resync = true)) }
             assertEquals(3, reads)
             defaults.showSettings(null)
-            defaults.showConversation(true)
-            runCurrent()
+            runStep { defaults.showConversation(true) }
             assertEquals("model-4", defaults.state.value.selectedModel)
-            source.invalidate(notice.copy(resync = true))
-            runCurrent()
+            runStep { source.invalidate(notice.copy(resync = true)) }
             assertEquals("model-5", defaults.state.value.selectedModel)
         }
     }

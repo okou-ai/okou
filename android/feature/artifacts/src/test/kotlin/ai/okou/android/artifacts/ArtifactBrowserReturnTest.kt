@@ -1,7 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.web.AuthenticatedWebOpener
+import ai.okou.android.recordingWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.content.Intent
 import androidx.activity.ComponentActivity
@@ -107,11 +107,7 @@ class ArtifactBrowserReturnTest {
             )
         val preview = mutableStateOf(shareState)
         val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
-        val opener =
-            AuthenticatedWebOpener(
-                canOpen = { it.host == "app.okou.ai" },
-                open = { target, title -> openedInApp += target to title },
-            )
+        val opener = recordingWebOpener(openedInApp)
         compose.setContent {
             val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
             CompositionLocalProvider(

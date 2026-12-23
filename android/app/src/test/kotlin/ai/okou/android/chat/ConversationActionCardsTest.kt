@@ -9,9 +9,6 @@ import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.cancelAndJoinFixtureJobs
-import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
-import ai.okou.android.chat.BrowserUserActionInputType as InputType
-import ai.okou.android.chat.BrowserUserActionState as ActionState
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorTarget
@@ -858,14 +855,7 @@ class ConversationActionCardsTest {
                     harness
                         .cards(key = "banking") { scope ->
                             ConversationActionCardStores(
-                                bankingActions =
-                                    BankingActionModel(
-                                        api.service,
-                                        ChatActionContinuation(api.composer.service, history),
-                                        {},
-                                        { throw it },
-                                        scope,
-                                    ),
+                                bankingActions = api.actionModel(scope, history),
                             )
                         }
                         .bankingActions,
@@ -932,8 +922,7 @@ class ConversationActionCardsTest {
     @Test
     fun browserObserveReconcilesHistoryClearsReadFailedAndIgnoresUnrelatedEntries() =
         runCardsWithFixture(::BrowserUserActionFixture) { api, harness ->
-            val action = browserInputResponse(state = ActionState.SUCCEEDED)
-            api.response = action
+            api.response = browserInputResponse(succeeded = true)
             val history = MutableStateFlow(ConversationUiState())
             val model =
                 checkNotNull(
@@ -983,7 +972,7 @@ class ConversationActionCardsTest {
             history.value =
                 historyWithInput(
                     otherThreadId,
-                    action.callbackIds.success.clientEventId,
+                    BROWSER_SUCCESS_EVENT,
                     FollowupDelivery.Revoked,
                 )
             runCurrent()
@@ -997,7 +986,7 @@ class ConversationActionCardsTest {
             history.value =
                 historyWithInput(
                     requestA.threadId,
-                    action.callbackIds.success.clientEventId,
+                    BROWSER_SUCCESS_EVENT,
                     FollowupDelivery.Revoked,
                 )
             val reconciled = model.observe(requestA).first { it?.followup == FollowupState.Revoked }
@@ -1042,14 +1031,7 @@ class ConversationActionCardsTest {
                 ElicitationActionModel,
             ) -> Unit,
     ) {
-        browserApi.response =
-            browserInputResponse(
-                state = ActionState.PENDING,
-                fields =
-                    listOf(
-                        browserInputField("password", FieldKind.PASSWORD, InputType.PASSWORD),
-                    ),
-            )
+        browserApi.response = browserInputResponse(password = true)
         val history = MutableStateFlow(ConversationUiState())
         val cards = harness.cards { scope ->
             ConversationActionCardStores(

@@ -143,8 +143,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             // and opening the row exposes the lazy detail skeleton label.
             checkNotNull(fixture.batchReadGate).complete(Unit)
             val pendingFirstDraftRow = batchRow("Release review", "Draft · not sent")
-            waitNode(pendingFirstDraftRow)
-            node(pendingFirstDraftRow).performClick()
+            awaitNode(pendingFirstDraftRow).performClick()
             waitUnmergedTag("mail-review-detail-skeleton")
             compose
                 .onNodeWithTag("mail-review-detail-skeleton", useUnmergedTree = true)
@@ -243,8 +242,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
     fun batchDetailsReadFailureUsesSupportingColor() =
         withMailFixture(batchFailure = ApiFailure.IncompatibleResponse()) {
             val card = mailCard and hasText("Couldn’t load this mail batch.")
-            waitNode(card)
-            node(card).assert(politeLiveRegion).performClick()
+            awaitNode(card).assert(politeLiveRegion).performClick()
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             panelText("Couldn’t load this mail batch.")
                 .assertIsDisplayed()

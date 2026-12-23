@@ -113,8 +113,6 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                     threadsByRecency = listOf(chat),
                 ),
                 search,
-                focusOnEntry = false,
-                onFocused = {},
                 onOpen = {},
                 resolveMessageChats = { ids ->
                     resolved += ids
@@ -205,8 +203,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             }
         }
         text(compose.activity.getString(BrowserR.string.browser_input_choose_date)).performClick()
-        compose.runOnIdle { scope.launch { snackbar.showSnackbar("Saved") } }
-        compose.waitForIdle()
+        updateAndSettle { scope.launch { snackbar.showSnackbar("Saved") } }
         assertWindows(present = true)
         pushAndPopDetail {
             compose.runOnIdle { assertEquals(setOf(false, true), owners.keys) }
@@ -494,7 +491,6 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         "att-1",
                         "photo.png",
                         "image/png",
-                        staged = false,
                         reference = ChatAttachmentReference("file-1", "photo.png", "image/png"),
                     )
                 val composer = viewModels.createComposer(TestChatComposerService(), journal)
@@ -602,20 +598,17 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             cycleInactive { interactive = it }
             photo.assertIsNotFocused()
             // Returning from source onto an already-mounted failed page must still restore focus.
-            compose.runOnIdle {
+            updateAndSettle {
                 interactive = false
                 restorePending = true
             }
-            compose.waitForIdle()
             compose.runOnIdle { assertEquals(0, restored) }
-            compose.runOnIdle { interactive = true }
-            compose.waitForIdle()
+            updateAndSettle { interactive = true }
             compose.runOnIdle { assertEquals(1, restored) }
             photo.assertIsFocused()
             // Becoming unavailable later moves focus once without re-stealing on later cycles.
             focusSibling()
-            compose.runOnIdle { localFile = LocalFileState.Unavailable }
-            compose.waitForIdle()
+            updateAndSettle { localFile = LocalFileState.Unavailable }
             unavailable.assertIsFocused()
             focusSibling()
             cycleInactive { interactive = it }
@@ -694,16 +687,14 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                     summaryNode.assertIsNotFocused()
                     // Source return with a missing source still restores viewport focus and
                     // finishes.
-                    compose.runOnIdle {
+                    updateAndSettle {
                         interactive = false
                         page.restoreSourceArtifactId = fixture.summary.id
                     }
-                    compose.waitForIdle()
                     compose.runOnIdle {
                         assertEquals(fixture.summary.id, page.restoreSourceArtifactId)
                     }
-                    compose.runOnIdle { interactive = true }
-                    compose.waitForIdle()
+                    updateAndSettle { interactive = true }
                     summaryNode.assertIsFocused()
                     compose.runOnIdle { assertNull(page.restoreSourceArtifactId) }
                 }
@@ -865,25 +856,21 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
         compose.runWithManualClock {
             setDetailAndAdvance(true, 80)
             compose.runOnIdle(midTransition)
-            advance(480)
-            compose.waitForIdle()
+            advanceAndSettle(480)
             compose.runOnIdle(afterDispose)
         }
 
     private fun cycleInactive(setInteractive: (Boolean) -> Unit) {
-        setAndWait { setInteractive(false) }
-        setAndWait { setInteractive(true) }
+        updateAndSettle { setInteractive(false) }
+        updateAndSettle { setInteractive(true) }
     }
 
     private fun assertWindows(present: Boolean) {
-        assertEquals(present, compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty())
-        assertEquals(present, compose.onAllNodes(isPopup()).fetchSemanticsNodes().isNotEmpty())
+        assertEquals(present, hasAny(isDialog()))
+        assertEquals(present, hasAny(isPopup()))
     }
 
-    private fun waitForText(text: String) =
-        compose.waitUntil(5_000) {
-            compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
-        }
+    private fun waitForText(text: String) = waitAny(hasText(text), 5_000)
 
     private fun dragCancelThenCommit(onInactive: () -> Unit, afterCommit: () -> Unit) {
         drag()
@@ -908,33 +895,25 @@ internal abstract class OkouLiveTransitionFixture : ActivityFileFixture() {
         compose.activity.navigationEventDispatcher.addInput(input)
     }
 
-    protected fun setAndWait(update: () -> Unit) {
-        compose.runOnIdle(update)
-        compose.waitForIdle()
-    }
-
     protected fun advanceFrameAndIdle(extraMillis: Long = 0L) {
-        advanceFrame()
-        compose.waitForIdle()
+        nextFrameAndSettle()
         if (extraMillis > 0L) {
-            advance(extraMillis)
-            compose.waitForIdle()
+            advanceAndSettle(extraMillis)
         }
     }
 
     protected fun drag(progress: Float = 0.72f) {
-        compose.runOnIdle {
+        updateAndSettle {
             input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
             input.backProgressed(
                 NavigationEvent(progress = progress, swipeEdge = NavigationEvent.EDGE_LEFT),
             )
         }
-        compose.waitForIdle()
     }
 
-    protected fun commitBack() = setAndWait { input.backCompleted() }
+    protected fun commitBack() = updateAndSettle { input.backCompleted() }
 
-    protected fun cancelBack() = setAndWait { input.backCancelled() }
+    protected fun cancelBack() = updateAndSettle { input.backCancelled() }
 
     protected fun renderStaticLayer(
         label: String,

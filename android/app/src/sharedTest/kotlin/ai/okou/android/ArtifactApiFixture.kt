@@ -25,7 +25,6 @@ import org.junit.Assert.assertNull
 
 internal class ArtifactApiFixture(
     private val api: ChatListApiFixture,
-    private val chinese: Boolean = false,
     private val summaryDownloadAllowed: Boolean = false,
     private val imageBody: ByteArray? = null,
     includeVideo: Boolean = false,
@@ -45,74 +44,23 @@ internal class ArtifactApiFixture(
         val date: String,
     )
 
-    private fun title(english: String, han: String) = if (chinese) han else english
+    private fun item(number: Int, kind: String, title: String, date: String) =
+        Item("10000000-1000-4000-8000-" + number.toString().padStart(12, '0'), kind, title, date)
 
-    val sourceTitle = title("Review release copy and assets", "检查发布文案与素材")
+    val sourceTitle = "Review release copy and assets"
     private val calendar = Calendar.getInstance()
-    val checklist =
-        Item(
-            "10000000-1000-4000-8000-000000000001",
-            "file",
-            title("Release checklist", "发布前检查清单"),
-            date(0),
-        )
-    val summary =
-        Item(
-            "10000000-1000-4000-8000-000000000002",
-            "file",
-            title("Product launch summary", "产品发布摘要"),
-            date(-1, 17, 40),
-        )
-    val site =
-        Item(
-            "10000000-1000-4000-8000-000000000003",
-            "hosted-site",
-            siteTitle ?: title("Product launch site", "产品发布介绍页"),
-            date(-1, 14, 15),
-        )
-    val slides =
-        Item(
-            "10000000-1000-4000-8000-000000000004",
-            "presentation",
-            title("Launch presentation", "发布准备分享"),
-            date(-4),
-        )
-    val coverlessSite =
-        Item(
-            "10000000-1000-4000-8000-000000000011",
-            "hosted-site",
-            title("Launch preview without a cover", "无封面的发布预览"),
-            date(-1, 13, 0),
-        )
-    val image =
-        Item(
-            "10000000-1000-4000-8000-000000000005",
-            "image",
-            title("Launch avatar", "发布头像示例"),
-            date(-5),
-        )
-    val video =
-        Item(
-            "10000000-1000-4000-8000-000000000006",
-            "file",
-            title("Release walkthrough", "发布演示视频"),
-            date(-6),
-        )
+    val checklist = item(1, "file", "Release checklist", date(0))
+    val summary = item(2, "file", "Product launch summary", date(-1, 17, 40))
+    val site = item(3, "hosted-site", siteTitle ?: "Product launch site", date(-1, 14, 15))
+    val slides = item(4, "presentation", "Launch presentation", date(-4))
+    val coverlessSite = item(11, "hosted-site", "Launch preview without a cover", date(-1, 13, 0))
+    val image = item(5, "image", "Launch avatar", date(-5))
+    val video = item(6, "file", "Release walkthrough", date(-6))
     val galleryImages =
         if (includeGalleryImages)
             listOf(
-                Item(
-                    "10000000-1000-4000-8000-000000000009",
-                    "file",
-                    "Launch chart",
-                    date(-3),
-                ),
-                Item(
-                    "10000000-1000-4000-8000-000000000010",
-                    "image",
-                    "Review chart",
-                    date(-7),
-                ),
+                item(9, "file", "Launch chart", date(-3)),
+                item(10, "image", "Review chart", date(-7)),
             ) +
                 List(extraGalleryImages) { index ->
                     Item(
@@ -139,20 +87,13 @@ internal class ArtifactApiFixture(
             galleryImages.drop(1) +
             olderFiles
     val checklistBody =
-        title(
-            "1. Check the release notes\n2. Approve the website copy\n3. Confirm the launch owner",
-            "1. 核对发布文案与说明\n2. 确认官网和邮件素材\n3. 汇总负责人和待确认事项",
-        )
+        "1. Check the release notes\n2. Approve the website copy\n3. Confirm the launch owner"
     val summaryBody =
-        title(
-            "1. Positioning: help teams move ongoing work forward\n2. Audience: founders and business teams\n3. Channels: website, email, and community",
-            "1. 定位：帮助团队继续推进在手工作\n2. 受众：创始人和业务团队\n3. 渠道：官网长版、邮件短版和社区配图",
-        )
+        "1. Positioning: help teams move ongoing work forward\n2. Audience: founders and business teams\n3. Channels: website, email, and community"
     var beforeCatalog: (RecordedRequest) -> Unit = {}
     var beforeDownload: () -> Unit = {}
     @Volatile var beforeSitePreview: () -> Unit = {}
-    @Volatile
-    var siteCoverUrl: String? = websiteCover?.let {
+    private val siteCoverUrl: String? = websiteCover?.let {
         api.server.url("/artifact-bytes/site-cover").toString()
     }
     @Volatile
@@ -187,7 +128,7 @@ internal class ArtifactApiFixture(
     val requestedSiteCovers = CopyOnWriteArrayList<String>()
 
     fun installInlineHistory() {
-        val intro = title("The release summary is ready.", "发布摘要已准备好。")
+        val intro = "The release summary is ready."
         api.historyReply = "$intro\n\n[${summary.title}](/artifacts/artifacts2.md)"
     }
 
@@ -315,11 +256,7 @@ internal class ArtifactApiFixture(
                                 jsonResponse(
                                     """{"kind":"file","filename":"checklist.md","contentType":"text/markdown","url":"${api.server.url("/artifact-bytes/checklist")}"}""",
                                 )
-                            else
-                                jsonResponse(
-                                        """{"error":{"code":"PAYMENT_REQUIRED","message":"Unavailable"}}""",
-                                    )
-                                    .setResponseCode(402)
+                            else errorResponse("PAYMENT_REQUIRED", "Unavailable", 402)
                         }
                         else -> null
                     }

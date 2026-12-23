@@ -3,8 +3,10 @@ package ai.okou.android.artifacts
 import ai.okou.android.FixtureHttpsServer
 import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.api.SignedTransferClient
+import ai.okou.android.api.expectFailure
 import ai.okou.android.api.imageVersion
 import ai.okou.android.releaseLatches
+import ai.okou.android.requireRequest
 import android.net.Uri
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -25,6 +27,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl
 import okhttp3.Request
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -35,14 +38,7 @@ import okio.Buffer
 import okio.FileSystem
 import okio.Path
 import okio.Path.Companion.toOkioPath
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -54,6 +50,12 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = MediaTestApplication::class)
 class ArtifactPdfFilesTest {
+    private suspend fun ArtifactPdfFiles.readText(
+        url: HttpUrl,
+        version: String?,
+        cachedOnly: Boolean = false,
+    ) = withFile(url, version, cachedOnly) { it.file.readText() }
+
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
@@ -74,28 +76,25 @@ class ArtifactPdfFilesTest {
                 ArtifactPdfFiles({ cache }, ::newReadFile, transfers).use { files ->
                     assertEquals(
                         "%PDF-1.7 first",
-                        files.withFile(first, imageVersion("pdf-1", first)) { it.file.readText() },
+                        files.readText(first, imageVersion("pdf-1", first)),
                     )
-                    val firstRequest = server.takeRequest(5, TimeUnit.SECONDS)
-                    assertNotNull(firstRequest)
-                    assertNull(firstRequest?.getHeader("Authorization"))
-                    assertNull(firstRequest?.getHeader("Cookie"))
+                    val firstRequest = server.requireRequest()
+                    assertNull(firstRequest.getHeader("Authorization"))
+                    assertNull(firstRequest.getHeader("Cookie"))
                 }
                 cache.shutdown()
                 cache = newCache()
                 ArtifactPdfFiles({ cache }, ::newReadFile, transfers).use { files ->
                     assertEquals(
                         "%PDF-1.7 first",
-                        files.withFile(rotated, imageVersion("pdf-1", rotated), cachedOnly = true) {
-                            it.file.readText()
-                        },
+                        files.readText(rotated, imageVersion("pdf-1", rotated), cachedOnly = true),
                     )
                     assertEquals(1, server.requestCount)
                     val revision = imageVersion("pdf-2", rotated)
                     assertNull(files.withFile(rotated, revision, cachedOnly = true) { it.file })
                     assertEquals(
                         "%PDF-1.7 second",
-                        files.withFile(rotated, revision) { it.file.readText() },
+                        files.readText(rotated, revision),
                     )
                     assertEquals(2, server.requestCount)
                 }
@@ -113,8 +112,7 @@ class ArtifactPdfFilesTest {
             val url = server.url("/doc.pdf")
             val version = imageVersion("pdf-corrupt", url)
             files.withFile(url, version) { old ->
-                val pin = checkNotNull(old.pin())
-                try {
+                checkNotNull(old.pin()).use { _ ->
                     old.discardUnreadable()
                     assertNull(old.pin())
                     files.withFile(url, version) { fresh ->
@@ -125,8 +123,6 @@ class ArtifactPdfFilesTest {
                         }
                     }
                     assertEquals("corrupt-pdf", old.file.readText())
-                } finally {
-                    pin.close()
                 }
             }
             assertEquals(2, server.requestCount)
@@ -146,10 +142,9 @@ class ArtifactPdfFilesTest {
             ) { server, files ->
                 server.enqueue(MockResponse().setBody("X".repeat(64)))
                 val url = server.url("/huge.pdf")
-                try {
+                expectFailure<ResponseLimitExceeded> {
                     files.withFile(url, "huge-key") { fail("Oversized PDF should fail") }
-                    fail("Expected ResponseLimitExceeded")
-                } catch (_: ResponseLimitExceeded) {}
+                }
                 assertNull(files.withFile(url, "huge-key", cachedOnly = true) { it.file })
                 assertTrue(workingDir.listFiles().orEmpty().isEmpty())
             }
@@ -171,19 +166,17 @@ class ArtifactPdfFilesTest {
                             fail("Cancelled file published")
                         }
                     }
-                assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                val _ = server.requireRequest()
                 abandoned.cancelAndJoin()
                 assertEquals(
                     "%PDF-workspace-1",
-                    files.withFile(url, imageVersion("v1", url)) { it.file.readText() },
+                    files.readText(url, imageVersion("v1", url)),
                 )
             }
             ArtifactPdfFiles(::mediaTestContext, transfers).use { other ->
                 assertEquals(
                     "%PDF-workspace-1",
-                    other.withFile(url, imageVersion("v1", url), cachedOnly = true) {
-                        it.file.readText()
-                    },
+                    other.readText(url, imageVersion("v1", url), cachedOnly = true),
                 )
             }
             assertEquals(2, server.requestCount)
@@ -205,12 +198,12 @@ class ArtifactPdfFilesTest {
             releaseLatches(release) {
                 val first =
                     async(start = CoroutineStart.UNDISPATCHED) {
-                        files.withFile(url, imageVersion("shared-v1", url)) { it.file.readText() }
+                        files.readText(url, imageVersion("shared-v1", url))
                     }
-                assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                val _ = server.requireRequest()
                 val second =
                     async(start = CoroutineStart.UNDISPATCHED) {
-                        files.withFile(url, imageVersion("shared-v1", url)) { it.file.readText() }
+                        files.readText(url, imageVersion("shared-v1", url))
                     }
                 first.cancelAndJoin()
                 release.countDown()
@@ -231,34 +224,30 @@ class ArtifactPdfFilesTest {
             val files = ArtifactPdfFiles(::mediaTestContext, transfers)
             assertEquals(
                 "%PDF-cached",
-                files.withFile(urlCached, cachedVersion) { it.file.readText() },
+                files.readText(urlCached, cachedVersion),
             )
 
             val slow =
                 async(start = CoroutineStart.UNDISPATCHED) {
-                    files.withFile(urlSlow, imageVersion("c2", urlSlow)) { it.file.readText() }
+                    files.readText(urlSlow, imageVersion("c2", urlSlow))
                 }
-            assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
-            assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            val _ = server.requireRequest()
+            val _ = server.requireRequest()
 
             files.close()
-            try {
+            expectFailure<CancellationException>("Expected CancellationException after close") {
                 slow.await()
-                fail("Expected CancellationException after close")
-            } catch (_: CancellationException) {}
-            try {
+            }
+            expectFailure<CancellationException>("Expected CancellationException on closed owner") {
                 files.withFile(urlCached, cachedVersion) {
                     fail("Closed owner should reject reads")
                 }
-                fail("Expected CancellationException on closed owner")
-            } catch (_: CancellationException) {}
+            }
 
             ArtifactPdfFiles(::mediaTestContext, transfers).use { nextSession ->
                 assertEquals(
                     "%PDF-cached",
-                    nextSession.withFile(urlCached, cachedVersion, cachedOnly = true) {
-                        it.file.readText()
-                    },
+                    nextSession.readText(urlCached, cachedVersion, cachedOnly = true),
                 )
             }
         }
@@ -278,13 +267,12 @@ class ArtifactPdfFilesTest {
                 server.enqueue(MockResponse().setBody(body))
             }
             val v1 = imageVersion("p1", url)
-            try {
+            expectFailure<IOException> {
                 files.withFile(url, v1) { fail("Partial transfer published") }
-                fail("Expected IOException")
-            } catch (_: IOException) {}
+            }
             assertNull(files.withFile(url, v1, cachedOnly = true) { it.file })
 
-            assertEquals("%PDF-complete", files.withFile(url, v1) { it.file.readText() })
+            assertEquals("%PDF-complete", files.readText(url, v1))
             assertTrue(mediaTestContext().cacheDir.resolve("pdf_reads").delete())
 
             // Active reader stays readable even if the cache entry is removed mid-read.
@@ -306,7 +294,7 @@ class ArtifactPdfFilesTest {
             // Simulate Android OS purging the backing file behind DiskCache's journal.
             assertTrue(evictedFile.delete())
             assertNull(files.withFile(url, v1, cachedOnly = true) { it.file })
-            assertEquals("%PDF-after-os-purge", files.withFile(url, v1) { it.file.readText() })
+            assertEquals("%PDF-after-os-purge", files.readText(url, v1))
             assertEquals(4, server.requestCount)
         }
     }
@@ -348,17 +336,14 @@ class ArtifactPdfFilesTest {
 
             files.withFile(url, version) { old ->
                 assertEquals("%PDF-corrupt", old.file.readText())
-                val pin = checkNotNull(old.pin())
-                try {
+                checkNotNull(old.pin()).use { _ ->
                     old.discardUnreadable()
                     assertNull(old.pin())
                     assertEquals(
                         "%PDF-recovered",
-                        files.withFile(url, version) { it.file.readText() },
+                        files.readText(url, version),
                     )
                     assertEquals("%PDF-corrupt", old.file.readText())
-                } finally {
-                    pin.close()
                 }
             }
             assertEquals(2, server.requestCount)
@@ -627,10 +612,11 @@ class ArtifactPdfFilesTest {
                 assertNull(sent.getHeader("X-Client-Platform"))
 
                 val cleartext = Request.Builder().url("http://example.com/clip.mp4").build()
-                try {
+                expectFailure<IllegalArgumentException>(
+                    "Expected cleartext HTTP media URL to be rejected",
+                ) {
                     client.newCall(cleartext).execute().close()
-                    fail("Expected cleartext HTTP media URL to be rejected")
-                } catch (_: IllegalArgumentException) {}
+                }
             } finally {
                 client.dispatcher.executorService.shutdown()
                 client.connectionPool.evictAll()

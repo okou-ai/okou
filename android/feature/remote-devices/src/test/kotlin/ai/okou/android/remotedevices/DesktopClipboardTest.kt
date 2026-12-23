@@ -11,14 +11,11 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class DesktopClipboardTest {
+
     private class Stream : ComputerStream, DesktopLink {
         val sent = WireFixture()
         val packets = Channel<ByteArray>(Channel.UNLIMITED)
@@ -59,8 +56,7 @@ internal class DesktopClipboardTest {
     }
 
     private fun TestScope.receiveFrame(stream: Stream, kind: Int, body: ByteArray = byteArrayOf()) {
-        stream.frame(kind, body)
-        runCurrent()
+        runStep { stream.frame(kind, body) }
     }
 
     @Test
@@ -87,16 +83,14 @@ internal class DesktopClipboardTest {
         assertTrue(stream.sent.sent.isEmpty())
         val ready = exchange.state.value
         exchange.request(phone, ready, receive = false)
-        exchange.request(phone, ready, receive = false)
-        runCurrent()
+        runStep { exchange.request(phone, ready, receive = false) }
         assertEquals(TransferStatus.Busy, exchange.state.value.status)
         val expected = byteArrayOf(1, 0, 0, 0, 5) + "hello".encodeToByteArray()
         assertArrayEquals(expected, stream.sent.sent)
         receiveFrame(stream, 6, ByteArray(4))
         assertEquals(TransferStatus.Sent, exchange.state.value.status)
         assertArrayEquals(expected, stream.sent.sent)
-        exchange.request(phone, exchange.state.value, receive = false)
-        runCurrent()
+        runStep { exchange.request(phone, exchange.state.value, receive = false) }
         receiveFrame(stream, 7)
         assertEquals(TransferStatus.Failed, exchange.state.value.status)
         serving.cancelAndJoin()
@@ -110,11 +104,9 @@ internal class DesktopClipboardTest {
         val serving = launch { exchange.serve(stream) }
         stream.frame(11)
         // The member taps Send while a host offer is still being read.
-        stream.packets.trySend(byteArrayOf(1, 0, 0, 0, 1))
-        runCurrent()
+        runStep { stream.packets.trySend(byteArrayOf(1, 0, 0, 0, 1)) }
         exchange.request(phone, exchange.state.value, receive = false)
-        stream.packets.trySend(byteArrayOf(65))
-        runCurrent()
+        runStep { stream.packets.trySend(byteArrayOf(65)) }
         val expected = byteArrayOf(1, 0, 0, 0, 5) + "hello".encodeToByteArray()
         assertArrayEquals(expected, stream.sent.sent)
         stream.frame(8)
@@ -140,8 +132,7 @@ internal class DesktopClipboardTest {
             exchange.unavailable()
         }
         receiveFrame(stream, 9)
-        exchange.request(Phone(), exchange.state.value, receive = false)
-        runCurrent()
+        runStep { exchange.request(Phone(), exchange.state.value, receive = false) }
         assertEquals(TransferStatus.Busy, exchange.state.value.status)
         advanceTimeBy(120_001)
         serving.join()
@@ -164,14 +155,12 @@ internal class DesktopClipboardTest {
             ByteBuffer.allocate(8).putInt(7).putInt(2).array() + "a.txt".encodeToByteArray(),
         )
         runCurrent()
-        exchange.request(phone, stale, receive = true)
-        runCurrent()
+        runStep { exchange.request(phone, stale, receive = true) }
         assertNull(phone.received)
         assertTrue(stream.sent.sent.isEmpty())
         val offer = exchange.state.value
         assertEquals("a.txt", (offer.offer as ClipboardOffer.File).name)
-        exchange.request(phone, offer, receive = true)
-        runCurrent()
+        runStep { exchange.request(phone, offer, receive = true) }
         assertArrayEquals(byteArrayOf(4, 0, 0, 0, 4, 0, 0, 0, 7), stream.sent.sent)
         receiveFrame(stream, 5, byteArrayOf(1, 2))
         assertArrayEquals(byteArrayOf(1, 2), phone.received)
@@ -209,8 +198,7 @@ internal class DesktopClipboardTest {
         val serving = launch { clipboard.run(stream, MutableStateFlow(Any())) }
         receiveFrame(stream, 8)
         assertEquals(TransferStatus.Unavailable, clipboard.exchange.value?.state?.value?.status)
-        clipboard.reset()
-        runCurrent()
+        runStep { clipboard.reset() }
         assertEquals(TransferStatus.Waiting, clipboard.exchange.value?.state?.value?.status)
         receiveFrame(stream, 9)
         assertEquals(TransferStatus.Ready, clipboard.exchange.value?.state?.value?.status)
@@ -229,8 +217,7 @@ internal class DesktopClipboardTest {
         val old = checkNotNull(clipboard.exchange.value)
         val offer = old.state.value
         assertTrue(offer.offer is ClipboardOffer.Image)
-        control.value = null
-        runCurrent()
+        runStep { control.value = null }
         assertNull(clipboard.exchange.value)
         control.value = Any()
         receiveFrame(stream, 11)
@@ -238,8 +225,7 @@ internal class DesktopClipboardTest {
         assertEquals(2, stream.opens)
         assertTrue(old !== fresh)
         assertNull(fresh.state.value.offer)
-        old.request(Phone(), offer, receive = false)
-        runCurrent()
+        runStep { old.request(Phone(), offer, receive = false) }
         assertTrue(stream.sent.sent.isEmpty())
         serving.cancelAndJoin()
         assertNull(clipboard.exchange.value)

@@ -12,10 +12,12 @@ import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.allowAnimatedImage
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.uploadedAttachmentVideoPosterKey
+import ai.okou.android.assertDisplayed
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
 import ai.okou.android.setOkouContent
+import ai.okou.android.stateDesc
 import ai.okou.android.testPngBytes
 import ai.okou.android.withKeyboardInput
 import ai.okou.android.withViewModel
@@ -54,8 +56,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
@@ -185,8 +185,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
             fun assertAnimated(specimen: InlineSpecimen) {
                 compose.runOnIdle { active.value = specimen }
                 waitExists(animatedImageMatcher(specimen.alt), 5_000)
-                tag("inline_image_animated_badge", useUnmergedTree = true).assertIsDisplayed()
-                text("GIF", useUnmergedTree = true).assertIsDisplayed()
+                assertDisplayed(unmergedTag("inline_image_animated_badge"), unmergedText("GIF"))
                 text("GIF").assertDoesNotExist()
             }
             specimens.take(3).forEach(::assertAnimated)
@@ -197,7 +196,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                     SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription),
                 5_000,
             )
-            unmergedTag("inline_image_animated_badge").assertCountEquals(0)
+            allUnmergedTags("inline_image_animated_badge").assertCountEquals(0)
         }
     }
 
@@ -250,10 +249,9 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         }
         waitExists(animatedImageMatcher("loop.gif"), 5_000)
         waitExists(animatedImageMatcher("dance.webp"), 5_000)
-        unmergedTag("chat_attachment_animated_badge").assertCountEquals(2)
+        allUnmergedTags("chat_attachment_animated_badge").assertCountEquals(2)
         compose.onAllNodesWithText("GIF", useUnmergedTree = true).assertCountEquals(2)
-        compose
-            .onNodeWithContentDescription("still.gif")
+        desc("still.gif")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
     }
 
@@ -282,8 +280,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 )
             }
             waitExists(animatedImageMatcher("remote.webp"), 5_000)
-            tag("chat_attachment_animated_badge", useUnmergedTree = true).assertIsDisplayed()
-            text("GIF", useUnmergedTree = true).assertIsDisplayed()
+            assertDisplayed(unmergedTag("chat_attachment_animated_badge"), unmergedText("GIF"))
         }
 
     @Test
@@ -313,16 +310,16 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 )
             }
             compose.waitForIdle()
-            unmergedTag("chat_draft_animated_badge").assertCountEquals(0)
+            allUnmergedTags("chat_draft_animated_badge").assertCountEquals(0)
             val uploadedAnimated =
                 animatedDraft.copy(
                     reference = imageRef("uploaded-anim", "party.gif", "image/gif", animatedGif),
                 )
             compose.runOnIdle { displayed.value = listOf(uploadedAnimated, staticDraft) }
             compose.waitUntil(5_000) {
-                unmergedTag("chat_draft_animated_badge").fetchSemanticsNodes().size == 1
+                allUnmergedTags("chat_draft_animated_badge").fetchSemanticsNodes().size == 1
             }
-            text("GIF", useUnmergedTree = true).assertIsDisplayed()
+            unmergedText("GIF").assertIsDisplayed()
         }
     }
 
@@ -427,7 +424,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 )
             }
             val contentMatcher = hasTestTag("chat_attachment_image_content")
-            compose.waitUntil(5_000) { hasAny(contentMatcher) }
+            waitAny(contentMatcher, 5_000)
             tag("chat_attachment_image_content").assertIsDisplayed()
             tag("chat_attachment_video_play_badge").assertIsDisplayed()
             assertEquals(0, videoDownloads.get())
@@ -486,18 +483,20 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                     )
                 }
                 // Before upload completion: local AsyncImage is rendered.
-                tag("chat-draft-local-image", useUnmergedTree = true).assertExists()
+                unmergedTag("chat-draft-local-image").assertExists()
                 // Upload completes (reference arrives while local staged file still exists):
                 // stays on the same local composable without switching to ChatAttachmentImage.
                 compose.runOnUiThread { currentAttachment = initial.copy(reference = reference) }
                 compose.waitForIdle()
-                tag("chat-draft-local-image", useUnmergedTree = true).assertExists()
+                unmergedTag("chat-draft-local-image").assertExists()
                 assertEquals(0, resolveCalls.get())
                 // Restored cross-device draft (staged == false -> local == null):
                 // falls back to remote ChatAttachmentImage and loads from server.
                 compose.runOnUiThread { currentAttachment = reference.restoredAttachment() }
                 compose.waitUntil(5_000) {
-                    unmergedTag("chat_attachment_image_content").fetchSemanticsNodes().isNotEmpty()
+                    allUnmergedTags("chat_attachment_image_content")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
                 }
                 assertEquals(1, resolveCalls.get())
             }
@@ -559,8 +558,8 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         compose.setContent {
             OkouTheme { Box(Modifier.width(width.value)) { ConversationMessageRow(entry) } }
         }
-        val attachment = compose.onNodeWithContentDescription(image.filename)
-        val group = compose.onNodeWithTag("chat-message-attachments")
+        val attachment = desc(image.filename)
+        val group = tag("chat-message-attachments")
         fun assertTile() {
             attachment
                 .assertWidthIsEqualTo(OkouControl.mediaTileWidth)
@@ -590,7 +589,8 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         reference: ChatAttachmentReference? = null,
     ) = DraftChatAttachment(key, filename, contentType, bytes.size.toLong(), true, reference)
 
-    private fun unmergedTag(name: String) = compose.onAllNodesWithTag(name, useUnmergedTree = true)
+    private fun allUnmergedTags(name: String) =
+        compose.onAllNodesWithTag(name, useUnmergedTree = true)
 
     private fun setInteractiveContent(
         interactive: () -> Boolean = { true },
@@ -605,8 +605,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         ChatAttachmentReference(id, filename, contentType, bytes.size.toLong())
 
     private fun animatedImageMatcher(description: String) =
-        hasContentDescription(description) and
-            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Animated image")
+        hasContentDescription(description) and stateDesc("Animated image")
 
     private fun assertFocusOutlineOn(node: SemanticsNodeInteraction, message: String) {
         val unfocused = node.captureToImage().asAndroidBitmap()

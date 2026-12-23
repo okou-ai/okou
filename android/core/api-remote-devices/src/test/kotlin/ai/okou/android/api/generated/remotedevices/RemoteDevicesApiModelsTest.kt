@@ -7,11 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RemoteDevicesApiModelsTest {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = true
-        encodeDefaults = false
-    }
+    private val json = Json { ignoreUnknownKeys = true }
 
     @Test
     fun remoteDeviceDirectoryDecodesPolymorphicSharingVariants() {

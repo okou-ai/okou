@@ -3,6 +3,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice
@@ -45,6 +46,11 @@ internal class ConnectorTestContinuation(
 }
 
 class ConnectorPolicyApprovalStoreTest {
+    private inline fun TestScope.runStep(action: () -> Unit) {
+        action()
+        runCurrent()
+    }
+
     private val threadId = "11111111-1111-4111-8111-111111111111"
 
     private val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
@@ -205,8 +211,7 @@ class ConnectorPolicyApprovalStoreTest {
             policy.activate(id, request)
             policy.notifyPerms()
             policy.confirmPolicy(id, ready)
-            policy.retryFollowup(id)
-            runCurrent()
+            runStep { policy.retryFollowup(id) }
 
             assertEquals(FollowupState.Sent, policy.reqEntry(id).followup)
             assertEquals(1, fixture.firewallWrites.size)
@@ -301,8 +306,7 @@ class ConnectorPolicyApprovalStoreTest {
 
             val updated = policy.awaitEntry(id) { it.phase == Phase.Ready || it.followup.isReceipt }
             assertReverted(updated, gmail)
-            policy.confirmPolicy(id, ready)
-            runCurrent()
+            runStep { policy.confirmPolicy(id, ready) }
             assertEquals(1, fixture.firewallWrites.size)
             assertTrue(continuation.accepted.isEmpty())
 
@@ -362,8 +366,7 @@ class ConnectorPolicyApprovalStoreTest {
                 policy.awaitEntry(id) { it.phase == Phase.ReadFailed || it.followup.isReceipt }
             assertEquals(Phase.ReadFailed, failed.phase)
             policy.confirmPolicy(id, failed)
-            policy.retryFollowup(id)
-            runCurrent()
+            runStep { policy.retryFollowup(id) }
             assertEquals(1, fixture.firewallWrites.size)
             assertTrue(continuation.accepted.isEmpty())
 
@@ -414,8 +417,7 @@ class ConnectorPolicyApprovalStoreTest {
                     checkNotNull(failedVisible.permissions.single().grant?.expiresAt),
                     checkNotNull(failedOffscreen.permissions.single().grant?.expiresAt),
                 )
-            advanceTimeBy(maxExpiry - start + 1.seconds)
-            runCurrent()
+            runStep { advanceTimeBy(maxExpiry - start + 1.seconds) }
             assertEquals(FollowupState.Failed, policy.entry(visibleId)?.followup)
             assertReverted(checkNotNull(policy.currentEntry(visibleId)), gmail)
             policy.retryFollowup(visibleId)
@@ -441,8 +443,7 @@ class ConnectorPolicyApprovalStoreTest {
             policy.retryFollowup(id)
             val updated = policy.awaitEntry(id) { it.phase != Phase.Reading }
             assertReverted(updated, calendar)
-            policy.retryFollowup(id)
-            runCurrent()
+            runStep { policy.retryFollowup(id) }
             assertTrue(continuation.accepted.isEmpty())
             assertEquals(1, fixture.firewallWrites.size)
         }
@@ -462,8 +463,7 @@ class ConnectorPolicyApprovalStoreTest {
             policy.notifyPerms()
             assertEquals(Phase.Reading, policy.reqEntry(id).phase)
             val _ = policy.awaitPhase(id, Phase.ReadFailed)
-            policy.retryFollowup(id)
-            runCurrent()
+            runStep { policy.retryFollowup(id) }
             assertTrue(continuation.accepted.isEmpty())
 
             fixture.failPermissionReads = false
@@ -492,8 +492,7 @@ class ConnectorPolicyApprovalStoreTest {
             val applied = checkNotNull(visible.first { it?.phase == Phase.Applied })
             assertNull(applied.chosenDuration)
             val expiry = checkNotNull(applied.permissions.single().grant?.expiresAt)
-            advanceTimeBy(expiry - start + 1.seconds)
-            runCurrent()
+            runStep { advanceTimeBy(expiry - start + 1.seconds) }
             val expired = checkNotNull(visible.value)
             assertReverted(expired, calendar)
             assertEquals(policy.currentEntry(id), expired)
@@ -501,8 +500,7 @@ class ConnectorPolicyApprovalStoreTest {
 
             // Reopen Review while the original inline card is still visible.
             policy.activate(id, request)
-            policy.chooseAndAssert(id, Dur.Day)
-            runCurrent()
+            runStep { policy.chooseAndAssert(id, Dur.Day) }
             assertEquals(Dur.Day, visible.value?.chosenDuration)
             policy.clearAndAssert(id)
             policy.deactivate(id)
@@ -526,8 +524,7 @@ class ConnectorPolicyApprovalStoreTest {
             assertFalse(ready.needsPolicyChange)
 
             fun advanceMinute() {
-                advanceTimeBy(60.seconds)
-                runCurrent()
+                runStep { advanceTimeBy(60.seconds) }
             }
 
             advanceMinute()
@@ -553,16 +550,14 @@ class ConnectorPolicyApprovalStoreTest {
                 initialId,
                 trigger = { policy.activate(initialId, request) },
             ) {
-                policy.deactivate(initialId)
-                runCurrent()
+                runStep { policy.deactivate(initialId) }
                 assertNull(policy.entry(initialId))
             }
             val refreshId = cardId(33)
             val _ = policy.activateReady(refreshId, request)
             reviewId = refreshId
             withBlockedCatalog(fixture, policy, refreshId) {
-                policy.deactivate(refreshId)
-                runCurrent()
+                runStep { policy.deactivate(refreshId) }
                 assertEquals(Phase.Ready, policy.entry(refreshId)?.phase)
             }
             runCurrent()
@@ -590,8 +585,7 @@ class ConnectorPolicyApprovalStoreTest {
             fun phase() = book.entries.value[id]?.phase
             val firstStarted = CompletableDeferred<Unit>()
             val releaseFirst = CompletableDeferred<Unit>()
-            val secondStarted = CompletableDeferred<Unit>()
-            val releaseSecond = CompletableDeferred<Unit>()
+            val secondGate = SuspendGate()
             book.cards.activate(id)
             val initial = ConnectorPolicyApprovalStore.Entry(req(), phase = Phase.Ready)
             book.put(id, initial)
@@ -610,18 +604,15 @@ class ConnectorPolicyApprovalStoreTest {
             assertEquals(Phase.Ready, phase())
             book.cards.activate(id)
             book.launchRead(id, checkNotNull(book.entries.value[id])) { entry ->
-                secondStarted.complete(Unit)
-                releaseSecond.await()
+                secondGate.hold()
                 entry.copy(phase = Phase.Ready)
             }
             runCurrent()
-            secondStarted.await()
+            secondGate.started.await()
             assertEquals(Phase.Reading, phase())
-            releaseFirst.complete(Unit)
-            runCurrent()
+            runStep { releaseFirst.complete(Unit) }
             assertEquals(Phase.Reading, phase())
-            releaseSecond.complete(Unit)
-            runCurrent()
+            runStep { secondGate.release.complete(Unit) }
             assertEquals(Phase.Ready, phase())
         }
 

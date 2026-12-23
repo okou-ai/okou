@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.LatchGate
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.releaseLatches
 import java.util.concurrent.CountDownLatch
@@ -13,13 +14,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -32,18 +27,16 @@ class ArtifactLinkAccessTest {
     @Test
     fun backgroundRefreshKeepsConfirmedAccessUsableAndUpdatesSilently() = runTest {
         val id = artifactId(101)
-        val secondStarted = CountDownLatch(1)
-        val releaseSecond = CountDownLatch(1)
+        val secondGate = LatchGate()
         val reads = AtomicInteger()
         withFileEditor(
             id = id,
-            onFinally = { releaseSecond.countDown() },
+            onFinally = { secondGate.release.countDown() },
             visibility = {
                 when (reads.incrementAndGet()) {
                     1 -> filePolicy(id, "private")
                     else -> {
-                        secondStarted.countDown()
-                        check(releaseSecond.await(10, TimeUnit.SECONDS))
+                        secondGate.hold(10)
                         filePolicy(id, "public", "viewer")
                     }
                 }
@@ -55,13 +48,13 @@ class ArtifactLinkAccessTest {
 
             editor.refresh()
             testScheduler.runCurrent()
-            assertTrue(secondStarted.await(10, TimeUnit.SECONDS))
+            assertTrue(secondGate.started.await(10, TimeUnit.SECONDS))
             val inFlight = editor.state.value
             assertEquals(ArtifactLinkPhase.Ready, inFlight.phase)
             assertTrue(inFlight.refreshing)
             assertEquals(ArtifactAudience.PRIVATE, inFlight.usable?.audience)
 
-            releaseSecond.countDown()
+            secondGate.release.countDown()
             val updated = editor.state.first { !it.refreshing }
             assertEquals(ArtifactLinkPhase.Ready, updated.phase)
             assertEquals(ArtifactAudience.PUBLIC, updated.usable?.audience)
@@ -146,20 +139,18 @@ class ArtifactLinkAccessTest {
     @Test
     fun unconfirmedSaveForcesBlockingReloadOnNextRefresh() = runTest {
         val id = artifactId(105)
-        val secondReadStarted = CountDownLatch(1)
-        val releaseSecondRead = CountDownLatch(1)
+        val secondReadGate = LatchGate()
         val reads = AtomicInteger()
         withFileEditor(
             id = id,
-            onFinally = { releaseSecondRead.countDown() },
+            onFinally = { secondReadGate.release.countDown() },
             visibility = { request ->
                 when {
                     request.method == "PATCH" ->
                         MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
                     reads.incrementAndGet() == 1 -> filePolicy(id, "private")
                     else -> {
-                        secondReadStarted.countDown()
-                        check(releaseSecondRead.await(10, TimeUnit.SECONDS))
+                        secondReadGate.hold(10)
                         filePolicy(id, "public")
                     }
                 }
@@ -174,13 +165,13 @@ class ArtifactLinkAccessTest {
 
             editor.refresh()
             testScheduler.runCurrent()
-            assertTrue(secondReadStarted.await(10, TimeUnit.SECONDS))
+            assertTrue(secondReadGate.started.await(10, TimeUnit.SECONDS))
             val reloading = editor.state.value
             assertEquals(ArtifactLinkPhase.Loading, reloading.phase)
             assertFalse(reloading.refreshing)
             assertNull(reloading.usable)
 
-            releaseSecondRead.countDown()
+            secondReadGate.release.countDown()
             val recovered = editor.state.first { it.phase == ArtifactLinkPhase.Ready }
             assertFalse(recovered.accessUnconfirmed)
             assertEquals(ArtifactAudience.PUBLIC, recovered.usable?.audience)
@@ -190,19 +181,17 @@ class ArtifactLinkAccessTest {
     @Test
     fun saveCancelsInFlightBackgroundRefreshAndIgnoresStaleResult() = runTest {
         val id = artifactId(106)
-        val refreshStarted = CountDownLatch(1)
-        val releaseRefresh = CountDownLatch(1)
+        val refreshGate = LatchGate()
         val reads = AtomicInteger()
         withFileEditor(
             id = id,
-            onFinally = { releaseRefresh.countDown() },
+            onFinally = { refreshGate.release.countDown() },
             visibility = { request ->
                 when {
                     request.method == "PATCH" -> filePolicy(id, "public")
                     reads.incrementAndGet() == 1 -> filePolicy(id, "private")
                     else -> {
-                        refreshStarted.countDown()
-                        check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                        refreshGate.hold(10)
                         filePolicy(id, "private")
                     }
                 }
@@ -212,7 +201,7 @@ class ArtifactLinkAccessTest {
 
             editor.refresh()
             testScheduler.runCurrent()
-            assertTrue(refreshStarted.await(10, TimeUnit.SECONDS))
+            assertTrue(refreshGate.started.await(10, TimeUnit.SECONDS))
             assertTrue(editor.state.value.refreshing)
 
             editor.select(ArtifactAudience.PUBLIC)
@@ -221,7 +210,7 @@ class ArtifactLinkAccessTest {
             assertEquals(ArtifactLinkPhase.Ready, saved.phase)
             assertFalse(saved.refreshing)
 
-            releaseRefresh.countDown()
+            refreshGate.release.countDown()
             testScheduler.advanceUntilIdle()
             assertEquals(ArtifactAudience.PUBLIC, editor.state.value.confirmed?.audience)
             assertEquals(ArtifactLinkPhase.Ready, editor.state.value.phase)
@@ -231,18 +220,16 @@ class ArtifactLinkAccessTest {
     @Test
     fun backgroundRefreshPreservesActiveDraftAndNormalizesIncompatibleRole() = runTest {
         val id = artifactId(107)
-        val refreshStarted = CountDownLatch(1)
-        val releaseRefresh = CountDownLatch(1)
+        val refreshGate = LatchGate()
         val reads = AtomicInteger()
         withFileEditor(
             id = id,
-            onFinally = { releaseRefresh.countDown() },
+            onFinally = { refreshGate.release.countDown() },
             visibility = {
                 when (reads.incrementAndGet()) {
                     1 -> filePolicy(id, "public", "viewer")
                     2 -> {
-                        refreshStarted.countDown()
-                        check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                        refreshGate.hold(10)
                         filePolicy(id, "public", "viewer")
                     }
                     else -> filePolicy(id, "private", "viewer")
@@ -254,12 +241,12 @@ class ArtifactLinkAccessTest {
             // Same server state preserves active draft edit.
             editor.refresh()
             testScheduler.runCurrent()
-            assertTrue(refreshStarted.await(10, TimeUnit.SECONDS))
+            assertTrue(refreshGate.started.await(10, TimeUnit.SECONDS))
             editor.selectRole(ArtifactAudienceRole.EDITOR)
             val editorDraft =
                 ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactAudienceRole.EDITOR)
             assertEquals(editorDraft, editor.state.value.draft)
-            releaseRefresh.countDown()
+            refreshGate.release.countDown()
             assertEquals(editorDraft, editor.state.first { !it.refreshing }.draft)
 
             // Server switching to private normalizes PUBLIC/EDITOR to PUBLIC/VIEWER.
@@ -332,22 +319,20 @@ class ArtifactLinkAccessTest {
     @Test
     fun linkEditorCacheReusesEvictsLeastRecentlyUsedAndInvalidatesOnDenial() =
         withArtifactCatalogModel { api, model, _ ->
-            val blockedRead = CountDownLatch(1)
-            val releaseRead = CountDownLatch(1)
+            val blockedReadGate = LatchGate()
             val evictedSource = ArtifactLinkSource.File(artifactId(0))
             val kept = ArtifactLinkSource.File(artifactId(1))
             api.onVisibility(evictedSource.id) {
-                blockedRead.countDown()
-                check(releaseRead.await(10, TimeUnit.SECONDS))
+                blockedReadGate.hold(10)
                 filePolicy(evictedSource.id, "private")
             }
             api.onVisibility(kept.id) { filePolicy(kept.id, "public") }
-            releaseLatches(releaseRead) {
+            releaseLatches(blockedReadGate.release) {
                 val first = model.linkEditor(evictedSource)
                 assertSame(first, model.linkEditor(evictedSource))
                 first.refresh()
                 testScheduler.runCurrent()
-                assertTrue(blockedRead.await(10, TimeUnit.SECONDS))
+                assertTrue(blockedReadGate.started.await(10, TimeUnit.SECONDS))
                 assertEquals(ArtifactLinkPhase.Loading, first.state.value.phase)
 
                 val keptEditor = model.linkEditor(kept)
@@ -435,18 +420,16 @@ class ArtifactLinkAccessTest {
     fun linkCacheTrimRetainsNewlyCreatedEntryWhenExistingEntriesAreBusy() = runTest {
         val firstId = artifactId(112)
         val secondId = artifactId(113)
-        val releaseSave = CountDownLatch(1)
-        val saveStarted = CountDownLatch(1)
+        val saveGate = LatchGate()
         ArtifactsTestApi().use { api ->
             api.onVisibility(firstId) { request ->
                 if (request.method == "PATCH") {
-                    saveStarted.countDown()
-                    check(releaseSave.await(5, TimeUnit.SECONDS))
+                    saveGate.hold(5)
                     filePolicy(firstId, "public", "viewer")
                 } else filePolicy(firstId, "private")
             }
             val cache = ArtifactLinkCache(api.artifacts.links, backgroundScope, {}, maxEntries = 1)
-            releaseLatches(releaseSave) {
+            releaseLatches(saveGate.release) {
                 val first = ArtifactLinkSource.File(firstId)
                 val second = ArtifactLinkSource.File(secondId)
                 val firstEditor = cache.editor(first)
@@ -454,14 +437,14 @@ class ArtifactLinkAccessTest {
                 firstEditor.select(ArtifactAudience.PUBLIC)
                 firstEditor.save()
                 testScheduler.runCurrent()
-                assertTrue(saveStarted.await(5, TimeUnit.SECONDS))
+                assertTrue(saveGate.started.await(5, TimeUnit.SECONDS))
                 assertTrue(firstEditor.state.value.busy)
 
                 val secondEditor = cache.editor(second)
                 assertSame(firstEditor, cache.editor(first))
                 assertSame(secondEditor, cache.editor(second))
 
-                releaseSave.countDown()
+                saveGate.release.countDown()
                 firstEditor.state.first { it.phase == ArtifactLinkPhase.Ready }
             }
         }
@@ -511,7 +494,6 @@ class ArtifactLinkAccessTest {
             ArtifactQuoteMetadata(
                 fileId = "file-att-1",
                 filenameSnapshot = "notes.txt",
-                artifactId = null,
             ),
             attachmentPreview.resolveQuoteMetadata(),
         )
@@ -534,7 +516,6 @@ class ArtifactLinkAccessTest {
             ArtifactQuoteMetadata(
                 fileId = "file-auth-1",
                 filenameSnapshot = "report.json",
-                artifactId = null,
             ),
             authFilePreview.resolveQuoteMetadata(),
         )

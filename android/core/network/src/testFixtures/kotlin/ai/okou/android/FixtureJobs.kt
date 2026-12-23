@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
@@ -25,6 +26,22 @@ suspend fun joinFixtureJobs(jobs: Collection<Job>) {
     }
 }
 
+/** Block a worker thread while the test inspects the in-flight request. */
+class LatchGate {
+    val started = CountDownLatch(1)
+    val release = CountDownLatch(1)
+
+    fun hold() {
+        started.countDown()
+        release.await()
+    }
+
+    fun hold(seconds: Long) {
+        started.countDown()
+        check(release.await(seconds, TimeUnit.SECONDS))
+    }
+}
+
 inline fun releaseLatches(vararg latches: CountDownLatch, block: () -> Unit) =
     releaseLatchesResult(*latches, block = block)
 
@@ -34,6 +51,17 @@ inline fun <T> releaseLatchesResult(vararg latches: CountDownLatch, block: () ->
     } finally {
         latches.forEach(CountDownLatch::countDown)
     }
+
+/** Signal arrival and suspend the caller until the test releases it. */
+class SuspendGate {
+    val started = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+
+    suspend fun hold() {
+        started.complete(Unit)
+        release.await()
+    }
+}
 
 inline fun completeOnExit(vararg gates: CompletableDeferred<Unit>, block: () -> Unit) {
     try {

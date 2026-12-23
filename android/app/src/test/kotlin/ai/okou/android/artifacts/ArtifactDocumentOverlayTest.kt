@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ActivityFileFixture
+import ai.okou.android.AppFilesFixture
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
@@ -24,6 +25,7 @@ import ai.okou.android.jsonResponse
 import ai.okou.android.markContentReadStart
 import ai.okou.android.own
 import ai.okou.android.releaseLatches
+import ai.okou.android.runStep
 import ai.okou.android.runWithManualClock
 import ai.okou.android.setOkouContent
 import ai.okou.android.state.ArtifactPageState
@@ -37,7 +39,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -103,18 +104,8 @@ import okhttp3.mockwebserver.MockResponse
 import okio.ByteString
 import okio.ByteString.Companion.encodeUtf8
 import org.json.JSONObject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
-import org.junit.Rule
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -344,11 +335,8 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                                 onSource = null,
                                 active = interactive,
                             )
-                        ArtifactPreview(
-                            source = ViewerMediaSource.Artifact(preview, model = null),
-                            position = rememberScrollState(),
-                            wide = false,
-                            chrome = ViewerPageChrome(),
+                        TestArtifactPreview(
+                            preview,
                             active = interactive,
                             documentActions = actions,
                         )
@@ -357,10 +345,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             }
             val clickableImage = hasContentDescription("Launch measurement") and hasClickAction()
             waitMainIdle(5_000) {
-                compose
-                    .onAllNodes(clickableImage, useUnmergedTree = true)
-                    .fetchSemanticsNodes()
-                    .size == 1
+                nodeCount(clickableImage, useUnmergedTree = true) == 1
             }
             compose.runOnIdle { assertTrue(anchorFocus.requestFocus()) }
             tag("passive_anchor").assertIsFocused()
@@ -372,8 +357,8 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             tag("passive_anchor").assertIsFocused()
             compose.runOnIdle { focusManager.moveFocus(FocusDirection.Next) }
             tag("passive_anchor").assertIsFocused()
-            node(clickableImage, useUnmergedTree = true).assertIsNotFocused()
-            node(clickableImage, useUnmergedTree = true).performClick()
+            unmergedNode(clickableImage).assertIsNotFocused()
+            unmergedNode(clickableImage).performClick()
             text("Checklist").performFirstLinkClick()
             compose.waitForIdle()
             assertNull(model.overlay)
@@ -388,8 +373,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             val gallery = visit(first, second)
             val single = visit(first)
             fun show(v: ArtifactPreviewVisit?) {
-                compose.runOnIdle { model.showArtifactVisit(v) }
-                compose.waitForIdle()
+                updateAndSettle { model.showArtifactVisit(v) }
             }
             setVisitContent {
                 val holder = rememberArtifactPageHolder()
@@ -497,7 +481,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             waitMainIdle { model.preview(f.summary.id)?.problem == ArtifactProblem.Temporary }
             assertTrue(model.overlay is ArtifactDocumentOverlay.FullCode)
             tag("conversation_full_code").assertIsDisplayed()
-            text("val item16 = 16", substring = true).assertExists()
+            partialText("val item16 = 16").assertExists()
             desc(compose.activity.getString(UiR.string.conversation_code_copy)).assertIsEnabled()
         }
     }
@@ -581,10 +565,6 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                 )
         }
         val url = "https://slides.okou.app/deck".toHttpUrl()
-        fun step(update: () -> Unit) {
-            compose.runOnIdle(update)
-            compose.waitForIdle()
-        }
         fun launch(onFailure: (() -> Unit)? = null) = compose.runOnIdle {
             focus.launch(compose.activity, url, onLaunchFailure = onFailure)
         }
@@ -596,18 +576,19 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         assertTrue(focus.restorePending)
         assertFalse(focus.returned)
         // Transient null resetKey (e.g. while preview reloads) preserves pending browser return.
-        step {
+        updateAndSettle {
             lifecycle.currentState = Lifecycle.State.STARTED
             hasBrowserUrl.value = false
             resetKey.value = null
         }
         assertTrue(focus.restorePending)
-        step { lifecycle.currentState = Lifecycle.State.RESUMED }
+
+        updateAndSettle { lifecycle.currentState = Lifecycle.State.RESUMED }
         assertTrue(focus.returned)
         assertFalse(focus.shouldRestore(hasAction = false))
         assertTrue(focus.shouldRestore(hasAction = true))
         // Consuming clears both flags.
-        step {
+        updateAndSettle {
             resetKey.value = "slides-1"
             hasBrowserUrl.value = true
             focus.consume()
@@ -617,16 +598,16 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         // Switching to a different resetKey clears stale pending return.
         launch()
         assertTrue(focus.restorePending)
-        step { resetKey.value = "slides-2" }
+        updateAndSettle { resetKey.value = "slides-2" }
         assertFalse(focus.restorePending)
         assertFalse(focus.returned)
         // Disabling clears pending return.
         launch()
         assertTrue(focus.restorePending)
-        step { enabled.value = false }
+        updateAndSettle { enabled.value = false }
         assertFalse(focus.restorePending)
         // Launch failure clears restorePending and reports failure.
-        step { enabled.value = true }
+        updateAndSettle { enabled.value = true }
         var failures = 0
         withCheckedActivities(compose.activity.application) {
             launch { failures++ }
@@ -699,14 +680,12 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                     desc("Play").performClick()
                     waitIdle { players.current != null }
                     val initial = checkNotNull(compose.runOnIdle { players.current })
-                    compose.runOnIdle {
+                    updateAndSettle {
                         initial.pause()
                         initial.seekTo(4_500L)
                     }
-                    compose.waitForIdle()
                     assertEquals(4_500L, compose.runOnIdle { initial.currentPosition })
-                    compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
-                    compose.waitForIdle()
+                    updateAndSettle { lifecycle.currentState = Lifecycle.State.STARTED }
                     gateDetail.set(true)
                     restoredModel.setActive(true, showCatalog = false)
                     restoredModel.select(videoId)
@@ -903,10 +882,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-class ArtifactDocumentOverlayStoreTest {
-    @get:Rule val temporary = TemporaryFolder()
+class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
 
     private suspend fun TestScope.awaitCondition(
         timeoutMillis: Long = 5_000,
@@ -956,16 +932,13 @@ class ArtifactDocumentOverlayStoreTest {
         unavailable: MutableStateFlow<Set<String>>,
         ids: Set<String> = emptySet(),
     ) {
-        unavailable.value = ids
-        runCurrent()
-        model.pauseAndResume()
-        runCurrent()
+        runStep { unavailable.value = ids }
+        runStep { model.pauseAndResume() }
     }
 
     private fun TestScope.reactivateWithoutCatalog(model: ArtifactCatalogModel) {
         model.setActive(false)
-        model.setActive(true, showCatalog = false)
-        runCurrent()
+        runStep { model.setActive(true, showCatalog = false) }
     }
 
     private suspend fun TestScope.awaitMissingPreview(model: ArtifactCatalogModel, id: String) {
@@ -1460,8 +1433,7 @@ class ArtifactDocumentOverlayStoreTest {
             val overlayContent = checkNotNull(originalImage())
             releaseLatches(releaseRootDetail) {
                 gateRootDetail.set(true)
-                model.select(fixture.image.id)
-                runCurrent()
+                runStep { model.select(fixture.image.id) }
                 assertNull(model.overlay)
                 assertNull(originalImage())
                 awaitCondition { overlayContent.source.pin()?.also { it.close() } == null }

@@ -5,7 +5,6 @@ import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.previewBitmap
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatReadPhase
 import android.os.Looper
@@ -22,14 +21,12 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.height
-import androidx.lifecycle.ViewModelProvider
 import coil3.EventListener
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
@@ -45,11 +42,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -300,8 +293,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         failPath("/api/artifacts/catalog/${denied.id}", 403)
         back.performClick()
         val unavailable = hasContentDescription("Image unavailable")
-        waitExists(unavailable)
-        node(unavailable).assertIsFocused()
+        awaitMatch(unavailable).assertIsFocused()
         desc("Image actions").assertDoesNotExist()
         pageTo(fixture.image.title, Key.DirectionLeft)
     }
@@ -330,7 +322,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         node(image).assertIsFocused()
         node(actions).performClick()
         awaitText("Image details")
-        text("View source conversation").assertDoesNotExist()
+        assertMissing("View source conversation")
         setSourceHidden(25, false)
         awaitText("View source conversation")
         closeArtifactActions()
@@ -548,7 +540,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             val prepared = model.observePreview(fixture.summary.id).value?.content
             node(current).assertIsDisplayed()
             // The moving neighbor is visible, but its actions belong to the settled page.
-            text("val next = true", useUnmergedTree = true).assertIsDisplayed()
+            unmergedText("val next = true").assertIsDisplayed()
             desc("Copy code", useUnmergedTree = true).assertDoesNotExist()
             pager.performTouchInput {
                 moveBy(Offset(-width * 0.40f, 0f))
@@ -684,7 +676,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun awaitGallerySource(fixture: ArtifactApiFixture) {
         val session = compose.runOnUiThread {
-            ViewModelProvider(compose.activity)[SessionModel::class.java].uiState
+            compose.activity.sessionModel().uiState
         }
         val api = app.fixture
         val events = api.events
@@ -706,7 +698,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 ) {
                     shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS)
                 }
-                compose.onAllNodesWithText(fixture.sourceTitle).fetchSemanticsNodes().isNotEmpty()
+                hasAny(hasText(fixture.sourceTitle))
             }
         } catch (error: ComposeTimeoutException) {
             val state = session.value

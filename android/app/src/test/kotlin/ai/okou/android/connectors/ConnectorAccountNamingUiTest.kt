@@ -8,11 +8,11 @@ import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureCustomConnector
 import ai.okou.android.FixtureCustomField
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.assertDisplayed
 import ai.okou.android.assertMissing
 import ai.okou.android.bounds
 import ai.okou.android.focus
+import ai.okou.android.inTag
 import ai.okou.android.press
 import ai.okou.android.releaseLatches
 import ai.okou.android.setOkouContent
@@ -69,9 +69,10 @@ private const val NAMING_UI_NET_FAIL = "Couldn’t reach Okou. Check your connec
 private const val POLICY_ERROR = "Couldn’t save the access policy change."
 private const val POLICY_UNCONFIRMED = "Couldn’t confirm the access policy change."
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
 internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
-    private val onSheet = hasAnyAncestor(hasTestTag(NAMING_UI_SHEET_TAG))
+
+    private val onSheet = inTag(NAMING_UI_SHEET_TAG)
 
     @Test
     fun builtinAddTransitionsInPlaceToNamingShowsIdentityPresetsAndSaves() =
@@ -84,7 +85,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 sheetText("Optional. You can rename it anytime."),
                 tag(NAMING_UI_PRESETS_TAG),
             )
-            assertMissing(text("Enter an account name."))
+            assertMissing("Enter an account name.")
             val save = sheetButton("Save").assertIsNotEnabled()
             sheetButton("Skip").assertIsEnabled()
             val expectedPresets =
@@ -107,7 +108,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             // Tapping the active preset clears the field and disables Save without an error.
             workChip.performClick().assertIsNotSelected()
             save.assertIsNotEnabled()
-            assertMissing(text("Enter an account name."))
+            assertMissing("Enter an account name.")
             presetChip("personal").performClick()
             save.assertIsEnabled().performClick()
             assertSavedName(fixture, "Personal")
@@ -173,7 +174,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 clickBack()
                 connectGmail(fixture, displayName = "Saved Inbox")
                 assertSavedName(fixture, "Saved Inbox", expectedRequests = 0)
-                assertMissing(text("Name your Gmail account"))
+                assertMissing("Name your Gmail account")
             }
         }
 
@@ -189,8 +190,8 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             input.performTextReplacement("")
             save.assertIsNotEnabled()
             assertMissing(
-                text("The account name exceeds the character limit of 255."),
-                text("Enter an account name."),
+                "The account name exceeds the character limit of 255.",
+                "Enter an account name.",
             )
             val workChip = presetChip("work")
             workChip.performClick().assertIsSelected()
@@ -244,7 +245,8 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             compose.pauseAndResume(model)
             compose.waitGoneTag(NAMING_UI_SHEET_TAG)
             compose.waitText("Connect")
-            assertMissing(text("This account is no longer available."))
+            assertMissing("This account is no longer available.")
+
             // Remote deletion returning HTTP 404 on Save closes naming with no leaked error banner.
             val customAccountId = openSecondCustomNaming(model)
             presetChip("work").performClick()
@@ -253,8 +255,8 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             compose.waitGoneTag(NAMING_UI_SHEET_TAG)
             compose.waitText("Connect")
             assertMissing(
-                text("This account is no longer available."),
-                text("Couldn’t complete this action. Check the account and try again."),
+                "This account is no longer available.",
+                "Couldn’t complete this action. Check the account and try again.",
             )
             assertEquals(1, fixture.renameRequests.get())
         }
@@ -326,7 +328,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 enabled = false,
                 expiresAt = Clock.System.now() + 1.hours,
             )
-        compose.setOkouContent(dark = false) {
+        compose.setOkouContent {
             ConnectorAccountPolicyRow(
                 title = "Access policy",
                 policy = policy,
@@ -350,12 +352,11 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             fixture.rejectPolicyWrite = 400
             withPolicyGate(fixture) {
                 policyNode("Allow always").performClick()
-                node(hasText("Allow always") and hasAnyAncestor(hasTestTag("workspace_popup")))
-                    .assertIsSelected()
+                node(hasText("Allow always") and inTag("workspace_popup")).assertIsSelected()
                 text("Allow for 1 hour").performClick()
                 compose.waitUntil(10_000) { fixture.policyWriteReplyStarted.count == 0L }
                 policyNode("Allowed · 1 hour remaining").assertIsDisplayed().assertIsEnabled()
-                assertMissing(text("Submitting…"))
+                assertMissing("Submitting…")
                 text("Rename").assertIsEnabled()
                 text("Disconnect account").assertIsEnabled()
                 assertRenameDisconnectBoundsUnchanged(renameBounds, disconnectBounds)
@@ -367,7 +368,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             // detail.
             dismissSheet()
             compose.waitGoneTag(NAMING_UI_SHEET_TAG)
-            assertMissing(text(POLICY_ERROR))
+            assertMissing(POLICY_ERROR)
         }
 
     @Test
@@ -381,8 +382,8 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 dismissSheet()
                 compose.waitGoneTag(NAMING_UI_SHEET_TAG)
             }
-            compose.waitText(POLICY_UNCONFIRMED)
-            text(POLICY_UNCONFIRMED).assertIsDisplayed()
+
+            compose.awaitNode(hasText(POLICY_UNCONFIRMED)).assertIsDisplayed()
             text("工作日历").performClick()
             waitAny(policyRow("Deny"))
             policyNode("Deny").assertIsDisplayed()
@@ -404,7 +405,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             compose.pauseAndResume(model)
             waitIdle { model.uiState.value.accounts.failureRound != null }
             text(POLICY_ERROR).assertIsDisplayed()
-            assertMissing(text(refreshError))
+            assertMissing(refreshError)
             // Starting a new selection on the same account clears its stale policy failure and
             // advances the queued refresh notice.
             fixture.rejectPolicyWrite = null
@@ -453,8 +454,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
     private fun presetChip(key: String) = tag("connector-name-preset-$key")
 
     private fun waitAndClick(label: String, scroll: Boolean = false) {
-        compose.waitText(label)
-        val target = text(label)
+        val target = compose.awaitNode(hasText(label))
         if (scroll) target.performScrollTo()
         target.performClick()
     }
@@ -540,8 +540,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
     private fun openConnectorRow(rowKey: String) {
         compose.waitText("Google Calendar")
         tag("connector-directory").performScrollToKey(rowKey)
-        compose.waitTag(rowKey)
-        tag(rowKey).performClick()
+        compose.awaitNode(hasTestTag(rowKey)).performClick()
     }
 
     private fun dismissAccountSheet() {
@@ -563,12 +562,11 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
         openConnectorRow(ConnectorTarget.Custom(NAMING_UI_CUSTOM_ID).rowKey)
         waitAndClick("Connect", scroll = true)
         val input = hasTestTag(NAMING_UI_INPUT_TAG) and hasSetTextAction()
-        waitAny(input)
-        node(input).performTextReplacement("secret-key")
+        awaitAnyMatch(input).performTextReplacement("secret-key")
         node(
                 hasText("Connect account") and
                     hasClickAction() and
-                    hasAnyAncestor(hasTestTag("connector-authorization-actions")),
+                    inTag("connector-authorization-actions"),
             )
             .assertIsEnabled()
             .performClick()

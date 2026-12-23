@@ -355,9 +355,7 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
             // Update accepts HTTP 202
             server.enqueueCode(202)
             service.updateDevice(deviceId, "1.4.0")
-            val updateReq = server.requireRequest()
-            assertEquals("POST", updateReq.method)
-            assertEquals("/api/remote-devices/$deviceId/update", updateReq.path)
+            val updateReq = server.requireRequest("POST", "/api/remote-devices/$deviceId/update")
             assertEquals("1.4.0", updateReq.bodyJson()["currentVersion"]?.jsonPrimitive?.content)
             // Rename
             server.enqueueCode(
@@ -365,15 +363,11 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
                 """{"id":"$deviceId","displayName":"New Mac","accessAllowed":true,"accessExpiresAt":null}""",
             )
             assertEquals("New Mac", service.renameDevice(deviceId, "New Mac"))
-            val renameReq = server.requireRequest()
-            assertEquals("PATCH", renameReq.method)
-            assertEquals("/api/remote-devices/$deviceId", renameReq.path)
+            server.requireRequest("PATCH", "/api/remote-devices/$deviceId")
             // Delete returns HTTP 204
             server.enqueueCode(204)
             service.deleteDevice(deviceId)
-            val deleteReq = server.requireRequest()
-            assertEquals("DELETE", deleteReq.method)
-            assertEquals("/api/remote-devices/$deviceId", deleteReq.path)
+            server.requireRequest("DELETE", "/api/remote-devices/$deviceId")
             assertEquals(0, reverifyCount())
         }
 
@@ -435,7 +429,7 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
 
                 override suspend fun cloudComputersUsage(): CloudComputersUsage = usage
             }
-        withMockApiTransport(tokens = { "session-token" }, version = "0.1.0") { server, transport ->
+        withMockApiTransport(tokens = { "session-token" }) { server, transport ->
             val service =
                 CanonicalRemoteDeviceDirectoryService(
                     transport = transport,
@@ -457,40 +451,30 @@ internal fun TestScope.openWith(
     runCurrent()
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
+private fun TestScope.mutationResult(
+    submit: ((RemoteDeviceMutationResult) -> Unit) -> Unit,
+): RemoteDeviceMutationResult? {
+    var result: RemoteDeviceMutationResult? = null
+    runStep { submit { result = it } }
+    return result
+}
+
 internal fun TestScope.renameAndRun(
     h: RemoteDeviceDirectoryFixture.Harness,
     deviceId: String,
     name: String,
-): RemoteDeviceMutationResult? {
-    var result: RemoteDeviceMutationResult? = null
-    h.model.renameDevice(deviceId, name) { result = it }
-    runCurrent()
-    return result
-}
+) = mutationResult { h.model.renameDevice(deviceId, name, it) }
 
-@OptIn(ExperimentalCoroutinesApi::class)
 internal fun TestScope.deleteAndRun(
     h: RemoteDeviceDirectoryFixture.Harness,
     deviceId: String,
-): RemoteDeviceMutationResult? {
-    var result: RemoteDeviceMutationResult? = null
-    h.model.deleteDevice(deviceId) { result = it }
-    runCurrent()
-    return result
-}
+) = mutationResult { h.model.deleteDevice(deviceId, it) }
 
-@OptIn(ExperimentalCoroutinesApi::class)
 internal fun TestScope.saveSharingAndRun(
     h: RemoteDeviceDirectoryFixture.Harness,
     deviceId: String,
     audience: RemoteDeviceSharingAudience,
-): RemoteDeviceMutationResult? {
-    var result: RemoteDeviceMutationResult? = null
-    h.model.saveSharing(deviceId, audience) { result = it }
-    runCurrent()
-    return result
-}
+) = mutationResult { h.model.saveSharing(deviceId, audience, it) }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun TestScope.assert429RetriesOnce(attempts: () -> Int, start: () -> Unit) {

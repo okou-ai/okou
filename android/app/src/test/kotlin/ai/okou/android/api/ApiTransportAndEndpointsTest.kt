@@ -53,9 +53,7 @@ class ApiTransportAndEndpointsTest {
                 assertEquals("first-jwt", api.realtimeToken())
                 assertEquals("renewed-jwt", api.realtimeToken())
                 repeat(2) {
-                    val request = server.requireRequest()
-                    assertEquals("GET", request.method)
-                    assertEquals("/api/realtime/token", request.path)
+                    val request = server.requireRequest("GET", "/api/realtime/token")
                     assertEquals(0L, request.bodySize)
                     assertEquals("Bearer workspace-token", request.getHeader("Authorization"))
                     assertEquals("Android", request.getHeader("X-Client-Type"))

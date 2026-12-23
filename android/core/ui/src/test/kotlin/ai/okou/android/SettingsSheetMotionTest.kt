@@ -4,7 +4,6 @@ import android.app.Dialog
 import android.view.Window
 import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import androidx.activity.BackEventCompat
-import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.foundation.ScrollState
@@ -42,7 +41,6 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -61,19 +59,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h820dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class SettingsSheetMotionTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+class SettingsSheetMotionTest : CoreUiActivityFixture() {
     private val parentScroll = ScrollState(0)
     private val childScroll = ScrollState(0)
     private var open by mutableStateOf(true)

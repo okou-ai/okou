@@ -1,15 +1,16 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.AppFilesFixture
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.InlineImageFixture
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.isAttachmentArchive
 import ai.okou.android.chat.normalizeAttachmentFilename
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
+import ai.okou.android.runStep
 import ai.okou.android.testPngBytes
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -32,24 +33,11 @@ import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Rule
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-class InlineArtifactImagesTest {
-    @get:Rule val temporary = TemporaryFolder()
+class InlineArtifactImagesTest : AppFilesFixture() {
 
     private val onePixelPng by lazy { testPngBytes() }
 
@@ -273,8 +261,7 @@ class InlineArtifactImagesTest {
             val chat = imageRequest("/artifacts/${fixture.readyReference}")
             val chatState = observeEagerly(images, chat)
             whileBlocked(gate) {
-                images.invalidate(setOf(document.threadId))
-                testScheduler.runCurrent()
+                runStep { images.invalidate(setOf(document.threadId)) }
                 documentState.awaitBitmap()
             }
             chatState.awaitBitmap()
@@ -363,8 +350,7 @@ class InlineArtifactImagesTest {
 
             // Revocation hides the image immediately and blocks local preview on retry.
             denied.set(true)
-            images.revisit(CHAT_PERSONAL)
-            testScheduler.runCurrent()
+            runStep { images.revisit(CHAT_PERSONAL) }
             assertNull(observed.awaitUnavailable().bitmap)
             assertNull(images.thumbnail(CHAT_PERSONAL, request.source))
 
@@ -424,8 +410,7 @@ class InlineArtifactImagesTest {
             // Once the server grants access, persistent disk bytes are still reused without
             // downloading over the network.
             denied.set(false)
-            images.revisit(CHAT_PERSONAL)
-            testScheduler.runCurrent()
+            runStep { images.revisit(CHAT_PERSONAL) }
             assertNotNull(observed.awaitReady().bitmap)
             assertEquals(0, downloadCount.get())
             collector.cancel()
@@ -449,8 +434,7 @@ class InlineArtifactImagesTest {
             cached.awaitBitmap()
 
             // Workspace denial / evictDeniedCatalogs calls invalidate() with no entries.
-            images.invalidate()
-            testScheduler.runCurrent()
+            runStep { images.invalidate() }
             assertUploadPreviewCleared(images, request, cached)
 
             // Subsequent active observation must not display local bytes before
@@ -470,8 +454,7 @@ class InlineArtifactImagesTest {
             val cached = observeCachedEagerly(images, request)
             cached.awaitBitmap()
 
-            images.revoke(attachment.authenticatedLink())
-            testScheduler.runCurrent()
+            runStep { images.revoke(attachment.authenticatedLink()) }
             assertUploadPreviewCleared(images, request, cached)
         }
 
@@ -499,8 +482,7 @@ class InlineArtifactImagesTest {
                 observed.awaitBitmap()
                 assertNotNull(api.service.artifacts.images.cachedBitmap(uploadedKey, 240))
 
-                images.revoke(attachment.authenticatedLink())
-                testScheduler.runCurrent()
+                runStep { images.revoke(attachment.authenticatedLink()) }
 
                 assertNull(observed.first { it != null && it.bitmap == null }?.bitmap)
                 assertNull(images.get(request)?.bitmap)
@@ -549,8 +531,7 @@ class InlineArtifactImagesTest {
             // A confirmed version replacement clears the stale bitmap and loads the new one.
             fixture.beforeReadyReference = {}
             fixture.revisedImage = "revised0001.png"
-            images.invalidate(setOf(CHAT_PERSONAL), discardActive = false)
-            testScheduler.runCurrent()
+            runStep { images.invalidate(setOf(CHAT_PERSONAL), discardActive = false) }
             val replaced = observed.first {
                 it?.status == InlineImageStatus.Ready &&
                     it.grant?.version != firstReady.grant?.version
@@ -670,15 +651,13 @@ class InlineArtifactImagesTest {
                 }
             }
 
-            images.revisit(first.threadId)
-            testScheduler.runCurrent()
+            runStep { images.revisit(first.threadId) }
             assertNull(firstState.awaitUnavailable().bitmap)
             assertTrue(first.source in images.unavailableSources(first.threadId))
             assertEquals(401, (failures.single() as ApiFailure.Http).status)
 
             responseStatus.set(426)
-            images.revisit(second.threadId)
-            testScheduler.runCurrent()
+            runStep { images.revisit(second.threadId) }
             assertNull(secondState.awaitUnavailable().bitmap)
             assertTrue(second.source in images.unavailableSources(second.threadId))
             assertEquals(2, failures.size)

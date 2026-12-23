@@ -253,23 +253,9 @@ class NativeRealtimeTest {
                 val thread = checkNotNull(request.requestUrl).pathSegments[2]
                 val original =
                     listOf(
-                        17L to
-                            historyEventWire(
-                                "input",
-                                17,
-                                thread,
-                                "input.prompt",
-                                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello history"}]}}""",
-                            ),
+                        17L to promptEventWire("input", 17, "Hello history", thread = thread),
                         23L to historyEventWire("output", 23, thread),
-                        37L to
-                            historyEventWire(
-                                HISTORY_LAST_EVENT,
-                                37,
-                                thread,
-                                "run.completed",
-                                "null",
-                            ),
+                        37L to completedEventWire(thread = thread),
                         41L to
                             historyEventWire(
                                 extraId,
@@ -317,24 +303,15 @@ class NativeRealtimeTest {
                 val rows = buildList {
                     if (cursor < 53)
                         add(
-                            historyEventWire(
-                                activeInput,
-                                53,
-                                CHAT_PERSONAL,
-                                "input.prompt",
-                                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Start live output"}]}}""",
-                                activeRun,
-                            ),
+                            promptEventWire(activeInput, 53, "Start live output", run = activeRun),
                         )
                     if (saved && cursor < 54)
                         add(
-                            historyEventWire(
+                            replyEventWire(
                                 streamedEvent,
                                 54,
-                                CHAT_PERSONAL,
-                                "output.message",
-                                """{"content":"Saved native answer"}""",
-                                activeRun,
+                                "Saved native answer",
+                                run = activeRun,
                             ),
                         )
                 }
@@ -420,10 +397,7 @@ class NativeRealtimeTest {
                             interrupted.set(wire)
                             controlResponse.await()
                             // A post-commit failure is uncertain. Recovery must only read back.
-                            jsonResponse(
-                                    """{"error":{"code":"CONTROL_UNCERTAIN","message":"Result unavailable"}}""",
-                                )
-                                .setResponseCode(503)
+                            errorResponse("CONTROL_UNCERTAIN", "Result unavailable", 503)
                         } else {
                             followup.set(wire.getValue("clientEventId").jsonPrimitive.content)
                             jsonResponse("""{"threadId":"$CHAT_PERSONAL"}""").setResponseCode(201)
@@ -442,33 +416,14 @@ class NativeRealtimeTest {
                 val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0
                 val rows = buildList {
                     add(
-                        historyEventWire(
-                            activeInput,
-                            53,
-                            type = "input.prompt",
-                            payload =
-                                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Start live output"}]}}""",
-                            run = activeRun,
-                        ),
+                        promptEventWire(activeInput, 53, "Start live output", run = activeRun),
                     )
                     add(
-                        historyEventWire(
-                            streamedEvent,
-                            54,
-                            payload = """{"content":"Saved native answer"}""",
-                            run = activeRun,
-                        ),
+                        replyEventWire(streamedEvent, 54, "Saved native answer", run = activeRun),
                     )
                     followup.get()?.let {
                         add(
-                            historyEventWire(
-                                it,
-                                55,
-                                type = "input.prompt",
-                                payload =
-                                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Native follow-up"}]}}""",
-                                run = null,
-                            ),
+                            promptEventWire(it, 55, "Native follow-up", run = null),
                         )
                     }
                     if (publishControl.get())

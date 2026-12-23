@@ -7,6 +7,7 @@ import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.promptEventWire
 import ai.okou.android.runWithCleanups
 import ai.okou.android.testConfirmedChat
 import ai.okou.android.testHistoryEvent
@@ -26,9 +27,11 @@ import java.nio.file.Files
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
 internal fun ViewModelStore.openChatCache(
     store: ChatCacheStore,
@@ -183,7 +186,6 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
                         .also { owners.put("cards", it) }
                 val thread =
                     testConfirmedChat(
-                        id = CHAT_PERSONAL,
                         title = "Thread",
                         selectedModel = selectedModel,
                         serviceTier = serviceTier,
@@ -249,14 +251,7 @@ internal fun testReply(
     )
 
 internal fun promptInputHistoryEvent(id: String, threadId: String, text: String): HistoryEvent =
-    testHistoryEvent(
-        id = id,
-        seq = 1,
-        thread = threadId,
-        type = "input.prompt",
-        run = null,
-        payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
-    )
+    HistoryEvent.decode(promptEventWire(id, 1, text, thread = threadId, run = null))
 
 internal fun revokedInputHistoryEvent(requestId: String, threadId: String): HistoryEvent =
     testHistoryEvent(
@@ -297,3 +292,11 @@ internal fun chatCacheStoreWithDriver(
             .setQueryCoroutineContext(dispatcher)
             .build()
     }
+
+internal suspend inline fun ChatCacheStore.useCache(block: (ChatCacheStore) -> Unit) {
+    try {
+        block(this)
+    } finally {
+        withContext(NonCancellable) { close() }
+    }
+}

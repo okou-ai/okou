@@ -31,7 +31,7 @@ class TestWaitsTest {
     }
 
     @Test
-    fun checksCallsInsideTemplatesAndQuotedTestNamesButIgnoresLiteralExamples() {
+    fun checksCallsInsideTemplatesAndQuotedTestNamesButIgnoresLiteralExamples() =
         checkLines(
             $$$"""
             @Test fun `doesn't block`() {
@@ -49,10 +49,9 @@ class TestWaitsTest {
             7,
             8,
         )
-    }
 
     @Test
-    fun checksIdleBeforeTheSameRulesFirstExplicitMount() {
+    fun checksIdleBeforeTheSameRulesFirstExplicitMount() =
         checkLines(
             """
             fun example() {
@@ -81,10 +80,9 @@ class TestWaitsTest {
             3,
             4,
         )
-    }
 
     @Test
-    fun checksOnlyThePausedRulesImmediatePollingCondition() {
+    fun checksOnlyThePausedRulesImmediatePollingCondition() =
         checkLines(
             """
             fun example() {
@@ -105,10 +103,9 @@ class TestWaitsTest {
             4,
             5,
         )
-    }
 
     @Test
-    fun reportsLegacyUiAutomatorImportsOnceEvenWithAliases() {
+    fun reportsLegacyUiAutomatorImportsOnceEvenWithAliases() =
         checkLines(
             """
             import androidx.test.uiautomator.UiSelector
@@ -120,10 +117,9 @@ class TestWaitsTest {
             1,
             2,
         )
-    }
 
     @Test
-    fun checksQualifiedUiAutomatorTypesAndConstructors() {
+    fun checksQualifiedUiAutomatorTypesAndConstructors() =
         checkLines(
             """
             fun find(): androidx.test.uiautomator.UiObject {
@@ -134,10 +130,9 @@ class TestWaitsTest {
             1,
             2,
         )
-    }
 
     @Test
-    fun checksLegacyTypesAndCallsFromWildcardImports() {
+    fun checksLegacyTypesAndCallsFromWildcardImports() =
         checkLines(
             """
             import androidx.test.uiautomator.*
@@ -149,10 +144,9 @@ class TestWaitsTest {
             3,
             4,
         )
-    }
 
     @Test
-    fun allowsModernUiAutomatorAndIgnoresUnrelatedNamesAndExamples() {
+    fun allowsModernUiAutomatorAndIgnoresUnrelatedNamesAndExamples() =
         checkLines(
             """
             import androidx.test.uiautomator.*
@@ -170,10 +164,9 @@ class TestWaitsTest {
             fun unrelated() = example.UiObject()
             """,
         )
-    }
 
     @Test
-    fun requiresBoundedRequestReads() {
+    fun requiresBoundedRequestReads() =
         checkLines(
             """
             fun example(server: MockWebServer) {
@@ -190,10 +183,9 @@ class TestWaitsTest {
             4,
             5,
         )
-    }
 
     @Test
-    fun followsTypedAliasesAndOnlyTheLastMoveInAChain() {
+    fun followsTypedAliasesAndOnlyTheLastMoveInAChain() =
         checkLines(
             """
             fun example() {
@@ -215,10 +207,9 @@ class TestWaitsTest {
             12,
             13,
         )
-    }
 
     @Test
-    fun restoringAnUnknownStateEndsTheKnownPause() {
+    fun restoringAnUnknownStateEndsTheKnownPause() =
         checkLines(
             """
             fun example() {
@@ -232,10 +223,9 @@ class TestWaitsTest {
             }
             """,
         )
-    }
 
     @Test
-    fun checksIdleBeforeTheCallbackCanResumeTheActivity() {
+    fun checksIdleBeforeTheCallbackCanResumeTheActivity() =
         checkLines(
             """
             fun example() {
@@ -247,10 +237,9 @@ class TestWaitsTest {
             """,
             3,
         )
-    }
 
     @Test
-    fun functionAndLambdaDeclarationsDoNotRunTheirBodies() {
+    fun functionAndLambdaDeclarationsDoNotRunTheirBodies() =
         checkLines(
             """
             fun example() {
@@ -273,10 +262,9 @@ class TestWaitsTest {
             8,
             13,
         )
-    }
 
     @Test
-    fun shadowedNamesReferToDifferentScenariosAndRules() {
+    fun shadowedNamesReferToDifferentScenariosAndRules() =
         checkLines(
             """
             fun example() {
@@ -307,10 +295,9 @@ class TestWaitsTest {
             17,
             22,
         )
-    }
 
     @Test
-    fun parenthesesPreserveTheScenarioAndState() {
+    fun parenthesesPreserveTheScenarioAndState() =
         checkLines(
             """
             fun example() {
@@ -323,10 +310,9 @@ class TestWaitsTest {
             """,
             4,
         )
-    }
 
     @Test
-    fun limitsIdleChecksToThePausedRuleAndBlock() {
+    fun limitsIdleChecksToThePausedRuleAndBlock() =
         checkLines(
             """
             fun example() {
@@ -351,7 +337,6 @@ class TestWaitsTest {
             """,
             7,
         )
-    }
 
     private fun checkLines(source: String, vararg lines: Int) {
         val errors = violations("Example.kt", source.trimIndent())

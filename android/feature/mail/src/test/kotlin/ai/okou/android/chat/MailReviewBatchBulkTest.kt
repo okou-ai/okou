@@ -253,8 +253,8 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             panelText("Send 2").performClick()
             text("Send 2 emails?").assertIsDisplayed()
             dialogAction("Send 2").performClick()
-            waitText("1 sent · 1 queued")
-            text("1 sent · 1 queued").assertIsDisplayed().assert(politeLiveRegion)
+
+            awaitNode(hasText("1 sent · 1 queued")).assertIsDisplayed().assert(politeLiveRegion)
             onIdle {
                 assertEquals(listOf(listOf(firstMailId, secondMailId)), fixture.batchSends)
                 // Streamed bulk send and queued outcomes must not trigger extra GETs.
@@ -395,8 +395,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             dialogAction("Send 1").performClick()
             val sendingFooterButton =
                 inPanel and hasText("Sending…") and hasClickAction() and !batchRow
-            waitNode(sendingFooterButton)
-            node(sendingFooterButton).assertIsNotEnabled().assertIsFocused()
+            awaitNode(sendingFooterButton).assertIsNotEnabled().assertIsFocused()
             node(discardButton).assertIsNotEnabled().assert(isNotFocusable())
             sendGate.complete(Unit)
             waitText("1 sent")

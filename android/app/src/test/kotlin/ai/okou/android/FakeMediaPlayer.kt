@@ -78,11 +78,7 @@ internal class FakeMediaPlayer(
     private var hasAudioTrackValue: Boolean = hasAudioTrack
     private var errorValue: PlaybackException? = null
     private var firstFrameRendered: Boolean = false
-    private var preparedCountValue: Int = 0
     private var releasedValue: Boolean = false
-
-    val preparedCount: Int
-        get() = preparedCountValue
 
     val released: Boolean
         get() = releasedValue
@@ -175,7 +171,6 @@ internal class FakeMediaPlayer(
     }
 
     override fun handlePrepare(): ListenableFuture<*> {
-        preparedCountValue++
         currentUriString?.let(preparedUris::add)
         errorValue = null
         playbackStateValue = if (autoReady) Player.STATE_READY else Player.STATE_BUFFERING

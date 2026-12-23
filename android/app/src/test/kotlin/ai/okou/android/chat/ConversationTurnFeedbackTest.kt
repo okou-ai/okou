@@ -9,8 +9,8 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.RecoveryApiFixture
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.assertMissing
 import ai.okou.android.bounds
 import ai.okou.android.containsColor
 import ai.okou.android.core.ui.R as UiR
@@ -61,8 +61,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
@@ -83,7 +81,7 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
     private fun setScaledContent(fontScale: () -> Float, content: @Composable () -> Unit) =
@@ -190,7 +188,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         text("Legacy error").assertExists()
         summary.assertDoesNotExist()
         show(legacy, failure("provider_request_timeout"))
-        text("Legacy error").assertDoesNotExist()
+        assertMissing("Legacy error")
         assertEquals(legacyTop, card.bounds().top)
         val headerBounds = header.bounds()
         val avatarBounds = avatar.bounds()
@@ -241,7 +239,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         show(legacySafety)
         text("Revise your request before sending it again.").assertExists()
         assertTextsAbsent("Legacy diagnostic", "Continue", "Try again")
-        text("Bad request", substring = true).assertDoesNotExist()
+        partialText("Bad request").assertDoesNotExist()
         show(history(historyEventWire(type = "run.cancelled", payload = "null")))
         header.assertExists()
         val stopped = tag("conversation_stopped").assertIsDisplayed().bounds()
@@ -267,8 +265,8 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         val stopped = completed.copy(id = "stopped", status = "run.cancelled")
         val messages = mutableStateOf(listOf(reply, completed))
         compose.setOkouContent { MessageRows(messages.value) }
-        val avatar = compose.onNodeWithTag("conversation_reply_avatar")
-        val header = compose.onNodeWithTag("conversation_reply_header")
+        val avatar = tag("conversation_reply_avatar")
+        val header = tag("conversation_reply_header")
         val bounds = avatar.bounds()
         val headerBounds = header.bounds()
         val idle = avatar.captureToImage().asAndroidBitmap()
@@ -278,21 +276,19 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             assertEquals(headerBounds, header.bounds())
             // The avatar names the speaker for TalkBack; no visible name label sits beside it.
             avatar.assertContentDescriptionEquals(compose.activity.getString(UiR.string.app_name))
-            compose
-                .onNodeWithText(compose.activity.getString(UiR.string.app_name))
-                .assertDoesNotExist()
+            text(compose.activity.getString(UiR.string.app_name)).assertDoesNotExist()
         }
         show(reply, failed)
         val failure = avatar.captureToImage().asAndroidBitmap()
         assertFalse(idle.sameAs(failure))
-        compose.onNodeWithTag("message_reply").assertExists()
+        tag("message_reply").assertExists()
         show(failed)
         assertTrue(failure.sameAs(avatar.captureToImage().asAndroidBitmap()))
         show(reply, stopped)
         val surprise = avatar.captureToImage().asAndroidBitmap()
         assertFalse(idle.sameAs(surprise))
         assertFalse(failure.sameAs(surprise))
-        compose.onNodeWithTag("message_reply").assertExists()
+        tag("message_reply").assertExists()
         show(stopped)
         assertTrue(surprise.sameAs(avatar.captureToImage().asAndroidBitmap()))
     }
@@ -327,9 +323,9 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 AssistantFailureCard("usage_limit") { RecoveryInformation(data) }
             }
         }
-        val label = text("Model account", useUnmergedTree = true)
-        val value = text(account, useUnmergedTree = true)
-        val nextLabel = text("Resets available", useUnmergedTree = true)
+        val label = unmergedText("Model account")
+        val value = unmergedText(account)
+        val nextLabel = unmergedText("Resets available")
         val regularLabel = label.bounds()
         val regularValue = value.bounds()
         assertEquals(12.dp, regularValue.left - regularLabel.right)
@@ -384,7 +380,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 ConversationMessageRow(entry.value)
             }
         }
-        val summary = compose.onNodeWithTag("conversation_reply_summary")
+        val summary = tag("conversation_reply_summary")
         for (phase in listOf(ReplyPhase.Replying, ReplyPhase.Unknown)) {
             show(phase)
             // Without a time or a step there is nothing to say beside the avatar.
@@ -401,19 +397,19 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             summary.assertDoesNotExist()
         }
         show(ReplyPhase.Completed, duration = 46_000)
-        compose.onNodeWithText("共工作 46 秒").assertExists()
+        text("共工作 46 秒").assertExists()
         summary.assertHasNoClickAction()
         show(ReplyPhase.Completed, steps = 1)
-        compose.onNodeWithText("1 个步骤").assertExists()
-        val earlierReply = compose.onNodeWithTag("message_first")
+        text("1 个步骤").assertExists()
+        val earlierReply = tag("message_first")
         earlierReply.assertDoesNotExist()
         summary.performClick()
         earlierReply.assertExists()
-        compose.onNodeWithTag("message_latest").assertExists()
+        tag("message_latest").assertExists()
         summary.performClick()
         earlierReply.assertDoesNotExist()
         show(ReplyPhase.Completed, duration = 83_500, steps = 2)
-        compose.onNodeWithText("共工作 1 分钟 · 2 个步骤").assertExists()
+        text("共工作 1 分钟 · 2 个步骤").assertExists()
     }
 
     @Test
@@ -546,12 +542,9 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                     "provider_insufficient_credits",
                 )) {
                 compose.runOnIdle { renderedReason.value = reason }
-                val cta = compose.onNodeWithText("Open Subscriptions").assertIsDisplayed()
+                val cta = text("Open Subscriptions").assertIsDisplayed()
                 if (reason != "provider_insufficient_credits")
-                    compose
-                        .onNodeWithText(
-                            "Reconnect or update your account in Subscriptions, then try again.",
-                        )
+                    text("Reconnect or update your account in Subscriptions, then try again.")
                         .assertIsDisplayed()
                 assertTextsAbsent(
                     "Loading recovery options…",
@@ -566,8 +559,8 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 renderedReason.value = "reconnect_required"
                 renderedFailureId.value = "historical-failure-id"
             }
-            compose.onNodeWithText("Reconnect your model account").assertIsDisplayed()
-            compose.onNodeWithText("Open Subscriptions").assertDoesNotExist()
+            text("Reconnect your model account").assertIsDisplayed()
+            text("Open Subscriptions").assertDoesNotExist()
         }
     }
 
@@ -640,7 +633,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 RecoveryTranscript(harness) { restore -> modelAccountsOpens += restore }
             }
             harness.awaitReady("Built-in output.error settled", builtInFailureId)
-            compose.onNodeWithText("Built-in legacy error").assertIsDisplayed()
+            text("Built-in legacy error").assertIsDisplayed()
             assertTextsAbsent(
                 "Continue",
                 "Try again",
@@ -666,7 +659,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             assertScrolledTextDisplayed("Built-in legacy error")
             assertScrolledTextDisplayed("The model response timed out")
             assertScrolledTextDisplayed("Try again").assertIsEnabled()
-            compose.onNodeWithText("Continue").assertDoesNotExist()
+            text("Continue").assertDoesNotExist()
             // Latest standalone output.error classified as FailureKind.Settings surfaces
             // Open Subscriptions alongside the legacy error text.
             val thirdRunId = UUID.randomUUID().toString()

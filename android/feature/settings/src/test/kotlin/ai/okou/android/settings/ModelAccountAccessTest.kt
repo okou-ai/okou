@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.errorResponse
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -140,8 +141,7 @@ class ModelAccountAccessTest {
             assertNull(access.prompt.value)
             server.enqueue(googleSession())
             server.enqueue(
-                jsonResponse("""{"error":{"code":"BAD_REQUEST","message":"Invalid redirect"}}""")
-                    .setResponseCode(400),
+                errorResponse("BAD_REQUEST", "Invalid redirect", 400),
             )
             server.enqueue(jsonResponse("""{"status":"complete","created":false}"""))
             access.connect(ModelAccountProvider.GoogleAi, google.id)
@@ -255,9 +255,7 @@ class ModelAccountAccessTest {
         access.prompt.first { it == null }
         assertEquals(listOf(google.id), changes)
         repeat(2) {
-            val request = server.requireRequest()
-            assertEquals("DELETE", request.method)
-            assertEquals("/api/me/model-provider-accounts/${google.id}", request.path)
+            server.requireRequest("DELETE", "/api/me/model-provider-accounts/${google.id}")
         }
     }
 }

@@ -7,27 +7,18 @@ import ai.okou.android.resolvePalette
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.nio.ByteBuffer
 import java.util.Base64
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class CustomConnectorEditorSessionTest {
     private fun simpleHttpConnector(
-        displayName: String = "Billing API",
         iconDataUrl: String? = null,
-        prefixes: List<String> = listOf("https://billing.example.com/v1"),
     ): CustomConnectorDefinition =
         CustomConnectorDefinition(
             id = "11111111-1111-4111-8111-111111111111",
             slug = "_billing",
-            displayName = displayName,
-            kind = CustomConnectorKind.Http,
-            endpoint = null,
-            prefixTemplates = prefixes,
+            displayName = "Billing API",
+            prefixTemplates = listOf("https://billing.example.com/v1"),
             authMode = CustomConnectorAuthMode.Manual,
             integrationManaged = false,
             managedStatus = null,
@@ -50,22 +41,13 @@ internal class CustomConnectorEditorSessionTest {
                         valueTemplate = "Bearer {{secrets.secret}}",
                     ),
                 ),
-            queryInjections = emptyList(),
-            oauthConfig = null,
         )
 
-    private fun oauthConnector(
-        clientAuth: CustomConnectorOAuthTokenEndpointAuthMethod =
-            CustomConnectorOAuthTokenEndpointAuthMethod.ClientSecretPost,
-        authorizationParams: Map<String, String> =
-            mapOf("resource" to "https://api.example.com", "custom_flag" to "yes"),
-    ): CustomConnectorDefinition =
+    private fun oauthConnector() =
         CustomConnectorDefinition(
             id = "22222222-2222-4222-8222-222222222222",
             slug = "_oauth_api",
             displayName = "OAuth API",
-            kind = CustomConnectorKind.Http,
-            endpoint = null,
             prefixTemplates = listOf("https://oauth.example.com/api"),
             authMode = CustomConnectorAuthMode.OAuth,
             integrationManaged = false,
@@ -80,17 +62,17 @@ internal class CustomConnectorEditorSessionTest {
                         valueTemplate = "Bearer {{oauth.access_token}}",
                     ),
                 ),
-            queryInjections = emptyList(),
             oauthConfig =
                 CustomConnectorOAuthConfig(
-                    providerAdapter = CustomConnectorOAuthProviderAdapter.Standard,
                     clientId = "client-123",
                     authorizationUrl = "https://auth.example.com/authorize",
                     tokenUrl = "https://auth.example.com/token",
-                    tokenEndpointAuthMethod = clientAuth,
+                    tokenEndpointAuthMethod =
+                        CustomConnectorOAuthTokenEndpointAuthMethod.ClientSecretPost,
                     pkceMethod = CustomConnectorOAuthPkceMethod.S256,
                     scopes = listOf("read", "write"),
-                    authorizationParams = authorizationParams,
+                    authorizationParams =
+                        mapOf("resource" to "https://api.example.com", "custom_flag" to "yes"),
                 ),
         )
 
@@ -126,8 +108,7 @@ internal class CustomConnectorEditorSessionTest {
         )
         session.selectAuthMode(CustomConnectorAuthMode.Manual)
 
-        assertEquals(1, session.injections.size)
-        val first = session.injections[0]
+        val first = session.injections.single()
         assertEquals(CustomConnectorInjectionTarget.Header, first.target)
         assertEquals("Authorization", first.nameState.text.toString())
         assertEquals("Bearer {{secret}}", first.valueTemplateState.text.toString())
@@ -180,8 +161,7 @@ internal class CustomConnectorEditorSessionTest {
             listOf(CustomConnectorQueryInjection("tenant", "acme")),
             payload.queryInjections,
         )
-        assertEquals(1, payload.fields.size)
-        assertEquals("secret", payload.fields[0].key)
+        assertEquals("secret", payload.fields.single().key)
     }
 
     @Test
@@ -344,7 +324,6 @@ internal class CustomConnectorEditorSessionTest {
         assertTrue(session.receiveConfirmed(concurrentRename))
         assertEquals("Billing API Server", session.displayName.text.toString())
         assertNull(session.iconDataUrl)
-        assertNotNull(session.baseline)
         assertEquals("Billing API Concurrent", session.baseline?.displayName)
 
         session.setIcon(VALID_CUSTOM_CONNECTOR_PNG_DATA_URL)
@@ -396,7 +375,6 @@ internal class CustomConnectorEditorSessionTest {
                 fields = emptyList(),
                 integrationManaged = false,
                 managedStatus = null,
-                kind = CustomConnectorKind.Http,
                 headerInjections =
                     listOf(
                         CustomConnectorHeaderInjection(

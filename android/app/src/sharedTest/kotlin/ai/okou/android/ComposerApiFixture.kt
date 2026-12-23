@@ -85,10 +85,7 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                 path == "/api/chat-threads" && request.method == "POST" && rejectCreate -> {
                     requests += request
                     beforeCreateReturn()
-                    jsonResponse(
-                            """{"error":{"code":"FORBIDDEN","message":"Chat creation rejected"}}""",
-                        )
-                        .setResponseCode(403)
+                    errorResponse("FORBIDDEN", "Chat creation rejected", 403)
                 }
                 path == "/api/chat-threads" && request.method == "POST" -> {
                     requests += request
@@ -113,8 +110,7 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                 path == "/api/chat/events" && request.method == "POST" && rejectSend -> {
                     requests += request
                     beforeSendReturn()
-                    jsonResponse("""{"error":{"code":"BAD_REQUEST","message":"Input rejected"}}""")
-                        .setResponseCode(400)
+                    errorResponse("BAD_REQUEST", "Input rejected", 400)
                 }
                 path == "/api/chat/events" && request.method == "POST" -> {
                     requests += request
@@ -124,10 +120,11 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                     if (newThreadId != null) {
                         beforeCreateReturn()
                         if (rejectCreate)
-                            return@interceptCommand jsonResponse(
-                                    """{"error":{"code":"FORBIDDEN","message":"Input rejected"}}""",
-                                )
-                                .setResponseCode(403)
+                            return@interceptCommand errorResponse(
+                                "FORBIDDEN",
+                                "Input rejected",
+                                403,
+                            )
                         if (created.none { it["clientThreadId"] == newThreadId }) {
                             created +=
                                 JsonObject(
@@ -157,10 +154,7 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                     val prior = inputs.putIfAbsent(event, body)
                     if (prior == null) inputOrder += event
                     if (prior != null && prior != body)
-                        jsonResponse(
-                                """{"error":{"code":"CONFLICT","message":"Input identity changed"}}""",
-                            )
-                            .setResponseCode(409)
+                        errorResponse("CONFLICT", "Input identity changed", 409)
                     else {
                         beforeSendReturn()
                         jsonResponse(

@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.PagerSettlement
+import ai.okou.android.keyboardInputModeManager
 import ai.okou.android.rememberPagerSettlement
 import android.graphics.Bitmap
 import android.view.View
@@ -21,8 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
@@ -356,13 +355,7 @@ class ImageViewerPagerContainmentTest {
         val speed = mutableFloatStateOf(1f)
         val muted = mutableStateOf(false)
 
-        val keyboardMode =
-            object : InputModeManager {
-                override val inputMode = InputMode.Keyboard
-
-                override fun requestInputMode(inputMode: InputMode) =
-                    inputMode == InputMode.Keyboard
-            }
+        val keyboardMode = keyboardInputModeManager()
 
         compose.setContent {
             CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {

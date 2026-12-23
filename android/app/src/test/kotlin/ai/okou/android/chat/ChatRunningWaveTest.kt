@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.InitialSystemScale
 import ai.okou.android.OkouColorPalette
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import androidx.compose.foundation.layout.Spacer
@@ -14,7 +14,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
@@ -46,7 +45,7 @@ import org.robolectric.annotation.GraphicsMode
 private const val ALPHA_TOLERANCE = 0.01f
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
+@Config(sdk = [35])
 class ChatRunningWaveTest {
     private val defaultColors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
 
@@ -247,23 +246,10 @@ class ChatRunningWaveTest {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
+@Config(sdk = [35])
 class ChatRunningWaveComposeTest {
     private val scale = mutableFloatStateOf(0f)
-    private val motion =
-        object : MotionDurationScale {
-            private var observing = false
-
-            override val scaleFactor: Float
-                get() {
-                    if (!observing) {
-                        // Android's first read publishes the initial system value.
-                        scale.floatValue = 1f
-                        observing = true
-                    }
-                    return scale.floatValue
-                }
-        }
+    private val motion = InitialSystemScale(scale, 1f)
 
     @get:Rule val compose = createComposeRule(ComposeUiTestConfig(motion))
 

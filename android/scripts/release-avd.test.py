@@ -39,11 +39,72 @@ sys.stdout.write(status)
     curl.chmod(0o755)
 
 
-class ReleaseAvdTest(unittest.TestCase):
+class AvdCacheFixture(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.runner = Path(temporary.name)
+        write_curl_stub(self.runner)
+
+    def write_remote_meta(self, *, status="200", inputs=None, modified=None, raw_headers=None, prefix_headers=""):
+        headers = dict(raw_headers) if raw_headers is not None else {}
+        if inputs is not None:
+            headers["x-amz-meta-inputs"] = inputs
+        if modified is not None:
+            headers["last-modified"] = format_datetime(modified, usegmt=True)
+        (self.runner / "remote-meta.json").write_text(
+            json.dumps({"status": status, "headers": headers, "prefix_headers": prefix_headers}), encoding="utf-8",
+        )
+
+    def publish_archive(self, age_days):
+        inputs = (self.root / "avd-inputs").read_text(encoding="ascii").strip()
+        (self.root / "avd.tar.zst").rename(self.runner / "remote")
+        (self.root / "avd-inputs").unlink()
+        self.write_remote_meta(
+            inputs=inputs,
+            modified=datetime.now(timezone.utc) - timedelta(days=age_days),
+        )
+        shutil.rmtree(self.home)
+        (self.root / "adbkey").unlink()
+
+    def restore_env(self, **extra):
+        return dict(os.environ, OKOU_AVD_ROOT=str(self.root), PATH=f"{self.runner}:{os.environ['PATH']}", **extra)
+
+    def assert_interrupted_restore(self, *args, **extra):
+        tar = self.runner / "tar"
+        tar.write_text("""#!/usr/bin/env python3
+from pathlib import Path
+import sys
+(Path(sys.argv[sys.argv.index("-C") + 1]) / "partial").touch()
+print("extracting", flush=True)
+sys.stdin.read()
+""")
+        tar.chmod(0o755)
+        with subprocess.Popen(
+            [sys.executable, release_avd.__file__, *args], cwd=self.runner, env=self.restore_env(**extra),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        ) as helper:
+            try:
+                self.assertTrue(select.select([helper.stdout], [], [], 5)[0])
+                self.assertEqual(helper.stdout.readline(), "extracting\n")
+                # timeout --foreground signals only the helper. A surviving tar keeps stdout open.
+                helper.terminate()
+                helper.wait(timeout=5)
+                self.assertTrue(select.select([helper.stdout], [], [], 5)[0], "tar still running")
+                self.assertEqual(helper.stdout.readline(), "")
+                self.assertEqual(helper.returncode, 143)
+            finally:
+                if helper.poll() is None:
+                    helper.kill()
+        self.assertFalse((self.root / "ready").exists())
+        self.assertFalse((self.root / "avd.tar.zst").exists())
+        self.assertFalse((self.root / "avd.headers").exists())
+        self.assertFalse(self.home.exists())
+
+
+class ReleaseAvdTest(AvdCacheFixture):
+    def setUp(self):
+        super().setUp()
         self.root = self.runner / "device"
         self.home = release_avd.device_home(self.root)
         self.image = self.root.joinpath("sdk", *release_avd.IMAGE.split(";"))
@@ -57,32 +118,10 @@ class ReleaseAvdTest(unittest.TestCase):
         (self.home / "boot-id").write_text("test boot")
         (self.root / "adbkey").write_bytes(b"host only")
         (self.runner / "avd-url").write_text("fixture\n")
-        write_curl_stub(self.runner)
-
-    def write_remote_meta(self, *, status="200", inputs=None, modified=None, raw_headers=None, prefix_headers=""):
-        headers = dict(raw_headers) if raw_headers is not None else {}
-        if inputs is not None:
-            headers["x-amz-meta-inputs"] = inputs
-        if modified is not None:
-            headers["last-modified"] = format_datetime(modified, usegmt=True)
-        (self.runner / "remote-meta.json").write_text(
-            json.dumps({"status": status, "headers": headers, "prefix_headers": prefix_headers}), encoding="utf-8",
-        )
 
     def publish(self, *, age_days=0):
         release_avd.pack(self.root)
-        inputs = (self.root / "avd-inputs").read_text(encoding="ascii").strip()
-        (self.root / "avd.tar.zst").rename(self.runner / "remote")
-        (self.root / "avd-inputs").unlink()
-        self.write_remote_meta(
-            inputs=inputs,
-            modified=datetime.now(timezone.utc) - timedelta(days=age_days),
-        )
-        shutil.rmtree(self.home)
-        (self.root / "adbkey").unlink()
-
-    def restore_env(self):
-        return dict(os.environ, OKOU_AVD_ROOT=str(self.root), PATH=f"{self.runner}:{os.environ['PATH']}")
+        self.publish_archive(age_days)
 
     def restore(self):
         result = subprocess.run([sys.executable, release_avd.__file__], cwd=self.runner, env=self.restore_env(),
@@ -165,33 +204,7 @@ class ReleaseAvdTest(unittest.TestCase):
 
     def test_restore_deadline_stops_extraction_and_reclaims_the_partial_device(self):
         self.publish()
-        tar = self.runner / "tar"
-        tar.write_text("""#!/usr/bin/env python3
-from pathlib import Path
-import sys
-(Path(sys.argv[sys.argv.index("-C") + 1]) / "partial").touch()
-print("extracting", flush=True)
-sys.stdin.read()
-""")
-        tar.chmod(0o755)
-        with subprocess.Popen([sys.executable, release_avd.__file__], cwd=self.runner, env=self.restore_env(),
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as helper:
-            try:
-                self.assertTrue(select.select([helper.stdout], [], [], 5)[0])
-                self.assertEqual(helper.stdout.readline(), "extracting\n")
-                # timeout --foreground signals only the helper. A surviving tar keeps stdout open.
-                helper.terminate()
-                helper.wait(timeout=5)
-                self.assertTrue(select.select([helper.stdout], [], [], 5)[0], "tar still running")
-                self.assertEqual(helper.stdout.readline(), "")
-                self.assertEqual(helper.returncode, 143)
-            finally:
-                if helper.poll() is None:
-                    helper.kill()
-        self.assertFalse((self.root / "ready").exists())
-        self.assertFalse((self.root / "avd.tar.zst").exists())
-        self.assertFalse((self.root / "avd.headers").exists())
-        self.assertFalse(self.home.exists())
+        self.assert_interrupted_restore()
         self.assertTrue(self.image.exists())
 
     def test_changed_sdk_skips_extraction(self):
@@ -224,11 +237,9 @@ sys.stdin.read()
         self.assertFalse((self.root / "avd-inputs").exists())
 
 
-class GmdAvdTest(unittest.TestCase):
+class GmdAvdTest(AvdCacheFixture):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.runner = Path(temporary.name)
+        super().setUp()
         self.root = self.runner / "gmd"
         self.runtime_sdk = self.runner / "runtime-sdk"
         self.staging_sdk = self.root / "sdk"
@@ -247,29 +258,10 @@ class GmdAvdTest(unittest.TestCase):
         (self.home / f"{release_avd.GMD_AVD_NAME}.ini").write_text("path=fixture\n")
         (self.root / "adbkey").write_bytes(b"host only")
         (self.runner / "gmd-avd-url").write_text("fixture\n")
-        write_curl_stub(self.runner)
-
-    def write_remote_meta(self, *, status="200", inputs=None, modified=None, raw_headers=None, prefix_headers=""):
-        headers = dict(raw_headers) if raw_headers is not None else {}
-        if inputs is not None:
-            headers["x-amz-meta-inputs"] = inputs
-        if modified is not None:
-            headers["last-modified"] = format_datetime(modified, usegmt=True)
-        (self.runner / "remote-meta.json").write_text(
-            json.dumps({"status": status, "headers": headers, "prefix_headers": prefix_headers}), encoding="utf-8",
-        )
 
     def publish(self, *, age_days=0):
         release_avd.pack_gmd(self.root, self.runtime_sdk, versions_toml=self.versions)
-        inputs = (self.root / "avd-inputs").read_text(encoding="ascii").strip()
-        (self.root / "avd.tar.zst").rename(self.runner / "remote")
-        (self.root / "avd-inputs").unlink()
-        self.write_remote_meta(
-            inputs=inputs,
-            modified=datetime.now(timezone.utc) - timedelta(days=age_days),
-        )
-        shutil.rmtree(self.home)
-        (self.root / "adbkey").unlink()
+        self.publish_archive(age_days)
 
     def restore(self):
         orig_path = os.environ["PATH"]
@@ -403,40 +395,7 @@ class GmdAvdTest(unittest.TestCase):
         (self.root / "avd-inputs").unlink()
         self.write_remote_meta(inputs=inputs, modified=datetime.now(timezone.utc))
         shutil.rmtree(self.home)
-        tar = self.runner / "tar"
-        tar.write_text("""#!/usr/bin/env python3
-from pathlib import Path
-import sys
-(Path(sys.argv[sys.argv.index("-C") + 1]) / "partial").touch()
-print("extracting", flush=True)
-sys.stdin.read()
-""")
-        tar.chmod(0o755)
-        env = dict(
-            os.environ,
-            OKOU_AVD_ROOT=str(self.root),
-            ANDROID_HOME=str(self.runtime_sdk),
-            PATH=f"{self.runner}:{os.environ['PATH']}",
-        )
-        with subprocess.Popen(
-            [sys.executable, release_avd.__file__, "--restore-gmd"],
-            cwd=self.runner, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-        ) as helper:
-            try:
-                self.assertTrue(select.select([helper.stdout], [], [], 5)[0])
-                self.assertEqual(helper.stdout.readline(), "extracting\n")
-                helper.terminate()
-                helper.wait(timeout=5)
-                self.assertTrue(select.select([helper.stdout], [], [], 5)[0], "tar still running")
-                self.assertEqual(helper.stdout.readline(), "")
-                self.assertEqual(helper.returncode, 143)
-            finally:
-                if helper.poll() is None:
-                    helper.kill()
-        self.assertFalse((self.root / "ready").exists())
-        self.assertFalse((self.root / "avd.tar.zst").exists())
-        self.assertFalse((self.root / "avd.headers").exists())
-        self.assertFalse(self.home.exists())
+        self.assert_interrupted_restore("--restore-gmd", ANDROID_HOME=str(self.runtime_sdk))
         self.assertTrue(self.staging_sdk.exists())
 
 

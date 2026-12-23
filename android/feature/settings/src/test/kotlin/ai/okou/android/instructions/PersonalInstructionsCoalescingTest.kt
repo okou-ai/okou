@@ -31,12 +31,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTestFixture() {
@@ -446,13 +441,11 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
     @Test
     fun noticesDuringSaveWaitForTheReceiptThenReadOnceForTheOpenPanel() = withHarness {
         val (_, connection, owner) = connect()
-        owner.open(connection, restoring = false)
-        runCurrent()
+        runStep { owner.open(connection, restoring = false) }
         val receipt = deferred()
         service.write = { _, _ -> receipt.await() }
         owner.edit(connection, "Mine")
-        owner.save(connection)
-        runCurrent()
+        runStep { owner.save(connection) }
         assertEquals(InstructionsRequest.Sending, owner.uiState.value.request)
         repeat(3) { owner.refreshFromForeground(connection) }
         runCurrent()
@@ -475,12 +468,10 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         val held = deferred()
         service.updateSaved("Changed on Web", "v2")
         queueReads({ held.await() }, { service.saved })
-        model.refreshFromForeground()
-        runCurrent()
+        runStep { model.refreshFromForeground() }
         assertEquals(1, service.reads)
 
-        model.save()
-        runCurrent()
+        runStep { model.save() }
         val state = model.uiState.value
         assertTrue(state.saveRejected)
         assertEquals("My edit", state.content)
@@ -498,16 +489,13 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         val receipt = deferred()
         service.write = { _, _ -> receipt.await() }
         writer.edit("My edit")
-        writer.save()
-        runCurrent()
+        runStep { writer.save() }
         assertEquals(InstructionsRequest.Sending, writer.uiState.value.request)
         service.updateSaved("Changed on Web", "v2")
-        observer.refreshFromForeground()
-        runCurrent()
+        runStep { observer.refreshFromForeground() }
         assertEquals(2, service.reads)
 
-        window.clear()
-        runCurrent()
+        runStep { window.clear() }
         val state = observer.uiState.value
         assertEquals(3, service.reads)
         assertEquals("v2", state.saved?.version)
@@ -523,14 +511,12 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
                 val (writerWindow, writer) = openWindow()
                 var visible = true
                 val (_, observer) = window { visible }
-                observer.open()
-                runCurrent()
+                runStep { observer.open() }
                 val receipt = deferred()
                 val held = deferred()
                 service.write = { _, _ -> receipt.await() }
                 writer.edit("My edit")
-                writer.save()
-                runCurrent()
+                runStep { writer.save() }
                 writer.refreshFromForeground()
                 observer.refreshFromForeground()
                 queueReads({ held.await() }, { service.saved })
@@ -541,13 +527,11 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
                 assertEquals("My edit", observer.uiState.value.content)
 
                 visible = !backgrounded
-                writerWindow.clear()
-                runCurrent()
+                runStep { writerWindow.clear() }
                 if (backgrounded) {
                     assertEquals(1, service.reads)
                     visible = true
-                    observer.refreshFromForeground()
-                    runCurrent()
+                    runStep { observer.refreshFromForeground() }
                 }
                 assertEquals(2, service.reads)
                 assertEquals("Later edit", observer.uiState.value.content)
@@ -562,8 +546,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         val receipt = deferred()
         service.write = { _, _ -> receipt.await() }
         model.edit("Keep my draft")
-        model.save()
-        runCurrent()
+        runStep { model.save() }
         service.updateSaved("Changed on Web", "v2")
         model.refreshFromForeground()
         receipt.failNow(httpError(409))
@@ -580,26 +563,22 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
     @Test
     fun aClosedPanelOrAccessDenialDropsTheNoticeReceivedDuringSave() = withHarness {
         val (_, connection, owner) = connect()
-        owner.open(connection, restoring = false)
-        runCurrent()
+        runStep { owner.open(connection, restoring = false) }
         val receipt = deferred()
         service.write = { _, _ -> receipt.await() }
         owner.edit(connection, "First")
-        owner.save(connection)
-        runCurrent()
+        runStep { owner.save(connection) }
         owner.refreshFromForeground(connection)
         owner.closePanel(connection)
         receipt.completeNow(service.updateSaved("First", "v2"))
         assertEquals(1, service.reads)
         assertEquals("First", owner.uiState.value.saved?.content)
 
-        owner.open(connection, restoring = false)
-        runCurrent()
+        runStep { owner.open(connection, restoring = false) }
         val denied = deferred()
         service.write = { _, _ -> denied.await() }
         owner.edit(connection, "Second")
-        owner.save(connection)
-        runCurrent()
+        runStep { owner.save(connection) }
         owner.refreshFromForeground(connection)
         denied.failNow(httpError(403))
         assertEquals(2, service.reads)

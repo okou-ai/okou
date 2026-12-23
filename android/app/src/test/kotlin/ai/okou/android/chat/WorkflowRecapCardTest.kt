@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.WORKFLOW_SHARED
 import ai.okou.android.connectors.ConnectedService
@@ -44,7 +43,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -61,7 +59,7 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h780dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h780dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkflowRecapCardTest : ActivityComposeFixture() {
     private fun setThemedContent(
@@ -81,7 +79,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
 
     @Test
     fun onlyTheAvailableWorkflowHeaderOpensDetailAndShareIsReadOnly() {
-        val history = recapHistory(recapEvent(1))
+        val history = projectEvents(recapEvent(1))
         val entry = conversationTurns(history.messages, emptySet()).messages.single()
         val available = mutableStateOf(true)
         val share = mutableStateOf(false)
@@ -116,11 +114,11 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         header.assertHasNoClickAction()
         share.value = true
         header.assertHasNoClickAction()
-        text("Notify").assertIsDisplayed()
+        assertDisplayed("Notify")
     }
 
     private fun reply(vararg events: HistoryEvent) =
-        conversationTurns(recapHistory(*events).messages, emptySet()).messages.single()
+        conversationTurns(projectEvents(*events).messages, emptySet()).messages.single()
 
     @Test
     fun summaryAndStepsUsePublicConnectorNamesFromTheCurrentWorkspace() {
@@ -139,7 +137,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         fun assertLabels(github: String, gmail: String) {
             compose.onAllNodesWithText(github).assertCountEquals(2)
             compose.onAllNodesWithText(gmail).assertCountEquals(2)
-            text("Email").assertIsDisplayed()
+            assertDisplayed("Email")
         }
         assertLabels("GitHub", "Gmail")
         val github = ConnectorEntry("github", "GitHub Cloud", "", null, null, null)
@@ -204,7 +202,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         header.performSemanticsAction(SemanticsActions.RequestFocus)
         header.assertIsFocused()
         row.value = reply(card, recapEvent(2, "Saved"))
-        text("Saved").assertIsDisplayed()
+        assertDisplayed("Saved")
         header.assertIsFocused()
     }
 
@@ -233,8 +231,8 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         header.performSemanticsAction(SemanticsActions.RequestFocus)
         header.assertIsFocused()
         row.value = reply(first, second, updated)
-        text("Morning digest").assertDoesNotExist()
-        text("Revised digest").assertIsDisplayed()
+        assertMissing("Morning digest")
+        assertDisplayed("Revised digest")
         header.assertIsDisplayed().assertIsFocused()
     }
 
@@ -275,21 +273,21 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
             }
         }
         fun gap() =
-            compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot().top -
+            tag("conversation_reply_actions").getUnclippedBoundsInRoot().top -
                 compose
                     .onNodeWithTag("message_${row.value.message.id}")
                     .getUnclippedBoundsInRoot()
                     .bottom
         assertEquals(12.dp, gap())
         row.value = reply(card, recapEvent(2, "Saved"))
-        compose.onNodeWithText("Saved").assertIsDisplayed()
+        text("Saved").assertIsDisplayed()
         assertEquals(8.dp, gap())
     }
 
     @Test
     fun expandingWorkKeepsTheCardAboveItsConfirmationUnderOneReplyHeader() {
         val history =
-            recapHistory(
+            projectEvents(
                 recapEvent(1, "Preparing"),
                 recapEvent(2),
                 recapEvent(3, "Saved as a private workflow"),

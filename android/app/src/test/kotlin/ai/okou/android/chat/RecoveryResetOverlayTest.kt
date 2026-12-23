@@ -4,11 +4,10 @@ import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.RecoveryApiFixture
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.assertMissing
 import ai.okou.android.bounds
-import ai.okou.android.historyEventWire
+import ai.okou.android.errorResponse
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonBody
 import ai.okou.android.jsonResponse
@@ -66,7 +65,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
 internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
 
     private fun button(label: String) = hasText(label) and hasClickAction()
@@ -233,25 +232,17 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                 remote.set(
                     RecoveryApiFixture.input(),
                     RecoveryApiFixture.failure(),
-                    historyEventWire(
-                        "33333333-3333-4333-8333-333333333333",
-                        3,
-                        type = "input.automation",
-                        payload =
-                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Queued work"}]}}""",
-                        run = null,
-                    ),
+                    RecoveryApiFixture.queuedAutomation(),
                 )
             },
         ) { harness ->
             openAndConfirmReset()
             compose.waitForCardText(newerMessageCopy)
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-            compose
-                .onNodeWithText(newerMessageCopy, useUnmergedTree = true)
+            unmergedText(newerMessageCopy)
                 .assertIsDisplayed()
                 .assertTextColor(colors.onSurfaceVariant)
-            assertMissing(compose.onNode(button("Try again")), compose.onNode(panelResetButton))
+            assertMissing(node(button("Try again")), node(panelResetButton))
             assertEquals(1, harness.remote.resets.size)
             assertEquals(0, harness.remote.inputs.size)
         }
@@ -265,8 +256,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                     var count = 0
                     remote.reset = {
                         if (++count == 1) {
-                            jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost"}}""")
-                                .setResponseCode(503)
+                            errorResponse("UNKNOWN", "Lost", 503)
                         } else {
                             retry()
                         }
@@ -277,7 +267,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                 focusAndClick(button("Check original reset"))
                 waitIdle { enteredRetry.count == 0L }
                 awaitDisabledFocused(button("Checking the original request…"))
-                text("The original reset is still unconfirmed.").assertDoesNotExist()
+                assertMissing("The original reset is still unconfirmed.")
                 compose.onAllNodesWithText("Checking the original request…").assertCountEquals(1)
                 releaseRetry.countDown()
                 waitIdle { harness.remote.inputs.size == 1 }
@@ -301,8 +291,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                 awaitIdle { harness.recovery.uiState.value.selection == null }
                 releaseReset.countDown()
                 compose.waitUntilAtLeastOneExists(hasText(newerMessageCopy), 10_000)
-                compose.onNodeWithText("Reset usage and continue").assertDoesNotExist()
-                compose.onNodeWithText("Try again").assertDoesNotExist()
+                assertMissing("Reset usage and continue", "Try again")
                 assertEquals(1, harness.remote.resets.size)
                 assertTrue(harness.remote.inputs.isEmpty())
                 assertNull(harness.recovery.uiState.value.selection)
@@ -364,7 +353,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                     button("Preparing to continue…") and !hasAnyAncestor(isDialog()),
                 )
                 compose.onAllNodesWithText("Preparing to continue…").assertCountEquals(1)
-                compose.onNode(button("Try again")).assertIsNotEnabled().assert(isNotFocusable())
+                node(button("Try again")).assertIsNotEnabled().assert(isNotFocusable())
                 releaseReset.countDown()
                 awaitIdle { harness.remote.inputs.size == 1 }
             }
@@ -414,12 +403,12 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                 openAndConfirmReset()
                 val noCredits = "The previous reset found no available credit."
                 compose.waitForCardText(noCredits)
-                compose.onNodeWithText(noCredits).assertIsDisplayed()
+                text(noCredits).assertIsDisplayed()
                 gateValidate = true
                 focusAndClick(button("Try again"))
                 awaitIdle { enteredValidate.count == 0L }
                 awaitDisabledFocused(button("Preparing to continue…"))
-                compose.onNodeWithText(noCredits).assertDoesNotExist()
+                text(noCredits).assertDoesNotExist()
                 releaseValidate.countDown()
                 awaitIdle { harness.remote.inputs.size == 1 }
             }
@@ -457,15 +446,15 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             renderResetCard(fixture, fontScale = 2f, showCard = { visible.value })
             openReset()
             compose.waitForCardText(resetIdentity)
-            compose.onNodeWithText("Weekly limit").performScrollTo().assertIsDisplayed()
+            text("Weekly limit").performScrollTo().assertIsDisplayed()
             val reset = hasText("Reset usage") and hasClickAction() and inApprovalSheet
-            compose.onNode(reset).assertIsDisplayed()
-            val bounds = compose.onNode(reset).getUnclippedBoundsInRoot()
+            node(reset).assertIsDisplayed()
+            val bounds = node(reset).getUnclippedBoundsInRoot()
             assertTrue(bounds.right <= 320.dp && bounds.bottom - bounds.top >= 48.dp)
             tapInReset("Reset usage")
             compose.waitForCardText("This uses one reset credit for $resetIdentity.")
             compose.runOnIdle { visible.value = false }
-            compose.onNodeWithText(resetIdentity).assertDoesNotExist()
+            text(resetIdentity).assertDoesNotExist()
             compose
                 .onNodeWithText("This uses one reset credit for $resetIdentity.")
                 .assertIsDisplayed()
@@ -524,10 +513,8 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             reset.assertIsEnabled()
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             compose.assertStatusColor("Weekly limit", colors.onSurface)
-            val weeklyLabelBounds =
-                compose.onNodeWithText("Weekly limit", useUnmergedTree = true).bounds()
-            val weeklyValueBounds =
-                compose.onNodeWithText("62% remaining", useUnmergedTree = true).bounds()
+            val weeklyLabelBounds = unmergedText("Weekly limit").bounds()
+            val weeklyValueBounds = unmergedText("62% remaining").bounds()
             assertTrue(weeklyValueBounds.left >= weeklyLabelBounds.right)
             compose.reenterForeground()
             compose.waitUntil(5_000) { reads.get() == 2 }
@@ -537,7 +524,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             compose.waitForCardText("Couldn’t check this request.")
             account.assertIsDisplayed()
             reset.assertIsNotEnabled()
-            compose.onNodeWithText("Try again").assertDoesNotExist()
+            text("Try again").assertDoesNotExist()
             compose.reenterForeground()
             compose.waitForCardText(replacement)
             account.assertDoesNotExist()
@@ -566,7 +553,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                 check(changes.tryEmit(Unit))
             }
             compose.waitUntilAtLeastOneExists(hasText(replacement, substring = true), 10_000)
-            compose.onNode(cardResetDialogButton).assertIsNotEnabled()
+            node(cardResetDialogButton).assertIsNotEnabled()
             assertEquals(0, writes.get())
             compose.tapCardAction("Cancel", fromDialog = true)
             tapInReset("Reset usage")
@@ -597,7 +584,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                 check(changes.tryEmit(Unit))
             }
             compose.waitForCardText("No reset credits remaining.")
-            compose.onNode(reset).assertDoesNotExist()
+            node(reset).assertDoesNotExist()
         }
 
     @Test
@@ -654,7 +641,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             renderResetCard(fixture, "[Reset usage]($resetLink)")
             openReset()
             compose.waitForCardText("This subscription does not support usage resets.")
-            compose.onNodeWithText("Action unavailable").assertDoesNotExist()
+            text("Action unavailable").assertDoesNotExist()
             compose
                 .onNode(hasText("Reset usage") and hasClickAction() and inApprovalSheet)
                 .assertDoesNotExist()
@@ -687,7 +674,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                 openReset()
                 compose.waitForCardText(noCredits)
                 val resetButton = hasText("Reset usage") and hasClickAction() and inApprovalSheet
-                compose.onNode(resetButton).assertDoesNotExist()
+                node(resetButton).assertDoesNotExist()
                 credits.set(1)
                 compose.runOnIdle { check(changes.tryEmit(Unit)) }
                 assertTrue(refreshEntered.await(5, TimeUnit.SECONDS))
@@ -749,8 +736,8 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             renderResetCard(fixture, "[Reset usage]($resetLink)")
             openReset()
             compose.waitForCardText("Weekly limit")
-            compose.onNodeWithText("Model account").assertDoesNotExist()
-            compose.onNodeWithText(resetAccountId).assertDoesNotExist()
+            text("Model account").assertDoesNotExist()
+            text(resetAccountId).assertDoesNotExist()
             tapInReset("Reset usage")
             compose.waitForCardText("This uses one reset credit for Model account.")
             compose.onNodeWithText(resetAccountId, substring = true).assertDoesNotExist()
@@ -763,7 +750,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
         if (compose.onAllNodes(sheet).fetchSemanticsNodes().isEmpty()) openReset()
         val action = hasText(label) and hasClickAction() and isEnabled() and inApprovalSheet
         compose.waitUntilAtLeastOneExists(action, 10_000)
-        compose.onNode(action).performClick()
+        node(action).performClick()
     }
 
     private fun ChatListApiFixture.stubResetApi(

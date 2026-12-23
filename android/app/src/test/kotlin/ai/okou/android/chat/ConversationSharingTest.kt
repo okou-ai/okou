@@ -14,18 +14,16 @@ import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAud
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.clearAndJoin
 import ai.okou.android.testConfirmedChat
+import ai.okou.android.withTestMain
 import androidx.lifecycle.ViewModelStore
 import java.net.SocketTimeoutException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -65,35 +63,32 @@ class ConversationSharingTest {
             ConversationUiState(testConfirmedChat(), transcript(prompt, answer), HistoryPhase.Ready)
         val history = MutableStateFlow(initial)
         val store = ViewModelStore()
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        try {
-            val owner =
-                ConversationSharingModel(ShareService(), history, { true }, { throw it }, {})
-            store.put("sharing", owner)
-            assertTrue(owner.open(CHAT_PERSONAL, answer.id))
-            val first = checkNotNull(owner.visit.value)
-            assertEquals(ConversationShareProgress.Preparing, first.state.value.progress)
-            val nextPrompt = message(3, HistoryRole.User)
-            history.value =
-                initial.copy(
-                    thread = testConfirmedChat(CHAT_IN_PROJECT),
-                    transcript = transcript(nextPrompt),
-                    generation = 1,
-                )
-            runCurrent()
-            assertNull(owner.visit.value)
-            assertTrue(first.state.value.rows.isEmpty())
-            assertTrue(owner.open(CHAT_IN_PROJECT))
-            val current = checkNotNull(owner.visit.value)
-            assertEquals(CHAT_IN_PROJECT, current.threadId)
-            val selection = current.settled()
-            assertEquals(listOf(nextPrompt.id), selection.rows.map { it.message.id })
-            assertTrue(selection.selected.isEmpty())
-        } finally {
+        withTestMain(StandardTestDispatcher(testScheduler)) {
             try {
-                store.clearAndJoin()
+                val owner =
+                    ConversationSharingModel(ShareService(), history, { true }, { throw it }, {})
+                store.put("sharing", owner)
+                assertTrue(owner.open(CHAT_PERSONAL, answer.id))
+                val first = checkNotNull(owner.visit.value)
+                assertEquals(ConversationShareProgress.Preparing, first.state.value.progress)
+                val nextPrompt = message(3, HistoryRole.User)
+                history.value =
+                    initial.copy(
+                        thread = testConfirmedChat(CHAT_IN_PROJECT),
+                        transcript = transcript(nextPrompt),
+                        generation = 1,
+                    )
+                runCurrent()
+                assertNull(owner.visit.value)
+                assertTrue(first.state.value.rows.isEmpty())
+                assertTrue(owner.open(CHAT_IN_PROJECT))
+                val current = checkNotNull(owner.visit.value)
+                assertEquals(CHAT_IN_PROJECT, current.threadId)
+                val selection = current.settled()
+                assertEquals(listOf(nextPrompt.id), selection.rows.map { it.message.id })
+                assertTrue(selection.selected.isEmpty())
             } finally {
-                Dispatchers.resetMain()
+                store.clearAndJoin()
             }
         }
     }
@@ -125,7 +120,7 @@ class ConversationSharingTest {
     fun shareReplyIncludesTheSavedWorkflowButThePickerCanShareOnlyTheCard() = runTest {
         val question = message(1, HistoryRole.User)
         val work = message(2, HistoryRole.Assistant)
-        val card = recapHistory(recapEvent(3, run = "run")).messages.single()
+        val card = projectEvents(recapEvent(3, run = "run")).messages.single()
         val confirmation = message(4, HistoryRole.Assistant)
         val history = transcript(question, work, card, confirmation)
         val service = ShareService()
@@ -148,7 +143,7 @@ class ConversationSharingTest {
     @Test
     fun aSteerKeepsThePreviousAnswerTogetherAndTheLiveAnswerOutOfSharing() {
         val prompt = message(1, HistoryRole.User)
-        val card = recapHistory(recapEvent(2, run = "run")).messages.single()
+        val card = projectEvents(recapEvent(2, run = "run")).messages.single()
         val confirmation = message(3, HistoryRole.Assistant)
         val steer = message(4, HistoryRole.User)
         val live = message(5, HistoryRole.Assistant)

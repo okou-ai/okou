@@ -22,11 +22,9 @@ import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationProjectSubtitle
 import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationUiState
-import ai.okou.android.chat.HistoryCheckpoint
-import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.WorkspaceSearchScreen
-import ai.okou.android.chat.projectHistory
+import ai.okou.android.chat.projectEvents
 import ai.okou.android.chat.rememberComposerSuggestionPickerState
 import ai.okou.android.connectors.ConnectorDetails
 import ai.okou.android.connectors.ConnectorDirectorySkeleton
@@ -52,7 +50,6 @@ import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowService
 import ai.okou.android.workflows.WorkflowDirectorySkeleton
 import ai.okou.android.workflows.WorkflowRepository
-import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -103,26 +100,19 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -143,32 +133,30 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
     fun detailTopBarAppliesStandardAndWideInsetsHeadingActionGapAndDivider() {
         var wideInset by mutableStateOf(false)
         var showDivider by mutableStateOf(true)
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceDetailTopBar(
-                    title = "Release notes",
-                    subtitle = { ConversationProjectSubtitle(project = "Project Alpha") },
-                    modifier = Modifier.testTag("detail_top_bar"),
-                    onBack = {},
-                    horizontalInset = if (wideInset) 28.dp else 12.dp,
-                    showDivider = showDivider,
-                    actions = {
-                        IconButton(onClick = {}, modifier = Modifier.testTag("action_one")) {
-                            Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
-                        }
-                        IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
-                            Icon(painterResource(UiR.drawable.okou_ic_more_vert), "Action two")
-                        }
-                    },
-                )
-            }
+        compose.setOkouContent {
+            WorkspaceDetailTopBar(
+                title = "Release notes",
+                subtitle = { ConversationProjectSubtitle(project = "Project Alpha") },
+                modifier = Modifier.testTag("detail_top_bar"),
+                onBack = {},
+                horizontalInset = if (wideInset) 28.dp else 12.dp,
+                showDivider = showDivider,
+                actions = {
+                    IconButton(onClick = {}, modifier = Modifier.testTag("action_one")) {
+                        Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
+                    }
+                    IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
+                        Icon(painterResource(UiR.drawable.okou_ic_more_vert), "Action two")
+                    }
+                },
+            )
         }
-        val bar = compose.onNodeWithTag("detail_top_bar")
-        val back = compose.onNodeWithContentDescription("Back")
-        val title = compose.onNodeWithText("Release notes")
-        val subtitle = compose.onNodeWithText("Project Alpha")
-        val actionOne = compose.onNodeWithTag("action_one")
-        val actionTwo = compose.onNodeWithTag("action_two")
+        val bar = tag("detail_top_bar")
+        val back = desc("Back")
+        val title = text("Release notes")
+        val subtitle = text("Project Alpha")
+        val actionOne = tag("action_one")
+        val actionTwo = tag("action_two")
         title.assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         subtitle.assertIsDisplayed()
         // The iOS inline navigation title: Headline, 17 sp.
@@ -230,24 +218,22 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1100dp-h800dp")
     fun settingsPageWithSharedDetailTopBarDrawsSingleDividerInWideMode() {
-        compose.setContent {
-            OkouTheme(false) {
-                Column(Modifier.fillMaxSize()) {
-                    // The bar draws no divider by default; a page that asks for one gets one.
-                    WorkspaceDetailTopBar(
-                        title = "Settings",
-                        modifier = Modifier.testTag("settings_top_bar"),
-                        onBack = {},
-                        showDivider = true,
-                    )
-                    SettingsPage(rememberScrollState()) {
-                        Text("Account", Modifier.testTag("settings_body"))
-                    }
+        compose.setOkouContent {
+            Column(Modifier.fillMaxSize()) {
+                // The bar draws no divider by default; a page that asks for one gets one.
+                WorkspaceDetailTopBar(
+                    title = "Settings",
+                    modifier = Modifier.testTag("settings_top_bar"),
+                    onBack = {},
+                    showDivider = true,
+                )
+                SettingsPage(rememberScrollState()) {
+                    Text("Account", Modifier.testTag("settings_body"))
                 }
             }
         }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val barBounds = compose.onNodeWithTag("settings_top_bar").getUnclippedBoundsInRoot()
+        val barBounds = tag("settings_top_bar").getUnclippedBoundsInRoot()
         val pixels = compose.onRoot().captureToImage().toPixelMap()
         val sampleX = pixels.width / 2
         val barBottomY = with(compose.density) { barBounds.bottom.roundToPx() }
@@ -370,18 +356,17 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             compose
                 .onAllNodes(
                     hasTestTag("connector-directory-skeleton-row") and
-                        hasAnyAncestor(hasTestTag("skeleton_with_header")),
+                        inTag("skeleton_with_header"),
                 )
                 .onFirst()
                 .bounds()
         assertEquals(0f, (withHeaderFirstRow.top - withHeaderContainer.top).value, 0.5f)
-        text("Recommended").assertDoesNotExist()
+        assertMissing("Recommended")
         val plainContainer = tag("skeleton_plain").bounds()
         val plainFirstRow =
             compose
                 .onAllNodes(
-                    hasTestTag("connector-directory-skeleton-row") and
-                        hasAnyAncestor(hasTestTag("skeleton_plain")),
+                    hasTestTag("connector-directory-skeleton-row") and inTag("skeleton_plain"),
                 )
                 .onFirst()
                 .bounds()
@@ -457,7 +442,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                     job.children.none { it.isActive } && condition()
                 }
             awaitCatalogIdle {
-                compose.onAllNodes(hasText("/aaa-triage")).fetchSemanticsNodes().size == 1
+                nodeCount(hasText("/aaa-triage")) == 1
             }
             tag("composer-workflow-search").performTouchInput { click() }.assertIsFocused()
             compose.waitUntil(5_000) { ime.connection != null }
@@ -474,12 +459,12 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             }
             awaitCatalogIdle { catalog.state.value.snapshot?.workflows == listOf(updated) }
             assertDisplayed("/deploy-alpha", "Alpha workflow")
-            text("Updated workflow").assertDoesNotExist()
+            assertMissing("Updated workflow")
             compose.runOnIdle { remountGeneration++ }
             awaitCatalogIdle {
-                compose.onAllNodes(hasText("Updated workflow")).fetchSemanticsNodes().size == 1
+                nodeCount(hasText("Updated workflow")) == 1
             }
-            text("Alpha workflow").assertDoesNotExist()
+            assertMissing("Alpha workflow")
             tag("composer-workflow-search").assertTextContains("deploy")
             tag("composer-workflow-search").performTouchInput { click() }.assertIsFocused()
             compose.waitUntil(5_000) { ime.connection != null }
@@ -494,8 +479,8 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             awaitCatalogIdle {
                 catalog.state.value.snapshot?.workflows == listOf(unrelated, latest)
             }
-            text("Updated workflow").assertIsDisplayed()
-            text("Latest workflow").assertDoesNotExist()
+            assertDisplayed("Updated workflow")
+            assertMissing("Latest workflow")
             compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }
             waitExists(hasText("Latest workflow"), 5_000)
         } finally {
@@ -518,13 +503,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
         val findRows = listOf(findPrompt, findReply)
         val findVisit =
             ConversationFindVisit(
-                projectHistory(
-                    HistoryCheckpoint(
-                        findReply.threadId,
-                        findRows,
-                        HistoryCursor(findReply.id, findReply.seqId),
-                    ),
-                ),
+                projectEvents(findRows, threadId = findReply.threadId),
                 findRows,
                 artifactCards = false,
                 restoreActionsFocus = false,
@@ -543,9 +522,6 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                         WorkspaceSearchScreen(
                             state = ChatListUiState(confirmedAt = 1),
                             search = search,
-                            focusOnEntry = false,
-                            onFocused = {},
-                            onClose = {},
                             onOpen = {},
                         )
                     } else if (findVisit.target == null) {
@@ -618,7 +594,6 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 title = "Architecture notes",
                 kind = ArtifactKind.File,
                 createdAt = System.currentTimeMillis(),
-                thumbnail = null,
             )
         val catalogState =
             ArtifactCatalogState(
@@ -692,8 +667,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             },
         ) {
             compose.waitUntilExactlyOneExists(hasText("Origin chat") and hasClickAction(), 8_000)
-            val backTouch =
-                compose.onNodeWithContentDescription("Back").fetchSemanticsNode().touchBoundsInRoot
+            val backTouch = desc("Back").fetchSemanticsNode().touchBoundsInRoot
             assertEquals(28.dp, with(compose.density) { backTouch.left.toDp() })
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             val row = compose.onNode(hasText("Origin chat") and hasClickAction())
@@ -706,7 +680,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                     0 until rowPixels.height,
                     rowPixels[2, rowPixels.height / 2].toArgb(),
                 )
-            val placeholder = compose.onNodeWithTag("artifact_row_skeleton")
+            val placeholder = tag("artifact_row_skeleton")
             val placeholderPixels = placeholder.captureToImage().toPixelMap()
             // The skeleton block shimmers (never to the full page colour), so find it as the run
             // of pixels unlike the card's fill across its middle row and down its middle column,
@@ -730,15 +704,12 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
 
     @Test
     fun workflowDirectorySkeletonStartsAtZeroTopOffset() {
-        compose.setContent {
-            OkouTheme(false) {
-                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    Box(Modifier.testTag("workflow_skeleton_host")) { WorkflowDirectorySkeleton() }
-                }
+        compose.setOkouContent {
+            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                Box(Modifier.testTag("workflow_skeleton_host")) { WorkflowDirectorySkeleton() }
             }
         }
-        val workflowPixels =
-            compose.onNodeWithTag("workflow_skeleton_host").captureToImage().toPixelMap()
+        val workflowPixels = tag("workflow_skeleton_host").captureToImage().toPixelMap()
         val cardCenterX = workflowPixels.width / 2
         // The card's own fill, from its first row of pixels.
         assertEquals(OkouLightColors.cardFill.toArgb(), workflowPixels[cardCenterX, 1].toArgb())
@@ -886,57 +857,53 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             more.assertIsFocused()
             more.performClick()
             text("Reset all").assertIsDisplayed().performClick()
-            text("Reset all feature switches?").assertIsDisplayed()
+            assertDisplayed("Reset all feature switches?")
             compose.runOnIdle { focusManager.clearFocus(force = true) }
             more.assertIsNotFocused()
-            text("Cancel").performClick()
-            compose.waitForIdle()
+            text("Cancel").clickAndSettle()
             more.assertIsFocused()
             more.performClick()
-            text("Reset all").assertIsDisplayed()
-            compose.runOnIdle { activeModel = nextModel }
-            compose.waitForIdle()
-            text("Reset all").assertDoesNotExist()
+            assertDisplayed("Reset all")
+            updateAndSettle { activeModel = nextModel }
+            assertMissing("Reset all")
         }
     }
 
     @Test
     fun everyStartupFallbackPaintsItsOwnGround() {
-        compose.setContent {
-            OkouTheme(false) {
-                Column(Modifier.background(StartupFallbackBackdrop)) {
-                    StartupFallbackArtifactDetailHost(
-                        "image_startup_host",
-                        "img-1",
-                        ArtifactPreviewMode.Image,
-                    )
-                    StartupFallbackArtifactDetailHost(
-                        "video_startup_host",
-                        "vid-1",
-                        ArtifactPreviewMode.Video,
-                    )
-                    StartupFallbackArtifactDetailHost(
-                        "doc_startup_host",
-                        "doc-1",
-                        ArtifactPreviewMode.Standard,
-                    )
-                }
+        compose.setOkouContent {
+            Column(Modifier.background(StartupFallbackBackdrop)) {
+                StartupFallbackArtifactDetailHost(
+                    "image_startup_host",
+                    "img-1",
+                    ArtifactPreviewMode.Image,
+                )
+                StartupFallbackArtifactDetailHost(
+                    "video_startup_host",
+                    "vid-1",
+                    ArtifactPreviewMode.Video,
+                )
+                StartupFallbackArtifactDetailHost(
+                    "doc_startup_host",
+                    "doc-1",
+                    ArtifactPreviewMode.Standard,
+                )
             }
         }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         assertNotEquals(colors.surface.toArgb(), StartupFallbackBackdrop.toArgb())
-        val imagePixels = compose.onNodeWithTag("image_startup_host").captureToImage().toPixelMap()
+        val imagePixels = tag("image_startup_host").captureToImage().toPixelMap()
         assertEquals(colors.surface.toArgb(), imagePixels[imagePixels.width - 4, 4].toArgb())
         assertEquals(
             colors.surface.toArgb(),
             imagePixels[imagePixels.width / 2, imagePixels.height - 4].toArgb(),
         )
-        val videoPixels = compose.onNodeWithTag("video_startup_host").captureToImage().toPixelMap()
+        val videoPixels = tag("video_startup_host").captureToImage().toPixelMap()
         assertEquals(
             colors.surface.toArgb(),
             videoPixels[videoPixels.width / 2, videoPixels.height - 4].toArgb(),
         )
-        val docPixels = compose.onNodeWithTag("doc_startup_host").captureToImage().toPixelMap()
+        val docPixels = tag("doc_startup_host").captureToImage().toPixelMap()
         assertEquals(
             colors.surface.toArgb(),
             docPixels[docPixels.width / 2, docPixels.height - 4].toArgb(),
@@ -980,11 +947,6 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 ),
             ),
         )
-
-    private fun TestImeController.runConnection(action: InputConnection.() -> Boolean) =
-        compose.runOnIdle {
-            assertTrue(checkNotNull(connection).action())
-        }
 
     private fun assertDrawsKeyboardFocusOutline(
         hostTag: String,
@@ -1051,27 +1013,15 @@ internal fun AndroidComposeTestRule<*, ComponentActivity>.withForwardedChatArtif
                 type = "input.prompt",
                 payload = """{"userMessage":{"version":1,"parts":[$forwardedPart]}}""",
             )
-        val transcript =
-            projectHistory(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    listOf(launch),
-                    HistoryCursor(launch.id, launch.seqId),
-                ),
-            )
+        val transcript = projectEvents(launch)
         val store = ViewModelStore()
         try {
             val model = runOnUiThread {
-                ViewModelProvider.create(
-                        store,
-                        viewModelFactory {
-                            initializer {
-                                ArtifactCatalogModel(api.service.artifacts) {
-                                    throw AssertionError(it)
-                                }
-                            }
-                        },
-                    )[ArtifactCatalogModel::class]
+                store.testModel {
+                    ArtifactCatalogModel(api.service.artifacts) {
+                        throw AssertionError(it)
+                    }
+                }
             }
             setOkouContent {
                 val resources: @Composable () -> Unit = {

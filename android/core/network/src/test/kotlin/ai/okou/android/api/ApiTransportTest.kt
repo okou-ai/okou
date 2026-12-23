@@ -7,11 +7,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
+import org.junit.Assert.*
 import org.junit.Test
 import retrofit2.Response
 import retrofit2.http.GET
@@ -155,8 +151,9 @@ class ApiTransportTest {
                 transport.read(service) { getItems(it) }["ok"]?.jsonPrimitive?.content,
             )
             val writeFailure =
-                runCatching { transport.write(service, success = 201) { createItem(it) } }
-                    .exceptionOrNull() as ApiFailure.Http
+                expectFailure<ApiFailure.Http> {
+                    transport.write(service, success = 201) { createItem(it) }
+                }
             assertEquals(401, writeFailure.status)
             transport.writeNoContent(service) { writeEmpty(it) }
             assertEquals(listOf("initial"), renewals)
@@ -190,8 +187,7 @@ class ApiTransportTest {
             }
             for ((body, expectedCode, expectedMessage) in cases) {
                 val failure =
-                    runCatching { transport.read(service) { getItems(it) } }.exceptionOrNull()
-                        as ApiFailure.Http
+                    expectFailure<ApiFailure.Http> { transport.read(service) { getItems(it) } }
                 assertEquals(body, 429, failure.status)
                 assertEquals(body, expectedCode, failure.code)
                 assertEquals(body, expectedMessage, failure.serverMessage)
@@ -221,8 +217,9 @@ class ApiTransportTest {
                 transportFor(server, onUpdateRequired = { notified += it }).use { transport ->
                     val service = transport.createService<PrimaryTransportTestService>()
                     val failure =
-                        runCatching { transport.read(service) { getItems(it) } }.exceptionOrNull()
-                            as ApiFailure.UpdateRequired
+                        expectFailure<ApiFailure.UpdateRequired> {
+                            transport.read(service) { getItems(it) }
+                        }
                     assertEquals(
                         body,
                         expectedMinimum,
@@ -235,8 +232,9 @@ class ApiTransportTest {
                     assertEquals(listOf(RequiredUpdate(expectedMinimum)), notified)
                     // Subsequent requests fail locally without touching the server.
                     val second =
-                        runCatching { transport.read(service) { getItems(it) } }.exceptionOrNull()
-                            as ApiFailure.UpdateRequired
+                        expectFailure<ApiFailure.UpdateRequired> {
+                            transport.read(service) { getItems(it) }
+                        }
                     assertEquals(failure.requirement, second.requirement)
                     assertEquals(before + 1, server.requestCount)
                 }
@@ -295,8 +293,7 @@ class ApiTransportTest {
             assertEquals("Android", first.getHeader("X-Client-Type"))
 
             val error =
-                runCatching { transport.readPublic(primary) { getPublic() } }.exceptionOrNull()
-                    as ApiFailure.Http
+                expectFailure<ApiFailure.Http> { transport.readPublic(primary) { getPublic() } }
             assertEquals(503, error.status)
             assertEquals("UNAVAILABLE", error.code)
         }

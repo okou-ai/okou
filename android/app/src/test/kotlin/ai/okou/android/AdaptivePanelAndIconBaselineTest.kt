@@ -87,7 +87,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.sp
@@ -105,14 +104,14 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
 
     @Test
     fun updateSheetUsesSharedSettingsSheetChromeAndTitleLarge() {
         setUpdateSheetContent()
-        val sheet = tag("update-sheet").assertIsDisplayed().bounds()
+        val sheet = tag("update-sheet").displayedBounds()
         tag("compact-panel-top-app-bar").assertDoesNotExist()
         val heading = text("App updates").assertIsDisplayed()
         // The title starts on the row text's edge, 16 dp inside the sheet's 16 dp content edge.
@@ -120,15 +119,15 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         assertUpdateSheetActions(sheet, bottomInset = 22f)
         // The sheet heading takes the shared top bar's titleMedium (iOS inline title).
         val title = okouTypography(GeistFontFamily).titleMedium
-        assertTextStyle(heading, title.fontSize, title.lineHeight, title.fontWeight)
+        heading.assertTypography(title.fontSize, title.lineHeight, title.fontWeight)
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h440dp")
     fun updateSheetShortWindowUsesFullWidthChromeAndCompactMetadata() {
         setUpdateSheetContent()
-        val sheet = tag("update-sheet").assertIsDisplayed().bounds()
-        val bar = tag("compact-panel-top-app-bar").assertIsDisplayed().bounds()
+        val sheet = tag("update-sheet").displayedBounds()
+        val bar = tag("compact-panel-top-app-bar").displayedBounds()
         val divider =
             tag("compact-panel-divider").assertIsDisplayed().assertHeightIsEqualTo(1.dp).bounds()
         assertEquals(sheet.left, bar.left)
@@ -139,7 +138,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         assertEquals(bar.right, divider.right)
         text("App updates").assertIsDisplayed()
         // The facts are a card's rows: 16 dp inside the card, which sits 16 dp inside the sheet.
-        val installed = unmergedText("Installed").assertIsDisplayed().bounds()
+        val installed = unmergedText("Installed").displayedBounds()
         assertEquals(32f, (installed.left - sheet.left).value, 1f)
         assertUpdateSheetActions(sheet, bottomInset = 12f)
         unmergedText("Available").assertIsDisplayed()
@@ -209,22 +208,22 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         // 15 dp above and below the 28 dp leading slot; the title 12 dp after it.
         assertRowGeometry(selectableRow, selectableLabel.bounds(), 58f, 56f, 52f)
         val body = OkouTypography.bodyLarge
-        assertTextStyle(selectableLabel, body.fontSize, body.lineHeight, FontWeight.Normal)
+        selectableLabel.assertTypography(body.fontSize, body.lineHeight, FontWeight.Normal)
 
         val actionRow = tag("choice-action").assertIsDisplayed().assertRole(Role.Button).bounds()
         assertRowGeometry(actionRow, unmergedText("Action choice").bounds(), 58f, 56f, 16f)
 
         val checkSingleLabel = unmergedText("Single-line model")
         assertRowGeometry(tag("check-single").bounds(), checkSingleLabel.bounds(), 56f, 16f)
-        assertTextStyle(checkSingleLabel, body.fontSize, body.lineHeight, FontWeight.Normal)
+        checkSingleLabel.assertTypography(body.fontSize, body.lineHeight, FontWeight.Normal)
 
         assertTrue(tag("check-two-line").bounds().height >= 72.dp)
         val supporting = OkouTypography.bodySmall
-        assertTextStyle(
-            unmergedText("Balances quality and speed"),
-            supporting.fontSize,
-            supporting.lineHeight,
-        )
+        unmergedText("Balances quality and speed")
+            .assertTypography(
+                supporting.fontSize,
+                supporting.lineHeight,
+            )
 
         val enabledOption = tag("option-enabled").bounds()
         val enabledTitle = "Enabled option with a long wrapping headline to span full width"
@@ -280,9 +279,9 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         val entryRow = text("Acme Workspace").assertIsDisplayed().assertRole(Role.Button)
         val entryLabel = unmergedText("Acme Workspace")
         assertRowGeometry(entryRow.bounds(), entryLabel.bounds(), 56f, 60f, 44f)
-        assertTextStyle(entryLabel, body.fontSize, body.lineHeight, FontWeight.Medium)
-        assertTextStyle(unmergedText("A"), size = 16.sp)
-        val betaRow = text("Beta Workspace").assertIsDisplayed().bounds()
+        entryLabel.assertTypography(body.fontSize, body.lineHeight, FontWeight.Medium)
+        unmergedText("A").assertTypography(fontSize = 16.sp)
+        val betaRow = text("Beta Workspace").displayedBounds()
         assertEquals(12f, (betaRow.top - entryRow.bounds().bottom).value, 1f)
         val entryPixels = entryRow.pixels()
         assertEquals(
@@ -297,7 +296,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         val chooserLabel = unmergedText("Acme Workspace")
         assertRowGeometry(chooserRow.bounds(), chooserLabel.bounds(), 48f, 52f)
         assertTrue((chooserRow.bounds().right - chooserLabel.bounds().right).value >= 36f)
-        assertTextStyle(chooserLabel, OkouTypography.labelLarge.fontSize)
+        chooserLabel.assertTypography(OkouTypography.labelLarge.fontSize)
     }
 
     @Test
@@ -319,7 +318,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
                     AccountAvatar(account, 48.dp)
                 }
             }
-            val placeholder = tag("workspace_name_placeholder").assertIsDisplayed().bounds()
+            val placeholder = tag("workspace_name_placeholder").displayedBounds()
             assertEquals(112f, (placeholder.right - placeholder.left).value, 1f)
             compose.waitUntil(10_000) {
                 compose
@@ -537,7 +536,8 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
 
         compose.runOnIdle { artifactTitle.value = "Release notes" }
         tag("artifact-card-host").assertWidthIsEqualTo(360.dp).assertHeightIsAtLeast(48.dp)
-        assertTextStyle(unmergedText("Release notes"), size = 16.sp, weight = FontWeight.Medium)
+        unmergedText("Release notes")
+            .assertTypography(fontSize = 16.sp, fontWeight = FontWeight.Medium)
         assertTrue(trailingValue.toArgb() in tag("row-chevron").pixels().buffer)
     }
 
@@ -569,7 +569,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         val label = text("No unread chats")
 
         val frame = viewport.bounds()
-        val art = image.assertIsDisplayed().bounds()
+        val art = image.displayedBounds()
         // iOS's empty state: a 24 dp glyph on a 52 dp circle, not an illustration.
         assertEquals(52f, (art.bottom - art.top).value, 1f)
         assertEquals(52f, (art.right - art.left).value, 1f)
@@ -587,13 +587,13 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
 
         // The mark never shrinks: it keeps its size while it fits, then leaves the text alone.
         compose.runOnIdle { height.value = 178.dp }
-        val compactArt = image.assertIsDisplayed().bounds()
+        val compactArt = image.displayedBounds()
         assertEquals(52f, (compactArt.bottom - compactArt.top).value, 1f)
         assertEquals(16.dp, label.bounds().top - compactArt.bottom)
 
         compose.runOnIdle { height.value = 110.dp }
         image.assertDoesNotExist()
-        val fallback = label.assertIsDisplayed().bounds()
+        val fallback = label.displayedBounds()
         val shortFrame = viewport.bounds()
         assertEquals(16.dp, fallback.left - shortFrame.left)
         assertEquals(24.dp, fallback.top - shortFrame.top)
@@ -645,17 +645,15 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         assertTrue(heading.top - row.top >= 10.dp)
         assertEquals(heading.bottom, supporting.top)
         assertTrue(supporting.bottom + 10.dp <= row.bottom)
-        assertTextStyle(
-            headingNode,
+        headingNode.assertTypography(
             OkouTypography.bodyLarge.fontSize,
             OkouTypography.bodyLarge.lineHeight,
         )
-        assertTextStyle(
-            supportingNode,
+        supportingNode.assertTypography(
             OkouTypography.bodyMedium.fontSize,
             OkouTypography.bodyMedium.lineHeight,
         )
-        val skeleton = tag("artifact_row_skeleton").assertIsDisplayed().bounds()
+        val skeleton = tag("artifact_row_skeleton").displayedBounds()
         assertTrue(
             "Large-font skeleton height was ${skeleton.bottom - skeleton.top}",
             skeleton.bottom - skeleton.top > 80.dp,
@@ -837,25 +835,21 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
             waitExists(hasText(artifacts.checklist.title), 8_000)
 
             val list = tag("chat_resources_list")
-            val leadingHeading = text("Artifacts").assertIsDisplayed().bounds()
+            val leadingHeading = text("Artifacts").displayedBounds()
             val artifactRow =
-                node(hasText(artifacts.checklist.title) and hasClickAction())
-                    .assertIsDisplayed()
-                    .bounds()
-            val relatedHeading = text("Related chats").assertIsDisplayed().bounds()
+                node(hasText(artifacts.checklist.title) and hasClickAction()).displayedBounds()
+            val relatedHeading = text("Related chats").displayedBounds()
             assertEquals(8.dp, leadingHeading.top - list.bounds().top)
             assertEquals(8.dp, artifactRow.top - leadingHeading.bottom)
             assertEquals(12.dp, relatedHeading.top - artifactRow.bottom)
 
             list.performScrollToNode(hasText(failureLabel))
             val forwardedBounds =
-                node(hasText("Origin chat") and hasClickAction()).assertIsDisplayed().bounds()
-            val failureBounds = text(failureLabel).assertIsDisplayed().bounds()
+                node(hasText("Origin chat") and hasClickAction()).displayedBounds()
+            val failureBounds = text(failureLabel).displayedBounds()
             assertEquals(12.dp, failureBounds.top - forwardedBounds.bottom)
         }
     }
-
-    private fun unmergedText(label: String) = text(label, useUnmergedTree = true)
 
     private fun SemanticsNodeInteraction.pixels() = captureToImage().toPixelMap()
 
@@ -901,8 +895,8 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
     }
 
     private fun assertUpdateSheetActions(sheet: DpRect, bottomInset: Float) {
-        val closeBounds = text("Close").assertIsDisplayed().bounds()
-        val primaryBounds = text("Download update").assertIsDisplayed().bounds()
+        val closeBounds = text("Close").displayedBounds()
+        val primaryBounds = text("Download update").displayedBounds()
         // The pair keeps its natural widths at the end of the sheet, the action last.
         assertTrue((closeBounds.left - sheet.left).value > 16f)
         assertTrue(closeBounds.right < primaryBounds.left)
@@ -914,8 +908,8 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         compose.setOkouContent {
             PaletteSelectionSheet("Color theme", {}, MemberColorTheme.DEFAULT, dark = false) {}
         }
-        val defaultBounds = text("Default").assertIsDisplayed().bounds()
-        val goldenBounds = text("Golden hour").assertIsDisplayed().bounds()
+        val defaultBounds = text("Default").displayedBounds()
+        val goldenBounds = text("Golden hour").displayedBounds()
         if (twoColumns) {
             assertEquals(defaultBounds.top.value, goldenBounds.top.value, 1f)
             assertTrue(goldenBounds.left > defaultBounds.right)
@@ -936,18 +930,6 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         if (height != null) assertEquals(height, row.height.value, 1f)
         if (start != null) assertEquals(start, (content.left - row.left).value, 1f)
         if (end != null) assertEquals(end, (row.right - content.right).value, 1f)
-    }
-
-    private fun assertTextStyle(
-        node: SemanticsNodeInteraction,
-        size: TextUnit,
-        lineHeight: TextUnit? = null,
-        weight: FontWeight? = null,
-    ) {
-        val style = node.textLayoutResult().layoutInput.style
-        assertEquals(size, style.fontSize)
-        if (lineHeight != null) assertEquals(lineHeight, style.lineHeight)
-        if (weight != null) assertEquals(weight, style.fontWeight)
     }
 
     private fun assertTextColors(expected: Color, vararg labels: String) {

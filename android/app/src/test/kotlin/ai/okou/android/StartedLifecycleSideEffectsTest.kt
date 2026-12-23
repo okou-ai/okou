@@ -117,7 +117,6 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.unit.dp
 import androidx.core.view.allViews
 import androidx.lifecycle.Lifecycle
@@ -141,12 +140,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
@@ -274,8 +268,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         }
         compose.waitForIdle()
         assertActivePage(0)
-        compose.runOnIdle { runBlocking { pager.scrollToPage(1) } }
-        compose.waitForIdle()
+        updateAndSettle { runBlocking { pager.scrollToPage(1) } }
         assertActivePage(1)
     }
 
@@ -315,13 +308,8 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         val historyRowReads = AtomicInteger()
         val detailReads = AtomicInteger()
         val runningPrompt =
-            testHistoryEvent(
-                "10000000-0000-4000-8000-000000000021",
-                1L,
-                type = "input.prompt",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Keep running"}]}}""",
-                run = HISTORY_RUN,
+            HistoryEvent.decode(
+                promptEventWire("10000000-0000-4000-8000-000000000021", 1L, "Keep running"),
             )
         val thread =
             Json.decodeFromString<ChatArchive>(
@@ -537,7 +525,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 }
             }
             lifecycle.onIdle { assertEquals(0, paths.size) }
-            text("A", useUnmergedTree = true).assertDoesNotExist()
+            unmergedText("A").assertDoesNotExist()
             lifecycle.resume()
             awaitCondition { "/icon.png" in paths && "/logo.png" in paths }
             lifecycle.pauseAndWait()
@@ -563,16 +551,13 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         withHttpsServer({ MockResponse().setResponseCode(500) }) { transport, paths ->
             val logoUrl = transport.server.url("/broken-logo.png").toString()
             val lifecycle = mountScoped { WorkspaceLogo("ws-failed", "Alpha", logoUrl, 32.dp) }
-            val fallback = text("A", useUnmergedTree = true)
+            val fallback = unmergedText("A")
             lifecycle.onIdle { assertEquals(0, paths.size) }
             fallback.assertDoesNotExist()
             lifecycle.resume()
             awaitCondition { "/broken-logo.png" in paths }
             compose.waitUntil(5_000) {
-                compose
-                    .onAllNodes(hasText("A"), useUnmergedTree = true)
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
+                hasAny(hasText("A"), useUnmergedTree = true)
             }
             fallback.assertIsDisplayed()
             lifecycle.pauseAndWait()
@@ -645,7 +630,6 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                     DirectConnectorDetailScreen(
                         model,
                         slug = "github",
-                        ownsVisibility = true,
                         close = {},
                     )
                 }
@@ -738,12 +722,11 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         }
         compose.waitForIdle()
         listOf(action, popup, dialog).forEach { it.assertIsDisplayed() }
-        compose.runOnIdle {
+        updateAndSettle {
             assertEquals(1, testPopupWindows().size)
             assertEquals(1, dialogMountCount)
             showDialog = false
         }
-        compose.waitForIdle()
         lifecycle.pauseAndWait()
         action.assertDoesNotExist()
         popup.assertDoesNotExist()
@@ -754,11 +737,10 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         }
         compose.waitForIdle()
         dialog.assertIsDisplayed()
-        compose.runOnIdle {
+        updateAndSettle {
             assertEquals(2, dialogMountCount)
             lifecycle.maxState = Lifecycle.State.STARTED
         }
-        compose.waitForIdle()
         dialog.assertIsDisplayed()
         compose.runOnIdle { assertEquals(2, dialogMountCount) }
     }
@@ -994,7 +976,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                     PushDiagnosticsSettings(app.pushDiagnostics, foregroundRevision = 0)
                 }
             }
-        fun checkingCount() = compose.onAllNodesWithText(checking).fetchSemanticsNodes().size
+        fun checkingCount() = nodeCount(hasText(checking))
         lifecycle.onIdleThenResume {
             assertEquals(3, checkingCount())
             assertEquals("row-1", returnFocus.pending?.rowKey)
@@ -1026,13 +1008,11 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         }
 
         fun pauseAndWait() {
-            compose.runOnIdle { maxState = Lifecycle.State.STARTED }
-            compose.waitForIdle()
+            updateAndSettle { maxState = Lifecycle.State.STARTED }
         }
 
         fun stopAndWait() {
-            compose.runOnIdle { maxState = Lifecycle.State.CREATED }
-            compose.waitForIdle()
+            updateAndSettle { maxState = Lifecycle.State.CREATED }
         }
 
         fun onIdle(block: () -> Unit) {

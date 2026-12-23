@@ -26,6 +26,9 @@ internal class MacTouchpadTest {
     private val input = DesktopInput(spec, pixelScroll = true)
     private val wire = WireFixture()
 
+    private suspend fun assertGesture(expected: ByteArray) =
+        assertArrayEquals(expected, input.touchpadBytes())
+
     private fun gesture() = MacTouchpadGesture(input, density = 1f, touchSlop = 6f)
 
     private fun pointer(mask: Int, x: Int = 100, y: Int = 100) =
@@ -76,13 +79,12 @@ internal class MacTouchpadTest {
         scroll.pan(0f, -20f, 2, radiusChange = 10f)
         scroll.pan(0f, 0f, 1)
         scroll.finish()
-        assertArrayEquals(
+        assertGesture(
             pointer(1) +
                 pointer(0) +
                 pointer(4) +
                 pointer(0) +
                 byteArrayOf(5, 0, 100, 0, 100, 0, 0, 0, 20),
-            input.touchpadBytes(),
         )
     }
 
@@ -94,10 +96,7 @@ internal class MacTouchpadTest {
         pinch.pan(15f, 0f, 2, radiusChange = 15f)
         pinch.pan(0f, 20f, 2, radiusChange = -16f)
         pinch.finish()
-        assertArrayEquals(
-            chord(0xffeb, '='.code) + chord(0xffeb, '-'.code),
-            input.touchpadBytes(),
-        )
+        assertGesture(chord(0xffeb, '='.code) + chord(0xffeb, '-'.code))
     }
 
     @Test
@@ -109,10 +108,7 @@ internal class MacTouchpadTest {
             pinch.pan(dx, 2f, 2, radiusChange = hypot(40f + dx, 2f) - 40f)
             pinch.finish()
         }
-        assertArrayEquals(
-            chord(0xffeb, '='.code) + chord(0xffeb, '-'.code),
-            input.touchpadBytes(),
-        )
+        assertGesture(chord(0xffeb, '='.code) + chord(0xffeb, '-'.code))
     }
 
     @Test
@@ -129,12 +125,11 @@ internal class MacTouchpadTest {
         swipe(4, 17f, 0f)
         swipe(3, 0f, -17f)
         swipe(4, 1f, 17f)
-        assertArrayEquals(
+        assertGesture(
             chord(0xffe3, 0xff53) +
                 chord(0xffe3, 0xff51) +
                 chord(0xffe3, 0xff52) +
                 chord(0xffe3, 0xff54),
-            input.touchpadBytes(),
         )
     }
 
@@ -146,10 +141,7 @@ internal class MacTouchpadTest {
         drag.pan(-2f, 1f, 1)
         drag.cancel()
         drag.finish()
-        assertArrayEquals(
-            pointer(1) + pointer(1, 106, 103) + pointer(0, 106, 103),
-            input.touchpadBytes(),
-        )
+        assertGesture(pointer(1) + pointer(1, 106, 103) + pointer(0, 106, 103))
     }
 
     @Test
@@ -200,6 +192,6 @@ internal class MacTouchpadTest {
     fun aRetiredUnsentPressNeverMovesOrClicksTheNewDesktop() = runTest {
         gesture().hold()
         input.retire()
-        assertArrayEquals(byteArrayOf(), input.touchpadBytes())
+        assertGesture(byteArrayOf())
     }
 }

@@ -6,11 +6,11 @@ import ai.okou.android.PendingWorkspaceApplication
 import ai.okou.android.UnscopedSettingsColdStartApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.OpeningWorkspace
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
+import ai.okou.android.sessionModel
 import ai.okou.android.textLayoutResult
 import ai.okou.android.waitMainIdle
 import ai.okou.android.withKeyboardInput
@@ -27,7 +27,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -36,7 +35,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -84,7 +82,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
                 app.authorizationResponse.completeExceptionally(
                     ApiFailure.Http(400, "BAD_REQUEST", null, null),
                 )
-                ViewModelProvider(compose.activity)[SessionModel::class.java]
+                compose.activity.sessionModel()
             }
             waitIdle {
                 val state = session.uiState.value
@@ -101,19 +99,16 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
 
             val search = awaitSearch()
             search.performTextReplacement("no installed library matches this")
-            text("No matching licenses").assertIsDisplayed()
+            assertDisplayed("No matching licenses")
             desc(compose.activity.getString(UiR.string.chat_search_clear)).performClick()
-            text("No matching licenses").assertDoesNotExist()
+            assertMissing("No matching licenses")
             search.performTextReplacement("org.commonmark:commonmark")
             val library = text("CommonMark").requestFocus()
             val libraryBounds = library.assertIsFocused().getUnclippedBoundsInRoot()
             library.performKeyInput { pressKey(Key.Enter) }
             text("License text").performScrollTo().assertIsDisplayed()
             assertTrue(
-                compose
-                    .onAllNodesWithText("Copyright (c) 2015, Atlassian Pty Ltd", substring = true)
-                    .fetchSemanticsNodes()
-                    .isNotEmpty(),
+                hasAny(hasText("Copyright (c) 2015, Atlassian Pty Ltd", substring = true)),
             )
             val app = compose.activity.application as PendingWorkspaceApplication
             val android = shadowOf(app)
@@ -122,19 +117,16 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
                 text(compose.activity.getString(SettingsR.string.settings_license_website))
                     .performScrollTo()
                     .performClick()
-                compose.waitUntilExactlyOneExists(
-                    hasText(compose.activity.getString(UiR.string.browser_unavailable)),
-                    10_000,
-                )
+                waitExists(hasText(compose.activity.getString(UiR.string.browser_unavailable)))
             } finally {
                 android.checkActivities(false)
             }
 
-            desc("Back").performClick()
+            clickBack()
             search.assertTextContains("org.commonmark:commonmark")
             waitExists(hasText("CommonMark") and isFocused())
             assertEquals(libraryBounds, library.getUnclippedBoundsInRoot())
-            desc("Back").performClick()
+            clickBack()
             entry.assertIsFocused().assertIsDisplayed()
             assertEquals(entryBounds, entry.getUnclippedBoundsInRoot())
         }
@@ -168,7 +160,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
             compose.activityRule.scenario.recreate()
             waitExists(hasText("License text"))
             assertTitleWraps(library)
-            desc("Back").performClick()
+            clickBack()
             awaitSearch().assertTextContains(coordinate)
             text(library).assertIsDisplayed()
         }
@@ -181,10 +173,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
         text("Mermaid Native").performClick()
         text("Notices").performScrollTo().assertIsDisplayed()
         assertTrue(
-            compose
-                .onAllNodesWithText("Copyright © 1991-2026 Unicode, Inc.", substring = true)
-                .fetchSemanticsNodes()
-                .isNotEmpty(),
+            hasAny(hasText("Copyright © 1991-2026 Unicode, Inc.", substring = true)),
         )
         val installed = checkNotNull(PackagedOpenSourceLicenses.cached)
         PackagedOpenSourceLicenses.setCachedForTest(
@@ -192,7 +181,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
         )
         compose.activityRule.scenario.recreate()
         awaitSearch().assertTextContains("Unicode-3.0")
-        text("No matching licenses").assertIsDisplayed()
+        assertDisplayed("No matching licenses")
     }
 
     private fun openReadyWorkspaceLicenses(): SemanticsNodeInteraction {
@@ -201,7 +190,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
             app.authorizationResponse.complete(Unit)
             app.organizationResponse.complete(Unit)
             app.preferencesResponse.complete(Unit)
-            ViewModelProvider(compose.activity)[SessionModel::class.java]
+            compose.activity.sessionModel()
         }
         waitIdle { session.uiState.value.stage == SessionStage.Ready }
         compose.openChatListSettings()
@@ -225,7 +214,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
     private fun awaitSearch(): SemanticsNodeInteraction {
         val label = compose.activity.getString(SettingsR.string.settings_licenses_search)
         waitMainIdle {
-            compose.onAllNodes(hasContentDescription(label)).fetchSemanticsNodes().isNotEmpty()
+            hasAny(hasContentDescription(label))
         }
         return desc(label)
     }

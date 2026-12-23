@@ -157,9 +157,7 @@ class ChatCommandBindingsTest {
                 fixture.wire("created"),
                 json.encodeToJsonElement(checkNotNull(created.body())),
             )
-            val request = server.requireRequest()
-            assertEquals("POST", request.method)
-            assertEquals("/api/chat-threads", request.path)
+            val request = server.requireRequest("POST", "/api/chat-threads")
             assertEquals("Bearer fixture", request.getHeader("Authorization"))
             assertEquals(
                 fixture.wire("createAuto"),
@@ -180,9 +178,7 @@ class ChatCommandBindingsTest {
                     checkNotNull(created.body()).id,
                     checkNotNull(accepted.body()).threadId,
                 )
-                val sent = server.requireRequest()
-                assertEquals("POST", sent.method)
-                assertEquals("/api/chat/events", sent.path)
+                val sent = server.requireRequest("POST", "/api/chat/events")
                 assertEquals("Bearer fixture", sent.getHeader("Authorization"))
                 assertEquals(fixture.wire(name), json.parseToJsonElement(sent.body.readUtf8()))
             }
@@ -224,13 +220,12 @@ class ChatCommandBindingsTest {
             server.enqueue(MockResponse().setResponseCode(503).setBody(wireError))
             server.enqueue(MockResponse().setResponseCode(426).setBody(wireUpgrade))
             val api = ApiClient(transport)
-            val http = runCatching { api.organization() }.exceptionOrNull() as ApiFailure.Http
+            val http = expectFailure<ApiFailure.Http> { api.organization() }
             assertEquals(503, http.status)
             assertEquals("FIXTURE", http.code)
             assertEquals("Try again", http.serverMessage)
 
-            val upgrade =
-                runCatching { api.organization() }.exceptionOrNull() as ApiFailure.UpdateRequired
+            val upgrade = expectFailure<ApiFailure.UpdateRequired> { api.organization() }
             assertEquals("1.4.0", upgrade.requirement.minimumSupportedVersion)
             assertEquals(api.updateRequired.value, transport.updateRequired.value)
         }
@@ -247,7 +242,7 @@ class ChatCommandBindingsTest {
                     throw IllegalArgumentException("cancelled")
                 }
             }
-        withMockApiTransport(tokens = tokens, version = "0.1.0") { server, transport ->
+        withMockApiTransport(tokens = tokens) { server, transport ->
             server.enqueue(MockResponse().setBody("""{"enabled":true,"required":true}"""))
             val api = ApiClient(transport)
             val result = runCatching { api.reverify() }
@@ -264,7 +259,7 @@ class ChatCommandBindingsTest {
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("options", "{}")
                 .build()
-        withMockApiTransport(tokens = { "test-session" }, version = "0.1.0") { server, transport ->
+        withMockApiTransport(tokens = { "test-session" }) { server, transport ->
             server.enqueue(MockResponse().setBody("""{"transcript":"Hello","language":"en"}"""))
             server.enqueue(MockResponse().setResponseCode(204))
             val api = ApiClient(transport)
@@ -284,7 +279,7 @@ class ChatCommandBindingsTest {
 
     @Test
     fun preparesPrivateVoiceWithoutForwardingCredentialsToStorage() = runTest {
-        withMockApiTransport(tokens = { "test-session" }, version = "0.1.0") { server, transport ->
+        withMockApiTransport(tokens = { "test-session" }) { server, transport ->
             val file = folder.newFile("voice.wav").apply { writeBytes(byteArrayOf(1, 2)) }
             val id = "12345678-1234-4234-8234-123456789abc"
             val upload = server.url("/storage")

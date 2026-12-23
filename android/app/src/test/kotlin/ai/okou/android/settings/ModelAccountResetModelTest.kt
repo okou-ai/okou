@@ -12,12 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -252,7 +247,6 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             fixture.resetStatus = 401
             model.reset(primary)
             model.uiState.first { it.resetting.isEmpty() && sessionFailure != null }
-            assertTrue(sessionFailure is ApiFailure.Http)
             assertEquals(401, (sessionFailure as ApiFailure.Http).status)
         }
 

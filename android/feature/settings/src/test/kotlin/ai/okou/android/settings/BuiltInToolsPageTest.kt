@@ -6,20 +6,22 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
+import ai.okou.android.SuspendGate
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.completeOnExit
 import ai.okou.android.feature.settings.R
+import ai.okou.android.keyboardInputModeManager
 import ai.okou.android.monotonicTimeSource
+import ai.okou.android.withTouchMode
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -48,7 +50,6 @@ import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,12 +63,7 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val keyboard =
-        object : InputModeManager {
-            override val inputMode = InputMode.Keyboard
-
-            override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
-        }
+    private val keyboard = keyboardInputModeManager()
 
     private val sunburstLabel = "GPT Image 2.6 Sunburst"
     private val nanoBananaLabel = "Nano Banana 3"
@@ -132,37 +128,37 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     }
 
     @Test
-    fun disablingImageGenerationReturnsKeyboardFocusAndRetainsTheModel() = withKeyboard {
-        val service = ToolFixture()
-        val model = render(service, keyboard)
-        val picker = modelPicker()
-        val generation = imageToggle()
-        val saved = selectable(sunburstLabel)
-        val bounds = picker.assertIsEnabled().getUnclippedBoundsInRoot()
-        picker.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        picker.performKeyInput { pressKey(Key.Enter) }
-        saved.assertIsSelected()
+    fun disablingImageGenerationReturnsKeyboardFocusAndRetainsTheModel() =
+        withTouchMode(false) {
+            val service = ToolFixture()
+            val model = render(service, keyboard)
+            val picker = modelPicker()
+            val generation = imageToggle()
+            val saved = selectable(sunburstLabel)
+            val bounds = picker.assertIsEnabled().getUnclippedBoundsInRoot()
+            picker.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            picker.performKeyInput { pressKey(Key.Enter) }
+            saved.assertIsSelected()
 
-        compose.runOnIdle {
-            service.imageEnabled = false
-            model.refresh()
+            compose.runOnIdle {
+                service.imageEnabled = false
+                model.refresh()
+            }
+
+            saved.assertDoesNotExist()
+            generation.assertIsOff().assertIsFocused()
+            assertEquals(bounds, picker.assertIsNotEnabled().getUnclippedBoundsInRoot())
+            text(sunburstLabel).assertIsDisplayed()
+
+            generation.performClick()
+            saved.assertDoesNotExist()
+            picker.assertIsEnabled().performClick()
+            saved.assertIsSelected()
         }
-
-        saved.assertDoesNotExist()
-        generation.assertIsOff().assertIsFocused()
-        assertEquals(bounds, picker.assertIsNotEnabled().getUnclippedBoundsInRoot())
-        text(sunburstLabel).assertIsDisplayed()
-
-        generation.performClick()
-        saved.assertDoesNotExist()
-        picker.assertIsEnabled().performClick()
-        saved.assertIsSelected()
-    }
 
     @Test
     fun imageModelCanBeChangedWhileTheOptimisticEnableIsSaving() {
-        val acknowledge = CompletableDeferred<Unit>()
-        val toggleStarted = CompletableDeferred<Unit>()
+        val toggleGate = SuspendGate()
         val imageChanges = mutableListOf<String>()
         val model =
             render(
@@ -170,8 +166,7 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
                     imageEnabled = false,
                     onSetEnabled = { id, enabled ->
                         assertEquals(imageGenerationTool, id)
-                        toggleStarted.complete(Unit)
-                        acknowledge.await()
+                        toggleGate.hold()
                         enabled
                     },
                     onSelectImage = { it.also(imageChanges::add) },
@@ -182,7 +177,7 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
         val bounds = picker.assertIsNotEnabled().getUnclippedBoundsInRoot()
 
         generation.assertIsOff().performClick().assertIsOn()
-        compose.waitUntil { compose.runOnIdle { toggleStarted.isCompleted } }
+        compose.waitUntil { compose.runOnIdle { toggleGate.started.isCompleted } }
         assertEquals(bounds, picker.assertIsEnabled().getUnclippedBoundsInRoot())
         compose
             .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
@@ -192,18 +187,19 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
         text(nanoBananaLabel).assertIsDisplayed()
         compose.runOnIdle { assertEquals(listOf("google/gemini-nano-banana-3"), imageChanges) }
 
-        compose.runOnIdle { acknowledge.complete(Unit) }
+        compose.runOnIdle { toggleGate.release.complete(Unit) }
         compose.waitUntil { compose.runOnIdle { model.state.value.savingTools.isEmpty() } }
         generation.assertIsOn()
         assertEquals(bounds, picker.assertIsEnabled().getUnclippedBoundsInRoot())
     }
 
     @Test
-    fun keyboardFocusFallsOnTheFirstOptionWhenCurrentModelIsAbsentFromCatalog() = withKeyboard {
-        render(ToolFixture("gpt-image-newer-client"), keyboard)
-        modelPicker().performClick()
-        selectable(sunburstLabel).assertIsFocused()
-    }
+    fun keyboardFocusFallsOnTheFirstOptionWhenCurrentModelIsAbsentFromCatalog() =
+        withTouchMode(false) {
+            render(ToolFixture("gpt-image-newer-client"), keyboard)
+            modelPicker().performClick()
+            selectable(sunburstLabel).assertIsFocused()
+        }
 
     @Test
     fun imageSaveKeepsTheRowInPlaceAndReopensOnTheConfirmedModelAfterFailure() {
@@ -298,16 +294,6 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     private fun selectableMatcher(label: String) = hasText(label) and isSelectable()
 
     private fun selectable(label: String) = compose.onNode(selectableMatcher(label))
-
-    private fun withKeyboard(block: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            block()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
-    }
 
     private fun renderFailingImage(reject: CompletableDeferred<Unit>) =
         render(

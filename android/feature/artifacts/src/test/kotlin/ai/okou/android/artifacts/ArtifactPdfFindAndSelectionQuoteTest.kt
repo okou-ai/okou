@@ -5,7 +5,6 @@ import ai.okou.android.OkouTheme
 import android.graphics.RectF
 import android.net.Uri
 import android.util.SparseArray
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,9 +16,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -37,27 +34,15 @@ import androidx.pdf.selection.model.GoToLinkSelection
 import androidx.pdf.selection.model.HyperLinkSelection
 import androidx.pdf.selection.model.TextSelection
 import androidx.pdf.view.PdfView
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    application = ArtifactsTestApplication::class,
-    qualifiers = "en-rUS-w412dp-h892dp-xxhdpi",
-)
-internal class ArtifactPdfFindAndSelectionQuoteTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+@Config(qualifiers = "en-rUS-w412dp-h892dp-xxhdpi")
+internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
     @get:Rule val temporary = TemporaryFolder()
 
     private class FakeSession : SelectionMenuSession {
@@ -132,8 +117,6 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
 
     private fun openPdf(
         fileName: String,
-        pageKey: String = fileName,
-        description: String = fileName,
         pageCount: Int = 2,
         searchSupported: Boolean = true,
         withToolbar: Boolean = true,
@@ -159,7 +142,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
                     LocalPdfDocumentOpener provides opener,
                     LocalPdfTextSearchSupported provides searchSupported,
                 ) {
-                    controller = rememberPreviewFindController(pageKey = pageKey)
+                    controller = rememberPreviewFindController(pageKey = fileName)
                     Column(Modifier.fillMaxSize()) {
                         if (withToolbar && withFind) {
                             PreviewFindToolbarHost(
@@ -174,9 +157,8 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
                         if (mounted()) {
                             PdfViewerPage(
                                 source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
-                                description = description,
+                                description = fileName,
                                 modifier = Modifier.weight(1f).fillMaxSize(),
-                                active = true,
                                 onLockPagingChanged = onLockPaging,
                                 find = controller.takeIf { withFind },
                                 selectionQuote = selectionQuote?.invoke(),
@@ -253,7 +235,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
         compose.runOnIdle { controller.open() }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
         compose.waitUntil(5_000) { compose.runOnIdle { lockStates.lastOrNull() == true } }
-        compose.onNodeWithTag("artifact_find_input").performTextInput("budget")
+        tag("artifact_find_input").performTextInput("budget")
         compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
 
         assertEquals(
@@ -263,7 +245,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
         awaitActiveHighlight(pageNum = 0)
 
         // Navigate to second match on page 18 (outside initial viewport -> still highlighted).
-        compose.onNodeWithTag("artifact_find_next").performClick()
+        tag("artifact_find_next").performClick()
         compose.waitUntilExactlyOneExists(hasText("2 / 2"), 5_000)
         awaitActiveHighlight(pageNum = 18)
 
@@ -284,7 +266,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
             )
 
         compose.runOnIdle { controller.open() }
-        compose.onNodeWithTag("artifact_find_input").performTextInput("okou")
+        tag("artifact_find_input").performTextInput("okou")
         compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
         awaitActiveHighlight()
 
@@ -326,11 +308,11 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
                 .controller
 
         compose.runOnIdle { controller.open() }
-        compose.onNodeWithTag("artifact_find_input").performTextInput("alpha")
+        tag("artifact_find_input").performTextInput("alpha")
         awaitActiveHighlight(pageNum = 0)
 
         // Append directly (non-blank -> non-blank query transition) without clearing first.
-        compose.onNodeWithTag("artifact_find_input").performTextInput("b")
+        tag("artifact_find_input").performTextInput("b")
         compose.waitUntil(5_000) {
             val applied = readAppliedHighlights()
             applied.none { it.area.pageNum == 0 } &&
@@ -349,16 +331,16 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
                 .controller
 
         compose.runOnIdle { controller.open() }
-        compose.onNodeWithTag("artifact_find_input").performTextInput("alpha")
+        tag("artifact_find_input").performTextInput("alpha")
         compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
         awaitActiveHighlight(pageNum = 10)
 
-        compose.onNodeWithTag("artifact_find_input").performTextInput("x")
+        tag("artifact_find_input").performTextInput("x")
         compose.waitUntilExactlyOneExists(hasText("0 / 0"), 5_000)
-        compose.onNodeWithTag("artifact_find_bar").assertIsDisplayed()
+        tag("artifact_find_bar").assertIsDisplayed()
         compose.waitUntil(5_000) { readAppliedHighlights().isEmpty() }
 
-        compose.onNodeWithTag("artifact_find_input").performTextReplacement("alpha")
+        tag("artifact_find_input").performTextReplacement("alpha")
         compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
         awaitActiveHighlight(pageNum = 10)
     }

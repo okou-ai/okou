@@ -57,10 +57,8 @@ internal class WorkspaceBackStackTransitionsTest {
                 artifacts = ArtifactsDestination(sourceId = "chat-source"),
             )
         assertEquals(WorkspaceTarget.Chat("chat-source"), navigationTarget(withSource))
-        assertEquals(
-            WorkspaceTarget.NewChat("proj-1"),
-            navigationTarget(WorkspaceNavigation(WorkspaceTarget.NewChat("proj-1"))),
-        )
+        val newChat = WorkspaceTarget.NewChat("proj-1")
+        assertEquals(newChat, navigationTarget(WorkspaceNavigation(newChat)))
         fun check(
             expected: WorkspaceTarget,
             requested: WorkspaceTarget,
@@ -141,50 +139,36 @@ internal class WorkspaceBackStackTransitionsTest {
 
     @Test
     fun resolveSelectedHubDetailActiveKindAndConnectorBrowseFilter() {
-        assertEquals(
-            HubDetailKind.Workflow,
-            resolveSelectedHubDetail("wf-1", ConnectorTarget.Builtin("github"), "art-1"),
-        )
-        assertEquals(
-            HubDetailKind.Connector,
-            resolveSelectedHubDetail(null, ConnectorTarget.Builtin("github"), "art-1"),
-        )
-        assertEquals(HubDetailKind.Artifact, resolveSelectedHubDetail(null, null, "art-1"))
-        assertEquals(
-            HubDetailKind.Connector,
-            resolveSelectedHubDetail(null, null, null, hubCreatingCustomConnector = true),
-        )
-        assertEquals(
-            HubDetailKind.Computer,
-            resolveSelectedHubDetail(null, null, null, hubSelectedComputerId = "dev-1"),
-        )
-        assertNull(resolveSelectedHubDetail(null, null, null))
+        val github = ConnectorTarget.Builtin("github")
+        fun selected(
+            workflow: String? = null,
+            connector: ConnectorTarget? = null,
+            artifact: String? = null,
+            creating: Boolean = false,
+            computer: String? = null,
+        ) = resolveSelectedHubDetail(workflow, connector, artifact, creating, computer)
+        assertEquals(HubDetailKind.Workflow, selected("wf-1", github, "art-1"))
+        assertEquals(HubDetailKind.Connector, selected(connector = github, artifact = "art-1"))
+        assertEquals(HubDetailKind.Artifact, selected(artifact = "art-1"))
+        assertEquals(HubDetailKind.Connector, selected(creating = true))
+        assertEquals(HubDetailKind.Computer, selected(computer = "dev-1"))
+        assertNull(selected())
         fun activeHub(type: WorkspaceSearchType, wide: Boolean = true) =
-            resolveActiveHubDetailKind(
-                selectedHubDetail = null,
-                workspaceSearchOpen = true,
-                wide = wide,
-                searchType = type,
-            )
+            resolveActiveHubDetailKind(null, workspaceSearchOpen = true, wide, type)
         assertEquals(HubDetailKind.Workflow, activeHub(WorkspaceSearchType.Workflows))
         assertEquals(HubDetailKind.Connector, activeHub(WorkspaceSearchType.Connectors))
         assertNull(activeHub(WorkspaceSearchType.Artifacts, wide = false))
         assertEquals(HubDetailKind.Computer, activeHub(WorkspaceSearchType.Computers))
         assertNull(activeHub(WorkspaceSearchType.Computers, wide = false))
-        assertNull(connectorFilter(open = false, type = WorkspaceSearchType.Connectors))
+
+        fun directoryFilter(scope: ConnectorDirectoryScope, open: Boolean = true) =
+            connectorFilter(open, WorkspaceSearchType.Connectors, scope = scope)
+        assertNull(directoryFilter(ConnectorDirectoryScope.All, open = false))
         assertEquals(
             ConnectorBrowseFilter.of("", "dev"),
-            connectorFilter(
-                type = WorkspaceSearchType.Connectors,
-                scope = ConnectorDirectoryScope.Connected,
-            ),
+            directoryFilter(ConnectorDirectoryScope.Connected),
         )
-        assertNull(
-            connectorFilter(
-                type = WorkspaceSearchType.Connectors,
-                scope = ConnectorDirectoryScope.Custom,
-            ),
-        )
+        assertNull(directoryFilter(ConnectorDirectoryScope.Custom))
         assertEquals(ConnectorBrowseFilter.of("git", null), connectorFilter())
         assertNull(connectorFilter(keyword = ""))
     }
@@ -422,13 +406,9 @@ internal class WorkspaceBackStackTransitionsTest {
     fun predictiveAndFallbackBackPredicatesAndStepResolution() {
         assertTrue(phoneReturnsToStart(WorkspaceTarget.Chat("c1")))
         assertFalse(phoneReturnsToStart(WorkspaceTarget.NewChat(null), recovery = true))
-        assertTrue(
-            searchPredictiveBack(
-                wide = true,
-                find = true,
-                guards = WorkspaceWorkflowGuards(editing = true, writing = false, dirty = false),
-            ),
-        )
+
+        val editing = WorkspaceWorkflowGuards(editing = true, writing = false, dirty = false)
+        assertTrue(searchPredictiveBack(wide = true, find = true, guards = editing))
         assertFalse(searchPredictiveBack(wide = false, find = true))
         // Search's own exit follows the gesture only from its first page.
         assertFalse(
@@ -440,11 +420,7 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
         )
         assertFalse(
-            searchPredictiveBack(
-                wide = true,
-                find = false,
-                guards = WorkspaceWorkflowGuards(editing = true, writing = false, dirty = true),
-            ),
+            searchPredictiveBack(wide = true, find = false, guards = editing.copy(dirty = true)),
         )
         assertTrue(fallbackBack())
         assertFalse(fallbackBack(outer = true, code = true))
@@ -709,8 +685,7 @@ internal class WorkspaceBackStackTransitionsTest {
         recovery: WorkspaceNavigation? = null,
         target: WorkspaceTarget = WorkspaceTarget.NewChat(null),
         forYou: Boolean = false,
-        artifact: String? = "chat-a",
-    ) = resolveContextualBackPages(linked, recovery, target, forYou, artifact, mainPage)
+    ) = resolveContextualBackPages(linked, recovery, target, forYou, "chat-a", mainPage)
 
     private fun linkReturn(
         threadId: String = "chat-a",

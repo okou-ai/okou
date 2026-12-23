@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.httpError
 import ai.okou.android.runStep
+import ai.okou.android.settleAfter
 import java.io.IOException
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
@@ -161,16 +162,14 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
             }
             withCatchUpModel(service, realtime) { model ->
                 model.refresh()
-                updates.foreground(true)
-                advanceUntilIdle()
+                settleAfter { updates.foreground(true) }
                 val visit = displayLatest(model)
                 assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
                 model.assertProjectUnreadViews(false)
                 service.followingTerminal = newerReadAt
                 val next = workspaceHistory.synchronizeNextTerminal()
                 runStep { releaseFirst.complete(Unit) }
-                realtime.invalidate(ChatChanges(readCursor = true))
-                advanceUntilIdle()
+                settleAfter { realtime.invalidate(ChatChanges(readCursor = true)) }
                 assertEquals(CHAT_DATE, serverReadAt)
                 assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
                 assertEquals(
@@ -178,10 +177,8 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
                     model.uiState.value.indicators?.unreadAt?.get(CHAT_IN_PROJECT),
                 )
                 model.assertProjectUnreadViews(true)
-                visit.confirmDisplayed(next)
-                advanceUntilIdle()
-                realtime.invalidate(ChatChanges(readCursor = true))
-                advanceUntilIdle()
+                settleAfter { visit.confirmDisplayed(next) }
+                settleAfter { realtime.invalidate(ChatChanges(readCursor = true)) }
                 assertEquals(newerReadAt, serverReadAt)
                 assertEquals(listOf(HISTORY_LAST_EVENT, nextTerminalId), service.readBoundaries)
                 assertEquals(emptyMap<String, String>(), model.uiState.value.indicators?.unreadAt)
@@ -225,8 +222,7 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
             assertTrue(model.isProjectChatUnread())
             model.assertNoRowActionFailures()
             service.succeedRead()
-            visit.confirmDisplayed(latest)
-            advanceUntilIdle()
+            settleAfter { visit.confirmDisplayed(latest) }
             assertEquals(listOf(HISTORY_LAST_EVENT, nextTerminalId), service.readBoundaries)
             assertFalse(model.isProjectChatUnread())
         }

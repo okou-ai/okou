@@ -10,6 +10,7 @@ import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureCustomConnector
 import ai.okou.android.FixtureCustomField
+import ai.okou.android.LatchGate
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.jsonResponse
@@ -157,17 +158,20 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
         openBrowser { true }
     }
 
+    private fun TestScope.advanceAndRun(millis: Long) {
+        advanceTimeBy(millis)
+        runCurrent()
+    }
+
     private suspend fun <T> TestScope.awaitRetryAfterDelay(
         waitMillis: Long,
         attempts: AtomicInteger,
         expectedAttempt: Int,
         awaitSettled: suspend () -> T,
     ): T {
-        advanceTimeBy(waitMillis - 1)
-        runCurrent()
+        advanceAndRun(waitMillis - 1)
         assertEquals(expectedAttempt - 1, attempts.get())
-        advanceTimeBy(1)
-        runCurrent()
+        advanceAndRun(1)
         return awaitSettled().also { runCurrent() }
     }
 
@@ -260,11 +264,9 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                     runCurrent()
 
                     suspend fun expectPollAfter(waitMillis: Long, expectedTime: Long) {
-                        advanceTimeBy(waitMillis - 1)
-                        runCurrent()
+                        advanceAndRun(waitMillis - 1)
                         assertNull(pollTimes.tryReceive().getOrNull())
-                        advanceTimeBy(1)
-                        runCurrent()
+                        advanceAndRun(1)
                         assertEquals(expectedTime, pollTimes.receive())
                         nextWaitScheduled.receive()
                         runCurrent()
@@ -274,11 +276,9 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                     expectPollAfter(9_000L, 11_000L)
                     expectPollAfter(2_000L, 13_000L)
 
-                    advanceTimeBy(6_999)
-                    runCurrent()
+                    advanceAndRun(6_999)
                     assertNull(pollTimes.tryReceive().getOrNull())
-                    advanceTimeBy(1)
-                    runCurrent()
+                    advanceAndRun(1)
                     assertEquals(20_000L, pollTimes.receive())
                     val authorized =
                         model.uiState.first { it.action?.result == ConnectorResult.Authorized }
@@ -319,8 +319,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                 assertEquals(1, fixture.oauthCompletionRequests.get())
                 assertEquals(2, accountReads.get())
 
-                advanceTimeBy(60_000)
-                runCurrent()
+                advanceAndRun(60_000)
                 assertEquals(1, fixture.oauthCompletionRequests.get())
                 assertEquals(2, accountReads.get())
             }
@@ -382,8 +381,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                     auth.submitValues(values)
                     auth.state.first { it == null }
                     assertEquals(1, sessionFailures.size)
-                    advanceTimeBy(60_000)
-                    runCurrent()
+                    advanceAndRun(60_000)
                     assertEquals(1, readbackCount.get())
                 }
 
@@ -404,8 +402,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                     assertFalse(settled?.reconciling == true)
                     assertEquals(ConnectorProblem.Failed, settled?.problem)
 
-                    advanceTimeBy(60_000)
-                    runCurrent()
+                    advanceAndRun(60_000)
                     assertEquals(1, readbackCount.get())
                 }
 
@@ -501,23 +498,20 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                     builtinAuthorized = false
                 }
                 model.uiState.first { it.action == null }
-                advanceTimeBy(60_000)
-                runCurrent()
+                advanceAndRun(60_000)
                 assertEquals(1L, fixture.manualAccountReadStarted.count)
                 assertNull(model.uiState.value.action)
             }
 
-            val valuesStarted = CountDownLatch(1)
-            val valuesGate = CountDownLatch(1)
+            val valuesBarrier = LatchGate()
             val customReadbackCount = AtomicInteger()
             var customAuthorized = true
-            releaseLatches(valuesGate) {
+            releaseLatches(valuesBarrier.release) {
                 withTransportAuthorization(
                     dispatch = { path ->
                         when (path) {
                             "/api/custom-connectors/$customId/values" -> {
-                                valuesStarted.countDown()
-                                valuesGate.await()
+                                valuesBarrier.hold()
                                 jsonResponse(customValuesJson())
                             }
                             "/api/connector-accounts/$customConnectionId" -> {
@@ -530,19 +524,16 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                     authorized = { customAuthorized },
                 ) { service, auth ->
                     auth.open(customConnector(CustomConnectorAuthMode.Manual), null, null)
-                    try {
+                    releaseLatches(valuesBarrier.release) {
                         auth.submitValues(mapOf("api_token" to "secret-value"))
                         runCurrent()
                         withContext(Dispatchers.IO) {
-                            assertTrue(valuesStarted.await(10, TimeUnit.SECONDS))
+                            assertTrue(valuesBarrier.started.await(10, TimeUnit.SECONDS))
                         }
                         customAuthorized = false
-                    } finally {
-                        valuesGate.countDown()
                     }
                     auth.state.first { it == null }
-                    advanceTimeBy(60_000)
-                    runCurrent()
+                    advanceAndRun(60_000)
                     assertEquals(0, customReadbackCount.get())
                     assertNull(auth.state.value)
                     assertEquals(
@@ -585,8 +576,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                 model.startAndOpenBrowser<ConnectorAuthorization.Device>("device-auth")
                 runCurrent()
 
-                advanceTimeBy(2_000)
-                runCurrent()
+                advanceAndRun(2_000)
                 val verifying =
                     model.uiState.first {
                         fixture.devicePollRequests.get() == 2 &&
@@ -595,8 +585,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                     }
                 assertEquals(ConnectorProblem.VerificationPending, verifying.action?.problem)
 
-                advanceTimeBy(30_000)
-                runCurrent()
+                advanceAndRun(30_000)
                 assertEquals(2, fixture.devicePollRequests.get())
 
                 model.checkAuthorization()
@@ -671,7 +660,6 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                 id = customId,
                 slug = "_crm",
                 displayName = "CRM",
-                authMode = "manual",
                 fields = listOf(FixtureCustomField("api_token", "API Token")),
             )
             .toJson(mapOf("connectionId" to JsonPrimitive(customConnectionId)))

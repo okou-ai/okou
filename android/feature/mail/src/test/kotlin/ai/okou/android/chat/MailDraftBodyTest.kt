@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.core.media.R as MediaR
-import ai.okou.android.web.AuthenticatedWebOpener
+import ai.okou.android.recordingWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.content.Intent
 import android.os.Looper
@@ -238,8 +238,7 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
             waitText(draft.subject)
             openDraft()
             val expected = "Stage | Owner\nLaunch | Morgan\n1. Email the team\n2. Call the team"
-            waitNode(hasText(expected, substring = true))
-            val body = text(expected, substring = true)
+            val body = awaitNode(hasText(expected, substring = true))
             body.performScrollTo().assertIsDisplayed()
 
             body.performFirstLinkClick { (it.item as? LinkAnnotation.Url)?.url == address }
@@ -268,11 +267,7 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
                             .trimIndent(),
                 )
         val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
-        val opener =
-            AuthenticatedWebOpener(
-                canOpen = { it.host == "app.okou.ai" },
-                open = { target, title -> openedInApp += target to title },
-            )
+        val opener = recordingWebOpener(openedInApp)
         withMailFixture(draft = draft, mount = false) { fixture ->
             content(
                 fixture,
@@ -282,8 +277,7 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
             waitText(draft.subject)
             openDraft()
             val expected = "Open Okou and Read docs"
-            waitNode(hasText(expected, substring = true))
-            val body = text(expected, substring = true)
+            val body = awaitNode(hasText(expected, substring = true))
             body.performScrollTo().assertIsDisplayed()
 
             val activity = shadowOf(compose.activity)

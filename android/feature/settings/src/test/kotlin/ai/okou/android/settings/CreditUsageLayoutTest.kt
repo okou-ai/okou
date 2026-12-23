@@ -96,7 +96,6 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
             state =
                 CreditUsageState(
                     selectedTab = CreditUsageTab.Team,
-                    teamRange = ModelUsageRange.BillingPeriod,
                     timezone = "UTC",
                     teamData =
                         SettingsRead(TeamUsageSnapshot(period = null, members = emptyList())),
@@ -142,10 +141,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
             state =
                 CreditUsageState(
                     selectedTab = CreditUsageTab.Team,
-                    myRange = ModelUsageRange.Today,
-                    teamRange = ModelUsageRange.BillingPeriod,
                     timezone = "UTC",
-                    myData = SettingsRead(),
                 ),
             showTeamTab = false,
         )
@@ -332,8 +328,6 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
 
     private fun sampleMineState(loadMoreFailed: Boolean): CreditUsageState =
         CreditUsageState(
-            selectedTab = CreditUsageTab.Mine,
-            myRange = ModelUsageRange.Today,
             timezone = "UTC",
             myData =
                 SettingsRead(
@@ -392,7 +386,6 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
     private fun sampleTeamState(): CreditUsageState =
         CreditUsageState(
             selectedTab = CreditUsageTab.Team,
-            teamRange = ModelUsageRange.BillingPeriod,
             timezone = "UTC",
             teamData =
                 SettingsRead(

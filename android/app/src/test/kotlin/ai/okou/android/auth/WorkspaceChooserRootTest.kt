@@ -100,7 +100,7 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
                 val current = awaitCurrentOption()
                 val target = option(TARGET_WORKSPACE)
                 current.assertIsFocused().press(Key.DirectionDown)
-                val targetLabel = text(TARGET_WORKSPACE, useUnmergedTree = true)
+                val targetLabel = unmergedText(TARGET_WORKSPACE)
                 val initialBounds = targetLabel.getUnclippedBoundsInRoot()
                 target.assertIsFocused().press(Key.Enter)
                 compose.waitUntilExactlyOneExists(
@@ -116,8 +116,7 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
                 )
                 allowFailure.complete(Unit)
                 val message = label(R.string.auth_switch_workspace_failed)
-                waitText(message)
-                text(message).assertIsDisplayed()
+                awaitLabel(message, 5_000).assertIsDisplayed()
                 option("Workspace 47").assertIsNotDisplayed()
                 current.assertIsSelected()
                 target.assertIsFocused().press(Key.Enter)
@@ -166,8 +165,7 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
             compose.runOnIdle { failJoin = false }
             text("Joined Team").performClick()
             waitAvatar("Joined Team").performClick()
-            waitText(label(R.string.auth_create_workspace))
-            text(label(R.string.auth_create_workspace)).performClick()
+            awaitMatch(hasText(label(R.string.auth_create_workspace)), 5_000).performClick()
             waitAvatar(label(R.string.auth_default_workspace_name))
         } finally {
             compose.runOnUiThread {
@@ -209,7 +207,7 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
         performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused().press(Key.Enter)
 }
 
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS")
 internal class WorkspaceChooserRefreshTest : ContentComposeFixture() {
     @Test
     fun chooserRefreshesOnceWhenWorkspaceBecomesReadyAfterOpening() {

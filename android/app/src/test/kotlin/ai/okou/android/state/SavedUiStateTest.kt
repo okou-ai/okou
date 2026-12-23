@@ -2,7 +2,6 @@ package ai.okou.android.state
 
 import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
@@ -78,7 +77,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 internal class SavedUiStateTest : ActivityComposeFixture() {
     @Test
     fun searchWaitsForTheImeToCommitTheNewKeyword() {
@@ -110,13 +109,13 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         focusSearchWithIme(ime)
         idle { ime.compose("bu") }
         idle { row = chat.copy(title = "Release after refresh") }
-        text("Release before refresh").assertIsDisplayed()
-        text("Release after refresh").assertDoesNotExist()
+        assertDisplayed("Release before refresh")
+        assertMissing("Release after refresh")
         idle {
             assertEquals("Releasebu", search.input.text.toString())
             ime.commit("")
         }
-        text("Release after refresh").assertIsDisplayed()
+        assertDisplayed("Release after refresh")
     }
 
     @Test
@@ -206,7 +205,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             )
         }
         idle { search.position.requestScrollToItem(0, 8) }
-        text("Release file 0").assertIsDisplayed()
+        assertDisplayed("Release file 0")
         idle {
             assertEquals("group:Artifacts", search.savedAnchor()?.key)
             assertEquals(8, search.position.firstVisibleItemScrollOffset)
@@ -385,7 +384,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         query.performTextInput("Release")
         text(message.content).assertIsDisplayed()
         result.performClick()
-        text("Workflow detail").assertIsDisplayed()
+        assertDisplayed("Workflow detail")
         restoration.emulateSavedInstanceStateRestore()
         idle {
             remote = loaded.copy(messages = SearchRead.Retrying)
@@ -483,9 +482,6 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             WorkspaceSearchScreen(
                 state = state,
                 search = search,
-                focusOnEntry = false,
-                onFocused = {},
-                onClose = {},
                 onOpen = {},
                 resolveMessageChats = resolveMessageChats,
                 remote = remote,
@@ -601,11 +597,11 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                 tag("retained_history").performScrollToIndex(70)
         }
         text("First conversation").performClick()
-        text("History row 0").assertIsDisplayed()
+        assertDisplayed("History row 0")
         text("Recent conversation").performClick()
-        text("History row 70").assertIsDisplayed()
+        assertDisplayed("History row 70")
         restoration.emulateSavedInstanceStateRestore()
-        text("History row 70").assertIsDisplayed()
+        assertDisplayed("History row 70")
         idle { verifySavedState(compose.activity) }
     }
 
@@ -643,7 +639,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             displayedPages = 0..0
             showPreview = true
         }
-        text("Restore browser focus").assertIsDisplayed()
+        assertDisplayed("Restore browser focus")
         idle { verifySavedState(compose.activity) }
     }
 
