@@ -1,6 +1,5 @@
 package ai.okou.android.settings
 
-import ai.okou.android.ChatListApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.auth.WorkspaceSession
 import kotlin.time.Duration.Companion.minutes
@@ -22,17 +21,8 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ModelUsageSettingsTest {
-    private fun withRelease(block: suspend TestScope.(CompletableDeferred<Unit>) -> Unit) =
-        runTest {
-            val release = CompletableDeferred<Unit>()
-            try {
-                block(release)
-            } finally {
-                release.complete(Unit)
-            }
-        }
-
     private suspend fun TestScope.withModelUsage(
+        vararg releases: CompletableDeferred<Unit>,
         isAuthorized: () -> Boolean = { true },
         onSessionFailure: (Exception) -> Unit = { throw it },
         onSwitchDisabled: () -> Unit = {},
@@ -45,7 +35,7 @@ class ModelUsageSettingsTest {
             null,
         block: suspend (SettingsApiFixture, ModelUsageSettings, TestTimeSource) -> Unit,
     ) {
-        ChatListApiFixture().use { api ->
+        withSettingsOwner(releases) { api, owner ->
             val fixture = SettingsApiFixture(api)
             val clock = TestTimeSource()
             val service =
@@ -62,7 +52,7 @@ class ModelUsageSettingsTest {
                     }
             val model =
                 ModelUsageSettings(
-                    backgroundScope,
+                    owner,
                     service,
                     isAuthorized,
                     onSessionFailure,
@@ -74,6 +64,7 @@ class ModelUsageSettingsTest {
     }
 
     private suspend fun TestScope.withCreditUsage(
+        vararg releases: CompletableDeferred<Unit>,
         isAuthorized: () -> Boolean = { true },
         onSessionFailure: (Exception) -> Unit = { throw it },
         onAdminRevoked: () -> Unit = {},
@@ -88,7 +79,7 @@ class ModelUsageSettingsTest {
             null,
         block: suspend (SettingsApiFixture, CreditUsageSettings, TestTimeSource) -> Unit,
     ) {
-        ChatListApiFixture().use { api ->
+        withSettingsOwner(releases) { api, owner ->
             val fixture = SettingsApiFixture(api)
             val clock = TestTimeSource()
             val service =
@@ -107,7 +98,7 @@ class ModelUsageSettingsTest {
                     }
             val model =
                 CreditUsageSettings(
-                    scope = backgroundScope,
+                    scope = owner,
                     service = service,
                     authorized = isAuthorized,
                     onSessionFailure = onSessionFailure,
@@ -138,65 +129,68 @@ class ModelUsageSettingsTest {
         """{"period":null,"rows":[${rows.joinToString(",")}],"totalCredits":$totalCredits,"pagination":{"page":$page,"pageSize":$pageSize,"total":$total}}"""
 
     @Test
-    fun freshReentryIsSilentAndExpiredReentryDiffersFromForegroundRefresh() =
-        withRelease { release ->
-            val enteredThirdRead = CompletableDeferred<Unit>()
-            var reads = 0
-            withModelUsage(
-                onSessionFailure = {},
-                intercept = { _, _, proceed ->
-                    if (++reads == 3) {
-                        enteredThirdRead.complete(Unit)
-                        release.await()
-                    }
-                    proceed()
-                },
-            ) { fixture, model, clock ->
-                runCurrent()
-                assertEquals(0, fixture.modelUsageReads.size)
+    fun freshReentryIsSilentAndExpiredReentryDiffersFromForegroundRefresh() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val enteredThirdRead = CompletableDeferred<Unit>()
+        var reads = 0
+        withModelUsage(
+            release,
+            onSessionFailure = {},
+            intercept = { _, _, proceed ->
+                if (++reads == 3) {
+                    enteredThirdRead.complete(Unit)
+                    release.await()
+                }
+                proceed()
+            },
+        ) { fixture, model, clock ->
+            runCurrent()
+            assertEquals(0, fixture.modelUsageReads.size)
 
-                model.show("Asia/Shanghai")
-                val loaded = model.state.first { it.data.value != null }
-                assertEquals(listOf("today" to "Asia/Shanghai"), fixture.modelUsageReads.toList())
+            model.show("Asia/Shanghai")
+            val loaded = model.state.first { it.data.value != null }
+            assertEquals(listOf("today" to "Asia/Shanghai"), fixture.modelUsageReads.toList())
 
-                model.hide()
-                fixture.modelUsageStatus = 400
-                model.show("Asia/Shanghai")
-                runCurrent()
-                assertNotNull(model.state.value.data.value)
-                assertFalse(model.state.value.data.refreshing)
-                model.state.first { it.data.unavailable }
-                assertNotNull(model.state.value.data.refreshFailure)
+            model.hide()
+            fixture.modelUsageStatus = 400
+            model.show("Asia/Shanghai")
+            runCurrent()
+            assertNotNull(model.state.value.data.value)
+            assertFalse(model.state.value.data.refreshing)
+            model.state.first { it.data.unavailable }
+            assertNotNull(model.state.value.data.refreshFailure)
 
-                clock += 11.minutes
-                model.setForeground(false)
-                assertNull(model.state.value.data.refreshFailure)
-                assertEquals(loaded.data.value, model.state.value.data.value)
+            clock += 11.minutes
+            model.setForeground(false)
+            assertNull(model.state.value.data.refreshFailure)
+            assertEquals(loaded.data.value, model.state.value.data.value)
 
-                model.setForeground(true)
-                enteredThirdRead.await()
-                assertTrue(model.state.value.data.refreshing)
-                assertNotNull(model.state.value.data.value)
-                release.complete(Unit)
-                model.state.first { it.data.unavailable && !it.data.refreshing }
-                assertNotNull(model.state.value.data.value)
-                model.dismissRefreshFailure(checkNotNull(model.state.value.data.refreshFailure))
-                assertNull(model.state.value.data.refreshFailure)
-                assertNotNull(model.state.value.data.value)
+            model.setForeground(true)
+            enteredThirdRead.await()
+            assertTrue(model.state.value.data.refreshing)
+            assertNotNull(model.state.value.data.value)
+            release.complete(Unit)
+            model.state.first { it.data.unavailable && !it.data.refreshing }
+            assertNotNull(model.state.value.data.value)
+            model.dismissRefreshFailure(checkNotNull(model.state.value.data.refreshFailure))
+            assertNull(model.state.value.data.refreshFailure)
+            assertNotNull(model.state.value.data.value)
 
-                model.hide()
-                model.show("Asia/Shanghai")
-                assertNull(model.state.value.data.value)
-                val initial = model.state.first { it.data.initialFailure }
-                assertNull(initial.data.refreshFailure)
-                model.hide()
-            }
+            model.hide()
+            model.show("Asia/Shanghai")
+            assertNull(model.state.value.data.value)
+            val initial = model.state.first { it.data.initialFailure }
+            assertNull(initial.data.refreshFailure)
+            model.hide()
         }
+    }
 
     @Test
-    fun rangeSwitchCancelsStaleInFlightReadAndUsesCachedSnapshot() = withRelease { releaseToday ->
+    fun rangeSwitchCancelsStaleInFlightReadAndUsesCachedSnapshot() = runTest {
+        val releaseToday = CompletableDeferred<Unit>()
         val enteredToday = CompletableDeferred<Unit>()
         withModelUsage(
+            releaseToday,
             intercept = { range, _, proceed ->
                 if (range == ModelUsageRange.Today) {
                     enteredToday.complete(Unit)
@@ -242,10 +236,12 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun switchDisabledBeforeHideDiscardsLateSuccessAndReopensUncached() = withRelease { release ->
+    fun switchDisabledBeforeHideDiscardsLateSuccessAndReopensUncached() = runTest {
+        val release = CompletableDeferred<Unit>()
         val refreshReady = CompletableDeferred<Unit>()
         var reads = 0
         withModelUsage(
+            release,
             onSessionFailure = {},
             intercept = { _, _, proceed ->
                 val response = proceed()
@@ -316,29 +312,30 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun retiredOwnerCannotPublishLateUsageAndSessionFailureClearsSnapshots() =
-        withRelease { release ->
-            var authorized = true
-            val entered = CompletableDeferred<Unit>()
-            withModelUsage(
-                isAuthorized = { authorized },
-                onSessionFailure = {},
-                intercept = { _, _, proceed ->
-                    val response = proceed()
-                    entered.complete(Unit)
-                    release.await()
-                    response
-                },
-            ) { _, model, _ ->
-                model.show("UTC")
-                entered.await()
-                authorized = false
-                model.synchronizeAfterSessionFailure()
-                release.complete(Unit)
-                runCurrent()
-                assertNull(model.state.value.data.value)
-            }
+    fun retiredOwnerCannotPublishLateUsageAndSessionFailureClearsSnapshots() = runTest {
+        val release = CompletableDeferred<Unit>()
+        var authorized = true
+        val entered = CompletableDeferred<Unit>()
+        withModelUsage(
+            release,
+            isAuthorized = { authorized },
+            onSessionFailure = {},
+            intercept = { _, _, proceed ->
+                val response = proceed()
+                entered.complete(Unit)
+                release.await()
+                response
+            },
+        ) { _, model, _ ->
+            model.show("UTC")
+            entered.await()
+            authorized = false
+            model.synchronizeAfterSessionFailure()
+            release.complete(Unit)
+            runCurrent()
+            assertNull(model.state.value.data.value)
         }
+    }
 
     @Test
     fun http403EvictsAllCachedRangeSnapshotsWithoutRefreshFailure() = runTest {
@@ -499,9 +496,11 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun rangeChangeDiscardsInFlightLoadMoreResult() = withRelease { releasePage2 ->
+    fun rangeChangeDiscardsInFlightLoadMoreResult() = runTest {
+        val releasePage2 = CompletableDeferred<Unit>()
         val page2Started = CompletableDeferred<Unit>()
         withCreditUsage(
+            releasePage2,
             pageSize = 1,
             interceptRecord = { _, _, page, proceed ->
                 if (page == 2) {
@@ -538,45 +537,42 @@ class ModelUsageSettingsTest {
         val releasePage = CompletableDeferred<Unit>()
         val releaseRefresh = CompletableDeferred<Unit>()
         var firstPageReads = 0
-        try {
-            withCreditUsage(
-                pageSize = 1,
-                interceptRecord = { _, _, page, proceed ->
-                    val result = proceed()
-                    if (page == 2) {
-                        pageHeld.complete(Unit)
-                        withContext(NonCancellable) { releasePage.await() }
-                    } else if (++firstPageReads == 2) {
-                        refreshHeld.complete(Unit)
-                        releaseRefresh.await()
-                    }
-                    result.copy(totalCredits = firstPageReads.toDouble())
-                },
-            ) { fixture, model, _ ->
-                fixture.creditUsageRecordResponse = { _, _, page, _ ->
-                    creditPage(creditRow("t-$page", "Row $page"), page = page)
+        withCreditUsage(
+            releasePage,
+            releaseRefresh,
+            pageSize = 1,
+            interceptRecord = { _, _, page, proceed ->
+                val result = proceed()
+                if (page == 2) {
+                    pageHeld.complete(Unit)
+                    withContext(NonCancellable) { releasePage.await() }
+                } else if (++firstPageReads == 2) {
+                    refreshHeld.complete(Unit)
+                    releaseRefresh.await()
                 }
-                model.show("UTC", isAdmin = false)
-                model.state.first { it.myData.value != null && !it.mySyncPending }
-                model.loadMore()
-                pageHeld.await()
-                model.refreshIfVisible()
-                refreshHeld.await()
-                repeat(3) { model.refreshIfVisible() }
-                releasePage.complete(Unit)
-                runCurrent()
-                assertTrue(model.state.value.mySyncPending)
-                assertFalse(model.state.value.loadingMore)
-                assertEquals(1, model.state.value.myData.value?.rows?.size)
-                releaseRefresh.complete(Unit)
-                val latest =
-                    model.state.first { it.myData.value?.totalCredits == 3.0 && !it.mySyncPending }
-                assertEquals(listOf("t-1"), latest.myData.value!!.rows.map { it.threadId })
-                assertEquals(listOf(1, 2, 1, 1), fixture.creditUsageRecordReads.map { it.third })
+                result.copy(totalCredits = firstPageReads.toDouble())
+            },
+        ) { fixture, model, _ ->
+            fixture.creditUsageRecordResponse = { _, _, page, _ ->
+                creditPage(creditRow("t-$page", "Row $page"), page = page)
             }
-        } finally {
+            model.show("UTC", isAdmin = false)
+            model.state.first { it.myData.value != null && !it.mySyncPending }
+            model.loadMore()
+            pageHeld.await()
+            model.refreshIfVisible()
+            refreshHeld.await()
+            repeat(3) { model.refreshIfVisible() }
             releasePage.complete(Unit)
+            runCurrent()
+            assertTrue(model.state.value.mySyncPending)
+            assertFalse(model.state.value.loadingMore)
+            assertEquals(1, model.state.value.myData.value?.rows?.size)
             releaseRefresh.complete(Unit)
+            val latest =
+                model.state.first { it.myData.value?.totalCredits == 3.0 && !it.mySyncPending }
+            assertEquals(listOf("t-1"), latest.myData.value!!.rows.map { it.threadId })
+            assertEquals(listOf(1, 2, 1, 1), fixture.creditUsageRecordReads.map { it.third })
         }
     }
 
@@ -598,45 +594,46 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun mySyncPendingTracksSilentCachedRefreshUntilLoadMoreCanProceed() =
-        withRelease { releaseSecondRead ->
-            val secondReadStarted = CompletableDeferred<Unit>()
-            var page1Calls = 0
-            withCreditUsage(
-                pageSize = 1,
-                interceptRecord = { _, _, page, proceed ->
-                    if (page == 1 && ++page1Calls == 2) {
-                        secondReadStarted.complete(Unit)
-                        releaseSecondRead.await()
-                    }
-                    proceed()
-                },
-            ) { fixture, model, _ ->
-                fixture.creditUsageRecordResponse = { _, _, page, _ ->
-                    creditPage(creditRow("t-$page", "Row $page"), page = page)
+    fun mySyncPendingTracksSilentCachedRefreshUntilLoadMoreCanProceed() = runTest {
+        val releaseSecondRead = CompletableDeferred<Unit>()
+        val secondReadStarted = CompletableDeferred<Unit>()
+        var page1Calls = 0
+        withCreditUsage(
+            releaseSecondRead,
+            pageSize = 1,
+            interceptRecord = { _, _, page, proceed ->
+                if (page == 1 && ++page1Calls == 2) {
+                    secondReadStarted.complete(Unit)
+                    releaseSecondRead.await()
                 }
-                model.show(timezone = "UTC", isAdmin = true)
-                model.state.first { it.myData.value?.rows?.size == 1 && !it.mySyncPending }
-
-                // Switch away and back within the 10-minute cache window so cached data displays
-                // immediately while a silent background refresh runs.
-                model.selectTab(CreditUsageTab.Team)
-                model.selectTab(CreditUsageTab.Mine)
-                secondReadStarted.await()
-                assertTrue(model.state.value.mySyncPending)
-                assertFalse(model.state.value.myData.refreshing)
-
-                // A scroll-tail loadMore call during refresh is deferred; once mySyncPending clears
-                // the next loadMore appends page 2 cleanly.
-                model.loadMore()
-                assertFalse(model.state.value.loadingMore)
-                releaseSecondRead.complete(Unit)
-                model.state.first { !it.mySyncPending }
-                model.loadMore()
-                val loaded = model.state.first { it.myData.value?.rows?.size == 2 }
-                assertEquals(listOf("t-1", "t-2"), loaded.myData.value!!.rows.map { it.threadId })
+                proceed()
+            },
+        ) { fixture, model, _ ->
+            fixture.creditUsageRecordResponse = { _, _, page, _ ->
+                creditPage(creditRow("t-$page", "Row $page"), page = page)
             }
+            model.show(timezone = "UTC", isAdmin = true)
+            model.state.first { it.myData.value?.rows?.size == 1 && !it.mySyncPending }
+
+            // Switch away and back within the 10-minute cache window so cached data displays
+            // immediately while a silent background refresh runs.
+            model.selectTab(CreditUsageTab.Team)
+            model.selectTab(CreditUsageTab.Mine)
+            secondReadStarted.await()
+            assertTrue(model.state.value.mySyncPending)
+            assertFalse(model.state.value.myData.refreshing)
+
+            // A scroll-tail loadMore call during refresh is deferred; once mySyncPending clears
+            // the next loadMore appends page 2 cleanly.
+            model.loadMore()
+            assertFalse(model.state.value.loadingMore)
+            releaseSecondRead.complete(Unit)
+            model.state.first { !it.mySyncPending }
+            model.loadMore()
+            val loaded = model.state.first { it.myData.value?.rows?.size == 2 }
+            assertEquals(listOf("t-1", "t-2"), loaded.myData.value!!.rows.map { it.threadId })
         }
+    }
 
     @Test
     fun teamUsage401ReportsSessionFailureWithoutRevokingAdminOrRefreshingMine() = runTest {
