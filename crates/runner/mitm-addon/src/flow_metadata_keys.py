@@ -92,7 +92,8 @@ Firewall and auth context
   registry failures. It is orthogonal to ``FIREWALL_ACTION``: an ``ALLOW``
   decision can still have an auth or forwarding error.
 - ``FIREWALL_ORIGINAL_STATUS``: optional ``int`` before an auth-specific HTTP
-  status translation. The terminal hook preserves it in host diagnostics.
+  status translation. Terminal hooks report it in host logs and subscription
+  usage records.
 - ``CONNECTOR_DIAGNOSTIC_SLUG``: optional ``str`` connector slug stored under
   the canonical slug key for a generic connector availability diagnostic.
   Ordinary allowed requests retain private eligibility and catalog lookup

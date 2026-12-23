@@ -218,24 +218,22 @@ def invalidate_cached_firewall_headers(
     *,
     allow_client_retry: bool = False,
 ) -> bool:
-    """Invalidate only the consumed entry and report whether to signal a client retry."""
+    """Invalidate the matching entry and report whether to signal a client retry.
+
+    Only application keys force OAuth refresh.
+    """
     state = _find_auth_state(cache_key)
     if state is None or state.owner is not cache_entry_identity.owner:
         return False
 
     if state.cache is not None and state.cache.identity is cache_entry_identity:
         state.cache = None
-        # A regular expiry renewal may already be fetching a fresh grant.
-        # Let AGY join it instead of discarding its result for a second fetch.
-        if not allow_client_retry or (
-            state.in_flight is None and state.retryable_rejection is None
-        ):
-            request_force_refresh(cache_key)
+        request_force_refresh(cache_key)
 
     if not allow_client_retry:
         return False
 
-    # A discovery request can start or finish refreshing this owner before
+    # Discovery or expiry can start or finish refreshing this owner before
     # the inference 401 arrives. Only the first rejected inference generation
     # can retry, even if the next attempt outlasts the refresh cooldown.
     if state.retryable_rejection is None and (
@@ -446,6 +444,7 @@ async def _fetch_and_cache_firewall_headers(
     request: FirewallAuthRequest,
     *,
     force_refresh: bool,
+    stale_entry: _FirewallHeaderCacheEntry | None = None,
 ) -> dict:
     """Own one shared fetch through completion and update its cache state."""
     try:
@@ -464,11 +463,14 @@ async def _fetch_and_cache_firewall_headers(
             expires_at=result.expires_at,
         )
 
-        # A 401 can request a forced refresh while this non-forced fetch is
-        # in flight. Return the current result to its initiating request, but
-        # do not let it repopulate shared cache ahead of the pending refresh.
-        marker_appeared_during_non_forced_fetch = not force_refresh and state.force_refresh_pending
-        if not marker_appeared_during_non_forced_fetch:
+        # A 401 for the stale entry can request a forced refresh while this
+        # non-forced fetch is in flight. A different result already replaced
+        # the rejected credential. Otherwise return the current result to its
+        # initiating request, but do not let it repopulate shared cache ahead
+        # of the pending refresh.
+        if not force_refresh and stale_entry is not None and result.payload != stale_entry.payload:
+            state.force_refresh_pending = False
+        if force_refresh or not state.force_refresh_pending:
             state.cache = cache_entry
 
         return _build_token_meta(
@@ -543,6 +545,7 @@ async def get_firewall_headers(
                 state,
                 request,
                 force_refresh=force_refresh,
+                stale_entry=state.cache,
             )
             try:
                 fetch_task = asyncio.create_task(fetch_coroutine)
