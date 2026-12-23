@@ -326,6 +326,8 @@ jobs:
             .github/scripts/artifacts/build-okou-desktop-artifact.sh \
             .github/scripts/artifacts/build-okou-android-apk.sh \
             .github/scripts/artifacts/sign-okou-android-apk.sh \
+            .github/scripts/artifacts/build-okou-android-aab.sh \
+            .github/scripts/artifacts/sign-okou-android-aab.sh \
             .github/scripts/cancel-superseded-merge-group-runs.sh \
             .github/scripts/checks/check-release-please-component-releases.sh \
             .github/scripts/checks/check-release-please-workspace-coverage.sh \

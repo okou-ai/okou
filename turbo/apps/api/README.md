@@ -222,9 +222,10 @@ without SQL text.
 - For **request RED**, count HTTP fetch invocations for the target script.
   Separate scheduled events, exceptions and console output. Report missing
   statuses. Use sampled fetch spans for time to first byte and the matched
-  `api.request` span for the route template. Wall time includes background
-  work. The `request_lifecycle` application log tracks background tasks
-  and handler timing separately. Never add it to the invocation count.
+  `api.request` span for the route template. The `request_lifecycle` log
+  includes required effects in `request_time_ms` and reports the final I/O
+  wait separately in `request_io_join_ms`. Never add this log to the
+  invocation count.
 - For **SQL RED**, group sampled PostgreSQL spans by operation. Calculate
   error rates from known `okou.outcome` values. Report the sample size and
   missing outcomes. Multiply observed counts by ten only for production

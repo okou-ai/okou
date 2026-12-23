@@ -1691,7 +1691,7 @@ internal class ChatListDraftRootTest : ChatListRootTestFixture() {
             text("Selected: 0").assertDoesNotExist()
             text("Keep this draft").assertIsDisplayed()
             chatActions.assertIsNotFocused()
-            assertNull(readySession().chats.shareVisit.value)
+            assertNull(readySession().sharing.visit.value)
         }
     }
 
@@ -1709,7 +1709,7 @@ internal class ChatListDraftRootTest : ChatListRootTestFixture() {
             tag("conversation_share_panel").assertDoesNotExist()
             text("Keep this draft").assertIsDisplayed()
             shareReply.assertIsNotFocused()
-            assertNull(readySession().chats.shareVisit.value)
+            assertNull(readySession().sharing.visit.value)
             openReplyShare()
         }
 
@@ -1740,7 +1740,7 @@ internal class ChatListDraftRootTest : ChatListRootTestFixture() {
 
             tag("conversation_share_panel").assertIsDisplayed()
             text("Personal chat").assertIsDisplayed()
-            assertEquals(CHAT_PERSONAL, readySession().chats.shareVisit.value?.threadId)
+            assertEquals(CHAT_PERSONAL, readySession().sharing.visit.value?.threadId)
             assertNull(chatApp.notificationTaps.pending.value)
         }
     }
@@ -1755,7 +1755,7 @@ internal class ChatListDraftRootTest : ChatListRootTestFixture() {
         awaitRunAnchor()
         text("Project chat").assertIsDisplayed()
         text("Selected: 0").assertDoesNotExist()
-        assertNull(readySession().chats.shareVisit.value)
+        assertNull(readySession().sharing.visit.value)
     }
 
     @Test
@@ -1769,7 +1769,7 @@ internal class ChatListDraftRootTest : ChatListRootTestFixture() {
         waitAnyText(sharedText)
         tag("message_input").assertTextContains(sharedText)
         tag("conversation_share_panel").assertDoesNotExist()
-        assertNull(readySession().chats.shareVisit.value)
+        assertNull(readySession().sharing.visit.value)
     }
 
     @Test

@@ -70,10 +70,13 @@ mod platform {
         }
     }
 
-    pub fn start(service: &ServiceFile) -> Result<(), String> {
+    pub fn start(
+        service: &ServiceFile,
+        #[cfg(target_os = "linux")] login_screen: bool,
+    ) -> Result<(), String> {
         systemctl(&["daemon-reload"])?;
         #[cfg(target_os = "linux")]
-        let greeter = super::gdm::offer();
+        let greeter = login_screen && super::gdm::offer();
         systemctl(&["enable", service.name])?;
         restart(service)?;
         #[cfg(target_os = "linux")]
@@ -114,7 +117,7 @@ mod platform {
         Ok(())
     }
 
-    pub fn persistence_hint() {
+    pub fn persistence_hint() -> bool {
         match checked(Command::new("loginctl").args([
             "show-user",
             &user_id(),
@@ -123,14 +126,31 @@ mod platform {
         ]))
         .as_deref()
         {
-            Ok("yes") => {}
+            Ok("yes") => return true,
+            #[cfg(target_os = "linux")]
+            Ok("no") if crate::terminal::interactive() => eprintln!(
+                "{}",
+                crate::terminal::tr(
+                    "Okou may stop when you sign out of Linux. Closing this terminal may also end an SSH session.",
+                    "退出 Linux 账号后，Okou 可能会停止。关闭终端也可能结束 SSH 会话。"
+                )
+            ),
+            #[cfg(target_os = "linux")]
+            _ if crate::terminal::interactive() => eprintln!(
+                "{}",
+                crate::terminal::tr(
+                    "Couldn’t confirm whether Okou will stay online after you sign out.",
+                    "尚未确认退出账号后 Okou 能否保持在线。"
+                )
+            ),
             Ok("no") => eprintln!(
-                "Linger is off. The service may stop after logout. If allowed, run `loginctl enable-linger \"$USER\"`."
+                "Okou may stop when you sign out of Linux. If allowed, run `loginctl enable-linger \"$USER\"`."
             ),
             _ => eprintln!(
                 "Could not verify persistence after logout. Check `loginctl show-user \"$USER\" -p Linger`."
             ),
         }
+        false
     }
 
     pub fn logs(service: &ServiceFile) -> String {
@@ -211,7 +231,9 @@ mod platform {
         Ok(())
     }
 
-    pub fn persistence_hint() {}
+    pub fn persistence_hint() -> bool {
+        true
+    }
 
     pub fn logs(_: &ServiceFile) -> String {
         "tail -n 30 ~/Library/Logs/Okou/node.stderr.log".to_owned()

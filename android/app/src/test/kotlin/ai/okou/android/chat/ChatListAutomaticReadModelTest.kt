@@ -166,7 +166,7 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
             }
             withCatchUpModel(service, realtime) { model ->
                 model.refresh()
-                model.updates.foreground(true)
+                updates.foreground(true)
                 advanceUntilIdle()
                 val visit = displayLatest(model)
                 assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)

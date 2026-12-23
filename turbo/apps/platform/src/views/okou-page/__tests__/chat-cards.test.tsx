@@ -604,7 +604,9 @@ async function verifiedGithubReconnect() {
     expect(verifySession).toHaveBeenCalledTimes(1);
   });
   expect(first.popup.closed).toBeTruthy();
-  expect(first.destination.href).toBe("about:blank");
+  expect(new URL(first.destination.href).pathname).toBe(
+    "/connectors/github/redirecting",
+  );
   challenge.resolve();
   const dialog = await screen.findByRole("dialog", {
     name: "Continue reconnecting GitHub",

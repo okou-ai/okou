@@ -21,6 +21,7 @@ import {
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
 import {
+  captureAuthorizationTabs,
   customConnector,
   mcpCustomConnector,
   mockSavedConnectorAccounts,
@@ -34,7 +35,6 @@ import {
 } from "./connector-page-test-helpers.ts";
 import { findButton } from "./chat-run-test-fixtures.ts";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
-import { DetachedBrowserContext } from "happy-dom";
 import { findAction } from "./connector-integrations-test-helpers.ts";
 
 const context = testContext();
@@ -730,36 +730,6 @@ function providerSetup() {
     },
   });
 }
-function captureAuthorizationTabs() {
-  const pages = vi.spyOn(DetachedBrowserContext.prototype, "newPage");
-  const nativeOpen = window.open.bind(window);
-  vi.spyOn(window, "open").mockImplementation((url, target, features) => {
-    const child = nativeOpen(url, target, features);
-    // Happy DOM exposes opener as getter-only. Browsers allow removing it.
-    const page = pages.mock.results.at(-1)?.value;
-    if (child && page) {
-      Object.defineProperty(child, "opener", {
-        value: child.opener,
-        writable: true,
-        configurable: true,
-      });
-      // The WindowProxy stays open across document replacement until its page closes.
-      return new Proxy(child, {
-        get(documentWindow, property) {
-          if (property === "closed") {
-            return page.closed;
-          }
-          if (property === "close") {
-            return documentWindow.close.bind(documentWindow);
-          }
-          return Reflect.get(documentWindow, property, documentWindow);
-        },
-      });
-    }
-    return child;
-  });
-  return pages;
-}
 async function connect() {
   click(await findFastControl("button", "Connect"));
 }
@@ -786,6 +756,44 @@ test("custom-default-reconnect-009 a saved account without a default explains wh
   expect(popup.closed).toBeTruthy();
   expect(popup.location.href).toBe("about:blank");
   expect(changed.has(definition.id)).toBeFalsy();
+});
+
+test("custom authorization remains retryable when neither window can be isolated", async () => {
+  const connector = providerSetup();
+  mockCustomConnectorStory(context, [{ connector }]);
+  mockSavedConnectorAccounts(context, () => {
+    return [];
+  });
+  context.mocks.api(customConnectorOAuth2Contract.start, ({ respond }) => {
+    return respond(200, {
+      result: "authorization",
+      authorizationUrl: provider,
+      oauthAttemptId: crypto.randomUUID(),
+    });
+  });
+  const first = context.mocks.browser.authWindow();
+  const second = context.mocks.browser.authWindow();
+  for (const popup of [first, second]) {
+    Object.defineProperty(popup, "opener", {
+      set() {
+        throw new DOMException("Cross-origin window", "SecurityError");
+      },
+    });
+  }
+  vi.spyOn(window, "open").mockReturnValueOnce(first).mockReturnValue(second);
+  await setupPage({ context, path: oauthPath });
+  await connect();
+  const dialog = await screen.findByRole("dialog", {
+    name: "Continue connecting Harbor Records",
+  });
+  expect(first.closed).toBeTruthy();
+  click(await findFastControl("button", "Open Harbor Records", dialog));
+  await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
+    "Failed to open authorization window",
+  );
+  expect(second.closed).toBeTruthy();
+  expect(second.location.href).toBe("about:blank");
+  await expect(findFastControl("button", "Connect")).resolves.toBeEnabled();
 });
 
 test("custom-default-reconnect-006 closing the provider tab releases the first-account consent action", async () => {

@@ -696,7 +696,7 @@ describe("chat event search projection", () => {
   const bdd = createBddApi(context);
 
   it(
-    "cron-project-chat-event-search-002 and run-lifecycle-chat-events.bdd-002 project surviving input and authenticated assistant output after recall",
+    "cron-project-chat-event-search-002 and run-lifecycle-chat-events.bdd-002 recover surviving input and authenticated assistant output after a search indexing delay",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       // Search projection scans and advances watermarks across every tenant.
@@ -713,8 +713,20 @@ describe("chat event search projection", () => {
       const cronSearchClient = operator(cronProjectChatEventSearchContract);
       const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
       const projectSearch = async () => {
-        await accept(cronSearchClient.project({ headers: cronHeaders }), [200]);
+        const response = await accept(
+          cronSearchClient.project({ headers: cronHeaders }),
+          [200],
+        );
+        return response.body;
       };
+
+      function regularTickAfter(minutes: number) {
+        const tick = new Date(now() + minutes * 60_000);
+        if (tick.getUTCMinutes() === 0) {
+          tick.setUTCMinutes(1);
+        }
+        return withMockNowForTest(tick, projectSearch);
+      }
 
       const actor = bdd.user();
       fixture.api.acceptTelemetryIngest();
@@ -752,7 +764,7 @@ describe("chat event search projection", () => {
         },
         [201],
       );
-      await projectSearch();
+      await regularTickAfter(3);
 
       const beforeRevoke = await search(firstKeyword);
       expect(
@@ -837,7 +849,12 @@ describe("chat event search projection", () => {
       expect(outputs).toHaveLength(1);
       expect(outputs[0]?.content).toBe("authenticated assistant output");
 
-      await projectSearch();
+      // Miss the recent-event window after the last revoke and output.
+      const beforeSweep = await regularTickAfter(6);
+      expect(beforeSweep.threads).toBe(0);
+      const sweep = new Date(now() + 7 * 60_000);
+      sweep.setUTCMinutes(60, 0, 0);
+      await withMockNowForTest(sweep, projectSearch);
 
       const [revoked, surviving, assistant] = await Promise.all([
         search(firstKeyword),

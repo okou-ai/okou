@@ -1,3 +1,4 @@
+import { setupRawAppRequestWithRoutes } from "../../../__tests__/test-app";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -635,15 +636,22 @@ describe("Direct Runner dispatch", () => {
       const completedAt = now();
       mockNow(completedAt);
       const signing = holdDownloadSigning(context);
-      await accept(
+      const completing = accept(
         webhooksAgentCompleteApi.complete({
           headers: { authorization: `Bearer ${first.sandboxToken}` },
           body: { runId: first.runId, exitCode: 1, error: "Run failed" },
         }),
         [200],
       );
-      tracked.done = true;
-      await signing.waitForPending();
+      const firstResult = await Promise.race([
+        signing.waitForPending().then(() => {
+          return "signing";
+        }),
+        completing.then(() => {
+          return "response";
+        }),
+      ]);
+      expect(firstResult).toBe("signing");
       // Completion also sends the indicator. Wait for the queued prompt's own Run.
       const queuedRunId = await vi.waitUntil(async () => {
         const [, runId] = await setup.readThreadPromptRunIds(threadId);
@@ -654,6 +662,8 @@ describe("Direct Runner dispatch", () => {
       );
       mockNow(completedAt + delayMs);
       signing.release();
+      await completing;
+      tracked.done = true;
 
       const followUp =
         setup.registry.latestAccepted(1).envelope.executionContext;
@@ -709,9 +719,28 @@ describe("Direct Runner dispatch", () => {
       const signingError = new Error("Object signing is unavailable");
       context.mocks.s3.getSignedUrl.mockRejectedValue(signingError);
 
-      const firstSent = await setup.sendPrompt({
-        prompt: "First prompt while URL signing fails",
+      // The generic 500 is outside the success and validation contract.
+      // The client thread ID lets us verify the committed state after failure.
+      const threadId = randomUUID();
+      const prompt = "First prompt while URL signing fails";
+      const send = setupRawAppRequestWithRoutes({
+        context,
+        routes: chatEventsRoutes,
       });
+      const failed = await send("/api/chat/events", {
+        method: "POST",
+        headers: { ...SESSION_HEADERS, "content-type": "application/json" },
+        body: JSON.stringify({
+          clientThreadId: threadId,
+          clientEventId: randomUUID(),
+          prompt,
+          model: CLAUDE_MODEL,
+          hasTextContent: true,
+          userMessage: { version: 1, parts: [{ type: "text", text: prompt }] },
+        }),
+      });
+      expect(failed.status).toBe(500);
+      expect(failed.body).toStrictEqual({ error: "Internal server error" });
       // The send has already observed the signing failure before replying.
       expect(context.mocks.s3.getSignedUrl.mock.settledResults).toContainEqual({
         type: "rejected",
@@ -719,16 +748,14 @@ describe("Direct Runner dispatch", () => {
       });
       expect(setup.registry.allDispatches).toStrictEqual([]);
 
-      const [firstRunId] = await setup.readThreadPromptRunIds(
-        firstSent.threadId,
-      );
+      const [firstRunId] = await setup.readThreadPromptRunIds(threadId);
       expect(firstRunId).toBeDefined();
       if (!firstRunId) {
         throw new Error("Expected admitted Run ID in thread events");
       }
 
       const [failedRun, queueAfterFailure] = await Promise.all([
-        setup.readRunOutcome(firstSent.threadId, firstRunId),
+        setup.readRunOutcome(threadId, firstRunId),
         setup.readQueue(),
       ]);
       expect(failedRun.status).toBe("failed");
@@ -743,7 +770,7 @@ describe("Direct Runner dispatch", () => {
 
       const beforeRecovery = setup.registry.acceptedCount();
       await setup.sendPrompt({
-        threadId: firstSent.threadId,
+        threadId,
         prompt: "Follow-up prompt after URL signing recovers",
       });
 
@@ -755,10 +782,7 @@ describe("Direct Runner dispatch", () => {
         recovered.envelope.executionContext.sandboxToken,
       );
 
-      const recoveredRun = await setup.readRunOutcome(
-        firstSent.threadId,
-        recoveredRunId,
-      );
+      const recoveredRun = await setup.readRunOutcome(threadId, recoveredRunId);
       expect(recoveredRun.status).toBe("running");
     },
   );

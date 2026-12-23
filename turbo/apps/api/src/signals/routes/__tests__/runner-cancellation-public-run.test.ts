@@ -1,3 +1,5 @@
+import { setupRawAppRequestWithRoutes } from "../../../__tests__/test-app";
+import { runsCancelRoutes } from "../runs-cancel";
 import { randomBytes, randomUUID } from "node:crypto";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import { runnersCancellationContract } from "@okouai/api-contracts/contracts/runners";
@@ -286,7 +288,24 @@ test(
       }
       return Promise.resolve(undefined);
     });
-    await runs.requestCancelRun(actor, execution.runId, [200]);
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    const cancel = setupRawAppRequestWithRoutes({
+      context,
+      routes: runsCancelRoutes,
+    });
+    const failed = await cancel(`/api/runs/${execution.runId}/cancel`, {
+      method: "POST",
+      headers: { authorization: "Bearer clerk-session" },
+    });
+    expect(failed.status).toBe(500);
+    expect(failed.body).toStrictEqual({ error: "Internal server error" });
+    await expect(readMode(owned, execution)).resolves.toStrictEqual(
+      present(execution, "cooperative"),
+    );
     await runs.requestCancelRun(actor, execution.runId, [200]);
     await expect(readMode(owned, execution)).resolves.toStrictEqual(
       present(execution, "cooperative"),

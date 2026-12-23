@@ -1,0 +1,366 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Allow once and continue": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Einmal erlauben und fortfahren" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Allow once and continue" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Permitir una vez y continuar" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Autoriser une fois et continuer" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "एक बार अनुमति दें और आगे बढ़ें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Izinkan sekali dan lanjutkan" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Consenti una volta e continua" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "今回のみ許可して続行" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이번만 허용하고 계속" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Permitir uma vez e continuar" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "允许一次并继续" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "允許一次並繼續" }
+        }
+      }
+    },
+    "This request is closed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Diese Anfrage ist abgeschlossen." }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "This request is closed." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Esta solicitud está cerrada." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Cette demande est close." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "यह अनुरोध बंद हो गया है।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Permintaan ini sudah ditutup." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Richiesta chiusa." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "このリクエストは終了しました。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "요청이 종료되었습니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Esta solicitação foi encerrada." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "该请求已关闭。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "此請求已關閉。" }
+        }
+      }
+    },
+    "Connect Gmail for %@. The account stays connected. Only the next run can access these files, for up to 24 hours.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Verbinde Gmail für %@. Das Konto bleibt verbunden. Nur der nächste Lauf kann auf diese Dateien zugreifen, für bis zu 24 Stunden." }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Connect Gmail for %@. The account stays connected. Only the next run can access these files, for up to 24 hours." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Conecta Gmail para %@. La cuenta seguirá conectada. Solo la próxima ejecución podrá acceder a estos archivos durante un máximo de 24 horas." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Connectez Gmail pour %@. Le compte restera connecté. Seule la prochaine exécution pourra accéder à ces fichiers, pendant 24 h maximum." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "%@ का Gmail कनेक्ट करें। खाता कनेक्ट रहेगा। सिर्फ़ अगला रन इन फ़ाइलों को अधिकतम 24 घंटे तक ऐक्सेस कर सकता है।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Hubungkan Gmail untuk %@. Akun akan tetap terhubung. Hanya proses berikutnya yang dapat mengakses file ini, hingga 24 jam." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Collega Gmail per %@. L’account resterà collegato. Solo la prossima esecuzione potrà accedere a questi file, per un massimo di 24 ore." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "%@ の Gmail に接続してください。アカウントの接続は維持されます。添付ファイルは次の実行時のみ、最長 24 時間利用できます。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "%@의 Gmail을 연결하세요. 계정 연결은 유지됩니다. 이 파일은 다음 실행에서만 최대 24시간 동안 사용할 수 있습니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Conecte o Gmail de %@. A conta continuará conectada. Só a próxima execução poderá acessar estes arquivos, por até 24 horas." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "请连接 %@ 的 Gmail。账号将保持连接，仅下一轮运行可读取这些附件，最长 24 小时。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "請連接 %@ 的 Gmail。帳號會保持連接，僅下一次執行可讀取這些附件，最長 24 小時。" }
+        }
+      }
+    },
+    "Couldn’t confirm submission. Check this chat before trying again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Versand unbestätigt. Prüfe vor einem erneuten Versuch diesen Chat." }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Couldn’t confirm submission. Check this chat before trying again." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "No se pudo confirmar el envío. Revisa este chat antes de volver a intentarlo." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Envoi non confirmé. Vérifiez cette discussion avant de réessayer." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "भेजने की पुष्टि नहीं हो सकी। फिर से कोशिश करने से पहले यह चैट देखें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Pengiriman belum terkonfirmasi. Periksa chat ini sebelum mencoba lagi." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Invio non confermato. Controlla la chat prima di riprovare." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "送信を確認できませんでした。再試行する前にチャットを確認してください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "제출 여부를 확인할 수 없습니다. 다시 시도하기 전에 채팅을 확인하세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Não foi possível confirmar o envio. Confira o chat antes de tentar novamente." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "暂时无法确认是否已提交。请先查看对话，再决定是否重试。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "無法確認是否已提交。請先查看對話再重試。" }
+        }
+      }
+    },
+    "Okou will download these files from Gmail and continue in this chat. The private copies are available only to the next run, for up to 24 hours.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Okou lädt diese Dateien aus Gmail herunter und fährt in diesem Chat fort. Nur der nächste Durchlauf kann auf die privaten Kopien zugreifen, höchstens 24 Stunden lang." }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Okou will download these files from Gmail and continue in this chat. The private copies are available only to the next run, for up to 24 hours." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Okou descargará estos archivos de Gmail y continuará en este chat. Solo la siguiente ejecución tendrá acceso a las copias privadas, durante un máximo de 24 horas." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Okou téléchargera ces fichiers depuis Gmail et poursuivra dans cette discussion. Les copies privées seront réservées à la prochaine exécution pendant 24 heures maximum." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "Okou इन फ़ाइलों को Gmail से डाउनलोड करके इसी चैट में काम जारी रखेगा। निजी कॉपियाँ सिर्फ़ अगले रन के लिए, ज़्यादा से ज़्यादा 24 घंटे तक उपलब्ध होंगी।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Okou akan mengunduh file ini dari Gmail dan melanjutkan di obrolan ini. Salinan pribadi hanya tersedia untuk proses berikutnya, maksimal 24 jam." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Okou scaricherà questi file da Gmail e continuerà in questa chat. Solo la prossima esecuzione potrà accedere alle copie private, per un massimo di 24 ore." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Okou が Gmail からファイルをダウンロードし、このチャットで処理を続けます。非公開のコピーにアクセスできるのは次の実行のみで、最長 24 時間です。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "Okou가 Gmail에서 파일을 다운로드하고 이 채팅에서 작업을 계속합니다. 비공개 사본은 다음 실행에서만 최대 24시간 동안 사용할 수 있습니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "O Okou vai baixar estes arquivos do Gmail e continuar nesta conversa. Apenas a próxima execução terá acesso às cópias privadas, por até 24 horas." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "Okou 将从 Gmail 下载这些附件，在当前对话中继续处理。私有副本仅供下一轮任务读取，最长 24 小时。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "Okou 將從 Gmail 下載這些附件，在目前的對話中繼續處理。私人副本僅供下一輪任務讀取，最長 24 小時。" }
+        }
+      }
+    },
+    "Files submitted for one run.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Dateien für einen Durchlauf übermittelt." }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Files submitted for one run." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Archivos enviados para una sola ejecución." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Fichiers envoyés pour une seule exécution." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "फ़ाइलें एक रन के लिए भेजी गईं।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "File telah dikirim untuk satu proses." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "File inviati per una sola esecuzione." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "今回の実行用にファイルを送信しました。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이번 실행에만 사용할 파일을 제출했습니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Arquivos enviados para uma única execução." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已提交文件，仅本轮可用。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已提交檔案，僅本輪可用。" }
+        }
+      }
+    },
+    "Read Gmail attachments?": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Gmail-Anhänge lesen?" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Read Gmail attachments?" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "¿Leer los adjuntos de Gmail?" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Lire les pièces jointes Gmail ?" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "Gmail के अटैचमेंट पढ़ें?" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Baca lampiran Gmail?" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Leggere gli allegati di Gmail?" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Gmail の添付ファイルを読み取りますか？" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "Gmail 첨부파일을 읽을까요?" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Ler anexos do Gmail?" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "允许读取 Gmail 附件吗？" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "允許讀取 Gmail 附件嗎？" }
+        }
+      }
+    },
+    "Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total).": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Abruf fehlgeschlagen. Prüfe Gmail-Konto, Absender, Dateinamen und Größe (insgesamt max. 25 MB)." }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total)." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "No se pudieron obtener los archivos. Comprueba la cuenta de Gmail, el remitente, los nombres y el tamaño (25 MB en total)." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Téléchargement impossible. Vérifiez le compte Gmail, l’expéditeur, les noms et la taille des fichiers (25 Mo au total)." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "फ़ाइलें नहीं मिल सकीं। Gmail खाता, भेजने वाला, फ़ाइलों के नाम और आकार (कुल 25 MB तक) जाँचें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB)." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Download non riuscito. Verifica l’account Gmail, il mittente, i nomi dei file e le dimensioni (25 MB in totale)." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "取得できませんでした。Gmail アカウント、送信者、ファイル名、サイズ（合計 25 MB 以内）をご確認ください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "파일을 가져오지 못했습니다. Gmail 계정, 보낸 사람, 파일 이름과 크기(총 25MB 이하)를 확인하세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Não foi possível baixar os arquivos. Confira a conta do Gmail, o remetente, os nomes e o tamanho (25 MB no total)." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "无法获取附件。请核对 Gmail 账号、发件人和文件名，附件总大小不能超过 25 MB。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "無法取得附件。請核對 Gmail 帳戶、寄件者與檔名，附件總大小不得超過 25 MB。" }
+        }
+      }
+    },
+    "From: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Von: %@" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "From: %@" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "De: %@" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "De : %@" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "प्रेषक: %@" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Dari: %@" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Da: %@" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "差出人: %@" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "보낸 사람: %@" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "De: %@" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "发件人：%@" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "寄件人：%@" }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

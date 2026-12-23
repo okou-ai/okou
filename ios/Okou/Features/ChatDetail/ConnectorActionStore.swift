@@ -30,6 +30,7 @@ final class ConnectorAuthorizationFlow: Identifiable {
   var operatedID: String?
   // Once recovery opens the form, keep it mounted through a retry.
   var presentsForm = true
+  var inlineAuthorization = false
   init(action: ChatConnectorAction, status: ChatConnectorStatus) {
     self.action = action
     self.status = status
@@ -282,6 +283,9 @@ final class ConnectorActionStore {
     flow.code = ""
     flow.browserClosed = false
     flow.browserLeftApp = false
+    if flow.inlineAuthorization && (result.oauthAttemptId == nil || result.sessionId != nil) {
+      throw APIClientError.invalidResponse
+    }
     if let sessionID = result.sessionId {
       guard UUID(uuidString: sessionID) != nil, result.sessionToken != nil,
         let expires = result.expiresIn, expires > 0
@@ -340,6 +344,7 @@ final class ConnectorActionStore {
     guard !closed, active === flow else { throw CancellationError() }
   }
   private func startPolling(_ flow: ConnectorAuthorizationFlow) {
+    guard !flow.inlineAuthorization else { return }
     // The attempt owns polling. Dismissal and workspace replacement revoke continuation.
     task?.cancel()
     task = Task { [weak self, weak flow] in
@@ -419,7 +424,7 @@ final class ConnectorActionStore {
           status: 409, message: "Connector setup is incomplete. Refresh and try again.")
       }
     }
-    try await finish(flow)
+    if !flow.inlineAuthorization { try await finish(flow) }
   }
   private func finish(_ flow: ConnectorAuthorizationFlow) async throws {
     try check(flow)
@@ -563,6 +568,10 @@ final class ConnectorActionStore {
 
   func browserOpenFailed(flow: ConnectorAuthorizationFlow, url: URL) {
     guard !closed, active === flow, flow.browserURL == url else { return }
+    if flow.inlineAuthorization {
+      browserDismissed()
+      return
+    }
     task?.cancel()
     task = nil
     flow.session = nil
@@ -615,6 +624,46 @@ extension ConnectorActionStore {
     guard next != presentation else { return }
     do { try graph.set(presentationState, next) } catch {
       preconditionFailure("Cannot publish the connector authorization: \(error)")
+    }
+  }
+}
+
+extension ConnectorActionStore {
+  /// The attachment card already presented the account and captured one explicit choice.
+  /// Use the standard configuration action (never the default account or a callback prompt).
+  func authorizeGmail(threadID: String, reconnectID: String?) async throws -> String? {
+    guard !closed, active == nil, thread?.id == threadID else { return nil }
+    let action = ChatConnectorAction.configuration(
+      target: .builtin("gmail"), threadID: threadID, connectionID: reconnectID)
+    guard let status = try await service.status(action),
+      status.mutationConnectionID?.lowercased() == reconnectID?.lowercased(),
+      status.account == nil || status.account?.authMethod == "oauth"
+    else { throw APIClientError.invalidResponse }
+    try Task.checkCancellation()
+    guard !closed, active == nil else { return nil }
+    let flow = ConnectorAuthorizationFlow(action: action, status: status)
+    guard flow.startsWithoutForm, flow.methodID == "oauth", flow.canSubmit else {
+      throw APIClientError.incompatibleData
+    }
+    task?.cancel()
+    task = nil
+    flow.inlineAuthorization = true
+    flow.presentsForm = false
+    update { $0.active = flow }
+    defer {
+      if active === flow { update { $0.active = nil } }
+    }
+    try await startAuthorization(flow, status: status)
+    // This caller owns the only polling loop. Returning from the browser can wake the UI,
+    // but only an authenticated receipt for this attempt can complete authorization.
+    while true {
+      try await pollSleep(.seconds(flow.pollInterval))
+      if try await checkCompletion(flow) {
+        try check(flow)
+        guard flow.expiresAt.map({ $0 > Date() }) == true else { return nil }
+        return flow.operatedID
+      }
+      if flow.browserClosed { return nil }
     }
   }
 }
