@@ -49,6 +49,8 @@ function coreEnvSchema() {
     GCP_MTLS_CERTIFICATE_CHAIN: string().optional(),
     OKOU_DATA_ROUTER_URL: url().optional(),
     OKOU_DATA_TOKEN: string().min(1).optional(),
+    OPENROUTER_PROXY_URL: httpsOrigin.optional(),
+    OPENROUTER_PROXY_TOKEN: string().min(1).optional(),
     OKOU_BROWSER_USE_API_KEY: string().min(1).optional(),
     OKOU_BROWSER_USE_EXTENSION_ID: string().trim().pipe(uuid()),
     STEAM_WEB_API_KEY: string().min(1).optional(),
@@ -277,7 +279,7 @@ export type ApiEnvSchema = ReturnType<typeof createApiEnvSchema>;
 export function decodeApiEnv(
   runtimeEnv: Readonly<Record<string, string | undefined>>,
 ) {
-  return createEnv<undefined, ApiEnvSchema>({
+  const decoded = createEnv<undefined, ApiEnvSchema>({
     server: apiEnvSchema(),
     runtimeEnv: {
       ...runtimeEnv,
@@ -286,6 +288,15 @@ export function decodeApiEnv(
     },
     emptyStringAsUndefined: true,
   });
+  if (
+    Boolean(decoded.OPENROUTER_PROXY_URL) !==
+    Boolean(decoded.OPENROUTER_PROXY_TOKEN)
+  ) {
+    throw new Error(
+      "OPENROUTER_PROXY_URL and OPENROUTER_PROXY_TOKEN must both be set",
+    );
+  }
+  return decoded;
 }
 
 export type ApiEnv = ReturnType<typeof decodeApiEnv>;

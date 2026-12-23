@@ -439,6 +439,9 @@ runs:
         # Data Router credentials are configured per deployment.
         add_secret OKOU_DATA_ROUTER_URL OKOU_DATA_ROUTER_URL
         add_secret OKOU_DATA_TOKEN OKOU_DATA_TOKEN
+        # Optional transparent egress proxy for OpenRouter API calls.
+        add_doppler_config OPENROUTER_PROXY_URL
+        add_doppler_config OPENROUTER_PROXY_TOKEN
         add_secret OKOU_BROWSER_USE_API_KEY OKOU_BROWSER_USE_API_KEY
         browser_extension_id="$(
           BROWSER_EXTENSION_RELEASE_CREATED="$INPUT_BROWSER_EXTENSION_RELEASE_CREATED" \
