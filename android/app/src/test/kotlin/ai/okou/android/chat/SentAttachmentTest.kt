@@ -21,6 +21,7 @@ import ai.okou.android.tag
 import ai.okou.android.testPngBytes
 import ai.okou.android.text
 import ai.okou.android.waitExists
+import ai.okou.android.waitIdle
 import ai.okou.android.withViewModel
 import android.graphics.Color
 import androidx.activity.ComponentActivity
@@ -171,7 +172,7 @@ internal class SentAttachmentTest : ComposeRuleFixture {
                 compose.runOnIdle {
                     row = ConversationMessage(message(part)).copy(preview = preview)
                 }
-                compose.waitUntil(5_000) { requests.isNotEmpty() }
+                waitIdle("marked file request after replacement", 5_000) { requests.isNotEmpty() }
                 fun assertNoImage() {
                     tag(content, useUnmergedTree = true).assertDoesNotExist()
                     tag("chat_attachment_local_image", useUnmergedTree = true).assertDoesNotExist()
@@ -201,7 +202,9 @@ internal class SentAttachmentTest : ComposeRuleFixture {
                     model.inlineImages.revisit(CHAT_PERSONAL)
                     row = ConversationMessage(message(part))
                 }
-                compose.waitUntil(5_000) { requests.size > beforeReopen }
+                waitIdle("marked file reauthorization on reopen", 5_000) {
+                    requests.size > beforeReopen
+                }
                 waitExists(hasTestTag(content), useUnmergedTree = true)
                 assertTrue(beforeReopen >= 2)
                 assertEquals(setOf(marked.id), requests.toSet())

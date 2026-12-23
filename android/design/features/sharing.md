@@ -50,8 +50,9 @@ composer draft and reading anchor on exit.
   queued, streaming, rejected, revoked, intermediate work, and legacy
   completion-only replies). `Select all` covers history present when selection
   opened without pulling in later arrivals. Skip messages containing
-  [one-run attachments](conversation.md#sent-attachments), including the
-  preceding prompt when sharing a reply. A snapshot includes whole messages.
+  [one-run attachments](conversation.md#sent-attachments) or file parts
+  without a safe display target, including the preceding prompt when
+  sharing a reply. A snapshot includes whole messages.
 - Each message is one `>= 48dp` read-only toggle row with a Material 3
   `Checkbox` (`SecondaryContainer` / `OnSecondaryContainer` when selected per
   [color exceptions](../shared/foundations.md#color-exceptions)); disable inner

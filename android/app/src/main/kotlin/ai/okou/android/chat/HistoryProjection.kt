@@ -71,25 +71,13 @@ data class HistoryBlock(
     val inlineReference: HistoryInlineReference? = null,
     val feedback: HistoryFeedback? = null,
     val questionAnswer: HistoryQuestionAnswer? = null,
+    internal val unresolvedFile: Boolean = false,
     internal val voiceClipIds: List<String> = emptyList(),
     val workflowRecap: HistoryWorkflowRecap? = null,
 ) {
     // Gmail input handles belong to the one run that claimed the input.
-    internal val runOnly =
-        attachment?.id?.startsWith("gmail_run_") == true ||
-            annotatedFileId?.startsWith("gmail_run_") == true
-
-    // Retain the snapshot for summaries and matching pending uploads. Only this copy can be opened.
-    internal val displayAttachment: ChatAttachmentReference? =
-        when {
-            runOnly || attachment == null -> null
-            annotatedFileId == null -> attachment
-            else -> {
-                val name = attachment.filename
-                val stem = name.substringBeforeLast('.').ifEmpty { name }
-                ChatAttachmentReference(annotatedFileId, "$stem.annotated.png", "image/png")
-            }
-        }
+    internal val runOnly = attachment?.id?.startsWith("gmail_run_") == true
+    internal val displayAttachment = attachment.takeUnless { runOnly }
 
     init {
         require(kind != HistoryBlockKind.Feedback || feedback != null) {
@@ -579,8 +567,8 @@ private fun JsonObject.fileBlock(): HistoryBlock {
             ("annotatedFileId" in this &&
                 (annotatedId.isNullOrBlank() || annotatedId.equals(id, ignoreCase = true)))
     )
-        return reference("filenameSnapshot")
-    if (annotatedId != null) {
+        return reference("filenameSnapshot").copy(unresolvedFile = true)
+    if (annotatedId != null && !id.startsWith("gmail_run_")) {
         val stem = name.substringBeforeLast('.').ifEmpty { name }
         return ChatAttachmentReference(annotatedId, "$stem.annotated.png", "image/png")
             .historyBlock()

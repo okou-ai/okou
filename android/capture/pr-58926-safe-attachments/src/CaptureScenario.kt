@@ -138,7 +138,8 @@ class CaptureScenario {
                     }
                     ScreenCapture.takeScreenshot(name)
                     if (full) {
-                        nav.await(tile) { it.isClickable && it.isEnabled }.click()
+                        // A loaded image exposes its name inside the tappable tile.
+                        nav.await(tile).click()
                         desc(MediaR.string.artifact_image_actions)
                         check(
                             device.waitCondition {

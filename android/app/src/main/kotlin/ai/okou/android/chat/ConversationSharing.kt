@@ -139,7 +139,7 @@ internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscr
         when (role) {
             HistoryRole.User ->
                 // A share selects an entire event, including all of its files.
-                blocks.none { it.runOnly } &&
+                blocks.none { it.runOnly || it.unresolvedFile } &&
                     blocks.any {
                         when (it.kind) {
                             HistoryBlockKind.Attachment,
