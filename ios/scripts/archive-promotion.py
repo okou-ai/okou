@@ -416,7 +416,7 @@ def github_run(route):
     if route in TERMINAL_RUNS:
         return TERMINAL_RUNS[route]
     run = json.loads(command("gh", "api", route))
-    if run["conclusion"] is not None:
+    if run.get("conclusion") is not None:
         TERMINAL_RUNS[route] = run
     return run
 
