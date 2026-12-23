@@ -13,6 +13,7 @@ import ai.okou.android.chat.draftDocument
 import ai.okou.android.chatListRegion
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.pkgDesc
+import ai.okou.android.pkgSelector
 import ai.okou.android.pkgText
 import ai.okou.android.runNativeCase
 import ai.okou.android.testAuthenticationState
@@ -99,9 +100,20 @@ class CaptureScenario {
                     nav.await(send)
                     nav.await(app.pkgText(summary))
                     snap("editor")
-                    nav.await(app.pkgText(summary).clickable(true)).click()
+                    nav.await(
+                            app.pkgSelector()
+                                .clickable(true)
+                                .enabled(true)
+                                .hasDescendant(app.pkgText(summary)),
+                        ) {
+                            it.visibleBounds.height() >= 48 * 3
+                        }
+                        .click()
                     nav.await(app.pkgText(R.string.visualization_format))
-                    nav.await(app.pkgText(R.string.visualization_report))
+                    nav.reveal(
+                        app.pkgSelector().scrollable(true),
+                        app.pkgText(R.string.visualization_line),
+                    )
                     snap("picker")
                     check(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
                     awaitIme(scenario, true)
