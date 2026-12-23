@@ -3,6 +3,8 @@ import { mailPanelTarget$ } from "../../signals/chat-page/mail-panel.ts";
 import { gitProjectId$ } from "../../signals/projects/project-git.ts";
 import { sideChatVisible$ } from "../../signals/chat-page/chat-thread-pane-state.ts";
 import { remotePanel$ } from "../../signals/remote-node.ts";
+import { ImagePanel } from "./image-panel.tsx";
+import { imagePanel$ } from "../../signals/chat-page/image-panel.ts";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
@@ -394,6 +396,7 @@ export function PageLayout({
 }) {
   const pwaNavigation = useGet(mobileChatViewport$);
   const chatListVisible = useGet(pwaChatListVisible$);
+  const image = useGet(imagePanel$);
   const activeRoute = useGet(activeRoute$);
 
   const agentChatPage = activeRoute === "home";
@@ -423,7 +426,16 @@ export function PageLayout({
   return (
     <PageFrame
       sidebar={sidebar}
-      panel={panel}
+      panel={
+        image
+          ? {
+              open: true,
+              widthKey: "artifact",
+              fullscreen: image.fullscreen,
+              content: <ImagePanel panel={image} />,
+            }
+          : panel
+      }
       header={workspaceHeader}
       footer={workspaceFooter}
       pwaNavigation={pwaNavigation}

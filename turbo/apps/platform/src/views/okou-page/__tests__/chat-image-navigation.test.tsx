@@ -1,10 +1,24 @@
+import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  mockChatEventRows,
+  normalizeMockChatEvents,
+} from "./chat-event-test-helpers.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import userEvent from "@testing-library/user-event";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, setupPage, fill } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import {
   ATTACHMENT_THREAD_ID,
   findNamedLink,
@@ -77,6 +91,118 @@ test("opens an uploaded photo and switches to its neighbor on browsers without U
   await expect(
     within(sidebar).findByRole("group", { name: "harbor.png preview" }),
   ).resolves.toBeVisible();
+});
+
+function watchGalleryReads() {
+  const requests: string[] = [];
+  context.mocks.http.get("*/api/chat-threads/:id/event-rows", () => {
+    requests.push("events");
+    return Response.json({
+      rows: [],
+      cursor: { lastEventId: null, lastSeqId: 0 },
+      hasMore: false,
+    });
+  });
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  return requests;
+}
+
+test("a gallery without cached messages stays unavailable without fetching thread history", async () => {
+  const requests = watchGalleryReads();
+  const path =
+    "/artifacts?panel=image&threadId=" +
+    ATTACHMENT_THREAD_ID +
+    "&groupId=missing&imageId=file%3Aquay.png";
+  await setupPage({ context, path });
+  await screen.findByText("This artifact is no longer available.");
+  expect(requests).toStrictEqual([]);
+  expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
+});
+
+test("the selected upload reopens on the artifact library from a fresh runtime without loading the source chat", async () => {
+  twoImageChat();
+  const first = await openFirstPhoto();
+  const initial = new URLSearchParams(location.search);
+  expect(initial.get("panel")).toBe("image");
+  expect(initial.get("threadId")).toBe(ATTACHMENT_THREAD_ID);
+  expect(initial.get("groupId")).toBeTruthy();
+  expect(initial.get("imageId")).toBe("file:quay.png");
+  click(await findNamedButton("Next image artifact", first));
+  await within(first).findByRole("group", { name: "harbor.png preview" });
+  initial.set("imageId", "file:harbor.png");
+  expect(new URLSearchParams(location.search)).toStrictEqual(initial);
+  const path = "/artifacts" + location.search;
+  cleanup();
+  if (vi.isMockFunction(history.replaceState)) {
+    vi.mocked(history.replaceState).mockRestore();
+  }
+  const requests = watchGalleryReads();
+  await setupPage({ context: createTestRuntime(context), path });
+  const gallery = await screen.findByTestId("artifact-sidebar");
+  await within(gallery).findByRole("group", { name: "harbor.png preview" });
+  click(await findNamedButton("Previous image artifact", gallery));
+  await within(gallery).findByRole("group", { name: "quay.png preview" });
+  expect(location.pathname).toBe("/artifacts");
+  expect(new URLSearchParams(location.search).get("imageId")).toBe(
+    "file:quay.png",
+  );
+  expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
+  expect(requests).toStrictEqual([]);
+  click(await findNamedButton("Close artifact", gallery));
+  expect(location.search).toBe("");
+});
+
+test("an open gallery keeps its turn snapshot until reopened after a new reply image arrives", async () => {
+  const first = artifactFile("opening.png", { contentType: "image/png" });
+  const later = artifactFile("later.png", { contentType: "image/png" });
+  const events = [first, later].map((file, index) => {
+    return {
+      role: "assistant" as const,
+      id: crypto.randomUUID(),
+      seqId: index + 1,
+      runId: ATTACHMENT_RUN_ID,
+      runEventId: crypto.randomUUID(),
+      sequenceNumber: index + 1,
+      content: "[" + file.filename + "](" + file.url + ")",
+      createdAt: "2026-03-10T00:00:0" + String(index) + "Z",
+    };
+  });
+  mockAttachmentChat(context, {
+    chatEvents: events.slice(0, 1),
+    artifacts: [first, later],
+  });
+  await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
+  click(await findNamedLink(first.filename));
+  const initial = await screen.findByTestId("artifact-sidebar");
+  const rows = mockChatEventRows(
+    normalizeMockChatEvents(events, ATTACHMENT_THREAD_ID),
+  );
+  context.mocks.api(chatThreadEventsContract.catchUp, ({ respond }) => {
+    return respond(200, {
+      events: { [ATTACHMENT_THREAD_ID]: rows.slice(1) },
+      notFoundThreads: [],
+    });
+  });
+  context.mocks.ably.trigger(
+    "chatThreadMessageCreated:" + ATTACHMENT_THREAD_ID,
+    { threadId: ATTACHMENT_THREAD_ID },
+  );
+  await findNamedLink(later.filename);
+  expect(queryNamedButton("Next image artifact", initial)).toBeNull();
+  click(await findNamedButton("Close artifact", initial));
+  click(await findNamedLink(later.filename));
+  const reopened = await screen.findByTestId("artifact-sidebar");
+  click(await findNamedButton("Previous image artifact", reopened));
+  await within(reopened).findByRole("group", { name: "opening.png preview" });
+  expect(location.search).not.toContain("https");
+  history.back();
+  await waitFor(() => {
+    expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+  });
+  history.forward();
+  await screen.findByRole("group", { name: "opening.png preview" });
 });
 
 test("the same photo opens in its clicked message group without reading either thread list", async () => {

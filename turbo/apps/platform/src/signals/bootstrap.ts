@@ -80,7 +80,7 @@ import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page
 import { setupMailDraftPage$ } from "./mail-draft/mail-draft-page-setup.ts";
 import { setupMailDraftBatchPage$ } from "./mail-draft/mail-draft-batch-page-setup.ts";
 import { PANEL_SEARCH_PARAMS } from "./chat-page/panel-location.ts";
-import { setupPanel$ } from "./chat-page/setup-panel.ts";
+import { setupPanel$, setupFrameImage$ } from "./chat-page/setup-panel.ts";
 import { setupSubscriptionResetPage$ } from "./subscription-reset/subscription-reset-page-setup.ts";
 import { setupBrowserUserActionPage$ } from "./browser-user-action/browser-user-action-page-setup.ts";
 import { setupDirectedConnectPage$ } from "./connectors-page/directed-connect-page-setup.ts";
@@ -580,7 +580,11 @@ function prepareRouteSetup(
 }
 
 const PAGE_ROUTES = ROUTE_CONFIG.map((route) => {
-  return { ...route, setup: prepareRouteSetup(route.path, route.setup) };
+  return {
+    setupPanel$: setupFrameImage$,
+    ...route,
+    setup: prepareRouteSetup(route.path, route.setup),
+  };
 });
 
 const setupRoutes$ = command(async ({ set }, signal: AbortSignal) => {

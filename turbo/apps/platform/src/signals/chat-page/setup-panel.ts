@@ -1,7 +1,13 @@
+import {
+  imageLocation$,
+  setupImagePanel$,
+  selectGalleryImage$,
+} from "./image-panel.ts";
 import { libraryArtifactId$ } from "../artifacts-page/artifact-location.ts";
 import { artifactCatalogSidebar } from "../artifacts-page/artifact-catalog-instance.ts";
 import { setupBrowserPanel$ } from "./browser-panel.ts";
 import { command, computed, state } from "ccstate";
+import { pageLayout$ } from "../react-router.ts";
 import { activeRoute$ } from "../active-route.ts";
 import { pathParams$, searchParams$ } from "../route.ts";
 import { projects$ } from "../projects/projects.ts";
@@ -62,6 +68,7 @@ const setupThreadPanel$ = command(
 // Register only parameters that replace an owner. A new file, mail selection
 // or device tab must leave its enclosing panel alive.
 const panels = {
+  image: ["threadId", "groupId"],
   chat: ["threadId"],
   git: ["projectId"],
   mail: ["mailThread"],
@@ -80,10 +87,19 @@ function isPanel(id: string | null): id is keyof typeof panels {
   return id !== null && Object.hasOwn(panels, id);
 }
 
+function panelKind(id: keyof typeof panels) {
+  return id === "dashboard" || id === "desktop" || id === "terminal"
+    ? "node"
+    : id;
+}
+
 const currentPanel$ = computed((get) => {
   const params = get(searchParams$);
   const id = params.get("panel");
   if (!isPanel(id)) {
+    return null;
+  }
+  if (id === "image" && !get(imageLocation$)) {
     return null;
   }
   const mail = get(threadMailLocation$);
@@ -105,8 +121,7 @@ const currentPanel$ = computed((get) => {
   const threadId =
     get(activeRoute$) === "chat" && typeof owner === "string" ? owner : null;
   const list = mail?.view === "list";
-  const kind =
-    id === "dashboard" || id === "desktop" || id === "terminal" ? "node" : id;
+  const kind = panelKind(id);
   const key = JSON.stringify([
     kind,
     ...panels[id].map((name) => {
@@ -131,6 +146,11 @@ const startPanel$ = command(({ get, set }, signal: AbortSignal) => {
     return;
   }
   const { kind, threadId, list, folder } = panel;
+  if (kind === "image") {
+    set(clearPanelThread$);
+    detach(set(setupImagePanel$, signal), Reason.Daemon);
+    return;
+  }
   const needsThread =
     kind !== "git" &&
     kind !== "node" &&
@@ -185,7 +205,11 @@ export const setupPanel$ = command(({ get, set }, parent: AbortSignal) => {
   }
   const { key, id, list } = panel;
   const selection = JSON.stringify(
-    id === "git" ? get(gitSelection$) : get(threadMailLocation$),
+    id === "image"
+      ? get(imageLocation$)?.imageId
+      : id === "git"
+        ? get(gitSelection$)
+        : get(threadMailLocation$),
   );
   if (previous?.key === key && previous.selection === selection) {
     return;
@@ -202,11 +226,26 @@ export const setupPanel$ = command(({ get, set }, parent: AbortSignal) => {
       { once: true },
     );
     set(startPanel$, signal);
+  } else if (id === "image") {
+    set(selectGalleryImage$, signal);
   }
   if (id === "git") {
     set(syncGitDetail$, signal);
   }
   if (id === "mail" && !list) {
     detach(set(selectMailPanel$, signal), Reason.Daemon);
+  }
+});
+
+// A gallery can be opened on any authenticated page with the shared frame.
+// Other tools still belong to their explicitly registered routes.
+export const setupFrameImage$ = command(({ get, set }, signal: AbortSignal) => {
+  if (get(pageLayout$) !== "sidebar") {
+    return;
+  }
+  if (get(imageLocation$)) {
+    set(setupPanel$, signal);
+  } else if (get(session$)) {
+    set(resetPanelSignal$);
   }
 });

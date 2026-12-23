@@ -76,7 +76,6 @@ export type ArtifactPreviewKind =
 
 export type ArtifactRef = {
   readonly artifactReads?: MessageArtifactReads;
-  readonly groupId?: string;
   readonly resourceUrl$: Computed<Promise<string | null>>;
   readonly imageUrl$: Computed<Promise<string | null>>;
   readonly shareUrl$: Computed<Promise<string | null>>;
@@ -306,7 +305,6 @@ function createAttachmentCommands(
             url: input.url,
             filename: input.filename,
             contentType: input.contentType,
-            groupId: input.groupId,
             shareAvailable: input.shareAvailable,
             kind,
             ...preview,

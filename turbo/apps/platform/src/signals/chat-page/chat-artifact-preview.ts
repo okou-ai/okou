@@ -57,7 +57,10 @@ function messageArtifactRequests(threadId: string, signal: AbortSignal) {
 }
 
 /** Each owner deduplicates its own per-link reads. */
-export function createMessageArtifactDetails(threadId: string) {
+export function createMessageArtifactDetails(
+  threadId: string,
+  mode: "live" | "snapshot" = "live",
+) {
   const requests$ = state<ReturnType<typeof messageArtifactRequests> | null>(
     null,
   );
@@ -71,7 +74,9 @@ export function createMessageArtifactDetails(threadId: string) {
         if (!requests || !isPreviewableChatUrl(url)) {
           return null;
         }
-        get(artifactCatalogRevision$);
+        if (mode === "live") {
+          get(artifactCatalogRevision$);
+        }
         return await requests.detail(get(apiClient$), url);
       });
       // Only the open preview's action bar subscribes to the viewing chat's selected Drive account.

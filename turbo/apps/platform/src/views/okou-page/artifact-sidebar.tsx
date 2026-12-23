@@ -1,5 +1,4 @@
 import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
-import { useArtifactImageNavigation } from "./artifact-image-navigation-region.tsx";
 import type { ArtifactDeletionOrigin } from "../../signals/artifact-deletion-origin.ts";
 import { ArtifactDeleteButton } from "./artifact-deletion.tsx";
 import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx";
@@ -104,9 +103,7 @@ export function ArtifactSidebar({
   const item = detail.state === "hasData" ? detail.data : undefined;
 
   const setArtifactSourceRef = useSet(thread.feedback.setArtifactSourceRef$);
-  const imageNavigation = useArtifactImageNavigation(
-    thread.imageNavigation.panel,
-  );
+
   return (
     <>
       <ArtifactSidebarContent
@@ -115,7 +112,6 @@ export function ArtifactSidebar({
         readOwner$={readOwner$}
         fullscreenState={fullscreenState}
         imageCanvasSignals={thread.panel.imageCanvas}
-        imageNavigation={imageNavigation}
         item={item}
         markdownTree$={artifactRef.markdownTree$}
         markdownSelection={

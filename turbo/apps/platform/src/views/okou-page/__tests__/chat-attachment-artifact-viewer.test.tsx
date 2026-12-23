@@ -367,14 +367,26 @@ test("chat-attachment-artifact-viewer-006 each open chat navigates only its own 
       threadId: ATTACHMENT_THREAD_ID,
       title: "Summit left",
       events: [
-        userRow([...fileParts(left), { type: "text", text: "West route" }]),
+        {
+          ...userRow([
+            ...fileParts(left),
+            { type: "text", text: "West route" },
+          ]),
+          id: crypto.randomUUID(),
+        },
       ],
     },
     {
       threadId: SECOND_ATTACHMENT_THREAD_ID,
       title: "Summit right",
       events: [
-        userRow([...fileParts(right), { type: "text", text: "East route" }]),
+        {
+          ...userRow([
+            ...fileParts(right),
+            { type: "text", text: "East route" },
+          ]),
+          id: crypto.randomUUID(),
+        },
       ],
     },
   );

@@ -1,3 +1,5 @@
+import { galleryImageId } from "./image-gallery.ts";
+import { imagePanelCanvas, imageLocation$ } from "./image-panel.ts";
 import { mailPanelTarget$ } from "./mail-panel.ts";
 import {
   changePanel$,
@@ -56,6 +58,7 @@ export const activeThreadPanel$ = computed(
     const panel = get(searchParams$).get("panel");
     if (
       !panel ||
+      panel === "image" ||
       panel === "mail" ||
       panel === "chat" ||
       panel === "git" ||
@@ -84,6 +87,9 @@ export const activeThreadPanelFullscreen$ = computed((get) => {
 /** Geometry is acknowledged by its hosts, independently of remote connections. */
 const syncSidebarViewport$ = command(
   ({ get, set }, motion: TabStripMotion | null): void => {
+    if (get(imageLocation$)) {
+      set(imagePanelCanvas.syncLayout$);
+    }
     const active = get(activeThreadPanel$);
     if (active?.target.type === "artifact") {
       set(active.thread.panel.imageCanvas.syncLayout$);
@@ -231,6 +237,17 @@ const openAttachmentOnThread$ = command(
     signal: AbortSignal,
   ): void => {
     signal.throwIfAborted();
+    if (typeof input !== "string" && "groupId" in input && input.groupId) {
+      set(prepareNarrowPanelScroll$);
+      set(dismissPreviousPanel$);
+      set(changePanel$, {
+        panel: "image",
+        threadId: thread.threadId,
+        groupId: input.groupId,
+        imageId: galleryImageId(input.url),
+      });
+      return;
+    }
     set(dismissPreviousPanel$, thread);
     set(thread.panel.openAttachment$, input, signal);
   },

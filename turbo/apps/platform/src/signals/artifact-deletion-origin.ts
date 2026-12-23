@@ -1,3 +1,4 @@
+import { changePanel$ } from "./chat-page/panel-location.ts";
 import { command } from "ccstate";
 import {
   artifactPreviewDeletionScope,
@@ -20,6 +21,8 @@ import { detachedNavigateTo$ } from "./route.ts";
  * is instead of passing what happens after the deletion.
  */
 export type ArtifactDeletionOrigin =
+  /** A message gallery on any workspace page. */
+  | { readonly kind: "image-panel" }
   /** The standalone artifact page, which returns to the catalog. */
   | { readonly kind: "artifact-page" }
   /** The lightbox preview dialog. */
@@ -42,6 +45,7 @@ export function artifactDeletionSurface(
     case "preview-dialog": {
       return "dialog";
     }
+    case "image-panel":
     case "catalog-sidebar":
     case "thread-sidebar": {
       return "sidebar";
@@ -93,6 +97,10 @@ export const confirmArtifactDeletion$ = command(
             // Catalog invalidation reloads an active preview's detail. A row action
             // must not close a different artifact's sidebar.
             set(artifactCatalogRowDeletionScope.dismiss$);
+            return;
+          }
+          case "image-panel": {
+            set(changePanel$, null);
             return;
           }
           case "artifact-page": {

@@ -2016,7 +2016,6 @@ function createChatThreadMessagePipeline({
     imageNavigation: createThreadImageNavigationSignals(
       threadId,
       projections.allChatGroups$,
-      effects.panel,
     ),
     ...lifecycle,
     agentActivity,

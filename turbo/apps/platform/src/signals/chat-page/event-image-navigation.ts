@@ -9,9 +9,7 @@ import {
   lightboxUrl$,
   navigateImageLightbox$,
 } from "../okou-page/attachment-chips.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import type { ChatEventGroup } from "./chat-event.ts";
-import type { ThreadPanelSignals } from "./thread-panel.ts";
 
 export type EventImageNavigationDirection = "previous" | "next";
 
@@ -31,7 +29,6 @@ export interface EventImageNavigationSignals {
 export interface ThreadImageNavigationSignals {
   readonly openGroupForImage$: Command<string | undefined, [string]>;
   readonly lightbox: EventImageNavigationSignals;
-  readonly panel: EventImageNavigationSignals;
 }
 
 function createEventImageNavigation(
@@ -45,7 +42,10 @@ function createEventImageNavigation(
       return {};
     }
     const group = get(groups$).find((candidate) => {
-      return candidate.beginEventId === selection.groupId;
+      return (
+        (candidate.events[0]?.inputOriginId ?? candidate.beginEventId) ===
+        selection.groupId
+      );
     });
     if (!group) {
       return {};
@@ -97,15 +97,15 @@ function createEventImageNavigation(
 export function createThreadImageNavigationSignals(
   threadId: string,
   groups$: Computed<readonly ChatEventGroup[]>,
-  panel: Pick<ThreadPanelSignals, "target$" | "openAttachment$">,
 ): ThreadImageNavigationSignals {
   return {
     openGroupForImage$: command(({ get }, eventId) => {
-      return get(groups$).find((group) => {
+      const found = get(groups$).find((group) => {
         return group.events.some((event) => {
           return event.id === eventId;
         });
-      })?.beginEventId;
+      });
+      return found?.events[0]?.inputOriginId ?? found?.beginEventId;
     }),
     lightbox: createEventImageNavigation(
       groups$,
@@ -122,23 +122,6 @@ export function createThreadImageNavigationSignals(
           threadId,
           shareAvailable,
         });
-      }),
-    ),
-    panel: createEventImageNavigation(
-      groups$,
-      computed((get) => {
-        const target = get(panel.target$);
-        return target?.type === "artifact" &&
-          target.source.kind === "attachment"
-          ? target.source.ref
-          : null;
-      }),
-      command(({ get, set }, item, groupId, shareAvailable) => {
-        set(
-          panel.openAttachment$,
-          { ...item, groupId, shareAvailable },
-          get(pageSignal$),
-        );
       }),
     ),
   };
