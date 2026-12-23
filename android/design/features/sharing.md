@@ -71,6 +71,12 @@ future messages.
   read-only text. Keep link labels and image descriptions without adding
   hidden destinations. The selection affects the local preview only. Sharing
   includes the original message with all choices and internal card fields.
+- **Static HTML previews:** In both sharing flows, show completed assistant
+  `html-preview` blocks in place using the
+  [conversation's static HTML rules](conversation-content.md#code-and-diagrams).
+  Keep Preview read-only. Show source for user examples, ordinary code, and
+  disabled or unavailable previews. The snapshot retains the original content
+  so each viewer's own setting controls the shared page.
 - **Creation & transitions:** `Create link` reconciles uncertain outcomes using
   the original share ID, selection, and audience under
   [shared write rules](../shared/state-and-feedback.md#write-results-and-reconciliation)
@@ -129,6 +135,9 @@ future messages.
 - Verify Conversation Share selection crossfade, draft/anchor retention,
   read-only selection rows, `Only me` default, snapshot scope,
   in-place `Link created` height transition, and child `Manage access` Back.
+- Open `Share reply` and `Share conversation` → `Preview` with an assistant
+  visual between two paragraphs. Verify its position, scroll past it, and
+  check that disabling HTML previews shows the source in the same place.
 - Verify Artifact link prefetching, audience + role transitions (`Invited
   people` ↔ `Workspace` ↔ `Anyone with the link`), uncertain-save
   `Last confirmed access` recovery, `Open with` confirmation-gated Android
