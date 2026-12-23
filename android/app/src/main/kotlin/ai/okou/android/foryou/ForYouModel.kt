@@ -368,7 +368,7 @@ internal constructor(
 
     internal fun showFeedback(cardId: String, show: Boolean) {
         val state = mutable.value
-        if (state.selectedId != cardId || state.busy) return
+        if (state.selectedId != cardId || state.busy || state.direction != null) return
         mutable.update { it.copy(feedbackOpen = show, notice = null) }
     }
 
@@ -396,10 +396,14 @@ internal constructor(
         val state = mutable.value
         val card = state.current?.takeIf { it.id == cardId } ?: return
         if (!authorized() || !visible || !foreground || state.busy) return
-        if (action is ForYouAction.SendDirection && state.direction?.cardId != cardId) return
-        if (action is ForYouAction.Choose || action == ForYouAction.OpenDirection) {
-            if (state.direction != null || state.feedbackOpen) return
-        }
+        // A card keeps its ID when the editor or the feedback panel replaces its actions.
+        val actionVisible =
+            when {
+                action is ForYouAction.SendDirection -> state.direction?.cardId == cardId
+                action is ForYouAction.Respond -> state.feedbackOpen
+                else -> state.direction == null && !state.feedbackOpen
+            }
+        if (!actionVisible) return
         // Keep the interrupted refresh pending until this action settles.
         deckDirty = deckDirty || deck?.isActive == true
         deck?.cancel()

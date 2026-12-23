@@ -86,18 +86,40 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     }
 
     @Test
-    fun aPresetHiddenByTheDirectionEditorCannotReplaceTheDraft() {
+    fun hiddenCardActionsCannotReplaceOrDiscardTheDirectionDraft() {
         openFeed()
         val preset = text("Continue in the original chat").performScrollTo().clickAction()
+        val later = text(str(R.string.for_you_later)).performScrollTo().clickAction()
         openDirectionEditor()
         input.performTextInput("Write a different note")
-        compose.runOnIdle { assertTrue(preset()) }
+        compose.runOnIdle {
+            assertTrue(preset())
+            assertTrue(later())
+        }
         send.assertIsEnabled().performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         assertTrue(feed.consumes.isEmpty())
+        assertTrue(feed.feedback.isEmpty())
         val accepted = feed.composer.inputs.values.single()
         assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
         assertEquals("Write a different note", accepted.string("prompt"))
+    }
+
+    @Test
+    fun cancellingFeedbackKeepsTheDraftWhenAReasonArrivesLate() {
+        openDirection()
+        input.performTextInput("Keep my note")
+        desc(str(R.string.for_you_hide_editor)).performClick()
+        text(str(R.string.for_you_feedback)).performScrollTo().performClick()
+        val done = text(str(R.string.for_you_feedback_done)).performScrollTo().clickAction()
+        val cancel = text(str(UiR.string.settings_cancel)).clickAction()
+        compose.runOnIdle {
+            assertTrue(cancel())
+            assertTrue(done())
+        }
+        openDirectionEditor()
+        input.assertTextContains("Keep my note")
+        assertTrue(feed.feedback.isEmpty())
     }
 
     @Test

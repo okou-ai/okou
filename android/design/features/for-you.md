@@ -98,9 +98,10 @@ gap, `8dp` above the bottom edge, readable width):
 
 ## Directions and send outcomes
 
-Only the visible suggestion can start a direction. A late tap after leaving
-For You or covering its choices cannot send a preset or change a chat draft.
-An action already submitted can finish for its original destination.
+Only actions on the visible card, editor or feedback panel can run. A late
+tap after leaving For You, opening the editor or dismissing feedback cannot
+send a preset, change a chat draft or discard a note. An action already
+submitted can finish for its original destination.
 
 - **Existing-chat preset direction:** Verify access, populate the target chat's
   draft while preserving existing text, attachments, and references, confirm
