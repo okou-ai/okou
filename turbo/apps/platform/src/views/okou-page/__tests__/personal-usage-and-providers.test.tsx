@@ -493,7 +493,11 @@ async function disconnect() {
 }
 test("personal-providers-tab-006 ChatGPT accounts occupy a labelled table before the empty Claude group", async () => {
   context.mocks.data.personalModelProviders([
-    personalAccount("ChatGPT"),
+    personalAccount("ChatGPT", 1, {
+      subscriptionCredits: { balance: 12_345.6, unlimited: false },
+      subscriptionUsage: { fiveHour: null, weekly: usageWindow(65, 604_800) },
+      subscriptionResetCredits: 1,
+    }),
     personalAccount("ChatGPT", 2),
   ]);
   await models();
@@ -507,7 +511,24 @@ test("personal-providers-tab-006 ChatGPT accounts occupy a labelled table before
   ).toBeTruthy();
   const table = codex.getByRole("table", { name: "ChatGPT (Codex)" });
   expect(table).toHaveAttribute("aria-labelledby", heading.id);
-  expect(within(table).getByText("member1@example.test")).toBeVisible();
+  expect(
+    queryAllByRoleFast("columnheader", table).map((header) => {
+      return header.textContent;
+    }),
+  ).toStrictEqual(["Account", "Plan", "Remaining", "Resets", "More options"]);
+  const row = within(table).getByRole("row", {
+    name: /member1@example\.test/u,
+  });
+  const [identity, plan, remaining, resets, actions] = queryAllByRoleFast(
+    "cell",
+    row,
+  );
+  expect(identity).toHaveTextContent("member1@example.test");
+  expect(identity).toHaveTextContent("Connected · 12,345.6 ChatGPT credits");
+  expect(plan).toHaveTextContent("Pro");
+  expect(remaining).toHaveTextContent("65%");
+  expect(within(resets!).getByLabelText("1 reset left")).toBeEnabled();
+  expect(within(actions!).getByLabelText("More options")).toBeEnabled();
   expect(within(table).getByText("member2@example.test")).toBeVisible();
   expect(claude.getByText("No accounts connected.")).toBeVisible();
   expect(claude.queryByRole("table")).toBeNull();
