@@ -145,6 +145,7 @@ class DefaultModelSettings(
     private var readJob: Job? = null
     private var readSource = ReadSource.Scheduled
     private var refreshPending = false
+    private var preferencePending = false
     private var confirmedSaves = 0L
     private var presented = false
     private var foreground = false
@@ -269,7 +270,9 @@ class DefaultModelSettings(
         if (foreground && authorized()) replaceRead(ReadSource.AccountChange)
     }
 
-    fun invalidateRealtime() {
+    fun invalidateRealtime(preferenceChanged: Boolean = false) {
+        // A combined notice may arrive while another settings page hides the default.
+        if (preferenceChanged) preferencePending = true
         if (!foreground || !authorized()) return
         when {
             controlsVisible || conversationVisible || (presented && destination == null) ->
@@ -277,6 +280,11 @@ class DefaultModelSettings(
             // Discard the stale response. Leaving Model accounts will request a fresh one.
             destination == SettingsDestination.ModelAccounts -> replaceRead(null)
         }
+    }
+
+    internal fun invalidatePreference() {
+        preferencePending = true
+        if (controlsVisible || conversationVisible) synchronizeReads()
     }
 
     private fun synchronizeReads(refreshPage: Boolean = false) {
@@ -294,7 +302,10 @@ class DefaultModelSettings(
                 running == ReadSource.Page && (page || periodicEnabled) -> return
                 // Chat can report visibility before navigation reports the account page exit.
                 destination == SettingsDestination.ModelAccounts -> null
-                refreshPage || (page && current.options == null && !current.catalogUnavailable) ->
+                refreshPage ||
+                    (page &&
+                        (preferencePending ||
+                            current.options == null && !current.catalogUnavailable)) ->
                     ReadSource.Page
                 periodicEnabled -> ReadSource.Scheduled
                 else -> null
@@ -337,6 +348,7 @@ class DefaultModelSettings(
             readModels()
             currentCoroutineContext().ensureActive()
             if (readSource == ReadSource.AccountChange) refreshPending = false
+            if (preferencePending && (controlsVisible || conversationVisible)) continue
             if (!periodicEnabled) return
             readSource = ReadSource.Scheduled
             delay(ContentReadFreshnessMillis)
@@ -359,6 +371,7 @@ class DefaultModelSettings(
             retryBoundedRead(canRead = authorized) {
                 if (readSource == ReadSource.Scheduled) state.first { it.save == null }
                 val savesAtStart = confirmedSaves
+                preferencePending = false
                 try {
                     val response = service.userModels()
                     // Let the network start alongside cache restore, but only publish after it.
@@ -541,6 +554,7 @@ class DefaultModelSettings(
         if (evictRecord) {
             restore.cancel()
             refreshPending = false
+            preferencePending = false
             saving?.cancel()
             store.clear(identity)
         }

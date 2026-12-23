@@ -35,6 +35,7 @@ internal class PersonalInstructionsOwner(
         val scope: CoroutineScope,
         val authorized: () -> Boolean,
         val onFailure: (Exception) -> Unit,
+        val foreground: () -> Boolean = { true },
     ) {
         var retired = false
             private set
@@ -64,7 +65,6 @@ internal class PersonalInstructionsOwner(
     private var restored = false
     private var journalPresent = false
     private var pendingJournal: Deferred<InstructionsCommit>? = null
-    private var started = false
     private var refreshBeforeSave = false
 
     fun attach(next: WorkspaceIdentity, connection: Connection) {
@@ -74,7 +74,6 @@ internal class PersonalInstructionsOwner(
             store.forgetConfirmed(identity)
             connections.forEach(Connection::retire)
             openPanels.clear()
-            started = false
             // Keep the workspace draft and its journal. Older windows keep observing the
             // evicted flow and cannot read or change the replacement scope's confirmations.
             mutable =
@@ -205,7 +204,9 @@ internal class PersonalInstructionsOwner(
     }
 
     fun refreshFromForeground(connection: Connection) {
-        if (started) refresh(connection)
+        if (connection !in openPanels || !connection.foreground() || !connection.current()) return
+        // A member notice can arrive before the conditional write returns its receipt.
+        if (mutable.value.saveInProgress) pendingRefreshes += connection else refresh(connection)
     }
 
     fun open(connection: Connection, restoring: Boolean) {
@@ -276,7 +277,6 @@ internal class PersonalInstructionsOwner(
 
     private fun startRefresh(connection: Connection, continuing: PersonalInstructionsState?) {
         val before = continuing ?: mutable.value
-        started = true
         val op = Operation(connection, before)
         operation = op
         val background =
@@ -443,6 +443,7 @@ internal class PersonalInstructionsOwner(
         val status = (error as? ApiFailure.Http)?.status
         val unauthenticated = error.isUnauthenticatedFailure()
         val denied = status == 403 || status == 404
+        if (denied || error.isWorkspaceSessionFailure()) pendingRefreshes.clear()
         val next =
             state.copy(
                 saved = if (unauthenticated || denied) null else state.saved,
@@ -503,7 +504,7 @@ internal class PersonalInstructionsOwner(
         if (sessionFailure || denied) {
             pendingRefreshes.clear()
             handoffs.clear()
-        } else if (pendingRefreshes.any { it.current() }) {
+        } else if (queuedRefresh() != null) {
             finish(op)
             return
         }
@@ -538,6 +539,8 @@ internal class PersonalInstructionsOwner(
         if (error.isWorkspaceSessionFailure()) connection.onFailure(error)
     }
 
+    private fun queuedRefresh() = pendingRefreshes.firstOrNull { it.current() && it.foreground() }
+
     private fun finish(op: Operation, interrupted: Boolean = false) {
         if (operation !== op) return
         val state = mutable.value
@@ -545,10 +548,8 @@ internal class PersonalInstructionsOwner(
             state.request == InstructionsRequest.Reading ||
                 state.request == InstructionsRequest.Refreshing
         val queued =
-            if (reading) {
-                pendingRefreshes.firstOrNull { it.current() }
-                    ?: handoffs.takeIf { interrupted }?.firstOrNull { it.current() }
-            } else null
+            queuedRefresh()
+                ?: handoffs.takeIf { reading && interrupted }?.firstOrNull { it.current() }
         val carryHandoffs =
             if (reading && queued != null) {
                 buildList {
@@ -563,12 +564,10 @@ internal class PersonalInstructionsOwner(
                     }
                 }
             } else emptyList()
-        if (reading) {
-            pendingRefreshes.clear()
-            handoffs.clear()
-        }
+        pendingRefreshes.clear()
+        handoffs.clear()
         operation = null
-        if (queued != null) {
+        if (reading && queued != null) {
             handoffs.addAll(carryHandoffs)
             startRefresh(queued, continuing = state)
             return
@@ -590,5 +589,6 @@ internal class PersonalInstructionsOwner(
             }
             else -> mutable.value = next
         }
+        if (!interrupted && queued != null) refreshFromForeground(queued)
     }
 }

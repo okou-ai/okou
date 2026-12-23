@@ -93,8 +93,9 @@ preparation retains editable text and prevents remote submission. Malformed file
 are never silently reset.
 Activity saved state carries only the native selection, keeping large text out of
 the size-limited Binder bundle.
-Feature-local 403/404 does not sign out the workspace. Visible/foreground/manual
-refresh checks other clients; automatic live Instructions updates remain later work.
+Feature-local 403/404 does not sign out the workspace. An open foreground
+Instructions panel refreshes on member changes and reconnect. The shared
+editor preserves edits while updating the confirmed version used by Save.
 
 The workspace presentation owner retains chat-list state across navigation and
 configuration changes. Switching account/workspace or signing out retires that owner.

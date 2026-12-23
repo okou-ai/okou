@@ -442,6 +442,83 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
     }
 
     @Test
+    fun noticesDuringSaveWaitForTheReceiptThenReadOnceForTheOpenPanel() = withHarness {
+        val (_, connection, owner) = connect()
+        owner.open(connection, restoring = false)
+        runCurrent()
+        val receipt = deferred()
+        service.write = { _, _ -> receipt.await() }
+        owner.edit(connection, "Mine")
+        owner.save(connection)
+        runCurrent()
+        assertEquals(InstructionsRequest.Sending, owner.uiState.value.request)
+        repeat(3) { owner.refreshFromForeground(connection) }
+        runCurrent()
+        assertEquals(1, service.reads)
+        assertEquals("Mine", owner.uiState.value.content)
+
+        val saved = service.updateSaved("Mine", "v2")
+        service.updateSaved("Later edit", "v3")
+        receipt.completeNow(saved)
+        assertEquals(2, service.reads)
+        assertEquals("Later edit", owner.uiState.value.content)
+        assertTrue(owner.uiState.value.saveConfirmed)
+        assertEquals(listOf("Mine" to "v1"), service.writes)
+    }
+
+    @Test
+    fun resumingDuringAConflictingSaveKeepsTheDraftAndRefreshesItsBaseline() = withHarness {
+        val (_, model) = openWindow()
+        val receipt = deferred()
+        service.write = { _, _ -> receipt.await() }
+        model.edit("Keep my draft")
+        model.save()
+        runCurrent()
+        service.updateSaved("Changed on Web", "v2")
+        model.refreshFromForeground()
+        receipt.failNow(httpError(409))
+
+        val state = model.uiState.value
+        assertEquals("Keep my draft", state.content)
+        assertTrue(state.saveRejected)
+        assertEquals("v2", state.saved?.version)
+        assertTrue(model.discardEdits(state.draftRevision))
+        assertEquals("Changed on Web", model.uiState.value.content)
+        assertEquals(listOf("Keep my draft" to "v1"), service.writes)
+    }
+
+    @Test
+    fun aClosedPanelOrAccessDenialDropsTheNoticeReceivedDuringSave() = withHarness {
+        val (_, connection, owner) = connect()
+        owner.open(connection, restoring = false)
+        runCurrent()
+        val receipt = deferred()
+        service.write = { _, _ -> receipt.await() }
+        owner.edit(connection, "First")
+        owner.save(connection)
+        runCurrent()
+        owner.refreshFromForeground(connection)
+        owner.closePanel(connection)
+        receipt.completeNow(service.updateSaved("First", "v2"))
+        assertEquals(1, service.reads)
+        assertEquals("First", owner.uiState.value.saved?.content)
+
+        owner.open(connection, restoring = false)
+        runCurrent()
+        val denied = deferred()
+        service.write = { _, _ -> denied.await() }
+        owner.edit(connection, "Second")
+        owner.save(connection)
+        runCurrent()
+        owner.refreshFromForeground(connection)
+        denied.failNow(httpError(403))
+        assertEquals(2, service.reads)
+        assertEquals(InstructionsRead.Unavailable, owner.uiState.value.read)
+        assertNull(owner.uiState.value.saved)
+        assertEquals("Second", owner.uiState.value.draft?.content)
+    }
+
+    @Test
     fun terminalAuthAndUnavailableErrorsClearQueuedRefresh() = check {
         val model = openModel()
         val terminalErrors =

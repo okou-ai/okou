@@ -95,6 +95,10 @@ bold H2–H6), emphasis, quotes, strikethrough, underlined links, and monospace
 code/task markers (`[x] `, `[ ] `) while preserving exact characters, offsets,
 and raw image syntax.
 
+While the panel is open, pick up changes saved on another device and catch
+up after reconnecting. Keep local edits and the current selection intact.
+Discarding an edit reveals the latest confirmed text.
+
 Follow [shared edit and discard rules](../shared/state-and-feedback.md#editing-and-saving):
 `Save` enables only on real difference (including clearing), shows `Saving…`
 retaining focus, restores editor focus/selection/scroll/keyboard on `Keep
@@ -136,7 +140,9 @@ decorative `20dp` monochrome vendor brand marks (`OpenAI`, `Google Gemini`,
 the settings row itself on `memory`). Gate paid-plan choices with a `Pro` label
 when unconfirmed or ineligible (displaying `Nano Banana 3` while retaining the
 stored choice if the plan disallows it). Image model saves independently of
-text model settings.
+text model settings. While viewing Built-in tools, reflect changes made on
+another device and catch up after reconnecting. Keep a pending choice visible
+until its save settles.
 
 ## Account and security
 
