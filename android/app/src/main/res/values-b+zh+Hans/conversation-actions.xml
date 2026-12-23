@@ -22,6 +22,7 @@
     <string name="gmail_run_attachment_review">Okou 将从 Gmail 下载这些附件，在当前对话中继续处理。私有副本仅供下一轮任务读取，最长 24 小时。</string>
     <string name="gmail_run_attachment_submitted">已提交文件，仅本轮可用。</string>
     <string name="gmail_run_attachment_title">允许读取 Gmail 附件吗？</string>
+    <string name="gmail_run_attachment_scope">仅本次运行可用</string>
     <string name="gmail_run_attachment_unavailable">无法获取附件。请核对 Gmail 账号、发件人和文件名，附件总大小不能超过 25 MB。</string>
     <string name="gmail_run_attachment_from">发件人：%1$s</string>
 </resources>

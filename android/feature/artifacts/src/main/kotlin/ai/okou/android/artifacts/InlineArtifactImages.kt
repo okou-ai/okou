@@ -433,6 +433,12 @@ class InlineArtifactImages(
         )
     }
 
+    fun retry(request: InlineImageRequest) {
+        if (reads[request]?.isActive == true) return
+        denied.value -= request.source
+        refresh(listOf(request), discard = true)
+    }
+
     fun revisit(threadId: String) {
         if (denied.value.isNotEmpty()) {
             val retained = entries.keys.groupBy { it.source }

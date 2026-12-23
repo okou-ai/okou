@@ -74,7 +74,8 @@ operations are explicitly limited to:
 1. Eligible [attachment uploads](../features/composer.md#attachments),
 2. [Rejected sends in an existing chat](../features/composer.md#send-and-queue),
 3. [App update checks and downloads](../features/app-updates.md#check-and-download-states),
-4. [Gmail draft read timeouts](../features/mail-review.md#gmail-read-timeouts).
+4. [Gmail draft read timeouts](../features/mail-review.md#gmail-read-timeouts),
+5. [Annotated image reads](../features/conversation.md#sent-attachments).
 
 This restriction does not apply to **interactive external sessions and explicit
 user-initiated restarts** that intentionally do not reconnect or poll in the

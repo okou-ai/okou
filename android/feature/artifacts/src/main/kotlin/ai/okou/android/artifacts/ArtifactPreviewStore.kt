@@ -231,6 +231,10 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         return true
     }
 
+    internal fun retryImage(id: String) {
+        if (isSelected(id)) readPreview(id, refresh = true)
+    }
+
     fun refreshActivePreviews() {
         if (!catalog.workspaceCatalogDenied) {
             for (slot in slots) {

@@ -359,6 +359,62 @@ class StructuredUserMessageTest {
     }
 
     @Test
+    fun pendingAnnotatedFileKeepsItsDisplayCopyThroughJournalAndHistoryReplay() {
+        val file = filePart("original", "review", "image/jpeg", ""","annotatedFileId":"marked"""")
+        val document = """{"version":1,"parts":[$file]}"""
+        val pending = pendingText("Review", "input", "sort", Json.decodeFromString(document))
+        val restored =
+            Json.decodeFromString(
+                PendingText.serializer(),
+                Json.encodeToString(PendingText.serializer(), pending),
+            )
+        val sent = message(event(document))
+        val projected = optimisticMessage(restored.preview(sending = true))
+        assertEquals(sent.blocks, projected.blocks)
+        val block = projected.blocks.single()
+        assertEquals("original", block.attachment?.id)
+        assertEquals(
+            ChatAttachmentReference("marked", "review.annotated.png", "image/png"),
+            block.displayAttachment,
+        )
+        assertEquals(block.displayAttachment?.filename, block.sharedFilename())
+    }
+
+    @Test
+    fun invalidAnnotatedPartCannotReintroduceTheStagedOriginal() {
+        val upload = ChatAttachmentReference("original", "photo.png", "image/png")
+        for (invalid in listOf("null", "123", "\"\"", "\"original\"")) {
+            val file =
+                filePart(
+                    upload.id,
+                    upload.filename,
+                    upload.contentType,
+                    ""","annotatedFileId":$invalid""",
+                )
+            val document = Json.parseToJsonElement("""{"version":1,"parts":[$file]}""")
+            val block = projectUserMessageBlocks(document, listOf(upload)).single()
+            assertEquals(upload.filename, block.title)
+            assertNull(block.displayAttachment)
+        }
+    }
+
+    @Test
+    fun sharingSkipsEventsThatWouldRepublishRunFilesButKeepsSameNameUploads() {
+        val restricted =
+            eventParts(filePart("gmail_run_$artifactId"), txt("Private"), id = "restricted")
+        val ordinary = eventParts(filePart(artifactId), id = "ordinary", seq = 2)
+        val history =
+            projectHistory(
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(restricted, ordinary),
+                    HistoryCursor(ordinary.id, 2),
+                ),
+            )
+        assertEquals(listOf("ordinary"), conversationShareRows(history).map { it.message.id })
+    }
+
+    @Test
     fun shareReusesTheFirstSelectedFilenameForEachPhysicalAttachment() {
         val original = filePart("photo", "first.png", "image/png")
         val first = message(eventParts(original, id = "first", seq = 1))

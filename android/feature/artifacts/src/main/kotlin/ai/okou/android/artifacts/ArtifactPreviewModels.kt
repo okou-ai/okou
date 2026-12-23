@@ -72,6 +72,7 @@ data class ArtifactPreviewEntry(
     val localFile: File? = null,
     val item: ArtifactItem? = null,
     val diagram: MermaidDiagramVisit? = null,
+    val annotated: Boolean = false,
 ) {
     private val knownKind: ArtifactKind?
         get() = item?.kind ?: parsePreviewTarget(source).directKind

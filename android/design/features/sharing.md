@@ -49,7 +49,9 @@ composer draft and reading anchor on exit.
   automation inputs, and visible persisted replies (excluding drafts, sending,
   queued, streaming, rejected, revoked, intermediate work, and legacy
   completion-only replies). `Select all` covers history present when selection
-  opened without pulling in later arrivals.
+  opened without pulling in later arrivals. Skip messages containing
+  [one-run attachments](conversation.md#sent-attachments), including the
+  preceding prompt when sharing a reply. A snapshot includes whole messages.
 - Each message is one `>= 48dp` read-only toggle row with a Material 3
   `Checkbox` (`SecondaryContainer` / `OnSecondaryContainer` when selected per
   [color exceptions](../shared/foundations.md#color-exceptions)); disable inner
@@ -66,7 +68,8 @@ future messages.
 - **Public projection parity:** Keep workspace file paths and skill names
   literal without uploading workspace files; keep private internal context,
   run provenance, and source identifiers hidden; show full wrapping trigger
-  subjects (and workflow brief/name above attachment-only workflow triggers).
+  subjects (and workflow brief/name above attachment-only workflow triggers);
+  show the same `.annotated.png` filename as the conversation.
 - **Inline Options:** With ChatForms enabled, show the visible choice as
   read-only text. Keep link labels and image descriptions without adding
   hidden destinations. The selection affects the local preview only. Sharing

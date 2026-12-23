@@ -154,6 +154,22 @@ creates no transcript notice.
   references. Shift borders, headings, and text to `OnSecondaryContainer` under
   Find highlights.
 
+## Sent attachments
+
+- For an annotated image, show only the marked PNG from the first frame.
+  Replace the last extension with `.annotated.png` (keep a leading dot).
+  Use this copy in the [attachment grid](composer.md#attachments), phone
+  and detail-pane viewers, image details, sharing and permitted file actions.
+  Keep the message's original filename in summaries.
+- On failure, keep the tile in place with a `refresh` action labeled
+  `Try again`. In the [image viewer](media-viewers.md#image-viewer), offer
+  `Try again` with the failure message. Recheck access to the marked copy
+  only. Never show an unmarked image while loading or recovering.
+- For [one-run Gmail attachments](conversation-cards.md#one-run-gmail-attachments),
+  show the wrapping filename in `bodyMedium` with `This run only` in
+  `bodySmall` `OnSurfaceVariant`. Read them together as static text. Omit
+  thumbnails, paging and file actions. The approval card stays independent.
+
 ## Reading and live history
 
 - **Saved reading positions:** Remember the last message ID and viewport offset
@@ -546,6 +562,10 @@ the full-page empty state when no rules deliver here.
 
 - Verify explicit Report and chart-only messages after reload, including
   mixed languages, wrapped labels, light/dark themes and large text.
+
+- Reopen an annotated message with its original cached. Check loading,
+  failure, retry, keyboard focus and export. Beside a one-run Gmail file,
+  open a same-name upload and verify paging skips the restricted file.
 
 - Compare ordinary and referenced lines, repeated names, mixed scripts,
   long paths and notes under selection and Find across workspace palettes

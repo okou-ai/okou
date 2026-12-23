@@ -6,6 +6,8 @@ import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPagerSettled
 import ai.okou.android.LocalWideDetailExpandHost
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouMotion
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -364,6 +366,7 @@ fun ImageViewerPage(
     ImageViewport(
         hasImage = image != null,
         problem = problem,
+        retry = chrome.onRetryImage.takeIf { problem != null },
         skeleton = skeleton,
         skeletonRatio = ratio,
         skeletonAnimationScale = if (adjacent) 0f else animationScale,
@@ -809,6 +812,7 @@ private class ZoomableTransformSession {
 private fun ImageViewport(
     hasImage: Boolean,
     @StringRes problem: Int?,
+    retry: (() -> Unit)?,
     skeleton: Boolean,
     skeletonRatio: Float,
     skeletonAnimationScale: Float,
@@ -826,8 +830,19 @@ private fun ImageViewport(
         contentAlignment = Alignment.Center,
     ) {
         content()
+        val retryAction: (@Composable () -> Unit)? =
+            if (retry == null) null
+            else {
+                {
+                    OkouActionButton(
+                        stringResource(UiR.string.okou_retry),
+                        retry,
+                        treatment = OkouActionTreatment.Text,
+                    )
+                }
+            }
         if (!hasImage && problem != null) {
-            ContentReadFailure(problem, Modifier.fillMaxSize())
+            ContentReadFailure(problem, Modifier.fillMaxSize(), action = retryAction)
         } else if (!hasImage && skeleton) {
             ViewerLoadingSkeleton(skeletonRatio, skeletonAnimationScale, loadingLabel)
         }
@@ -845,6 +860,7 @@ private fun ImageViewport(
             feedback = feedback,
             snackbar = shareSnackbar,
             modifier = Modifier.align(Alignment.BottomCenter),
+            action = retryAction.takeIf { hasImage && feedback == problem },
         )
     }
 }

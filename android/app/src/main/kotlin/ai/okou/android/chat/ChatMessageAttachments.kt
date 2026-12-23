@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -96,22 +97,21 @@ private fun ChatAttachmentReference.resolvedType(): String =
 @Composable
 internal fun ChatMessageAttachments(
     messageId: String,
-    attachments: List<ChatAttachmentReference>,
+    attachments: List<HistoryBlock>,
     actions: ChatArtifactActions?,
     localFiles: Map<String, File>,
 ) {
-    val visuals =
-        attachments.withIndex().filter {
-            val kind = it.value.artifactKind()
-            kind == ArtifactKind.Image || kind == ArtifactKind.Video
-        }
-    val files =
-        attachments.withIndex().filterNot {
-            val kind = it.value.artifactKind()
-            kind == ArtifactKind.Image || kind == ArtifactKind.Video
-        }
+    val (visuals, files) =
+        attachments
+            .mapIndexedNotNull { index, block ->
+                block.displayAttachment?.let { IndexedValue(index, it) }
+            }
+            .partition { (_, file) ->
+                val kind = file.artifactKind()
+                kind == ArtifactKind.Image || kind == ArtifactKind.Video
+            }
     val openPreview = actions?.openPreview
-    fun openAttachment(index: Int, key: String) {
+    fun openAttachment(index: Int, selected: ChatAttachmentReference, key: String) {
         if (actions == null) return
         if (openPreview != null) {
             val ordered = visuals + files
@@ -120,7 +120,7 @@ internal fun ChatMessageAttachments(
             openPreview(
                 ArtifactPreviewVisit(
                     actions.threadId,
-                    ordered.map { (_, file) ->
+                    ordered.map { (position, file) ->
                         val id = file.attachmentPreviewId()
                         val kind = file.artifactKind()
                         ArtifactPreviewEntry(
@@ -134,6 +134,7 @@ internal fun ChatMessageAttachments(
                                         kind == ArtifactKind.Pdf
                                 },
                             item = ArtifactItem(id, file.filename, kind, null),
+                            annotated = attachments[position].annotatedFileId != null,
                         )
                     },
                     start,
@@ -142,29 +143,41 @@ internal fun ChatMessageAttachments(
                 ),
                 key,
             )
-        } else actions.open(attachments[index].attachmentPreviewId(), key)
+        } else actions.open(selected.attachmentPreviewId(), key)
     }
     val shape = RoundedCornerShape(8.dp)
     val colors = MaterialTheme.colorScheme
-    Column(
-        Modifier.fillMaxWidth().testTag("chat-message-attachments"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (visuals.size == 1) {
-            val (index, visual) = visuals.single()
+
+    @Composable
+    fun Visual(item: IndexedValue<ChatAttachmentReference>, modifier: Modifier) {
+        val (index, visual) = item
+        key(actions?.threadId, visual.id) {
             ChatAttachmentImage(
                 visual,
                 actions?.images,
                 actions?.threadId.orEmpty(),
                 localFiles[visual.id],
+                modifier,
+                annotated = attachments[index].annotatedFileId != null,
+            ) { retry ->
+                Modifier.attachmentAction(messageId, index, visual, actions, shape, retry) {
+                    openAttachment(index, visual, it)
+                }
+            }
+        }
+    }
+
+    Column(
+        Modifier.fillMaxWidth().testTag("chat-message-attachments"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (visuals.size == 1) {
+            Visual(
+                visuals.single(),
                 Modifier.align(Alignment.CenterHorizontally)
                     .widthIn(max = 180.dp * AttachmentImageAspectRatio)
                     .fillMaxWidth()
                     .aspectRatio(AttachmentImageAspectRatio),
-                interaction =
-                    Modifier.attachmentAction(messageId, index, visual, actions, shape) {
-                        openAttachment(index, it)
-                    },
             )
         } else {
             visuals.chunked(2).forEach { row ->
@@ -172,25 +185,12 @@ internal fun ChatMessageAttachments(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    row.forEach { (index, visual) ->
-                        ChatAttachmentImage(
-                            visual,
-                            actions?.images,
-                            actions?.threadId.orEmpty(),
-                            localFiles[visual.id],
+                    row.forEach { item ->
+                        Visual(
+                            item,
                             Modifier.weight(1f)
                                 .heightIn(max = 160.dp)
                                 .aspectRatio(AttachmentImageAspectRatio),
-                            interaction =
-                                Modifier.attachmentAction(
-                                    messageId,
-                                    index,
-                                    visual,
-                                    actions,
-                                    shape,
-                                ) {
-                                    openAttachment(index, it)
-                                },
                         )
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -205,7 +205,7 @@ internal fun ChatMessageAttachments(
                     .background(colors.surface)
                     .border(1.dp, colors.outlineVariant, shape)
                     .attachmentAction(messageId, index, file, actions, shape) {
-                        openAttachment(index, it)
+                        openAttachment(index, file, it)
                     }
                     .heightIn(min = 48.dp)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -235,6 +235,26 @@ internal fun ChatMessageAttachments(
                 }
             }
         }
+        for (block in attachments) {
+            if (!block.runOnly) continue
+            Column(
+                Modifier.fillMaxWidth()
+                    .semantics(mergeDescendants = true) {}
+                    .background(colors.surface, shape)
+                    .border(1.dp, colors.outlineVariant, shape)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    checkNotNull(block.attachment).filename,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    stringResource(R.string.gmail_run_attachment_scope),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -245,7 +265,8 @@ private fun Modifier.attachmentAction(
     attachment: ChatAttachmentReference,
     actions: ChatArtifactActions?,
     shape: Shape,
-    open: ((String) -> Unit)? = null,
+    retry: (() -> Unit)? = null,
+    open: (String) -> Unit,
 ): Modifier {
     if (actions == null) return this
     val inputMode = LocalInputModeManager.current
@@ -270,9 +291,10 @@ private fun Modifier.attachmentAction(
             interactionSource = null,
             indication = ripple(focusRingShape = shape),
             role = Role.Button,
+            onClickLabel = if (retry != null) stringResource(UiR.string.okou_retry) else null,
         ) {
             if (!latestInteractive) return@clickable
-            if (open == null) actions.open(attachment.attachmentPreviewId(), key) else open(key)
+            if (retry != null) retry() else open(key)
         }
 }
 
@@ -284,7 +306,8 @@ internal fun ChatAttachmentImage(
     localFile: File?,
     modifier: Modifier,
     describe: Boolean = true,
-    interaction: Modifier = Modifier,
+    annotated: Boolean = false,
+    interaction: @Composable ((() -> Unit)?) -> Modifier = { Modifier },
 ) {
     val isVideo = file.artifactKind() == ArtifactKind.Video
     val shape = RoundedCornerShape(8.dp)
@@ -292,20 +315,26 @@ internal fun ChatAttachmentImage(
     var localFailed by remember(localFile) { mutableStateOf(false) }
     BoxWithConstraints(modifier) {
         val hasLocal = localFile != null && !localFailed
-        val remoteState =
+        val request =
             if (images == null) null
             else {
                 val width = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceAtLeast(1)
                 val source = remember(file) { file.attachmentPreviewId() }
-                val request =
-                    remember(threadId, source, width) {
-                        InlineImageRequest(threadId, source, width)
-                    }
-                images.visibleImageState(request, fetch = !hasLocal)
+                remember(threadId, source, width) { InlineImageRequest(threadId, source, width) }
             }
+        val remoteState = request?.let { images?.visibleImageState(it, fetch = !hasLocal) }
         val unavailable = remoteState?.status == InlineImageStatus.Unavailable
         val image = remoteState?.bitmap?.takeUnless { unavailable }
         val showLocal = !unavailable && image == null && hasLocal
+        val retry: (() -> Unit)? =
+            if (
+                annotated &&
+                    images != null &&
+                    request != null &&
+                    (unavailable || remoteState?.status == InlineImageStatus.MissingThumbnail)
+            ) {
+                { images.retry(request) }
+            } else null
         val localAnimated = rememberLocalAnimatedImage(localFile.takeIf { showLocal && !isVideo })
         val isAnimated =
             when {
@@ -314,9 +343,13 @@ internal fun ChatAttachmentImage(
                 showLocal -> localAnimated
                 else -> false
             }
-        val animatedState =
-            if (isAnimated && describe) stringResource(MediaR.string.artifact_image_animated_state)
-            else null
+        val imageState =
+            when {
+                retry != null -> stringResource(MediaR.string.artifact_image_load_failed)
+                isAnimated && describe ->
+                    stringResource(MediaR.string.artifact_image_animated_state)
+                else -> null
+            }
         Box(
             Modifier.fillMaxSize()
                 .clip(shape)
@@ -326,12 +359,12 @@ internal fun ChatAttachmentImage(
                             .border(1.dp, colors.outlineVariant, shape)
                     else Modifier,
                 )
-                .then(interaction)
+                .then(interaction(retry))
                 .then(
                     if (describe) {
                         Modifier.semantics {
                             contentDescription = file.filename
-                            if (animatedState != null) stateDescription = animatedState
+                            if (imageState != null) stateDescription = imageState
                         }
                     } else Modifier,
                 ),
@@ -377,6 +410,8 @@ internal fun ChatAttachmentImage(
                                 .testTag("chat_attachment_animated_badge"),
                     )
                 }
+            } else if (retry != null) {
+                Icon(painterResource(R.drawable.ic_refresh), null, tint = colors.onSurfaceVariant)
             } else if (isVideo) {
                 VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
             } else {

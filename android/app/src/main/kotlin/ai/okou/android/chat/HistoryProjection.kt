@@ -74,6 +74,23 @@ data class HistoryBlock(
     internal val voiceClipIds: List<String> = emptyList(),
     val workflowRecap: HistoryWorkflowRecap? = null,
 ) {
+    // Gmail input handles belong to the one run that claimed the input.
+    internal val runOnly =
+        attachment?.id?.startsWith("gmail_run_") == true ||
+            annotatedFileId?.startsWith("gmail_run_") == true
+
+    // Retain the snapshot for summaries and matching pending uploads. Only this copy can be opened.
+    internal val displayAttachment: ChatAttachmentReference? =
+        when {
+            runOnly || attachment == null -> null
+            annotatedFileId == null -> attachment
+            else -> {
+                val name = attachment.filename
+                val stem = name.substringBeforeLast('.').ifEmpty { name }
+                ChatAttachmentReference(annotatedFileId, "$stem.annotated.png", "image/png")
+            }
+        }
+
     init {
         require(kind != HistoryBlockKind.Feedback || feedback != null) {
             "Feedback blocks require a HistoryFeedback payload"
@@ -411,9 +428,17 @@ internal fun projectUserMessageBlocks(
     document: JsonElement?,
     attachments: List<ChatAttachmentReference> = emptyList(),
 ): List<HistoryBlock> {
-    val projected = userBlocks(document, document.messageParts())
+    val parts = document.messageParts()
+    val projected = userBlocks(document, parts)
     if (attachments.isEmpty()) return projected
-    val existingIds = projected.mapNotNullTo(hashSetOf()) { it.attachment?.id }
+    val existingIds = buildSet {
+        // A malformed derivative still claims the original. Never append it as a separate upload.
+        for (part in parts.orEmpty()) {
+            if (part !is JsonObject || part.stringField("type") != "file") continue
+            part.stringField("fileId")?.let { add(it) }
+            part.stringField("annotatedFileId")?.let { add(it) }
+        }
+    }
     val missing = attachments.filter { it.id !in existingIds }
     return if (missing.isEmpty()) projected else projected + missing.map { it.historyBlock() }
 }
@@ -551,7 +576,8 @@ private fun JsonObject.fileBlock(): HistoryBlock {
         id.isNullOrBlank() ||
             name.isNullOrBlank() ||
             mime.isNullOrBlank() ||
-            ("annotatedFileId" in this && annotatedId.isNullOrBlank())
+            ("annotatedFileId" in this &&
+                (annotatedId.isNullOrBlank() || annotatedId.equals(id, ignoreCase = true)))
     )
         return reference("filenameSnapshot")
     if (annotatedId != null) {

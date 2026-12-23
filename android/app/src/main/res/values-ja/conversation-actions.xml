@@ -22,6 +22,7 @@
     <string name="gmail_run_attachment_review">Okou が Gmail からファイルをダウンロードし、このチャットで処理を続けます。非公開のコピーにアクセスできるのは次の実行のみで、最長 24 時間です。</string>
     <string name="gmail_run_attachment_submitted">今回の実行用にファイルを送信しました。</string>
     <string name="gmail_run_attachment_title">Gmail の添付ファイルを読み取りますか？</string>
+    <string name="gmail_run_attachment_scope">今回の実行のみ</string>
     <string name="gmail_run_attachment_unavailable">取得できませんでした。Gmail アカウント、送信者、ファイル名、サイズ（合計 25 MB 以内）をご確認ください。</string>
     <string name="gmail_run_attachment_from">差出人: %1$s</string>
 </resources>

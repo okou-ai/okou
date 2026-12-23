@@ -109,7 +109,7 @@ internal data class ConversationShareState(
 }
 
 internal fun HistoryBlock.sharedFilename(names: Map<String, String> = emptyMap()): String? =
-    attachment?.id?.let { names[it] } ?: title
+    displayAttachment?.let { names[it.id] ?: it.filename } ?: title
 
 // The server reuses the first selected copy of each file in event order, even across turns.
 internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, String> {
@@ -119,11 +119,11 @@ internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, Stri
         val message = row.message
         val seq = message.sourceSeqId ?: continue
         for (block in message.blocks) {
-            val id = block.attachment?.id ?: continue
-            val previous = first[id]
+            val file = block.displayAttachment ?: continue
+            val previous = first[file.id]
             if (previous != null && previous <= seq) continue
-            names[id] = block.sharedFilename() ?: continue
-            first[id] = seq
+            names[file.id] = file.filename
+            first[file.id] = seq
         }
     }
     return names
@@ -138,16 +138,18 @@ internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscr
         id !in history.pendingInputIds &&
         when (role) {
             HistoryRole.User ->
-                blocks.any {
-                    when (it.kind) {
-                        HistoryBlockKind.Attachment,
-                        HistoryBlockKind.Reference,
-                        HistoryBlockKind.Feedback -> true
-                        HistoryBlockKind.Text,
-                        HistoryBlockKind.QuestionAnswer -> it.text.isNotBlank()
-                        else -> false
+                // A share selects an entire event, including all of its files.
+                blocks.none { it.runOnly } &&
+                    blocks.any {
+                        when (it.kind) {
+                            HistoryBlockKind.Attachment,
+                            HistoryBlockKind.Reference,
+                            HistoryBlockKind.Feedback -> true
+                            HistoryBlockKind.Text,
+                            HistoryBlockKind.QuestionAnswer -> it.text.isNotBlank()
+                            else -> false
+                        }
                     }
-                }
             HistoryRole.Assistant -> hasCopyableReplyText()
             HistoryRole.System -> false
         }

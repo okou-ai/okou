@@ -108,8 +108,7 @@ internal fun ArtifactPreviewPages(
     val activeKey = visit to pageKey(settledPage)
     val find = rememberPreviewFindController(pageKey = activeKey, store = findStore)
     val restoreSourceFocus = page.restoreSourceArtifactId == selected
-    val current by
-        remember(model, selected) { model.observePreview(selected) }.collectAsStateWithLifecycle()
+    val current by rememberPreviewState(model, selected)
     val currentMarkdown = (current?.content as? ArtifactContent.Text)?.markdown
     val mode =
         resolveArtifactPreviewMode(
@@ -364,9 +363,7 @@ internal fun ArtifactPreviewPages(
             ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
                 val entry = visit.entries[index]
                 val active = index == settledPage
-                val preview by
-                    remember(model, entry.source) { model.observePreview(entry.source) }
-                        .collectAsStateWithLifecycle()
+                val preview by rememberPreviewState(model, entry.source)
                 val entryMode =
                     resolveArtifactPreviewMode(
                         preview,
@@ -396,6 +393,15 @@ internal fun ArtifactPreviewPages(
                                 }
                             } else null,
                         onFeedback = export.onLinkCopyFeedback.takeIf { active },
+                        onRetryImage =
+                            if (
+                                active &&
+                                    entry.annotated &&
+                                    !paging &&
+                                    LocalDestinationInteractive.current
+                            ) {
+                                { model.previewStore.retryImage(entry.source) }
+                            } else null,
                     )
                 renderPage(index) {
                     val quotePreview = preview.takeIf {
@@ -674,6 +680,12 @@ internal fun ArtifactPreviewPages(
 }
 
 @Composable
+private fun rememberPreviewState(model: ArtifactCatalogModel, source: String) =
+    key(model, source) {
+        remember { model.observePreview(source) }.collectAsStateWithLifecycle()
+    }
+
+@Composable
 private fun rememberEntryOpeningThumbnail(
     model: ArtifactCatalogModel,
     threadId: String?,
@@ -688,11 +700,13 @@ private fun rememberEntryOpeningThumbnail(
                 item.thumbnail == null)
     ) {
         val thumbnailSource = remember(id) { inlineImageSource(id) ?: id }
-        remember(model, threadId, thumbnailSource) {
-                model.inlineImages.observeThumbnail(threadId, thumbnailSource)
-            }
-            .collectAsStateWithLifecycle(model.inlineImages.thumbnail(threadId, thumbnailSource))
-            .value
+        key(model, threadId, thumbnailSource) {
+            remember { model.inlineImages.observeThumbnail(threadId, thumbnailSource) }
+                .collectAsStateWithLifecycle(
+                    model.inlineImages.thumbnail(threadId, thumbnailSource),
+                )
+                .value
+        }
     } else {
         item?.thumbnail?.let { model.rememberThumbnail(it, item, cacheOnly = true) }
     }

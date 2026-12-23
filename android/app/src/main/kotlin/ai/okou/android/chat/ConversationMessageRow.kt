@@ -151,7 +151,7 @@ internal fun ConversationMessageRow(
                 Modifier.fillMaxWidth().testTag("message_${message.id}"),
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                val attachments = message.blocks.mapNotNull { it.attachment }
+                val attachments = message.blocks.filter { it.attachment != null }
                 Column(
                     Modifier.fillMaxWidth(.85f),
                     horizontalAlignment = Alignment.End,
@@ -283,7 +283,7 @@ internal fun ConversationMessageRow(
 @Composable
 private fun OutgoingMessageBubble(
     entry: ConversationMessage,
-    attachments: List<ChatAttachmentReference>,
+    attachments: List<HistoryBlock>,
     artifactActions: ChatArtifactActions?,
     findHighlight: ConversationFindHighlight?,
     retryRejectedSend: (() -> Unit)?,
@@ -301,7 +301,11 @@ private fun OutgoingMessageBubble(
         val missingAttachment =
             attachmentFocusMessage(returnKey) == entry.key &&
                 attachments.withIndex().none { (index, attachment) ->
-                    attachment.matchesAttachmentFocus(returnKey, entry.key, index)
+                    attachment.displayAttachment?.matchesAttachmentFocus(
+                        returnKey,
+                        entry.key,
+                        index,
+                    ) == true
                 }
         val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
         val messageFocus = remember { FocusRequester() }
