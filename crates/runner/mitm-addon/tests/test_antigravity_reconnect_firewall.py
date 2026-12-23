@@ -2,17 +2,21 @@
 
 import asyncio
 import json
+import threading
 import time
 from unittest.mock import patch
 
 import pytest
+from mitmproxy import flow as mitm_flow
 from mitmproxy import http
 
 import mitm_addon
+import registry
 import request_streaming
 from tests.auth_endpoint_helpers import FakeAuthEndpoint, firewall_auth_success_response
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.registry_builtin_helpers import write_registry_with_cache
+from tests.registry_helpers import write_multi_sandbox_registry
 from tests.requestheaders_helpers import await_requestheaders_result
 
 _HOST = "daily-cloudcode-pa.googleapis.com"
@@ -254,6 +258,108 @@ async def test_streamed_rejections_share_one_refresh_before_body_completion(
     assert "new-credential" not in json.dumps([network, proxy])
 
 
+@pytest.mark.parametrize("refresh_complete", [False, True])
+async def test_discovery_401_can_start_the_shared_refresh(
+    auth_endpoint, inference, refresh_complete
+):
+    auth_endpoint.queue_json_response(_grant("old"))
+    auth_endpoint.queue_json_response(_grant("new", refreshed=True))
+    first, discovery = inference(), inference("/v1internal:loadCodeAssist")
+    for flow in (first, discovery):
+        assert await _upload(flow) == "Bearer old"
+    discovery.response = http.Response.make(401)
+    mitm_addon.responseheaders(discovery)
+    assert discovery.response.status_code == 401
+    mitm_addon.response(discovery)
+    if refresh_complete:
+        models = inference("/v1internal:fetchAvailableModels")
+        assert await _upload(models) == "Bearer new"
+        models.response = http.Response.make(200)
+        mitm_addon.response(models)
+
+    _reject(first)
+    mitm_addon.response(first)
+    retry = inference()
+    assert await _upload(retry) == "Bearer new"
+    retry.response = http.Response.make(200)
+    mitm_addon.response(retry)
+    assert [r.json_body().get("forceRefresh", False) for r in auth_endpoint.requests] == [
+        False,
+        True,
+    ]
+
+
+@pytest.mark.parametrize("refresh_complete", [False, True])
+async def test_late_401_reuses_expiry_renewal(auth_endpoint, inference, refresh_complete):
+    now = time.time()
+    auth_endpoint.queue_json_response({**_grant("old"), "expiresAt": int(now) + 100})
+    release = threading.Event()
+    auth_endpoint.queue_json_response(_grant("new", refreshed=True), release_event=release)
+    first = inference()
+    assert await _upload(first) == "Bearer old"
+    with patch("time.time", return_value=now + 299):
+        models = inference("/v1internal:fetchAvailableModels")
+        renewal = asyncio.create_task(_upload(models))
+        try:
+            assert await asyncio.to_thread(auth_endpoint.wait_for_request_count, 2)
+            if refresh_complete:
+                release.set()
+                await renewal
+            _reject(first)
+            mitm_addon.response(first)
+        finally:
+            release.set()
+            assert await renewal == "Bearer new"
+        models.response = http.Response.make(200)
+        mitm_addon.response(models)
+        retry = inference()
+        assert await _upload(retry) == "Bearer new"
+        retry.response = http.Response.make(401)
+        mitm_addon.responseheaders(retry)
+        assert retry.response.status_code == 401
+        mitm_addon.response(retry)
+    assert auth_endpoint.request_count == 2
+    assert not any(r.json_body().get("forceRefresh") for r in auth_endpoint.requests)
+
+
+async def test_late_401_cannot_spend_retry_after_owner_eviction(tmp_path, auth_endpoint, inference):
+    auth_endpoint.queue_json_response(_grant("old"))
+    auth_endpoint.queue_json_response(_grant("new"))
+    old = inference()
+    assert await _upload(old) == "Bearer old"
+
+    path = tmp_path / "registry.json"
+    write_multi_sandbox_registry(path, {})
+    registry.load_registry_state(str(path))
+    _antigravity_registry(tmp_path)
+    current = inference()
+    assert await _upload(current) == "Bearer new"
+
+    old.response = http.Response.make(401)
+    mitm_addon.responseheaders(old)
+    assert old.response.status_code == 401
+    mitm_addon.response(old)
+    _reject(current)
+    mitm_addon.response(current)
+    assert auth_endpoint.request_count == 2
+
+
+async def test_aborted_retry_keeps_host_and_client_status(tmp_path, auth_endpoint, inference):
+    auth_endpoint.queue_json_response(_grant("old"))
+    first = inference()
+    await _upload(first)
+    _reject(first)
+    first.error = mitm_flow.Error("client disconnected")
+    mitm_addon.error(first)
+    [row] = read_jsonl_entries_after_flush(tmp_path / "network.jsonl")
+    assert row["status"] == 401
+    assert row["firewall_error"] == "antigravity_oauth_retry"
+    assert row["error"] == "client disconnected"
+    proxy = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
+    [error] = [entry for entry in proxy if entry["type"] == "connection_error"]
+    assert (error["status"], error["client_status"]) == (401, 503)
+
+
 async def test_rejected_retry_stops_even_after_refresh_cooldown(auth_endpoint, inference):
     for token in ("first", "retry", "ordinary"):
         auth_endpoint.queue_json_response(_grant(token))
@@ -300,22 +406,25 @@ async def test_forced_refresh_failure_preserves_host_status(
     first = inference()
     await _upload(first)
     _reject(first)
-    mitm_addon.response(first)
     retry = inference()
     await await_requestheaders_result(mitm_addon.requestheaders(retry))
     assert retry.response.status_code == status
     assert json.loads(retry.response.get_text())["failureReason"] == reason
     mitm_addon.response(retry)
+    # An upstream error body can finish draining after the new attempt.
+    mitm_addon.response(first)
     assert auth_endpoint.requests[1].json_body()["forceRefresh"] is True
-    network = read_jsonl_entries_after_flush(tmp_path / "network.jsonl")
-    assert network[-1]["status"] == 502
+    failure, original = read_jsonl_entries_after_flush(tmp_path / "network.jsonl")
+    assert original["status"] == 401
+    assert original["firewall_error"] == "antigravity_oauth_retry"
+    assert failure["status"] == 502
     expected = "antigravity_oauth_reconnect_required" if status == 424 else "TOKEN_REFRESH_FAILED"
-    assert network[-1]["firewall_error"] == expected
-    assert network[-1]["action"] == "ALLOW"
+    assert failure["firewall_error"] == expected
+    assert failure["action"] == "ALLOW"
     proxy = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
-    last_error = [row for row in proxy if row.get("type") == "http_error"][-1]
-    assert last_error["status"] == 502
-    assert last_error.get("client_status", 502) == status
+    auth_error = next(row for row in proxy if row.get("type") == "http_error")
+    assert auth_error["status"] == 502
+    assert auth_error.get("client_status", 502) == status
 
 
 @pytest.mark.parametrize(

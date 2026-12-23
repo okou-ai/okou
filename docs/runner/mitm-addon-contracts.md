@@ -988,19 +988,27 @@ Only the API refreshes the Google grant. The Guest has placeholders and the
 Google token endpoint stays blocked. For an authorized Antigravity Cloud Code
 inference POST with a host-injected credential, a provider HTTP 401 at response
 headers can trigger one recovery per active Run, API and auth identity. The
-addon invalidates the consumed entry, marks the next auth fetch for refresh
-and sends an empty 503 to AGY. AGY owns the new attempt and its deadline.
-The addon never retains a request for replay or interprets an error inside an
-already-started stream as a retry signal.
+addon invalidates the consumed entry if it is still current. It requests
+a forced refresh on the next auth fetch unless discovery or expiry has
+already started or completed a renewal. An empty 503 lets AGY start a new
+attempt with its own deadline. The addon never retains a request for replay
+or interprets an error inside an already-started stream as a retry signal.
 
 Concurrent rejections of the same entry share that decision and the existing
-auth fetch. They cannot invalidate its replacement. A rejected replacement
-passes through even after the refresh cooldown. For inference, a confirmed
-reconnect from the auth API reaches AGY as 424 because AGY retries 502.
+auth fetch. They cannot invalidate its replacement or consume a new owner's
+retry after eviction. A rejected replacement passes through even after the
+refresh cooldown.
+
+For inference, a confirmed reconnect from the auth API reaches AGY as 424
+because AGY retries 502.
 The network log preserves the provider 401 with `antigravity_oauth_retry` or
 the resolver 502 with `antigravity_oauth_reconnect_required` for host diagnosis.
-The proxy error log also records the translated `client_status`. Verify these
-client behaviors with the pinned CLI parity job on every AGY upgrade.
+The proxy error log also records the translated `client_status`. An interruption
+after translation preserves the original status alongside the connection error.
+The Runner treats a marked retry as an intermediate event, so a late log row
+cannot erase the next attempt's reconnect diagnosis. An ordinary 401 remains
+a terminal outcome. Verify these client behaviors with the pinned CLI parity
+job on every AGY upgrade.
 
 ## Header-phase credential-resolution failures
 

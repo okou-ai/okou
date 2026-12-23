@@ -2348,6 +2348,7 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
     firewall_action = flow_metadata.firewall_action(flow.metadata)
     request_size = http_network_log.request_size(flow)
     error_msg = project_connection_error_for_log(flow.error.msg if flow.error else "unknown error")
+    original_status = flow.metadata.get(metadata_keys.FIREWALL_ORIGINAL_STATUS)
 
     if network_log_path:
         # [NETWORK_LOG_FIELDS] — HTTP error fields.
@@ -2355,7 +2356,7 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
             flow,
             log_path=network_log_path,
             action=firewall_action,
-            status_code=0,
+            status_code=original_status or 0,
             latency_ms=latency_ms,
             request_size=request_size,
             response_size=0,
@@ -2384,6 +2385,11 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
         f"Error: {error_msg}: {url_projection.value}",
         type="connection_error",
         error=error_msg,
+        **(
+            {"status": original_status, "client_status": flow.response.status_code}
+            if original_status is not None and flow.response is not None
+            else {}
+        ),
         **url_projection.truncation_fields(),
     )
 

@@ -35,10 +35,11 @@ class FirewallAuthFetchSaturatedError(Exception):
     """Raised when firewall auth fetch admission is saturated."""
 
 
+@dataclass(frozen=True, eq=False, slots=True)
 class FirewallAuthCacheEntryIdentity:
-    """Credential-free process-local identity for one cached auth result."""
+    """Identify a result and its owner without retaining credentials in a flow."""
 
-    __slots__ = ()
+    owner: object = field(default_factory=object, repr=False)
 
 
 @dataclass(frozen=True)
@@ -73,7 +74,7 @@ class _FirewallHeaderCacheEntry:
     """Cached /firewall/auth response data for a single firewall key."""
 
     payload: FirewallAuthPayload
-    identity: FirewallAuthCacheEntryIdentity = field(default_factory=FirewallAuthCacheEntryIdentity)
+    identity: FirewallAuthCacheEntryIdentity
     expires_at: object = None
 
 
@@ -81,6 +82,7 @@ class _FirewallHeaderCacheEntry:
 class _FirewallAuthState:
     """Per-auth-identity lifecycle state."""
 
+    owner: object = field(default_factory=object, repr=False)
     cache: _FirewallHeaderCacheEntry | None = None
     in_flight: asyncio.Task[dict] | None = None
     force_refresh_pending: bool = False
@@ -218,24 +220,29 @@ def invalidate_cached_firewall_headers(
 ) -> bool:
     """Invalidate only the consumed entry and report whether to signal a client retry."""
     state = _find_auth_state(cache_key)
-    if state is None:
+    if state is None or state.owner is not cache_entry_identity.owner:
         return False
-    # Concurrent responses using the rejected credentials share the same recovery.
-    # Never evict a replacement or schedule a second refresh for a late response.
-    if allow_client_retry and state.retryable_rejection is cache_entry_identity:
-        return True
-    if state.cache is None or state.cache.identity is not cache_entry_identity:
+
+    if state.cache is not None and state.cache.identity is cache_entry_identity:
+        state.cache = None
+        # A regular expiry renewal may already be fetching a fresh grant.
+        # Let AGY join it instead of discarding its result for a second fetch.
+        if not allow_client_retry or (
+            state.in_flight is None and state.retryable_rejection is None
+        ):
+            request_force_refresh(cache_key)
+
+    if not allow_client_retry:
         return False
-    state.cache = None
-    # One inference attempt can outlast the refresh cooldown. Bound client retries
-    # by the auth owner's lifetime, independently of elapsed time.
-    if allow_client_retry and state.retryable_rejection is not None:
-        return False
-    request_force_refresh(cache_key)
-    if allow_client_retry and state.force_refresh_pending:
+
+    # A discovery request can start or finish refreshing this owner before
+    # the inference 401 arrives. Only the first rejected inference generation
+    # can retry, even if the next attempt outlasts the refresh cooldown.
+    if state.retryable_rejection is None and (
+        state.force_refresh_pending or state.in_flight is not None or state.cache is not None
+    ):
         state.retryable_rejection = cache_entry_identity
-        return True
-    return False
+    return state.retryable_rejection is cache_entry_identity
 
 
 def reconcile_registry_cache_ownership(active_run_generations: dict[str, int]) -> None:
@@ -319,6 +326,7 @@ def seed_cached_headers_for_tests(
     """Seed cached firewall auth payload for focused cache lifecycle tests."""
     state = _get_auth_state(cache_key)
     state.cache = _FirewallHeaderCacheEntry(
+        identity=FirewallAuthCacheEntryIdentity(state.owner),
         payload=FirewallAuthPayload(
             headers=dict(headers),
             resolved_secrets=list(resolved_secrets or []),
@@ -451,6 +459,7 @@ async def _fetch_and_cache_firewall_headers(
                 "Billable firewall auth response did not include a valid cache expiry"
             )
         cache_entry = _FirewallHeaderCacheEntry(
+            identity=FirewallAuthCacheEntryIdentity(state.owner),
             payload=result.payload,
             expires_at=result.expires_at,
         )
