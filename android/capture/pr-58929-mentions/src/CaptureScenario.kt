@@ -91,123 +91,137 @@ class CaptureScenario {
                         device.waitForIdle()
                         ScreenCapture.takeScreenshot("$name-$tag.png")
                     }
-                    onFailure {
+                    fun readEditor(requireFocus: Boolean = false): String? =
+                        device
+                            .findObject(editText(true).apply { if (requireFocus) focused(true) })
+                            ?.text
+                            ?.replace("\u2060", "")
+
+                    try {
+                        text(R.string.chat_new_message).click()
+                        check(
+                            device.waitCondition {
+                                readEditor()
+                                    ?.contains(app.getString(R.string.inline_reference_computer)) ==
+                                    true
+                            },
+                        ) {
+                            "Expected a computer in the draft. Displayed ${readEditor()}"
+                        }
+                        scenario.onActivity {
+                            val model =
+                                checkNotNull(
+                                        ViewModelProvider(it)[SessionModel::class.java]
+                                            .uiState
+                                            .value
+                                            .ready,
+                                    )
+                                    .composer
+                            model.selectDestination(
+                                ComposerTarget(),
+                                DraftSendDestination(CHAT_PROJECT),
+                            )
+                        }
+                        editor(enabled = true).click()
+                        awaitIme(scenario, true)
+                        check(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END, KeyEvent.META_CTRL_ON))
+                        for (code in
+                            listOf(
+                                KeyEvent.KEYCODE_AT,
+                                KeyEvent.KEYCODE_W,
+                                KeyEvent.KEYCODE_E,
+                                KeyEvent.KEYCODE_E,
+                            )) {
+                            check(device.pressKeyCode(code))
+                        }
+                        check(
+                            device.waitCondition {
+                                readEditor(requireFocus = true)?.endsWith("@wee") == true
+                            },
+                        ) {
+                            "Expected query at the end of the bound draft"
+                        }
+                        val detail =
+                            app.getString(R.string.inline_reference_artifact) + " · Project chat"
+                        val option =
+                            app.getString(R.string.composer_mention_resource_item, title, detail)
+                        if (computer == title) {
+                            desc(
+                                app.getString(
+                                    R.string.composer_mention_resource_item,
+                                    title,
+                                    app.getString(R.string.inline_reference_computer),
+                                ),
+                            )
+                        }
+                        check(
+                            device.waitCondition {
+                                val row = findObject(app.pkgDesc(option))
+                                row != null && row.visibleBounds.height() >= 96
+                            },
+                        ) {
+                            "Artifact choice must have a full touch target"
+                        }
+                        snap("picker")
+                        desc(option).click()
+                        check(
+                            device.waitCondition {
+                                readEditor(requireFocus = true)
+                                    ?.contains(app.getString(R.string.inline_reference_artifact)) ==
+                                    true
+                            },
+                        ) {
+                            "Expected focused editor with the selected artifact"
+                        }
+                        awaitIme(scenario, true)
+                        val send =
+                            app.pkgDesc(UiR.string.composer_send).clickable(true).enabled(true)
+                        checkNotNull(device.waitObject(send))
+                        check(fixture.inputs.isEmpty())
+                        snap("edit")
+                        checkNotNull(device.waitObject(send)).click()
+                        check(device.waitCondition { fixture.inputs.isNotEmpty() })
+                        val sent = fixture.inputs.values.single()
+                        val parts =
+                            sent
+                                .getValue("userMessage")
+                                .jsonObject
+                                .getValue("parts")
+                                .jsonArray
+                                .map {
+                                    it.jsonObject
+                                }
+                        check(
+                            parts
+                                .single { it.stringField("type") == "remote_device" }
+                                .stringField("deviceId") == MentionDeviceId,
+                        )
+                        check(
+                            parts
+                                .single { it.stringField("type") == "artifact" }
+                                .stringField("artifactId") == MentionArtifactId,
+                        )
+                        if (scenario.isImeVisible()) {
+                            check(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+                            awaitIme(scenario, false)
+                        }
+                        checkNotNull(
+                            device.waitObject(
+                                app.pkgSelector()
+                                    .textContains(
+                                        app.getString(R.string.inline_reference_artifact),
+                                    ),
+                            ),
+                        )
+                        snap("sent")
+                    } catch (failure: Throwable) {
                         val nodes =
                             device.findObjects(app.pkgSelector()).mapNotNull {
                                 it.contentDescription ?: it.text
                             }
                         android.util.Log.e("MentionCapture", "$name visible controls $nodes")
+                        throw failure
                     }
-                    text(R.string.chat_new_message).click()
-                    check(
-                        device.waitCondition {
-                            findObject(editText(true))
-                                ?.text
-                                ?.contains(app.getString(R.string.inline_reference_computer)) ==
-                                true
-                        },
-                    ) {
-                        "Draft not visible"
-                    }
-                    scenario.onActivity {
-                        val model =
-                            checkNotNull(
-                                    ViewModelProvider(it)[SessionModel::class.java]
-                                        .uiState
-                                        .value
-                                        .ready,
-                                )
-                                .composer
-                        model.selectDestination(
-                            ComposerTarget(),
-                            DraftSendDestination(CHAT_PROJECT),
-                        )
-                    }
-                    editor(enabled = true).click()
-                    awaitIme(scenario, true)
-                    check(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END, KeyEvent.META_CTRL_ON))
-                    for (code in
-                        listOf(
-                            KeyEvent.KEYCODE_AT,
-                            KeyEvent.KEYCODE_W,
-                            KeyEvent.KEYCODE_E,
-                            KeyEvent.KEYCODE_E,
-                        )) {
-                        check(device.pressKeyCode(code))
-                    }
-                    check(
-                        device.waitCondition {
-                            findObject(editText(true).focused(true))?.text?.endsWith("@wee") == true
-                        },
-                    ) {
-                        "Expected query at the end of the bound draft"
-                    }
-                    val detail =
-                        app.getString(R.string.inline_reference_artifact) + " · Project chat"
-                    val option =
-                        app.getString(R.string.composer_mention_resource_item, title, detail)
-                    if (computer == title) {
-                        desc(
-                            app.getString(
-                                R.string.composer_mention_resource_item,
-                                title,
-                                app.getString(R.string.inline_reference_computer),
-                            ),
-                        )
-                    }
-                    check(
-                        device.waitCondition {
-                            val row = findObject(app.pkgDesc(option))
-                            row != null && row.visibleBounds.height() >= 96
-                        },
-                    ) {
-                        "Artifact choice must have a full touch target"
-                    }
-                    snap("picker")
-                    desc(option).click()
-                    check(
-                        device.waitCondition {
-                            findObject(editText(true).focused(true))
-                                ?.text
-                                ?.contains(app.getString(R.string.inline_reference_artifact)) ==
-                                true
-                        },
-                    ) {
-                        "Expected focused editor with the selected artifact"
-                    }
-                    awaitIme(scenario, true)
-                    val send = app.pkgDesc(UiR.string.composer_send).clickable(true).enabled(true)
-                    checkNotNull(device.waitObject(send))
-                    check(fixture.inputs.isEmpty())
-                    snap("edit")
-                    checkNotNull(device.waitObject(send)).click()
-                    check(device.waitCondition { fixture.inputs.isNotEmpty() })
-                    val sent = fixture.inputs.values.single()
-                    val parts =
-                        sent.getValue("userMessage").jsonObject.getValue("parts").jsonArray.map {
-                            it.jsonObject
-                        }
-                    check(
-                        parts
-                            .single { it.stringField("type") == "remote_device" }
-                            .stringField("deviceId") == MentionDeviceId,
-                    )
-                    check(
-                        parts
-                            .single { it.stringField("type") == "artifact" }
-                            .stringField("artifactId") == MentionArtifactId,
-                    )
-                    if (scenario.isImeVisible()) {
-                        check(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
-                        awaitIme(scenario, false)
-                    }
-                    checkNotNull(
-                        device.waitObject(
-                            app.pkgSelector()
-                                .textContains(app.getString(R.string.inline_reference_artifact)),
-                        ),
-                    )
-                    snap("sent")
                 }
             }
         }

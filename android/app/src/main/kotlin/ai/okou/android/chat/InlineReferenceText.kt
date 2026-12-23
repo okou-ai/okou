@@ -62,6 +62,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -70,7 +71,16 @@ import java.text.BreakIterator
 
 // Keep the same 16/24sp paragraph metrics before, during and after inserting a reference.
 internal val Typography.userMessageBody: TextStyle
-    get() = bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp)
+    get() =
+        bodyLarge.copy(
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+            lineHeightStyle =
+                LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.None,
+                ),
+        )
 
 internal enum class ReferenceKind(@StringRes val label: Int, @DrawableRes val icon: Int) {
     Chat(R.string.inline_reference_chat, UiR.drawable.okou_ic_chat_bubble),
