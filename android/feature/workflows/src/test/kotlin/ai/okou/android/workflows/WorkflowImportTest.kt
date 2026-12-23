@@ -4,6 +4,7 @@ import ai.okou.android.api.generated.workflows.CreateSkillImportSessionRequestPr
 import ai.okou.android.api.generated.workflows.SkillImportSession
 import ai.okou.android.api.generated.workflows.SkillImportSessionLimits
 import ai.okou.android.api.generated.workflows.WorkflowSummary
+import ai.okou.android.api.httpError
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
