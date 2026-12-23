@@ -162,29 +162,54 @@ final class ComputerViewerTests: XCTestCase {
     }
   }
 
-  func testViewOnlyBlocksAllInputAndShortcutButtonsReleaseBothKeys() async throws {
+  func testShortcutTargetAndLocalExceptionsRoutePhysicalKeys() {
+    let local = ViewerShortcutRouting(target: .local, sendTab: true, sendSpace: true)
+    XCTAssertFalse(local.requiresCapture)
+    XCTAssertNil(local.shortcut(for: 48))
+    XCTAssertNil(local.shortcut(for: 49))
+
+    let remote = ViewerShortcutRouting(target: .remote, sendTab: true, sendSpace: true)
+    XCTAssertEqual(remote.shortcut(for: 48), .switchApp)
+    XCTAssertEqual(remote.shortcut(for: 49), .spotlight)
+    XCTAssertNil(remote.shortcut(for: 12))  // Q
+    XCTAssertNil(remote.shortcut(for: 13))  // W
+
+    let keepTab = ViewerShortcutRouting(target: .remote, sendTab: false, sendSpace: true)
+    XCTAssertTrue(keepTab.requiresCapture)
+    XCTAssertNil(keepTab.shortcut(for: 48))
+    XCTAssertEqual(keepTab.shortcut(for: 49), .spotlight)
+    let keepSpace = ViewerShortcutRouting(target: .remote, sendTab: true, sendSpace: false)
+    XCTAssertTrue(keepSpace.requiresCapture)
+    XCTAssertEqual(keepSpace.shortcut(for: 48), .switchApp)
+    XCTAssertNil(keepSpace.shortcut(for: 49))
+
+    let keepBoth = ViewerShortcutRouting(target: .remote, sendTab: false, sendSpace: false)
+    XCTAssertFalse(keepBoth.requiresCapture)
+  }
+
+  func testViewOnlyBlocksInputAndSuspendingReleasesHeldShortcut() async throws {
     let wire = Wire()
     let input = viewer(wire, control: false)
     input.present()
     input.key(65, down: true)
     input.pointer(x: 10, y: 20, buttons: 1, move: false)
     input.scroll(x: 10, y: 20, dx: 1, dy: 5)
-    input.shortcut(.spotlight)
     input.acknowledge()
     input.control(true)
-    input.shortcut(try XCTUnwrap(ViewerShortcut(keyCode: 48)))
-    input.shortcut(try XCTUnwrap(ViewerShortcut(keyCode: 49)))
-    XCTAssertNil(ViewerShortcut(keyCode: 12))
+    let routing = ViewerShortcutRouting(target: .remote, sendTab: true, sendSpace: true)
+    let tab = try XCTUnwrap(routing.shortcut(for: 48))
+    input.key(0xffeb, down: true)
+    input.key(tab.rawValue, down: true)
+    await input.flush()
+    input.release()
     await input.flush()
     let result = await wire.output
-    let command = Data([2, 1, 0, 0, 255, 235])
-    let release = Data([2, 0, 0, 0, 255, 235])
     XCTAssertEqual(
       result,
       [
         Data([0]),
-        command + Data([2, 1, 0, 0, 255, 9, 2, 0, 0, 0, 255, 9]) + release,
-        command + Data([2, 1, 0, 0, 0, 32, 2, 0, 0, 0, 0, 32]) + release,
+        Data([2, 1, 0, 0, 255, 235]), Data([2, 1, 0, 0, 255, 9]),
+        Data([2, 0, 0, 0, 255, 9, 2, 0, 0, 0, 255, 235]),
       ])
   }
 
@@ -197,7 +222,7 @@ final class ComputerViewerTests: XCTestCase {
     input.pointer(x: 3, y: 4, buttons: 1, move: true)
     input.pointer(x: 4, y: 5, buttons: 1, move: true)
     await input.flush()
-    input.shortcut(.spotlight)
+    input.key(0x20, down: true)
     input.acknowledge()
     input.control(false)
     input.control(true)
@@ -230,7 +255,7 @@ final class ComputerViewerTests: XCTestCase {
     input.release()
     input.present()
     XCTAssertFalse(input.controlling)
-    input.shortcut(.spotlight)
+    input.key(0x20, down: true)
     _ = try input.configure(catalog(1, 0, 1))
     XCTAssertTrue(input.selecting)
     _ = try input.configure(catalog(2, 1, 2))

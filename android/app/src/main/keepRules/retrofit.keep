@@ -6,6 +6,7 @@
 -keep,allowobfuscation class ai.okou.android.api.generated.AbortChatMultipartUploadResult
 -keep,allowobfuscation class ai.okou.android.api.generated.artifacts.ArtifactDeleted
 -keep,allowobfuscation class ai.okou.android.api.generated.browser.BrowserAuthorizationResult
+-keep,allowobfuscation class ai.okou.android.api.generated.remotedevices.NodeHostStopResponse
 -keep,allowobfuscation class ai.okou.android.api.generated.settings.CancelClaudeAccountAuthResult
 -keep,allowobfuscation class ai.okou.android.api.generated.settings.CancelCodexAccountAuthResult
 -keep,allowobfuscation class ai.okou.android.api.generated.settings.CancelGoogleAiAccountAuthResult

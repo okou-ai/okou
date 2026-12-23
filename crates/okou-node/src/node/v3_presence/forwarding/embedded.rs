@@ -105,7 +105,9 @@ async fn event(host: &mut Host) -> HostEvent {
     timeout(WAIT, async {
         loop {
             match host.next_event().await.unwrap() {
-                HostEvent::AddressChanged | HostEvent::AccessChanged => continue,
+                HostEvent::AddressChanged
+                | HostEvent::AccessChanged
+                | HostEvent::ActiveSessions(_) => continue,
                 event => return event,
             }
         }
@@ -413,4 +415,35 @@ async fn only_the_installed_connector_can_accept_a_numeric_target() {
         timeout(WAIT, socket.read(&mut [0])).await.unwrap().unwrap(),
         0
     );
+}
+
+#[tokio::test]
+async fn emits_active_sessions_on_connect_and_disconnect() {
+    let mut phone = Phone::start(Handlers::default()).await;
+    let ticket = phone.ticket(json!({}));
+    let session = phone.connect(&ticket, 0).await.unwrap();
+    let count = timeout(WAIT, async {
+        loop {
+            if let HostEvent::ActiveSessions(n) = phone.host.next_event().await.unwrap() {
+                break n;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(count, 1);
+
+    session.connection().close(VarInt::from_u32(0), b"done");
+    drop(session);
+    let count = timeout(WAIT, async {
+        loop {
+            if let HostEvent::ActiveSessions(n) = phone.host.next_event().await.unwrap() {
+                break n;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(count, 0);
+    phone.host.shutdown().await;
 }

@@ -17,7 +17,6 @@ import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.artifacts.resourceHistory
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatModelSubtitle
-import ai.okou.android.chat.ComposerWorkflowCatalog
 import ai.okou.android.chat.ComposerWorkflowPickerContent
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
@@ -52,6 +51,7 @@ import ai.okou.android.state.rememberChatSearchHost
 import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowService
 import ai.okou.android.workflows.WorkflowDirectorySkeleton
+import ai.okou.android.workflows.WorkflowRepository
 import android.os.Looper
 import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
@@ -99,6 +99,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -429,7 +430,7 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
     @Test
     fun composerWorkflowPickerRetainsQuerySnapshotThroughCompositionRangeChanges() {
         val alpha = ComposerWorkflow("alpha", "deploy-alpha", "Alpha workflow", null)
-        val beta = ComposerWorkflow("beta", "deploy-beta", "Beta workflow", null)
+        val updated = alpha.copy(displayName = "Updated workflow")
         val unrelated = ComposerWorkflow("other", "aaa-triage", "Other workflow", null)
         val currentRows = AtomicReference(listOf(unrelated, alpha))
         val job = SupervisorJob()
@@ -437,7 +438,7 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
         val ime = TestImeController()
         try {
             val catalog =
-                ComposerWorkflowCatalog(
+                WorkflowRepository(
                     service =
                         object : ComposerWorkflowService {
                             override suspend fun composerWorkflows(): List<ComposerWorkflow> =
@@ -483,43 +484,47 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
             compose.waitUntil(5_000) { ime.connection != null }
 
             ime.runConnection { commitText("deploy", 1) }
-            waitExists(hasText("/deploy-alpha"), 5_000)
-            text("/aaa-triage").assertDoesNotExist()
+            waitGone(hasText("/aaa-triage"), 5_000)
+            text("/deploy-alpha").assertIsDisplayed()
+            text("Alpha workflow").assertIsDisplayed()
 
             ime.runConnection { setComposingText("xyz", 1) }
             compose.waitForIdle()
             awaitCatalogIdle()
             compose.runOnIdle {
-                currentRows.set(listOf(unrelated, beta))
+                // Removing another command must not reset the committed result during composition.
+                currentRows.set(listOf(updated))
                 catalog.refresh()
             }
-            awaitCatalogIdle { catalog.state.value.snapshot?.workflows == listOf(unrelated, beta) }
+            awaitCatalogIdle { catalog.state.value.snapshot?.workflows == listOf(updated) }
             text("/deploy-alpha").assertIsDisplayed()
-            text("/deploy-beta").assertDoesNotExist()
+            text("Alpha workflow").assertIsDisplayed()
+            text("Updated workflow").assertDoesNotExist()
 
             compose.runOnIdle { remountGeneration++ }
             awaitCatalogIdle {
-                compose.onAllNodes(hasText("/deploy-beta")).fetchSemanticsNodes().size == 1
+                compose.onAllNodes(hasText("Updated workflow")).fetchSemanticsNodes().size == 1
             }
-            text("/aaa-triage").assertDoesNotExist()
+            text("Alpha workflow").assertDoesNotExist()
+            tag("composer-workflow-search").assertTextContains("deploy")
 
             tag("composer-workflow-search").performTouchInput { click() }.assertIsFocused()
             compose.waitUntil(5_000) { ime.connection != null }
             val remountedConnection = checkNotNull(ime.connection)
-            val gamma = ComposerWorkflow("gamma", "deploy-gamma", "Gamma workflow", null)
+            val latest = alpha.copy(displayName = "Latest workflow")
             compose.runOnIdle { assertTrue(remountedConnection.setComposingRegion(0, 6)) }
             awaitCatalogIdle()
             compose.runOnIdle {
-                currentRows.set(listOf(unrelated, gamma))
+                currentRows.set(listOf(unrelated, latest))
                 catalog.refresh()
             }
             awaitCatalogIdle {
-                catalog.state.value.snapshot?.workflows == listOf(unrelated, gamma)
+                catalog.state.value.snapshot?.workflows == listOf(unrelated, latest)
             }
-            text("/deploy-beta").assertIsDisplayed()
-            text("/deploy-gamma").assertDoesNotExist()
+            text("Updated workflow").assertIsDisplayed()
+            text("Latest workflow").assertDoesNotExist()
             compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }
-            waitExists(hasText("/deploy-gamma"), 5_000)
+            waitExists(hasText("Latest workflow"), 5_000)
         } finally {
             scope.cancel()
         }

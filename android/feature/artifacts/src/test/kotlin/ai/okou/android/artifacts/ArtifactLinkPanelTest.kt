@@ -8,6 +8,7 @@ import ai.okou.android.state.rememberArtifactPageState
 import android.os.Build
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
@@ -26,9 +27,6 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
@@ -47,7 +45,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -69,41 +66,27 @@ class ArtifactLinkPanelTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w320dp-h800dp")
+    @Config(qualifiers = "en-rUS-w320dp-h800dp", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun largeTextRevealsTheWorkspaceChoiceWithoutMovingSaveOffScreen() {
-        val scale = RuntimeEnvironment.getFontScale()
-        try {
-            RuntimeEnvironment.setFontScale(2f)
-            compose.activityRule.scenario.recreate()
-            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
-            ArtifactsTestApi().use { api ->
-                val id = "10000000-1000-4000-8000-000000000006"
-                val address = "https://app.okou.ai/artifacts/launch.md"
-                api.onVisibility(id) {
-                    filePolicy(id, "organization", "viewer", address, address, api.workspaceId)
-                }
-                setLinkControls(id, ArtifactLinkSource.File(id), "Release checklist", model(api))
-                compose.onNodeWithContentDescription("More actions").performClick()
-                compose.waitUntil(5_000) {
-                    compose.onAllNodes(hasText("Manage access")).fetchSemanticsNodes().isNotEmpty()
-                }
-                compose.onNodeWithText("Manage access").performClick()
-                compose
-                    .onNodeWithText("Workspace members and invited people")
-                    .assertIsSelected()
-                    .assertIsDisplayed()
-                val save = compose.onNodeWithText("Save")
-                save.assertIsDisplayed().assertIsNotEnabled()
-                compose
-                    .onNodeWithText("Editor")
-                    .performScrollTo()
-                    .assertIsDisplayed()
-                    .performClick()
-                save.assertIsDisplayed().assertIsEnabled()
+        assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
+        ArtifactsTestApi().use { api ->
+            val id = "10000000-1000-4000-8000-000000000006"
+            val address = "https://app.okou.ai/artifacts/launch.md"
+            api.onVisibility(id) {
+                filePolicy(id, "organization", "viewer", address, address, api.workspaceId)
             }
-        } finally {
-            RuntimeEnvironment.setFontScale(scale)
+            setLinkControls(id, ArtifactLinkSource.File(id), "Release checklist", model(api))
+            openOverflow("Manage access")
+            compose.text("Manage access").performClick()
+            compose
+                .text("Workspace members and invited people")
+                .assertIsSelected()
+                .assertIsDisplayed()
+            val save = compose.text("Save")
+            save.assertIsDisplayed().assertIsNotEnabled()
+            compose.text("Editor").performScrollTo().assertIsDisplayed().performClick()
+            save.assertIsDisplayed().assertIsEnabled()
         }
     }
 
@@ -111,32 +94,21 @@ class ArtifactLinkPanelTest {
     @Config(sdk = [32, 35])
     fun privateWebsiteCopyDismissesTheSharePanelOnlyOnSuccess() {
         ArtifactsTestApi().use { api ->
-            val id = "10000000-1000-4000-8000-000000000003"
-            val siteAddress = "https://fixture.okou.app/"
             val confirmedAddress = "https://launch.example.com/"
-            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(id) }
-            api.onVisibility(id) {
-                sitePolicy(id, "private", role = null, confirmedAddress, api.workspaceId)
-            }
             val clipboard = ArtifactsTestClipboard()
-            val source = ArtifactLinkSource.Website(siteAddress.toHttpUrl(), id, artifactId = id)
-            setLinkControls(
-                id,
-                source,
-                "Launch site",
-                model(api),
-                clipboard = clipboard,
-                withFeedback = true,
+            setupPrivateWebsite(
+                api,
+                "10000000-1000-4000-8000-000000000003",
+                clipboard,
+                confirmedAddress,
             )
-            compose.onNodeWithContentDescription("More actions").performClick()
-            compose.onNodeWithText("Share link").performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodes(hasText(confirmedAddress)).fetchSemanticsNodes().isNotEmpty()
-            }
-            val panel = compose.onNodeWithTag("artifact_share_link_panel")
-            val copy = compose.onNodeWithText("Copy link")
+            openOverflow()
+            compose.text("Share link").performClick()
+            compose.awaitText(confirmedAddress)
+            val panel = compose.tag("artifact_share_link_panel")
+            val copy = compose.text("Copy link")
             val buttonBounds = copy.getUnclippedBoundsInRoot()
-            val error = compose.onNodeWithText("Couldn’t copy link.")
+            val error = compose.text("Couldn’t copy link.")
 
             compose.runOnIdle { clipboard.rejection = CancellationException("Copy cancelled") }
             copy.performClick()
@@ -149,8 +121,8 @@ class ArtifactLinkPanelTest {
             copy.performClick()
             panel.assertIsDisplayed()
             error.assertIsDisplayed()
-            compose.onNodeWithText(confirmedAddress).assertIsDisplayed()
-            compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
+            compose.text(confirmedAddress).assertIsDisplayed()
+            compose.tag("artifact_action_feedback").assertDoesNotExist()
             assertEquals(buttonBounds, copy.getUnclippedBoundsInRoot())
             assertNull(runBlocking { clipboard.getClipEntry() })
 
@@ -159,8 +131,7 @@ class ArtifactLinkPanelTest {
             panel.assertDoesNotExist()
             val copied = runBlocking { clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text }
             assertEquals(confirmedAddress, copied?.toString())
-            val confirmation =
-                compose.onNodeWithText("Link copied. Only you and invited people can open it.")
+            val confirmation = compose.text("Link copied. Only you and invited people can open it.")
             if (Build.VERSION.SDK_INT == 32) confirmation.assertIsDisplayed()
             else confirmation.assertDoesNotExist()
         }
@@ -180,22 +151,13 @@ class ArtifactLinkPanelTest {
                     ArtifactActionFeedback(export.snackbar)
                 }
             }
-            val browserError =
-                compose.onNodeWithText(compose.activity.getString(UiR.string.browser_unavailable))
-            val copyError =
-                compose.onNodeWithText(
-                    compose.activity.getString(UiR.string.okou_link_copy_failed),
-                )
-            val copySuccess =
-                compose.onNodeWithText(
-                    compose.activity.getString(UiR.string.okou_link_copied),
-                )
+            val browserError = textRes(UiR.string.browser_unavailable)
+            val copyError = textRes(UiR.string.okou_link_copy_failed)
+            val copySuccess = textRes(UiR.string.okou_link_copied)
 
             compose.runOnIdle {
                 export.onBrowserLaunchFailure()
-                export.onLinkCopyFeedback(
-                    CopyFeedbackNotice(UiR.string.okou_link_copied),
-                )
+                export.onLinkCopyFeedback(CopyFeedbackNotice(UiR.string.okou_link_copied))
             }
             browserError.assertIsDisplayed()
             copySuccess.assertDoesNotExist()
@@ -218,13 +180,6 @@ class ArtifactLinkPanelTest {
     @Test
     fun openingSharePanelCancelsAPendingOverflowCopy() {
         ArtifactsTestApi().use { api ->
-            val id = "10000000-1000-4000-8000-000000000005"
-            val siteAddress = "https://fixture.okou.app/"
-            val confirmedAddress = "https://launch.example.com/"
-            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(id) }
-            api.onVisibility(id) {
-                sitePolicy(id, "private", role = null, confirmedAddress, api.workspaceId)
-            }
             val started = CompletableDeferred<Unit>()
             val cancelled = CompletableDeferred<Unit>()
             val clipboard =
@@ -240,27 +195,16 @@ class ArtifactLinkPanelTest {
                         }
                     }
                 }
-            val source = ArtifactLinkSource.Website(siteAddress.toHttpUrl(), id, artifactId = id)
-            setLinkControls(
-                id,
-                source,
-                "Launch site",
-                model(api),
-                clipboard = clipboard,
-                withFeedback = true,
-            )
-            compose.onNodeWithContentDescription("More actions").performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodes(hasText("Copy link")).fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithText("Copy link").performClick()
+            setupPrivateWebsite(api, "10000000-1000-4000-8000-000000000005", clipboard)
+            openOverflow("Copy link")
+            compose.text("Copy link").performClick()
             compose.waitUntil(5_000) { started.isCompleted }
 
-            compose.onNodeWithContentDescription("More actions").performClick()
-            compose.onNodeWithText("Share link").performClick()
+            openOverflow()
+            compose.text("Share link").performClick()
             compose.waitUntil(5_000) { cancelled.isCompleted }
-            compose.onNodeWithTag("artifact_share_link_panel").assertIsDisplayed()
-            compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
+            compose.tag("artifact_share_link_panel").assertIsDisplayed()
+            compose.tag("artifact_action_feedback").assertDoesNotExist()
         }
     }
 
@@ -288,14 +232,11 @@ class ArtifactLinkPanelTest {
 
             compose.runOnIdle { interactive = true }
             compose.waitForIdle()
-            awaitMainIdle {
-                reads.get() == 1 &&
-                    model.linkEditor(ArtifactLinkSource.File(id)).state.value.usable != null
-            }
+            awaitLinkLoaded(model, id, reads)
             compose.waitForIdle()
-            compose.onNodeWithContentDescription("More actions").performClick()
-            compose.onNodeWithText("Copy link").assertIsDisplayed()
-            compose.onNodeWithText("Checking access…").assertDoesNotExist()
+            openOverflow()
+            compose.text("Copy link").assertIsDisplayed()
+            compose.text("Checking access…").assertDoesNotExist()
             assertEquals(1, reads.get())
         }
     }
@@ -327,25 +268,58 @@ class ArtifactLinkPanelTest {
             }
             val model = model(api)
             setLinkControls(id, ArtifactLinkSource.File(id), "Release checklist", model)
-            awaitMainIdle {
-                reads.get() == 1 &&
-                    model.linkEditor(ArtifactLinkSource.File(id)).state.value.usable != null
-            }
+            awaitLinkLoaded(model, id, reads)
 
             compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
             compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
             compose.waitForIdle()
 
-            compose.onNodeWithContentDescription("More actions").performClick()
-            compose.onNodeWithText("Copy link").assertIsDisplayed()
-            compose.onNodeWithText("Checking access…").assertDoesNotExist()
+            openOverflow()
+            compose.text("Copy link").assertIsDisplayed()
+            compose.text("Checking access…").assertDoesNotExist()
             awaitMainIdle {
                 reads.get() == 2 &&
                     compose.onAllNodes(hasText("Share link")).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Share link").assertIsDisplayed()
+            compose.text("Share link").assertIsDisplayed()
         }
     }
+
+    private fun setupPrivateWebsite(
+        api: ArtifactsTestApi,
+        id: String,
+        clipboard: Clipboard,
+        confirmedAddress: String = "https://launch.example.com/",
+    ) {
+        api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(id) }
+        api.onVisibility(id) {
+            sitePolicy(id, "private", role = null, confirmedAddress, api.workspaceId)
+        }
+        val source =
+            ArtifactLinkSource.Website("https://fixture.okou.app/".toHttpUrl(), id, artifactId = id)
+        setLinkControls(
+            id,
+            source,
+            "Launch site",
+            model(api),
+            clipboard = clipboard,
+            withFeedback = true,
+        )
+    }
+
+    private fun openOverflow(awaitLabel: String? = null) {
+        compose.desc("More actions").performClick()
+        if (awaitLabel != null) compose.awaitText(awaitLabel)
+    }
+
+    private fun awaitLinkLoaded(model: ArtifactCatalogModel, id: String, reads: AtomicInteger) {
+        awaitMainIdle {
+            reads.get() == 1 &&
+                model.linkEditor(ArtifactLinkSource.File(id)).state.value.usable != null
+        }
+    }
+
+    private fun textRes(@StringRes id: Int) = compose.text(compose.str(id))
 
     private fun setLinkControls(
         id: String,
@@ -357,34 +331,38 @@ class ArtifactLinkPanelTest {
         withFeedback: Boolean = false,
     ) {
         compose.setContent {
-            val provided = buildList {
-                if (clipboard != null) add(LocalClipboard provides clipboard)
-                if (interactive != null) add(LocalDestinationInteractive provides interactive())
-            }
-            CompositionLocalProvider(*provided.toTypedArray()) {
+            CompositionLocalProvider(
+                LocalClipboard provides (clipboard ?: LocalClipboard.current),
+                LocalDestinationInteractive provides
+                    (interactive?.invoke() ?: LocalDestinationInteractive.current),
+            ) {
                 OkouTheme(dark = false) {
-                    if (withFeedback) {
-                        val page = rememberArtifactPageState()
-                        val save = rememberArtifactSaveLauncher(model, page)
-                        val export = rememberArtifactExportControls(model, page, id, save, null)
-                        Box(Modifier.fillMaxSize()) {
-                            ArtifactLinkControls(
-                                id,
-                                source,
-                                title,
+                    val export =
+                        if (withFeedback) {
+                            val page = rememberArtifactPageState()
+                            rememberArtifactExportControls(
                                 model,
-                                export.onLinkCopyFeedback,
-                            ) {
-                                ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
-                            }
+                                page,
+                                id,
+                                rememberArtifactSaveLauncher(model, page),
+                                null,
+                            )
+                        } else null
+                    Box(Modifier.fillMaxSize()) {
+                        ArtifactLinkControls(
+                            id,
+                            source,
+                            title,
+                            model,
+                            export?.onLinkCopyFeedback ?: {},
+                        ) {
+                            ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
+                        }
+                        if (export != null) {
                             ArtifactActionFeedback(
                                 export.snackbar,
                                 Modifier.align(Alignment.BottomCenter),
                             )
-                        }
-                    } else {
-                        ArtifactLinkControls(id, source, title, model, {}) {
-                            ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
                         }
                     }
                 }

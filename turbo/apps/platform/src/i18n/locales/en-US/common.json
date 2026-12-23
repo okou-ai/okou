@@ -1982,6 +1982,10 @@
       "title": "Read Gmail attachments?",
       "unavailable": "Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total)."
     },
+    "holidayTemplates": {
+      "empty": "Holiday templates are coming soon. You can describe your website below to get started.",
+      "title": "Holiday templates"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Checked in",
@@ -2091,6 +2095,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Allow and continue",
+      "attachmentsFailed": "Couldn’t load the attachments. Try again or open the message in Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} bounced",
         "bouncedCount_other": "{{count}} bounced",
@@ -2145,6 +2151,9 @@
       "bounceShowLess": "Show less",
       "cc": "cc",
       "closeDetails": "Close email details",
+      "connectedAccountNotice": "{{email}} will stay connected to Okou after you allow access.",
+      "connectForAttachment": "I can’t open “{{filename}}” yet. Can I access Gmail to load it for you?",
+      "connectForAttachments": "I can’t see which files are attached to this email yet. Can I check Gmail for you?",
       "deleted": "This draft was deleted.",
       "deletedEmail": "Deleted email: {{subject}}",
       "details": "Email details",
@@ -2157,6 +2166,7 @@
       "gmailTrashDescription": "Google will ask before moving each Gmail draft to Trash. Other selected drafts will be deleted.",
       "gmailTrashed": "Moved to Trash",
       "gmailTrashUnknown": "Check Gmail to see whether this draft moved to Trash. Do not retry.",
+      "loadAttachments": "Load attachments",
       "loadFailed": "Couldn’t load draft",
       "loadingDetails": "Loading email details",
       "manager": {
@@ -2195,6 +2205,7 @@
         "title": "Emails"
       },
       "needReconnect": "Need reconnect",
+      "noAttachments": "No attachments",
       "noMessage": "(No message)",
       "noRecipient": "No recipient",
       "noSubject": "(No subject)",
@@ -4743,6 +4754,17 @@
         "title": "Choose a format (optional)",
         "tooLong": "Shorten your task to choose another format."
       },
+      "passkey": {
+        "added": "Passkey added",
+        "addedCopy": "You can use it next time you’re asked to verify your identity.",
+        "copy": "Your admin requires you to verify your identity before sensitive actions like granting access. With a passkey, you can use Face ID, your fingerprint, or your device PIN.",
+        "error": "We couldn’t set up your passkey. Try again or choose Maybe later.",
+        "later": "Maybe later",
+        "mobileCopy": "Your admin requires verification for sensitive actions. A passkey lets you use Face ID, your fingerprint, or your PIN.",
+        "privacy": "Your biometric data stays on your device.",
+        "setup": "Set up a passkey",
+        "title": "Verify with a passkey"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} characters (including output instructions)",
         "connectorsDescription": "Connect your apps to help Okou understand your work.",
@@ -5706,6 +5728,12 @@
         "codexGroup": "Your ChatGPT plan",
         "codexPlans": "Plus, Pro or Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "Account",
+          "plan": "Plan",
+          "remaining": "Remaining",
+          "resets": "Resets"
+        },
         "connect": "Connect",
         "connectAccount": "Connect account",
         "creditsBalance": "{{value}} {{provider}} credits",

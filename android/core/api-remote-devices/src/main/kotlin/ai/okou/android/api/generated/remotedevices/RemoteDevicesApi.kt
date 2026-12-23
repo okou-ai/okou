@@ -92,6 +92,39 @@ interface RemoteDevicesApi {
         @Header("Authorization") token: String,
         @Path("hostId") `pathHostId`: String,
     ): Response<ComputerUseHostStatus>
+
+    @GET("/api/node-tunnel/keys") suspend fun `nodeTunnelKeys`(): Response<NodeTunnelKeys>
+
+    @POST("/api/node-tunnel/v3/register")
+    suspend fun `registerNodeHost`(
+        @Header("Authorization") token: String,
+        @Body body: RegisterNodeHostRequest,
+    ): Response<NodeHostRegistration>
+
+    @POST("/api/node-tunnel/v3/state")
+    suspend fun `syncNodeHostState`(
+        @Header("Authorization") token: String,
+        @Body body: SyncNodeHostStateRequest,
+    ): Response<NodeHostState>
+
+    @POST("/api/node-tunnel/v3/realtime-token")
+    suspend fun `nodeHostRealtimeToken`(
+        @Header("Authorization") token: String,
+        @Body body: NodeHostGenerationRequest,
+    ): Response<NodeHostRealtimeToken>
+
+    @POST("/api/computer-use/hosts/{hostId}/v3-access")
+    suspend fun `nodeHostV3Access`(
+        @Header("Authorization") token: String,
+        @Path("hostId") `pathHostId`: String,
+        @Body body: NodeHostV3AccessRequest,
+    ): Response<NodeHostV3Access>
+
+    @POST("/api/node-tunnel/v3/unregister")
+    suspend fun `unregisterNodeHost`(
+        @Header("Authorization") token: String,
+        @Body body: NodeHostGenerationRequest,
+    ): Response<NodeHostStopResponse>
 }
 
 suspend fun RemoteDevicesApi.`connectComputer`(

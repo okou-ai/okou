@@ -11,6 +11,7 @@ export enum FeatureSwitchKey {
   ArtifactUploadFormat = "_artifactUploadFormat",
   TemplateUsage = "_templateUsage",
   ComposerImageCategories = "composerImageCategories",
+  HolidayTemplates = "holidayTemplates",
   ComposerWebsiteCategories = "composerWebsiteCategories",
   IosComputerMentions = "iosComputerMentions",
   IosComposerComputers = "iosComposerComputers",

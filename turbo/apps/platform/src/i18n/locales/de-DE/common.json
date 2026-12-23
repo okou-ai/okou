@@ -1982,6 +1982,10 @@
       "title": "Gmail-Anhänge lesen?",
       "unavailable": "Abruf fehlgeschlagen. Prüfe Gmail-Konto, Absender, Dateinamen und Größe (insgesamt max. 25 MB)."
     },
+    "holidayTemplates": {
+      "empty": "Festtagsvorlagen sind bald verfügbar. Beschreibe unten deine Website, um loszulegen.",
+      "title": "Festtagsvorlagen"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Eingecheckt",
@@ -2091,6 +2095,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Zugriff erlauben und weiter",
+      "attachmentsFailed": "Anhänge konnten nicht geladen werden. Versuche es erneut oder öffne die Nachricht in Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} unzustellbar",
         "bouncedCount_other": "{{count}} unzustellbar",
@@ -2145,6 +2151,9 @@
       "bounceShowLess": "Weniger anzeigen",
       "cc": "CC",
       "closeDetails": "E-Mail-Details schließen",
+      "connectedAccountNotice": "Wenn du zustimmst, bleibt {{email}} mit Okou verbunden.",
+      "connectForAttachment": "Ich kann „{{filename}}“ noch nicht öffnen. Darf ich die Datei für dich aus Gmail laden?",
+      "connectForAttachments": "Ich kann noch nicht sehen, welche Dateien an dieser E-Mail hängen. Darf ich in Gmail nachsehen?",
       "deleted": "Dieser Entwurf wurde gelöscht.",
       "deletedEmail": "Gelöschte E-Mail: {{subject}}",
       "details": "E-Mail-Details",
@@ -2157,6 +2166,7 @@
       "gmailTrashDescription": "Google fragt vor dem Verschieben jedes Gmail-Entwurfs in den Papierkorb nach. Andere ausgewählte Entwürfe werden gelöscht.",
       "gmailTrashed": "In den Papierkorb verschoben",
       "gmailTrashUnknown": "Prüfe in Gmail, ob der Entwurf im Papierkorb ist. Nicht erneut versuchen.",
+      "loadAttachments": "Anhänge laden",
       "loadFailed": "Entwurf konnte nicht geladen werden",
       "loadingDetails": "E-Mail-Details werden geladen",
       "manager": {
@@ -2195,6 +2205,7 @@
         "title": "E-Mails"
       },
       "needReconnect": "Erneute Verbindung erforderlich",
+      "noAttachments": "Keine Anhänge",
       "noMessage": "(Keine Nachricht)",
       "noRecipient": "Kein Empfänger",
       "noSubject": "(Kein Betreff)",
@@ -4492,7 +4503,7 @@
         "industry": "Bereich wählen",
         "ready": "Deine erste Aufgabe",
         "skills": "Skills importieren",
-        "sources": "Arbeit verbinden"
+        "sources": "Ein Tool verbinden"
       },
       "experience": {
         "copy": "Starte direkt mit Okou oder verbinde dein bestehendes Codex- oder Claude-Code-Abo.",
@@ -4743,6 +4754,17 @@
         "title": "Format wählen (optional)",
         "tooLong": "Kürze deine Aufgabe, um ein anderes Format zu wählen."
       },
+      "passkey": {
+        "added": "Passkey hinzugefügt",
+        "addedCopy": "Bei der nächsten Identitätsprüfung kannst du deinen Passkey verwenden.",
+        "copy": "Dein Admin verlangt eine Identitätsprüfung vor sensiblen Aktionen wie der Vergabe von Zugriffsrechten. Mit einem Passkey kannst du dafür Face ID, deinen Fingerabdruck oder deine Geräte-PIN verwenden.",
+        "error": "Der Passkey konnte nicht eingerichtet werden. Versuche es erneut oder wähle „Vielleicht später“.",
+        "later": "Vielleicht später",
+        "mobileCopy": "Dein Admin verlangt eine Identitätsprüfung vor sensiblen Aktionen. Mit einem Passkey kannst du Face ID, deinen Fingerabdruck oder deine PIN nutzen.",
+        "privacy": "Deine biometrischen Daten bleiben auf deinem Gerät.",
+        "setup": "Passkey einrichten",
+        "title": "Mit Passkey bestätigen"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} Zeichen (einschließlich Ausgabeanweisungen)",
         "connectorsDescription": "Verbinde deine Apps, damit Okou deine Arbeit besser versteht.",
@@ -4766,7 +4788,7 @@
             "stayLocalNote": "Chat und Cloud-Sitzungen sehen keine Dateien auf deinem Computer."
           },
           "codex": {
-            "keepOpen": "Lass sie geöffnet, bis deine Skills unten erscheinen",
+            "keepOpen": "Lass Codex geöffnet, bis deine Skills unten erscheinen",
             "openApp": "Öffne die Codex-App und starte einen {{control}}",
             "openAppNote": "Nutze die App auf deinem Computer, damit sie deine Skill-Ordner lesen kann."
           },
@@ -4789,20 +4811,20 @@
         },
         "hideFullPrompt": "Vollständigen Prompt ausblenden",
         "importedCopy": "Als Okou-Workflow importiert.",
-        "importedCount_one": "{{count}} importiert · wartet auf weitere",
-        "importedCount_other": "{{count}} importiert · wartet auf weitere",
+        "importedCount_one": "{{count}} importiert · Warten auf weitere",
+        "importedCount_other": "{{count}} importiert · Warten auf weitere",
         "importedLabel": "Importierte Skills",
         "importedTitle": "Deine Skills sind in Okou",
         "loadingResults": "Importierte Skills werden geladen …",
         "preparing": "Deine Import-Sitzung wird geöffnet…",
-        "promptCopy": "Er liest die Skills auf deinem Rechner und schreibt sie nach Okou.",
+        "promptCopy": "Der Prompt liest die Skills auf deinem Computer aus und importiert sie in Okou.",
         "promptLabel": "Prompt für den Skill-Import",
-        "promptTitle": "Führe das in {{provider}} aus",
+        "promptTitle": "Führe diesen Prompt in {{provider}} aus",
         "resultsError": "Importierte Skills konnten nicht geladen werden.",
         "showFullPrompt": "Vollständigen Prompt anzeigen",
         "startError": "Die Import-Sitzung konnte nicht geöffnet werden.",
         "title": "Bring deine vorhandenen Skills zu Okou",
-        "waiting": "Importierte Skills erscheinen hier, sobald sie ankommen."
+        "waiting": "Hier siehst du importierte Skills."
       },
       "slack": {
         "add": "Zu Slack hinzufügen",
@@ -4826,7 +4848,7 @@
           "skip": "Vorerst überspringen",
           "title": "Ohne verbundenes Tool starten?"
         },
-        "title": "Ein Arbeitstool verbinden"
+        "title": "Ein Tool für die Arbeit verbinden"
       },
       "startingPrompt": {
         "exact": {
@@ -5706,6 +5728,12 @@
         "codexGroup": "Dein ChatGPT-Plan",
         "codexPlans": "Plus, Pro oder Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "Konto",
+          "plan": "Tarif",
+          "remaining": "Verbleibend",
+          "resets": "Zurücksetzungen"
+        },
         "connect": "Verbinden",
         "connectAccount": "Konto verbinden",
         "creditsBalance": "{{value}} {{provider}}-Credits",
@@ -6936,7 +6964,7 @@
     },
     "skillImport": {
       "action": "Skills importieren",
-      "description": "Führe diesen Prompt dort aus, wo deine Skills liegen. Jeder wird zu einem privaten Workflow.",
+      "description": "Führe diesen Prompt in der App aus, in der du deine Skills gespeichert hast. Aus jedem Skill wird ein privater Workflow.",
       "emptyAction": "Aus Claude Code oder Codex importieren",
       "providerLabel": "Importieren aus",
       "source": {

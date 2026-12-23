@@ -20,7 +20,11 @@ workspaces. After changing the switch, bring Desktop back to the foreground
 to refresh it. Turning it off closes the viewer and hides the tab and its
 menu shortcut. Hosting on this Mac is independent of the switch.
 
-After signing in and selecting a workspace, open **Computers** (⌘4) and
+The View menu numbers shortcuts in toolbar order. With Computers visible,
+⌘1–⌘4 open Status, Computers, Logs and Settings. With Computers hidden,
+⌘2 opens Logs and ⌘3 opens Settings.
+
+After signing in and selecting a workspace, open **Computers** (⌘2) and
 select an owned or shared computer. You can connect without going online
 as a host or enabling Screen Recording on this Mac. **View only**
 starts the live preview without sending input. **Take control** enables the
@@ -29,10 +33,13 @@ view-only mode. Disconnect or close the viewer to end the stream. Opening
 a different computer replaces the current session. Terminal opens in the
 browser with the selected connection.
 
-While the viewer has keyboard focus, **System shortcuts** routes ⌘Tab and
-⌘Space individually. Disable either shortcut to keep it local. The toolbar
-buttons can still send each combination once if macOS blocks interception.
-⌘W and ⌘Q stay local. Input is released on focus loss or display changes.
+In the viewer’s **Shortcuts** menu, choose **This Mac** to keep ⌘Tab and
+⌘Space local or **Remote computer** to forward them while controlling a
+focused screen. Forwarding requires Accessibility permission on this Mac.
+Use **Computers → Shortcut exceptions** to keep either shortcut local in
+remote mode. These preferences apply across computers and survive mode
+changes. ⌘W and ⌘Q stay local. Input is released on focus loss, changes to
+shortcut routing, or display changes.
 These actions do not change agent grants or pause or resume a running task.
 
 The viewer uses the bundled node's private iroh mux and a separate single-use

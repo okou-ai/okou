@@ -2,16 +2,12 @@ package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.generated.ApiHeaders
-import ai.okou.android.connectors.PermissionDuration
-import java.nio.ByteBuffer
-import java.nio.charset.CodingErrorAction
 import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal data class ConversationActionContext(
@@ -118,72 +114,21 @@ private fun parseRemoteService(value: String?): RemoteDeviceService? =
         else -> null
     }
 
-private val customConnectorSlugPattern = Regex("^_[a-z0-9][a-z0-9-]{0,60}[a-z0-9]$")
 private val subscriptionResetPath = Regex("^/subscriptions/([^/]+)/reset$")
 private val browserAuthorizationPath =
     Regex("^/browser/authorize/(vm0_browser_authorization_request_[A-Za-z0-9_-]{43})$")
-private val connectorActionPath =
-    Regex("^/connectors/([^/]+)/(authorize|connect|reconnect/([^/]+))$")
-private val connectorAccountActionPath =
-    Regex("^/connectors/accounts/([^/]+)/(select|member-approval)$")
 private val gmailAttachmentPath = Regex("^/chats/([^/]+)$")
 private val browserUserActionPath = Regex("^/browser/actions/([^/]+)$")
 private val browserUserActionTokenPattern = Regex("^vm0_browser_user_action_[A-Za-z0-9_-]{43}$")
-private val permissionExpiresInValues = setOf("1h", "24h", "7d", "always")
-private val permissionBatchAllowedParams =
-    setOf("items", "action", "expiresIn", "threadId", "callbackPrompt", "orgId", "userId")
-private val invalidPercentPattern = Regex("%(?![0-9a-fA-F]{2})")
-private val percentRunPattern = Regex("(?:%[0-9a-fA-F]{2})+")
 private val strictJson = Json { ignoreUnknownKeys = false }
 
-private const val PermissionSinglePath = "/connectors/permissions"
-private const val PermissionBatchPath = "/connectors/permissions/batch"
-private const val MaxPermissionBatchUrlBytes = 8192
-private const val MaxPermissionBatchItems = 20
-private const val MaxPermissionLength = 128
+private const val MaxRemoteBatchUrlBytes = 8192
+private const val MaxRemoteBatchItems = 20
 private const val MaxReasonLength = 500
 private const val MaxBrowserCallbackPromptLength = 200
 
 internal fun mailReviewLink(value: String): MailReviewLink? =
     mailReviewLink(value, BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)
-
-private fun chatActionIdMatches(claimedId: String?, authoritativeId: String): Boolean =
-    isStrictUuid(claimedId) &&
-        isStrictUuid(authoritativeId) &&
-        claimedId!!.lowercase(Locale.ROOT) == authoritativeId.lowercase(Locale.ROOT)
-
-private fun isValidOptionalCallback(url: HttpUrl, context: ConversationActionContext): Boolean {
-    if ("callbackPrompt" !in url.queryParameterNames && "threadId" !in url.queryParameterNames) {
-        return true
-    }
-    val callbackPrompt = url.queryParameter("callbackPrompt")
-    val threadId = url.queryParameter("threadId")
-    return callbackPrompt != null &&
-        callbackPrompt.isNotBlank() &&
-        threadId != null &&
-        chatActionIdMatches(threadId, context.threadId)
-}
-
-private fun isValidRequiredCallback(url: HttpUrl, context: ConversationActionContext): Boolean {
-    val callbackPrompt = url.queryParameter("callbackPrompt")
-    val threadId = url.queryParameter("threadId")
-    return callbackPrompt != null &&
-        callbackPrompt.isNotBlank() &&
-        threadId != null &&
-        chatActionIdMatches(threadId, context.threadId)
-}
-
-private fun isValidMemberOwner(url: HttpUrl, context: ConversationActionContext): Boolean {
-    val orgIds = url.queryParameterValues("orgId")
-    val userIds = url.queryParameterValues("userId")
-    if (orgIds.size != 1 || userIds.size != 1) return false
-    val orgId = orgIds[0] ?: return false
-    val userId = userIds[0] ?: return false
-    if (orgId.isEmpty() || orgId != orgId.trim() || userId.isEmpty() || userId != userId.trim()) {
-        return false
-    }
-    return orgId == context.orgId && userId == context.userId
-}
 
 /**
  * Classifies native conversation actions and keeps malformed, retired, or mismatched claims inert.
@@ -204,8 +149,26 @@ internal fun classifyConversationActionUrl(
     if (isRetiredRemoteAuthorizationUrl(url)) {
         return ConversationActionBlock.Unavailable(value, retiredRemoteAccess = true)
     }
-    val searchUrl = url.withFormQuerySpaces()
     val path = url.encodedPath
+    if (path.startsWith("/connectors/")) {
+        return when (
+            val link =
+                classifyConnectorConversationLink(
+                    value,
+                    url,
+                    webOrigin,
+                    context.threadId,
+                    context.orgId,
+                    context.userId,
+                )
+        ) {
+            is ConnectorConversationRequest -> ConversationActionBlock.Connector(value, link)
+            ConnectorConversationLink.Unavailable -> ConversationActionBlock.Unavailable(value)
+            null -> null
+        }
+    }
+
+    val searchUrl = url.withFormQuerySpaces()
     if (path.startsWith("/browsers/")) {
         val id = path.removePrefix("/browsers/").removeSuffix("/")
         return if (chatActionIdMatches(id, context.threadId))
@@ -241,16 +204,6 @@ internal fun classifyConversationActionUrl(
         val request = parseOptionsRequest(value, url, context.threadId) ?: return invalid
         return ConversationActionBlock.Options(value, request)
     }
-    fun connector(action: ConnectorConversationAction) =
-        ConversationActionBlock.Connector(
-            value,
-            ConnectorConversationRequest(
-                context.threadId.lowercase(Locale.ROOT),
-                searchUrl.queryParameter("callbackPrompt"),
-                action,
-            ),
-        )
-
     subscriptionResetPath.matchEntire(path)?.let { match ->
         val accountId = match.groupValues[1]
         val keys = searchUrl.queryParameterValues("idempotencyKey")
@@ -278,7 +231,7 @@ internal fun classifyConversationActionUrl(
             url.fragment != null ||
                 searchUrl.querySize != searchUrl.queryParameterNames.size ||
                 searchUrl.queryParameterNames.any { it != "threadId" && it != "callbackPrompt" } ||
-                !isValidOptionalCallback(searchUrl, context)
+                !isValidOptionalCallback(searchUrl, context.threadId)
         )
             return invalid
         return ConversationActionBlock.BrowserAuthorization(
@@ -289,75 +242,6 @@ internal fun classifyConversationActionUrl(
                 searchUrl.queryParameter("callbackPrompt"),
             ),
         )
-    }
-
-    connectorAccountActionPath.matchEntire(path)?.let { match ->
-        if (match.groupValues[2] != "member-approval") return invalid
-        val connectionId = match.groupValues[1]
-        val kind = searchUrl.queryParameter("kind")
-        val connectorSlug = searchUrl.queryParameter("connectorSlug")
-        val customConnectorId = searchUrl.queryParameter("customConnectorId")
-        val validTarget =
-            when (kind) {
-                "builtin" -> isValidConnectorSlug(connectorSlug) && customConnectorId == null
-                "custom" -> isStrictUuid(customConnectorId) && connectorSlug == null
-                else -> false
-            }
-        val requestId = searchUrl.queryParameter("requestId")
-        val valid =
-            searchUrl.querySize == searchUrl.queryParameterNames.size &&
-                isStrictUuid(connectionId) &&
-                validTarget &&
-                isStrictUuid(requestId) &&
-                isValidRequiredCallback(searchUrl, context)
-        if (!valid) return invalid
-        return connector(
-            ConnectorConversationAction.MemberApproval(
-                checkNotNull(connectorSlug ?: customConnectorId).lowercase(Locale.ROOT),
-                kind == "custom",
-                connectionId.lowercase(Locale.ROOT),
-                checkNotNull(requestId).lowercase(Locale.ROOT),
-            ),
-        )
-    }
-
-    connectorActionPath.matchEntire(path)?.let { match ->
-        if (!TrustedPlatformUrls.isTrustedAppOrigin(value, url, webOrigin)) return null
-        val slug = match.groupValues[1].lowercase(Locale.ROOT)
-        val action = match.groupValues[2]
-        val connectionId = match.groupValues[3].takeIf { it.isNotEmpty() }
-        val threadId = searchUrl.queryParameter("threadId")
-        val validCallback =
-            searchUrl.querySize == searchUrl.queryParameterNames.size &&
-                threadId != null &&
-                chatActionIdMatches(threadId, context.threadId) &&
-                (!searchUrl.queryParameterNames.contains("callbackPrompt") ||
-                    isValidRequiredCallback(searchUrl, context))
-        if (!validCallback) return invalid
-        if (connectionId != null) {
-            if (!isStrictUuid(connectionId)) return invalid
-            val normalizedConnectionId = connectionId.lowercase(Locale.ROOT)
-            val customId = slug.takeIf { it.startsWith("custom:") }?.removePrefix("custom:")
-            return when {
-                isStrictUuid(customId) ->
-                    connector(
-                        ConnectorConversationAction.CustomReconnect(
-                            checkNotNull(customId),
-                            normalizedConnectionId,
-                        ),
-                    )
-                isValidConnectorSlug(slug) ->
-                    connector(ConnectorConversationAction.Authorize(slug, normalizedConnectionId))
-                else -> invalid
-            }
-        }
-        return when {
-            isValidConnectorSlug(slug) ->
-                connector(ConnectorConversationAction.Authorize(slug, connectionId = null))
-            action == "connect" && customConnectorSlugPattern.matches(slug) ->
-                connector(ConnectorConversationAction.CustomConnect(slug))
-            else -> invalid
-        }
     }
 
     if (path == RemoteBatchPath) {
@@ -372,7 +256,7 @@ internal fun classifyConversationActionUrl(
                 prompt.isBlank() ||
                 prompt.codePointCount(0, prompt.length) > 200 ||
                 url.fragment != null ||
-                value.toByteArray().size > MaxPermissionBatchUrlBytes
+                value.toByteArray().size > MaxRemoteBatchUrlBytes
         )
             return invalid
         val items = remoteItems(encoded) ?: return invalid
@@ -407,7 +291,7 @@ internal fun classifyConversationActionUrl(
                 isStrictUuid(deviceId) &&
                 isStrictUuid(actionId) &&
                 reason.length in 1..MaxReasonLength &&
-                isValidOptionalCallback(searchUrl, context)
+                isValidOptionalCallback(searchUrl, context.threadId)
         if (!valid) return invalid
         return ConversationActionBlock.RemoteDevice(
             value,
@@ -422,57 +306,6 @@ internal fun classifyConversationActionUrl(
         )
     }
 
-    if (path == PermissionBatchPath) {
-        if (!isValidPermissionBatchUrl(value, url, searchUrl, context)) return invalid
-        val items = permissionBatchItems(searchUrl.queryParameter("items")) ?: return invalid
-        return connector(
-            ConnectorConversationAction.Permissions(
-                items,
-                allow = true,
-                duration = permissionDuration(searchUrl.queryParameter("expiresIn")),
-                batch = true,
-            ),
-        )
-    }
-
-    if (path == PermissionSinglePath) {
-        // Historical persisted permission messages emitted before CLI 9.270.1 use `ref` instead
-        // of `connectorSlug` (mirrors Web `permission-action-block.ts`). Surface: historical
-        // messages -> new Android client. Remove together with Web once pre-9.270.1 transcripts
-        // are migrated or retired.
-        val connectorSlug =
-            searchUrl.queryParameter("connectorSlug") ?: searchUrl.queryParameter("ref")
-        val permission = searchUrl.queryParameter("permission")
-        val action = searchUrl.queryParameter("action") ?: "allow"
-        val expiresIn = searchUrl.queryParameter("expiresIn")
-        val validExpiresIn =
-            when (action) {
-                "allow" -> expiresIn == null || expiresIn in permissionExpiresInValues
-                "deny" -> expiresIn == null
-                else -> false
-            }
-        val valid =
-            searchUrl.querySize == searchUrl.queryParameterNames.size &&
-                isValidMemberOwner(searchUrl, context) &&
-                isValidConnectorSlug(connectorSlug) &&
-                permission != null &&
-                permission.length in 1..MaxPermissionLength &&
-                validExpiresIn &&
-                isValidOptionalCallback(searchUrl, context)
-        if (!valid) return invalid
-        return connector(
-            ConnectorConversationAction.Permissions(
-                listOf(Permission(checkNotNull(connectorSlug), checkNotNull(permission))),
-                allow = action == "allow",
-                duration = permissionDuration(expiresIn),
-                batch = false,
-                method = searchUrl.queryParameter("method"),
-                path = searchUrl.queryParameter("path"),
-                reason = searchUrl.queryParameter("reason"),
-            ),
-        )
-    }
-
     if (path == BankingAccessPath) {
         val reason = searchUrl.queryParameterValues("reason").singleOrNull()?.trim().orEmpty()
         val valid =
@@ -483,7 +316,7 @@ internal fun classifyConversationActionUrl(
                 searchUrl.queryParameterValues("threadId").size == 1 &&
                 searchUrl.queryParameterValues("callbackPrompt").size == 1 &&
                 reason.length in 1..MaxReasonLength &&
-                isValidRequiredCallback(searchUrl, context)
+                isValidRequiredCallback(searchUrl, context.threadId)
         return if (valid)
             ConversationActionBlock.Banking(
                 value,
@@ -560,84 +393,10 @@ private fun parseWalletHandoff(value: String, threadId: String): ConversationHan
     }
 }
 
-private fun isValidPermissionBatchUrl(
-    value: String,
-    url: HttpUrl,
-    searchUrl: HttpUrl,
-    context: ConversationActionContext,
-): Boolean {
-    if (
-        value.toByteArray(Charsets.UTF_8).size > MaxPermissionBatchUrlBytes ||
-            url.toString().toByteArray(Charsets.UTF_8).size > MaxPermissionBatchUrlBytes ||
-            value.trim() != value ||
-            value.any { it.code < 0x20 || it.code == 0x7F } ||
-            url.fragment != null ||
-            url.username.isNotEmpty() ||
-            url.password.isNotEmpty() ||
-            !hasValidPercentEncoding(value)
-    ) {
-        return false
-    }
-    val seen = mutableSetOf<String>()
-    for (index in 0 until searchUrl.querySize) {
-        val key = searchUrl.queryParameterName(index)
-        if (key !in permissionBatchAllowedParams || !seen.add(key)) return false
-    }
-    if (!isValidMemberOwner(searchUrl, context)) return false
-    if (searchUrl.queryParameter("action") != "allow") return false
-    val expiresIn = searchUrl.queryParameter("expiresIn")
-    if (expiresIn != null && expiresIn !in permissionExpiresInValues) return false
-    if (!isValidOptionalCallback(searchUrl, context)) return false
-    return true
-}
-
-private fun permissionDuration(raw: String?) =
-    PermissionDuration.entries.find { it.wireValue == raw } ?: PermissionDuration.Hour
-
-private fun hasValidPercentEncoding(value: String): Boolean {
-    if (invalidPercentPattern.containsMatchIn(value)) return false
-    val decoder =
-        Charsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-    for (match in percentRunPattern.findAll(value)) {
-        val raw = match.value
-        val bytes = ByteArray(raw.length / 3)
-        for (index in bytes.indices) {
-            bytes[index] = raw.substring(index * 3 + 1, index * 3 + 3).toInt(16).toByte()
-        }
-        try {
-            val decoded = decoder.decode(ByteBuffer.wrap(bytes)).toString()
-            if (!decoded.toByteArray(Charsets.UTF_8).contentEquals(bytes)) return false
-        } catch (_: CharacterCodingException) {
-            return false
-        }
-    }
-    return true
-}
-
-private fun permissionBatchItems(raw: String?): List<Permission>? {
-    if (raw == null) return null
-    val element =
-        runCatching { strictJson.parseToJsonElement(raw) }.getOrNull() as? JsonArray ?: return null
-    if (element.isEmpty() || element.size > MaxPermissionBatchItems) return null
-    val items = element.map { row ->
-        val obj = row as? JsonObject ?: return null
-        if (obj.keys != setOf("connectorSlug", "permission")) return null
-        val slug = (obj["connectorSlug"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
-        val permission =
-            (obj["permission"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
-        if (!isValidConnectorSlug(slug)) return null
-        if (permission == null || permission.length !in 1..MaxPermissionLength) return null
-        Permission(checkNotNull(slug), permission)
-    }
-    return items.distinct().sortedWith(compareBy(Permission::slug, Permission::name))
-}
-
 private fun remoteItems(raw: String): List<RemoteBatchItem>? {
     val rows =
         runCatching { strictJson.parseToJsonElement(raw) }.getOrNull() as? JsonArray ?: return null
-    if (rows.size !in 1..MaxPermissionBatchItems) return null
+    if (rows.size !in 1..MaxRemoteBatchItems) return null
     val seen = mutableSetOf<Pair<String, RemoteDeviceService>>()
     return rows.map { row ->
         val obj = row as? JsonObject ?: return null

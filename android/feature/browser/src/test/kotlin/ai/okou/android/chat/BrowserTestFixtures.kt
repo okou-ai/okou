@@ -210,8 +210,7 @@ internal class BrowserHttpFixture(
     }
 
     override fun close() {
-        transport.close()
-        server.close()
+        server.use { transport.close() }
     }
 }
 
@@ -284,9 +283,7 @@ internal class BrowserUserActionTestFixture(
     }
 
     override fun close() {
-        transport.close()
-        transfers.close()
-        server.close()
+        server.use { transfers.use { transport.close() } }
     }
 }
 

@@ -100,7 +100,14 @@ internal fun ConversationCardOverlayHost(
                     }
                 }
             }
-            is Permissions -> PermissionReview(cards, target)
+            is Permissions ->
+                ConnectorPermissionReview(
+                    checkNotNull(cards.connectors).policy,
+                    target.id,
+                    target.request,
+                    isActive = { cards.activeOverlay === target },
+                    onDismiss = { cards.closeOverlay(target) },
+                )
             is RemoteBatch -> RemoteBatchReview(cards, target)
             is Reset -> ResetConfirmation(cards, target)
             is RecoveryReset -> RecoveryResetConfirmation(cards, target)
@@ -108,21 +115,34 @@ internal fun ConversationCardOverlayHost(
     }
 }
 
+internal fun connectorConversationId(
+    block: ConversationActionBlock.Connector,
+    messageKey: String,
+): String = block.request.cardId(block.originalUrl, messageKey)
+
 @Composable
-private fun PermissionReview(cards: ConversationActionCards, target: Permissions) {
-    val model = checkNotNull(cards.connectors).policy
-    val action = target.request.action as? ConnectorConversationAction.Permissions ?: return
-    val entry = model.activeEntry(target.id, target.request)
-    if (entry == null || !entry.isValidPermissionOverlay(target.request)) return
-    PermissionReviewSheet(
-        action,
-        entry,
-        onDismiss = { cards.closeOverlay(target) },
-        onConfirm = { duration ->
-            if (cards.activeOverlay === target) model.confirmPolicy(target.id, entry, duration)
-        },
-        onSelectDuration = { duration -> model.selectDuration(target.id, duration) },
-    )
+internal fun ConnectorConversationCard(
+    block: ConversationActionBlock.Connector,
+    messageKey: String,
+    modifier: Modifier,
+) {
+    val cards = LocalConversationActionCards.current
+    val stores = cards?.connectors
+    if (cards == null || stores == null) {
+        ConversationActionWithoutModel(modifier)
+        return
+    }
+    val id = remember(block, messageKey) { connectorConversationId(block, messageKey) }
+    ConnectorConversationCard(id, block.request, stores, modifier) { busy, enabled ->
+        val focus = rememberCardOverlayFocus(cards, id, busy, enabled)
+        ConnectorCardFocus(
+            requester = focus.requester,
+            trackAuthorization = { open ->
+                focus.track(ConversationCardOverlay.ConnectorAuthorization, open)
+            },
+            openPermissions = { focus.open(Permissions(id, block.request)) },
+        )
+    }
 }
 
 @Composable

@@ -275,8 +275,8 @@ struct ComputersView: View {
         Button {
           showingShortcuts.toggle()
         } label: {
-          Label("System shortcuts", systemImage: "keyboard")
-        }.popover(isPresented: $showingShortcuts) { ShortcutSettings() }
+          Label("Shortcut exceptions", systemImage: "keyboard")
+        }.popover(isPresented: $showingShortcuts) { ShortcutExceptions() }
         Spacer()
         if let url = computer.terminalURL(platform: model.configuration.platformUrl) {
           Link(destination: url) { Label("Terminal ↗", systemImage: "terminal") }
@@ -289,5 +289,22 @@ struct ComputersView: View {
   private func open(_ computer: RemoteComputer, control: Bool) {
     guard let client = model.computerClient else { return }
     directory.open(computer, client: client, control: control)
+  }
+}
+
+private struct ShortcutExceptions: View {
+  @AppStorage("viewer.sendAppSwitch") private var sendTab = true
+  @AppStorage("viewer.sendSpotlight") private var sendSpace = true
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Keep on this Mac").font(.headline)
+      Toggle("⌘ Tab · Switch apps", isOn: Binding(get: { !sendTab }, set: { sendTab = !$0 }))
+      Toggle("⌘ Space · Spotlight", isOn: Binding(get: { !sendSpace }, set: { sendSpace = !$0 }))
+      Text(
+        "These exceptions apply to all computers in Remote mode. ⌘W and ⌘Q always stay on this Mac."
+      )
+      .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }.padding(16).frame(width: 290)
   }
 }

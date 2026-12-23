@@ -7,8 +7,7 @@ import OkouCore
 final class RemoteSurface: VideoSurface {
   weak var session: ViewerSession?
   private var input: ComputerInput? { session?.input }
-  private var sendTab = false
-  private var sendSpace = false
+  private var shortcuts = ViewerShortcutRouting(target: .local, sendTab: false, sendSpace: false)
   private var tap: CFMachPort?
   private var keys: [UInt16: UInt32] = [:]
   private var modifiers: Set<UInt32> = []
@@ -55,16 +54,15 @@ final class RemoteSurface: VideoSurface {
     remainder = .zero
   }
 
-  func updateCapture(controlling: Bool, tab: Bool, space: Bool) {
-    if !controlling || tab != sendTab || space != sendSpace { suspend() }
-    sendTab = tab
-    sendSpace = space
+  func updateCapture(controlling: Bool, shortcuts: ViewerShortcutRouting) {
+    if !controlling || shortcuts != self.shortcuts { suspend() }
+    self.shortcuts = shortcuts
     if controlling { focus() }
   }
 
   private func installTap() {
     guard focused, tap == nil else { return }
-    guard sendTab || sendSpace else {
+    guard shortcuts.requiresCapture else {
       Task { [weak self] in self?.session?.captureUnavailable = false }
       return
     }
@@ -105,15 +103,15 @@ final class RemoteSurface: VideoSurface {
       session?.captureUnavailable = true
       return false
     }
-    guard let shortcut = ViewerShortcut(keyCode: code),
-      shortcut == .switchApp ? sendTab : sendSpace
-    else { return false }
+    guard let shortcut = shortcuts.shortcut(for: code) else { return false }
     if type == .keyUp {
       guard keys[code] == shortcut.rawValue else { return false }
       keyUp(code)
       return true
     }
-    guard type == .keyDown, flags.contains(.maskCommand),
+    // Let AppKit handle new shortcuts while it tracks a menu. Always finish a held key above.
+    guard type == .keyDown, RunLoop.current.currentMode != .eventTracking,
+      flags.contains(.maskCommand),
       flags.intersection([.maskAlternate, .maskControl]).isEmpty,
       shortcut == .switchApp || !flags.contains(.maskShift)
     else { return false }

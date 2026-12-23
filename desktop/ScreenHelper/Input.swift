@@ -81,9 +81,9 @@ final class Input {
     return flags
   }
 
-  private func post(_ event: CGEvent?) {
+  private func post(_ event: CGEvent?, preserving mask: CGEventFlags = []) {
     guard let event else { return }
-    event.flags = flags
+    event.flags = mask.isEmpty ? flags : flags.union(event.flags.intersection(mask))
     deliver(event)
   }
 
@@ -160,6 +160,8 @@ final class Input {
       let text = Array(String(scalar).utf16)
       event?.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text)
     }
-    post(event)
+    // Spaces and Mission Control match the native arrow flags as well as Control.
+    let isArrow = (0xff51...0xff54).contains(symbol)
+    post(event, preserving: isArrow ? [.maskSecondaryFn, .maskNumericPad] : [])
   }
 }

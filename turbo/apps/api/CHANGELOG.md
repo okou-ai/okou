@@ -11,6 +11,51 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.106.5](https://github.com/okou-ai/okou/compare/api-v3.106.4...api-v3.106.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **api:** redact database errors in shared logs ([#58833](https://github.com/okou-ai/okou/issues/58833)) ([4d5171c](https://github.com/okou-ai/okou/commit/4d5171c750d6b8fcf2e77278b520ce92b320d5b3))
+* **api:** reuse the winning APNs token and measure push latency ([#58838](https://github.com/okou-ai/okou/issues/58838)) ([7763d40](https://github.com/okou-ai/okou/commit/7763d40e750d4e762c0779e66bb7c18d98a2fe97))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.101.0
+    * @okouai/core bumped to 8.1025.3
+    * @okouai/db bumped to 3.52.3
+    * @okouai/pi-agent-runtime bumped to 1.59.38
+
+## [3.106.4](https://github.com/okou-ai/okou/compare/api-v3.106.3...api-v3.106.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **api:** hand off run delivery and settlement to cloudflare workflows ([#58802](https://github.com/okou-ai/okou/issues/58802)) ([f3812e4](https://github.com/okou-ai/okou/commit/f3812e44e859085133611a9223a49f2a06ef48b5))
+* **api:** record postgres failure phases on worker requests ([#58822](https://github.com/okou-ai/okou/issues/58822)) ([158e6d4](https://github.com/okou-ai/okou/commit/158e6d445d79108b426d91c4d2dffda7dd5982f3))
+* **api:** restore scheduled workflow progress refreshes ([#58785](https://github.com/okou-ai/okou/issues/58785)) ([50434fa](https://github.com/okou-ai/okou/commit/50434fad0b2a90fd7520e6335572c90a4b605123)) [#58524](https://github.com/okou-ai/okou/issues/58524)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.100.0
+    * @okouai/core bumped to 8.1025.2
+    * @okouai/db bumped to 3.52.2
+    * @okouai/pi-agent-runtime bumped to 1.59.37
+
+## [3.106.3](https://github.com/okou-ai/okou/compare/api-v3.106.2...api-v3.106.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **api:** classify fal image download errors by type and input location ([#58804](https://github.com/okou-ai/okou/issues/58804)) ([5b6c635](https://github.com/okou-ai/okou/commit/5b6c6358c0698a65dfa40b5d6011ccf9dad92293))
+* **api:** preserve account timestamp precision when saving subscription usage ([#58811](https://github.com/okou-ai/okou/issues/58811)) ([96d2aa3](https://github.com/okou-ai/okou/commit/96d2aa32c6af085396875788e664944fb07eba61))
+
 ## [3.106.2](https://github.com/okou-ai/okou/compare/api-v3.106.1...api-v3.106.2) (2026-12-23)
 
 

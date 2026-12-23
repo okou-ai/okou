@@ -14,6 +14,7 @@ import { instrumentPgPool } from "./lib/db-instrumentation";
 import type { ApiDb } from "./lib/db-types";
 import { env } from "./lib/env";
 import { writeWorkerTelemetry } from "./lib/log";
+import { PgDiagnostics } from "./lib/pg-diagnostics";
 import {
   currentRequestRuntime,
   withRequestRuntime,
@@ -86,7 +87,9 @@ function workerRuntime(
   signal: AbortSignal,
 ): RequestRuntime {
   let database: ApiDb | undefined;
+  const dbDiagnostics = new PgDiagnostics();
   return {
+    dbDiagnostics,
     signal,
     apns: bindings.APNS,
     gcpMtls: bindings.GCP_MTLS,
@@ -104,13 +107,7 @@ function workerRuntime(
           }),
           trace.getTracer("vm0-api/pg"),
         );
-        pool.on("error", activeClientError);
-        pool.on("acquire", (client) => {
-          client.on("error", activeClientError);
-        });
-        pool.on("release", (_error, client) => {
-          client.removeListener("error", activeClientError);
-        });
+        dbDiagnostics.watch(pool, activeClientError);
         database = drizzle(pool);
       }
       return database;
@@ -148,11 +145,13 @@ const consumeProgress = rpcSignalHandler(runWorkflowProgress$);
 // Every RPC owns its own graph, signal and Hyperdrive clients. No work or
 // connection may escape into a later Workflow step.
 export class ApiTaskRunner extends WorkerEntrypoint<WorkerBindings> {
+  // rpcSignalHandler forwards every argument after its signal to the command.
+  // Keeping the signal last here makes a direct handler reference a type error.
   #invoke<T extends string>(
     kind: string,
     operation: (
+      wake: RequestRuntime["wakeApiTask"],
       signal: AbortSignal,
-      wake?: RequestRuntime["wakeApiTask"],
     ) => Promise<T>,
     timeoutMs = 40_000,
   ) {
@@ -165,7 +164,7 @@ export class ApiTaskRunner extends WorkerEntrypoint<WorkerBindings> {
         // A failed RPC can become a persisted Workflow error. Keep SQL and
         // driver diagnostics out of Workflow history.
         const result = await settleIncludingAbort(() => {
-          return operation(signal, runtime.wakeApiTask);
+          return operation(runtime.wakeApiTask, signal);
         });
         if (!result.ok) {
           span.setAttribute("okou.task.outcome", "error");
@@ -178,9 +177,12 @@ export class ApiTaskRunner extends WorkerEntrypoint<WorkerBindings> {
   }
 
   async admitMonitor(scheduledTime: number, capabilities = false) {
-    const outcome = await this.#invoke("monitor-chat-event-queue", (signal) => {
-      return admitMonitor(signal, scheduledTime);
-    });
+    const outcome = await this.#invoke(
+      "monitor-chat-event-queue",
+      (_wake, signal) => {
+        return admitMonitor(signal, scheduledTime);
+      },
+    );
     // Older Workflows only know the admission outcome. An older API ignores
     // the extra argument and makes the new Workflow skip the extra RPC.
     return capabilities
@@ -191,7 +193,7 @@ export class ApiTaskRunner extends WorkerEntrypoint<WorkerBindings> {
   consumeContinuation(key?: string) {
     return this.#invoke(
       "continuation",
-      (signal, wake) => {
+      (wake, signal) => {
         return consumeWorkflowContinuation(signal, key, wake);
       },
       90_000,
@@ -199,11 +201,13 @@ export class ApiTaskRunner extends WorkerEntrypoint<WorkerBindings> {
   }
 
   consumeWorkflowProgress() {
-    return this.#invoke("refresh-workflow-progress", consumeProgress);
+    return this.#invoke("refresh-workflow-progress", (_wake, signal) => {
+      return consumeProgress(signal);
+    });
   }
 
   consumeMonitor(scheduledTime?: number) {
-    return this.#invoke("monitor-chat-event-queue", (signal) => {
+    return this.#invoke("monitor-chat-event-queue", (_wake, signal) => {
       return consumeMonitor(signal, scheduledTime);
     });
   }

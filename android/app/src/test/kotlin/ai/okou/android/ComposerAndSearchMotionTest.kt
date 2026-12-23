@@ -7,13 +7,13 @@ import ai.okou.android.chat.ComposerMentionSource
 import ai.okou.android.chat.ComposerMentionTarget
 import ai.okou.android.chat.ComposerSuggestionPopup
 import ai.okou.android.chat.ComposerWorkflowRows
-import ai.okou.android.chat.ComposerWorkflowSnapshot
-import ai.okou.android.chat.ComposerWorkflowState
 import ai.okou.android.chat.MentionCandidate
 import ai.okou.android.chat.WorkflowCandidates
 import ai.okou.android.chat.WorkflowMatch
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.ComposerWorkflowSnapshot
+import ai.okou.android.workflows.WorkflowDirectoryState
 import android.view.View
 import android.view.WindowManager
 import androidx.compose.animation.core.updateTransition
@@ -723,7 +723,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                 description = "Verify release readiness",
             )
         val workflowState =
-            ComposerWorkflowState(
+            WorkflowDirectoryState(
                 snapshot = ComposerWorkflowSnapshot(listOf(workflow), recent = emptyList()),
                 failed = false,
             )

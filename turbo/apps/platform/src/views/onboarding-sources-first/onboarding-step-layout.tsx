@@ -91,8 +91,8 @@ function OnboardingStepExplanation({
   supplement,
   illustration,
 }: {
-  readonly title: string;
-  readonly description: string;
+  readonly title: ReactNode;
+  readonly description: ReactNode;
   readonly mobileTitle?: string;
   readonly mobileDescription?: string;
   readonly trustPoints?: readonly string[];
@@ -167,7 +167,7 @@ function OnboardingStepTopBar({
           <ChevronLeft size={20} aria-hidden="true" />
         </IconButton>
       ) : (
-        <span className="size-10 shrink-0" />
+        <span className="size-9 shrink-0" />
       )}
       <div className="min-w-0 flex-1 px-1">
         <OnboardingStepProgress current={current} total={total} />
@@ -282,8 +282,8 @@ function OnboardingStepActions({
 interface OnboardingStepLayoutProps {
   readonly currentStep: number;
   readonly totalSteps: number;
-  readonly title: string;
-  readonly description: string;
+  readonly title: ReactNode;
+  readonly description: ReactNode;
   readonly mobileTitle?: string;
   readonly mobileDescription?: string;
   /** Secondary information follows the task on small screens. */

@@ -476,6 +476,19 @@ fn rejects_a_database_whose_index_disagrees_with_the_table() {
 }
 
 #[test]
+fn sqlite_page_exhaustion_survives_session_validation() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("PRAGMA max_page_count=1;").unwrap();
+    let error = db
+        .execute_batch("CREATE TABLE entries(id TEXT);")
+        .unwrap_err();
+    assert_eq!(
+        sqlite::validation_error(error).kind(),
+        io::ErrorKind::StorageFull
+    );
+}
+
+#[test]
 fn empty_wal_does_not_invalidate_a_standalone_database() {
     let home = tempfile::tempdir().unwrap();
     let path = write(&home, DB, &[]);

@@ -10,6 +10,30 @@ and [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-me
 Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
 `filter_list` [secondary-filter menu](../shared/components.md#search-bars-and-filters).
 
+Search, detail and chat share one command list per authorized workspace.
+Search loads the full catalog. Chat reuses that request and can show cached
+commands while it waits. When a send is accepted during a search, wait for
+that search before recording recent use, even if chat started loading first.
+If search closes before the result arrives, chat can fetch just the command
+fields it needs. Only command fields and confirmed recent IDs are cached on disk.
+
+A command refresh updates known names, titles and purposes by ID, including
+chat automation headings. It cannot change permissions, remove a shared row
+or its personal rules, or extend their cache lifetimes. A newer command read
+wins over an older detail for command fields even if the detail finishes last.
+The detail can still supply instructions. Keep edited fields intact and refresh
+untouched fields. Remove inaccessible data on confirmed access loss and ignore
+earlier responses for that data.
+
+When a private workflow changes its command and the shared workflow takes
+back the old name, offer the old name only for the shared workflow. Until
+the private workflow's new name is known, hide its obsolete entry and rule
+actions. Show its details and personal rules again under the confirmed name.
+If another shared detail identifies the private command, offer it immediately
+even when its old name has already disappeared. Keep the purpose from that
+private ID when known. A shared workflow overridden by a private one stays
+visible and manageable with its existing permissions.
+
 - **Grouping:** In `All` scope (blank or searching), split matching workflows
   into two segmented groups—`Only me` above `Workspace shared`—omitting empty
   groups. Show purpose, visibility, and trigger per row (single-trigger icons:
@@ -35,7 +59,10 @@ Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
 - **`Use in chat`:** Pinned filled bottom `Button` inserting an editable
   command into the new-chat draft (never auto-sending; surviving rotation while
   in flight, cancelling if leaving the workflow, restoring the prior tab on
-  return).
+  return). Use the current command for this ID and recheck both on tap.
+  A direct link can use a confirmed, unshadowed detail until the first list
+  is available. If the command disappears or another ID takes it over, disable
+  the button and explain why. Keep the accessible detail and unsaved edits.
 
 ## Workflow editor
 
@@ -59,7 +86,10 @@ system-managed rules stay read-only).
   connection`), optional recovery guidance on its own line, and wrapping
   actions (`8dp` gaps). Wrap long names, IDs, and patterns in full.
   - *Schedules:* Frequency, local time, and zone label (e.g. `Shanghai (UTC+8)`),
-    plus server-confirmed next run once enabled.
+    plus the next run when the server supplies one. Use the offset at that
+    run, or at the one-time occurrence even when paused. Show the zone and
+    offset for Once in the action label and confirmation so repeated local
+    times are distinguishable.
   - *Chat run finished:* Full watched chat ID, matching run outcomes
     (completed/failed/canceled by default), and optional output pattern
     (distinct from rule enabled/paused status).
@@ -72,20 +102,36 @@ system-managed rules stay read-only).
   - *Webhook received:* Full rule ID (keeping webhook URL and signing secrets
     private).
 - **Creation & connections:** New rules start paused; after saving/closing an
-  editor, scroll to and focus the saved rule. Gmail rules require non-empty
-  `Subject contains`; Calendar rules require a trimmed Calendar ID. Both
+  editor, scroll to and focus the saved rule. Gmail message rules can match
+  the sender, recipients, Cc, subject, body and exact thread ID. Require all
+  conditions. Each text field supports contains, contains any, excludes and
+  excludes any. Show each alternative as a separate input. Clearing the last
+  condition disables Save until the member chooses to match all incoming
+  mail or adds a filter. Show an unrestricted rule explicitly in the list.
+  Calendar rules require a trimmed Calendar ID. Both
   require a healthy connection before saving—keeping `View connections` beside
   `Save` (returning from Connectors with edits intact) and showing `Needs
   connection` + `View connections` on existing rules while keeping already
   enabled rules pauseable. Unknown creation results show
   `Couldn’t confirm creation. Close the editor and check the rules before
   trying again.` inside the editor.
+- **Refreshing an editor:** Keep local changes and removals. Update untouched
+  Gmail conditions from the latest rule, treating each field and operator
+  pair as one condition. Keep errors on unrelated refreshes and clear them
+  on an edit or once the server confirms the requested change. Keep new-rule
+  failures visible even if the member submitted the defaults.
+- **Delete automation:** The personal rule’s overflow menu opens a separate
+  destructive confirmation. Identify the schedule or event and explain that
+  pending triggers are canceled. Keep the row while saving. On confirmation,
+  remove only that rule from the directory, detail and chat. On rejection,
+  keep the row and show the error. Keep the workflow, sibling rules, existing
+  chats and runs that have started.
 
 ## Schedule editor
 
 On the Add/Edit Automation page, choosing `Schedule` presents frequency
-(`Weekdays`, `Daily`, `Weekly`, `Monthly`), optional weekday or day-of-month
-picker (`16dp` field gaps, animated height change), native time picker, and
+(`Weekdays`, `Daily`, `Weekly`, `Monthly`, `Custom cron`, `Interval`, `Once`),
+optional weekday or day-of-month picker (`16dp` field gaps, animated height change), native time picker, and
 shared [time zone picker](settings.md#time-zone) (preserving numeric clock time
 when changing zones; server scheduling owns DST and next run).
 
@@ -95,17 +141,47 @@ when changing zones; server scheduling owns DST and next run).
 | `Monthly`           | Read-only outlined single-select `Day of month` (`1–31` scrollable menu) with fixed supporting text `Runs only in months with this date.` | Starts empty; choose one day (`31` skips shorter months; `29` runs in leap years for February). |
 | `Weekdays` / `Daily`| Frequency, time, and time zone only.                                                                                                   | No extra date selector.                                                                         |
 
-Retain hidden frequency-specific edits while switching frequencies, comparing
-only canonical submitted values of the active frequency for `Save` eligibility.
-Preserve unsupported custom cron expressions read-only without opening the
-preset editor.
+- **Custom cron** accepts an expression of up to 100 characters and a time
+  zone. The server checks the expression and computes the next occurrence.
+- **Interval** accepts a positive whole number of seconds, minutes or hours
+  that fits in 1–2,147,483,647 seconds. The first run can start immediately.
+  The interval starts after completion.
+- **Once** uses a Material date picker, time and zone. Show an error for
+  nonexistent local times. For repeated times, offer both UTC offsets and
+  require a choice after a date, time or zone change. Disable Save when the
+  selected instant passes, including on return. Use the selected occurrence
+  for zone labels in both the field and picker. Restore seconds and fractional
+  seconds when returning to the confirmed occurrence. A different occurrence
+  uses the selected minute.
+
+Start each frequency with the previous wall time and zone. Retain its own
+inputs across switches. An unedited schedule follows a confirmed change of
+frequency. Merge time, zone, weekday set, month day and cron expression
+independently against each frequency’s latest baseline. Keep a duration
+and its unit together, and treat a one-time occurrence as one instant.
+Distinguish locations even when their offsets match. Preserve the confirmed
+zone ID when reselecting its picker entry.
+
+Compare the active submission to the confirmed schedule. Equivalent durations
+and the preset or stored spelling of the same cron keep Save disabled. Keep
+the member’s enabled state on edits.
 
 ## Verification
 
 - Verify `Only me` above `Workspace shared` grouping, fixed `New` slot across
   loading/empty/search states, command badge contrast, and `Use in chat`
   handoff + return.
+- Rename a private workflow that overrides a shared one. Verify both names,
+  the private rules and the recent workflow after sending, including when
+  the shared detail opens before search finishes. Verify that a removed
+  workflow stays unavailable after an older refresh completes.
 - Verify all automation source displays (including duplicate-title Notion/Form
   disambiguation, webhook IDs, and Gmail/Calendar `View connections` round-trip).
 - Verify weekly chip wrapping, monthly `1–31` selection, canonical dirty-state
   checking, custom expression preservation, and `320dp` / `200%` font layout.
+- Edit a time while changing weekdays elsewhere, and a Gmail sender while
+  adding a body exclusion elsewhere. Verify the combined requests, consent
+  for all mail and connection recovery. Check both occurrences in a repeated
+  hour and the missing hour in spring.
+- Cancel, reject and confirm deletion with sibling rules present. Check the
+  detail, directory and chat after each outcome and after a lost response.

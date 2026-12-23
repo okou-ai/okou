@@ -125,35 +125,44 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
         assertTrue(session.closed)
     }
 
-    private fun openPdfForFind(
+    private data class OpenedPdf(
+        val controller: PreviewFindController,
+        val handle: FakePdfDocumentHandle,
+        val view: PdfView,
+    )
+
+    private fun openPdf(
         fileName: String,
-        pageKey: String,
-        description: String,
+        pageKey: String = fileName,
+        description: String = fileName,
         pageCount: Int = 2,
         searchSupported: Boolean = true,
         withToolbar: Boolean = true,
         toolbarSpacer: Boolean = false,
         dark: () -> Boolean = { false },
         mounted: () -> Boolean = { true },
+        selectionQuote: (() -> PdfSelectionQuoteAction?)? = null,
         onLockPaging: (Boolean) -> Unit = {},
         searchHandler: (String, IntRange) -> SparseArray<List<PageMatchBounds>> = { _, _ ->
             SparseArray()
         },
-    ): Pair<PreviewFindController, FakePdfDocumentHandle> {
+    ): OpenedPdf {
         attachRobolectricDisplay(compose.activity)
         val file = temporary.tempPdf(fileName)
         val handle = FakePdfDocumentHandle(Uri.fromFile(file), pageCount, searchHandler)
         val opener = PdfDocumentOpener { _, _, _ -> handle.document }
+        val withFind = selectionQuote == null
         lateinit var controller: PreviewFindController
         compose.setContent {
             OkouTheme(dark = dark()) {
                 CompositionLocalProvider(
+                    LocalDestinationInteractive provides true,
                     LocalPdfDocumentOpener provides opener,
                     LocalPdfTextSearchSupported provides searchSupported,
                 ) {
                     controller = rememberPreviewFindController(pageKey = pageKey)
-                    if (withToolbar) {
-                        Column(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize()) {
+                        if (withToolbar && withFind) {
                             PreviewFindToolbarHost(
                                 find = controller,
                                 wide = false,
@@ -162,61 +171,24 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
                             ) {
                                 if (toolbarSpacer) Spacer(Modifier.height(64.dp))
                             }
-                            if (mounted()) {
-                                PdfViewerPage(
-                                    source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
-                                    description = description,
-                                    modifier = Modifier.weight(1f).fillMaxSize(),
-                                    active = true,
-                                    onLockPagingChanged = onLockPaging,
-                                    find = controller,
-                                )
-                            }
                         }
-                    } else if (mounted()) {
-                        PdfViewerPage(
-                            source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
-                            description = description,
-                            modifier = Modifier.fillMaxSize(),
-                            active = true,
-                            onLockPagingChanged = onLockPaging,
-                            find = controller,
-                        )
+                        if (mounted()) {
+                            PdfViewerPage(
+                                source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
+                                description = description,
+                                modifier = Modifier.weight(1f).fillMaxSize(),
+                                active = true,
+                                onLockPagingChanged = onLockPaging,
+                                find = controller.takeIf { withFind },
+                                selectionQuote = selectionQuote?.invoke(),
+                            )
+                        }
                     }
                 }
             }
         }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
-        return compose.runOnIdle { controller } to handle
-    }
-
-    private fun openReadyPdf(
-        name: String,
-        selectionQuote: () -> PdfSelectionQuoteAction?,
-        onLockPaging: (Boolean) -> Unit = {},
-    ): Pair<PdfView, FakePdfDocumentHandle> {
-        val file = temporary.tempPdf(name)
-        val handle = FakePdfDocumentHandle(Uri.fromFile(file), pageCount = 2)
-        attachRobolectricDisplay(compose.activity)
-        compose.setContent {
-            CompositionLocalProvider(
-                LocalDestinationInteractive provides true,
-                LocalPdfDocumentOpener provides PdfDocumentOpener { _, _, _ -> handle.document },
-            ) {
-                OkouTheme {
-                    PdfViewerPage(
-                        source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
-                        description = name,
-                        modifier = Modifier.fillMaxSize(),
-                        active = true,
-                        onLockPagingChanged = onLockPaging,
-                        selectionQuote = selectionQuote(),
-                    )
-                }
-            }
-        }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
-        return compose.requirePdfView() to handle
+        return OpenedPdf(compose.runOnIdle { controller }, handle, compose.requirePdfView())
     }
 
     private fun dispatchSelection(pdfView: PdfView, selection: Selection?) {
@@ -254,26 +226,17 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
 
     @Test
     fun pdfWithoutSearchFeatureHidesFindCapability() {
-        val (controller, _) =
-            openPdfForFind(
-                fileName = "unsupported.pdf",
-                pageKey = "pdf-unsupported",
-                description = "Unsupported.pdf",
-                pageCount = 3,
-                searchSupported = false,
-                withToolbar = false,
-            )
-        assertFalse(controller.canFind)
+        val opened =
+            openPdf("unsupported.pdf", pageCount = 3, searchSupported = false, withToolbar = false)
+        assertFalse(opened.controller.canFind)
     }
 
     @Test
     fun pdfSearchChunksPagesAppliesMultiplyHighlightsLocksPagingAndClearsOnClose() {
         val lockStates = mutableListOf<Boolean>()
         val (controller, handle) =
-            openPdfForFind(
-                fileName = "chunked.pdf",
-                pageKey = "pdf-chunked",
-                description = "Chunked.pdf",
+            openPdf(
+                "chunked.pdf",
                 pageCount = 20,
                 toolbarSpacer = true,
                 onLockPaging = { lockStates.add(it) },
@@ -315,10 +278,8 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
     fun pdfThemeToggleReappliesHighlightsWithoutClosingDocument() {
         val darkMode = mutableStateOf(false)
         val (controller, handle) =
-            openPdfForFind(
-                fileName = "themed-find.pdf",
-                pageKey = "pdf-theme",
-                description = "Themed.pdf",
+            openPdf(
+                "themed-find.pdf",
                 dark = { darkMode.value },
                 searchHandler = searchMatches(Triple("okou", 0, RectF(5f, 5f, 40f, 20f))),
             )
@@ -335,29 +296,11 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
     }
 
     @Test
-    fun pdfFindShowsZeroMatchesWhenNoHitsFound() {
-        val (controller, _) =
-            openPdfForFind(
-                fileName = "empty-hits.pdf",
-                pageKey = "pdf-zero",
-                description = "Zero.pdf",
-            )
-
-        compose.runOnIdle { controller.open() }
-        compose.onNodeWithTag("artifact_find_input").performTextInput("missing")
-        compose.waitUntilExactlyOneExists(hasText("0 / 0"), 5_000)
-        compose.onNodeWithTag("artifact_find_bar").assertIsDisplayed()
-        assertTrue(readAppliedHighlights().isEmpty())
-    }
-
-    @Test
     fun zeroPagePdfOpensAndDisposesWithoutCallingHighlights() {
         val mounted = mutableStateOf(true)
         val (controller, handle) =
-            openPdfForFind(
-                fileName = "empty-pages.pdf",
-                pageKey = "pdf-zero-pages",
-                description = "EmptyPages.pdf",
+            openPdf(
+                "empty-pages.pdf",
                 pageCount = 0,
                 withToolbar = false,
                 mounted = { mounted.value },
@@ -371,18 +314,17 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
 
     @Test
     fun changingPdfQueryReplacesStaleHighlightsWithNewMatch() {
-        val (controller, _) =
-            openPdfForFind(
-                fileName = "query-switch.pdf",
-                pageKey = "pdf-query-switch",
-                description = "Switch.pdf",
-                pageCount = 12,
-                searchHandler =
-                    searchMatches(
-                        Triple("alpha", 0, RectF(10f, 10f, 60f, 24f)),
-                        Triple("alphab", 10, RectF(20f, 30f, 80f, 46f)),
-                    ),
-            )
+        val controller =
+            openPdf(
+                    "query-switch.pdf",
+                    pageCount = 12,
+                    searchHandler =
+                        searchMatches(
+                            Triple("alpha", 0, RectF(10f, 10f, 60f, 24f)),
+                            Triple("alphab", 10, RectF(20f, 30f, 80f, 46f)),
+                        ),
+                )
+                .controller
 
         compose.runOnIdle { controller.open() }
         compose.onNodeWithTag("artifact_find_input").performTextInput("alpha")
@@ -399,14 +341,13 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
 
     @Test
     fun pdfQueryTransitionThroughZeroMatchesReappliesHighlightsWhenRestored() {
-        val (controller, _) =
-            openPdfForFind(
-                fileName = "query-zero-restore.pdf",
-                pageKey = "pdf-zero-restore",
-                description = "Restore.pdf",
-                pageCount = 12,
-                searchHandler = searchMatches(Triple("alpha", 10, RectF(20f, 30f, 80f, 46f))),
-            )
+        val controller =
+            openPdf(
+                    "query-zero-restore.pdf",
+                    pageCount = 12,
+                    searchHandler = searchMatches(Triple("alpha", 10, RectF(20f, 30f, 80f, 46f))),
+                )
+                .controller
 
         compose.runOnIdle { controller.open() }
         compose.onNodeWithTag("artifact_find_input").performTextInput("alpha")
@@ -415,6 +356,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
 
         compose.onNodeWithTag("artifact_find_input").performTextInput("x")
         compose.waitUntilExactlyOneExists(hasText("0 / 0"), 5_000)
+        compose.onNodeWithTag("artifact_find_bar").assertIsDisplayed()
         compose.waitUntil(5_000) { readAppliedHighlights().isEmpty() }
 
         compose.onNodeWithTag("artifact_find_input").performTextReplacement("alpha")
@@ -427,8 +369,9 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
         val quoted = mutableListOf<String>()
         val lockStates = mutableListOf<Boolean>()
         val action = quoteAction(quoted)
-        val (pdfView, _) =
-            openReadyPdf("report.pdf", selectionQuote = { action }) { lockStates += it }
+        val pdfView =
+            openPdf("report.pdf", selectionQuote = { action }, onLockPaging = { lockStates += it })
+                .view
         val bounds = listOf(PdfRect(0, 12f, 20f, 180f, 44f))
 
         dispatchSelection(pdfView, TextSelection("Quarterly margin rose 14%.", bounds))
@@ -474,7 +417,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
                     text.any { !it.isWhitespace() && it != '\u00A0' && it != '\uFEFF' }
                 },
             )
-        val (pdfView, _) = openReadyPdf("blank.pdf", selectionQuote = { action })
+        val pdfView = openPdf("blank.pdf", selectionQuote = { action }).view
         val bounds = listOf(PdfRect(0, 10f, 10f, 60f, 24f))
 
         dispatchSelection(pdfView, TextSelection("  \n\t\u00A0\uFEFF ", bounds))
@@ -496,8 +439,8 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
     fun dynamicSelectionQuoteUpdatesWithoutRecreatingPdfViewAndRevalidatesStaleClicks() {
         val quoted = mutableListOf<String>()
         val actionState = mutableStateOf<PdfSelectionQuoteAction?>(null)
-        val (initialPdfView, handle) =
-            openReadyPdf("dynamic.pdf", selectionQuote = { actionState.value })
+        val (_, handle, initialPdfView) =
+            openPdf("dynamic.pdf", selectionQuote = { actionState.value })
         val bounds = listOf(PdfRect(0, 10f, 10f, 120f, 24f))
 
         dispatchSelection(initialPdfView, TextSelection("Live selection", bounds))
@@ -524,18 +467,15 @@ internal class ArtifactPdfFindAndSelectionQuoteTest {
         assertNull(quoteItem(prepareMenu(initialPdfView)))
         clickQuoteItem(staleItem)
         assertEquals(listOf("Live selection"), quoted)
-    }
 
-    @Test
-    fun rejectedQuoteStillClosesMenuSessionCleanly() {
-        val attempts = mutableListOf<String>()
-        val action = quoteAction(attempts, accepted = false)
-        val (pdfView, _) = openReadyPdf("reject.pdf", selectionQuote = { action })
-        val bounds = listOf(PdfRect(0, 10f, 10f, 120f, 24f))
-
-        dispatchSelection(pdfView, TextSelection("Rejected text", bounds))
-        clickQuoteItem(checkNotNull(quoteItem(prepareMenu(pdfView))))
-        assertEquals(listOf("Rejected text"), attempts)
+        // Rejected quote (onQuote returns false) still closes the selection menu session cleanly.
+        val rejected = mutableListOf<String>()
+        compose.runOnIdle { actionState.value = quoteAction(rejected, accepted = false) }
+        compose.waitForIdle()
+        assertSame(initialPdfView, compose.requirePdfView())
+        dispatchSelection(initialPdfView, TextSelection("Rejected text", bounds))
+        clickQuoteItem(checkNotNull(quoteItem(prepareMenu(initialPdfView))))
+        assertEquals(listOf("Rejected text"), rejected)
     }
 
     @Test

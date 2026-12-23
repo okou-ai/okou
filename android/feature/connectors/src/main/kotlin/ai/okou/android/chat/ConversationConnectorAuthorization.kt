@@ -7,7 +7,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-internal enum class ConversationAuthorizationOwner : ConversationCardOverlay {
+/** The host arbitrates the conversation's single overlay slot, including mail reconnect. */
+interface ConnectorCardOverlays {
+    fun showAuthorization(owner: ConversationAuthorizationOwner): Boolean
+
+    fun closeAuthorization(owner: ConversationAuthorizationOwner, returnFocus: Boolean = false)
+
+    fun isReviewingPermissions(id: String): Boolean
+}
+
+enum class ConversationAuthorizationOwner {
     ConnectorCard,
     MailDraft,
     GmailAttachment,
@@ -17,9 +26,9 @@ internal enum class ConversationAuthorizationOwner : ConversationCardOverlay {
  * Coordinates exclusive ownership of the single chat-overlay [ConnectorModel] shared by connector
  * conversation cards and mail draft reconnect sheets, leaving the Connectors tab isolated.
  */
-internal class ConversationConnectorAuthorization(
-    internal val connector: ConnectorModel,
-    internal val overlays: ConversationCardOverlaySlot,
+class ConversationConnectorAuthorization(
+    val connector: ConnectorModel,
+    val overlays: ConnectorCardOverlays,
 ) {
     private val mutableOwner = MutableStateFlow<ConversationAuthorizationOwner?>(null)
     val owner: StateFlow<ConversationAuthorizationOwner?> = mutableOwner.asStateFlow()
@@ -39,7 +48,7 @@ internal class ConversationConnectorAuthorization(
     }
 
     fun tryAcquire(requester: ConversationAuthorizationOwner, slug: String): Boolean {
-        if (!isAvailableFor(requester) || !overlays.show(requester)) return false
+        if (!isAvailableFor(requester) || !overlays.showAuthorization(requester)) return false
         mutableOwner.update { requester }
         customCanDismiss = null
         connector.dismissAction()
@@ -52,7 +61,7 @@ internal class ConversationConnectorAuthorization(
         requester: ConversationAuthorizationOwner,
         canDismiss: () -> Boolean,
     ): Boolean {
-        if (!isAvailableFor(requester) || !overlays.show(requester)) return false
+        if (!isAvailableFor(requester) || !overlays.showAuthorization(requester)) return false
         mutableOwner.update { requester }
         customCanDismiss = canDismiss
         connector.setOpen(false)
@@ -68,6 +77,6 @@ internal class ConversationConnectorAuthorization(
         connector.setOpen(false)
         connector.dismissAction()
         connector.select(null)
-        overlays.close(requester, returnFocus = returnFocus)
+        overlays.closeAuthorization(requester, returnFocus = returnFocus)
     }
 }

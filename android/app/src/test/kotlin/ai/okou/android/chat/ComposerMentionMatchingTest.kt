@@ -6,6 +6,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.testConfirmedChat
 import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.ComposerWorkflowSnapshot
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.TextRange
@@ -178,6 +179,17 @@ internal class ComposerMentionMatchingTest {
             sentWorkflowNames("run\u00a0/release-check\n/review-changes\t/release-check /"),
         )
         assertEquals(emptySet<String>(), sentWorkflowNames("https://example.com/ordinary"))
+    }
+
+    @Test
+    fun acceptedCommandsIgnorePathsAndSearchTermsThatCannotBeWorkflowNames() {
+        val longest = "a".repeat(64)
+        assertEquals(
+            setOf("a1", "release-check", longest),
+            sentWorkflowNames(
+                "/a1 /tmp/build.log /release-check /foo.md /发布 /A1 /a /-ab /ab- /$longest /${longest}b",
+            ),
+        )
     }
 
     @Test

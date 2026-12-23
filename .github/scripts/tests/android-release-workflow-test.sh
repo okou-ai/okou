@@ -127,18 +127,21 @@ android_workflow = json.loads(subprocess.check_output(
 android = android_workflow['jobs']
 smoke, = (step for step in android['release-smoke']['steps'] if step.get('id') == 'release-smoke')
 assert smoke['env']['SENTRY_DSN_ANDROID'] == publisher['env']['SENTRY_DSN_ANDROID']
-smoke_opts = smoke['env']['GRADLE_OPTS'].replace(
-    '${{ env.GRADLE_OPTS }}', android_workflow['env']['GRADLE_OPTS'])
+play_step, = (step for step in android['play-bundle']['steps'] if step.get('name') == 'Verify the unsigned Play bundle')
 ci_gradle_opts = shlex.split(android_workflow['env']['GRADLE_OPTS'])
 assert '-Dorg.gradle.parallel=true' in ci_gradle_opts
 assert '-Dorg.gradle.workers.max=4' in ci_gradle_opts
 assert shlex.split(publisher['env']['GRADLE_OPTS']) == ci_gradle_opts
-assert shlex.split(smoke_opts) == [
-    *ci_gradle_opts,
-    '-Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false',
-]
+for r8_step in (smoke, play_step):
+    r8_opts = r8_step['env']['GRADLE_OPTS'].replace(
+        '${{ env.GRADLE_OPTS }}', android_workflow['env']['GRADLE_OPTS'])
+    assert shlex.split(r8_opts) == [
+        *ci_gradle_opts,
+        '-Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false',
+    ]
 app_build_gradle = (root / 'android/app/build.gradle.kts').read_text().splitlines()
 assert 'checkReleaseBuilds = false' in (line.strip() for line in app_build_gradle)
+assert any('OKOU_ANDROID_CI_VERSION_CODE' in line for line in app_build_gradle)
 capture_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-capture.yml')], text=True))
 capture_job = capture_workflow['jobs']['capture']
@@ -467,7 +470,30 @@ assert 'remote<HttpBuildCache>' in settings_gradle
 root_build_gradle = (root / 'android/build.gradle.kts').read_text()
 assert 'OKOU_ANDROID_CI_BUILD_CACHE' in root_build_gradle
 assert '!name.startsWith("lintAnalyze")' in root_build_gradle
+assert '!(name.startsWith("minify") && name.endsWith("WithR8"))' in root_build_gradle
 assert 'outputs.doNotCacheIf(' in root_build_gradle
+
+# Only CI R8 validation jobs fix versionCode (without --unshallow, failing closed if removed).
+# Debug APK jobs and real publishing workflows must keep monotonic Git-history versionCode.
+for r8_job_name in ('release-smoke', 'play-bundle'):
+    r8_job = android[r8_job_name]
+    assert r8_job.get('env', {}).get('OKOU_ANDROID_CI_VERSION_CODE') == '1', r8_job_name
+    assert all(
+        s.get('name') != 'Fetch complete history for versioned builds'
+        and '--unshallow' not in s.get('run', '')
+        for s in r8_job['steps']
+    ), r8_job_name
+for unfixed_label, unfixed_target in (
+    ('android:env', android_workflow['env']),
+    ('android:build', android['build']),
+    ('android:lint', android['lint']),
+    ('android:build-test', android['build-test']),
+    ('android:instrumentation', android['instrumentation']),
+    ('android-capture', capture_workflow),
+    ('release-please:publish-android', job),
+    ('android-release-apk', manual_workflow),
+):
+    assert 'OKOU_ANDROID_CI_VERSION_CODE' not in str(unfixed_target), unfixed_label
 
 expected_gradle_steps = {
     'build': (

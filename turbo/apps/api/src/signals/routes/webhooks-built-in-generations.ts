@@ -125,8 +125,7 @@ const FAL_OUTPUT_SAFETY_FILTER_MESSAGE =
   "The generated image was blocked by the safety filter.";
 const FAL_INPUT_SAFETY_FILTER_MESSAGE =
   "The content could not be processed because it contained material flagged by a content checker.";
-const FAL_INPUT_MEDIA_DOWNLOAD_MESSAGE =
-  "Failed to download the file. Please check if the URL is accessible and try again.";
+const FAL_FILE_DOWNLOAD_ERROR = "file_download_error";
 const FAL_INPUT_MEDIA_LOAD_MESSAGE =
   "Failed to load the image. Please ensure the image file is not corrupted and is in a supported format.";
 const FAL_INVALID_IMAGE_URL_SCHEME_MESSAGES = [
@@ -160,6 +159,8 @@ interface FalGenerationFailure {
   readonly userInput: boolean;
   readonly providerHttpStatus?: number;
   readonly providerErrorType?: string;
+  readonly downloadMismatch?:
+    "missing_or_invalid_location" | "unrecognized_location";
 }
 
 function normalizeFalFailureMessage(message: string): string {
@@ -213,6 +214,7 @@ function falFailureDetailDiagnostics(
         : undefined;
     return {
       message:
+        providerErrorType !== FAL_FILE_DOWNLOAD_ERROR &&
         typeof entry.msg === "string"
           ? normalizeFalFailureMessage(entry.msg)
           : undefined,
@@ -224,16 +226,15 @@ function falFailureDetailDiagnostics(
 
 interface FalStructuredFailureRule {
   readonly providerErrorType: string;
-  readonly message: string;
+  readonly message: string | null;
   readonly locations: readonly string[];
   readonly retryPolicy: Exclude<FalGenerationFailureRetryPolicy, "manual_once">;
   readonly error: FalGenerationFailure["error"];
   readonly userInput: boolean;
 }
 
-// These tuples are an allowlist of sanitized diagnostics observed in Fal's
-// webhook contract. Keep all three input fields exact: content_policy_violation
-// is used for both input and generated-output moderation.
+// Keep moderation messages exact. Fal uses content_policy_violation for
+// both input and generated-output moderation.
 const FAL_STRUCTURED_FAILURE_RULES: readonly FalStructuredFailureRule[] = [
   {
     providerErrorType: "content_policy_violation",
@@ -248,8 +249,9 @@ const FAL_STRUCTURED_FAILURE_RULES: readonly FalStructuredFailureRule[] = [
     userInput: true,
   },
   {
-    providerErrorType: "file_download_error",
-    message: FAL_INPUT_MEDIA_DOWNLOAD_MESSAGE,
+    // Fal's machine type and input location identify a download failure.
+    providerErrorType: FAL_FILE_DOWNLOAD_ERROR,
+    message: null,
     locations: [
       "body.image_urls",
       "body.input.image_urls",
@@ -397,7 +399,8 @@ function classifyFalFailureDiagnostic(
   const rule = FAL_STRUCTURED_FAILURE_RULES.find((candidate) => {
     return (
       candidate.providerErrorType === diagnostic.providerErrorType &&
-      normalizeFalFailureMessage(candidate.message) === diagnostic.message &&
+      (candidate.message === null ||
+        normalizeFalFailureMessage(candidate.message) === diagnostic.message) &&
       diagnosticLocation !== undefined &&
       candidate.locations.some((location) => {
         return falFailureLocationMatches(diagnosticLocation, location);
@@ -457,6 +460,15 @@ function falGenerationFailure(
   ) {
     return { ...FAL_PROVIDER_UNAVAILABLE_FAILURE, ...evidence };
   }
+  let downloadMismatch: FalGenerationFailure["downloadMismatch"];
+  if (evidence.providerErrorType === FAL_FILE_DOWNLOAD_ERROR) {
+    const missingLocation = diagnostics.some((entry) => {
+      return !entry?.location?.length;
+    });
+    downloadMismatch = missingLocation
+      ? "missing_or_invalid_location"
+      : "unrecognized_location";
+  }
   return {
     error: {
       message: "Image generation failed.",
@@ -465,6 +477,7 @@ function falGenerationFailure(
     retryPolicy: "retry_once",
     userInput: false,
     ...evidence,
+    downloadMismatch,
   };
 }
 
@@ -617,6 +630,7 @@ const postFalBuiltInGenerationWebhook$ = command(
           retryPolicy: failure.retryPolicy,
           providerHttpStatus: failure.providerHttpStatus,
           providerErrorType: failure.providerErrorType,
+          downloadMismatch: failure.downloadMismatch,
         });
       }
       return okResponse();

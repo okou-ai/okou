@@ -2000,6 +2000,10 @@
       "title": "Ler anexos do Gmail?",
       "unavailable": "Não foi possível baixar os arquivos. Confira a conta do Gmail, o remetente, os nomes e o tamanho (25 MB no total)."
     },
+    "holidayTemplates": {
+      "empty": "Os modelos de fim de ano estarão disponíveis em breve. Para começar, descreva seu site abaixo.",
+      "title": "Modelos de fim de ano"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Check-in feito",
@@ -2109,6 +2113,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Permitir e continuar",
+      "attachmentsFailed": "Não foi possível carregar os anexos. Tente novamente ou abra a mensagem no Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} devolvido",
         "bouncedCount_many": "{{count}} devolvidos",
@@ -2174,6 +2180,9 @@
       "bounceShowLess": "Ver menos",
       "cc": "cc",
       "closeDetails": "Fechar detalhes do e-mail",
+      "connectedAccountNotice": "Ao permitir o acesso, a conta {{email}} continuará conectada ao Okou.",
+      "connectForAttachment": "Ainda não consigo abrir “{{filename}}”. Posso acessar o Gmail para carregar esse arquivo?",
+      "connectForAttachments": "Ainda não consigo ver os anexos deste e-mail. Posso conferir no Gmail?",
       "deleted": "Este rascunho foi excluído.",
       "deletedEmail": "E-mail excluído: {{subject}}",
       "details": "Detalhes do e-mail",
@@ -2186,6 +2195,7 @@
       "gmailTrashDescription": "O Google pedirá confirmação antes de mover cada rascunho do Gmail para a lixeira. Os demais rascunhos selecionados serão excluídos.",
       "gmailTrashed": "Movido para a lixeira",
       "gmailTrashUnknown": "Confira no Gmail se o rascunho está na lixeira. Não tente novamente.",
+      "loadAttachments": "Carregar anexos",
       "loadFailed": "Não foi possível carregar o rascunho",
       "loadingDetails": "Carregando detalhes do e-mail",
       "manager": {
@@ -2224,6 +2234,7 @@
         "title": "E-mails"
       },
       "needReconnect": "Precisa reconectar",
+      "noAttachments": "Nenhum anexo",
       "noMessage": "(Sem mensagem)",
       "noRecipient": "Sem destinatário",
       "noSubject": "(Sem assunto)",
@@ -4542,7 +4553,7 @@
         "industry": "Escolha sua área",
         "ready": "Sua primeira tarefa",
         "skills": "Importe suas skills",
-        "sources": "Conecte seu trabalho"
+        "sources": "Conecte uma ferramenta de trabalho"
       },
       "experience": {
         "copy": "Comece agora com o Okou ou conecte um plano do Codex ou Claude Code que você já tenha.",
@@ -4630,7 +4641,7 @@
         "promptTitle": "O que você quer fazer?",
         "readyTitle": "Comece sua primeira tarefa",
         "skillsCopy": "Tem skills no {{provider}}? Importe do seu computador ou faça isso depois.",
-        "skillsTitle": "Importe suas habilidades",
+        "skillsTitle": "Importe suas skills",
         "sourcesCopy": "Conecte uma ferramenta ou pule esta etapa e conecte depois.",
         "startTask": "Iniciar tarefa"
       },
@@ -4793,6 +4804,17 @@
         "title": "Escolha um formato (opcional)",
         "tooLong": "Encurte a tarefa para escolher outro formato."
       },
+      "passkey": {
+        "added": "Chave de acesso adicionada",
+        "addedCopy": "Você poderá usar esta chave na próxima verificação de identidade.",
+        "copy": "Seu administrador exige que você verifique sua identidade antes de ações sensíveis, como conceder acesso. Com uma chave de acesso, você pode usar o Face ID, a impressão digital ou o PIN do dispositivo.",
+        "error": "Não foi possível configurar a chave de acesso. Tente de novo ou escolha “Mais tarde”.",
+        "later": "Mais tarde",
+        "mobileCopy": "Seu administrador exige verificação para ações sensíveis. Com uma chave de acesso, você pode usar o Face ID, a impressão digital ou o PIN.",
+        "privacy": "Seus dados biométricos permanecem no dispositivo.",
+        "setup": "Configurar chave de acesso",
+        "title": "Verifique sua identidade com uma chave de acesso"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} caracteres (incluindo instruções de saída)",
         "connectorsDescription": "Conecte seus aplicativos para ajudar o Okou a entender melhor seu trabalho.",
@@ -4816,7 +4838,7 @@
             "stayLocalNote": "O Chat e as sessões na nuvem não veem os arquivos do seu computador."
           },
           "codex": {
-            "keepOpen": "Deixe aberto até suas skills aparecerem abaixo",
+            "keepOpen": "Mantenha o Codex aberto até que suas skills apareçam abaixo",
             "openApp": "Abra o app Codex e inicie um {{control}}",
             "openAppNote": "Use o app no seu computador, para que ele consiga ler suas pastas de skills."
           },
@@ -4838,22 +4860,22 @@
           }
         },
         "hideFullPrompt": "Ocultar prompt completo",
-        "importedCopy": "Importado como workflow do Okou.",
+        "importedCopy": "Salva como fluxo de trabalho no Okou.",
         "importedCount_one": "{{count}} importada · aguardando mais",
         "importedCount_many": "{{count}} importadas · aguardando mais",
         "importedCount_other": "{{count}} importadas · aguardando mais",
         "importedLabel": "Skills importadas",
         "importedTitle": "Suas skills estão no Okou",
-        "loadingResults": "Carregando habilidades importadas…",
+        "loadingResults": "Carregando as skills importadas…",
         "preparing": "Abrindo sua sessão de importação…",
-        "promptCopy": "Ele lê as skills da sua máquina e as grava no Okou.",
+        "promptCopy": "O prompt lê as skills salvas no seu computador e as importa para o Okou.",
         "promptLabel": "Prompt de importação de skills",
-        "promptTitle": "Rode isto no {{provider}}",
-        "resultsError": "Não foi possível carregar as habilidades importadas.",
+        "promptTitle": "Execute este prompt no {{provider}}",
+        "resultsError": "Não foi possível carregar as skills importadas.",
         "showFullPrompt": "Mostrar prompt completo",
         "startError": "Não foi possível abrir a sessão de importação.",
-        "title": "Traga suas skills para o Okou",
-        "waiting": "As skills importadas aparecem aqui conforme chegam."
+        "title": "Importe suas skills para o Okou",
+        "waiting": "As skills importadas aparecem aqui."
       },
       "slack": {
         "add": "Adicionar ao Slack",
@@ -5761,6 +5783,12 @@
         "codexGroup": "Seu plano do ChatGPT",
         "codexPlans": "Plus, Pro ou Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "Conta",
+          "plan": "Plano",
+          "remaining": "Cota restante",
+          "resets": "Redefinições"
+        },
         "connect": "Conectar",
         "connectAccount": "Conectar conta",
         "creditsBalance": "{{value}} créditos {{provider}}",
@@ -7000,7 +7028,7 @@
     },
     "skillImport": {
       "action": "Importar skills",
-      "description": "Execute este prompt onde suas skills estão. Cada uma vira um fluxo de trabalho privado.",
+      "description": "Execute este prompt no aplicativo em que você salvou suas skills. Cada skill vira um fluxo de trabalho privado.",
       "emptyAction": "Importar do Claude Code ou Codex",
       "providerLabel": "Importar de",
       "source": {

@@ -15,6 +15,28 @@ import org.junit.Test
 
 class GmailAttachmentAuthorizationTest {
     @Test
+    fun inlineApprovalReservesItsOwnSlotUntilReleased() {
+        val slot = ConversationCardOverlaySlot()
+        val attachment = ConversationAuthorizationOwner.GmailAttachment
+        val draft = ConversationAuthorizationOwner.MailDraft
+        val connector = ConversationAuthorizationOwner.ConnectorCard
+
+        assertTrue(slot.showAuthorization(attachment))
+        assertEquals(ConversationCardOverlay.GmailAttachmentAuthorization, slot.active)
+        slot.closeAuthorization(draft)
+        assertFalse(slot.showAuthorization(connector))
+        slot.closeAuthorization(connector)
+        assertFalse(slot.showAuthorization(draft))
+
+        slot.closeAuthorization(attachment)
+        assertNull(slot.active)
+        assertTrue(slot.showAuthorization(draft))
+        assertFalse(slot.showAuthorization(attachment))
+        slot.closeAuthorization(draft)
+        assertTrue(slot.showAuthorization(connector))
+    }
+
+    @Test
     fun providerCancellationReleasesOnlyThisAttemptAndCannotReturnAnAccount() =
         nativeAttempt(cancel = true)
 

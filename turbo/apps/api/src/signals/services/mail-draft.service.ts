@@ -21,6 +21,7 @@ import {
   mailDraftSchema,
   mailDraftStatusSchema,
   mailProviderSchema,
+  type ReviewedAttachmentFile,
   type ReviewedSend,
   type MailBounce,
   type MailDraft,
@@ -260,7 +261,7 @@ interface MailDraftLinkResult {
   readonly mailDraftId: string;
 }
 
-interface MailDraftAttachmentSuccess {
+export interface MailDraftAttachmentSuccess {
   readonly kind: "ok";
   readonly content: Uint8Array;
   readonly contentType: string;
@@ -3021,6 +3022,28 @@ const loadMailDraftDetails$ = command(
   },
 );
 
+async function gmailAttachmentMessage(
+  { access, row }: { readonly access: MailAccess; readonly row: MailDraftRow },
+  signal: AbortSignal,
+) {
+  if (unavailableForReview(row.status)) {
+    return null;
+  }
+  if (row.status === "sent") {
+    return row.sentMessageId
+      ? await gmailGetMessageResource(
+          { access, gmailMessageId: row.sentMessageId },
+          signal,
+        )
+      : null;
+  }
+  const draft = await gmailGetDraftResource(
+    { access, gmailDraftId: row.draftId },
+    signal,
+  );
+  return draft?.message ?? null;
+}
+
 async function gmailAttachmentSource(
   args: {
     readonly access: MailAccess;
@@ -3032,34 +3055,7 @@ async function gmailAttachmentSource(
   readonly messageId: string;
   readonly part: GmailMessagePart;
 } | null> {
-  if (unavailableForReview(args.row.status)) {
-    return null;
-  }
-  let message: {
-    readonly id: string;
-    readonly payload: GmailMessagePart;
-  } | null;
-  if (args.row.status === "sent") {
-    if (!args.row.sentMessageId) {
-      return null;
-    }
-    message = await gmailGetMessageResource(
-      {
-        access: args.access,
-        gmailMessageId: args.row.sentMessageId,
-      },
-      signal,
-    );
-  } else {
-    const draft = await gmailGetDraftResource(
-      {
-        access: args.access,
-        gmailDraftId: args.row.draftId,
-      },
-      signal,
-    );
-    message = draft?.message ?? null;
-  }
+  const message = await gmailAttachmentMessage(args, signal);
   const part = message
     ? findAttachmentPart(message.payload, args.partId)
     : null;
@@ -3415,44 +3411,194 @@ export const gmailAttachmentAccount$ = command(
   },
 );
 
-export const readApprovedGmailAttachments$ = command(
+// The two callers have different authorization boundaries. Only the token
+// refresh and provider error handling are shared after selecting the account.
+function gmailAttachmentReader<Input, Output>(
+  read: (
+    access: MailAccess,
+    input: Input,
+    signal: AbortSignal,
+  ) => Promise<Output | null>,
+) {
+  return command(
+    async (
+      { set },
+      args: Input & {
+        readonly orgId: string;
+        readonly userId: string;
+        readonly connection: MailConnection;
+      },
+      signal: AbortSignal,
+    ) => {
+      const { orgId, userId, connection } = args;
+      const access = await set(
+        resolveMailAccessToken$,
+        { connection, orgId, userId },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (access.kind !== "ok") {
+        return access.needsReconnect
+          ? gmailReconnect(connection)
+          : ({ kind: "failed" } as const);
+      }
+      const result = await settle(
+        read({ ...access, connection }, args, signal),
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!result.ok) {
+        if (result.error instanceof GmailAuthorizationError) {
+          await set(markMailNeedsReconnect$, { connection }, signal);
+          return gmailReconnect(connection);
+        }
+        return { kind: "failed" } as const;
+      }
+      return result.value ?? ({ kind: "unavailable" } as const);
+    },
+  );
+}
+
+export const readApprovedGmailAttachments$ = gmailAttachmentReader(
+  async (
+    access,
+    { card }: { readonly card: GmailAttachmentRequest },
+    signal,
+  ) => {
+    const files = await readRequestedParts(access, card, signal);
+    return files ? { kind: "ok" as const, files } : null;
+  },
+);
+
+const readPreviewAttachments$ = gmailAttachmentReader(
+  async (
+    access,
+    {
+      row,
+      file,
+    }: { readonly row: MailDraftRow; readonly file?: ReviewedAttachmentFile },
+    signal,
+  ) => {
+    const message = await gmailAttachmentMessage({ access, row }, signal);
+    const expected = row.status === "sent" ? row.sentMessageId : row.messageId;
+    if (
+      !message ||
+      message.id !== expected ||
+      message.threadId !== row.threadId
+    ) {
+      return null;
+    }
+    // MCP may supply only names, or no attachment metadata at all. Only
+    // select real MIME attachments in this revision, never an arbitrary part.
+    const { payload } = message;
+    const rich = richMailBody(payload, findBodyPart(payload, "text/html"));
+    const attachments = attachmentMetadata(
+      payload,
+      rich?.inlinePartIds ?? new Set(),
+    ).filter((entry) => {
+      return entry.partId !== undefined;
+    });
+    if (!file) {
+      return { kind: "list" as const, attachments };
+    }
+    const matches = attachments.filter((entry) => {
+      return (
+        entry.filename === file.filename &&
+        (file.partId === undefined || entry.partId === file.partId)
+      );
+    });
+    const target = matches.length === 1 ? matches[0] : undefined;
+    if (target?.partId === undefined) {
+      return null;
+    }
+    const part = findAttachmentPart(payload, target.partId);
+    if (!part) {
+      return null;
+    }
+    const content = await gmailAttachmentContent(
+      { access, messageId: message.id, part },
+      signal,
+    );
+    return content
+      ? {
+          kind: "ok" as const,
+          content,
+          contentType: target.contentType,
+          filename: target.filename,
+        }
+      : null;
+  },
+);
+
+export const previewGmailAttachments$ = command(
   async (
     { set },
     args: {
       readonly orgId: string;
       readonly userId: string;
-      readonly card: GmailAttachmentRequest;
-      readonly connection: MailConnection;
+      readonly mailDraftId: string;
+      readonly messageId: string;
+      readonly authorizedConnectionId?: string;
+      readonly file?: ReviewedAttachmentFile;
     },
     signal: AbortSignal,
   ) => {
-    const { orgId, userId, card, connection } = args;
-    const access = await set(
-      resolveMailAccessToken$,
-      { connection, orgId, userId },
+    const unavailable = { kind: "unavailable" } as const;
+    const policy = await set(gmailReviewPolicy$, args, signal);
+    if (!policy.reviewed) {
+      return unavailable;
+    }
+    const row = await set(loadOwnedMailDraft$, args);
+    signal.throwIfAborted();
+    if (
+      row?.provider !== "gmail" ||
+      !row.connectorId ||
+      (row.status !== "draft" && row.status !== "sent") ||
+      (row.status === "sent" ? row.sentMessageId : row.messageId) !==
+        args.messageId
+    ) {
+      return unavailable;
+    }
+    const { orgId, userId, authorizedConnectionId, file } = args;
+    const snapshot = await set(loadMailCatalog$, "gmail");
+    signal.throwIfAborted();
+    const source = await set(connectionForRow$, {
+      orgId,
+      userId,
+      row,
+      snapshot,
+    });
+    signal.throwIfAborted();
+    if (!source) {
+      return unavailable;
+    }
+    const account = await set(
+      gmailRestAccount$,
+      {
+        orgId,
+        userId,
+        snapshot,
+        source,
+        purpose: row.status === "sent" ? "message" : "draft",
+      },
       signal,
     );
     signal.throwIfAborted();
-    if (access.kind !== "ok") {
-      return access.needsReconnect
-        ? gmailReconnect(connection)
-        : ({ kind: "failed" } as const);
+    if (
+      authorizedConnectionId &&
+      (account.kind !== "ok" ||
+        account.connection.connectorId !== authorizedConnectionId)
+    ) {
+      return unavailable;
     }
-    const result = await settle(
-      readRequestedParts({ ...access, connection }, card, signal),
+    if (account.kind !== "ok") {
+      return account;
+    }
+    return set(
+      readPreviewAttachments$,
+      { orgId, userId, row, file, connection: account.connection },
       signal,
     );
-    signal.throwIfAborted();
-    if (!result.ok) {
-      if (result.error instanceof GmailAuthorizationError) {
-        await set(markMailNeedsReconnect$, { connection }, signal);
-        return gmailReconnect(connection);
-      }
-      return { kind: "failed" } as const;
-    }
-    return result.value
-      ? { kind: "ok" as const, files: result.value }
-      : ({ kind: "unavailable" } as const);
   },
 );
 

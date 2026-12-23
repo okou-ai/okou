@@ -162,6 +162,23 @@ internal class WorkflowApiFixture(
                 sharedAutomation = confirmed
                 jsonResponse(confirmed.response())
             }
+            "/api/workflow-automations/rejected-cron" -> {
+                if (request.method != "PATCH") return null
+                jsonResponse(
+                        """{"error":{"code":"BAD_REQUEST","message":"Invalid cron expression"}}""",
+                    )
+                    .setResponseCode(400)
+            }
+            "/api/workflow-automations/first" -> {
+                if (request.method != "DELETE") return null
+                additionalRules = additionalRules.drop(1)
+                MockResponse().setResponseCode(204)
+            }
+            "/api/workflow-automations/second" -> {
+                if (request.method != "DELETE") return null
+                jsonResponse("""{"error":{"code":"CONFLICT","message":"Rule changed"}}""")
+                    .setResponseCode(409)
+            }
             "/api/workflow-automations/shared-weekday" -> {
                 val body = request.jsonBody()
                 val confirmed = readSharedSchedule(body, checkNotNull(sharedAutomation).enabled)
@@ -285,7 +302,17 @@ internal class WorkflowApiFixture(
         summary.dropLast(1) +
             ""","createdByUserId":"user-a","updatedByUserId":"user-a","updatedAt":"$CHAT_DATE","instruction":${Json.encodeToString(instruction)},"files":null,"recap":null,"fileContents":null,"automations":$automations}"""
 
-    private fun schedule(
+    fun useRepeatedHourRules() {
+        fun once(id: String, at: String) =
+            """{"id":"$id","ownerUserId":"user-a","enabled":false,"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"schedule","schedule":{"type":"once","atTime":"$at","timezone":"europe/london"},"scheduleSummary":"Once at 01:15"}"""
+        additionalRules =
+            listOf(
+                once("first", "2030-10-27T00:15:23.456Z"),
+                once("second", "2030-10-27T01:15:23.456Z"),
+            )
+    }
+
+    fun schedule(
         id: String = "weekday",
         enabled: Boolean = active.get(),
         cron: String = "0 9 * * 1-5",

@@ -14,9 +14,11 @@ android {
 
 dependencies {
     api(project(":core:network"))
+    api(project(":core:realtime"))
     api(project(":core:ui"))
     api(libs.lifecycle.viewmodel.ktx)
     implementation(project(":core:api-connectors"))
+    implementation(project(":core:chat"))
     implementation(libs.activity.compose)
     implementation(libs.coil.compose)
     implementation(libs.coil.svg)

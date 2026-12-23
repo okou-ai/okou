@@ -107,6 +107,10 @@ impl IrohHost {
         self.identity.endpoint_id_hex()
     }
 
+    pub(crate) async fn network_change(&mut self) {
+        self.server.endpoint().network_change().await;
+    }
+
     pub(crate) async fn registration(
         &mut self,
         installation_id: &str,

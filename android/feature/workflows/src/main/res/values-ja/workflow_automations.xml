@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_actions">%1$s の操作</string>
+    <string name="workflow_cron">カスタム Cron</string>
+    <string name="workflow_date">日付</string>
+    <string name="workflow_once">1 回のみ</string>
+    <string name="workflow_future_time">有効な未来の日時を選択してください。</string>
+    <string name="workflow_time_gap">このタイムゾーンにはこの時刻がありません。別の時刻かタイムゾーンを選んでください。</string>
+    <string name="workflow_time_overlap">この時刻は 2 回あります。UTC との時差を選んでください。</string>
+    <string name="workflow_interval">間隔</string>
+    <string name="workflow_interval_summary">間隔 · %1$d 秒</string>
+    <string name="workflow_interval_help">初回はすぐに実行できます。各実行の終了後から間隔を計ります。</string>
+    <string name="workflow_duration_error">1～2,147,483,647 秒の範囲で整数を入力してください。</string>
+    <string name="workflow_unit">単位</string>
+    <string name="workflow_seconds">秒</string>
+    <string name="workflow_minutes">分</string>
+    <string name="workflow_hours">時間</string>
+    <string name="workflow_add_condition">条件を追加</string>
+    <string name="workflow_add_term">語句を追加</string>
+    <string name="workflow_remove">削除</string>
+    <string name="workflow_all_mail">すべての受信メール</string>
+    <string name="workflow_choose_condition">フィルタを選択</string>
+    <string name="workflow_mail_help">すべての条件に一致するメールが対象です。件名は空欄で省略できます。</string>
+    <string name="workflow_change_failed">操作を確認できませんでした。結果を確認してから再試行してください。</string>
+    <string name="workflow_delete_automation">自動化を削除</string>
+    <string name="workflow_delete_rule_note">「%1$s」を削除し、待機中のトリガーをキャンセルしますか？チャットと開始済みの実行は残ります。</string>
+</resources>

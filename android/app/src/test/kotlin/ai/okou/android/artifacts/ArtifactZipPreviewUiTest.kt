@@ -1,46 +1,36 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ArtifactApiFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.chat.LocalFileViewer
+import ai.okou.android.advanceFrame
+import ai.okou.android.assertDisplayed
+import ai.okou.android.assertMissing
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.desc
 import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.node
 import ai.okou.android.runWithManualClock
-import ai.okou.android.state.rememberArtifactPageState
+import ai.okou.android.tag
+import ai.okou.android.text
+import ai.okou.android.waitExists
+import ai.okou.android.waitTag
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import android.os.Looper
-import androidx.activity.ComponentActivity
-import androidx.compose.runtime.CompositionLocalProvider
+import android.text.format.Formatter
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -51,77 +41,60 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     application = TestOkouApplication::class,
     qualifiers = "en-rUS-w412dp-h892dp-mdpi",
 )
-class ArtifactZipPreviewUiTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
+internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
     private fun buildEncryptedZipBytes(
         entries: List<Triple<String, ByteArray, Boolean>>,
     ): ByteArray {
         val out = ByteArrayOutputStream()
         val cd = ByteArrayOutputStream()
-        fun writeLe(target: ByteArrayOutputStream, size: Int, fill: ByteBuffer.() -> Unit) {
-            target.write(
-                ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).apply(fill).array(),
-            )
+        fun ByteArrayOutputStream.writeLe(size: Int, fill: ByteBuffer.() -> Unit) =
+            write(ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).apply(fill).array())
+        fun ByteBuffer.putEntry(gpbf: Short, crc: Int, size: Int, nameLen: Int) {
+            val _ =
+                putShort(20)
+                    .putShort(gpbf)
+                    .putShort(ZipEntry.STORED.toShort())
+                    .putInt(0)
+                    .putInt(crc)
+                    .putInt(size)
+                    .putInt(size)
+                    .putShort(nameLen.toShort())
         }
         for ((name, payload, encrypted) in entries) {
             val localOffset = out.size()
             val nameBytes = name.toByteArray(Charsets.UTF_8)
             val gpbf = (0x0800 or if (encrypted) 0x0001 else 0).toShort()
             val crc = CRC32().apply { update(payload) }.value.toInt()
-            writeLe(out, 30) {
-                val _ =
-                    putInt(0x04034B50)
-                        .putShort(20)
-                        .putShort(gpbf)
-                        .putShort(ZipEntry.STORED.toShort())
-                        .putInt(0)
-                        .putInt(crc)
-                        .putInt(payload.size)
-                        .putInt(payload.size)
-                        .putShort(nameBytes.size.toShort())
-                        .putShort(0)
+            out.writeLe(30) {
+                val _ = putInt(0x04034B50)
+                putEntry(gpbf, crc, payload.size, nameBytes.size)
+                val _ = putShort(0)
             }
             out.write(nameBytes)
             out.write(payload)
-            writeLe(cd, 46) {
-                val _ =
-                    putInt(0x02014B50)
-                        .putShort(20)
-                        .putShort(20)
-                        .putShort(gpbf)
-                        .putShort(ZipEntry.STORED.toShort())
-                        .putInt(0)
-                        .putInt(crc)
-                        .putInt(payload.size)
-                        .putInt(payload.size)
-                        .putShort(nameBytes.size.toShort())
-                        .putLong(0L)
-                        .putInt(0)
-                        .putInt(localOffset)
+            cd.writeLe(46) {
+                val _ = putInt(0x02014B50).putShort(20)
+                putEntry(gpbf, crc, payload.size, nameBytes.size)
+                val _ = putLong(0L).putInt(0).putInt(localOffset)
             }
             cd.write(nameBytes)
         }
         val cdOffset = out.size()
         val cdBytes = cd.toByteArray()
         out.write(cdBytes)
-        writeLe(out, 22) {
+        out.writeLe(22) {
             val _ =
                 putInt(0x06054B50)
                     .putInt(0)
@@ -142,81 +115,8 @@ class ArtifactZipPreviewUiTest {
             ),
         )
 
-    private fun str(id: Int, vararg args: Any): String = compose.activity.getString(id, *args)
-
-    private fun waitText(text: String) = compose.waitUntilExactlyOneExists(hasText(text), 5_000)
-
-    private fun waitTag(tag: String) = compose.waitUntilExactlyOneExists(hasTestTag(tag), 5_000)
-
-    private fun openEntry(name: String) {
-        waitText(name)
-        compose.onNodeWithText(name).performClick()
-    }
-
-    private fun toolbarMore() =
-        compose.onNode(
-            hasContentDescription(str(UiR.string.chat_more_actions)) and
-                hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
-        )
-
-    private fun awaitViewIntent(
-        expectedType: String,
-        expectedLabel: String? = null,
-        verify: (Intent) -> Unit = {},
-    ) {
-        var launched: Intent? = null
-        compose.waitUntil(5_000) {
-            launched = shadowOf(compose.activity).nextStartedActivity
-            launched != null
-        }
-        val view = checkNotNull(launched)
-        assertEquals(Intent.ACTION_VIEW, view.action)
-        assertEquals(expectedType, view.type)
-        if (expectedLabel != null) assertEquals(expectedLabel, view.clipData?.description?.label)
-        verify(view)
-    }
-
-    private fun localItem(
-        accessKey: String,
-        kind: LocalFilePreviewKind,
-        file: File,
-        contentType: String,
-    ) =
-        LocalFilePreviewItem(
-            accessKey = accessKey,
-            kind = kind,
-            filename = file.name,
-            contentType = contentType,
-            size = file.length(),
-            file = LocalFileState.Ready(file),
-        )
-
-    private fun mountLocalViewer(items: List<LocalFilePreviewItem>, interactive: Boolean = true) {
-        compose.setContent {
-            OkouTheme {
-                if (interactive) {
-                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                        LocalFileViewer(items = items, wide = false, onBack = {})
-                    }
-                } else {
-                    LocalFileViewer(items = items, wide = false, onBack = {})
-                }
-            }
-        }
-    }
-
-    private fun mountLocalViewer(item: LocalFilePreviewItem) = mountLocalViewer(listOf(item))
-
-    private fun backToDirectory(backDescription: String, filename: String, rowTag: String) {
-        compose.runWithManualClock {
-            compose.onNodeWithContentDescription(backDescription).performClick()
-            val title = hasTestTag("artifact_preview_title") and hasText(filename)
-            compose.mainClock.advanceTimeUntil(1_000) {
-                compose.onAllNodes(title).fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithTag(rowTag).assertExists()
-        }
-    }
+    private fun swipePreview(right: Boolean = false) =
+        tag("artifact_preview").performTouchInput { if (right) swipeRight() else swipeLeft() }
 
     private fun verifyOversizedZipTextNotice(
         title: String,
@@ -228,31 +128,16 @@ class ArtifactZipPreviewUiTest {
         val oversizedPayload =
             (header + "z".repeat(MAX_ZIP_TEXT_BYTES.toInt() + 20_000)).encodeToByteArray()
         val zipBytes = buildZipBytes(listOf("server.log" to oversizedPayload))
-        val previewLabel =
-            android.text.format.Formatter.formatShortFileSize(compose.activity, MAX_ZIP_TEXT_BYTES)
+        val previewLabel = Formatter.formatShortFileSize(compose.activity, MAX_ZIP_TEXT_BYTES)
         val totalLabel =
-            android.text.format.Formatter.formatShortFileSize(
-                compose.activity,
-                oversizedPayload.size.toLong(),
-            )
+            Formatter.formatShortFileSize(compose.activity, oversizedPayload.size.toLong())
 
         mountZipArtifact(zipBytes, title = title, downloadAllowed = downloadAllowed) { _, _ ->
             openEntry("server.log")
-            waitTag("artifact_text_truncation_notice")
-            compose.onNodeWithText(str(noticeRes, previewLabel, totalLabel)).assertIsDisplayed()
-            if (verifyBody) {
-                compose.onNodeWithText("zip-log-header-line", substring = true).assertIsDisplayed()
-            }
+            waitTag("artifact_text_truncation_notice", 5_000)
+            text(str(noticeRes, previewLabel, totalLabel)).assertIsDisplayed()
+            if (verifyBody) text("zip-log-header-line", substring = true).assertIsDisplayed()
         }
-    }
-
-    private fun createModel(api: ChatListApiFixture): ArtifactCatalogModel = compose.runOnUiThread {
-        ViewModelProvider(
-            compose.activity,
-            viewModelFactory {
-                initializer { ArtifactCatalogModel(api.service.artifacts, sessionFailure = {}) }
-            },
-        )[ArtifactCatalogModel::class.java]
     }
 
     private fun mountZipArtifact(
@@ -262,55 +147,23 @@ class ArtifactZipPreviewUiTest {
         block: (ArtifactCatalogModel, String) -> Unit,
     ) {
         val zipId = "10000000-3000-4000-8000-000000000001"
-        ChatListApiFixture().use { api ->
-            ArtifactApiFixture(api).apply { install() }
-            ArtifactFileRoutes(api)
-                .apply {
-                    file(
-                        id = zipId,
-                        filename = title,
-                        bytes = zipBytes,
-                        ref = "zipui00001.zip",
-                        fileId = "file-zip-ui",
-                        path = "/artifact-bytes/ui.zip",
-                        downloadAllowed = downloadAllowed,
-                    )
-                }
-                .installOn(api)
-            val model = createModel(api)
-            val item = ArtifactItem(zipId, title, ArtifactKind.Zip, null)
-            val visit =
-                ArtifactPreviewVisit(
-                    CHAT_PERSONAL,
-                    listOf(ArtifactPreviewEntry(zipId, title, item = item)),
-                    start = 0,
+        withRemoteArtifactPreview(
+            id = zipId,
+            filename = title,
+            kind = ArtifactKind.Zip,
+            awaitZipContent = true,
+            routes = {
+                file(
+                    id = zipId,
+                    filename = title,
+                    bytes = zipBytes,
+                    ref = "zipui00001.zip",
+                    fileId = "file-zip-ui",
+                    path = "/artifact-bytes/ui.zip",
+                    downloadAllowed = downloadAllowed,
                 )
-            compose.runOnUiThread {
-                model.setActive(true, showCatalog = false)
-                model.showArtifactVisit(visit)
-            }
-            compose.setContent {
-                OkouTheme {
-                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                        val page = rememberArtifactPageState()
-                        val saveLauncher = rememberArtifactSaveLauncher(model, page)
-                        ArtifactDocumentHost(
-                            model = model,
-                            visit = visit,
-                            wide = false,
-                            onBack = {},
-                            backLabel = UiR.string.okou_back,
-                            page = page,
-                            saveLauncher = saveLauncher,
-                            actions = rememberArtifactPreviewActions(),
-                        )
-                    }
-                }
-            }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                model.observePreview(zipId).value?.content is ArtifactContent.Zip
-            }
+            },
+        ) { model ->
             block(model, zipId)
         }
     }
@@ -318,20 +171,20 @@ class ArtifactZipPreviewUiTest {
     @Test
     fun rendersDirectoryGroupedFlatListWithRootFilesFirstAndSubdirectoryHeadings() {
         val zipBytes =
-            buildZipBytes(
-                listOf(
-                    "docs/spec.md" to "# Spec".toByteArray(),
-                    "README.md" to "# Root Readme".toByteArray(),
-                    "assets/notes.txt" to "asset note".toByteArray(),
-                ),
+            textZip(
+                "docs/spec.md" to "# Spec",
+                "README.md" to "# Root Readme",
+                "assets/notes.txt" to "asset note",
             )
         mountZipArtifact(zipBytes, title = "project.zip") { _, _ ->
-            waitTag("artifact_zip_summary")
-            compose.onNodeWithText("README.md").assertIsDisplayed()
-            compose.onNodeWithTag("artifact_zip_dir_assets").assertIsDisplayed()
-            compose.onNodeWithTag("artifact_zip_dir_docs").assertIsDisplayed()
-            compose.onNodeWithText("notes.txt").assertIsDisplayed()
-            compose.onNodeWithText("spec.md").assertIsDisplayed()
+            waitTag("artifact_zip_summary", 5_000)
+            assertDisplayed(
+                text("README.md"),
+                tag("artifact_zip_dir_assets"),
+                tag("artifact_zip_dir_docs"),
+                text("notes.txt"),
+                text("spec.md"),
+            )
         }
     }
 
@@ -345,10 +198,9 @@ class ArtifactZipPreviewUiTest {
                 ),
             )
         mountZipArtifact(zipBytes, title = "locked.zip") { _, _ ->
-            waitTag("artifact_zip_all_encrypted_notice")
-            compose.onNodeWithText("secret-a.txt").assertIsDisplayed()
-            compose.onNodeWithText("secret-b.pdf").assertIsDisplayed()
-            compose.onNodeWithTag("artifact_zip_dir_").assertDoesNotExist()
+            waitTag("artifact_zip_all_encrypted_notice", 5_000)
+            assertDisplayed(text("secret-a.txt"), text("secret-b.pdf"))
+            tag("artifact_zip_dir_").assertDoesNotExist()
         }
     }
 
@@ -367,21 +219,21 @@ class ArtifactZipPreviewUiTest {
 
             // First page shows text body and scope title = archive name.
             waitText("First note body")
-            compose.onNodeWithText("mixed.zip").assertIsDisplayed()
+            text("mixed.zip").assertIsDisplayed()
 
             // Swipe left to encrypted entry.
-            compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
+            swipePreview()
             waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
 
             // Swipe left to unsupported binary entry.
-            compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
+            swipePreview()
             waitText(str(MediaR.string.artifact_preview_unsupported))
         }
     }
 
     @Test
     fun movingPagerIgnoresAnActivationOfThePreviousDirectoryRow() {
-        val inner = buildZipBytes(listOf("leaf.txt" to "Leaf".encodeToByteArray()))
+        val inner = textZip("leaf.txt" to "Leaf")
         val outer =
             buildZipBytes(listOf("a.zip" to inner, "b.txt" to "Second entry".encodeToByteArray()))
         mountZipArtifact(outer) { model, _ ->
@@ -389,13 +241,13 @@ class ArtifactZipPreviewUiTest {
             waitText("leaf.txt")
             compose.waitForIdle()
             compose.runWithManualClock {
-                val pager = compose.onNodeWithTag("image_viewer_pager")
+                val pager = tag("image_viewer_pager")
                 pager.performTouchInput {
                     down(center)
                     moveBy(Offset(-width * 0.35f, 0f))
                 }
-                compose.mainClock.advanceTimeByFrame()
-                compose.onNodeWithText("leaf.txt").performSemanticsAction(SemanticsActions.OnClick)
+                advanceFrame()
+                text("leaf.txt").performSemanticsAction(SemanticsActions.OnClick)
                 pager.performTouchInput {
                     moveBy(Offset(-width * 0.3f, 0f))
                     up()
@@ -408,7 +260,7 @@ class ArtifactZipPreviewUiTest {
 
     @Test
     fun supportsMultiLevelNestedZipRecursionAndRestoresSettledFocusOnBack() {
-        val level2 = buildZipBytes(listOf("deep.txt" to "Deepest content!".toByteArray()))
+        val level2 = textZip("deep.txt" to "Deepest content!")
         val level1 =
             buildZipBytes(listOf("inner2.zip" to level2, "mid.txt" to "Mid body".toByteArray()))
         val level0 =
@@ -426,17 +278,11 @@ class ArtifactZipPreviewUiTest {
             assertEquals(3, model.previewStore.overlays.zipEntryStack.size)
 
             val backToArchive = str(ArtifactsR.string.artifact_zip_back)
-            compose.onNodeWithContentDescription(backToArchive).performClick()
-            compose.waitUntil(5_000) { model.previewStore.overlays.zipEntryStack.size == 2 }
-            waitText("deep.txt")
-
-            compose.onNodeWithContentDescription(backToArchive).performClick()
-            compose.waitUntil(5_000) { model.previewStore.overlays.zipEntryStack.size == 1 }
-            waitText("inner2.zip")
-
-            compose.onNodeWithContentDescription(backToArchive).performClick()
-            compose.waitUntil(5_000) { model.previewStore.overlays.zipEntryStack.isEmpty() }
-            waitText("top.txt")
+            for ((depth, label) in listOf(2 to "deep.txt", 1 to "inner2.zip", 0 to "top.txt")) {
+                desc(backToArchive).performClick()
+                compose.waitUntil(5_000) { model.previewStore.overlays.zipEntryStack.size == depth }
+                waitText(label)
+            }
             assertTrue(model.observePreview(zipId).value?.content is ArtifactContent.Zip)
         }
     }
@@ -452,10 +298,12 @@ class ArtifactZipPreviewUiTest {
             waitText("Readable")
             toolbarMore().assertIsDisplayed().performClick()
             waitText(str(MediaR.string.artifact_find))
-            compose.onNodeWithText(str(MediaR.string.artifact_open_with)).assertDoesNotExist()
-            compose.onNodeWithText(str(MediaR.string.artifact_share_file)).assertDoesNotExist()
-            compose.onNodeWithText(str(MediaR.string.artifact_save)).assertDoesNotExist()
-            compose.onNodeWithText(str(UiR.string.okou_copy_link)).assertDoesNotExist()
+            assertMissing(
+                text(str(MediaR.string.artifact_open_with)),
+                text(str(MediaR.string.artifact_share_file)),
+                text(str(MediaR.string.artifact_save)),
+                text(str(UiR.string.okou_copy_link)),
+            )
         }
     }
 
@@ -472,12 +320,12 @@ class ArtifactZipPreviewUiTest {
 
             // Swipe left to plain entry ("open.txt") -> More menu exposes Save & Share, never Copy
             // link.
-            compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
+            swipePreview()
             waitText("Readable")
             toolbarMore().assertIsDisplayed().performClick()
             waitText(str(MediaR.string.artifact_save))
-            compose.onNodeWithText(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
-            compose.onNodeWithText(str(UiR.string.okou_copy_link)).assertDoesNotExist()
+            text(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
+            text(str(UiR.string.okou_copy_link)).assertDoesNotExist()
         }
     }
 
@@ -486,11 +334,10 @@ class ArtifactZipPreviewUiTest {
         val archive = buildZipBytes(listOf("locked.docx" to byteArrayOf(1)))
         archive[6] = (archive[6].toInt() or 1).toByte()
         mountZipArtifact(archive) { _, _ ->
-            waitTag("artifact_zip_all_encrypted_notice")
+            waitTag("artifact_zip_all_encrypted_notice", 5_000)
             openEntry("locked.docx")
             waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
-            toolbarMore().assertDoesNotExist()
-            compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
+            assertMissing(toolbarMore(), tag("artifact_open_with_button"))
         }
     }
 
@@ -510,8 +357,7 @@ class ArtifactZipPreviewUiTest {
     @Test
     fun switchingEntriesWhilePickingADestinationDiscardsOnlyTheOldSave() {
         val second = "Second entry".encodeToByteArray()
-        val archive =
-            buildZipBytes(listOf("a.txt" to "First entry".encodeToByteArray(), "b.txt" to second))
+        val archive = textZip("a.txt" to "First entry", "b.txt" to "Second entry")
         mountZipArtifact(archive) { _, _ ->
             openEntry("a.txt")
             waitText("First entry")
@@ -522,8 +368,7 @@ class ArtifactZipPreviewUiTest {
     @Test
     fun switchingLocalArchivesWhilePickingADestinationDiscardsOnlyTheOldSave() {
         fun archive(name: String): LocalFilePreviewItem {
-            val file =
-                temporary.newFile("$name.zip").apply { writeBytes(textZip("$name.txt" to name)) }
+            val file = writeFile("$name.zip", textZip("$name.txt" to name))
             return localItem(name, LocalFilePreviewKind.Zip, file, "application/zip")
         }
         mountLocalViewer(listOf(archive("first"), archive("second")), interactive = false)
@@ -535,8 +380,8 @@ class ArtifactZipPreviewUiTest {
         fun pick(name: String, beforeResult: () -> Unit = {}): ByteArrayOutputStream {
             toolbarMore().performClick()
             val save = str(MediaR.string.artifact_save)
-            compose.waitUntilExactlyOneExists(hasText(save) and isEnabled(), 5_000)
-            compose.onNodeWithText(save).performClick()
+            waitExists(hasText(save) and isEnabled(), 5_000)
+            text(save).performClick()
             val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
             assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
             val uri = Uri.parse("content://save-fixture/$name")
@@ -557,7 +402,7 @@ class ArtifactZipPreviewUiTest {
 
         val old =
             pick("old") {
-                compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
+                swipePreview()
                 waitText(secondPage)
             }
         val current = pick("current")
@@ -568,11 +413,9 @@ class ArtifactZipPreviewUiTest {
 
     @Test
     fun localFileViewerPreviewsLocalZipRecursivelyAndHandlesCorruptZip() {
-        val innerZip = buildZipBytes(listOf("inside.txt" to "Local nested text".toByteArray()))
+        val innerZip = textZip("inside.txt" to "Local nested text")
         val outerZipFile =
-            temporary.newFile("draft-bundle.zip").apply {
-                writeBytes(buildZipBytes(listOf("sub/inner.zip" to innerZip)))
-            }
+            writeFile("draft-bundle.zip", buildZipBytes(listOf("sub/inner.zip" to innerZip)))
         val corruptZipFile =
             temporary.newFile("broken-local.zip").apply { writeText("corrupt bytes") }
 
@@ -588,8 +431,8 @@ class ArtifactZipPreviewUiTest {
             ),
         )
 
-        waitTag("artifact_zip_dir_sub")
-        compose.onNodeWithText("inner.zip").performClick()
+        waitTag("artifact_zip_dir_sub", 5_000)
+        text("inner.zip").performClick()
         openEntry("inside.txt")
         waitText("Local nested text")
 
@@ -599,13 +442,13 @@ class ArtifactZipPreviewUiTest {
         backToDirectory(backToArchive, "inner.zip", "artifact_zip_entry_0")
         waitText("inside.txt")
         backToDirectory(backToArchive, "draft-bundle.zip", "artifact_zip_dir_sub")
-        waitTag("artifact_zip_dir_sub")
+        waitTag("artifact_zip_dir_sub", 5_000)
 
         // Swipe to the second local item (corrupt ZIP) -> shows invalid status and inline Open
         // with.
-        compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
+        swipePreview()
         waitText(str(ArtifactsR.string.artifact_zip_invalid))
-        compose.onNodeWithTag("artifact_open_with_button").assertIsDisplayed().performClick()
+        tag("artifact_open_with_button").assertIsDisplayed().performClick()
         awaitViewIntent("application/zip", "broken-local.zip")
     }
 
@@ -615,10 +458,9 @@ class ArtifactZipPreviewUiTest {
             (1..25).map { i ->
                 "dir${i % 3}/item-${"%02d".format(i)}.txt" to "Body $i".toByteArray()
             }
-        val zipBytes = buildZipBytes(entries)
-        mountZipArtifact(zipBytes, title = "many-dirs.zip") { _, _ ->
-            waitTag("artifact_zip_summary")
-            compose.onNodeWithText("item-25.txt").performScrollTo().performClick()
+        mountZipArtifact(buildZipBytes(entries), title = "many-dirs.zip") { _, _ ->
+            waitTag("artifact_zip_summary", 5_000)
+            text("item-25.txt").performScrollTo().performClick()
             waitText("Body 25")
         }
     }
@@ -626,23 +468,20 @@ class ArtifactZipPreviewUiTest {
     @Test
     fun zipEntryCodeAndHtmlFilesRenderSyntaxHighlightedCodeCards() {
         val zipBytes =
-            buildZipBytes(
-                listOf(
-                    "index.html" to "<h1>Hello</h1>\n".toByteArray(),
-                    "src/Main.kt" to "fun main() {\n    println(\"ok\")\n}\n".toByteArray(),
-                ),
+            textZip(
+                "index.html" to "<h1>Hello</h1>\n",
+                "src/Main.kt" to "fun main() {\n    println(\"ok\")\n}\n",
             )
         mountZipArtifact(zipBytes, title = "sources.zip") { _, _ ->
             openEntry("index.html")
 
-            waitTag("artifact_code_preview")
-            compose.onNodeWithText("HTML").assertIsDisplayed()
-            compose.onNodeWithText("<h1>Hello</h1>", substring = true).assertIsDisplayed()
+            waitTag("artifact_code_preview", 5_000)
+            assertDisplayed(text("HTML"), text("<h1>Hello</h1>", substring = true))
 
             // Swipe left to src/Main.kt -> renders Kotlin code card.
-            compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
+            swipePreview()
             waitText("Kotlin")
-            compose.onNodeWithText("fun main()", substring = true).assertIsDisplayed()
+            text("fun main()", substring = true).assertIsDisplayed()
         }
     }
 
@@ -651,12 +490,7 @@ class ArtifactZipPreviewUiTest {
         val docxBytes = "PK\u0003\u0004zip-docx-payload".toByteArray()
         val apkBytes = "apk-bytes".toByteArray()
         val zipBytes =
-            buildZipBytes(
-                listOf(
-                    "installer.apk" to apkBytes,
-                    "report.docx" to docxBytes,
-                ),
-            )
+            buildZipBytes(listOf("installer.apk" to apkBytes, "report.docx" to docxBytes))
         val openWithLabel = str(MediaR.string.artifact_open_with)
         val packageTitle = str(MediaR.string.artifact_open_package_title)
         val packageConfirm = str(MediaR.string.artifact_open_package_confirm)
@@ -666,83 +500,47 @@ class ArtifactZipPreviewUiTest {
             // Open report.docx -> unsupported fallback shows inline Open with and launches
             // ACTION_VIEW directly with concrete Office MIME.
             openEntry("report.docx")
-            waitTag("artifact_open_with_button")
-            compose.onNodeWithTag("artifact_open_with_button").performClick()
-
+            waitTag("artifact_open_with_button", 5_000)
+            tag("artifact_open_with_button").performClick()
             awaitViewIntent(
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "report.docx",
-            ) { view ->
-                assertEquals(
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                    view.flags and
-                        (Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
-                )
-                val uri = checkNotNull(view.data)
-                assertEquals("content", uri.scheme)
-                assertEquals(
-                    docxBytes.toList(),
-                    compose.activity.contentResolver
-                        .openInputStream(uri)
-                        ?.use { it.readBytes() }
-                        ?.toList(),
-                )
-            }
+                docxBytes,
+            )
 
             // Swipe right to installer.apk -> Open with is shown and prompts before staging/launch.
-            compose.onNodeWithTag("artifact_preview").performTouchInput { swipeRight() }
+            swipePreview(right = true)
             waitText("installer.apk")
-            compose.onNodeWithTag("artifact_open_with_button").assertIsDisplayed()
+            tag("artifact_open_with_button").assertIsDisplayed()
             toolbarMore().performClick()
             waitText(str(MediaR.string.artifact_save))
-            compose.onNodeWithText(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
-            val overflowOpenWith =
-                compose.onNode(hasText(openWithLabel) and hasAnyAncestor(isPopup()))
+            text(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
+            val overflowOpenWith = node(hasText(openWithLabel) and hasAnyAncestor(isPopup()))
             overflowOpenWith.assertIsDisplayed()
 
             val cache = File(compose.activity.cacheDir, "artifact-shares")
             val beforeApkCopies = cache.list()?.toSet().orEmpty()
             overflowOpenWith.performClick()
             waitText(packageTitle)
-            compose.onNodeWithText(cancelLabel).performClick()
+            text(cancelLabel).performClick()
             compose.waitForIdle()
-            compose.onNodeWithText(packageTitle).assertDoesNotExist()
+            text(packageTitle).assertDoesNotExist()
             assertNull(shadowOf(compose.activity).nextStartedActivity)
             assertEquals(beforeApkCopies, cache.list()?.toSet().orEmpty())
 
-            compose.onNodeWithTag("artifact_open_with_button").performClick()
+            tag("artifact_open_with_button").performClick()
             waitText(packageTitle)
-            compose.onNodeWithText(packageConfirm).performClick()
-
-            awaitViewIntent("application/vnd.android.package-archive", "installer.apk") { view ->
-                assertEquals(
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                    view.flags and
-                        (Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
-                )
-                val uri = checkNotNull(view.data)
-                assertEquals(
-                    apkBytes.toList(),
-                    compose.activity.contentResolver
-                        .openInputStream(uri)
-                        ?.use { it.readBytes() }
-                        ?.toList(),
-                )
-            }
+            text(packageConfirm).performClick()
+            awaitViewIntent("application/vnd.android.package-archive", "installer.apk", apkBytes)
         }
     }
 
     @Test
     fun zipOverlayRefusesOpenWithAfterOverlayPopBeforeRecomposition() {
-        val zipBytes =
-            buildZipBytes(
-                listOf("report.docx" to "PK\u0003\u0004zip-docx-payload".toByteArray()),
-            )
+        val zipBytes = textZip("report.docx" to "PK\u0003\u0004zip-docx-payload")
         mountZipArtifact(zipBytes, title = "deliverables.zip", downloadAllowed = true) { model, _ ->
             openEntry("report.docx")
-            waitTag("artifact_open_with_button")
+            waitTag("artifact_open_with_button", 5_000)
 
             // Simulate system back popping the ZIP overlay before the next recomposition frame.
             compose.runWithManualClock {
@@ -750,15 +548,13 @@ class ArtifactZipPreviewUiTest {
                     val top = checkNotNull(model.previewStore.overlays.zipEntryStack.lastOrNull())
                     model.previewStore.overlays.popZipOverlay(top)
                 }
-                compose
-                    .onNodeWithTag("artifact_open_with_button")
-                    .performSemanticsAction(SemanticsActions.OnClick)
+                tag("artifact_open_with_button").performSemanticsAction(SemanticsActions.OnClick)
                 compose.runOnUiThread { compose.mainClock.scheduler.runCurrent() }
             }
             compose.waitUntil(5_000) { model.previewStore.overlays.zipEntryStack.isEmpty() }
             compose.waitForIdle()
             assertNull(shadowOf(compose.activity).nextStartedActivity)
-            compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
+            tag("artifact_action_feedback").assertDoesNotExist()
         }
     }
 
@@ -792,7 +588,7 @@ class ArtifactZipPreviewUiTest {
         )
 
         waitText(str(MediaR.string.artifact_preview_unsupported))
-        compose.onNodeWithTag("artifact_open_with_button").assertIsDisplayed().performClick()
+        tag("artifact_open_with_button").assertIsDisplayed().performClick()
         awaitViewIntent("application/octet-stream")
     }
 
@@ -814,11 +610,11 @@ class ArtifactZipPreviewUiTest {
 
         openEntry("inside.sqlite")
 
-        waitTag("artifact_sqlite_object_notes")
-        compose.onNodeWithTag("artifact_sqlite_object_notes").performClick()
+        waitTag("artifact_sqlite_object_notes", 5_000)
+        tag("artifact_sqlite_object_notes").performClick()
 
-        waitTag("artifact_sqlite_table_header")
-        compose.onNodeWithText("From archive").assertIsDisplayed()
+        waitTag("artifact_sqlite_table_header", 5_000)
+        text("From archive").assertIsDisplayed()
 
         backToDirectory(
             str(ArtifactsR.string.artifact_sqlite_back),

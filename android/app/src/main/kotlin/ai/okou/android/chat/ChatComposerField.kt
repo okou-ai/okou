@@ -27,6 +27,7 @@ import ai.okou.android.state.rememberDraftAttachmentsOpen
 import ai.okou.android.state.rememberJournalEditor
 import ai.okou.android.state.rememberUploadedAttachmentReturn
 import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.WorkflowDirectoryState
 import ai.okou.android.workspaceListPaneWidth
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -619,7 +620,7 @@ internal fun ChatComposerField(
     val workflowCatalog = model.workflowCatalog
     val workflowState =
         key(workflowCatalog) {
-            workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: ComposerWorkflowState()
+            workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: WorkflowDirectoryState()
         }
     val canSuggest = editingEnabled && anyEditorFocused && !dismissChatOptions
     val mentionToken =
@@ -709,7 +710,12 @@ internal fun ChatComposerField(
     val inputMode = LocalInputModeManager.current
     val workflowPosition = rememberLazyListState()
     var highlightedWorkflow by
-        remember(workflowOpen, workflowPresentation, workflowState.accessGeneration) {
+        remember(
+            workflowOpen,
+            workflowPresentation,
+            workflowState.accessGeneration,
+            displayedWorkflowState.snapshot,
+        ) {
             mutableStateOf<String?>(null)
         }
     LaunchedEffect(workflowOpen, workflowPresentation, workflowState.accessGeneration) {
@@ -786,6 +792,10 @@ internal fun ChatComposerField(
         currentController.synchronize()
         val editor = currentController.editor
         if (token != null && editor.state.activeWorkflowToken() != token) return
+        if (workflowCatalog?.state?.value?.snapshot?.matches(item) != true) {
+            dismissSuggestions()
+            return
+        }
         val previousText = editor.text
         val previousSelection = editor.selection
         val updated = insertWorkflow(previousText, previousSelection, item.name, token)
@@ -1954,7 +1964,7 @@ private sealed interface ActiveComposerSuggestion {
 
     data class Workflow(
         override val heightLimit: Int,
-        val state: ComposerWorkflowState,
+        val state: WorkflowDirectoryState,
         val candidates: WorkflowCandidates,
         val position: LazyListState,
         val highlighted: String?,

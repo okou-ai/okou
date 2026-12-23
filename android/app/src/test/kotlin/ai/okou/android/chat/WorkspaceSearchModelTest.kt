@@ -25,6 +25,7 @@ import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.own
 import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.testConfirmedChat
+import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.WorkflowCatalogItem
 import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
@@ -666,10 +667,7 @@ class WorkspaceSearchModelTest {
         canManage: Boolean = true,
     ) =
         WorkflowCatalogItem(
-            id = id,
-            name = name,
-            displayName = displayName,
-            description = description,
+            command = ComposerWorkflow(id, name, displayName, description),
             visibility = visibility,
             canManage = canManage,
         )

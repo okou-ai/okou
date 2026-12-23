@@ -23,6 +23,7 @@
     "src/lib/presigned-urls.ts",
     "src/lib/api-continuation.ts",
     "src/lib/execution-package-sources.ts",
+    "src/lib/pg-diagnostics.ts",
     "src/lib/request-runtime.ts",
     "src/lib/s3-client.ts",
     "src/lib/secret-kms-client.ts",
