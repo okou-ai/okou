@@ -4094,6 +4094,17 @@ describe("user export publication", () => {
           ),
         ]);
 
+        const draftUserMessage = {
+          version: 1 as const,
+          parts: [
+            { type: "text" as const, text: "Follow up on the account notes" },
+          ],
+        };
+        await createChatFilesBddApi(context).patchThread(owner, threadId, {
+          draftUserMessage,
+          draftAttachments: null,
+        });
+
         mockDiscordMemberships(context, [owner, peer]);
         const own = await createDiscordExportHistory(context, owner);
         const other = await createDiscordExportHistory(context, peer);
@@ -4139,6 +4150,7 @@ describe("user export publication", () => {
         });
         expect(jsonEntry(`chat-threads/${threadId}.json`)).toMatchObject({
           title: "Exported conversation",
+          draftUserMessage,
         });
         const key = `memory/${orgId}/${started.memory.storageId}/archive.tar.gz`;
         expect(files[key]).toStrictEqual(
