@@ -4485,7 +4485,8 @@
       },
       "experience": {
         "copy": "你可以直接使用 Okou，也可以连接已有的 Codex 或 Claude Code 订阅。",
-        "developerCopy": "选择你使用的工具。下一步可以导入技能。",
+        "developerCopy": "你可以连接已有的订阅，把技能导入 Okou。这两步都可以暂时跳过。",
+        "developerTitle": "你用的是哪个编程助手？",
         "no": "直接使用 Okou",
         "noCopy": "让 Okou 帮你完成第一个任务。",
         "title": "你想怎样开始使用 Okou？",
@@ -5688,7 +5689,8 @@
           "reconnectAction": "重新连接 ChatGPT",
           "reconnectTitle": "重新连接 Codex",
           "signIn": "使用 ChatGPT 登录"
-        }
+        },
+        "planUsageNotice": "使用此订阅运行任务会占用订阅额度，不会消耗 Okou 积分。"
       },
       "personal": {
         "accountFallback": "账号 {{number}}",

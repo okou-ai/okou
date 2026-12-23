@@ -1,6 +1,6 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { mockOnboardingDraft } from "../../../__tests__/mock-onboarding-draft.ts";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -9,6 +9,10 @@ import {
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 import { findAction } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
+import {
+  serveClaudeLogin,
+  serveCodexLogin,
+} from "../../okou-page/__tests__/personal-account-settings-fixtures.ts";
 
 const context = testContext();
 const path = "/onboarding?flow=developer";
@@ -19,6 +23,38 @@ function newcomer() {
     onboardingComplete: false,
   });
 }
+
+const developerTitle = "Which coding agent do you use?";
+const planNotice =
+  "Tasks run on this plan count toward its usage limits and don’t use Okou credits.";
+
+test.each(["Codex", "Claude Code"])(
+  "developer onboarding explains usage only after Connect %s",
+  async (provider) => {
+    newcomer();
+    context.mocks.data.personalModelProviders([]);
+    if (provider === "Codex") {
+      serveCodexLogin(context);
+    } else {
+      serveClaudeLogin(context);
+    }
+    await setupPage({ context, path });
+    await screen.findByRole("heading", { name: developerTitle });
+    expect(
+      screen.getByText(
+        "Connect your existing subscription and bring your skills into Okou. You can skip both for now.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/Okou credits/)).not.toBeInTheDocument();
+    click(screen.getByText(provider));
+    const connect = await findAction("button", "Connect " + provider);
+    expect(screen.queryByText(/Okou credits/)).not.toBeInTheDocument();
+    click(connect);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(planNotice)).toBeVisible();
+    expect(dialog).toHaveAccessibleDescription(planNotice);
+  },
+);
 
 test("developer onboarding requires a provider even with a saved beginner choice", async () => {
   newcomer();
@@ -58,6 +94,7 @@ test("a mobile developer skills link without a provider returns to the two tools
     return q === "(width < 640px)";
   });
   await setupPage({ context, path: "/onboarding/skills?flow=developer" });
+  await screen.findByRole("heading", { name: developerTitle });
   await screen.findByRole("radio", { name: /Use my Codex plan/ });
   expect(
     screen.getByRole("radio", { name: /Use my Claude Code plan/ }),

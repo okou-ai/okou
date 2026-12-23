@@ -4485,7 +4485,8 @@
       },
       "experience": {
         "copy": "Okou ですぐに始めるか、お持ちの Codex または Claude Code のプランを接続できます。",
-        "developerCopy": "お使いのツールを選択してください。次のステップでスキルをインポートできます。",
+        "developerCopy": "お使いのサブスクリプションを連携し、スキルを Okou にインポートできます。どちらも今はスキップできます。",
+        "developerTitle": "どのコーディングエージェントをお使いですか？",
         "no": "Okou で始める",
         "noCopy": "最初のタスクを Okou がお手伝いします。",
         "title": "Okou をどう使い始めますか？",
@@ -5688,7 +5689,8 @@
           "reconnectAction": "ChatGPT を再接続する",
           "reconnectTitle": "Codex を再接続します",
           "signIn": "ChatGPT でサインインする"
-        }
+        },
+        "planUsageNotice": "このプランで実行したタスクはプランの利用枠にカウントされ、Okou クレジットは消費しません。"
       },
       "personal": {
         "accountFallback": "アカウント {{number}}",

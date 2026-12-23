@@ -4560,7 +4560,8 @@
       },
       "experience": {
         "copy": "Commencez directement avec Okou ou connectez votre abonnement Codex ou Claude Code existant.",
-        "developerCopy": "Choisissez votre outil. Vous pourrez importer vos compétences à l’étape suivante.",
+        "developerCopy": "Connectez votre abonnement actuel et importez vos compétences dans Okou. Vous pouvez ignorer ces deux étapes pour le moment.",
+        "developerTitle": "Quel agent de programmation utilisez-vous ?",
         "no": "Commencer avec Okou",
         "noCopy": "Obtenez de l’aide pour votre première tâche.",
         "title": "Comment souhaitez-vous commencer avec Okou ?",
@@ -5772,7 +5773,8 @@
           "reconnectAction": "Reconnecter ChatGPT",
           "reconnectTitle": "Reconnecter Codex",
           "signIn": "Se connecter avec ChatGPT"
-        }
+        },
+        "planUsageNotice": "Les tâches exécutées avec cet abonnement sont décomptées de son quota et ne consomment pas de crédits Okou."
       },
       "personal": {
         "accountFallback": "Compte {{number}}",

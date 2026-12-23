@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@okouai/ui/components/ui/dialog";
@@ -19,12 +20,14 @@ export function DeviceAuthDialogShell({
   close,
   iconType,
   title,
+  showPlanUsageNotice,
   children,
 }: {
   readonly open: boolean;
   readonly close: (signal: AbortSignal) => Promise<void>;
   readonly iconType: ComponentProps<typeof ProviderIcon>["type"];
   readonly title: ReactNode;
+  readonly showPlanUsageNotice?: boolean;
   readonly children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -40,7 +43,6 @@ export function DeviceAuthDialogShell({
     >
       <DialogContent
         maxWidth="md"
-        aria-describedby={undefined}
         closeLabel={t(($) => {
           return $.settings.shared.close;
         })}
@@ -52,6 +54,13 @@ export function DeviceAuthDialogShell({
             </div>
             <DialogTitle>{title}</DialogTitle>
           </div>
+          {showPlanUsageNotice ? (
+            <DialogDescription>
+              {t(($) => {
+                return $.settings.models.deviceAuth.planUsageNotice;
+              })}
+            </DialogDescription>
+          ) : null}
         </DialogHeader>
 
         {children}

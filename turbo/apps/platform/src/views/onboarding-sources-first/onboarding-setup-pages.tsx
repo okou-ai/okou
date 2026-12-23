@@ -328,21 +328,31 @@ export function OnboardingExperiencePage() {
         totalSteps={flow.totalSteps}
         showProgress={!flow.developer}
         title={t(($) => {
-          return $.onboarding.sourcesFirst.experience.title;
+          return flow.developer
+            ? $.onboarding.sourcesFirst.experience.developerTitle
+            : $.onboarding.sourcesFirst.experience.title;
         })}
         description={t(($) => {
           return flow.developer
             ? $.onboarding.sourcesFirst.experience.developerCopy
             : $.onboarding.sourcesFirst.experience.copy;
         })}
-        mobileTitle={t(($) => {
-          return $.onboarding.sourcesFirst.mobile.experienceTitle;
-        })}
-        trustPoints={[
-          t(($) => {
-            return $.onboarding.sourcesFirst.experience.trust;
-          }),
-        ]}
+        mobileTitle={
+          flow.developer
+            ? undefined
+            : t(($) => {
+                return $.onboarding.sourcesFirst.mobile.experienceTitle;
+              })
+        }
+        trustPoints={
+          flow.developer
+            ? undefined
+            : [
+                t(($) => {
+                  return $.onboarding.sourcesFirst.experience.trust;
+                }),
+              ]
+        }
         primaryLabel={t(($) => {
           return $.onboarding.sourcesFirst.common.continue;
         })}
