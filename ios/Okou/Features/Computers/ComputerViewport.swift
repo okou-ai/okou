@@ -80,6 +80,62 @@ struct DesktopGeometry {
   }
 }
 
+/// UIKit can start a two-finger pan before the fingers spread. Keep that
+/// initial motion local until we know which gesture owns the contacts.
+enum DesktopTwoFingerGesture {
+  case idle
+  case pendingScroll(CGPoint)
+  case scrolling
+  case pinching(CGPoint)
+
+  private static let scrollThreshold: CGFloat = 20
+
+  struct Scroll {
+    let start: CGPoint?
+    let delta: CGPoint
+  }
+
+  mutating func pinch(
+    _ phase: UIGestureRecognizer.State, at location: CGPoint, scale: CGFloat,
+    in picture: DesktopGeometry
+  ) -> DesktopGeometry? {
+    if case .scrolling = self { return nil }
+    if phase == .began, let focus = picture.point(location, clamp: true) {
+      self = .pinching(focus)
+    }
+    guard case .pinching(let focus) = self else { return nil }
+    guard phase == .began || phase == .changed else {
+      self = .idle
+      return nil
+    }
+    return picture.placing(focus, at: location, magnification: scale)
+  }
+
+  mutating func scroll(
+    _ phase: UIGestureRecognizer.State, at location: CGPoint, translation: CGPoint
+  ) -> Scroll? {
+    if case .pinching = self { return nil }
+    if phase == .began {
+      self = .pendingScroll(CGPoint(x: location.x - translation.x, y: location.y - translation.y))
+    }
+    defer {
+      if phase != .began && phase != .changed { self = .idle }
+    }
+    guard phase == .began || phase == .changed || phase == .ended, translation != .zero
+    else { return nil }
+    if case .pendingScroll(let start) = self {
+      // Allow a little drift beyond UIKit's pan threshold. A short scroll
+      // still delivers its full accumulated translation on lift.
+      guard hypot(translation.x, translation.y) >= Self.scrollThreshold || phase == .ended
+      else { return nil }
+      self = .scrolling
+      return Scroll(start: start, delta: translation)
+    }
+    guard case .scrolling = self else { return nil }
+    return Scroll(start: nil, delta: translation)
+  }
+}
+
 /// Send the first click immediately. UIKit already decides whether the next
 /// contact is a double tap, even when the finger lands a few points away.
 private final class DesktopTap: UITapGestureRecognizer {
@@ -146,7 +202,7 @@ final class DesktopCanvas: UIView {
 }
 
 @MainActor
-final class ComputerViewport: UIView {
+final class ComputerViewport: UIView, UIGestureRecognizerDelegate {
   private let canvas = DesktopCanvas(frame: .zero)
   private lazy var restingEdge = canvas.bottomAnchor.constraint(equalTo: bottomAnchor)
   var layerForVideo: AVSampleBufferDisplayLayer { canvas.video }
@@ -159,8 +215,7 @@ final class ComputerViewport: UIView {
   private var dragging = false
   private var trackpad = false
   private var lastDragLocation: CGPoint?
-  private weak var scrolling: UIPanGestureRecognizer?
-  private var pinchFocus: CGPoint?
+  private var twoFinger = DesktopTwoFingerGesture.idle
 
   init(stream: ComputerStream) {
     self.stream = stream
@@ -178,7 +233,6 @@ final class ComputerViewport: UIView {
       keyboardEdge, restingEdge
     ])
     installGestures()
-    addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch)))
   }
 
   func avoidKeyboard(_ active: Bool) {
@@ -208,7 +262,16 @@ final class ComputerViewport: UIView {
     let wheel = UIPanGestureRecognizer(target: self, action: #selector(scroll))
     wheel.minimumNumberOfTouches = 2
     wheel.maximumNumberOfTouches = 2
+    wheel.delegate = self
     addGestureRecognizer(wheel)
+    addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch)))
+  }
+
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool {
+    otherGestureRecognizer is UIPinchGestureRecognizer && otherGestureRecognizer.view === self
   }
 
   required init?(coder: NSCoder) { nil }
@@ -278,8 +341,7 @@ final class ComputerViewport: UIView {
 
   func cancelGestures() {
     dragging = false
-    scrolling = nil
-    pinchFocus = nil
+    twoFinger = .idle
     input?.endDrag()
     lastDragLocation = nil
     for gesture in gestureRecognizers ?? [] {
@@ -327,16 +389,12 @@ final class ComputerViewport: UIView {
   }
 
   @objc private func pinch(_ gesture: UIPinchGestureRecognizer) {
-    guard gesture.state == .began || gesture.state == .changed,
-      gesture.numberOfTouches == 2, stream?.acceptsInput == true
-    else {
-      pinchFocus = nil
-      return
-    }
-    let location = gesture.location(in: self)
-    if gesture.state == .began { pinchFocus = canvas.geometry.point(location) }
-    guard let pinchFocus else { return }
-    apply(canvas.geometry.placing(pinchFocus, at: location, magnification: gesture.scale))
+    let phase = gesture.numberOfTouches == 2 ? gesture.state : .cancelled
+    guard stream?.acceptsInput == true,
+      let next = twoFinger.pinch(
+        phase, at: gesture.location(in: self), scale: gesture.scale, in: canvas.geometry)
+    else { return }
+    apply(next)
     gesture.scale = 1
   }
 
@@ -405,26 +463,22 @@ final class ComputerViewport: UIView {
   }
 
   @objc private func scroll(_ gesture: UIPanGestureRecognizer) {
-    guard gesture.state == .began || gesture.state == .changed,
-      stream?.acceptsInput == true, let input
-    else {
-      if gesture === scrolling { scrolling = nil }
-      return
-    }
-    let delta = gesture.translation(in: self)
-    if gesture.state == .began {
-      scrolling = nil
+    guard stream?.acceptsInput == true, let input,
+      let motion = twoFinger.scroll(
+        gesture.state, at: gesture.location(in: self), translation: gesture.translation(in: self))
+    else { return }
+    if let start = motion.start {
       if trackpad {
         alignPointer(input)
       } else {
-        let location = gesture.location(in: self)
-        let start = CGPoint(x: location.x - delta.x, y: location.y - delta.y)
-        guard let point = canvas.geometry.point(start) else { return }
+        guard let point = canvas.geometry.point(start) else {
+          twoFinger = .idle
+          return
+        }
         if input.controlling { input.move(to: point) }
       }
-      scrolling = gesture
     }
-    guard gesture === scrolling else { return }
+    let delta = motion.delta
     gesture.setTranslation(.zero, in: self)
     if input.controlling {
       input.scroll(CGSize(width: -delta.x, height: -delta.y))
