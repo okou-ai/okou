@@ -398,14 +398,20 @@ does not switch an individual case to PGlite.
   the snapshot into separate memory and writable filesystem copies and closes
   its own engine during disposal. Cases do not repeat archive decoding.
 
-Worker setup only records the descriptor path. Isolated databases are normally
-created on demand. The connector catalog preparation suite uses
-`beforeAll(prepareIsolatedBaseline)` to prepare one unbound copy of the fixed
-baseline during suite setup. The first case that awaits
-`setupApp({ context, routes, isolatePg: true })` claims that copy and owns
-its disposal. Later isolated cases get fresh databases. Suite teardown closes
-an unclaimed copy. Keep all business setup, requests and assertions inside the
-timed test body. Cases that never select isolation still use shared PostgreSQL.
+Worker setup only records the descriptor path. The global cron file prepares
+one fresh, unbound copy of the fixed baseline in `beforeEach`. Each restored
+PGlite session loads relation metadata for the public schema. On first PGlite
+use in that worker, zero-row queries also exercise the driver used by requests.
+Ordinary API files do no such preparation.
+
+Only an awaited `setupApp({ context, routes, isolatePg: true })` in the timed
+test body claims the copy. Keep all business setup, requests and assertions in
+that body. Case teardown closes the claimed database after cleanup. Register
+the finished callback before awaiting preparation. If setup times out, the
+callback detaches the unclaimed copy immediately and closes it once ready.
+Cases that never select isolation still use shared PostgreSQL. Vitest includes
+hook time in reported case duration, so compare the timed body separately when
+diagnosing a timeout.
 
 Neither isolated backend copies mutable business state from shared PostgreSQL,
 replays migrations, or reseeds the baseline per case. Restoring or cloning the
@@ -437,11 +443,13 @@ without an async-local scope or a database `aroundEach` wrapper. `testContext`
 registers final disposal before user cleanup callbacks. Foreground work is
 aborted before API-based cleanup, which receives a live signal. Final disposal
 runs after those callbacks, aborts cleanup work, drains tracked detached work,
-and closes the isolated database, including initialization that
-was still pending when a case failed. Background work must remain tracked and
-finish within its case; database selection does not identify untracked work
-that leaks into a later case. Production services, routes, and SQL remain
-real; only the centralized database transport selects the current database.
+and closes the isolated database, including initialization that was still
+pending when a case failed. A finalizer that outlives its hook
+deadline must close only its own database and preserve any newer case's
+binding. Track background work and finish it within its case. Database
+selection cannot identify untracked work that leaks into a later case.
+Production services, routes, and SQL remain real. Only the centralized
+database transport selects the current database.
 
 `api/no-test-database-binding` confines PGlite engine imports and construction to
 `src/test-fixtures/pglite-database.ts`. Case-local database mocks and service
