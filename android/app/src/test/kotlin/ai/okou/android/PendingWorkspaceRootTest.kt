@@ -544,7 +544,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         val startupBounds = search.bounds()
         val release = updateRelease("99.0.0")
         val available =
-            hasContentDescription("Settings") and hasState(str(UiR.string.updates_needed))
+            hasContentDescription("Settings") and stateDesc(str(UiR.string.updates_needed))
         val button = node(available)
         val previousService = app.updateService
         try {

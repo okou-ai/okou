@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
@@ -507,17 +508,13 @@ internal class OkouAppTest : ActivityComposeFixture() {
         render(fontScale = 2f, updateState = { update.value })
         val settings = desc(str(R.string.settings))
         val filter = desc(str(R.string.chat_filter))
-        val settingsBounds = settings.assertIsDisplayed().bounds()
-        val filterBounds = filter.assertIsDisplayed().bounds()
+        val settingsBounds = settings.displayedBounds()
+        val filterBounds = filter.displayedBounds()
         val listBounds = tag("chat_list").bounds()
         val searchBounds = tag("workspace_search_entry").bounds()
         settings.assertMinTouchTarget()
         filter.assertMinTouchTarget()
-        val available =
-            SemanticsMatcher.expectValue(
-                SemanticsProperties.StateDescription,
-                str(UiR.string.updates_needed),
-            )
+        val available = stateDesc(str(UiR.string.updates_needed))
         listOf(
                 UpdateTransfer.Idle,
                 UpdateTransfer.Downloading(release, release.size / 2),
@@ -572,10 +569,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         clickBack()
         settings.assertIsDisplayed().assertIsNotFocused()
         settings.assert(
-            SemanticsMatcher.expectValue(
-                SemanticsProperties.StateDescription,
-                str(UiR.string.updates_needed),
-            ),
+            stateDesc(str(UiR.string.updates_needed)),
         )
         compose.runOnIdle { mode = InputMode.Keyboard }
         settings.assertIsNotFocused()

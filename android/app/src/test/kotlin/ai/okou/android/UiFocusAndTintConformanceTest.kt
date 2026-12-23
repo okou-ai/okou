@@ -166,8 +166,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         }
         val ring = okouColors(true).onPrimaryAction
         val before = host.captureToImage().toPixelMap()
-        compose
-            .onNodeWithText("Download update")
+        text("Download update")
             .performSemanticsAction(SemanticsActions.RequestFocus)
             .assertIsFocused()
         val after = host.captureToImage().toPixelMap()
