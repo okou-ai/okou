@@ -2000,6 +2000,10 @@
       "title": "Leggere gli allegati di Gmail?",
       "unavailable": "Download non riuscito. Verifica l’account Gmail, il mittente, i nomi dei file e le dimensioni (25 MB in totale)."
     },
+    "holidayTemplates": {
+      "empty": "I modelli per le feste saranno disponibili a breve. Per iniziare, descrivi il tuo sito qui sotto.",
+      "title": "Modelli per le feste"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Check-in fatto",

@@ -1982,6 +1982,10 @@
       "title": "Read Gmail attachments?",
       "unavailable": "Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total)."
     },
+    "holidayTemplates": {
+      "empty": "Holiday templates are coming soon. You can describe your website below to get started.",
+      "title": "Holiday templates"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Checked in",

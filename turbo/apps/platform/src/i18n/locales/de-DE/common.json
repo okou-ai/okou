@@ -1982,6 +1982,10 @@
       "title": "Gmail-Anhänge lesen?",
       "unavailable": "Abruf fehlgeschlagen. Prüfe Gmail-Konto, Absender, Dateinamen und Größe (insgesamt max. 25 MB)."
     },
+    "holidayTemplates": {
+      "empty": "Festtagsvorlagen sind bald verfügbar. Beschreibe unten deine Website, um loszulegen.",
+      "title": "Festtagsvorlagen"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Eingecheckt",

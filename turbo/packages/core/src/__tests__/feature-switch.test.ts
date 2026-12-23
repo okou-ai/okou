@@ -55,6 +55,7 @@ describe("isFeatureEnabled", () => {
 
   it.each([
     [FeatureSwitchKey.OkouChromeExtension, "okouChromeExtension"],
+    [FeatureSwitchKey.HolidayTemplates, "holidayTemplates"],
   ] as const)("requires opt-in for %s even for staff", (key, name) => {
     const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
     expect(key).toBe(name);

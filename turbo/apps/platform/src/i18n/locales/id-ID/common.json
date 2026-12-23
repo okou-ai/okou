@@ -1976,6 +1976,10 @@
       "title": "Baca lampiran Gmail?",
       "unavailable": "File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB)."
     },
+    "holidayTemplates": {
+      "empty": "Templat hari raya akan segera tersedia. Jelaskan situs web yang Anda inginkan di bawah ini untuk memulai.",
+      "title": "Templat hari raya"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Sudah check in",

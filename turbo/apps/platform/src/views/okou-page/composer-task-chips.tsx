@@ -246,7 +246,7 @@ function customImagePreview(
   };
 }
 
-function ComposerTemplateRail({
+export function ComposerTemplateRail({
   page,
   signals,
   task,

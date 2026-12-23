@@ -2000,6 +2000,10 @@
       "title": "Ler anexos do Gmail?",
       "unavailable": "Não foi possível baixar os arquivos. Confira a conta do Gmail, o remetente, os nomes e o tamanho (25 MB no total)."
     },
+    "holidayTemplates": {
+      "empty": "Os modelos de fim de ano estarão disponíveis em breve. Para começar, descreva seu site abaixo.",
+      "title": "Modelos de fim de ano"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Check-in feito",
