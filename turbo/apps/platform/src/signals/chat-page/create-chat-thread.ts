@@ -92,6 +92,7 @@ import {
   embedMermaidSignals,
   type MermaidDiagramRegistry,
 } from "../mermaid-diagram.ts";
+import { diagramPreview } from "./diagram-attachment.ts";
 import { openDiagramLightbox$ } from "../okou-page/attachment-chips.ts";
 import {
   writeChatMessageToClipboard,
@@ -1113,7 +1114,17 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       const diagramCodes: string[] = [];
       embedMermaidSignals(tree, (code) => {
         diagramCodes.push(code);
-        return mermaidDiagrams.register(code);
+        const diagram = mermaidDiagrams.register(code);
+        return plan.body.streaming
+          ? diagram
+          : {
+              ...diagram,
+              openPreview$: diagramPreview(
+                chatActionContext.threadId,
+                plan.eventId,
+                diagramCodes.length - 1,
+              ),
+            };
       });
       set(
         embedMarkdownArtifacts$,

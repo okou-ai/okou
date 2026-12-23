@@ -1,3 +1,4 @@
+import { resolveDiagram$ } from "./diagram-attachment.ts";
 import { chatEventFromRow } from "@okouai/api-contracts/contracts/chat-event-row-projection";
 import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
@@ -87,6 +88,9 @@ const resolveAttachment$ = command(
     panel: ThreadPanelSignals,
     signal: AbortSignal,
   ): Promise<ArtifactMetadataRef | undefined> => {
+    if (id.startsWith("diagram:")) {
+      return set(resolveDiagram$, threadId, id, signal);
+    }
     const url = attachmentReference(id);
     if (url && id.startsWith("ref:")) {
       const reads = set(panel.artifactDetails.register$, url);
