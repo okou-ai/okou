@@ -93,6 +93,28 @@ class PlayUpdateFlowTest {
     }
 
     @Test
+    fun requiredGateKeepsAnActiveFlexibleDownloadWhenImmediateIsUnavailable() = runTest {
+        play.setUpdateAvailable(42, AppUpdateType.FLEXIBLE)
+        checkOffer()
+        startDownload()
+        play.setTotalBytesToDownload(200)
+        play.setBytesDownloaded(106)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        flow.refresh(true, launcher)
+        assertEquals(PlayDelivery.Downloading, flow.status.step)
+        assertEquals(53, flow.status.progress?.percent)
+        assertFalse(play.isImmediateFlowVisible)
+        play.downloadCompletes()
+        shadowOf(Looper.getMainLooper()).idle()
+        flow.refresh(true, launcher)
+        assertEquals(PlayDelivery.Downloaded, flow.status.step)
+        assertFalse(play.isInstallSplashScreenVisible)
+        flow.refresh(true, launcher, PlayRequest.Install)
+        assertTrue(play.isInstallSplashScreenVisible)
+    }
+
+    @Test
     fun aFailedLookupAndLateConsentDoNotReplaceDownloadProgress() = runTest {
         checkOffer()
         startDownload()
@@ -206,22 +228,38 @@ class PlayUpdateFlowTest {
         startDownload()
     }
 
-    @Test
-    fun aFailedIntentSenderOffersTheStoreInsteadOfTreatingItAsAUserCancellation() = runTest {
-        checkOffer()
-        flow.refresh(false, launcher, PlayRequest.Download)
+    private fun failedIntentSender(): ActivityResult {
         val data =
             Intent(StartIntentSenderForResult.ACTION_INTENT_SENDER_REQUEST)
                 .putExtra(
                     StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION,
                     IntentSender.SendIntentException(),
                 )
-        flow.confirmationResult(ActivityResult(Activity.RESULT_CANCELED, data))
+        return ActivityResult(Activity.RESULT_CANCELED, data)
+    }
+
+    @Test
+    fun aFailedIntentSenderOffersTheStoreInsteadOfTreatingItAsAUserCancellation() = runTest {
+        checkOffer()
+        flow.refresh(false, launcher, PlayRequest.Download)
+        flow.confirmationResult(failedIntentSender())
         assertEquals(PlayDelivery.StoreRequired, flow.status.step)
         flow.refresh(false, launcher)
         assertEquals(PlayDelivery.StoreRequired, flow.status.step)
         assertTrue(flow.status.deliveryFailed)
         assertTrue(flow.status.hasUpdate)
+    }
+
+    @Test
+    fun consentFailureBeforeTheFirstLookupAfterRecreationSurvivesUntilTheOfferChanges() = runTest {
+        // AndroidX can deliver the old activity's result before the new one resumes.
+        flow.confirmationResult(failedIntentSender())
+        assertEquals(PlayDelivery.StoreRequired, flow.status.step)
+        flow.refresh(false, launcher)
+        assertEquals(PlayDelivery.StoreRequired, flow.status.step)
+        assertEquals(42, flow.status.versionCode)
+        play.setUpdateAvailable(43)
+        checkOffer()
     }
 
     @Test

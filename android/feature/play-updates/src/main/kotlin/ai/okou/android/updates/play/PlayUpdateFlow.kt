@@ -115,7 +115,8 @@ private fun PlayUpdateStatus.reconcile(
 ): PlayUpdateStatus {
     val version = info.availableVersionCode()
     val offer = PlayUpdateStatus(PlayCheck.Available, version)
-    val failure = delivery?.takeIf { it.failed && versionCode == version }
+    // After recreation a result may arrive before we know which version it belongs to.
+    val failure = delivery?.takeIf { it.failed && (versionCode == null || versionCode == version) }
     val install = info.installStatus()
     if (install == InstallStatus.DOWNLOADED) {
         return offer.copy(
@@ -123,28 +124,26 @@ private fun PlayUpdateStatus.reconcile(
                 if (failure == PlayDelivery.InstallFailed) failure else PlayDelivery.Downloaded,
         )
     }
-    if (!resume) {
-        when (install) {
-            InstallStatus.INSTALLING -> return offer.copy(delivery = PlayDelivery.Installing)
-            InstallStatus.DOWNLOADING ->
-                return offer.copy(
-                    delivery = PlayDelivery.Downloading,
-                    progress = UpdateProgress(info.bytesDownloaded(), info.totalBytesToDownload()),
-                )
-            InstallStatus.PENDING -> return offer.copy(delivery = PlayDelivery.Waiting)
-            else -> Unit
-        }
-        when (info.updateAvailability()) {
-            UpdateAvailability.UPDATE_NOT_AVAILABLE -> return PlayUpdateStatus(PlayCheck.Current)
-            UpdateAvailability.UPDATE_AVAILABLE,
-            UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS -> Unit
-            else -> return copy(check = PlayCheck.Failed, request = request)
-        }
+    if (resume) return offer
+    when (install) {
+        InstallStatus.INSTALLING -> return offer.copy(delivery = PlayDelivery.Installing)
+        InstallStatus.DOWNLOADING ->
+            return offer.copy(
+                delivery = PlayDelivery.Downloading,
+                progress = UpdateProgress(info.bytesDownloaded(), info.totalBytesToDownload()),
+            )
+        InstallStatus.PENDING -> return offer.copy(delivery = PlayDelivery.Waiting)
+        else -> Unit
+    }
+    when (info.updateAvailability()) {
+        UpdateAvailability.UPDATE_NOT_AVAILABLE -> return PlayUpdateStatus(PlayCheck.Current)
+        UpdateAvailability.UPDATE_AVAILABLE,
+        UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS -> Unit
+        else -> return copy(check = PlayCheck.Failed, request = request)
     }
     val check = info.offer(options)
     val attempt =
         when {
-            resume -> null
             failure == PlayDelivery.InstallFailed || failure == PlayDelivery.StoreRequired ->
                 failure
             check != PlayCheck.Available || request == PlayRequest.Download -> null
@@ -247,11 +246,13 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
 
         val type = if (required) AppUpdateType.IMMEDIATE else AppUpdateType.FLEXIBLE
         val options = AppUpdateOptions.newBuilder(type).build()
+        // A required gate can appear while Play is still delivering a flexible update.
         val resume =
             required &&
                 !declined &&
                 info.updateAvailability() ==
-                    UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
+                    UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS &&
+                info.isUpdateTypeAllowed(options)
         val next = status.reconcile(info, options, request, resume)
         // A stale download tap must never authorize installation, or vice versa.
         when {

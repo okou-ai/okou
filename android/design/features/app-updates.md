@@ -57,7 +57,9 @@ Check through Google Play on opening the panel. Recover in-progress work
 and downloaded updates on foreground return. A tap on `Update` starts
 the Play confirmation when permitted. Use flexible updates for ordinary
 downloads and `Install and restart` after successful download. For a required
-update, prefer an immediate update and resume an interrupted immediate flow.
+update, prefer an immediate update and resume it when Play permits. If a
+flexible download is already running and Play cannot start an immediate
+update, keep its progress and the eventual restart action on the required screen.
 Keep the required decision for the installed version across restarts.
 
 - Distinguish waiting for Play from a failed download. Recheck availability
@@ -73,7 +75,8 @@ Keep the required decision for the installed version across restarts.
 - When Play requires the store, in-app updates are unavailable or Android
   cannot launch Play confirmation, offer `Open Google Play`. After a launch
   failure, keep that action when returning to the same offer or reopening
-  the panel. Open the listing only on user action, following
+  the panel, including when the result arrives before the first version
+  check after activity recreation. Open the listing only on user action, following
   [external link failures](../shared/layout-and-navigation.md#external-links).
   Keep the update indicator when Play confirms an offer but requires the
   store. An unavailable store alone does not establish that an update exists.
