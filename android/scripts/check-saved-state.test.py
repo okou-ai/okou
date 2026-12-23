@@ -103,6 +103,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
         self.assertEqual(1, len(errors))
         self.assertIn("Screen.kt:6:", errors[0])
 
+    def test_reports_direct_and_template_calls_but_ignores_inert_text(self):
+        path = "app/src/main/kotlin/Screen.kt"
+        call = "androidx.compose.runtime.saveable.rememberSaveable { 1 }"
+        template = "${" + call + "}"
+        errors = self.scan(
+            f"val direct = {call}\n"
+            f'val label = "value: {template}"\n'
+            f"// {template}\n"
+            f'val literal = "{call}"\n'
+            f'val escaped = "\\{template}"\n'
+            f'val raw = """value:\n{template}"""\n',
+            path,
+        )
+        self.assertEqual(3, len(errors), errors)
+        for line, error in zip((1, 2, 7), errors):
+            self.assertTrue(error.startswith(f"{path}:{line}:"), error)
+
     def test_framework_scroll_and_approved_metadata_helpers_remain_available(self):
         self.assertEqual(
             [],
