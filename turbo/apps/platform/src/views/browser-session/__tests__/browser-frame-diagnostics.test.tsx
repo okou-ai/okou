@@ -85,7 +85,7 @@ test("browser-frame-diagnostics-01 same-binding revalidation gates input and res
   const revalidationEntered = context.mocks.deferred<void>();
   const releaseRevalidation = context.mocks.deferred<void>();
   context.mocks.api(browserContract.get, async ({ query, respond }) => {
-    if (revalidating && query.viewer === "native") {
+    if (revalidating && query?.viewer === "native") {
       revalidationEntered.resolve();
       await releaseRevalidation.promise;
     }

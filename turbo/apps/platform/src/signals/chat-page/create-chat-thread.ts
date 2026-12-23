@@ -1910,13 +1910,9 @@ function createRefreshArtifactPreviewsCommand(
   >["artifactCardSignals"],
   panel: ThreadPanelSignals,
 ) {
-  return command(({ get, set }) => {
+  return command(({ set }) => {
     set(artifactCardSignals.refresh$);
-    const target = get(panel.target$);
-    if (target?.type !== "artifact" || target.source.kind !== "attachment") {
-      return;
-    }
-    set(target.source.ref.refreshOnArtifactChange$);
+    set(panel.refreshAttachmentPreviews$);
   });
 }
 

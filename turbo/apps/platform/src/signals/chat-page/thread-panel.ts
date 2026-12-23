@@ -116,20 +116,6 @@ type AttachmentArtifactRef = ArtifactRef &
     "refreshOnArtifactChange$" | "refreshOnOpen$" | "artifactShareIdentity$"
   >;
 
-function artifactRefFromUrl(url: string): AttachmentArtifactRef {
-  const attachment = previewAttachmentFromUrl(url);
-  const kind = classifyChatAttachment(attachment);
-  return {
-    url,
-    ...createAttachmentPreviewSignals(url, {
-      refreshOnArtifactChange: shouldRefreshArtifactPreview(kind),
-    }),
-    kind,
-    filename: attachment.filename,
-    contentType: attachment.contentType,
-  };
-}
-
 interface ThreadArtifactPreviewContext {
   readonly openDiagram$: MermaidDiagramPreviewCommand;
   readonly threadId: string;
@@ -161,13 +147,10 @@ function withTextPreview(
 }
 
 function materializeArtifactRef(
-  input: string | ArtifactFileRef,
+  input: ArtifactFileRef,
   previewContext: ThreadArtifactPreviewContext,
   signal: AbortSignal,
 ): AttachmentArtifactRef {
-  if (typeof input === "string") {
-    return withTextPreview(artifactRefFromUrl(input), previewContext);
-  }
   const resource = createObjectUrlResource(input.file, signal);
   return withTextPreview(
     {
@@ -225,6 +208,7 @@ export interface ThreadPanelSignals {
   readonly open$: Command<void, [ThreadPanelOpenTarget, AbortSignal]>;
   readonly openCatalogArtifact$: Command<Promise<void>, [string, AbortSignal]>;
   readonly openAttachment$: Command<void, [ArtifactRefInput, AbortSignal]>;
+  readonly refreshAttachmentPreviews$: Command<void, []>;
   readonly refreshPreviewSessions$: Command<Promise<void>, [AbortSignal]>;
   readonly selectedArtifactResourceUrl$: Computed<Promise<string | null>>;
   readonly selectedArtifactImageUrl$: Computed<Promise<string | null>>;
@@ -295,18 +279,20 @@ function createThreadPanelSessionSignals(dispose$: Command<void, []>) {
   return { resetPanelSessionSignal$, startSession$ };
 }
 
-function createOpenAttachmentCommand(
+function createAttachmentCommands(
   startSession$: Command<AbortSignal, [AbortSignal]>,
   publishTarget$: Command<void, [ThreadPanelTarget]>,
   previewContext: ThreadArtifactPreviewContext,
   artifactDetails: ReturnType<typeof createMessageArtifactDetails>,
 ) {
   const previews = createAttachmentPreviewRegistry();
-  return command(
-    ({ set }, input: ArtifactRefInput, signal: AbortSignal): void => {
+  const openAttachment$ = command(
+    ({ set }, value: ArtifactRefInput, signal: AbortSignal): void => {
       const sessionSignal = set(startSession$, signal);
+      const input: ArtifactFileRef | ArtifactMetadataRef =
+        typeof value === "string" ? previewAttachmentFromUrl(value) : value;
       let source: AttachmentArtifactRef;
-      if (typeof input === "string" || "file" in input) {
+      if ("file" in input) {
         source = materializeArtifactRef(input, previewContext, sessionSignal);
       } else {
         const kind = classifyChatAttachment(input);
@@ -362,6 +348,7 @@ function createOpenAttachmentCommand(
       );
     },
   );
+  return { openAttachment$, refreshAttachmentPreviews$: previews.refresh$ };
 }
 
 function createOpenCatalogArtifactCommand(
@@ -592,7 +579,7 @@ export function createThreadPanelSignals(
     refreshPreviewSessions$,
   );
 
-  const openAttachment$ = createOpenAttachmentCommand(
+  const attachment = createAttachmentCommands(
     startSession$,
     publishTarget$,
     previewContext,
@@ -622,7 +609,7 @@ export function createThreadPanelSignals(
     artifactDetails,
     open$,
     openCatalogArtifact$,
-    openAttachment$,
+    ...attachment,
     refreshPreviewSessions$,
     close$: command(({ set }) => {
       set(dismiss$);
