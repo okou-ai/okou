@@ -92,6 +92,7 @@
     <string name="inline_image_no_thumbnail">サムネイルを表示できません</string>
     <string name="inline_image_view_original">元の画像を表示</string>
     <string name="inline_image_open_link">リンクを開く</string>
+    <string name="inline_media_thumbnails">メディアのサムネイル、%2$d 件中 %1$d 件目</string>
     <string name="chat_options_title">チャットオプション</string>
     <string name="chat_options_settings">チャットの設定</string>
     <string name="chat_options_model">モデル</string>

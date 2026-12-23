@@ -494,6 +494,15 @@ private fun MarkdownContentView(
         ConversationLinkText(text, style, focusPrefix, links, modifier, alignment, findPath = path)
         return
     }
+    // A continuation rendered entirely in the preceding gallery needs no paragraph padding.
+    val continuation = spans.singleOrNull()
+    if (
+        continuation != null &&
+            continuation.items.isEmpty() &&
+            inserts.size == 1 &&
+            text.text.substring(continuation.end).isBlank()
+    )
+        return
     val omitStandaloneWrappers =
         inserts.size == 1 &&
             (inserts[0] is MarkdownInsert.Card || inserts[0] is MarkdownInsert.Action) &&

@@ -133,8 +133,12 @@ internal fun ConversationInlineImage(
         val state = source?.let {
             val request =
                 remember(artifacts.threadId, source, width, gallery) {
-                    if (gallery) galleryFrameRequest(artifacts.threadId, source, width)
-                    else InlineImageRequest(artifacts.threadId, source, width)
+                    InlineImageRequest(
+                        artifacts.threadId,
+                        source,
+                        width,
+                        height = if (gallery) width else null,
+                    )
                 }
             var visible by remember { mutableStateOf(false) }
             val result = if (visible) reader.visibleImageState(request) else reader.get(request)
@@ -304,13 +308,11 @@ internal fun ConversationInlineImage(
             contentAlignment = Alignment.Center,
         ) {
             if (bitmap != null) {
-                val crop = gallery && bitmap.width * 16 < bitmap.height * 9
                 Image(
                     remember(bitmap) { bitmap.asImageBitmap() },
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageOpacity },
-                    contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
-                    alignment = if (crop) Alignment.TopCenter else Alignment.Center,
+                    contentScale = ContentScale.Fit,
                 )
                 if (playableVideo) {
                     VideoPlayBadge(modifier = Modifier.testTag("inline_video_play_badge"))

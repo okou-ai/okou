@@ -92,6 +92,7 @@
     <string name="inline_image_no_thumbnail">Miniatura non disponibile</string>
     <string name="inline_image_view_original">Visualizza originale</string>
     <string name="inline_image_open_link">Apri link</string>
+    <string name="inline_media_thumbnails">Miniature multimediali, %1$d di %2$d</string>
     <string name="chat_options_title">Opzioni della chat</string>
     <string name="chat_options_settings">Impostazioni della chat</string>
     <string name="chat_options_model">Modello</string>

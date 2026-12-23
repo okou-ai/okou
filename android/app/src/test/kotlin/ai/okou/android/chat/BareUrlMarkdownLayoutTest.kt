@@ -26,6 +26,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.Assert.*
@@ -797,19 +799,45 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun consecutiveMediaRowsKeepTheFirstFrameAndOriginalViewerOrder() {
-        val items = (1..9).map { MarkdownMediaItem("image$it", "$it", "key$it") }
-        val ratios = items.associate { it.source to 1f }.toMutableMap()
-        assertEquals(1, items.mediaRows(ratios).size)
-        ratios["image1"] = 2.5f
-        val rows = items.mediaRows(ratios)
-        assertEquals(listOf(1, 8), rows.map { it.items.size })
-        assertEquals(items, rows.flatMap { it.items })
-        ratios["image3"] = 1.1f
-        ratios["image4"] = 1.16f
-        val mixed = items.mediaRows(ratios)
-        assertEquals(listOf(1, 2, 1, 5), mixed.map { it.items.size })
-        assertEquals(1f, mixed[1].ratio)
+    fun streamedImagesAndThumbnailControlsKeepTheReadingAnchorAtLargeFontScale() {
+        ChatListApiFixture().use { api ->
+            compose.withViewModel(
+                "streamed gallery",
+                { ArtifactCatalogModel(api.service.artifacts) { throw it } },
+            ) { catalog ->
+                api.interceptCommand { MockResponse().setResponseCode(404) }
+                var reply by mutableStateOf("![First](/artifacts/aaaaaaaaaa.png)")
+                setMarkdown(
+                    "gallery",
+                    { "$reply\n\nContinue reading" },
+                    artifacts =
+                        artifactActions(catalog.inlineImages, threadId)
+                            .copy(mediaGalleryEnabled = true),
+                    scrollable = true,
+                    width = 240.dp,
+                    fontScale = 2f,
+                )
+                val anchor = text("Continue reading").getUnclippedBoundsInRoot()
+                val frame = desc("First").getUnclippedBoundsInRoot()
+                assertEquals(frame.width, frame.height)
+                desc("Media thumbnails", substring = true).assertDoesNotExist()
+                compose.runOnIdle { reply += " · ![Second](/artifacts/bbbbbbbbbb.png)" }
+                waitDesc("Media thumbnails, 1 of 2")
+                assertEquals(anchor, text("Continue reading").getUnclippedBoundsInRoot())
+                compose.runOnIdle { reply += "\n\n![Third](/artifacts/cccccccccc.png)" }
+                waitDesc("Media thumbnails, 1 of 3")
+                assertEquals(frame, desc("First").getUnclippedBoundsInRoot())
+                assertEquals(anchor, text("Continue reading").getUnclippedBoundsInRoot())
+                desc("Media thumbnails, 1 of 3").performClick()
+                desc("Third").assertIsDisplayed().performClick()
+                waitDesc("Media thumbnails, 3 of 3")
+                assertEquals(anchor, text("Continue reading").getUnclippedBoundsInRoot())
+                text("3/3").performClick()
+                desc("First").assertDoesNotExist()
+                assertEquals(frame, desc("Third").getUnclippedBoundsInRoot())
+                assertEquals(anchor, text("Continue reading").getUnclippedBoundsInRoot())
+            }
+        }
     }
 
     @Test
@@ -832,12 +860,23 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 )
                 val first = hasContentDescription("01") and isSelected()
                 val film = hasContentDescription("Film") and isNotSelected()
+                val button = desc("Media thumbnails, 1 of 3")
+                button.assert(
+                    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"),
+                )
+                node(first).assertDoesNotExist()
+                button.performClick()
+                button.assert(
+                    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"),
+                )
                 waitExists(first, 5_000)
                 val page = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
                 node(hasContentDescription("01") and page).performTouchInput { swipeLeft() }
                 waitExists(hasContentDescription("02") and isSelected(), 5_000)
+                text("2/3").assertIsDisplayed()
                 node(film).performClick()
                 waitExists(hasContentDescription("Film") and isSelected(), 5_000)
+                text("3/3").assertIsDisplayed()
                 text("Before", substring = true).assertExists()
                 text("after", substring = true).assertExists()
             }

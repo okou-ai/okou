@@ -92,6 +92,7 @@
     <string name="inline_image_no_thumbnail">थंबनेल उपलब्ध नहीं है</string>
     <string name="inline_image_view_original">मूल इमेज देखें</string>
     <string name="inline_image_open_link">लिंक खोलें</string>
+    <string name="inline_media_thumbnails">मीडिया थंबनेल, %2$d में से %1$d</string>
     <string name="chat_options_title">चैट के विकल्प</string>
     <string name="chat_options_settings">चैट की सेटिंग</string>
     <string name="chat_options_model">मॉडल</string>

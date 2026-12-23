@@ -118,17 +118,21 @@ Personal Instructions, and workflow editors.
   breaks and `·`, `•`, `|`, `、` can separate items. Prose and other actions end
   the group. Show each source once per group. Images wrapped in links keep
   their own tile and destination. Use individual tiles outside galleries.
-- **Gallery layout.** As thumbnails load, start a new row if the widest
-  width-to-height ratio would exceed the narrowest by more than 10%. Leave
-  `12dp` between rows. Keep a row's frame fixed while paging, up to `480dp`
-  wide, using its first measured ratio. Show the top of images taller than
-  `9:16`. Use the small preview until the selected frame is ready.
-- **Gallery interaction.** For multiple items, swipe or tap a thumbnail in
-  the horizontal strip `8dp` below the frame. Use `56dp` buttons with `48dp`
-  previews, `4dp` gaps and a `2dp` Primary border on the selected button.
-  Keep the selected thumbnail visible, announce its label and selection,
-  and skip animated paging under reduced motion. Each row pages independently.
-  Opening an image preserves the viewer's original order across row breaks.
+- **Gallery layout.** Give each group one square frame up to `480dp` wide,
+  starting with the first item. Fit the entire image or video poster in the
+  center, allowing space around it. Use a small preview when available while
+  the selected image loads. Loading, failures, paging and additional items
+  in the same group keep the frame and surrounding text in place.
+- **Gallery interaction.** A single item has no paging controls. For multiple
+  items, swipe to change pages. The top-end filled button (`1/5`)
+  toggles a horizontal thumbnail strip over the
+  bottom of the image, initially hidden. Inset both controls by `8dp`.
+  Announce the button as `Media thumbnails, 1 of 5` with its expanded or
+  collapsed state. Tap a thumbnail to change pages. Keep the current
+  thumbnail visible and announce its label and selection. Use `56dp` buttons
+  with `48dp` cropped previews, `4dp` gaps and a `2dp` Primary selection border.
+  Skip animated paging under reduced motion. Tap the main preview to open
+  that item in the viewer. Preserve the original order and return focus.
 - **Access & loading:** Describe media using alt text, else authorized
   filename, else `Image` or `Video`. Load thumbnails and video posters on
   viewport entry using the shared disposable media cache without downloading
@@ -259,9 +263,10 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
   LaTeX across light/dark, RTL, Find highlights, Copy, and `200%` font scale.
 - Verify table column sizing, horizontal scroll, Copy table, inline image/video
   loading/unavailable states, and instant Play launch into the video viewer.
-- Verify gallery grouping at and beyond the 10% boundary, independent swipe and
-  thumbnail selection, stable frame height, viewer order across rows, return
-  focus and individual tiles with galleries disabled.
+- Verify mixed media stay grouped and nearby text stays in place as previews
+  arrive out of order, items stream in, the strip toggles and pages change.
+  Check the counter, selection, viewer order, return focus and individual
+  tiles with galleries disabled.
 - Verify 12-line code truncation, Full Code expand/collapse and Back focus,
   Mermaid rendering/PNG export/error fallback, and `html-preview` lazy loading
   with immediate code fallback when disabled. Verify Copy reply preserves
