@@ -104,8 +104,9 @@ private struct FixtureRouteRegistry: Sendable {
     routesByRoot = Dictionary(grouping: sorted) { $0.parts[1] }
   }
 
-  func match(method: String?, parts: [Substring]) throws -> (FixtureOperation, [FixtureRequestRule])
-  {
+  func match(
+    method: String?, parts: [Substring]
+  ) throws -> (FixtureOperation, [FixtureRequestRule]) {
     guard parts.count >= 2,
       let route = routesByRoot[parts[1]]?.first(where: { $0.matches(parts) }),
       let operation = route.operations.first(where: { $0.method == method })
