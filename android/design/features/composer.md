@@ -573,9 +573,10 @@ rejected, access-lost, or process exit.
 
 - **Existing chat rejection:** Replace the spinner with a `14dp` `Error`
   `circle-alert` icon (`Not sent`), exposing a `48 × 48dp` `Retry this same message`
-  target while safely replayable in memory. Resume syncing follow-up edits,
-  including deletion of the last reference during a retry. If the app exits
-  before confirmation, reopen the saved draft.
+  target while safely replayable in memory. Only the active conversation can
+  start a manual retry. Resume syncing follow-up edits, including deletion of
+  the last reference during a retry. If the app exits before confirmation,
+  reopen the saved draft.
 - **Draft ownership:** Sending frees the editor immediately. Clear the saved
   draft only after acceptance and only if it belonged to that send. A quick
   reply sent before the first draft loads leaves that unseen draft intact.

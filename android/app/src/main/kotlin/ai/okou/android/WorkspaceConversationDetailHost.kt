@@ -100,6 +100,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
@@ -322,6 +323,7 @@ internal data class WorkspaceDetailChromeSnapshot(
 private data class WorkspaceMainPageContext(
     val pageKey: Any,
     val currentMain: Boolean,
+    val isCurrentDestination: () -> Boolean,
     val findMatch: Boolean,
     val chatTarget: WorkspaceTarget.Chat?,
     val pageThread: ConfirmedChat?,
@@ -1041,10 +1043,18 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             composerTarget != null &&
                 models.composer != null &&
                 (pageDraft != null || session.pendingNewChat == null)
+        val resumed by rememberUpdatedState(rememberDestinationResumed())
         val pageContext =
             WorkspaceMainPageContext(
                 pageKey = route.key,
                 currentMain = currentMain,
+                isCurrentDestination = {
+                    resumed &&
+                        currentMain &&
+                        state.target == page.target &&
+                        state.conversationInputVisible &&
+                        models.composer?.replyFork == null
+                },
                 findMatch = page.findMatch,
                 chatTarget = chatTarget,
                 pageThread = pageThread,
@@ -1275,7 +1285,10 @@ private fun WorkspaceConversationTranscriptHost(
                     isForkOpen = { composer?.replyFork != null },
                     onRetryRejectedSend =
                         composer?.let { model ->
-                            { eventId -> model.retryRejectedSend(threadId, eventId) }
+                            { eventId ->
+                                if (pageContext.isCurrentDestination())
+                                    model.retryRejectedSend(threadId, eventId)
+                            }
                         },
                     historyAvailable =
                         if (chatTarget == null) session.provisionalChat != null
@@ -1522,12 +1535,7 @@ private fun WorkspaceConversationBottomBar(
                     followup = followup,
                     onFollowupInserted = onFollowupInserted,
                     conversationLink = LocalConversationComposerLink.current,
-                    isCurrentDestination = {
-                        currentMain &&
-                            state.target == frame.target &&
-                            state.conversationInputVisible &&
-                            composer.replyFork == null
-                    },
+                    isCurrentDestination = pageContext.isCurrentDestination,
                     beforeSend = {
                         if (session.wideWelcome) {
                             actions.startNewChat(null, resetDestination = false)
