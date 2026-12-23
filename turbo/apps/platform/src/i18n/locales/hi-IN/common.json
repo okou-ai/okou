@@ -3827,11 +3827,7 @@
         "uninstallTitle": "{{provider}} बॉट अनइंस्टॉल करें?"
       },
       "lark": {
-        "guideReference": "स्क्रीनशॉट में संदर्भ के लिए Feishu कंसोल दिखाया गया है। इन चरणों को Lark Developer Console में पूरा करें।",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "अपना Lark खाता कनेक्ट करने के लिए पॉप-अप की अनुमति दें।"
-        }
+        "guideReference": "स्क्रीनशॉट में संदर्भ के लिए Feishu कंसोल दिखाया गया है। इन चरणों को Lark Developer Console में पूरा करें।"
       },
       "telegram": {
         "loadError": "Telegram सेटिंग लोड नहीं हो सकी.",

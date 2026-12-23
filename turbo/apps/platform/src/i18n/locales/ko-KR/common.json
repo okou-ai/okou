@@ -3804,11 +3804,7 @@
         "uninstallTitle": "{{provider}} 봇을 제거하시겠습니까?"
       },
       "lark": {
-        "guideReference": "스크린샷은 참고용 Feishu 콘솔입니다. Lark 개발자 콘솔에서 이 단계를 진행하세요.",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Lark 계정을 연결하려면 팝업을 허용하세요."
-        }
+        "guideReference": "스크린샷은 참고용 Feishu 콘솔입니다. Lark 개발자 콘솔에서 이 단계를 진행하세요."
       },
       "telegram": {
         "loadError": "Telegram 설정을 불러올 수 없습니다.",

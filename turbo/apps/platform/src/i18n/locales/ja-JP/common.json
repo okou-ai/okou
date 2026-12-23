@@ -3804,11 +3804,7 @@
         "uninstallTitle": "{{provider}} ボットをアンインストールしますか?"
       },
       "lark": {
-        "guideReference": "スクリーンショットは参考用のFeishuコンソールです。操作はLark開発者コンソールで行ってください。",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Lark アカウントを接続するには、ポップアップを許可してください。"
-        }
+        "guideReference": "スクリーンショットは参考用のFeishuコンソールです。操作はLark開発者コンソールで行ってください。"
       },
       "telegram": {
         "loadError": "Telegram 設定を読み込めませんでした。",

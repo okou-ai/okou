@@ -3804,11 +3804,7 @@
         "uninstallTitle": "卸载{{provider}}机器人？"
       },
       "lark": {
-        "guideReference": "截图以飞书后台为参考。请在 Lark 开发者后台按这些步骤操作。",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "请允许弹出窗口以连接 Lark 账号。"
-        }
+        "guideReference": "截图以飞书后台为参考。请在 Lark 开发者后台按这些步骤操作。"
       },
       "telegram": {
         "loadError": "无法加载 Telegram 设置。",

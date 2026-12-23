@@ -3804,11 +3804,7 @@
         "uninstallTitle": "Uninstall bot {{provider}}?"
       },
       "lark": {
-        "guideReference": "Tangkapan layar menggunakan konsol Feishu sebagai referensi. Ikuti langkah ini di Lark Developer Console.",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Izinkan pop-up untuk menghubungkan akun Lark Anda."
-        }
+        "guideReference": "Tangkapan layar menggunakan konsol Feishu sebagai referensi. Ikuti langkah ini di Lark Developer Console."
       },
       "telegram": {
         "loadError": "Tidak dapat memuat setelan Telegram.",
