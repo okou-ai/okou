@@ -253,7 +253,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         val (scopeA, connA, owner) = connect()
         val (scopeB, connB, _) = connect()
         val _ = holdRead()
-        owner.open(connA)
+        owner.open(connA, restoring = false)
         val startedAt = checkNotNull(owner.uiState.value.initialReadStartedAt)
         assertEquals(0.milliseconds, startedAt.elapsedNow())
         advanceTimeBy(250)
@@ -441,7 +441,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
     @Test
     fun noticesDuringSaveWaitForTheReceiptThenReadOnceForTheOpenPanel() = withHarness {
         val (_, connection, owner) = connect()
-        runStep { owner.open(connection) }
+        runStep { owner.open(connection, restoring = false) }
         val receipt = deferred()
         service.write = { _, _ -> receipt.await() }
         owner.edit(connection, "Mine")
@@ -563,7 +563,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
     @Test
     fun aClosedPanelOrAccessDenialDropsTheNoticeReceivedDuringSave() = withHarness {
         val (_, connection, owner) = connect()
-        runStep { owner.open(connection) }
+        runStep { owner.open(connection, restoring = false) }
         val receipt = deferred()
         service.write = { _, _ -> receipt.await() }
         owner.edit(connection, "First")
@@ -574,7 +574,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         assertEquals(1, service.reads)
         assertEquals("First", owner.uiState.value.saved?.content)
 
-        runStep { owner.open(connection) }
+        runStep { owner.open(connection, restoring = false) }
         val denied = deferred()
         service.write = { _, _ -> denied.await() }
         owner.edit(connection, "Second")
@@ -860,8 +860,8 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
 
                 // 1) store.load() throws on manualIo while scopeA cancels before Main resumes;
                 // finally must pass interrupted = true so joining connB takes over cleanly.
-                owner.open(connA)
-                runStep { owner.open(connB) }
+                owner.open(connA, restoring = false)
+                runStep { owner.open(connB, restoring = false) }
                 assertEquals(1, pendingIo.size)
                 observed.clear()
 
@@ -926,8 +926,8 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             val (_, connA, _) = connect { authorizedA }
             val held = deferred()
             queueReads({ held.await() }, { service.saved })
-            owner.open(connA)
-            runStep { owner.open(connB) }
+            owner.open(connA, restoring = false)
+            runStep { owner.open(connB, restoring = false) }
             observed.clear()
 
             authorizedA = false
@@ -1025,9 +1025,9 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         // 1) Pre-execution scopeA.cancel() before runCurrent() hands off queued open to joining
         // connB without flashing Failed or deadlocking.
         val heldHandoff = holdRead()
-        owner.open(connA)
+        owner.open(connA, restoring = false)
         val startedAt = checkNotNull(owner.uiState.value.initialReadStartedAt)
-        owner.open(connB)
+        owner.open(connB, restoring = false)
         observed.clear()
 
         runStep { scopeA.cancel() }
@@ -1044,7 +1044,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
 
         // 2) Pre-execution scopeC.cancel() before runCurrent() unfreezes queued save in Preparing,
         // restores the pre-save draft, and lets connB save cleanly.
-        runStep { owner.open(connC) }
+        runStep { owner.open(connC, restoring = false) }
         owner.edit(connC, "Queued edit before cancel")
         val expectedDraft = checkNotNull(owner.uiState.value.draft)
         assertFalse(expectedDraft.attempted)
@@ -1067,7 +1067,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         owner.closePanel(connB, clearFeedback = true)
         owner.closePanel(connC, clearFeedback = true)
         advanceTimeBy(600_000)
-        owner.open(connD)
+        owner.open(connD, restoring = false)
         assertEquals(InstructionsRequest.Reading, owner.uiState.value.request)
 
         runStep { scopeD.cancel() }
@@ -1075,7 +1075,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         assertEquals(InstructionsRead.Failed, owner.uiState.value.read)
         assertNull(owner.uiState.value.initialReadStartedAt)
 
-        runStep { owner.open(connB) }
+        runStep { owner.open(connB, restoring = false) }
         assertEquals(InstructionsPhase.Ready, owner.uiState.value.phase)
     }
 }
