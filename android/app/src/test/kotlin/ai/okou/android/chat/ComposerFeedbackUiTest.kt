@@ -535,9 +535,10 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             ) {
                 true
             }
-        val provider = renderWithContextMenu {
-            ConversationMessageRow(ConversationMessage(message), userActions = actions)
-        }
+        val provider =
+            renderWithContextMenu(testInputModeManager({ InputMode.Touch })) {
+                ConversationMessageRow(ConversationMessage(message), userActions = actions)
+            }
         val paragraph = text("Check Chat Weekly 周报 before launch.")
         val layout = paragraph.textLayoutResult()
         val point = layout.getBoundingBox(layout.layoutInput.text.text.indexOf("Weekly")).center

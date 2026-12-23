@@ -11,9 +11,12 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import ai.okou.android.setOkouContent
+import ai.okou.android.testInputModeManager
 import ai.okou.android.textLayoutResult
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
@@ -57,7 +60,11 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
                     {"type":"chat_thread","threadId":"${id.value}","titleSnapshot":"Weekly"},
                     {"type":"text","text":"!"}""",
                 )
-            ConversationMessageRow(message, userActions = actions)
+            CompositionLocalProvider(
+                LocalInputModeManager provides testInputModeManager({ InputMode.Touch }),
+            ) {
+                ConversationMessageRow(message, userActions = actions)
+            }
         }
         val paragraph = text(label, useUnmergedTree = true)
         fun tap(offset: (String) -> Int) {
@@ -72,7 +79,7 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
         tap { it.lastIndexOf("Weekly") }
         assertEquals(ConversationLink.Chat(CHAT_IN_PROJECT, null), opened.single())
         compose.runOnIdle { id.value = CHAT_EVENT }
-        tap { it.lastIndexOf("Weekly") }
+        tap { it.lastIndexOf("Chat") }
         assertEquals(ConversationLink.Chat(CHAT_EVENT, null), opened.last())
         val spoken = paragraph.fetchSemanticsNode().config[SemanticsProperties.Text].first()
         val oldAction = spoken.getLinkAnnotations(0, spoken.length).last().item
@@ -81,7 +88,7 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
             checkNotNull(oldAction.linkInteractionListener).onClick(oldAction)
         }
         tap { it.lastIndexOf("Weekly") }
-        val unavailable = paragraph.textLayoutResult().layoutInput.text
+        val unavailable = paragraph.fetchSemanticsNode().config[SemanticsProperties.Text].first()
         assertTrue(unavailable.getLinkAnnotations(0, unavailable.length).isEmpty())
         assertEquals(2, opened.size)
     }
@@ -94,7 +101,10 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
             )
         val interactive = mutableStateOf(false)
         compose.setOkouContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides interactive.value,
+                LocalInputModeManager provides testInputModeManager({ InputMode.Touch }),
+            ) {
                 ConversationMessageRow(entry, userActions = actions)
             }
         }
@@ -117,7 +127,7 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
             directory.value =
                 RemoteDeviceDirectoryUiState(directoryFailure = RemoteDeviceReadFailure.Unavailable)
         }
-        val denied = paragraph.textLayoutResult().layoutInput.text
+        val denied = paragraph.fetchSemanticsNode().config[SemanticsProperties.Text].first()
         assertTrue(denied.getLinkAnnotations(0, denied.length).isEmpty())
         paragraph.performTouchInput { click(point) }
         assertEquals(1, opened.size)
@@ -130,11 +140,18 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
         val url = "https://example.org/notes?x=1&y=2"
         val sentence = "看（$url），$chat。$invalid `https://example.org/code`"
         val entry = message("""{"type":"text","text":"$sentence"}""")
-        compose.setOkouContent { ConversationMessageRow(entry, userActions = actions) }
+        compose.setOkouContent {
+            CompositionLocalProvider(
+                LocalInputModeManager provides testInputModeManager({ InputMode.Touch }),
+            ) {
+                ConversationMessageRow(entry, userActions = actions)
+            }
+        }
         val paragraph = text(sentence, useUnmergedTree = true)
         val layout = paragraph.textLayoutResult()
-        val body = layout.layoutInput.text
+        val body = paragraph.fetchSemanticsNode().config[SemanticsProperties.Text].first()
         assertEquals(sentence, body.text)
+        assertEquals(sentence, layout.layoutInput.text.text)
         val ranges = body.getLinkAnnotations(0, body.length)
         assertEquals(listOf(url, chat), ranges.map { body.text.substring(it.start, it.end) })
         for (range in ranges) {

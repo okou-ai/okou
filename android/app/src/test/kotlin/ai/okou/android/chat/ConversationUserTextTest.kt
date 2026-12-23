@@ -38,11 +38,14 @@ class ConversationUserTextTest {
     @Test
     fun onlyBoundReferencesWithAnAvailableHostOpen() {
         val opened = mutableListOf<ConversationLink>()
-        val host = UserMessageActions(
-            ConversationActionContext(CHAT_PERSONAL),
-            ConversationLinkActions({ link, _ -> opened += link }, null, {}),
-            artifacts = null,
-        ) { true }
+        val host =
+            UserMessageActions(
+                ConversationActionContext(CHAT_PERSONAL),
+                ConversationLinkActions({ link, _ -> opened += link }, null, {}),
+                artifacts = null,
+            ) {
+                true
+            }
         fun open(item: HistoryInlineReference) = host.open(UserMessageLink.Reference("item", item))
         open(HistoryInlineReference.Chat(CHAT_PERSONAL))
         open(HistoryInlineReference.Project(CHAT_PROJECT))

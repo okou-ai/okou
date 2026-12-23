@@ -391,7 +391,12 @@ private fun OutgoingMessageBubble(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         if (message.blocks.any { it.kind != HistoryBlockKind.Attachment })
-                            MessageBody(message, findHighlight = findHighlight, links = userActions?.links, userActions = userActions)
+                            MessageBody(
+                                message,
+                                findHighlight = findHighlight,
+                                links = userActions?.links,
+                                userActions = userActions,
+                            )
                         message.visualization?.let {
                             Text(
                                 it.summary(),
@@ -408,8 +413,7 @@ private fun OutgoingMessageBubble(
         }
         if (showsSending) {
             // iOS keeps the sending mark 8dp before the bubble, on its first line.
-            val lineHeight =
-                with(LocalDensity.current) { UserMessageLineHeight.toDp() }
+            val lineHeight = with(LocalDensity.current) { UserMessageLineHeight.toDp() }
             SendingIndicator(
                 Modifier.align(Alignment.TopStart)
                     .offset(

@@ -9,6 +9,9 @@ import android.content.ClipData
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.foundation.text.selection.TextSelectionColors
@@ -36,6 +39,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
@@ -383,6 +387,23 @@ internal fun InlineUserText(
                 navigation.actions.links.restored()
             }
         }
+        // Compose's link children consume down before SelectionContainer can start a
+        // long press. Keep native keyboard targets and TalkBack's readable links.
+        val touch = input.inputMode == InputMode.Touch
+        val selectable =
+            if (touch)
+                remember(visual) {
+                    visual.flatMapAnnotations {
+                        if (it.item is LinkAnnotation) emptyList() else listOf(it)
+                    }
+                }
+            else visual
+        val interaction =
+            if (touch) modifier.userLinkTaps(visual) { layout }
+            else
+                modifier.conversationLinkFocus(focus, interactive, style, colors.onSurface) {
+                    layout
+                }
         // An expanded link hit box can cover a word on the previous or following line.
         val config = LocalViewConfiguration.current
         val inlineConfig =
@@ -393,16 +414,43 @@ internal fun InlineUserText(
             }
         CompositionLocalProvider(LocalViewConfiguration provides inlineConfig) {
             Text(
-                visual,
-                modifier.conversationLinkFocus(focus, interactive, style, colors.onSurface) {
-                    layout
-                },
+                selectable,
+                interaction,
                 style = style,
                 color = foreground,
                 onTextLayout = { layout = it },
             )
         }
     }
+}
+
+private fun Modifier.userLinkTaps(visual: AnnotatedString, layout: () -> TextLayoutResult?) =
+    pointerInput(visual) {
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            val measured = layout() ?: return@awaitEachGesture
+            val link = measured.linkAt(visual, down.position) ?: return@awaitEachGesture
+            val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+            if (
+                up.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis &&
+                    (up.position - down.position).getDistance() <= viewConfiguration.touchSlop &&
+                    measured.linkAt(visual, up.position) == link
+            ) {
+                up.consume()
+                link.linkInteractionListener?.onClick(link)
+            }
+        }
+    }
+
+// The nearest caret may be on either side of a glyph, or in whitespace after a wrap.
+private fun TextLayoutResult.linkAt(visual: AnnotatedString, position: Offset): LinkAnnotation? {
+    val caret = getOffsetForPosition(position)
+    for (offset in caret - 1..caret) {
+        if (offset in visual.indices && position in getBoundingBox(offset)) {
+            return visual.getLinkAnnotations(offset, offset + 1).firstOrNull()?.item
+        }
+    }
+    return null
 }
 
 // Copy uses the selected subsequences, including partial selections across quotes. Only

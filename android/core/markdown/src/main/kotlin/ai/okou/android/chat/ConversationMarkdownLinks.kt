@@ -111,8 +111,12 @@ internal class ConversationMarkdownLinks(
         scanner.setPosition(start)
         // Typed user prose can put an explicit web address directly after a Han character.
         val openingEmphasis =
-            if (allowUrlAfterIdeograph && scanner.peek().lowercaseChar() == 'h' &&
-                Character.isIdeographic(scanner.peekPreviousCodePoint())) ""
+            if (
+                allowUrlAfterIdeograph &&
+                    scanner.peek().lowercaseChar() == 'h' &&
+                    Character.isIdeographic(scanner.peekPreviousCodePoint())
+            )
+                ""
             else readLeadingEmphasis(scanner, start) ?: return ParsedInline.none()
         scanner.setPosition(prefixEnd)
 

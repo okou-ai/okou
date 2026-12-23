@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.uiautomator.By
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.*
 import org.junit.Test
@@ -264,8 +265,22 @@ class CaptureScenario {
                                 }
                             }
                         }
-                        checkNotNull(device.waitObject(app.pkgSelector().textContains(needle))) {
-                            "No $needle in $tag"
+                        val anchor =
+                            checkNotNull(
+                                device.waitObject(app.pkgSelector().textContains(needle)),
+                            ) {
+                                "No $needle in $tag"
+                            }
+                        if (tag == "longpress") {
+                            anchor.longClick()
+                            checkNotNull(
+                                device.waitObject(
+                                    By.text(java.util.regex.Pattern.compile("(?i)Copy")),
+                                ),
+                            ) {
+                                "No copy action after long press, opened ${opened.get()}"
+                            }
+                            check(opened.get() == null)
                         }
                         snap(tag)
                         if (tag == "links") {
@@ -321,6 +336,14 @@ class CaptureScenario {
                       ]}
                     """
                     rows("links", LayoutDirection.Ltr, "example.org", links)
+                    if (name == "normal") {
+                        rows(
+                            "longpress",
+                            LayoutDirection.Ltr,
+                            "Quarterly planning",
+                            """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Quarterly planning"}""",
+                        )
+                    }
                 }
             }
         }

@@ -494,7 +494,12 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
             }
         compose.setOkouContent { ConversationMessageRow(entry, userActions = actions) }
         for (label in listOf("Artifact $title", "Quoted passage", "Artifact $noteTitle")) {
-            val text = rawText(label).assertIsDisplayed().textLayoutResult().layoutInput.text
+            val text =
+                rawText(label)
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .config[SemanticsProperties.Text]
+                    .first()
             assertTrue(text.getLinkAnnotations(0, text.length).isEmpty())
         }
     }
