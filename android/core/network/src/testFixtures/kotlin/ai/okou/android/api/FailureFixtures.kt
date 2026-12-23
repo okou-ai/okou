@@ -9,7 +9,7 @@ fun httpError(
 
 inline fun <reified T : Throwable> expectFailure(message: String? = null, block: () -> Any?): T {
     try {
-        block()
+        val _ = block()
     } catch (error: Throwable) {
         if (error is T) return error else throw error
     }
