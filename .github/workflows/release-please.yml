@@ -568,7 +568,7 @@ jobs:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
 
-  # The publisher cannot report failures that prevent it from starting.
+  # Neither publisher can report failures that prevent it from starting.
   notify-android-node-failure:
     needs: [release-please, android-node]
     if: >-
@@ -595,12 +595,15 @@ jobs:
     environment: production
     permissions:
       contents: write
-    env: &android-release-env
+    env:
       ANDROID_VERSION: ${{ needs.release-please.outputs.android_version }}
       ANDROID_TAG: ${{ needs.release-please.outputs.android_tag }}
       ANDROID_RELEASE_SOURCE_SHA: ${{ needs.release-please.outputs.release_target }}
+      ANDROID_SLACK_TITLE: Android
+      ANDROID_PACKAGE_FORMAT: APK
     steps:
-      - name: Notify Slack - Starting
+      - &android-slack-start
+        name: Notify Slack - Starting
         id: slack-start
         if: ${{ vars.SLACK_RELEASE_CHANNEL_ID != '' }}
         uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
@@ -609,14 +612,15 @@ jobs:
           token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
           payload: |
             channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
-            text: "*Android* building and publishing APK..."
+            text: "*${{ env.ANDROID_SLACK_TITLE }}* building and publishing ${{ env.ANDROID_PACKAGE_FORMAT }}..."
             blocks:
               - type: section
                 text:
                   type: mrkdwn
-                  text: "*Android* building and publishing APK...\n📦 Version: `${{ needs.release-please.outputs.android_version }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.android_tag }}|View Release>"
+                  text: "*${{ env.ANDROID_SLACK_TITLE }}* building and publishing ${{ env.ANDROID_PACKAGE_FORMAT }}...\n📦 Version: `${{ needs.release-please.outputs.android_version }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.android_tag }}|View Release>"
 
-      - name: Record start time
+      - &android-timer
+        name: Record start time
         id: timer
         run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
 
@@ -747,7 +751,8 @@ jobs:
             "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION.apk" \
             --repo "$GITHUB_REPOSITORY"
 
-      - name: Calculate duration
+      - &android-duration
+        name: Calculate duration
         id: duration
         if: ${{ always() && steps.timer.outputs.start }}
         run: |
@@ -759,7 +764,8 @@ jobs:
           else text="${s}s"; fi
           echo "text=$text" >> "$GITHUB_OUTPUT"
 
-      - name: Notify Slack - Success
+      - &android-slack-success
+        name: Notify Slack - Success
         if: ${{ success() && steps.slack-start.outputs.ts }}
         uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
@@ -768,14 +774,15 @@ jobs:
           payload: |
             channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
             ts: "${{ steps.slack-start.outputs.ts }}"
-            text: "*Android* ✅ APK published"
+            text: "*${{ env.ANDROID_SLACK_TITLE }}* ✅ ${{ env.ANDROID_PACKAGE_FORMAT }} published"
             blocks:
               - type: section
                 text:
                   type: mrkdwn
-                  text: "*Android* ✅ APK published\n📦 Version: `${{ needs.release-please.outputs.android_version }}`\n⏱️ APK job (excluding native build) `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.android_tag }}|View Release>"
+                  text: "*${{ env.ANDROID_SLACK_TITLE }}* ✅ ${{ env.ANDROID_PACKAGE_FORMAT }} published\n📦 Version: `${{ needs.release-please.outputs.android_version }}`\n⏱️ ${{ env.ANDROID_PACKAGE_FORMAT }} job (excluding native build) `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.android_tag }}|View Release>"
 
-      - name: Notify Slack - Failure
+      - &android-slack-failure
+        name: Notify Slack - Failure
         if: ${{ failure() && steps.slack-start.outputs.ts }}
         uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
@@ -784,12 +791,12 @@ jobs:
           payload: |
             channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
             ts: "${{ steps.slack-start.outputs.ts }}"
-            text: "*Android* ❌ APK publish failed"
+            text: "*${{ env.ANDROID_SLACK_TITLE }}* ❌ ${{ env.ANDROID_PACKAGE_FORMAT }} publish failed"
             blocks:
               - type: section
                 text:
                   type: mrkdwn
-                  text: "*Android* ❌ APK publish failed\n📦 Version: `${{ needs.release-please.outputs.android_version }}`\n⏱️ APK job (excluding native build) `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.android_tag }}|View Release>\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
+                  text: "*${{ env.ANDROID_SLACK_TITLE }}* ❌ ${{ env.ANDROID_PACKAGE_FORMAT }} publish failed\n📦 Version: `${{ needs.release-please.outputs.android_version }}`\n⏱️ ${{ env.ANDROID_PACKAGE_FORMAT }} job (excluding native build) `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.android_tag }}|View Release>\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
 
   # A Play failure must not gate the website APK or its rollback dashboard.
   publish-android-play:
@@ -801,8 +808,15 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env: *android-release-env
+    env:
+      ANDROID_VERSION: ${{ needs.release-please.outputs.android_version }}
+      ANDROID_TAG: ${{ needs.release-please.outputs.android_tag }}
+      ANDROID_RELEASE_SOURCE_SHA: ${{ needs.release-please.outputs.release_target }}
+      ANDROID_SLACK_TITLE: Android · Google Play internal testing
+      ANDROID_PACKAGE_FORMAT: AAB
     steps:
+      - *android-slack-start
+      - *android-timer
       - *android-release-checkout
       - *android-release-history
       - *android-release-tag
@@ -848,6 +862,9 @@ jobs:
         run: |
           python3 .github/scripts/release/upload-android-play.py \
             "$RUNNER_TEMP/play.aab" "$(bash android/scripts/version-code.sh)"
+      - *android-duration
+      - *android-slack-success
+      - *android-slack-failure
 
   publish-ios-testflight:
     name: publish-ios-testflight

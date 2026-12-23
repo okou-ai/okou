@@ -119,7 +119,8 @@ assert play_job['if'] == job['if'] and set(play_job['needs']) == set(job['needs'
 assert 'publish-android-play' not in jobs['update-rollback-dashboard']['needs']
 assert play_job['environment'] == 'production'
 assert play_job['permissions'] == {'contents': 'read', 'id-token': 'write'}
-assert play_job['env'] == job['env']
+for key in ('ANDROID_VERSION', 'ANDROID_TAG', 'ANDROID_RELEASE_SOURCE_SHA'):
+    assert play_job['env'][key] == job['env'][key]
 play_steps = play_job['steps']
 assert checkout in play_steps and history in play_steps and release_download in play_steps
 assert 'OKOU_ANDROID_CI_VERSION_CODE' not in json.dumps(play_job)
@@ -1028,7 +1029,7 @@ release_node = jobs['android-node']
 manual_node = manual_workflow['jobs']['android-node']
 assert release_node['needs'] == 'release-please'
 assert release_node['permissions'] == {'contents': 'read'}
-# A failed matrix skips the publisher, including its normal failure notification.
+# A failed matrix skips both publishers and their individual Slack notifications.
 notice = jobs['notify-android-node-failure']
 assert set(notice['needs']) == {'release-please', 'android-node'}
 assert notice['permissions'] == {} and 'environment' not in notice
@@ -2203,6 +2204,27 @@ print(os.environ['QUEUED_BRANCH'])
 publish = next(step for step in job['steps'] if step.get('name') == 'Publish APK on the Android Release')
 verify = next(step for step in job['steps'] if step.get('name') == 'Verify Android release tag')
 assert not publish.get('continue-on-error', False)
+
+# Each publisher updates its own Slack message, even when the other job fails.
+for release_job, upload, package in [(job, publish, 'APK'), (play_job, play_upload, 'AAB')]:
+    steps = release_job['steps']
+    start, *updates = (s for s in steps if s.get('uses', '').startswith('slackapi/slack-github-action@'))
+    assert steps.index(start) < steps.index(checkout)
+    assert start['with']['method'] == 'chat.postMessage'
+    for status, icon in [('success()', '✅'), ('failure()', '❌')]:
+        update, = (s for s in updates if status in s['if'])
+        assert icon in update['with']['payload']
+    for step in [start, *updates]:
+        payload = step['with']['payload']
+        for key, value in release_job['env'].items():
+            payload = payload.replace('${{ env.' + key + ' }}', value)
+        message = json.loads(subprocess.check_output(['yq', '-o=json', '.'], input=payload, text=True))
+        assert message['channel'] == '${{ vars.SLACK_RELEASE_CHANNEL_ID }}'
+        assert package in message['text'] and package in message['blocks'][0]['text']['text']
+        if step is not start:
+            assert steps.index(step) > steps.index(upload)
+            assert step['with']['method'] == 'chat.update'
+            assert message['ts'] == '${{ steps.' + start['id'] + '.outputs.ts }}'
 
 # Exercise the actual publication step with GitHub at its external CLI boundary.
 with tempfile.TemporaryDirectory() as temp:

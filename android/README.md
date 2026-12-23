@@ -1215,6 +1215,10 @@ same native libraries. The Play job builds and signs `:app:bundlePlay` and
 uploads its own verified R8 mapping to Sentry. The website APK and rollback
 dashboard can finish independently if the Play job fails.
 
+Each job posts its own message to the Slack release channel and updates it
+with the result and elapsed time. A successful AAB job confirms that Google
+Play accepted the internal release. Processing can continue afterward.
+
 Set `GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER` and `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL`
 in the GitHub `production` environment. Use Workload Identity Federation for
 main pushes to Release Please and a service account with app read and test
