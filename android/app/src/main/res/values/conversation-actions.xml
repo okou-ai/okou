@@ -34,4 +34,9 @@
     <string name="gmail_trigger_connect">I need access to Gmail to watch for matching messages. This account will stay connected to Okou.</string>
     <string name="gmail_trigger_reconnect">Please reconnect this Gmail account so I can watch for matching messages.</string>
     <string name="gmail_trigger_unconfirmed">Couldn’t confirm whether the trigger was created. Check its status before trying again.</string>
+    <string name="gmail_trigger_sign_in_failed">Couldn’t connect Gmail. Try again.</string>
+    <string name="gmail_trigger_wrong_mailbox">Choose the Gmail account requested for this trigger.</string>
+    <string name="gmail_trigger_missing_label">Gmail label not found. Check the label name and account.</string>
+    <string name="gmail_trigger_review_required">Couldn’t approve this request. Review the latest details.</string>
+    <string name="gmail_trigger_review_again">Review again</string>
 </resources>

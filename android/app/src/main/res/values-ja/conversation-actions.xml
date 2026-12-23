@@ -34,4 +34,9 @@
     <string name="gmail_trigger_connect">条件に合うメールを確認するには Gmail へのアクセス許可が必要です。このアカウントは Okou に接続されたままになります。</string>
     <string name="gmail_trigger_reconnect">条件に合うメールを確認できるよう、この Gmail アカウントを再接続してください。</string>
     <string name="gmail_trigger_unconfirmed">トリガーが作成されたか確認できませんでした。再試行する前にステータスを確認してください。</string>
+    <string name="gmail_trigger_sign_in_failed">Gmail に接続できませんでした。もう一度お試しください。</string>
+    <string name="gmail_trigger_wrong_mailbox">このトリガーで指定された Gmail アカウントを選択してください。</string>
+    <string name="gmail_trigger_missing_label">Gmail のラベルが見つかりません。ラベル名とアカウントを確認してください。</string>
+    <string name="gmail_trigger_review_required">リクエストを承認できませんでした。最新の内容を確認してください。</string>
+    <string name="gmail_trigger_review_again">もう一度確認</string>
 </resources>

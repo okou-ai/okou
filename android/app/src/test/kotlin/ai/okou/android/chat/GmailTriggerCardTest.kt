@@ -4,11 +4,13 @@ import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.chat.GmailTriggerFixture.event
 import ai.okou.android.chat.GmailTriggerFixture.id
 import ai.okou.android.chat.GmailTriggerFixture.inbox
 import ai.okou.android.chat.GmailTriggerFixture.link
+import ai.okou.android.chat.GmailTriggerFixture.rejection
 import ai.okou.android.chat.GmailTriggerFixture.review
 import ai.okou.android.chat.GmailTriggerFixture.thread
 import ai.okou.android.chat.GmailTriggerFixture.url
@@ -44,7 +46,11 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
     private val history = MutableStateFlow(ConversationUiState(thread = testConfirmedChat(thread)))
     private val composer = RecordingChatComposerService()
 
-    private fun render(transport: ApiTransport, source: String = link) {
+    private fun render(
+        transport: ApiTransport,
+        source: String = link,
+        authorize: suspend (String?) -> GmailSignIn = { error("Unexpected OAuth") },
+    ) {
         compose.setOkouContent {
             val cards = viewModel {
                 ConversationActionCards.forTesting { scope ->
@@ -56,12 +62,12 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
                                 history = history,
                                 switches =
                                     MutableStateFlow(
-                                        FeatureSwitchSnapshot(full = setOf(GmailAttachmentSwitch)),
+                                        FeatureSwitchSnapshot(full = setOf(GmailReviewSwitch)),
                                     ),
-                                authorize = { error("Unexpected OAuth") },
+                                authorize = authorize,
                                 scope = scope,
                                 onAccepted = {},
-                                onSessionFailure = { throw it },
+                                onSessionFailure = { if (it.isWorkspaceSessionFailure()) throw it },
                             ),
                     )
                 }
@@ -99,6 +105,63 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
         assertEquals(1, server.requestCount)
         assertTrue(composer.writes.isEmpty())
     }
+
+    @Test
+    fun signInFailureKeepsTheChoiceAndASecondCancelledAttemptIsSilent() =
+        withMockApiTransport { server, transport ->
+            server.enqueue(
+                review(
+                    """{"id":"$inbox","email":"work@example.org","action":"use"},{"id":"$event","email":"personal@example.org","action":"reconnect"}""",
+                ),
+            )
+            val attempts = ArrayDeque(listOf(GmailSignIn.Failed, GmailSignIn.Cancelled))
+            render(transport) { selected ->
+                assertEquals(event, selected)
+                attempts.removeFirst()
+            }
+            compose.waitForCardText("personal@example.org")
+            text("personal@example.org").performClick()
+            text("Connect and create trigger").performClick()
+            val message = "Couldn’t connect Gmail. Try again."
+            compose.waitForCardText(message)
+            assertMissing("Check status")
+            text("Connect and create trigger").assertIsEnabled().performClick()
+            assertMissing(message, "Check status")
+            text("Connect and create trigger").assertIsEnabled()
+            assertTrue(attempts.isEmpty())
+            assertEquals(1, server.requestCount)
+            assertTrue(composer.writes.isEmpty())
+        }
+
+    @Test
+    fun rejectedMailboxCanBeReviewedWithoutResubmittingAndALostReceiptCanBeChecked() =
+        withMockApiTransport { server, transport ->
+            server.enqueue(review())
+            server.enqueue(rejection(400, "GMAIL_MAILBOX_REQUIRED"))
+            server.enqueue(review())
+            server.enqueue(jsonResponse("""{"id":"$event"}""").setResponseCode(201))
+            server.enqueue(review(created = true))
+            render(transport)
+            compose.waitForCardText("Create trigger")
+            text("Create trigger").performClick()
+            compose.waitForCardText("Choose the Gmail account requested for this trigger.")
+            assertMissing("Check status", "Create trigger")
+            text("Review again").performClick()
+            compose.waitForCardText("Create trigger")
+            assertEquals(3, server.requestCount)
+            text("Create trigger").performClick()
+            compose.waitForCardText("Check status")
+            assertMissing("Review again", "Create trigger")
+            text("Check status").performClick()
+            compose.waitForCardText("Continue")
+            assertMissing("Check status", "Create trigger")
+            assertEquals(5, server.requestCount)
+            assertEquals(
+                listOf("GET", "POST", "GET", "POST", "GET"),
+                List(5) { server.requireRequest().method },
+            )
+            assertTrue(composer.writes.isEmpty())
+        }
 
     @Test
     fun sameChatNavigationDuringReviewRestartsOnlyTheRead() =

@@ -59,12 +59,6 @@ class GmailTriggerService(private val transport: ApiTransport) {
         source: GmailTriggerMailbox?,
         connectionId: String,
     ) {
-        if (
-            !isStrictUuid(connectionId) ||
-                (source?.reconnectId != null &&
-                    !connectionId.equals(source.reconnectId, ignoreCase = true))
-        )
-            throw ApiFailure.IncompatibleResponse()
         val receipt =
             transport.write(api, success = 201) {
                 confirmGmailTrigger(

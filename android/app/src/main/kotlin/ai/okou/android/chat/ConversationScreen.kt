@@ -300,7 +300,7 @@ internal fun ConversationRoute(
                         ?.switches
                         ?.collectAsStateWithLifecycle()
                         ?.value
-                        ?.get(GmailAttachmentSwitch) == true
+                        ?.get(GmailReviewSwitch) == true
             val gmailTriggersEnabled =
                 gmailActionsEnabled &&
                     remoteAccessVerified &&
@@ -310,7 +310,7 @@ internal fun ConversationRoute(
                         ?.switches
                         ?.collectAsStateWithLifecycle()
                         ?.value
-                        ?.get(GmailAttachmentSwitch) == true
+                        ?.get(GmailReviewSwitch) == true
             val rowActionContext =
                 remember(
                     threadId,

@@ -455,7 +455,7 @@ private constructor(
 
     internal fun dismissOverlays() {
         gmailAttachments?.model?.clear()
-        gmailTriggers?.clear()
+        gmailTriggers?.onNavigation()
         connectors?.authorization?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()
         when (val review = overlays.state.value.activeMailReview?.review) {
@@ -589,7 +589,7 @@ private constructor(
                                 history,
                                 scope,
                                 featureSwitches.snapshot,
-                                { overlayAuthorization?.authorizeGmailWithTimeout(it) },
+                                { overlayAuthorization.authorizeGmailWithTimeout(it) },
                                 refreshAfterSend,
                                 { error ->
                                     if (error.isWorkspaceSessionFailure()) onSessionFailure(error)

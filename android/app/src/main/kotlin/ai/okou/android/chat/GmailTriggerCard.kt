@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
+import ai.okou.android.chat.GmailTriggerState.Unavailable
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.workflows.GmailTriggerRule
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -23,8 +25,12 @@ internal fun GmailTriggerCard(card: GmailTriggerRequest, modifier: Modifier) {
         return
     }
     val switches by model.switches.collectAsStateWithLifecycle()
-    if (switches[GmailAttachmentSwitch] != true) return
+    if (switches[GmailReviewSwitch] != true) return
     key(model, card) {
+        LifecycleResumeEffect(model, card) {
+            model.activate(card)
+            onPauseOrDispose { model.deactivate(card) }
+        }
         val state by remember {
             model.observe(card)
         }
@@ -40,21 +46,7 @@ internal fun GmailTriggerCard(card: GmailTriggerRequest, modifier: Modifier) {
                     ConversationActionSkeleton(card, "gmail-trigger-checking")
                 GmailTriggerState.Closed ->
                     ConversationActionNote(stringResource(UiR.string.conversation_action_cancelled))
-                is GmailTriggerState.Unavailable -> {
-                    ConversationActionNote(
-                        stringResource(
-                            if (current.afterApproval) R.string.gmail_trigger_unconfirmed
-                            else UiR.string.conversation_action_check_failed,
-                        ),
-                        error = current.afterApproval,
-                    )
-                    ConversationActionButtons {
-                        OkouActionButton(
-                            label = stringResource(UiR.string.conversation_action_check_status),
-                            onClick = { model.check(card) },
-                        )
-                    }
-                }
+                is Unavailable -> GmailTriggerFailure(current) { model.check(card) }
                 is GmailTriggerState.Review ->
                     GmailTriggerReviewContent(card, model, current, prompt)
                 is GmailTriggerState.Created -> {
@@ -80,6 +72,28 @@ internal fun GmailTriggerCard(card: GmailTriggerRequest, modifier: Modifier) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GmailTriggerFailure(problem: Unavailable, onReview: () -> Unit) {
+    val message =
+        when (problem) {
+            Unavailable.CheckFailed -> UiR.string.conversation_action_check_failed
+            Unavailable.WrongMailbox -> R.string.gmail_trigger_wrong_mailbox
+            Unavailable.MissingLabel -> R.string.gmail_trigger_missing_label
+            Unavailable.ReviewRequired -> R.string.gmail_trigger_review_required
+            Unavailable.Unconfirmed -> R.string.gmail_trigger_unconfirmed
+        }
+    val action =
+        when (problem) {
+            Unavailable.Unconfirmed -> UiR.string.conversation_action_check_status
+            Unavailable.CheckFailed -> UiR.string.okou_retry
+            else -> R.string.gmail_trigger_review_again
+        }
+    ConversationActionNote(stringResource(message), error = true)
+    ConversationActionButtons {
+        OkouActionButton(label = stringResource(action), onClick = onReview)
     }
 }
 
@@ -123,6 +137,9 @@ private fun GmailTriggerReviewContent(
                 else R.string.gmail_trigger_connect,
             ),
         )
+    }
+    if (review.phase == GmailTriggerState.Review.Phase.SignInFailed) {
+        ConversationActionNote(stringResource(R.string.gmail_trigger_sign_in_failed), error = true)
     }
     val create = stringResource(R.string.gmail_trigger_create)
     val connect = stringResource(R.string.gmail_trigger_authorize)

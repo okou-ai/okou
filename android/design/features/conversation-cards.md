@@ -520,11 +520,17 @@ table links inline):
   sign-in unfinished create nothing. If a receipt arrives from another
   device during sign-in, release the authorization slot and ignore a late
   return from that attempt.
+- Cancelling Google sign-in returns to the selected account. If sign-in
+  fails or times out, show the error and keep that selection for retry.
+  Show a specific message when the account does not match or a label is
+  missing. After a rejection or conflict, **Review again** reloads the
+  saved request and eligible accounts without submitting it.
 - After creation, continue the original chat once. Show **Gmail trigger
   created** in place of approval when the chat records the result, including
   after reopening. If only creation succeeded, **Continue** sends just the
-  follow-up. **Check status** refreshes an unavailable review without
-  approving anything.
+  follow-up. If a creation response is lost or its receipt does not
+  match, offer **Check status** before any new approval. **Try again**
+  retries a failed read. Neither action creates a trigger.
 
 ## One-run Gmail attachments
 

@@ -71,7 +71,7 @@ class GmailAttachmentAuthorizationTest {
                 fixture.authorizeGmail()
                 assertTrue(model.onNativeAuthorizationReturn(step.attemptId))
                 model.onNativeAuthorizationReturn(step.attemptId)
-                assertEquals(CONNECTOR_GMAIL_ACCOUNT, attempt.await())
+                assertEquals(GmailSignIn.Connected(CONNECTOR_GMAIL_ACCOUNT), attempt.await())
                 assertNull(env.overlay.owner.value)
                 assertEquals(1, fixture.oauthStartRequests.get())
                 assertEquals(1, fixture.oauthCompletionRequests.get())
@@ -101,7 +101,7 @@ class GmailAttachmentAuthorizationTest {
                 val step = pending.action?.authorization as ConnectorAuthorization.GoogleNative
                 assertTrue(model.beginGoogleNativeAuthorization(step.attemptId))
                 assertFalse(model.beginGoogleNativeAuthorization(step.attemptId))
-                assertNull(env.overlay.authorizeGmail(null))
+                assertEquals(GmailSignIn.Failed, env.overlay.authorizeGmail(null))
                 assertNull(env.auth.authorizing.value)
                 if (cancel) {
                     model.cancelGoogleNativeAuthorization(step.attemptId)
@@ -112,7 +112,11 @@ class GmailAttachmentAuthorizationTest {
                     )
                 }
                 assertEquals(
-                    if (cancel || refuse) null else CONNECTOR_GMAIL_ACCOUNT,
+                    when {
+                        cancel -> GmailSignIn.Cancelled
+                        refuse -> GmailSignIn.Failed
+                        else -> GmailSignIn.Connected(CONNECTOR_GMAIL_ACCOUNT)
+                    },
                     attempt.await(),
                 )
                 assertNull(env.overlay.owner.value)

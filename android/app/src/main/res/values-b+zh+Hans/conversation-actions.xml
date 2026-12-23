@@ -34,4 +34,9 @@
     <string name="gmail_trigger_connect">我还看不到这个邮箱里的邮件。授权后，我就能帮你留意符合条件的邮件了。邮箱会与 Okou 保持连接。</string>
     <string name="gmail_trigger_reconnect">请重新授权这个 Gmail 邮箱，我才能继续留意符合条件的邮件。</string>
     <string name="gmail_trigger_unconfirmed">暂时无法确认触发器是否已创建。请先检查状态再重试。</string>
+    <string name="gmail_trigger_sign_in_failed">无法连接 Gmail，请重试。</string>
+    <string name="gmail_trigger_wrong_mailbox">请选择此触发器要求的 Gmail 账号。</string>
+    <string name="gmail_trigger_missing_label">未找到 Gmail 标签。请检查标签名称和账号。</string>
+    <string name="gmail_trigger_review_required">无法批准此请求。请重新核对最新信息。</string>
+    <string name="gmail_trigger_review_again">重新核对</string>
 </resources>
