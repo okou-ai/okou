@@ -2574,7 +2574,6 @@ function createRunTracking({
       "Track thread agent activity",
     );
     set(messages.cardArtifactDetails.restartRequests$, signal);
-    set(messages.panel.artifactDetails.restartRequests$, signal);
     await set(messages.setup$, signal);
     signal.throwIfAborted();
 

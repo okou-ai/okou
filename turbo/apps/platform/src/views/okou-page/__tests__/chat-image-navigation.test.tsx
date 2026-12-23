@@ -140,7 +140,7 @@ test("the same photo opens in its clicked message group without reading either t
   expect(listRequests).toStrictEqual([]);
 });
 
-test("an extensionless image uses its single detail for opening and returning from its neighbor", async () => {
+test("the card and panel each read image details once across neighbor navigation", async () => {
   const id = "a7000000-0000-4000-a000-000000000c61";
   const first = artifactReferencePath(id);
   const second = artifactFile("neighbor.png", {
@@ -202,15 +202,15 @@ test("an extensionless image uses its single detail for opening and returning fr
     queries.filter((url) => {
       return new URL(url, location.origin).pathname === first;
     }),
-  ).toHaveLength(1);
+  ).toHaveLength(2);
   expect(
     queries.filter((url) => {
       return new URL(url, location.origin).pathname === second.url;
     }),
-  ).toHaveLength(1);
+  ).toHaveLength(2);
 });
 
-test("a relative file link and its API URL share a detail and open the signed original", async () => {
+test("opening the same signed original via either link reads its details for each panel lifetime", async () => {
   const path = "/api/web/file-url?file_id=file-blueprint&filename=Plan.png";
   const apiLink = "https://api.okou.ai" + path;
   mockAttachmentChat(context, {
@@ -246,6 +246,7 @@ test("a relative file link and its API URL share a detail and open the signed or
     path: "/chats/" + ATTACHMENT_THREAD_ID,
   });
   for (const label of ["floor plan", "original file"]) {
+    const reads = queries.length;
     click(await findNamedLink(label));
     const viewer = await screen.findByTestId("artifact-sidebar");
     await waitFor(() => {
@@ -253,9 +254,9 @@ test("a relative file link and its API URL share a detail and open the signed or
         within(viewer).getByTestId("artifact-sidebar-body-image"),
       ).toHaveAttribute("src", original);
     });
+    expect(queries).toHaveLength(reads + 1);
     click(await findNamedButton("Close artifact", viewer));
   }
-  expect(queries).toHaveLength(1);
 });
 
 test("artifact-image-viewer-001 waits for decoded pixels despite knowing the first photo's size", async () => {

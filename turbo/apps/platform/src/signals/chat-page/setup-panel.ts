@@ -31,17 +31,22 @@ import { restoreThreadTool$ } from "./restore-thread-tool.ts";
 const resolveRightThreadMeta$ = createThreadMetaLookup();
 const setupThreadPanel$ = command(
   async ({ get, set }, id: string, signal: AbortSignal) => {
+    if (get(searchParams$).get("panel") === "attachment") {
+      const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
+        (pane) => {
+          return pane?.threadId === id;
+        },
+      );
+      if (thread) {
+        set(thread.panel.artifactDetails.restartRequests$, signal);
+      }
+      return;
+    }
     if (id === get(pathParams$)?.threadId) {
       const thread = get(currentLeftThread$);
       if (thread?.threadId === id && !get(thread.panel.target$)) {
         await set(restoreThreadTool$, thread, signal);
       }
-      return;
-    }
-    if (
-      get(currentRightThread$)?.threadId === id &&
-      get(searchParams$).get("panel") === "attachment"
-    ) {
       return;
     }
     const { meta } = await set(resolveRightThreadMeta$, id, signal);
@@ -174,8 +179,8 @@ export const setupPanel$ = command(({ get, set }, parent: AbortSignal) => {
   if (!panel) {
     if (previous) {
       set(resetPanelSignal$);
-      set(clearPanelThread$);
     }
+    set(clearPanelThread$);
     return;
   }
   const { key, id, list } = panel;
@@ -193,9 +198,6 @@ export const setupPanel$ = command(({ get, set }, parent: AbortSignal) => {
       "abort",
       () => {
         set(session$, null);
-        if (parent.aborted) {
-          set(clearPanelThread$);
-        }
       },
       { once: true },
     );

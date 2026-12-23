@@ -220,13 +220,13 @@ test("chat-artifact-action-group-001 a second thread cannot inherit the first pr
     {
       threadId: ATTACHMENT_THREAD_ID,
       title: "Glacier",
-      events: [earlier.message],
+      events: [{ ...earlier.message, id: "glacier-message" }],
       artifacts: [earlier.metadata],
     },
     {
       threadId: SECOND_ATTACHMENT_THREAD_ID,
       title: "Estuary",
-      events: [next.message],
+      events: [{ ...next.message, id: "estuary-message" }],
       artifacts: [next.metadata],
     },
   );
