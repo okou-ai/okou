@@ -770,6 +770,12 @@ inode, size and modification time of `default_boot/ram.bin` on that runner.
 Rewriting or replacing the RAM file during device setup requests a refresh.
 A warm boot can update load counters in `snapshot.pb` without triggering one.
 
+If `sdkmanager` exits 1 with `Error on ZipFile unknown archive` for the
+Android Emulator or API 35 system image, CI names the package and reports the
+size of any retained ZIP for that package. It retries the install once with a
+clean temporary SDK while APK assembly continues. Other setup errors or a
+failed retry stop the shard.
+
 The `build` job runs format, policy and palette checks, `:checks:test`, `:core:api-artifacts:test`,
 `:core:api-banking:test`, `:core:api-browser:test`, `:core:api-common:test`, `:core:api-connectors:test`, `:core:api-mail:test`, `:core:api-push:test`,
 `:core:api-remote-devices:test`, `:core:api-settings:test`, `:core:api-workflows:test`, `:core:api:test`, `:core:auth:testDebugUnitTest`,

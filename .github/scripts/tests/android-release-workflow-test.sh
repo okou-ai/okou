@@ -1639,11 +1639,11 @@ exec sleep 30
         assert not (work / 'output').exists()
 
 # Exercise the parallel instrumentation wrapper: process-group termination,
-# retry on truncated system image archives, warm-daemon reuse, SDK promotion,
+# retry on unreadable emulator and system image archives, warm-daemon reuse, SDK promotion,
 # and failure propagation across all three shards.
 for failure, expected in [
     ('gradlew', 41), ('sdkmanager', 42), ('cancel', 143), ('cancel-restore', 143),
-    ('image-once', 143), ('image-always', 1), ('license', 1),
+    ('image-once', 143), ('image-always', 1), ('emulator-always', 1), ('license', 1),
 ]:
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
@@ -1681,7 +1681,8 @@ else
   code=41
 fi
 if [[ -e $FIXTURE/$name.ready ]]; then
-  [[ $name == sdkmanager && $FAILURE == image-* && ! -e $ANDROID_HOME/x86_64-35_r09.zip ]] || exit 43
+  [[ $name == sdkmanager && ( $FAILURE == image-* || $FAILURE == emulator-always ) ]] || exit 43
+  [[ ! -e $ANDROID_HOME/x86_64-35_r09.zip ]] || exit 43
   if [[ $FAILURE == image-once ]]; then exit 0; fi
   mkdir "$FIXTURE/exhausted" || exit 43
 fi
@@ -1695,6 +1696,10 @@ fi
 if [[ $name == sdkmanager && $FAILURE == image-* ]]; then
   echo partial > "$ANDROID_HOME/x86_64-35_r09.zip"
   echo 'Warning: An error occurred while preparing SDK package Android System Image: Error on ZipFile unknown archive.' >&2
+  exit 1
+fi
+if [[ $name == sdkmanager && $FAILURE == emulator-always ]]; then
+  echo 'Warning: An error occurred while preparing SDK package Android Emulator: Error on ZipFile unknown archive.' >&2
   exit 1
 fi
 if [[ $FAILURE == cancel-restore && $name == sdkmanager ]]; then exit 0; fi
@@ -1717,7 +1722,7 @@ exec sleep 30
                     process.terminate()
                 output, _ = process.communicate(timeout=5)
                 assert process.returncode == expected, output
-                if failure == 'image-always':
+                if failure in ('image-always', 'emulator-always'):
                     assert (work / 'exhausted').exists(), output
             finally:
                 if process.poll() is None:
@@ -1752,6 +1757,13 @@ if sys.argv[1:] == ["--check-gmd-refresh"]:
             sdkmanager.parent.mkdir(parents=True)
             sdkmanager.write_text('''#!/usr/bin/env bash
 set -eu
+if [[ $SHARD_INDEX == 2 && ! -e $FIXTURE/emulator-attempted ]]; then
+  touch "$FIXTURE/emulator-attempted"
+  echo partial > "$ANDROID_HOME/emulator-linux_x64-16900000.zip"
+  echo 'Warning: An error occurred while preparing SDK package Android Emulator: Error on ZipFile unknown archive.' >&2
+  exit 1
+fi
+test ! -e "$ANDROID_HOME/emulator-linux_x64-16900000.zip"
 mkdir -p "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images/android-35/default/x86_64"
 echo fresh > "$ANDROID_HOME/emulator/fresh-emulator"
 echo img > "$ANDROID_HOME/system-images/android-35/default/x86_64/source.properties"
@@ -1804,7 +1816,10 @@ exec {shlex.quote(real_rm)} "$@"
                        OKOU_AVD_ROOT=str(work / 'okou-gmd'), GITHUB_OUTPUT=str(output_file))
             result = subprocess.run(['bash', '-ec', device_step['run']], cwd=work, env=env,
                                     text=True, capture_output=True)
-            assert result.returncode == phase2_exit, result.stderr
+            assert result.returncode == phase2_exit, result.stdout + result.stderr
+            if shard == 2:
+                assert '::warning::Unreadable Android Emulator archive' in result.stdout, result.stdout
+                assert 'emulator-linux_x64-16900000.zip' in result.stdout, result.stdout
             if shard == 0 and phase2_exit == 0:
                 assert (work / 'rm-retried').exists()
             calls = (work / 'gradle-calls.log').read_text().splitlines()
