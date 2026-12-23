@@ -1,0 +1,221 @@
+package ai.okou.android.chat
+
+import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.api.httpError
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
+    private val remote = ServerDraftTarget(CHAT_PERSONAL)
+    private val home = ComposerTarget()
+    private val report =
+        VisualizationSelection(VisualizationOutput.Report, listOf(VisualizationChart.Line))
+    private val charts =
+        VisualizationSelection(charts = listOf(VisualizationChart.Bar, VisualizationChart.Line))
+    private val webReport =
+        """
+        # Visualization
+        The user wants a visualized result for this run.
+        - Preferred output format: report
+        - Preferred chart types: line
+        Chart selections are preferences, not requirements. Never invent or alter data to force a preferred chart; use another suitable visual treatment when the data does not support one.
+        Where this run's message asks for a different output or visual treatment, the message wins.
+
+        # Visualization Selection
+        These are the preferences the user explicitly selected in the composer:
+        - User-selected output format: report
+        - User-selected chart types: line
+        """
+            .trimIndent()
+
+    private fun context(text: String) = buildJsonObject {
+        put("type", "additional_info")
+        put("text", text)
+    }
+
+    @Test
+    fun webDraftRoundTripsMentionsQuotesAndAttachmentsAndClearsOnlyTheSelection() =
+        check { service, store, create ->
+            val file = attachmentRef()
+            val chat = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Planning")
+            val body = listOf(textDraftPart("Compare "), chat.messagePart(), file.draftPart())
+            service.drafts[remote] = draftDocument(listOf(context(webReport)) + body, listOf(file))
+            val model = openIdle(create)
+            assertEquals(report, model.uiState.value.draft(existing)?.visualization)
+            model.editVisualization(existing) { charts }
+            advanceUntilIdle()
+            val saved = checkNotNull(service.drafts[remote]?.messageParts())
+            assertEquals(body, saved.drop(1))
+            val chartText = checkNotNull(saved.first().stringField("text"))
+            assertTrue(chartText.contains("- Preferred output format: report\n"))
+            assertTrue(
+                chartText.endsWith(
+                    "- User-selected output format: none\n- User-selected chart types: bar, line",
+                ),
+            )
+            assertEquals(charts, store.journal().drafts.getValue(existing.key).visualization)
+
+            model.open(home)
+            advanceUntilIdle()
+            assertNull(model.uiState.value.draft(home)?.visualization)
+            val reopened = openIdle(create, replace = true)
+            assertEquals(charts, reopened.uiState.value.draft(existing)?.visualization)
+            service.drafts[remote] = draftDocument(listOf(context(webReport)) + body, listOf(file))
+            reopened.open(existing)
+            advanceUntilIdle()
+            assertEquals(report, reopened.uiState.value.draft(existing)?.visualization)
+            reopened.editVisualization(existing) { VisualizationSelection() }
+            advanceUntilIdle()
+            assertEquals(body, service.drafts[remote]?.messageParts())
+            assertTrue(reopened.addFeedback(existing, ComposerFeedbackSelection("Quote")))
+            reopened.editVisualization(existing) { report }
+            advanceUntilIdle()
+            val draft = checkNotNull(service.drafts[remote]?.editableContent())
+            assertEquals("Quote", draft.feedbackBlocks.single().quote)
+            assertEquals(chat, draft.textGaps.first().mentions.single().target)
+            assertEquals(listOf(file), draft.attachments)
+            assertEquals(report, draft.visualization)
+            reopened.send(existing)
+            runCurrent()
+            assertEquals(
+                wireMessage(
+                    listOf(context(webReport)) +
+                        body.take(2) +
+                        draft.feedbackBlocks.single().toDraftPart(trimForSend = true) +
+                        file.draftPart(),
+                ),
+                service.requests.single().userMessage,
+            )
+        }
+
+    @Test
+    fun mixedPrivateAndFutureSelectionsRemainProtectedAgainstPartialWrites() =
+        check { service, _, create ->
+            val protected =
+                draftDocument(
+                    listOf(context("Private instructions\n\n$webReport"), textDraftPart("Web")),
+                    emptyList(),
+                )
+            service.drafts[remote] = protected
+            val model = openIdle(create)
+            assertEquals(ComposerSync.Unsupported, model.sync())
+            model.edit(existing, "Local")
+            model.editVisualization(existing) { charts }
+            advanceUntilIdle()
+            assertEquals(protected, service.drafts[remote])
+            assertEquals("Local", model.entry().text)
+            assertNull(model.uiState.value.draft(existing)?.visualization)
+            val future =
+                context(webReport.replace("chart types: line", "chart types: line, future"))
+            assertNull(draftDocument(listOf(future), emptyList()).editableContent())
+            assertNull(
+                draftDocument(listOf(report.part(), charts.part()), emptyList()).editableContent(),
+            )
+        }
+
+    @Test
+    fun selectionAloneSurvivesAnOfflineJournalReopenWithoutMakingSendAvailable() =
+        check { service, store, create ->
+            service.draftRead = { throw networkError() }
+            val model = openIdle(create)
+            model.editVisualization(existing) { charts }
+            advanceUntilIdle()
+            assertFalse(model.canSend())
+            assertEquals(charts, store.journal().drafts.getValue(existing.key).visualization)
+            val reopened = openIdle(create, replace = true)
+            assertEquals(charts, reopened.uiState.value.draft(existing)?.visualization)
+            reopened.editVisualization(existing) { VisualizationSelection() }
+            advanceUntilIdle()
+            assertFalse(store.journal().drafts.getValue(existing.key).hasContent)
+        }
+
+    @Test
+    fun retryUsesTheFrozenMessageAndLeavesTheNextSelectionAlone() =
+        checkOpened { service, _, model ->
+            val response = service.gate()
+            service.write = {
+                response.await()
+                throw httpError(422)
+            }
+            model.editVisualization(existing) { report }
+            editAndSend(model, existing, "Trend")
+            val preview = model.messages().single()
+            assertEquals(report, preview.visualization)
+            assertEquals("Trend", preview.text)
+            model.editVisualization(existing) { charts }
+            response.complete(Unit)
+            runCurrent()
+            assertEquals(TextDisposition.Rejected, model.messages().single().disposition)
+            service.write = { AcceptedInput(CHAT_PERSONAL) }
+            model.retryRejectedSend(CHAT_PERSONAL, preview.eventId)
+            advanceUntilIdle()
+            val original = service.requests.first()
+            assertEquals(listOf(original, original), service.requests)
+            assertEquals(
+                wireMessage(listOf(context(webReport), textDraftPart("Trend"))),
+                original.userMessage,
+            )
+            assertEquals(charts, model.uiState.value.draft(existing)?.visualization)
+            assertEquals(charts, service.drafts[remote]?.editableContent()?.visualization)
+            assertFalse(model.canSend())
+        }
+
+    @Test
+    fun firstRejectionRestoresTheChoiceUnlessChangedOrClearedByTheFollowUp() {
+        for (next in listOf(null, charts, VisualizationSelection())) {
+            checkOpened(home) { service, _, model ->
+                val response = service.gate()
+                service.firstWrite = {
+                    response.await()
+                    throw httpError(422)
+                }
+                model.editVisualization(home) { report }
+                editAndSend(model, home, "Trend")
+                if (next != null) {
+                    model.editVisualization(home) { charts }
+                    model.editVisualization(home) { next }
+                }
+                response.complete(Unit)
+                advanceUntilIdle()
+                assertEquals("Trend", model.entry(home).text)
+                assertEquals(
+                    (next ?: report).nonEmpty(),
+                    model.uiState.value.draft(home)?.visualization,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun acceptanceMovesASelectionOnlyFollowUpToTheCreatedChat() =
+        checkOpened(home) { service, _, model ->
+            val response = service.gate()
+            service.firstWrite = {
+                response.await()
+                AcceptedInput(it.clientThreadId)
+            }
+            model.editVisualization(home) { report }
+            editAndSend(model, home, "First")
+            model.editVisualization(home) { charts }
+            response.complete(Unit)
+            advanceUntilIdle()
+            val request = service.firstInputs.single()
+            assertEquals(
+                wireMessage(listOf(context(webReport), textDraftPart("First"))),
+                request.userMessage,
+            )
+            val created = ComposerTarget(request.clientThreadId)
+            assertEquals(charts, model.uiState.value.draft(created)?.visualization)
+            assertNull(model.uiState.value.journal?.drafts?.get("new:")?.visualization)
+        }
+}

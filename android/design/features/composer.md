@@ -125,7 +125,8 @@ quotes exist, and `Send`), keeping the shared composer card frame.
 ## Draft persistence
 
 Existing chats store individual drafts (text, inline mentions, quotes,
-attachments); Home New Chat and Project New Chat share one workspace new-chat
+attachments, visualization choices). Home New Chat and Project New Chat share
+one workspace new-chat
 draft (entry point chooses default destination; reopening restores chosen
 destination). Retain input, selection, scroll, and keyboard across resize,
 Back, and returns.
@@ -242,14 +243,33 @@ chevron.
 **Attachments** (`Photos and videos` `image`, `Take photo` `photo_camera` when
 camera exists, `Files` `folder`, `Record voice` `mic`), **References**
 (`Workflows`), and **Chat settings**
-(`Model`—hidden when `Okou` is the sole selectable choice and selected; omitted
-in For You).
+(`Model`—hidden when `Okou` is the sole selectable choice and selected—and
+[`Visualization`](#visualization)). Omit these settings in For You.
 
-Drill-down to `Workflows` and `Model` runs inside the same adaptive panel using
+Drill-down to `Workflows`, `Model` and `Visualization` runs in the same panel using
 [compact horizontal transitions](../shared/motion.md#adaptive-panel-transitions)
 (Back steps one level; drag/scrim dismisses directly and restores draft,
 captured cursor, and keyboard or `+` focus). Route active conversation
 Snackbars over the open panel without shifting content.
+
+### Visualization
+
+In new chats, replies and forks, open `Visualization` (`bar_chart`) for the
+current message. Use the [shared form controls](../shared/components.md#mixed-form-sheets)
+in one scrolling page. Under `Output format`, choose one of `No preference`,
+`Presentation`, `Website`, `Spreadsheet` and `Report`. Under `Chart types`, check
+any combination. Apply each change to this draft immediately. `Clear selections`
+removes both choices. Opening, choosing or leaving never submits the message.
+
+Show the selected format and charts in selection order above the editor in a
+single-line `labelLarge` action with `bar_chart` and a separate `close` action.
+Ellipsize overflow while announcing all choices. Tap the summary to edit and
+return directly to the composer. When the row would crowd the editor above the
+keyboard, keep the summary in Chat options and announce it on `+`.
+
+Selections alone keep a draft but cannot be sent alone. Keep them with the
+message through retry. On first-send rejection keep newer choices or a later
+clear. Leave drafts with unrecognized context intact on the other client.
 
 ### Per-chat settings
 
@@ -417,6 +437,9 @@ optimistically (`Couldn’t skip the automation.` on failure); stopping a run
 hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
 
 ## Verification
+
+- Check chart-only, multiple charts, edit, clear, switching chats, reopen and
+  retry with a newer choice. Verify keyboard return and reachable Send at 200%.
 
 - Verify regular vs. compact composer bounds, IME inset tracking, voice tap and
   hold-to-record circular reveal (including RTL and 60s cap), and quoted

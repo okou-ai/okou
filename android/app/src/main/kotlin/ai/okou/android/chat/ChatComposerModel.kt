@@ -242,6 +242,11 @@ internal constructor(
         blockId: String? = null,
     ) = owner.edit(connection, target, content, blockId)
 
+    internal fun editVisualization(
+        target: ComposerTarget,
+        change: (VisualizationSelection) -> VisualizationSelection,
+    ) = owner.editVisualization(connection, target, change)
+
     internal fun addFeedback(
         target: ComposerTarget,
         selection: ComposerFeedbackSelection,

@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant12
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9
 import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
@@ -44,6 +45,15 @@ data class PendingText(
                             ChatAttachmentReference(it.fileId, it.filenameSnapshot, it.contentType)
                         }
             }
+        }
+
+    internal val visualization by
+        lazy(LazyThreadSafetyMode.PUBLICATION) {
+            send.userMessage.parts
+                .asSequence()
+                .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant7>()
+                .map { it.text }
+                .visualizationSelection()
         }
 
     internal val projectedBlocks: List<HistoryBlock>? by
@@ -128,6 +138,7 @@ data class ComposerMessagePreview(
     val attachmentFiles: Map<String, File> = emptyMap(),
     internal val rejectedSend: PendingText? = null,
     val blocks: List<HistoryBlock>? = null,
+    val visualization: VisualizationSelection? = null,
 )
 
 @Serializable
@@ -440,6 +451,9 @@ internal constructor(
 
     internal fun hasFeedback(target: ComposerTarget): Boolean = draft(target)?.hasFeedback == true
 
+    internal fun canEditVisualization(target: ComposerTarget): Boolean =
+        journal != null && target.suggestionId == null && canAddFeedback(target)
+
     internal fun canAddFeedback(target: ComposerTarget): Boolean {
         val journal = journal ?: return target.fork == null
         val key = target.draftKey(journal)
@@ -511,4 +525,5 @@ internal fun PendingText.preview(
         resolvedAttachments,
         attachmentFiles.takeIf { sending }.orEmpty(),
         blocks = projectedBlocks,
+        visualization = visualization,
     )

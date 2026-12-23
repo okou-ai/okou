@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="visualization_title">Visualização</string>
+    <string name="visualization_format">Formato de saída</string>
+    <string name="visualization_none">Sem preferência</string>
+    <string name="visualization_types">Tipos de gráfico</string>
+    <string name="visualization_clear">Limpar seleções</string>
+    <string name="visualization_edit">Editar visualização</string>
+    <string name="visualization_presentation">Apresentação</string>
+    <string name="visualization_website">Site</string>
+    <string name="visualization_spreadsheet">Planilha</string>
+    <string name="visualization_report">Relatório</string>
+    <string name="visualization_bar">Gráfico de barras</string>
+    <string name="visualization_line">Gráfico de linhas</string>
+    <string name="visualization_pie">Gráfico de pizza</string>
+    <string name="visualization_scatter">Gráfico de dispersão</string>
+    <string name="visualization_area">Gráfico de áreas</string>
+    <string name="visualization_stacked_bar">Gráfico de barras empilhadas</string>
+    <string name="visualization_heatmap">Mapa de calor</string>
+    <string name="visualization_bubble">Gráfico de bolhas</string>
+    <string name="visualization_radar">Gráfico de radar</string>
+    <string name="visualization_sankey">Diagrama de Sankey</string>
+    <string name="visualization_gantt">Gráfico de Gantt</string>
+    <string name="visualization_bar_race">Corrida de barras</string>
+    <string name="visualization_candlestick">Gráfico de velas</string>
+    <string name="visualization_funnel">Gráfico de funil</string>
+    <string name="visualization_nested_donut">Gráfico de roscas concêntricas</string>
+    <string name="visualization_route_map">Mapa de rotas</string>
+    <string name="visualization_choropleth_map">Mapa coroplético</string>
+    <string name="visualization_word_cloud">Nuvem de palavras</string>
+</resources>

@@ -122,6 +122,19 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun bubbleWrapsOnlySelectedLabelsAndLeavesPrivateContextOut() {
+        val context =
+            "Internal note\n\n# Visualization Selection\n- User-selected output format: report\n- User-selected chart types: line, stacked-bar, private"
+        setMessage(
+            """{"type":"additional_info","text":${JsonPrimitive(context)}}""",
+            textPart("季度 Q4"),
+        )
+        assertDisplayedTexts("季度 Q4", "Report · Line chart · Stacked bar chart")
+        rawText("Internal note", substring = true).assertDoesNotExist()
+        rawText("private", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun forwardedChatQuoteAndInlineReferencesMergeWithoutClickActions() {
         val urlTitle = "https://example.test/spec"
         val entry =

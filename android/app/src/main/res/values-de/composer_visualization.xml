@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="visualization_title">Visualisierung</string>
+    <string name="visualization_format">Ausgabeformat</string>
+    <string name="visualization_none">Keine Präferenz</string>
+    <string name="visualization_types">Diagrammtypen</string>
+    <string name="visualization_clear">Auswahl löschen</string>
+    <string name="visualization_edit">Visualisierung bearbeiten</string>
+    <string name="visualization_presentation">Präsentation</string>
+    <string name="visualization_website">Website</string>
+    <string name="visualization_spreadsheet">Tabelle</string>
+    <string name="visualization_report">Bericht</string>
+    <string name="visualization_bar">Säulendiagramm</string>
+    <string name="visualization_line">Liniendiagramm</string>
+    <string name="visualization_pie">Kreisdiagramm</string>
+    <string name="visualization_scatter">Streudiagramm</string>
+    <string name="visualization_area">Flächendiagramm</string>
+    <string name="visualization_stacked_bar">Gestapeltes Säulendiagramm</string>
+    <string name="visualization_heatmap">Heatmap</string>
+    <string name="visualization_bubble">Blasendiagramm</string>
+    <string name="visualization_radar">Netzdiagramm</string>
+    <string name="visualization_sankey">Sankey-Diagramm</string>
+    <string name="visualization_gantt">Gantt-Diagramm</string>
+    <string name="visualization_bar_race">Animiertes Balkenranking</string>
+    <string name="visualization_candlestick">Kerzendiagramm</string>
+    <string name="visualization_funnel">Trichterdiagramm</string>
+    <string name="visualization_nested_donut">Verschachteltes Ringdiagramm</string>
+    <string name="visualization_route_map">Routenkarte</string>
+    <string name="visualization_choropleth_map">Choroplethenkarte</string>
+    <string name="visualization_word_cloud">Wortwolke</string>
+</resources>

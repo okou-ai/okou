@@ -784,6 +784,24 @@ internal class ChatComposerOwner(
         journal.commitDraftEdit(connection, target, key, updated, debounce = true)
     }
 
+    fun editVisualization(
+        connection: Connection,
+        target: ComposerTarget,
+        change: (VisualizationSelection) -> VisualizationSelection,
+    ) {
+        val state = mutable.value
+        if (!connection.current() || !state.canEditVisualization(target)) return
+        val journal = state.journal ?: return
+        val key = target.draftKey(journal)
+        val draft = journal.drafts[key] ?: EditableComposerDraft()
+        val selection = change(draft.visualization ?: VisualizationSelection()).nonEmpty()
+        if (selection == draft.visualization) return
+        if (key == "new:") journal.followUp?.visualizationEdited = true
+        val edited =
+            draft.copy(visualization = selection, dirty = true, revision = draft.revision + 1)
+        journal.commitDraftEdit(connection, target, key, edited)
+    }
+
     data class FeedbackRemovalResult(val nextFocusBlockId: String?)
 
     fun addFeedback(
@@ -1559,6 +1577,7 @@ internal class ChatComposerOwner(
         val structuredMessage =
             if (
                 hasVoice ||
+                    draft.visualization != null ||
                     draft.structuredParts != null ||
                     draft.mentions.isNotEmpty() ||
                     draft.hasFeedback
@@ -2260,7 +2279,15 @@ internal class ChatComposerOwner(
             return
         }
         val currentDraft = journal.drafts["new:"] ?: EditableComposerDraft()
-        val restored = draftSynchronizer.session("new:").restore(draft, currentDraft)
+        // An explicit clear in the follow-up also supersedes the rejected selection.
+        val original =
+            if (
+                pending.firstInput.followUp?.visualizationEdited == true ||
+                    currentDraft.visualization != null
+            )
+                draft.copy(visualization = currentDraft.visualization)
+            else draft
+        val restored = draftSynchronizer.session("new:").restore(original, currentDraft)
         val unavailable = error.code == "PROJECT_DESTINATION_UNAVAILABLE"
         replace(
             journal.copy(

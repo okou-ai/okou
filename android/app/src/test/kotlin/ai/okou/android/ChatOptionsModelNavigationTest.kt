@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
@@ -345,7 +347,37 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun chatOptionsHidesConversationSettingsWhenNoSelectableModelIsAvailable() {
+    fun visualizationEditsTheSameDraftAndRestoresTheCaretWithoutSending() {
+        val _ = startDraftApp()
+        text("New chat").performClick()
+        waitExists(hasTestTag("chat-options-button") and isEnabled())
+        val editor = tag("message_input")
+        editor.performClick().performTextInput("Quarterly results")
+        editor.performTextInputSelection(TextRange(4))
+        tag("chat-options-button").performClick()
+        waitExists(hasText("Visualization") and isEnabled())
+        text("Visualization").performScrollTo().performClick()
+        waitExists(hasText("Report"))
+        text("Report").performScrollTo().performClick().assertIsSelected()
+        text("Line chart").performScrollTo().performClick().assertIsOn()
+        dismissSheet()
+        waitGone(hasTestTag("connector-sheet"))
+        assertDraftPreserved(editor, "Quarterly results", TextRange(4))
+        text("Report · Line chart").performClick()
+        waitExists(hasText("No preference"))
+        text("No preference").performScrollTo().performClick()
+        text("Line chart").performScrollTo().assertIsOn()
+        node(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("connector-sheet")))
+            .performClick()
+        waitGone(hasTestTag("connector-sheet"))
+        text("Line chart").assertIsDisplayed()
+        desc("Clear selections").performClick()
+        text("Line chart").assertDoesNotExist()
+        assertDraftPreserved(editor, "Quarterly results", TextRange(4))
+    }
+
+    @Test
+    fun visualizationRemainsAvailableWhenTheModelPickerIsHidden() {
         val _ = startDraftApp {
             it.modelFixture.onlyAuto = true
             it.modelFixture.selectAutoElsewhere()
@@ -357,7 +389,8 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("chat-options-files") and isEnabled())
         waitGone(hasTestTag("chat-options-model"))
-        text(str(R.string.chat_options_settings)).assertDoesNotExist()
+        text(str(R.string.chat_options_settings)).assertExists()
+        text(str(R.string.visualization_title)).assertIsEnabled()
     }
 
     private inline fun <reified A : DraftModelRootApplication> startApp(

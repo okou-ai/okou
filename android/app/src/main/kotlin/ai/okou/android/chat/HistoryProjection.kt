@@ -107,6 +107,7 @@ data class HistoryMessage(
     internal val inputOriginId: String? = null,
     val streaming: Boolean = false,
     internal val replyAnchorId: String? = null,
+    val visualization: VisualizationSelection? = null,
 )
 
 data class QueuedWorkflow(val name: String?, val triggerBrief: String?)
@@ -225,6 +226,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
     val messages = ordered.mapNotNull { row ->
         val blocks = mutableListOf<HistoryBlock>()
         var trigger: HistoryTrigger? = null
+        var visualization: VisualizationSelection? = null
         var runModel: HistoryModelSelection? = null
         var modelChange: HistoryModelChange? = null
         var queuedWorkflow: QueuedWorkflow? = null
@@ -239,6 +241,16 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 "input.automation" -> {
                     val document = row.userMessage
                     val parts = document.messageParts()
+                    visualization =
+                        parts
+                            ?.asSequence()
+                            ?.mapNotNull {
+                                val part = it as? JsonObject
+                                if (part?.stringField("type") == "additional_info")
+                                    part.stringField("text")
+                                else null
+                            }
+                            ?.visualizationSelection()
                     if (row.type == "input.prompt" || row.runId != null)
                         occurredAtMillis = row.timeMillis()
                     if (row.runId != null && row.type != "input.rejected") {
@@ -351,6 +363,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 runModel = runModel,
                 modelChange = modelChange,
                 inputOriginId = origin?.id,
+                visualization = visualization,
             )
         // Keep the original list anchor when the first save disappears, only within its turn.
         val skipped = skippedSave ?: return@mapNotNull message

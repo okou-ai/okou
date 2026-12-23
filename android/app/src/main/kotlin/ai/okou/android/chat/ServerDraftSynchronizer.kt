@@ -195,6 +195,7 @@ internal class ServerDraftSynchronizer(
                 session.pendingPatch(write)
                 when {
                     draft.structuredParts != null ||
+                        draft.visualization != null ||
                         draft.mentions.isNotEmpty() ||
                         draft.hasFeedback ||
                         attachments.any { it.voice } ->

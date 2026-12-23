@@ -65,16 +65,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-
-private sealed interface ChatOptionsSheetPage {
-    data object Options : ChatOptionsSheetPage
-
-    data object Workflow : ChatOptionsSheetPage
-
-    data object Model : ChatOptionsSheetPage
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -86,6 +79,10 @@ internal fun ChatConnectorOptionsButton(
     editorBlockId: String?,
     editorFocused: Boolean,
     editorFocus: FocusRequester,
+    visualization: VisualizationSelection?,
+    visualizationEnabled: Boolean,
+    openVisualizationDirectly: Boolean,
+    onDirectVisualizationOpened: () -> Unit,
     defaultModel: DefaultModelSettings? = null,
     modelPicker: ChatModelPickerState? = null,
     conversationSnackbar: SnackbarHostState? = null,
@@ -110,6 +107,7 @@ internal fun ChatConnectorOptionsButton(
     val modelFocus = remember { FocusRequester() }
     val modelBackFocus = remember { FocusRequester() }
     val workflowFocus = remember { FocusRequester() }
+    val visualizationFocus = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
@@ -179,35 +177,47 @@ internal fun ChatConnectorOptionsButton(
     val canPickAttachments = pickAttachment != null && hasDraft
     val canBrowseWorkflows = selectWorkflow != null && hasDraft
 
-    fun openOptions(directModel: Boolean) {
+    fun openOptions(initial: ComposerOptionsPage) {
         onOpen()
         presentation =
             ComposerOptionsPresentation(
-                if (directModel) ComposerOptionsPage.Model else ComposerOptionsPage.Options,
+                initial,
                 editorFocused,
                 imeVisible,
-                directModel = directModel,
+                direct = initial != ComposerOptionsPage.Options,
                 blockId = editorBlockId,
             )
         // The modal has its own window. Keep keyboard focus on the direct opener underneath.
-        if (!directModel || editorFocused) focus.clearFocus()
+        if (initial == ComposerOptionsPage.Options || editorFocused) focus.clearFocus()
         keyboard?.hide()
     }
     LaunchedWhenInteractive(openModelDirectly) {
         if (openModelDirectly) {
-            if (editAvailable && modelPicker != null) openOptions(directModel = true)
+            if (editAvailable && modelPicker != null) openOptions(ComposerOptionsPage.Model)
             onDirectModelOpened()
         }
     }
 
+    LaunchedWhenInteractive(openVisualizationDirectly) {
+        if (openVisualizationDirectly) {
+            if (editAvailable && visualizationEnabled)
+                openOptions(ComposerOptionsPage.Visualization)
+            onDirectVisualizationOpened()
+        }
+    }
+    val summary = visualization?.summary()
     IconButton(
-        onClick = { openOptions(directModel = false) },
+        onClick = { openOptions(ComposerOptionsPage.Options) },
         enabled = editAvailable && (canPickAttachments || canBrowseWorkflows || modelEnabled),
         colors =
             IconButtonDefaults.iconButtonColors(
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
-        modifier = Modifier.focusRequester(buttonFocus).size(48.dp).testTag("chat-options-button"),
+        modifier =
+            Modifier.focusRequester(buttonFocus)
+                .size(48.dp)
+                .testTag("chat-options-button")
+                .semantics { if (summary != null) stateDescription = summary },
     ) {
         Icon(
             painterResource(UiR.drawable.okou_ic_add),
@@ -223,14 +233,18 @@ internal fun ChatConnectorOptionsButton(
 
     val showingWorkflow = page == ComposerOptionsPage.Workflow
     val showingModel = page == ComposerOptionsPage.Model && modelPicker != null
-    val showingSubpage = showingWorkflow || showingModel
+    val showingVisualization =
+        page == ComposerOptionsPage.Visualization && target.suggestionId == null
+    val showingSubpage = showingWorkflow || showingModel || showingVisualization
 
     fun close() {
         restoreEntry = null
-        restoreTrigger = !presentation.directModel || !modelEnabled
+        restoreTrigger =
+            !presentation.direct ||
+                (if (showingVisualization) visualization == null else !modelEnabled)
         presentation =
             if (presentation.restoreEditor)
-                presentation.copy(page = ComposerOptionsPage.Closed, directModel = false)
+                presentation.copy(page = ComposerOptionsPage.Closed, direct = false)
             else ComposerOptionsPresentation()
     }
 
@@ -238,12 +252,13 @@ internal fun ChatConnectorOptionsButton(
         val current = presentation
         // A release can arrive after the page changes and before the modal recomposes.
         if (current.page != page) return
-        if (current.directModel && page == ComposerOptionsPage.Model) {
+        if (current.direct) {
             close()
             return
         }
         when (page) {
             ComposerOptionsPage.Workflow,
+            ComposerOptionsPage.Visualization,
             ComposerOptionsPage.Model -> {
                 restoreEntry = page
                 presentation = current.copy(page = ComposerOptionsPage.Options)
@@ -264,17 +279,18 @@ internal fun ChatConnectorOptionsButton(
         when {
             showingWorkflow -> stringResource(R.string.composer_workflow_title)
             showingModel -> stringResource(R.string.chat_options_model)
+            showingVisualization -> stringResource(R.string.visualization_title)
             else -> stringResource(R.string.chat_options_title)
         }
-    val currentSheetPage =
-        when {
-            showingWorkflow -> ChatOptionsSheetPage.Workflow
-            showingModel -> ChatOptionsSheetPage.Model
-            else -> ChatOptionsSheetPage.Options
-        }
-    val pageContent: @Composable ColumnScope.(ChatOptionsSheetPage) -> Unit = { entryPage ->
+    val currentSheetPage = if (showingSubpage) page else ComposerOptionsPage.Options
+    val pageContent: @Composable ColumnScope.(ComposerOptionsPage) -> Unit = { entryPage ->
         when (entryPage) {
-            ChatOptionsSheetPage.Workflow ->
+            ComposerOptionsPage.Closed -> Unit
+            ComposerOptionsPage.Visualization ->
+                VisualizationOptions(visualization, visualizationEnabled) { change ->
+                    composer.editVisualization(target, change)
+                }
+            ComposerOptionsPage.Workflow ->
                 ChatOptionsWorkflowPage(
                     catalog = workflowCatalog,
                     threadId = target.threadId,
@@ -288,14 +304,14 @@ internal fun ChatConnectorOptionsButton(
                             )
                     },
                 )
-            ChatOptionsSheetPage.Model ->
+            ComposerOptionsPage.Model ->
                 ChatOptionsModelPage(
                     composer = composer,
                     target = target,
                     picker = modelPicker,
                     backFocus = modelBackFocus,
                 )
-            ChatOptionsSheetPage.Options ->
+            ComposerOptionsPage.Options ->
                 ChatOptionsRootPage(
                     restoreEntry = restoreEntry,
                     onClearRestoreEntry = { restoreEntry = null },
@@ -311,6 +327,13 @@ internal fun ChatConnectorOptionsButton(
                     modelEnabled = modelEnabled,
                     catalogUnavailable = catalogUnavailable,
                     modelFocus = modelFocus,
+                    visualizationFocus = visualizationFocus,
+                    showVisualization = target.suggestionId == null,
+                    visualizationEnabled = visualizationEnabled,
+                    visualizationSummary = summary,
+                    onOpenVisualization = {
+                        presentation = presentation.copy(page = ComposerOptionsPage.Visualization)
+                    },
                     onOpenWorkflow = {
                         presentation = presentation.copy(page = ComposerOptionsPage.Workflow)
                     },
@@ -324,29 +347,13 @@ internal fun ChatConnectorOptionsButton(
 
     SettingsSheet(
         page = currentSheetPage,
-        pageKey = { entryPage ->
-            when (entryPage) {
-                ChatOptionsSheetPage.Options -> ComposerOptionsPage.Options.name
-                ChatOptionsSheetPage.Workflow -> ComposerOptionsPage.Workflow.name
-                ChatOptionsSheetPage.Model -> ComposerOptionsPage.Model.name
-            }
-        },
-        pageDepth = { entryPage ->
-            when (entryPage) {
-                ChatOptionsSheetPage.Options -> 0
-                ChatOptionsSheetPage.Workflow,
-                ChatOptionsSheetPage.Model -> 1
-            }
-        },
+        pageKey = { it.name },
+        pageDepth = { if (it == ComposerOptionsPage.Options) 0 else 1 },
         title = title,
         onDismiss = { close() },
         modifier = Modifier.testTag(if (showingModel) "model-picker" else "connector-sheet"),
-        pageRetainedScroll = { entryPage ->
-            when (entryPage) {
-                ChatOptionsSheetPage.Options -> optionsScroll
-                ChatOptionsSheetPage.Workflow,
-                ChatOptionsSheetPage.Model -> null
-            }
+        pageRetainedScroll = { page ->
+            optionsScroll.takeIf { page == ComposerOptionsPage.Options }
         },
         animateSize = true,
         fullScreenInShortWindow = true,
@@ -479,6 +486,11 @@ private fun ChatOptionsRootPage(
     modelEnabled: Boolean,
     catalogUnavailable: Boolean,
     modelFocus: FocusRequester,
+    visualizationFocus: FocusRequester,
+    showVisualization: Boolean,
+    visualizationEnabled: Boolean,
+    visualizationSummary: String?,
+    onOpenVisualization: () -> Unit,
     onOpenWorkflow: () -> Unit,
     onOpenModel: () -> Unit,
     onClose: () -> Unit,
@@ -489,6 +501,8 @@ private fun ChatOptionsRootPage(
             if (restoreEntry == ComposerOptionsPage.Model && modelEnabled) modelFocus.requestFocus()
             else if (restoreEntry == ComposerOptionsPage.Workflow && selectWorkflow != null)
                 workflowFocus.requestFocus()
+            else if (restoreEntry == ComposerOptionsPage.Visualization && visualizationEnabled)
+                visualizationFocus.requestFocus()
             onClearRestoreEntry()
         }
     }
@@ -546,7 +560,7 @@ private fun ChatOptionsRootPage(
                     chevron = false,
                 )
             }
-            if (showModel || selectWorkflow != null)
+            if (showModel || showVisualization || selectWorkflow != null)
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
         }
         if (selectWorkflow != null) {
@@ -558,10 +572,10 @@ private fun ChatOptionsRootPage(
                 enabled = canBrowseWorkflows,
                 icon = UiR.drawable.okou_ic_account_tree,
             )
-            if (showModel) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            if (showModel || showVisualization) HorizontalDivider(Modifier.padding(vertical = 4.dp))
         }
+        if (showModel || showVisualization) ChatOptionsHeading(R.string.chat_options_settings)
         if (showModel) {
-            ChatOptionsHeading(R.string.chat_options_settings)
             val label = modelPicker?.takeIf { it.selectionKnown }?.label()
             val status =
                 if (catalogUnavailable) stringResource(UiR.string.chat_list_first_load_failed)
@@ -579,11 +593,21 @@ private fun ChatOptionsRootPage(
                 supportingText = listOfNotNull(label, status).joinToString(" · "),
             )
         }
+        if (showVisualization) {
+            ConnectorOptionRow(
+                stringResource(R.string.visualization_title),
+                onClick = onOpenVisualization,
+                modifier = Modifier.focusRequester(visualizationFocus),
+                enabled = visualizationEnabled,
+                icon = UiR.drawable.okou_ic_bar_chart,
+                supportingText = visualizationSummary,
+            )
+        }
     }
 }
 
 @Composable
-private fun ChatOptionsHeading(label: Int) {
+internal fun ChatOptionsHeading(label: Int) {
     Text(
         stringResource(label),
         modifier = Modifier.padding(start = 16.dp).semantics { heading() },

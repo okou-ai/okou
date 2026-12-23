@@ -26,6 +26,7 @@ data class EditableComposerDraft(
     val textGaps: List<ComposerTextGap> = emptyList(),
     val sync: JsonObject? = null,
     val resetAfterSend: Boolean = false,
+    val visualization: VisualizationSelection? = null,
 )
 
 // A user edit (including an explicit deletion) and an accepted send can both be outstanding.
@@ -55,22 +56,30 @@ internal fun EditableComposerDraft.editedText(content: ComposerInlineContent) =
 
 internal val EditableComposerDraft.hasContent: Boolean
     get() =
-        inlineContent.hasContent || attachments.isNotEmpty() || hasFeedback || hasStructuredContent
+        inlineContent.hasContent ||
+            attachments.isNotEmpty() ||
+            visualization != null ||
+            hasFeedback ||
+            hasStructuredContent
 
 internal fun EditableComposerDraft.messageParts(
     files: List<ChatAttachmentReference> = attachments.mapNotNull { it.reference },
     trimForSend: Boolean = false,
 ): List<JsonObject> {
-    if (!hasFeedback) return composerMessageParts(text, mentions, files, structuredParts)
-    val (clips, uploads) = files.partition { it.voice }
-    return buildList {
-        if (clips.isNotEmpty()) add(voicePart(clips))
-        for ((index, gap) in normalizedTextGaps().withIndex()) {
-            addAll(gap.inlineContent.parts(trimEdges = trimForSend))
-            feedbackBlocks.getOrNull(index)?.let { add(it.toDraftPart(trimForSend)) }
+    val parts =
+        if (!hasFeedback) composerMessageParts(text, mentions, files, structuredParts)
+        else {
+            val (clips, uploads) = files.partition { it.voice }
+            buildList {
+                if (clips.isNotEmpty()) add(voicePart(clips))
+                for ((index, gap) in normalizedTextGaps().withIndex()) {
+                    addAll(gap.inlineContent.parts(trimEdges = trimForSend))
+                    feedbackBlocks.getOrNull(index)?.let { add(it.toDraftPart(trimForSend)) }
+                }
+                uploads.forEach { add(it.draftPart()) }
+            }
         }
-        uploads.forEach { add(it.draftPart()) }
-    }
+    return if (visualization == null) parts else listOf(visualization.part()) + parts
 }
 
 internal fun EditableComposerDraft.sendMessageParts(
@@ -91,6 +100,7 @@ internal data class EditableDraftContent(
     val mentions: List<ComposerInlineMention> = emptyList(),
     val feedbackBlocks: List<ComposerFeedbackBlock> = emptyList(),
     val textGaps: List<ComposerTextGap> = emptyList(),
+    val visualization: VisualizationSelection? = null,
 ) {
     val inlineContent: ComposerInlineContent
         get() = ComposerInlineContent(text, mentions, structuredParts)
@@ -100,6 +110,7 @@ internal data class EditableDraftContent(
             inlineContent.hasContent ||
                 attachments.isNotEmpty() ||
                 feedbackBlocks.isNotEmpty() ||
+                visualization != null ||
                 structuredParts != null
 }
 
@@ -155,6 +166,7 @@ internal fun hydrateEditableDraftParts(
     files: List<ChatAttachmentReference>,
 ): EditableDraftContent? {
     var fileIndex = 0
+    var visualization: VisualizationSelection? = null
     val voice = mutableListOf<ChatAttachmentReference>()
     val feedbackBlocks = mutableListOf<ComposerFeedbackBlock>()
     val textGaps = mutableListOf<ComposerTextGap>()
@@ -175,6 +187,10 @@ internal fun hydrateEditableDraftParts(
 
     for (part in parts) {
         when (part["type"]) {
+            JsonPrimitive("additional_info") -> {
+                if (visualization != null) return null
+                visualization = part.editableVisualization() ?: return null
+            }
             JsonPrimitive("voice") -> {
                 val clips = part.voiceClipIds() ?: return null
                 if (voice.size + clips.size > MaxVoiceClips) return null
@@ -198,6 +214,7 @@ internal fun hydrateEditableDraftParts(
             text = currentText.toString(),
             attachments = files + voice,
             mentions = currentMentions.toList(),
+            visualization = visualization,
         )
     }
     flushGap()
@@ -206,6 +223,7 @@ internal fun hydrateEditableDraftParts(
         attachments = files + voice,
         feedbackBlocks = feedbackBlocks.toList(),
         textGaps = textGaps.toList(),
+        visualization = visualization,
     )
 }
 
@@ -293,7 +311,11 @@ internal fun textDraftPart(text: String) = buildJsonObject {
 }
 
 internal fun ComposerDraft.plainText() =
-    editableContent()?.takeIf { it.attachments.isEmpty() && it.feedbackBlocks.isEmpty() }?.text
+    editableContent()
+        ?.takeIf {
+            it.attachments.isEmpty() && it.feedbackBlocks.isEmpty() && it.visualization == null
+        }
+        ?.text
 
 internal fun JsonObject.stringField(key: String) =
     (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -366,7 +388,7 @@ internal fun EditableComposerDraft.draftDocument(
     files: List<ChatAttachmentReference> = attachments.mapNotNull { it.reference },
 ): JsonObject = draftDocument(messageParts(files), files)
 
-private fun draftDocument(
+internal fun draftDocument(
     parts: List<JsonObject>,
     attachments: List<ChatAttachmentReference>,
 ): JsonObject = buildJsonObject {

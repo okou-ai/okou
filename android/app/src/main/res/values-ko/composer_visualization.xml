@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="visualization_title">시각화</string>
+    <string name="visualization_format">출력 형식</string>
+    <string name="visualization_none">선호 사항 없음</string>
+    <string name="visualization_types">차트 유형</string>
+    <string name="visualization_clear">선택 해제</string>
+    <string name="visualization_edit">시각화 수정</string>
+    <string name="visualization_presentation">프레젠테이션</string>
+    <string name="visualization_website">웹사이트</string>
+    <string name="visualization_spreadsheet">스프레드시트</string>
+    <string name="visualization_report">보고서</string>
+    <string name="visualization_bar">막대 차트</string>
+    <string name="visualization_line">꺾은선 차트</string>
+    <string name="visualization_pie">원형 차트</string>
+    <string name="visualization_scatter">산점도</string>
+    <string name="visualization_area">영역 차트</string>
+    <string name="visualization_stacked_bar">누적 막대 차트</string>
+    <string name="visualization_heatmap">히트맵</string>
+    <string name="visualization_bubble">거품형 차트</string>
+    <string name="visualization_radar">방사형 차트</string>
+    <string name="visualization_sankey">생키 다이어그램</string>
+    <string name="visualization_gantt">간트 차트</string>
+    <string name="visualization_bar_race">막대 차트 레이스</string>
+    <string name="visualization_candlestick">캔들 차트</string>
+    <string name="visualization_funnel">깔때기 차트</string>
+    <string name="visualization_nested_donut">다중 도넛 차트</string>
+    <string name="visualization_route_map">경로 지도</string>
+    <string name="visualization_choropleth_map">단계 구분도</string>
+    <string name="visualization_word_cloud">워드 클라우드</string>
+</resources>
