@@ -197,6 +197,7 @@ final class ChatComposerMentionTests: XCTestCase {
         #"{"id":"74000000-0000-4000-8000-000000000099","name":"Launch","createdAt":0,"updatedAt":0}"#
           .utf8))
     let threadID = MentionNavigationFixture.thread(41)
+    let plansRequested = expectation(description: "The composer requests matching project files")
     let fixture = AttachmentFlowFixture(mentionCandidates: { request in
       guard request.url?.path == "/api/chat-threads/\(threadID)/artifact-mention-candidates"
       else { throw URLError(.unsupportedURL) }
@@ -205,6 +206,7 @@ final class ChatComposerMentionTests: XCTestCase {
           body: #"{"projectId":"\#(project.id)","artifacts":[],"nextCursor":null}"#)
       }
       guard request.url?.query == "keyword=plan" else { throw URLError(.unsupportedURL) }
+      plansRequested.fulfill()
       return ChatHTTPResponse(
         body: """
           {"projectId":"\(project.id)","nextCursor":null,"artifacts":[
@@ -232,11 +234,22 @@ final class ChatComposerMentionTests: XCTestCase {
     let composer = workspace.newComposer
     input.insertText("@Launch")
     try await waitForBusinessResult { composer.editor.mentionSuggestions.first?.kind == .project }
+    // Local projects are available before UIKit mounts the menu. Wait for the real row
+    // before pressing Return so the next query starts with the keyboard already laid out.
+    let projectRow = "mention-project-\(project.id)"
+    try await eventually(
+      timeout: .seconds(executionTimeAllowance), message: mentionInputStatus(input)
+    ) {
+      nativeViews(in: host.view).contains {
+        $0.window === window && $0.accessibilityIdentifier == projectRow
+      }
+    }
     input.insertText("\n")
     try await waitForBusinessResult(watching: composer) {
       composer.document.parts.first?["projectId"]?.string == project.id
     }
     input.insertText("@plan")
+    await fulfillment(of: [plansRequested], timeout: 3)
     try await waitForMentionRows(composer.editor, input: input, host: host.view)
     XCTAssertEqual(composer.editor.mentionSuggestions.map(\.detail), ["Research", "Design"])
     try mentionKey(UIKeyCommand.inputDownArrow, input: input, host: host.view)
