@@ -199,11 +199,16 @@ test.each([
   async (firstOwner, reportsActivePage) => {
     const resize = nativeGeometry(180);
     const motion = nativeTransitions();
-    const { open, cdp } = await openBrowserChat(context, "live", false, {
-      many: true,
-    });
+    const { open, cdp, requests } = await openBrowserChat(
+      context,
+      "live",
+      false,
+      {
+        many: true,
+      },
+    );
     click(open);
-    await waitFor(readyBrowserInput);
+    const input = await waitFor(readyBrowserInput);
     await selectLast();
     await admission(2, "Page 12");
     click(await findFastControl("button", "Hide chat list"));
@@ -219,24 +224,25 @@ test.each([
     click(await findFastControl("link", "Workflows"));
     await waitFor(() => {
       expect(location.pathname).toBe("/workflows");
-      expect(old).not.toBeInTheDocument();
+      expect(owner("panel")).toBe(old);
     });
     expect(leavingList).not.toBeInTheDocument();
     act(() => {
       history.back();
     });
-    click(await findFastControl("button", /Open .*browser/i));
+    await findFastControl("button", /Open .*browser/i);
     await waitFor(() => {
-      expectAdmission(2, "Example");
-      readyBrowserInput();
+      expectAdmission(2, "Page 12");
+      expect(readyBrowserInput()).toBe(input);
     });
-    expect(old).not.toBeInTheDocument();
+    expect(requests).toStrictEqual({ viewer: 1, open: 0 });
     const list = owner("chat-list");
     motion(list, true);
     const restored = owner("panel");
-    const expected = reportsActivePage ? "Page 12" : "Example";
+    expect(restored).toBe(old);
+    const expected = reportsActivePage ? "Example" : "Page 12";
     if (reportsActivePage) {
-      cdp.event("BrowserUse.activeTargetChanged", { targetId: "page-12" });
+      cdp.event("BrowserUse.activeTargetChanged", { targetId: "review-page" });
       await admission(2, expected);
     }
     motion(restored, true);
@@ -250,7 +256,7 @@ test.each([
     await admission(12, expected);
     await expect(findFastControl("tab", "Page 12")).resolves.toHaveAttribute(
       "aria-selected",
-      String(reportsActivePage),
+      String(!reportsActivePage),
     );
     click(await findFastControl("tab", "Page 12"));
     await admission(12, "Page 12");
@@ -258,13 +264,13 @@ test.each([
 );
 
 test.each(["panel", "chat-list"] as const)(
-  "chat-navigation-browser-011 revised Page 12 is selected again before the %s motion finishes first",
+  "chat-navigation-browser-011 a closed viewer reopens and selects Page 12 again before the %s motion finishes first",
   async (first) => {
     const setWidth = nativeGeometry(180);
     const setMotion = nativeTransitions();
     const chat = await openBrowserChat(context, "live", false, { many: true });
     click(chat.open);
-    await waitFor(readyBrowserInput);
+    const originalInput = await waitFor(readyBrowserInput);
     await selectLast();
     await admission(2, "Page 12");
 
@@ -286,19 +292,33 @@ test.each(["panel", "chat-list"] as const)(
     setMotion(leaving, true);
     setMotion(owner("chat-list"), true);
     click(workflows);
+    await screen.findByRole("heading", { name: "Workflows" });
+    expect(readyBrowserInput()).toBe(originalInput);
+    click(await findFastControl("button", "Close cloud browser"));
     await waitFor(() => {
-      expect(leaving).not.toBeInTheDocument();
-      expect(location.pathname).toBe("/workflows");
+      expect(originalInput).not.toBeInTheDocument();
+      expect(chat.closedThreads).toHaveLength(1);
+      expect(location.search).toBe("");
     });
+    // Back restores the URL, but the provider session was explicitly closed.
     act(() => {
-      return history.back();
+      history.back();
     });
-    click(await findFastControl("button", /Open .*browser/i));
-    await waitFor(readyBrowserInput);
+    const start = await findFastControl("button", "Start browser");
+    expect(chat.requests.open).toBe(0);
+    click(start);
+    await admission(2, "Example");
+    const reopened = await waitFor(readyBrowserInput);
+    expect(reopened).not.toBe(originalInput);
+    act(() => {
+      history.back();
+    });
+    await findFastControl("button", /Open .*browser/i);
+    expect(readyBrowserInput()).toBe(reopened);
     const list = owner("chat-list");
     setMotion(list, true);
     const returning = owner("panel");
-    expect(returning).not.toBe(leaving);
+    expect(chat.requests.open).toBe(1);
     setMotion(returning, true);
     await selectLast();
     setWidth(800);
@@ -333,22 +353,24 @@ test("Native tab activation and a provider active-target report have different s
   act(() => {
     return history.back();
   });
-  click(await findFastControl("button", /Open .*browser/i));
+  await findFastControl("button", /Open .*browser/i);
   await waitFor(() => {
-    expectAdmission(12, "Example");
+    expectAdmission(12, "Page 12");
     readyBrowserInput();
   });
   const target = cdp.targets.find((row) => {
-    return row.targetId === "page-12";
+    return row.targetId === "review-page";
   });
   if (!target) {
-    throw new Error("Page 12 was absent from the remote target inventory");
+    throw new Error(
+      "The original page was absent from the remote target inventory",
+    );
   }
   cdp.nativeEvent("tab-activated", target);
   // A subsequent native inventory change marks a completed discovery cycle.
   cdp.duplicate(target.targetId);
-  await admission(13, "Example");
-  cdp.event("BrowserUse.activeTargetChanged", { targetId: target.targetId });
   await admission(13, "Page 12");
+  cdp.event("BrowserUse.activeTargetChanged", { targetId: target.targetId });
+  await admission(13, "Example");
   expect(screen.getByLabelText("Address")).toHaveValue(target.url);
 });

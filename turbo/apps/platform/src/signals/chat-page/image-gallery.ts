@@ -10,7 +10,11 @@ import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
 import { messageArtifactKey } from "../../views/okou-page/attachment-url.ts";
 import type { ArtifactDescriptor } from "./artifact-card-signals.ts";
 import { markdownArtifact } from "./markdown-artifacts.ts";
-import { classifyChatAttachment } from "./parse-body-blocks.ts";
+import { mediaImageUrl } from "../image-load.ts";
+import {
+  classifyChatAttachment,
+  previewAttachmentFromUrl,
+} from "./parse-body-blocks.ts";
 import {
   canonicalUserMessageFileUrl,
   userMessageFileParts,
@@ -32,6 +36,7 @@ export function galleryImageId(url: string) {
 export function galleryCandidates(
   rows: readonly ChatEventRow[],
   groupId: string,
+  mediaGalleryEnabled: boolean,
 ) {
   const groups = groupSemanticChatEvents(
     semanticChatEventsFromChatEvents(rows.map(chatEventFromRow)),
@@ -81,7 +86,17 @@ export function galleryCandidates(
         }
         return SKIP;
       }
-      return CONTINUE;
+      // Inline galleries can also contain explicit Markdown images without
+      // file extensions. A plain link or linked thumbnail is not an image.
+      const src = mediaGalleryEnabled && mediaImageUrl(node);
+      if (src) {
+        add({
+          ...previewAttachmentFromUrl(src),
+          kind: "image",
+          contentType: "image/*",
+        });
+      }
+      return node.tagName === "a" ? SKIP : CONTINUE;
     });
   }
   return { candidates, shareAvailable: group?.role === "assistant" };

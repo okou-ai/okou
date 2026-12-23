@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
 import { command, computed, state } from "ccstate";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
@@ -6,6 +8,7 @@ import { queryChatEventDatabase$ } from "../chat-database/signals.ts";
 import { resetSignal } from "../utils.ts";
 import { createZoomableImageCanvasSignals } from "../zoomable-image-canvas.ts";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
+import { isPreviewableChatUrl } from "./parse-body-blocks.ts";
 import { galleryCandidates } from "./image-gallery.ts";
 import type { ArtifactRef } from "./thread-panel.ts";
 
@@ -26,7 +29,7 @@ export const imageLocation$ = computed((get) => {
 type ImageLocation = NonNullable<ReturnType<typeof imageLocation$.read>>;
 
 const readGalleryCandidates$ = command(
-  async ({ set }, location: ImageLocation, signal: AbortSignal) => {
+  async ({ get, set }, location: ImageLocation, signal: AbortSignal) => {
     const { threadId, groupId, imageId } = location;
     const range = {
       dataKey: { kind: "chat-event", threadId },
@@ -38,7 +41,11 @@ const readGalleryCandidates$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const cached = galleryCandidates(rows, groupId);
+    const mediaGalleryEnabled = (await get(featureSwitches$))[
+      FeatureSwitchKey.ChatMediaGallery
+    ];
+    signal.throwIfAborted();
+    const cached = galleryCandidates(rows, groupId, mediaGalleryEnabled);
     if (cached.candidates.has(imageId)) {
       return cached;
     }
@@ -52,7 +59,7 @@ const readGalleryCandidates$ = command(
     ]);
     signal.throwIfAborted();
     return synced.status === "fulfilled"
-      ? galleryCandidates(synced.value, groupId)
+      ? galleryCandidates(synced.value, groupId, mediaGalleryEnabled)
       : null;
   },
 );
@@ -91,7 +98,7 @@ const readGallery$ = command(
           url: item.url,
           filename,
           contentType,
-          shareAvailable,
+          shareAvailable: shareAvailable && isPreviewableChatUrl(item.url),
           artifactReads,
         } satisfies ArtifactRef;
         return { id, ref };

@@ -142,7 +142,7 @@ function isMailRateLimitedError(error: unknown): boolean {
 
 interface MailDraftMutationRequest {
   readonly action: "send" | "delete";
-  readonly canProceed?: () => boolean;
+  readonly canContinueBatch?: () => boolean;
   readonly reviewedMessageId: string | undefined;
 }
 
@@ -513,13 +513,22 @@ function createPerformMutationCommand(
       request: MailDraftMutationRequest,
       signal: AbortSignal,
     ): Promise<MailDraftMutationResult> => {
-      const { action, canProceed } = request;
-      const [read] = await Promise.allSettled([get(draft$)]);
+      const { action, canContinueBatch } = request;
+      // Once confirmed, each sequential write must revalidate its provider
+      // revision even if the list that selected it has already unmounted.
+      const [read] = await Promise.allSettled([
+        canContinueBatch
+          ? mailReads(signal).draft(
+              get(apiClient$),
+              context.descriptor.mailDraftId,
+            )
+          : get(draft$),
+      ]);
       if (signal.aborted) {
         set(writing$, null);
         signal.throwIfAborted();
       }
-      if (canProceed && !canProceed()) {
+      if (canContinueBatch && !canContinueBatch()) {
         set(writing$, null);
         return { action, outcome: "not_started" };
       }
@@ -640,8 +649,8 @@ function createMailDraftMutations(context: MailDraftMutationContext) {
       signal: AbortSignal,
     ): Promise<MailDraftMutationResult> => {
       signal.throwIfAborted();
-      const { action, canProceed } = request;
-      if (canProceed && !canProceed()) {
+      const { action, canContinueBatch } = request;
+      if (canContinueBatch && !canContinueBatch()) {
         return Promise.resolve({ action, outcome: "not_started" });
       }
       const currentOutcome = get(outcome$);

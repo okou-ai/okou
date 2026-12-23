@@ -399,6 +399,57 @@ test("changing workspace retires a pending panel read before the new document lo
   }
 });
 
+test("a confirmed multi-draft deletion finishes in order after closing the list", async () => {
+  const mail = await mount();
+  const release = context.mocks.deferred<void>();
+  const started = context.mocks.deferred<AbortSignal>();
+  const deleted: string[] = [];
+  context.mocks.api(
+    mailContract.deleteDraft,
+    async ({ request, params, respond }) => {
+      if (!started.settled()) {
+        started.resolve(request.signal);
+        await release.promise;
+      }
+      deleted.push(params.mailDraftId);
+      mail.drafts.delete(params.mailDraftId);
+      mail.removed.add(params.mailDraftId);
+      return respond(204);
+    },
+  );
+  await manage();
+  for (const n of [1, 2]) {
+    click(
+      await within(list()).findByRole("checkbox", {
+        name: "Select email: Proposal " + n,
+      }),
+    );
+  }
+  await press("Delete", list());
+  const dialog = await screen.findByRole("dialog", {
+    name: "Delete selected drafts?",
+  });
+  await press("Delete", dialog);
+  const signal = await started.promise;
+  try {
+    window.history.back();
+    await waitFor(() => {
+      expect(params().get("pnl_type")).toBeNull();
+      expect(dialog).not.toBeInTheDocument();
+    });
+    expect(signal.aborted).toBeFalsy();
+  } finally {
+    release.resolve();
+  }
+  await waitFor(() => {
+    expect(deleted).toStrictEqual([id(1), id(2)]);
+  });
+  window.history.forward();
+  await screen.findByRole("complementary", { name: "Emails" });
+  await within(list()).findByText("Proposal 3");
+  expect(within(list()).queryByText("Proposal 2")).toBeNull();
+});
+
 test("thread-mail-013 A pending send survives navigation and retry sends only the previously rejected proposal", async () => {
   const mail = await mount();
   const gate = context.mocks.deferred<void>(),

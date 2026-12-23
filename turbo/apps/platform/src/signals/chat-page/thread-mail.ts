@@ -452,7 +452,7 @@ function createSequentialBulkCommand<Row extends MailSelectionItem>({
             draft.mutate$,
             {
               action: target.action,
-              canProceed: canDispatch,
+              canContinueBatch: canDispatch,
               reviewedMessageId: selectedGmailReviewId(mail),
             },
             signal,

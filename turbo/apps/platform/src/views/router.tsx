@@ -26,7 +26,7 @@ function LayoutHost({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function PageLifetime({ children }: { children: ReactNode }) {
+export function PageLifetime({ children }: { children: ReactNode }) {
   const signal = useGet(pageSignal$);
   return <ViewLifetime value={signal}>{children}</ViewLifetime>;
 }
