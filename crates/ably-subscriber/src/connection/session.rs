@@ -25,10 +25,6 @@ use crate::types::TokenDetails;
 pub(crate) struct SessionState {
     conn_state: ConnState,
     lifecycle: RealtimeStateMachine,
-    /// Consecutive token renewal failures. Successful renewal and committed
-    /// connected reconnects reset this counter; reaching the configured max
-    /// marks the lifecycle failed.
-    token_renewal_failures: u32,
     /// Next suspended-channel reattach attempt. It is scheduled from a
     /// suspended channel while the connection can send events, then cleared
     /// when consumed, superseded by a new attach, reset by reconnect/suspended
@@ -56,18 +52,11 @@ pub(crate) struct SessionState {
     attach_resume: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TokenRenewalFailure {
-    Retry { failures: u32 },
-    Fatal { failures: u32 },
-}
-
 impl SessionState {
     pub(crate) fn connected(conn_state: ConnState) -> Self {
         Self {
             conn_state,
             lifecycle: RealtimeStateMachine::connected(),
-            token_renewal_failures: 0,
             channel_retry_at: None,
             channel_retry_count: 0,
             channel_operation_deadline: None,
@@ -278,30 +267,8 @@ impl SessionState {
         pending
     }
 
-    // Token renewal failures are consecutive. A successful renewal or
-    // committed connected reconnect establishes valid token/transport state and
-    // resets the count; reaching max_failures makes the session fail
-    // terminally.
-    pub(super) fn record_successful_token_renewal(&mut self) {
-        self.token_renewal_failures = 0;
-    }
-
-    pub(super) fn record_failed_token_renewal(
-        &mut self,
-        max_failures: u32,
-        retry_delay: Duration,
-    ) -> TokenRenewalFailure {
-        self.token_renewal_failures = self.token_renewal_failures.saturating_add(1);
-        let failures = self.token_renewal_failures;
-
-        if failures >= max_failures {
-            self.lifecycle.notify_failed();
-            self.attach_resume = false;
-            return TokenRenewalFailure::Fatal { failures };
-        }
-
+    pub(super) fn schedule_token_renewal_retry(&mut self, retry_delay: Duration) {
         self.conn_state.token_renewal_at = checked_deadline_after(retry_delay);
-        TokenRenewalFailure::Retry { failures }
     }
 
     pub(super) fn commit_token(&mut self, token: TokenDetails, token_renewal_margin: Duration) {
@@ -330,7 +297,6 @@ impl SessionState {
             self.conn_state.channel_serial = Some(serial);
         }
         self.commit_connected_transport_state(connected_msg, token, token_renewal_margin);
-        self.token_renewal_failures = 0;
         self.connected_event_pending = false;
         self.attach_resume = true;
         self.lifecycle.notify_connected();
@@ -345,7 +311,6 @@ impl SessionState {
     ) {
         self.conn_state.channel_serial = None;
         self.commit_connected_transport_state(connected_msg, token, token_renewal_margin);
-        self.token_renewal_failures = 0;
         self.lifecycle.notify_transport_connected();
         self.enter_channel_suspended(channel_retry_timeout);
         self.connected_event_pending = true;
@@ -357,8 +322,11 @@ impl SessionState {
         self.lifecycle.notify_closed();
     }
 
-    pub(super) fn mark_reconnect_failed_if_not_suspended(&mut self) {
-        if self.lifecycle.connection != ConnectionLifecycleState::Suspended {
+    pub(super) fn mark_reconnect_failed(&mut self) {
+        // CONNECTING temporarily replaces SUSPENDED during each fresh attempt.
+        if self.conn_state.connection_key.is_none() {
+            self.lifecycle.notify_suspended();
+        } else {
             self.lifecycle.notify_disconnected();
         }
     }

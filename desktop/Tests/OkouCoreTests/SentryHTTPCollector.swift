@@ -81,23 +81,41 @@ final class SentryHTTPCollector {
     }
   }
 
-  func events() throws -> [JSONValue] {
-    SentrySDK.flush(timeout: 5)
-    return try FileManager.default.contentsOfDirectory(
-      at: directory, includingPropertiesForKeys: nil
-    )
-    .filter { $0.pathExtension == "json" }
-    .map { try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: $0)) }
-  }
-
-  func expectation(eventCount: Int) -> XCTestExpectation {
+  func events(expectedCount: Int, file: StaticString = #filePath, line: UInt = #line)
+    async throws -> [JSONValue]
+  {
     let directory = directory
-    return XCTNSPredicateExpectation(
-      predicate: NSPredicate { _, _ in
-        let files = try? FileManager.default.contentsOfDirectory(
-          at: directory, includingPropertiesForKeys: nil)
-        return files?.filter { $0.pathExtension == "json" }.count == eventCount
-      }, object: nil)
+    @Sendable func eventFiles() throws -> [URL] {
+      try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        .filter { $0.pathExtension == "json" }
+    }
+
+    // Start delivery off the main actor. SDK flush and receiver publication share one deadline.
+    let deadline = ContinuousClock.now + .seconds(5)
+    @Sendable func remaining() -> TimeInterval {
+      max(0, ContinuousClock.now.duration(to: deadline).seconds)
+    }
+    await withCheckedContinuation { done in
+      DispatchQueue.global(qos: .userInitiated).async {
+        SentrySDK.flush(timeout: remaining())
+        done.resume()
+      }
+    }
+
+    // A flush can return before the collector publishes the last complete envelope.
+    var files = try eventFiles()
+    if files.count < expectedCount {
+      let received = XCTNSPredicateExpectation(
+        predicate: NSPredicate { _, _ in (try? eventFiles().count) == expectedCount },
+        object: nil)
+      let result = await XCTWaiter.fulfillment(of: [received], timeout: remaining())
+      files = try eventFiles()
+      XCTAssertEqual(
+        result, .completed, "Expected \(expectedCount) Sentry events, received \(files.count)",
+        file: file, line: line)
+    }
+    XCTAssertEqual(files.count, expectedCount, file: file, line: line)
+    return try files.map { try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: $0)) }
   }
 
   func attachments(for event: JSONValue) throws -> [String: Data] {

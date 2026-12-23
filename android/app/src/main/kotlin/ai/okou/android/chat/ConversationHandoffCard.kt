@@ -5,6 +5,7 @@ import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.openWebLink
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import androidx.compose.runtime.Composable
@@ -171,7 +172,10 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 OkouApprovalSection {
                     plan?.let { ConversationApprovalText(it) }
                     service?.let {
-                        OkouApprovalDetailRow(stringResource(R.string.approval_service), it)
+                        OkouApprovalDetailRow(
+                            stringResource(ConnectorsR.string.approval_service),
+                            it,
+                        )
                     }
                 }
         }

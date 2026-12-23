@@ -478,7 +478,7 @@ export const completePrivateArtifact$ = command(
       updated.origin !== "system" &&
       (updated.origin === "agent" || args.runId !== undefined);
     if (shouldRegister) {
-      await set(
+      const createdArtifactId = await set(
         upsertFileArtifact$,
         {
           fileId: updated.id,
@@ -493,6 +493,7 @@ export const completePrivateArtifact$ = command(
         },
         signal,
       );
+      return updated.origin === "agent" ? createdArtifactId : undefined;
     }
   },
 );

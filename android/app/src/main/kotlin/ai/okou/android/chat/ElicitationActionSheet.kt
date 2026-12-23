@@ -43,13 +43,14 @@ internal fun ElicitationActionSheet(
         remember(request.resourceKey, schema.fields) {
             schema.fields.keys.associateWith { FocusRequester() }
         }
-    val issues =
-        if (editor.showValidation) validateElicitationDraft(schema, editor.currentDraft()).issues
-        else emptyMap()
+    val validation = if (editor.showValidation) editor.validate() else null
+    val issues = validation?.issues.orEmpty()
+    val skipLabel =
+        if (payload.isOptionalChatForm) stringResource(R.string.elicitation_skip_all) else null
     val locked = entry == FollowupState.Sending
     val submit = stringResource(R.string.elicitation_submit)
     val submitting = stringResource(UiR.string.okou_action_submitting)
-    val questionLabels = elicitationAnswerLabels()
+    val questionLabels = chatAnswerLabels()
     SettingsSheet(
         title = payload.title ?: stringResource(R.string.elicitation_answer),
         onDismiss = onDismiss,
@@ -66,26 +67,38 @@ internal fun ElicitationActionSheet(
                     if (!locked) elicitationNote(entry)?.let { ConversationActionNote(it) }
                 },
             ) {
+                val skipAll =
+                    skipLabel != null &&
+                        (validation ?: editor.validate()).let {
+                            it.issues.isEmpty() && it.content.isEmpty()
+                        }
                 Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.xs)) {
                     // Declining and cancelling answer the request too, so they close the form.
                     OkouFormActions(
                         cancelLabel = stringResource(R.string.elicitation_decline_answer),
-                        confirmLabel = if (locked) submitting else submit,
-                        confirm = { model.submit(request, labels = questionLabels) },
+                        confirmLabel =
+                            when {
+                                locked -> submitting
+                                skipAll -> skipLabel
+                                else -> submit
+                            },
+                        confirm = {
+                            model.submit(request, labels = questionLabels, skipAll = skipAll)
+                        },
                         cancel = {
                             onDismiss()
                             model.decline(request, labels = questionLabels)
                         },
                         confirmEnabled = entry.canSend,
                         cancelEnabled = entry.canSend,
-                        confirmLayoutLabels = listOf(submit, submitting),
+                        confirmLayoutLabels = listOfNotNull(submit, skipLabel, submitting),
                         confirmPending = locked,
                     )
                     OkouActionButton(
                         label = stringResource(UiR.string.conversation_action_cancel_request),
                         onClick = {
                             onDismiss()
-                            model.cancelRequest(request)
+                            model.cancelRequest(request, questionLabels)
                         },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = entry.canSend,
@@ -110,6 +123,7 @@ internal fun ElicitationActionSheet(
                     field = field,
                     value = editor.draft[name],
                     text = inputs[name]?.state,
+                    writeIn = editor.writeIns[name],
                     required = name in schema.required,
                     enabled = entry.canSend,
                     issue = issues[name],

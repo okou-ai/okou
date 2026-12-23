@@ -1,14 +1,12 @@
 package ai.okou.android.settings
 
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.resolvePalette
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import ai.okou.android.OkouCategoricalPalette
 import java.util.Locale
 import kotlin.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,40 +23,21 @@ class CreditUsagePresentationTest {
     @Test
     fun earliestUsagePackExpiryPicksSoonestRemainingNonPerpetualGrant() {
         val now = Instant.parse("2026-12-20T00:00:00Z").toEpochMilliseconds()
+        fun grant(id: String, amount: Long, remaining: Long, createdAt: String, expiresAt: String) =
+            UsagePackCreditGrant(
+                id,
+                UsagePackGrantType.PURCHASED,
+                amount,
+                remaining,
+                createdAt,
+                expiresAt,
+            )
         val grants =
             listOf(
-                UsagePackCreditGrant(
-                    id = "g-zero",
-                    grantType = UsagePackGrantType.PURCHASED,
-                    amount = 100,
-                    remaining = 0,
-                    createdAt = "2026-11-01T00:00:00Z",
-                    expiresAt = "2026-12-21T00:00:00Z",
-                ),
-                UsagePackCreditGrant(
-                    id = "g-perpetual",
-                    grantType = UsagePackGrantType.PURCHASED,
-                    amount = 100,
-                    remaining = 100,
-                    createdAt = "2026-11-01T00:00:00Z",
-                    expiresAt = "2130-01-01T00:00:00Z",
-                ),
-                UsagePackCreditGrant(
-                    id = "g-later",
-                    grantType = UsagePackGrantType.PURCHASED,
-                    amount = 200,
-                    remaining = 150,
-                    createdAt = "2026-12-01T00:00:00Z",
-                    expiresAt = "2027-02-01T00:00:00Z",
-                ),
-                UsagePackCreditGrant(
-                    id = "g-sooner",
-                    grantType = UsagePackGrantType.PURCHASED,
-                    amount = 100,
-                    remaining = 50,
-                    createdAt = "2026-11-15T00:00:00Z",
-                    expiresAt = "2027-01-10T00:00:00Z",
-                ),
+                grant("g-zero", 100, 0, "2026-11-01T00:00:00Z", "2026-12-21T00:00:00Z"),
+                grant("g-perpetual", 100, 100, "2026-11-01T00:00:00Z", "2130-01-01T00:00:00Z"),
+                grant("g-later", 200, 150, "2026-12-01T00:00:00Z", "2027-02-01T00:00:00Z"),
+                grant("g-sooner", 100, 50, "2026-11-15T00:00:00Z", "2027-01-10T00:00:00Z"),
             )
         assertEquals(
             Instant.parse("2027-01-10T00:00:00Z"),
@@ -69,34 +48,20 @@ class CreditUsagePresentationTest {
 
     @Test
     fun mergeWorkspaceBreakdownDistinguishesTeamAndProTiersAndDropsZero() {
+        fun item(
+            category: WorkspaceBillingCategory,
+            label: String,
+            credits: Double,
+            tier: String? = null,
+        ) = WorkspaceCreditBreakdownItem(category, label, credits, tier)
         val merged =
             mergeWorkspaceBreakdownItems(
                 listOf(
-                    WorkspaceCreditBreakdownItem(
-                        WorkspaceBillingCategory.PLAN,
-                        "Team",
-                        2000.0,
-                        "team",
-                    ),
-                    WorkspaceCreditBreakdownItem(
-                        WorkspaceBillingCategory.PLAN,
-                        "Pro",
-                        350.0,
-                        "pro",
-                    ),
-                    WorkspaceCreditBreakdownItem(
-                        WorkspaceBillingCategory.PLAN,
-                        "Team extra",
-                        500.0,
-                        "team",
-                    ),
-                    WorkspaceCreditBreakdownItem(WorkspaceBillingCategory.FREE, "Free", 0.0, null),
-                    WorkspaceCreditBreakdownItem(
-                        WorkspaceBillingCategory.PAYASYOUGO,
-                        "Top up",
-                        400.0,
-                        null,
-                    ),
+                    item(WorkspaceBillingCategory.PLAN, "Team", 2000.0, "team"),
+                    item(WorkspaceBillingCategory.PLAN, "Pro", 350.0, "pro"),
+                    item(WorkspaceBillingCategory.PLAN, "Team extra", 500.0, "team"),
+                    item(WorkspaceBillingCategory.FREE, "Free", 0.0),
+                    item(WorkspaceBillingCategory.PAYASYOUGO, "Top up", 400.0),
                 ),
             )
         assertEquals(3, merged.size)
@@ -115,16 +80,18 @@ class CreditUsagePresentationTest {
                 WorkspaceMemberProfile("u1", "alex@okou.ai", "Alex", "Chen"),
                 WorkspaceMemberProfile("u2", "sam@okou.ai", null, null),
             )
-        val credits =
-            listOf(
-                UsagePackMemberCredits(
-                    memberId = "u1",
-                    totalCredits = 860,
-                    purchasedCredits = 800,
-                    bonusCredits = 60,
+        val merged =
+            mergeMemberCreditBalances(
+                members,
+                listOf(
+                    UsagePackMemberCredits(
+                        memberId = "u1",
+                        totalCredits = 860,
+                        purchasedCredits = 800,
+                        bonusCredits = 60,
+                    ),
                 ),
             )
-        val merged = mergeMemberCreditBalances(members, credits)
         assertEquals(2, merged.size)
         assertEquals("Alex Chen", merged[0].displayName)
         assertEquals("alex@okou.ai", merged[0].secondaryEmail)
@@ -138,43 +105,30 @@ class CreditUsagePresentationTest {
 
     @Test
     fun buildCreditUsageDisplaySegmentsMovesDataSearchFromOtherToConnectorOnce() {
+        fun provider(id: String, credits: Double, kind: String, displayName: String? = null) =
+            CreditUsageProviderBreakdown(
+                id,
+                displayName,
+                credits,
+                listOf(CreditUsageKindCount(kind, credits)),
+            )
         val breakdown =
             listOf(
                 CreditUsageKindBreakdown(
-                    kind = CreditUsageKind.MODEL,
-                    credits = 50.0,
-                    providers =
-                        listOf(
-                            CreditUsageProviderBreakdown(
-                                provider = "auto",
-                                displayName = null,
-                                credits = 30.0,
-                                usageKinds = listOf(CreditUsageKindCount("model", 30.0)),
-                            ),
-                            CreditUsageProviderBreakdown(
-                                provider = "claude-sonnet-4",
-                                displayName = "Claude Sonnet 4",
-                                credits = 20.0,
-                                usageKinds = listOf(CreditUsageKindCount("model", 20.0)),
-                            ),
-                        ),
+                    CreditUsageKind.MODEL,
+                    50.0,
+                    listOf(
+                        provider("auto", 30.0, "model"),
+                        provider("claude-sonnet-4", 20.0, "model", "Claude Sonnet 4"),
+                    ),
                 ),
                 CreditUsageKindBreakdown(
-                    kind = CreditUsageKind.OTHER,
-                    credits = 25.0,
-                    providers =
-                        listOf(
-                            CreditUsageProviderBreakdown(
-                                provider = "exa",
-                                credits = 15.0,
-                                usageKinds = listOf(CreditUsageKindCount("web-search", 15.0)),
-                            ),
-                            CreditUsageProviderBreakdown(
-                                provider = "custom-tool",
-                                credits = 10.0,
-                                usageKinds = listOf(CreditUsageKindCount("other", 10.0)),
-                            ),
-                        ),
+                    CreditUsageKind.OTHER,
+                    25.0,
+                    listOf(
+                        provider("exa", 15.0, "web-search"),
+                        provider("custom-tool", 10.0, "other"),
+                    ),
                 ),
             )
 
@@ -205,26 +159,10 @@ class CreditUsagePresentationTest {
         val rows =
             buildCreditUsageDisplayRows(
                 listOf(
-                    CreditUsageDisplayEntry(
-                        kind = "image",
-                        provider = "nano-banana-3",
-                        credits = 10.0,
-                    ),
-                    CreditUsageDisplayEntry(
-                        kind = "image",
-                        provider = "seedream-5.5",
-                        credits = 20.0,
-                    ),
-                    CreditUsageDisplayEntry(
-                        kind = "image",
-                        provider = "flux-3.1-image",
-                        credits = 30.0,
-                    ),
-                    CreditUsageDisplayEntry(
-                        kind = "video",
-                        provider = "dreamina-seedance-2-5-260628",
-                        credits = 40.0,
-                    ),
+                    CreditUsageDisplayEntry("image", "nano-banana-3", null, 10.0),
+                    CreditUsageDisplayEntry("image", "seedream-5.5", null, 20.0),
+                    CreditUsageDisplayEntry("image", "flux-3.1-image", null, 30.0),
+                    CreditUsageDisplayEntry("video", "dreamina-seedance-2-5-260628", null, 40.0),
                 ),
             )
         assertEquals(
@@ -313,7 +251,9 @@ class CreditUsagePresentationTest {
         assertEquals(listOf("m-1", "m-2", "m-3", "m-4"), breakdown.visible.map { it.modelKey })
         assertEquals("Model One", breakdown.visible[0].label)
         assertEquals("Model Three", breakdown.visible[2].label)
-        assertEquals(ModelUsageSeriesPalette.light[0], breakdown.visible[0].color)
+        assertEquals(12, OkouCategoricalPalette.light.size)
+        assertEquals(12, OkouCategoricalPalette.dark.size)
+        assertEquals(OkouCategoricalPalette.light[0], breakdown.visible[0].color)
         assertEquals(2, breakdown.overflowCount)
         assertEquals(200.0, breakdown.overflowTokens, 0.001)
     }
@@ -379,28 +319,101 @@ class CreditUsagePresentationTest {
     }
 
     @Test
-    fun allSeriesColorsMeetNonTextContrastAcrossEveryThemePalette() {
-        for (palette in OkouColorPalette.entries) {
-            for (dark in listOf(false, true)) {
-                val scheme = resolvePalette(palette, dark)
-                val series =
-                    if (dark) ModelUsageSeriesPalette.dark else ModelUsageSeriesPalette.light
-                assertEquals(12, series.size)
-                for ((index, color) in series.withIndex()) {
-                    val onCard = contrastRatio(color, scheme.surfaceContainerLow)
-                    val onStrip = contrastRatio(color, scheme.surfaceContainer)
-                    assertTrue(
-                        "Series $index on $palette (dark=$dark) surfaceContainerLow contrast $onCard < 3.0",
-                        onCard >= 3.0,
-                    )
-                    assertTrue(
-                        "Series $index on $palette (dark=$dark) surfaceContainer contrast $onStrip < 3.0",
-                        onStrip >= 3.0,
-                    )
-                }
+    fun projectUrlAcceptsOnlyCredentialFreeHttpsUrls() {
+        assertEquals(
+            "https://example.com/project",
+            licenseEntry(website = "https://example.com/project").projectUrl?.toString(),
+        )
+        listOf(
+                null,
+                "http://example.com/project",
+                "https://user:pass@example.com/project",
+                "https://user@example.com/project",
+                "javascript:alert(1)",
+                "not a url",
+            )
+            .forEach { assertNull(licenseEntry(website = it).projectUrl) }
+    }
+
+    @Test
+    fun matchesSearchesEveryIndexedAttributionFieldCaseInsensitively() {
+        val item =
+            licenseEntry(
+                name = "Mermaid Native",
+                coordinates = listOf("build.raft.mermaid:mermaid-core-android:0.1.21"),
+                sources = listOf("Geist.ttf"),
+                authors = listOf("Botiverse"),
+                copyright = listOf("Copyright © 1991-2026 Unicode, Inc."),
+                licenseNames = listOf("Apache-2.0", "Unicode-3.0"),
+            )
+        listOf(
+                "mermaid native",
+                "MERMAID-CORE-ANDROID:0.1.21",
+                "geist.ttf",
+                "botiverse",
+                "unicode, inc.",
+                "unicode-3.0",
+            )
+            .forEach { assertTrue(item.matches(it)) }
+        assertFalse(item.matches("unmatched-library"))
+    }
+
+    @Test
+    fun parseRejectsInvalidEmptyDuplicateMissingLicenseAndDanglingTextCatalogs() {
+        fun entryJson(
+            id: String,
+            name: String = "A",
+            licenses: String = """["k"]""",
+            licenseNames: String = """["MIT"]""",
+            notices: String = "[]",
+        ) =
+            """{"id":"$id","name":"$name","coordinates":[],"sources":["s"],"version":null,"authors":[],"copyright":[],"website":null,"licenseNames":$licenseNames,"licenses":$licenses,"notices":$notices}"""
+
+        val valid =
+            """{"entries":[{"id":"entry-1","name":"Example","coordinates":["example:lib:1.0"],"sources":[],"version":"1.0","authors":["Author"],"copyright":["Copyright 2026 Author"],"website":"https://example.com","licenseNames":["MIT"],"licenses":["lic-1"],"notices":["not-1"]}],"texts":{"lic-1":"MIT text","not-1":"Notice text"}}"""
+        val parsed = parseOpenSourceLicenseCatalog(valid)
+        assertEquals(parsed, parseOpenSourceLicenseCatalog(valid.byteInputStream()))
+        assertEquals(1, parsed.entries.size)
+        assertEquals("MIT text", parsed.texts["lic-1"])
+
+        val invalidPayloads =
+            listOf(
+                "not json",
+                """{"entries": [], "texts": {}}""",
+                """{"entries":[${entryJson("dup", "A")},${entryJson("dup", "B")}],"texts":{"k":"text"}}""",
+                """{"entries":[${entryJson("empty-lic", licenses = "[]", licenseNames = "[]")}],"texts":{}}""",
+                """{"entries":[${entryJson("dangling-lic", licenses = """["missing"]""")}],"texts":{}}""",
+                """{"entries":[${entryJson("dangling-notice", notices = """["missing"]""")}],"texts":{"k":"text"}}""",
+            )
+        for (payload in invalidPayloads) {
+            assertThrows(IllegalArgumentException::class.java) {
+                parseOpenSourceLicenseCatalog(payload)
             }
         }
     }
+
+    private fun licenseEntry(
+        name: String = "Example",
+        coordinates: List<String> = emptyList(),
+        sources: List<String> = emptyList(),
+        authors: List<String> = emptyList(),
+        copyright: List<String> = emptyList(),
+        website: String? = null,
+        licenseNames: List<String> = listOf("MIT"),
+    ) =
+        OpenSourceLicenseEntry(
+            id = "id",
+            name = name,
+            coordinates = coordinates,
+            sources = sources,
+            version = null,
+            authors = authors,
+            copyright = copyright,
+            website = website,
+            licenseNames = licenseNames,
+            licenses = listOf("lic"),
+            notices = emptyList(),
+        )
 
     private fun modelSummary(key: String, label: String, total: Double) =
         ModelUsageModelSummary(
@@ -424,12 +437,4 @@ class CreditUsagePresentationTest {
             cacheWriteTokens = 0.0,
             requests = if (total > 0.0) 1.0 else 0.0,
         )
-
-    private fun contrastRatio(foreground: Color, background: Color): Double {
-        val l1 = foreground.luminance().toDouble()
-        val l2 = background.luminance().toDouble()
-        val lighter = maxOf(l1, l2)
-        val darker = minOf(l1, l2)
-        return (lighter + 0.05) / (darker + 0.05)
-    }
 }

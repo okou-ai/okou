@@ -99,13 +99,18 @@ public actor HostRuntime {
       generation = registration.connectionGeneration
       channel = registration.v3Channel
     }
-    func body(_ value: JSONValue) -> JSONValue {
+    func body(_ value: JSONValue, for route: ApiRoute) -> JSONValue {
       guard case .object(var fields) = value else { return value }
+      // Access and skill routes still address the host in the path.
+      if route == ApiRoutes.nodeV3State || route == ApiRoutes.nodeV3RealtimeToken
+        || route == ApiRoutes.nodeV3Unregister
+      {
+        fields["hostId"] = .string(hostId)
+      }
       fields["connectionGeneration"] = .number(Double(generation))
       return .object(fields)
     }
-    var state: ApiRoute { ApiRoutes.computerUseHostState(hostId: hostId) }
-    var stop: ApiRoute { ApiRoutes.computerUseHostStop(hostId: hostId) }
+    var stopBody: JSONValue { body(.object([:]), for: ApiRoutes.nodeV3Unregister) }
   }
   private var connection: Connection?
   private var stateTask: Task<Void, Never>?
@@ -216,7 +221,7 @@ public actor HostRuntime {
   ) async throws -> APIResponse {
     let provider = tokenProvider
     return try await api.authenticatedRequest(
-      route, body: connection.body(body), timeout: timeout, trace: trace,
+      route, body: connection.body(body, for: route), timeout: timeout, trace: trace,
       tokenProvider: { forceRefresh in
         let token = try await provider(forceRefresh)
         try await self.checkGeneration(current)
@@ -282,7 +287,7 @@ public actor HostRuntime {
     try checkGeneration(current)
     let provider = tokenProvider
     let response = try await api.authenticatedRequest(
-      ApiRoutes.computerUseHostRegister, body: advertised, timeout: 10,
+      ApiRoutes.nodeV3Register, body: advertised, timeout: 10,
       tokenProvider: { forceRefresh in
         let token = try await provider(forceRefresh)
         try await self.checkGeneration(current)
@@ -291,7 +296,7 @@ public actor HostRuntime {
     guard running, current == generation else {
       if let lateConnection = parsedConnection(response) {
         _ = try? await api.authenticatedRequest(
-          lateConnection.stop, body: lateConnection.body(.object([:])),
+          ApiRoutes.nodeV3Unregister, body: lateConnection.stopBody,
           timeout: 5, tokenProvider: tokenProvider)
       }
       return
@@ -413,7 +418,7 @@ public actor HostRuntime {
     if let connection {
       do {
         let response = try await api.authenticatedRequest(
-          connection.stop, body: connection.body(.object([:])), timeout: 5,
+          ApiRoutes.nodeV3Unregister, body: connection.stopBody, timeout: 5,
           tokenProvider: tokenProvider)
         if response.status != 401 && !(200..<300).contains(response.status) {
           throw DesktopFailure("network_error", "Unable to stop host (HTTP \(response.status))")
@@ -429,7 +434,7 @@ public actor HostRuntime {
   private func publishConnectionStatus() async {
     guard running, acceptingCommands else { return }
     state.status = presenceReady ? "online" : "error"
-    state.lastError = presenceReady ? nil : "Computer offline. Reconnect to go online."
+    state.lastError = presenceReady ? nil : String(localized: "Connection lost. Reconnect to continue.")
     await publish()
   }
   private func requestStateRefresh(generation current: Int, connection: Connection) {
@@ -447,7 +452,7 @@ public actor HostRuntime {
         let advertised = await body()
         try checkGeneration(current)
         let response = try await request(
-          connection.state, connection: connection, body: advertised, timeout: 10,
+          ApiRoutes.nodeV3State, connection: connection, body: advertised, timeout: 10,
           generation: current, trace: trace)
         let operation = await trace.snapshot()
         guard running, generation == current else { return }
@@ -552,7 +557,7 @@ public actor HostRuntime {
       requestWorkspaceSync(generation: current, connection: connection)
       return
     case "realtime-token":
-      route = ApiRoutes.computerUseHostRealtimeToken(hostId: connection.hostId)
+      route = ApiRoutes.nodeV3RealtimeToken
     case "v3-access":
       route = ApiRoutes.computerUseHostV3Access(hostId: connection.hostId)
     default: return

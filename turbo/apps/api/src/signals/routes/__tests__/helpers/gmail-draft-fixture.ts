@@ -287,6 +287,17 @@ export function createGmailDraftFixture(context: TestContext) {
   };
 }
 
+export function gmailConnectTimeout() {
+  // MSW clones a network error before using it as the fetch rejection's cause.
+  return Object.assign(HttpResponse.error(), {
+    clone: () => {
+      return Object.assign(HttpResponse.error(), {
+        code: "UND_ERR_CONNECT_TIMEOUT",
+      });
+    },
+  });
+}
+
 export function gmailSendApproval() {
   return {
     resultType: "input_required",

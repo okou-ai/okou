@@ -20,7 +20,6 @@ import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { billingCheckoutRoutes } from "../billing-checkout";
 import { billingStatusRoutes } from "../billing-status";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -974,7 +973,6 @@ describe("usage pack subscription Stripe lifecycle", () => {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
 
     expect(context.mocks.stripe.refunds.create).not.toHaveBeenCalled();
     expect(context.mocks.stripe.creditNotes.create).not.toHaveBeenCalled();

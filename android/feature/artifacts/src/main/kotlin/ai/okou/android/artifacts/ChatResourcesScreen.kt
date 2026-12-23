@@ -9,6 +9,7 @@ import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.PaneReadNotice
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceSearchGroupHeading
@@ -18,6 +19,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.artifacts.R
+import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.pageBottomInset
 import ai.okou.android.pageGround
 import ai.okou.android.rememberContentReadSkeleton
@@ -27,6 +29,7 @@ import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.DirectoryOpeningRow
+import ai.okou.android.state.rememberArtifactPageState
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
@@ -88,7 +91,6 @@ data class ChatResourceHistory(
 @Composable
 fun ChatResourcesScreen(
     model: ArtifactCatalogModel,
-    page: ArtifactPageState,
     threadId: String,
     wide: Boolean,
     onClose: () -> Unit,
@@ -97,13 +99,14 @@ fun ChatResourcesScreen(
     availableRelatedChats: Map<String, String?>,
     onResourceFocusTaken: () -> Unit,
     onOpenLink: (ConversationLink, String) -> Unit,
-    handleRootBack: Boolean,
-    chatReturn: ArtifactChatReturnChannel?,
-    retainedPreviewVisit: ArtifactPreviewVisit?,
-    previewContent:
-        @Composable
-        (id: String, openingMode: ArtifactPreviewMode, back: () -> Unit) -> Unit,
+    actions: ArtifactPreviewActions,
+    handleRootBack: Boolean = true,
+    retainedPreviewVisit: ArtifactPreviewVisit? = null,
 ) {
+    val page = rememberArtifactPageState { id ->
+        model.observePreview(id).value?.info?.item?.kind
+    }
+    val saveLauncher = rememberArtifactSaveLauncher(model, page)
     val query = remember(threadId) { ArtifactQuery(chatThreadId = threadId) }
     val state by
         remember(model, query) { model.observeCatalog(query) }.collectAsStateWithLifecycle()
@@ -134,7 +137,7 @@ fun ChatResourcesScreen(
             page.openingRow = null
             page.catalogOpening = null
             page.restoreSourceArtifactId = null
-            chatReturn?.onArtifactSelected(null)
+            actions.chatReturn?.onArtifactSelected(null)
             model.showArtifactVisit(null)
         }
     }
@@ -178,7 +181,7 @@ fun ChatResourcesScreen(
             page.openingRow = null
             page.catalogOpening = null
             page.restoreSourceArtifactId = null
-            chatReturn?.onArtifactSelected(null)
+            actions.chatReturn?.onArtifactSelected(null)
             model.showArtifactVisit(null)
             model.select(null)
         }
@@ -223,7 +226,20 @@ fun ChatResourcesScreen(
                     wide,
                     ::back,
                 )
-            is ResourcesPage.Preview -> previewContent(entry.id, entry.openingMode, ::back)
+            is ResourcesPage.Preview ->
+                ArtifactSelectionPreview(
+                    model = model,
+                    page = page,
+                    selectedId = entry.id,
+                    wide = wide,
+                    saveLauncher = saveLauncher,
+                    onBack = ::back,
+                    backLabel = R.string.chat_resources_back,
+                    actions = actions,
+                    scopeTitle = stringResource(R.string.chat_resources),
+                    openingMode = entry.openingMode,
+                    retainedPreviewVisit = retainedPreviewVisit,
+                )
             ResourcesPage.List ->
                 ChatResourcesList(
                     model,
@@ -318,6 +334,7 @@ private fun ChatResourcesList(
     }
     val result = state.page.takeIf { matchesQuery }
     val artifacts = result?.items.orEmpty()
+    var favoriteFailure by remember(model, query) { mutableStateOf<PaneReadNotice?>(null) }
     val reading = state.reading.takeIf { matchesQuery }
     val related = state.relatedChats.takeIf { matchesQuery }
     val workflows = state.workflows.takeIf { matchesQuery && workflowIds.isNotEmpty() }
@@ -598,16 +615,20 @@ private fun ChatResourcesList(
                                 } == true
                             },
                         )
-                    ChatResourceRow(
-                        item.title,
-                        stringResource(
-                            UiR.string.artifact_metadata,
-                            stringResource(item.kind.label()),
-                            dates.timestamp(checkNotNull(item.createdAt)),
-                        ),
-                        item.kind.icon(),
-                        SegmentedRowPosition(index, artifactSegmentCount),
-                        focusModifier,
+                    ArtifactRow(
+                        item = item,
+                        date = dates.timestamp(item.listedAt),
+                        selected = false,
+                        model = model,
+                        segmented = SegmentedRowPosition(index, artifactSegmentCount),
+                        modifier = focusModifier,
+                        onFavoriteFailure = {
+                            favoriteFailure =
+                                PaneReadNotice(
+                                    nextPaneFeedbackOrder(),
+                                    R.string.artifact_favorite_failed,
+                                )
+                        },
                     ) {
                         recordOpeningRow(item.id)
                         val visit = artifacts.artifactVisit(item.id, query, result?.nextCursor)
@@ -793,6 +814,7 @@ private fun ChatResourcesList(
                 )
             }
             ResourcesRefreshFeedbackHost(
+                favoriteFailure = favoriteFailure,
                 artifactFailure = state.refreshFailure.takeIf { matchesQuery },
                 workflowFailure = workflows?.refreshFailure,
                 relatedFailure = related?.refreshFailure,

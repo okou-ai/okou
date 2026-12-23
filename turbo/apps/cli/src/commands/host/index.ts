@@ -120,7 +120,7 @@ Notes:
   - The returned hosted URL is the user-facing artifact view; a local index.html or localhost server is not
   - Return the exact hosted URL printed by the command
   - ${hostedSiteDeliveryInstructions}
-  - Authenticates via OKOU_TOKEN (publish requires host:write; clone requires host:read)
+  - Authenticates via OKOU_TOKEN
   - ${hostedSiteVisibilityInstructions}
   - Reusing --site redeploys that site when you created it: the hosted URL stays the same and serves the new version
   - okou host delete takes a site and all of its versions offline; redeploying the same --site restores it as a new version

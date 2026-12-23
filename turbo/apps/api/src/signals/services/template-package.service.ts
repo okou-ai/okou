@@ -10,8 +10,8 @@ import { badRequestMessage } from "../../lib/error";
 import { safeSync } from "../utils";
 import { writeDb$ } from "../external/db";
 import {
-  publishPresentationTemplatesChangedForOrgSafely,
-  publishPresentationTemplatesChangedForMemberSafely,
+  publishPresentationTemplatesChangedForOrgSafely$,
+  publishPresentationTemplatesChangedForMemberSafely$,
 } from "../external/realtime";
 import { downloadS3BufferWithMaxBytes } from "../external/s3";
 import { templateArtifactBucket } from "./private-artifact-storage.service";
@@ -124,20 +124,6 @@ export function checkTemplatePages(
     return `${item} images must total ${policy.maxTotalBytes.toString()} bytes or fewer`;
   }
   return null;
-}
-
-/**
- * `maxOutputLength` stops zlib at the cap instead of letting a small archive
- * expand toward the process memory limit, and it reports that stop as
- * `ERR_BUFFER_TOO_LARGE` rather than as a corrupt-archive error.
- */
-function isTooLargeDecompressed(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    error.code === "ERR_BUFFER_TOO_LARGE"
-  );
 }
 
 /**
@@ -264,11 +250,14 @@ export const loadTemplatePackage$ = command(
       return gunzipSync(archive, { maxOutputLength: limits.maxBytes });
     });
     if ("error" in decompressed) {
+      // Both runtimes throw RangeError at the output cap. Only Node sets
+      // ERR_BUFFER_TOO_LARGE.
       return {
         kind: "rejected",
-        message: isTooLargeDecompressed(decompressed.error)
-          ? `The package must unpack to ${limits.maxBytes.toString()} bytes or fewer`
-          : "The package archive could not be read as a .tar.gz",
+        message:
+          decompressed.error instanceof RangeError
+            ? `The package must unpack to ${limits.maxBytes.toString()} bytes or fewer`
+            : "The package archive could not be read as a .tar.gz",
       };
     }
     const read = safeSync(() => {
@@ -393,28 +382,25 @@ export function visiblePresentationTemplatesWhere(auth: {
   );
 }
 
-export const templateReadAuth = {
+export const templateAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "agent:read",
+  agentAccess: true,
 } as const;
 
-export const templateWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "agent:write",
-} as const;
-
-export async function publishTemplateCatalogChangedSafely(
-  sharedVisible: boolean,
-  auth: { readonly orgId: string; readonly userId: string },
-) {
-  if (sharedVisible) {
-    await publishPresentationTemplatesChangedForOrgSafely(auth.orgId);
-  } else {
-    await publishPresentationTemplatesChangedForMemberSafely(auth);
-  }
-}
+export const publishTemplateCatalogChangedSafely$ = command(
+  async (
+    { set },
+    sharedVisible: boolean,
+    auth: { readonly orgId: string; readonly userId: string },
+  ) => {
+    if (sharedVisible) {
+      await set(publishPresentationTemplatesChangedForOrgSafely$, auth.orgId);
+    } else {
+      await set(publishPresentationTemplatesChangedForMemberSafely$, auth);
+    }
+  },
+);
 
 export function templatePreviewAsset(args: {
   readonly prefix: string;

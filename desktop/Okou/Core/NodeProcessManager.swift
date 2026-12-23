@@ -135,13 +135,18 @@ private struct ChromeProfileEnvelope: Decodable {
 
 public struct ChromeRegistration: Sendable {
   public let extensionID: String
+  private let allowedOrigins: [String]
   private let manifest: URL
   private let helper: URL
   private let name: String
 
   public init?(extensionID: String, development: Bool, helper: URL, support: URL) {
-    guard extensionID.utf8.count == 32, extensionID.utf8.allSatisfy({ (97...112).contains($0) })
-    else { return nil }
+    // The signed app embeds the unpacked extension. Only the production host
+    // also accepts the independently signed Chrome Web Store item.
+    let bundledID = development ? "hhgdkphkgelbkkpkmhipademihjdgfcd" : "poamihhgpdaecnbkadnjdbnnbbcjbjbc"
+    guard extensionID == bundledID else { return nil }
+    let ids = development ? [bundledID] : [bundledID, "bmognlenmkabmphpncckgpgihdapkief"]
+    allowedOrigins = ids.map { "chrome-extension://\($0)/" }
     self.extensionID = extensionID
     self.helper = helper
     let host = development ? "ai.okou.chrome.dev" : "ai.okou.chrome"
@@ -153,7 +158,7 @@ public struct ChromeRegistration: Sendable {
   public func install() throws {
     let registration: [String: Any] = [
       "name": name, "type": "stdio", "description": "Okou Desktop",
-      "path": helper.path, "allowed_origins": ["chrome-extension://\(extensionID)/"],
+      "path": helper.path, "allowed_origins": allowedOrigins,
     ]
     let data = try JSONSerialization.data(
       withJSONObject: registration, options: [.sortedKeys, .withoutEscapingSlashes])
@@ -248,7 +253,7 @@ public actor NodeProcessManager {
     guard isAvailable, isReady else { return [] }
     var capabilities = Self.capabilities
     if nativeScreenEnabled { capabilities.append("node.screen.v2") }
-    if nativeScreenEnabled && chromeReady { capabilities.append("node.chrome.v1") }
+    if nativeScreenEnabled && chromeReady { capabilities.append("node.chrome.v2") }
     if irohTransport != nil {
       capabilities.append(NodeProcessManager.nodeTunnelV3Capability)
     }

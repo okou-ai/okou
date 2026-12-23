@@ -3,12 +3,14 @@ package ai.okou.android.chat
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.SettingsChoiceRow
-import ai.okou.android.SettingsChoiceSheet
 import ai.okou.android.SettingsIcon
+import ai.okou.android.SettingsSheetFeedback
+import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.listsandrows.okouLeadingSize
+import ai.okou.android.settingsChoiceListContent
 import ai.okou.android.showFeedbackFailure
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.size
@@ -59,24 +61,16 @@ private fun ChatStatusTitle.choices() = buildList {
 }
 
 @Composable
-internal fun ChatStatusForm(
-    chats: ChatListModel,
+internal fun chatStatusPage(
     list: ChatListUiState,
-    editor: ChatStatusEditor,
+    thread: ConfirmedChat,
+    editor: ChatManagementPage.Status,
+    failure: ChatRowActionFailure?,
+    clearFailure: (ChatRowActionFailure) -> Unit,
     dismiss: () -> Unit,
-) {
-    val target = editor.target
-    val id = target.id
-    val thread = list.threads.firstOrNull { it.id == id && it.hidden != true }
-    if (thread == null) {
-        if (list.listPhase == ChatReadPhase.Ready) LaunchedEffect(Unit) { dismiss() }
-        return
-    }
-    val failure = list.rowActionFailures.lastOrNull { it.renameThreadId == id }
-    val close = {
-        if (failure != null) chats.dismissRowActionFailure(failure)
-        dismiss()
-    }
+    setStatus: (String?) -> RenameSubmission?,
+): EditorPage? {
+    val id = thread.id
     val submitted = editor.submitted
     val pending = submitted?.takeIf { list.pendingRowActions[id] == ChatRowAction.Rename }
     // Keep the selected row in place even if sync removes it during the request.
@@ -85,8 +79,8 @@ internal fun ChatStatusForm(
         !title.canSetChatStatus() ||
             (submitted != null && submitted.eventId == list.confirmedRenameIds[id])
     ) {
-        LaunchedEffect(editor) { close() }
-        return
+        LaunchedEffect(editor) { dismiss() }
+        return null
     }
     val snackbar = remember { SnackbarHostState() }
     WorkspaceFeedbackTimeout(snackbar)
@@ -95,17 +89,17 @@ internal fun ChatStatusForm(
         LaunchedEffect(failure, message) {
             snackbar.showFeedbackFailure(message)
             // Keep the failure for the replacement panel if this one leaves during a resize.
-            chats.dismissRowActionFailure(failure)
+            clearFailure(failure)
         }
     }
-    ChatStatusSheet(
+    return chatStatusChoices(
         title = title,
         enabled = ChatRowAction.Rename in list.rowActions(thread) && id !in list.pendingRowActions,
         pending = pending,
         snackbar = snackbar,
-        dismiss = close,
+        dismiss = dismiss,
         select = { emoji ->
-            chats.setChatStatus(id, emoji, target.fromConversation)?.let {
+            setStatus(emoji)?.let {
                 editor.submitted = ChatStatusSubmission(it.eventId, emoji, title)
             }
         },
@@ -113,43 +107,48 @@ internal fun ChatStatusForm(
 }
 
 @Composable
-internal fun ChatStatusSheet(
+internal fun chatStatusChoices(
     title: String,
     enabled: Boolean,
     pending: ChatStatusSubmission?,
     snackbar: SnackbarHostState,
     dismiss: () -> Unit,
     select: (String?) -> Unit,
-) {
+): EditorPage {
     val parts = remember(title) { chatStatusTitle(title) }
     val options = remember(parts) { parts.choices() }
-    SettingsChoiceSheet(
-        title = stringResource(R.string.chat_status),
-        dismiss = dismiss,
-        options = options,
-        selectedIndex = options.indexOfFirst { it.emoji == parts.emoji },
-        optionKey = StatusChoice::key,
-        snackbar = snackbar,
-        selectionPending = pending != null,
-        dividerInset = OkouListDefaults.DividerInsetWithLeading,
-    ) { option, position ->
-        val selected = option.emoji != null && option.emoji == parts.emoji
-        val savingChoice = pending != null && pending.emoji == option.emoji
-        SettingsChoiceRow(
-            label = stringResource(option.label),
-            selected = selected,
-            enabled = enabled,
-            onClick = { if (selected) dismiss() else select(option.emoji) },
-            modifier = position,
-            leading = { StatusIcon(option) },
-            // Clear also needs a stable slot while its request is pending.
-            selectionIndicator =
-                if (savingChoice || option.emoji == null) {
-                    { if (savingChoice) SavingIndicator() }
-                } else null,
-            selectable = option.emoji != null,
-        )
-    }
+    val choices =
+        settingsChoiceListContent(
+            options = options,
+            selectedIndex = options.indexOfFirst { it.emoji == parts.emoji },
+            optionKey = StatusChoice::key,
+            selectionPending = pending != null,
+            dividerInset = OkouListDefaults.DividerInsetWithLeading,
+        ) { option, position ->
+            val selected = option.emoji != null && option.emoji == parts.emoji
+            val savingChoice = pending != null && pending.emoji == option.emoji
+            SettingsChoiceRow(
+                label = stringResource(option.label),
+                selected = selected,
+                enabled = enabled,
+                onClick = { if (selected) dismiss() else select(option.emoji) },
+                modifier = position,
+                leading = { StatusIcon(option) },
+                // Clear also needs a stable slot while its request is pending.
+                selectionIndicator =
+                    if (savingChoice || option.emoji == null) {
+                        { if (savingChoice) SavingIndicator() }
+                    } else null,
+                selectable = option.emoji != null,
+            )
+        }
+    return EditorPage(
+        title = R.string.chat_status,
+        scroll = SettingsSheetScroll.None,
+        dismissible = pending == null,
+        feedback = SettingsSheetFeedback(snackbar, manageTimeout = false),
+        content = choices,
+    )
 }
 
 @Composable

@@ -9,18 +9,16 @@ import XCTest
 
 @MainActor
 final class WorkspaceStoreTests: XCTestCase {
-  func testSidebarDraftMarksComeFromTheAPIAndFromAnOpenChatsComposer() async throws {
+  func testSidebarDraftMarksComeFromTheSnapshotAndFromAnOpenChatsComposer() async throws {
     let otherID = "40000000-0000-4000-8000-000000000009"
     let fixture = workspaceStoreFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
-        return threadSnapshot(title: "Drafts", threadIDs: [storeThreadID, otherID])
+        return threadSnapshot(title: "Drafts", threadIDs: [storeThreadID, otherID], hasDraft: true)
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
       case "/api/indicators":
         return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
-      case "/api/chat-thread-drafts":
-        return ChatHTTPResponse(body: #"{"draftThreadIds":["\#(storeThreadID)","\#(otherID)"]}"#)
       case "/api/chat-drafts/composer", "/api/chat-threads/\(storeThreadID)/composer-draft":
         guard request.httpMethod == "GET", request.url?.query == nil else {
           throw URLError(.unsupportedURL)
@@ -37,7 +35,6 @@ final class WorkspaceStoreTests: XCTestCase {
     defer { await store.close().value }
     store.setPhase(.active)
     await store.refresh()
-    await store.activateDrafts()
     XCTAssertTrue(store.hasDraft(storeThreadID))
     XCTAssertTrue(store.hasDraft(otherID))
 
@@ -73,10 +70,8 @@ final class WorkspaceStoreTests: XCTestCase {
       case "/api/indicators":
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
       case "/api/chat-threads/\(storeThreadID)/metadata":
-        return ChatHTTPResponse(
-          body: """
-            {"id":"\(storeThreadID)","title":"Existing chat","selectedModel":"gpt-5.6-sol","computerUseHostId":null,"cloudBrowserEnabled":false}
-            """)
+        return ChatHTTPResponse.threadMetadata(
+          id: storeThreadID, title: "Existing chat", selectedModel: "gpt-5.6-sol")
       case "/api/chat/events":
         // History below replays this input, so only a write to this chat may be recorded.
         try requireChatEventTarget(request, threadID: storeThreadID)
@@ -241,7 +236,7 @@ final class WorkspaceStoreTests: XCTestCase {
         requests.withLock { $0.append(path) }
         if path == endpoint {
           return ChatHTTPResponse(
-            status: 426, body: "{\"error\":{\"message\":\"Update required\"}}")
+            status: 426, errorCode: "IOS_UPDATE_REQUIRED", message: "Update required")
         }
         switch path {
         case "/api/chat-threads/snapshot": return threadSnapshot(title: "Chat")
@@ -280,8 +275,6 @@ final class WorkspaceRefreshTests: XCTestCase {
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
       case "/api/indicators":
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
-      case "/api/chat-thread-drafts":
-        return ChatHTTPResponse(body: #"{"draftThreadIds":[]}"#)
       case "/api/chat-drafts/composer"
       where request.httpMethod == "GET" && request.url?.query == nil:
         return ChatHTTPResponse(body: "{\"draftUserMessage\":null,\"draftAttachments\":null}")

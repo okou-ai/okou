@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouColorPalette
@@ -27,8 +28,12 @@ import ai.okou.android.connectors.CustomConnectorAuthorization
 import ai.okou.android.connectors.CustomConnectorAuthorizationSheet
 import ai.okou.android.connectors.CustomConnectorAuthorizationState
 import ai.okou.android.connectors.CustomConnectorDefinition
+import ai.okou.android.node
 import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
+import ai.okou.android.tag
+import ai.okou.android.text
+import ai.okou.android.waitIdle
 import ai.okou.android.withKeyboardInput
 import android.provider.Settings
 import android.view.WindowManager
@@ -62,8 +67,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -84,8 +87,8 @@ import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
-class ChatCardSheetDesignConformanceTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ChatCardSheetDesignConformanceTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val onSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
     private val inActions = hasAnyAncestor(hasTestTag("connector-authorization-actions"))
@@ -101,7 +104,6 @@ class ChatCardSheetDesignConformanceTest {
                     ConnectorServiceDetail(
                         entry = ConnectorEntry("sample", "Sample", "Sample", null, null, null),
                         methods = listOf(oauthMethod()),
-                        googleSecurityWarning = false,
                         hasPermissions = false,
                     )
                 var detailRead by mutableStateOf(ConnectorRead(data = detail))
@@ -130,40 +132,21 @@ class ChatCardSheetDesignConformanceTest {
                     }
                 }
 
-                val continueButton =
-                    compose.onNode(
-                        hasText("Continue to provider") and hasClickAction() and inActions,
-                    )
-                continueButton.assertIsDisplayed().assertIsEnabled()
-                continueButton.performSemanticsAction(SemanticsActions.RequestFocus) {
-                    assertTrue(it())
-                }
-                continueButton.assertIsFocused()
-                val idleBounds = continueButton.getUnclippedBoundsInRoot()
-
-                compose.runOnIdle {
-                    canModify = false
-                    action = ConnectorAction(target, busy = true, startsAuthorization = true)
-                }
-                val submittingButton =
-                    compose.onNode(hasText("Submitting…") and hasClickAction() and inActions)
-                submittingButton.assertIsDisplayed().assertIsNotEnabled().assertIsFocused()
-                assertEquals(idleBounds, submittingButton.getUnclippedBoundsInRoot())
-                compose.onAllNodes(hasText("Submitting…") and inActions).assertCountEquals(1)
-                compose.onAllNodes(anyProgress and inActions).assertCountEquals(0)
-                compose.onNode(hasText("Continue to provider") and inActions).assertDoesNotExist()
-
-                compose.runOnIdle {
-                    canModify = true
-                    action =
-                        ConnectorAction(target, busy = false, problem = ConnectorProblem.Network)
-                }
-                compose.onNode(hasText("Continue to provider") and inActions).assertIsEnabled()
-                assertEquals(
-                    idleBounds,
-                    compose
-                        .onNode(hasText("Continue to provider") and inActions)
-                        .getUnclippedBoundsInRoot(),
+                assertOAuthSubmittingFooter(
+                    startBusy = {
+                        canModify = false
+                        action = ConnectorAction(target, busy = true, startsAuthorization = true)
+                    },
+                    failWithNetwork = {
+                        canModify = true
+                        action =
+                            ConnectorAction(
+                                target,
+                                busy = false,
+                                problem = ConnectorProblem.Network,
+                            )
+                    },
+                    verifyNoContinueWhileBusy = true,
                 )
 
                 // A busy action without any loaded auth method must not render a Submitting button.
@@ -172,8 +155,8 @@ class ChatCardSheetDesignConformanceTest {
                     canModify = false
                     action = ConnectorAction(target, busy = true)
                 }
-                compose.onNode(hasText("Submitting…") and inActions).assertDoesNotExist()
-                compose.onNode(hasText("Cancel") and inActions).assertIsDisplayed()
+                node(hasText("Submitting…") and inActions).assertDoesNotExist()
+                node(hasText("Cancel") and inActions).assertIsDisplayed()
             }
         }
 
@@ -216,33 +199,11 @@ class ChatCardSheetDesignConformanceTest {
                     }
                 }
 
-                val continueButton =
-                    compose.onNode(
-                        hasText("Continue to provider") and hasClickAction() and inActions,
-                    )
-                continueButton.assertIsDisplayed().assertIsEnabled()
-                continueButton.performSemanticsAction(SemanticsActions.RequestFocus) {
-                    assertTrue(it())
-                }
-                continueButton.assertIsFocused()
-                val idleBounds = continueButton.getUnclippedBoundsInRoot()
-
-                compose.runOnIdle { state = state.copy(busy = true) }
-                val submittingButton =
-                    compose.onNode(hasText("Submitting…") and hasClickAction() and inActions)
-                submittingButton.assertIsDisplayed().assertIsNotEnabled().assertIsFocused()
-                assertEquals(idleBounds, submittingButton.getUnclippedBoundsInRoot())
-                compose.onAllNodes(hasText("Submitting…") and inActions).assertCountEquals(1)
-                compose.onAllNodes(anyProgress and inActions).assertCountEquals(0)
-
-                compose.runOnIdle {
-                    state = state.copy(busy = false, problem = ConnectorProblem.Network)
-                }
-                assertEquals(
-                    idleBounds,
-                    compose
-                        .onNode(hasText("Continue to provider") and inActions)
-                        .getUnclippedBoundsInRoot(),
+                assertOAuthSubmittingFooter(
+                    startBusy = { state = state.copy(busy = true) },
+                    failWithNetwork = {
+                        state = state.copy(busy = false, problem = ConnectorProblem.Network)
+                    },
                 )
             }
         }
@@ -257,8 +218,8 @@ class ChatCardSheetDesignConformanceTest {
                 mountConnectorAuthorization(fixture, key = "host-loading")
                 compose.runOnIdle {}
                 compose.waitUntilAtLeastOneExists(hasTestTag("connector-sheet"), 5_000)
-                compose.onNode(hasText("Connect account") and onSheet).assertIsDisplayed()
-                compose.onNode(hasText("Cancel") and onSheet).assertIsDisplayed().assertIsEnabled()
+                node(hasText("Connect account") and onSheet).assertIsDisplayed()
+                node(hasText("Cancel") and onSheet).assertIsDisplayed().assertIsEnabled()
                 val loadingDialog = checkNotNull(ShadowDialog.getLatestDialog())
 
                 detailGate.countDown()
@@ -274,35 +235,35 @@ class ChatCardSheetDesignConformanceTest {
             }
         }
 
-        // Missing reauthorize target account stays in the same connector-sheet with unavailable
-        // notice.
-        compose.activityRule.scenario.recreate()
-        ConnectorApiFixture().use { fixture ->
-            mountConnectorAuthorization(
-                fixture,
-                key = "host-missing",
-                connectionId = "missing-account-id",
-            )
-            compose.waitUntilAtLeastOneExists(
-                hasText("This account is no longer available.") and onSheet,
-                10_000,
-            )
-            compose.onNode(hasText("Cancel") and onSheet).assertIsDisplayed().assertIsEnabled()
-            compose.onNode(hasText("Continue to provider") and onSheet).assertDoesNotExist()
+        fun assertUnavailableSheet(
+            key: String,
+            expectedNotice: String,
+            connectionId: String? = null,
+            configure: (ConnectorApiFixture) -> Unit = {},
+        ) {
+            compose.activityRule.scenario.recreate()
+            ConnectorApiFixture().use { fixture ->
+                configure(fixture)
+                mountConnectorAuthorization(fixture, key = key, connectionId = connectionId)
+                compose.waitUntilAtLeastOneExists(hasText(expectedNotice) and onSheet, 10_000)
+                node(hasText("Cancel") and onSheet).assertIsDisplayed().assertIsEnabled()
+                node(hasText("Continue to provider") and onSheet).assertDoesNotExist()
+            }
         }
 
+        // Missing reauthorize target account stays in the same connector-sheet with unavailable
+        // notice.
+        assertUnavailableSheet(
+            key = "host-missing",
+            expectedNotice = "This account is no longer available.",
+            connectionId = "missing-account-id",
+        )
         // Detail read failure renders load-failed notice inside the same connector-sheet.
-        compose.activityRule.scenario.recreate()
-        ConnectorApiFixture().use { fixture ->
-            fixture.denyCatalogDetail = true
-            mountConnectorAuthorization(fixture, key = "host-failure")
-            compose.waitUntilAtLeastOneExists(
-                hasText("Couldn’t load connectors.") and onSheet,
-                10_000,
-            )
-            compose.onNode(hasText("Cancel") and onSheet).assertIsDisplayed().assertIsEnabled()
-            compose.onNode(hasText("Continue to provider") and onSheet).assertDoesNotExist()
-        }
+        assertUnavailableSheet(
+            key = "host-failure",
+            expectedNotice = "Couldn’t load connectors.",
+            configure = { it.denyCatalogDetail = true },
+        )
     }
 
     @Test
@@ -325,19 +286,17 @@ class ChatCardSheetDesignConformanceTest {
             fixture.failAccountReads = true
             fixture.accountRetryAfterSeconds = 0
             compose.runOnIdle { model.resume() }
-            compose.waitUntil(10_000) {
-                compose.runOnIdle { model.uiState.value.accounts.failure != null }
-            }
-            compose.onNode(hasText("Continue to provider") and onSheet).assertIsDisplayed()
-            compose.onNode(hasText("Couldn’t load connectors.") and onSheet).assertDoesNotExist()
+            waitIdle(10_000) { model.uiState.value.accounts.failure != null }
+            node(hasText("Continue to provider") and onSheet).assertIsDisplayed()
+            node(hasText("Couldn’t load connectors.") and onSheet).assertDoesNotExist()
 
             // Active browser authorization step also remains intact even if accounts later fail.
-            compose.onNode(hasText("Continue to provider") and onSheet).performClick()
+            node(hasText("Continue to provider") and onSheet).performClick()
             compose.waitUntilAtLeastOneExists(
                 hasText("Check authorization") and onSheet,
                 10_000,
             )
-            compose.onNode(hasText("Couldn’t load connectors.") and onSheet).assertDoesNotExist()
+            node(hasText("Couldn’t load connectors.") and onSheet).assertDoesNotExist()
         }
     }
 
@@ -387,7 +346,6 @@ class ChatCardSheetDesignConformanceTest {
                                         ConnectorServiceDetail(
                                             entry = entry,
                                             methods = methods,
-                                            googleSecurityWarning = false,
                                             hasPermissions = false,
                                         ),
                                 ),
@@ -403,26 +361,14 @@ class ChatCardSheetDesignConformanceTest {
             }
 
             // Non-secret OAuth method leaves FLAG_SECURE off.
-            compose.onNode(hasText("Continue to provider") and onSheet).assertIsDisplayed()
+            node(hasText("Continue to provider") and onSheet).assertIsDisplayed()
             assertFalse(latestDialogHasFlagSecure())
 
             // Manual PASSWORD field sets FLAG_SECURE and clears input on dispose/reopen.
             compose.runOnIdle { methods = listOf(manualPasswordMethod) }
-            val secretInput = compose.onNode(hasTestTag("connector-input") and hasSetTextAction())
-            secretInput.assertIsDisplayed()
-            assertTrue(latestDialogHasFlagSecure())
-            val connectButton =
-                compose.onNode(hasText("Connect account") and hasClickAction() and inActions)
-            connectButton.assertIsNotEnabled()
-            secretInput.performTextReplacement("manual-secret-value")
-            connectButton.assertIsEnabled()
-
-            compose.runOnIdle { visible = false }
-            compose.waitForIdle()
-            compose.runOnIdle { visible = true }
-            compose
-                .onNode(hasText("Connect account") and hasClickAction() and inActions)
-                .assertIsNotEnabled()
+            assertSecuredAndClearedOnDispose("Connect account", "manual-secret-value") {
+                visible = it
+            }
 
             // External authorization code sets FLAG_SECURE and clears code on dispose/reopen.
             val externalAction =
@@ -440,21 +386,9 @@ class ChatCardSheetDesignConformanceTest {
                 methods = listOf(oauth)
                 action = externalAction
             }
-            val codeInput = compose.onNode(hasTestTag("connector-input") and hasSetTextAction())
-            codeInput.assertIsDisplayed()
-            assertTrue(latestDialogHasFlagSecure())
-            val submitCode =
-                compose.onNode(hasText("Confirm code") and hasClickAction() and inActions)
-            submitCode.assertIsNotEnabled()
-            codeInput.performTextReplacement("returned-secret-code")
-            submitCode.assertIsEnabled()
-
-            compose.runOnIdle { visible = false }
-            compose.waitForIdle()
-            compose.runOnIdle { visible = true }
-            compose
-                .onNode(hasText("Confirm code") and hasClickAction() and inActions)
-                .assertIsNotEnabled()
+            assertSecuredAndClearedOnDispose("Confirm code", "returned-secret-code") {
+                visible = it
+            }
         }
     }
 
@@ -493,26 +427,14 @@ class ChatCardSheetDesignConformanceTest {
             }
 
             val inSheet = hasAnyAncestor(isDialog())
-            compose
-                .onAllNodes(
-                    hasText("Bank connection needs repair.") and inSheet,
-                    useUnmergedTree = true,
-                )
-                .assertCountEquals(1)
-            compose
-                .onNode(
-                    hasText("Bank connection needs repair.") and inSheet,
-                    useUnmergedTree = true,
-                )
+            val repairMatcher = hasText("Bank connection needs repair.") and inSheet
+            compose.onAllNodes(repairMatcher, useUnmergedTree = true).assertCountEquals(1)
+            node(repairMatcher, useUnmergedTree = true)
                 .assertIsDisplayed()
                 .assertTextColor(colors.error)
 
             compose.runOnIdle { state = state.copy(activeWrite = BankingWrite.Save) }
-            compose
-                .onNode(
-                    hasText("Bank connection needs repair.") and inSheet,
-                    useUnmergedTree = true,
-                )
+            node(repairMatcher, useUnmergedTree = true)
                 .assertTextColor(colors.onSurface.copy(alpha = 0.38f))
         }
     }
@@ -576,18 +498,14 @@ class ChatCardSheetDesignConformanceTest {
                 }
             }
 
-            val clickableCard = compose.onNodeWithTag("clickable-resource-card")
-            val deletedCard = compose.onNodeWithTag("deleted-resource-card")
-            val artifactCard = compose.onNode(hasText("Quarterly report") and hasClickAction())
+            val clickableCard = tag("clickable-resource-card")
+            val deletedCard = tag("deleted-resource-card")
+            val artifactCard = node(hasText("Quarterly report") and hasClickAction())
 
-            clickableCard.performSemanticsAction(SemanticsActions.RequestFocus) {
-                assertFalse(it())
+            for (card in listOf(clickableCard, deletedCard, artifactCard)) {
+                card.performSemanticsAction(SemanticsActions.RequestFocus) { assertFalse(it()) }
+                card.assertIsNotFocused()
             }
-            clickableCard.assertIsNotFocused()
-            deletedCard.performSemanticsAction(SemanticsActions.RequestFocus) { assertFalse(it()) }
-            deletedCard.assertIsNotFocused()
-            artifactCard.performSemanticsAction(SemanticsActions.RequestFocus) { assertFalse(it()) }
-            artifactCard.assertIsNotFocused()
             clickableCard.performClick()
             artifactCard.performClick()
             assertEquals(0, cardClicks)
@@ -630,20 +548,20 @@ class ChatCardSheetDesignConformanceTest {
         try {
             Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
             compose.setContent { OkouTheme(dark = false) { MailBounceDetails(draft) } }
-            compose.onNodeWithText("three@example.com", substring = true).assertDoesNotExist()
-            compose.onNodeWithText("2 more bounced addresses").performClick()
-            compose.onNodeWithText("three@example.com", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("four@example.com", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("Show less").performClick()
-            compose.onNodeWithText("three@example.com", substring = true).assertDoesNotExist()
+            text("three@example.com", substring = true).assertDoesNotExist()
+            text("2 more bounced addresses").performClick()
+            text("three@example.com", substring = true).assertIsDisplayed()
+            text("four@example.com", substring = true).assertIsDisplayed()
+            text("Show less").performClick()
+            text("three@example.com", substring = true).assertDoesNotExist()
 
             Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
             compose.activityRule.scenario.recreate()
             compose.setContent { OkouTheme(dark = false) { MailBounceDetails(draft) } }
-            compose.onNodeWithText("2 more bounced addresses").performClick()
-            compose.onNodeWithText("four@example.com", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("Show less").performClick()
-            compose.onNodeWithText("four@example.com", substring = true).assertDoesNotExist()
+            text("2 more bounced addresses").performClick()
+            text("four@example.com", substring = true).assertIsDisplayed()
+            text("Show less").performClick()
+            text("four@example.com", substring = true).assertDoesNotExist()
         } finally {
             Settings.Global.putFloat(
                 resolver,
@@ -651,6 +569,53 @@ class ChatCardSheetDesignConformanceTest {
                 previousScale,
             )
         }
+    }
+
+    private fun assertOAuthSubmittingFooter(
+        startBusy: () -> Unit,
+        failWithNetwork: () -> Unit,
+        verifyNoContinueWhileBusy: Boolean = false,
+    ) {
+        val continueButton =
+            node(hasText("Continue to provider") and hasClickAction() and inActions)
+        continueButton.assertIsDisplayed().assertIsEnabled()
+        continueButton.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        continueButton.assertIsFocused()
+        val idleBounds = continueButton.getUnclippedBoundsInRoot()
+
+        compose.runOnIdle(startBusy)
+        val submittingButton = node(hasText("Submitting…") and hasClickAction() and inActions)
+        submittingButton.assertIsDisplayed().assertIsNotEnabled().assertIsFocused()
+        assertEquals(idleBounds, submittingButton.getUnclippedBoundsInRoot())
+        compose.onAllNodes(hasText("Submitting…") and inActions).assertCountEquals(1)
+        compose.onAllNodes(anyProgress and inActions).assertCountEquals(0)
+        if (verifyNoContinueWhileBusy) {
+            node(hasText("Continue to provider") and inActions).assertDoesNotExist()
+        }
+
+        compose.runOnIdle(failWithNetwork)
+        val restored = node(hasText("Continue to provider") and inActions)
+        if (verifyNoContinueWhileBusy) restored.assertIsEnabled()
+        assertEquals(idleBounds, restored.getUnclippedBoundsInRoot())
+    }
+
+    private fun assertSecuredAndClearedOnDispose(
+        submitLabel: String,
+        secretValue: String,
+        setVisible: (Boolean) -> Unit,
+    ) {
+        val input = node(hasTestTag("connector-input") and hasSetTextAction())
+        input.assertIsDisplayed()
+        assertTrue(latestDialogHasFlagSecure())
+        val submit = node(hasText(submitLabel) and hasClickAction() and inActions)
+        submit.assertIsNotEnabled()
+        input.performTextReplacement(secretValue)
+        submit.assertIsEnabled()
+
+        compose.runOnIdle { setVisible(false) }
+        compose.waitForIdle()
+        compose.runOnIdle { setVisible(true) }
+        node(hasText(submitLabel) and hasClickAction() and inActions).assertIsNotEnabled()
     }
 
     private fun oauthMethod() =

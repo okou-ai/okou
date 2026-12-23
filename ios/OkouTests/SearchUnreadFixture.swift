@@ -53,6 +53,7 @@ func searchResponse(content: String) -> ChatHTTPResponse {
 
 final class SearchUnreadFixture: Sendable {
   static let timestamp = "2026-10-19T12:00:00Z"
+  static let nextTimestamp = "2026-10-19T12:01:00Z"
   struct State {
     var unread: Set<Int> = [1, 2, 3, 5]
     var marker = SearchUnreadFixture.timestamp
@@ -60,6 +61,7 @@ final class SearchUnreadFixture: Sendable {
     var failNextRead = false
     var dropUnreadResponse = false
     var writes: [String] = []
+    var readEvents: [String?] = []
     var bulkReadGate: HTTPResponseGate?
     var bulkReadStarted: (@Sendable () -> Void)?
     var readGate: HTTPResponseGate?
@@ -88,11 +90,11 @@ final class SearchUnreadFixture: Sendable {
       case ("GET", "/api/chat-threads/snapshot"):
         let threads = (1...40).map { index in
           """
-          {"id":"\(Self.id(index))","title":"Chat \(index)","createdAt":"\(Self.timestamp)","updatedAt":"\(Self.timestamp)","sortAt":"\(Self.timestamp)","muted":\(index == 3),"archived":\(index == 5)}
+          {"id":"\(Self.id(index))","title":"Chat \(index)","createdAt":"\(Self.timestamp)","updatedAt":"\(Self.timestamp)","sortAt":"\(Self.timestamp)","pinnedAt":null,"renamedAt":null,"muted":\(index == 3),"archived":\(index == 5)}
           """
         }.joined(separator: ",")
-        return ChatHTTPResponse(
-          body: "{\"chatThreads\":[\(threads)],\"latestEventId\":null,\"latestSeqId\":null}")
+        return ChatHTTPResponse.threadSnapshot(
+          archive: "{\"chatThreads\":[\(threads)]}")
       case ("GET", "/api/chat-threads/events"):
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
       case ("GET", "/api/indicators"):
@@ -126,9 +128,9 @@ final class SearchUnreadFixture: Sendable {
           return gate
         }
         if let gate { await gate.wait() }
-        return state.value.withLock { value in
+        return try state.value.withLock { value in
           if value.failWrites {
-            return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Try later\"}}")
+            throw URLError(.cannotConnectToHost)
           }
           value.unread.formIntersection([3])
           return ChatHTTPResponse(status: 204, body: "")
@@ -149,6 +151,12 @@ final class SearchUnreadFixture: Sendable {
     switch (request.httpMethod, path) {
     case ("POST", threadPath + "/mark-read"), ("POST", threadPath + "/mark-unread"):
       let read = path == threadPath + "/mark-read"
+      let eventID = query(request, "throughEventId")
+      if let eventID {
+        guard read, number == 1, [rowID(161), rowID(163)].contains(eventID) else {
+          throw URLError(.unsupportedURL)
+        }
+      }
       let (gate, cancelled, finished) = state.value.withLock { value in
         let gate = read ? value.readGate : nil
         let cancelled = read ? value.readCancelled : nil
@@ -179,45 +187,61 @@ final class SearchUnreadFixture: Sendable {
           return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Try later\"}}")
         }
         value.writes.append(read ? "read" : "unread")
-        if read { value.unread.remove(number) } else { value.unread.insert(number) }
-        return ChatHTTPResponse(
-          body: "{\"lastReadAt\":\(read ? "\"\(value.marker)\"" : "null")}")
+        guard read else {
+          value.unread.insert(number)
+          return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
+        }
+        value.readEvents.append(eventID)
+        let through = eventID == rowID(161) ? timestamp : value.marker
+        if through == value.marker { value.unread.remove(number) }
+        return ChatHTTPResponse(body: #"{"lastReadAt":"\#(through)"}"#)
       }
       if !read && state.value.withLock({ $0.dropUnreadResponse }) {
         throw URLError(.networkConnectionLost)
       }
       return response
+    case ("POST", threadPath + "/usage"):
+      try requireRunUsageRequest(request, threadID: id, runIDs: [rowID(162)])
+      return ChatHTTPResponse(body: #"{"runs":[]}"#)
     case ("GET", threadPath + "/event-snapshot"):
       return missingHistorySnapshot()
     case ("GET", threadPath + "/event-rows"):
-      let (after, limit) = try requireChatEventRowsRequest(request, threadID: id) { sequence in
-        (1...161).contains(sequence) ? Self.rowID(sequence) : nil
-      }
-      let gate = state.value.withLock { value -> HTTPResponseGate? in
-        let gate = value.historyGate
-        value.historyGate = nil
-        value.historyStarted?()
-        value.historyStarted = nil
-        return gate
-      }
-      if let gate { await gate.wait() }
-      let last = min(161, after + limit)
-      let rows =
-        after < last
-        ? ((after + 1)...last).map { sequence in
-          let terminal = sequence == 161
-          return """
-            {"id":"\(Self.rowID(sequence))","chatThreadId":"\(id)","seqId":\(sequence),"runId":\(terminal ? "\"62000000-0000-4000-8000-999999999999\"" : "null"),"createdAt":"\(Self.timestamp)","eventType":"\(terminal ? "run.completed" : "output.message")","payload":\(terminal ? "null" : "{\"content\":\"History message \(sequence)\"}")}
-            """
-        }.joined(separator: ",") : ""
-      return ChatHTTPResponse(
-        body:
-          "{\"rows\":[\(rows)],\"cursor\":{\"lastEventId\":\"\(Self.rowID(last))\",\"lastSeqId\":\(last)},\"hasMore\":\(last < 161)}"
-      )
+      return try await historyResponse(request, id: id, state: state)
     case ("GET", threadPath):
       return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
     default: throw URLError(.unsupportedURL)
     }
+  }
+
+  private static func historyResponse(
+    _ request: URLRequest, id: String, state: LockedState
+  ) async throws -> ChatHTTPResponse {
+    let gate = state.value.withLock { value -> HTTPResponseGate? in
+      let gate = value.historyGate
+      value.historyGate = nil
+      value.historyStarted?()
+      value.historyStarted = nil
+      return gate
+    }
+    if let gate { await gate.wait() }
+    let count = state.value.withLock { $0.marker == nextTimestamp ? 163 : 161 }
+    let (after, limit) = try requireChatEventRowsRequest(request, threadID: id) { sequence in
+      (1...count).contains(sequence) ? rowID(sequence) : nil
+    }
+    let last = min(count, after + limit)
+    let rows = (after..<last).map { index in
+      let sequence = index + 1
+      let terminal = sequence == 161 || sequence == 163
+      let time = sequence > 161 ? nextTimestamp : timestamp
+      let run = sequence > 161 ? rowID(162) : "62000000-0000-4000-8000-999999999999"
+      return """
+        {"id":"\(rowID(sequence))","chatThreadId":"\(id)","seqId":\(sequence),"runId":\(terminal || sequence == 162 ? "\"\(run)\"" : "null"),"createdAt":"\(time)","eventType":"\(terminal ? "run.completed" : "output.message")","payload":\(terminal ? "null" : "{\"content\":\"History message \(sequence)\"}")}
+        """
+    }.joined(separator: ",")
+    return ChatHTTPResponse(
+      body: """
+        {"rows":[\(rows)],"cursor":{"lastEventId":"\(rowID(last))","lastSeqId":\(last)},"hasMore":\(last < count)}
+        """)
   }
 
   @MainActor func workspace() -> WorkspaceStore {

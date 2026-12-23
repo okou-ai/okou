@@ -6,18 +6,15 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.nextContinuousRetryIndex
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
 import ai.okou.android.monotonicTimeSource
 import ai.okou.android.nextPaneFeedbackOrder
-import ai.okou.android.push.AndroidNotificationReconciler
-import ai.okou.android.settings.ModelEffort
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -35,9 +32,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -150,7 +145,6 @@ data class ChatListUiState(
     val source: ChatListSource? = null,
     val projectList: ProjectListUiState = ProjectListUiState(),
     val indicators: Indicators? = null,
-    internal val draftThreadIds: Set<String>? = null,
     val indicatorsPhase: ChatReadPhase = ChatReadPhase.Idle,
     internal val indicatorsNonRetryableFailure: Boolean = false,
     internal val indicatorsConfirmedAt: Long? = null,
@@ -373,48 +367,31 @@ internal sealed interface ThreadResolution {
 }
 
 /** Workspace-retained HTTP observations; no row collector owns synchronization or durable state. */
-class ChatListModel(
+class ChatListModel
+internal constructor(
     private val service: ChatListService,
-    cacheStore: ChatCacheStore,
+    historyService: ConversationHistoryService,
+    private val cache: ChatListCache,
+    projectCache: ProjectListCache,
+    historyCache: ConversationHistoryCache,
     private val identity: WorkspaceIdentity,
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    realtime: RealtimeService? = null,
     private val monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
     private val wallMillis: () -> Long = System::currentTimeMillis,
     initialFilter: ChatListFilter = ChatListFilter.Inbox,
     private val remoteAccessVerified: () -> Boolean = { true },
     initiallyInForeground: Boolean = true,
     private val onNotificationsMayBeRead: ((Long) -> Unit)? = null,
-    private val shareService: ConversationShareService? = null,
     runUsageService: ConversationRunUsageService? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatListUiState(filter = initialFilter))
     val uiState = mutable.asStateFlow()
     @Volatile private var retired = false
-    internal val cache = cacheStore.open(identity) { current() }
-    private val artifactChanges = MutableSharedFlow<ChatChanges>()
-    internal val artifactCatalogChanges = artifactChanges.asSharedFlow()
-    private val feedChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    internal val forYouChanges = feedChanges.asSharedFlow()
-    private val mutableChatChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 16)
-    internal val chatChanges = mutableChatChanges.asSharedFlow()
-    private val connectorPermissionChanges =
-        MutableSharedFlow<ConnectorPermissionInvalidation>(extraBufferCapacity = 1)
-    internal val connectorPermissionInvalidations = connectorPermissionChanges.asSharedFlow()
 
     internal fun isCacheStale(confirmedAt: Long): Boolean =
         contentReadCacheIsStale(confirmedAt, wallMillis())
-
-    internal fun notifyConnectorPermissionsChanged(
-        change: ConnectorPermissionInvalidation = ConnectorPermissionInvalidation.Refresh,
-    ) {
-        if (!current()) return
-        if (!connectorPermissionChanges.tryEmit(change)) {
-            viewModelScope.launch { connectorPermissionChanges.emit(change) }
-        }
-    }
 
     private val readMutations =
         ChatReadMutationOwner(
@@ -433,12 +410,14 @@ class ChatListModel(
             },
             indicatorsReading = { indicatorsJob?.isActive == true },
             readIndicatorsAfterWrite = ::readIndicatorsAfterWrite,
+            automaticReadSubmission = { history.automaticReadSubmission(it) },
+            stopAutomaticRead = { history.stopAutomaticRead(it) },
             readDetail = { history.readBackgroundDetail(it) },
         )
     val history: ConversationHistoryModel =
         ConversationHistoryModel(
-            service,
-            cache,
+            historyService,
+            historyCache,
             viewModelScope,
             { current() },
             onFailure,
@@ -446,61 +425,18 @@ class ChatListModel(
             dispatcher,
             precedingReadWrite = readMutations::precedingWrite,
             wallMillis = wallMillis,
-            markRead = readMutations::acknowledgeDisplayedRead,
-            projectRead = readMutations::projectAutomaticRead,
+            markRead = { id, displayed ->
+                readMutations.acknowledgeDisplayedRead(id, displayed.readBoundary)
+            },
+            projectRead = { id, displayed ->
+                readMutations.projectAutomaticRead(id, displayed.readBoundary)
+            },
             canConfirmCachedRead = { id, confirmation ->
                 mutable.value.canConfirmCachedRead(id, confirmation.readBoundary)
             },
             runUsageService = runUsageService,
             remoteAccessVerified = remoteAccessVerified,
         )
-    private val mutableShareVisit = MutableStateFlow<ConversationShareVisit?>(null)
-    internal val shareVisit = mutableShareVisit.asStateFlow()
-    internal val conversationSharingAvailable: Boolean
-        get() = shareService != null && current() && remoteAccessVerified()
-
-    private fun shareHistory(threadId: String): HistoryTranscript? =
-        history.uiState.value
-            .takeIf {
-                it.thread?.id == threadId && it.phase != HistoryPhase.Missing
-            }
-            ?.transcript
-
-    internal fun canShareConversation(threadId: String): Boolean {
-        if (!conversationSharingAvailable) return false
-        val transcript = shareHistory(threadId) ?: return false
-        return transcript.messages.asReversed().any { it.eligibleForConversationShare(transcript) }
-    }
-
-    internal fun shareConversation(threadId: String, replyId: String? = null): Boolean {
-        val service = shareService ?: return false
-        if (mutableShareVisit.value != null || !canShareConversation(threadId)) return false
-        val visit =
-            ConversationShareVisit(
-                threadId,
-                service,
-                viewModelScope,
-                history = { shareHistory(threadId) },
-                authorized = { current() && remoteAccessVerified() },
-                onSessionFailure = onFailure,
-                onCreated = {
-                    viewModelScope.launch {
-                        artifactChanges.emit(ChatChanges(artifactThreads = setOf(threadId)))
-                    }
-                },
-                replyId = replyId,
-            )
-        mutableShareVisit.value = visit
-        visit.prepare()
-        return true
-    }
-
-    internal fun closeConversationShare(visit: ConversationShareVisit) {
-        if (mutableShareVisit.value !== visit) return
-        visit.close()
-        mutableShareVisit.value = null
-    }
-
     private val sync = ChatListSync(service, dispatcher)
     private var confirmed: CachedChats? = null
     private var persistedCacheEpoch: Long? = null
@@ -533,7 +469,7 @@ class ChatListModel(
     private val projectOwner =
         ProjectListOwner(
             service,
-            cache,
+            projectCache,
             viewModelScope,
             current = ::current,
             onFailure = onFailure,
@@ -558,21 +494,12 @@ class ChatListModel(
     private var cacheRead = false
     private var restoreJob: Job? = null
     private var indicatorsJob: Job? = null
-    private var draftIndexRead: DraftIndexRead? = null
-    internal var draftIndexRequestVersion = 0L
-        private set
-
-    private var confirmedDraftIndexVersion = 0L
     private var indicatorsRetry: ChatDependencyRetry? = null
     private var indicatorFailures = 0
     private var indicatorRetryIndex = 0
     private var indicatorRetryAt: Long? = null
 
     private val writes = Mutex()
-
-    private class DraftIndexRead {
-        val presenceOverrides = mutableMapOf<String, Boolean>()
-    }
 
     private class ListReadBatch {
         var refresh = false
@@ -599,7 +526,6 @@ class ChatListModel(
     private var pendingListRead: ListReadBatch? = null
     private val acceptedChatsToVerify = mutableSetOf<String>()
     private val verifyingAcceptedChats = mutableSetOf<String>()
-    internal var onDraftChanged: ((String) -> Unit)? = null
     internal var onAcceptedChatMissing: ((String) -> Unit)? = null
     // Reconciliation survives transport backoff and lasts until a read publishes successfully.
     private var completedActivityReconciliation: Any? = null
@@ -635,83 +561,19 @@ class ChatListModel(
     private var immediateIndicators = false
     private var readCursorChanged = false
     private var indicatorsStartedAt: Long? = null
-    val warming =
-        ChatHistoryWarming(
-            service,
-            cache,
-            viewModelScope,
-            { current() },
-            candidates = {
-                val state = mutable.first { it.source != null && it.indicators != null }
-                withContext(dispatcher) {
-                    (state.threadsByRecency
-                            .asSequence()
-                            .filter { it.hidden != true }
-                            .take(100)
-                            .map { it.id }
-                            .toList() + checkNotNull(state.indicators).threads.keys)
-                        .distinct()
-                }
-            },
-            selected = { history.uiState.value.thread?.id },
-            onFailure,
-            dispatcher,
-            monotonicMillis,
-            wallMillis,
-            onUnavailable = history::forgetWarmedHistory,
-        )
-    val updates =
-        ChatUpdatesModel(
-            realtime,
-            viewModelScope,
-            { current() },
-            onFailure,
-            history.output,
-            foregroundChanged = warming::foreground,
-        ) { changes ->
-            if (current()) {
-                changes.draftTargets.forEach { onDraftChanged?.invoke(it) }
-                if (changes.draftTargets.any { it != "new" }) refreshDraftIndex()
-                if (changes.resync || changes.forYou) invalidateForYou()
-                if (!mutableChatChanges.tryEmit(changes)) {
-                    viewModelScope.launch { mutableChatChanges.emit(changes) }
-                }
-                if (changes.resync || changes.connectorPermissions)
-                    notifyConnectorPermissionsChanged()
-                if (changes.resync || changes.list) {
-                    refreshList()
-                    projectOwner.invalidate()
-                }
-                if (changes.resync || changes.indicators || changes.readCursor)
-                    requestIndicators(
-                        immediate = changes.resync || changes.readCursor,
-                        verifyReadCursors = changes.resync || changes.readCursor,
-                    )
-                if (changes.resync || changes.list || changes.indicators || changes.readCursor) {
-                    onNotificationsMayBeRead?.invoke(
-                        AndroidNotificationReconciler.ABLY_RECONCILE_DEBOUNCE_MILLIS,
-                    )
-                }
-                if (changes.resync) {
-                    history.invalidate()
-                    history.invalidateDetail()
-                    history.invalidateUsage()
-                } else {
-                    changes.messageThreads.forEach { history.invalidateLive(it) }
-                    changes.detailThreads.forEach { history.invalidateDetail(it) }
-                    changes.usageThreads.forEach { history.invalidateUsage(it) }
-                }
-                if (changes.resync || changes.messageThreads.isNotEmpty()) warming.invalidate()
-                if (
-                    changes.resync ||
-                        changes.list ||
-                        changes.messageThreads.isNotEmpty() ||
-                        changes.artifactThreads.isNotEmpty()
-                ) {
-                    viewModelScope.launch { artifactChanges.emit(changes) }
-                }
-            }
+
+    internal suspend fun historyWarmingCandidates(): Set<String> {
+        val state = mutable.first { it.source != null && it.indicators != null }
+        return withContext(dispatcher) {
+            state.threadsByRecency
+                .asSequence()
+                .filter { it.hidden != true }
+                .take(100)
+                .map { it.id }
+                .plus(checkNotNull(state.indicators).threads.keys)
+                .toSet()
         }
+    }
 
     init {
         viewModelScope.launch { for (ignored in listReadRequests) readPendingListBatch() }
@@ -947,7 +809,7 @@ class ChatListModel(
         val index = pinGroup?.threads?.indexOf(thread) ?: -1
         if (action !in state.rowActions(thread, pinGroup, index)) return false
         if (!action.updatesChat) {
-            readMutations.submit(threadId, action, undoRequest, fromConversation, history)
+            readMutations.submit(threadId, action, undoRequest, fromConversation)
             return true
         }
         if (movingProject) {
@@ -1327,22 +1189,21 @@ class ChatListModel(
             mutable.value = state.copy(rowActionFailures = state.rowActionFailures - failure)
     }
 
-    internal fun showOutgoingActivity(pending: PendingText) {
-        if (!current() || pending.create != null) return
-        val id = pending.send.chatThreadSortEventId ?: return
-        if (projection.showOutgoing(id, pending.threadId)) publishRows()
+    internal fun showOutgoingActivity(threadId: String, sortEventId: String) {
+        if (!current()) return
+        if (projection.showOutgoing(sortEventId, threadId)) publishRows()
     }
 
-    internal fun acknowledgeOutgoingActivity(pending: PendingText) {
+    internal fun acknowledgeOutgoingActivity(sortEventId: String?) {
         if (!current()) return
         // Send accepts the input before the server's list sort work finishes.
-        projection.completeOutgoing(pending.send.chatThreadSortEventId)
+        projection.completeOutgoing(sortEventId)
     }
 
     internal fun saveConversationModel(
         threadId: String,
         model: String?,
-        effort: ModelEffort?,
+        effort: SetThreadModelRequestReasoningEffort?,
         fast: Boolean?,
         selectingModel: Boolean = false,
     ) = modelEdits.save(threadId, model, effort, fast, selectingModel)
@@ -1350,13 +1211,9 @@ class ChatListModel(
     internal fun dismissConversationModelFailure(threadId: String, receipt: FeedbackReceipt<Int>) =
         modelEdits.dismissFailure(threadId, receipt)
 
-    internal fun invalidateForYou() {
-        if (current()) feedChanges.tryEmit(Unit)
-    }
-
-    internal fun refreshAfterSendFailure(pending: PendingText, rejected: Boolean) {
+    internal fun refreshAfterSendFailure(sortEventId: String?, rejected: Boolean) {
         if (!current()) return
-        if (projection.completeOutgoing(pending.send.chatThreadSortEventId, rejected)) publishRows()
+        if (projection.completeOutgoing(sortEventId, rejected)) publishRows()
         refreshList()
     }
 
@@ -1372,7 +1229,6 @@ class ChatListModel(
         requestListRead(resetCompletedActivity = true)
         if (listInForeground) refreshMetadata()
         refreshIndicators()
-        refreshDraftIndex()
     }
 
     internal fun activityForegroundChanged(foreground: Boolean) {
@@ -1400,7 +1256,6 @@ class ChatListModel(
             }
             val state = mutable.value
             if (state.projectsPhase == ChatReadPhase.Failed) refreshMetadata()
-            refreshDraftIndex()
         } else if (mutable.value.source == ChatListSource.Network || listRefreshJob == null) {
             endListReadScope()
         }
@@ -1929,7 +1784,7 @@ class ChatListModel(
         requestIndicators(immediate = true)
     }
 
-    private fun requestIndicators(immediate: Boolean, verifyReadCursors: Boolean = false) {
+    internal fun requestIndicators(immediate: Boolean, verifyReadCursors: Boolean = false) {
         if (!needsListRead || !current() || !remoteAccessVerified()) return
         indicatorsInvalidated = true
         immediateIndicators = immediateIndicators || immediate
@@ -1967,49 +1822,6 @@ class ChatListModel(
         indicatorFailures = 0
         indicatorRetryIndex = 0
         indicatorRetryAt = null
-    }
-
-    private fun refreshDraftIndex() {
-        if (!current() || draftIndexRead != null) return
-        val read = DraftIndexRead()
-        val version = ++draftIndexRequestVersion
-        draftIndexRead = read
-        viewModelScope.launch {
-            try {
-                val ids =
-                    readWithBoundedRetry(::current) { service.draftThreadIds() }.toMutableSet()
-                requireCurrent()
-                for ((id, present) in read.presenceOverrides) {
-                    if (present) ids.add(id) else ids.remove(id)
-                }
-                confirmedDraftIndexVersion = version
-                mutable.value = mutable.value.copy(draftThreadIds = ids)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                requireCurrent()
-                if (error !is ApiFailure.Http || error.status != 404) onFailure(error)
-            } finally {
-                if (draftIndexRead === read) draftIndexRead = null
-            }
-        }
-    }
-
-    internal fun confirmDraftPresence(
-        threadId: String,
-        present: Boolean,
-        indexVersionAtStart: Long = draftIndexRequestVersion,
-    ) {
-        if (!current() || indexVersionAtStart < confirmedDraftIndexVersion) return
-        // Compare reads by request start. Acknowledged saves use the latest version on completion.
-        if (indexVersionAtStart == draftIndexRequestVersion)
-            draftIndexRead?.presenceOverrides?.set(threadId, present)
-        val state = mutable.value
-        val ids = state.draftThreadIds ?: return
-        if ((threadId in ids) != present) {
-            val updated = if (present) ids + threadId else ids - threadId
-            mutable.value = state.copy(draftThreadIds = updated)
-        }
     }
 
     private fun readIndicators(
@@ -2166,8 +1978,6 @@ class ChatListModel(
 
     override fun onCleared() {
         retired = true
-        updates.close()
-        warming.close()
         resetListReadFailures()
         listReadRequests.close()
         pendingListRead?.confirmations?.forEach { it.done.cancel() }
@@ -2181,6 +1991,5 @@ class ChatListModel(
         unreadCacheWrites.close()
         chatConfirmationWrites.close()
         history.close()
-        cache.close()
     }
 }

@@ -1,5 +1,149 @@
 # Changelog
 
+## [0.284.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.3...runner-rs-v0.284.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **runner:** recover antigravity inference after an upstream 401 ([#58854](https://github.com/okou-ai/okou/issues/58854)) ([906a2ea](https://github.com/okou-ai/okou/commit/906a2eaa4078624d996757ac4b8013a7c83d7c3b))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.2...runner-rs-v0.284.3) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.1...runner-rs-v0.284.2) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.0...runner-rs-v0.284.1) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.283.3...runner-rs-v0.284.0) (2026-12-23)
+
+
+### Features
+
+* **browser:** unify cloud and chrome page controls on upstream agent-browser ([#58766](https://github.com/okou-ai/okou/issues/58766)) ([54dbc57](https://github.com/okou-ai/okou/commit/54dbc57415efddfa4d91d05da7770c9bc9b4a35d))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.283.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.283.2...runner-rs-v0.283.3) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.283.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.283.1...runner-rs-v0.283.2) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.283.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.283.0...runner-rs-v0.283.1) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.283.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.282.7...runner-rs-v0.283.0) (2026-12-22)
+
+
+### Features
+
+* **subscriptions:** collect usage during runs and report codex credit expiry ([#58597](https://github.com/okou-ai/okou/issues/58597)) ([fdb6294](https://github.com/okou-ai/okou/commit/fdb62946143731b195b7423f51ec597e0b08d8eb))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.282.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.282.6...runner-rs-v0.282.7) (2026-12-22)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.282.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.282.5...runner-rs-v0.282.6) (2026-12-22)
+
+
+### Bug Fixes
+
+* **billing:** settle data router usage by signed request receipt ([#58562](https://github.com/okou-ai/okou/issues/58562)) ([bc54c77](https://github.com/okou-ai/okou/commit/bc54c776f29d9ca6687498e5654cd36034a64cae))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.282.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.282.4...runner-rs-v0.282.5) (2026-12-22)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.282.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.282.3...runner-rs-v0.282.4) (2026-12-22)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.282.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.282.2...runner-rs-v0.282.3) (2026-12-22)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.282.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.282.1...runner-rs-v0.282.2) (2026-12-22)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.282.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.282.0...runner-rs-v0.282.1) (2026-12-22)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.282.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.281.2...runner-rs-v0.282.0) (2026-12-22)
+
+
+### Features
+
+* refresh personal subscription usage from run heartbeats ([#58360](https://github.com/okou-ai/okou/issues/58360)) ([2add2c6](https://github.com/okou-ai/okou/commit/2add2c6fc8093a119b5a26d9998e97cf2f61441e))
+
+
+### Performance Improvements
+
+* **runner:** reclaim temporary shared memory files before sandbox reuse ([#58451](https://github.com/okou-ai/okou/issues/58451)) ([35b1e38](https://github.com/okou-ai/okou/commit/35b1e386d560f99a016be6c119d9f5eed68921df))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.281.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.281.1...runner-rs-v0.281.2) (2026-12-22)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.281.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.281.0...runner-rs-v0.281.1) (2026-12-22)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.281.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.280.0...runner-rs-v0.281.0) (2026-12-22)
 
 

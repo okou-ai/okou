@@ -91,8 +91,8 @@
         "blurComposer": "Quitar el foco del editor",
         "changeIcon": "Cambiar icono",
         "clearIcon": "Quitar icono",
-        "collapseProject": "Contraer Project",
-        "expandProject": "Expandir Project",
+        "collapseProject": "Contraer proyecto",
+        "expandProject": "Expandir proyecto",
         "newChat": "Nuevo chat",
         "nextThread": "Siguiente hilo",
         "openFirstThread": "Abrir primer hilo",
@@ -224,7 +224,7 @@
       "loading": "Cargando artefactos"
     },
     "customDomain": {
-      "addressHint": "Choose the full address used when you share this website.",
+      "addressHint": "Elige la dirección completa que usarás para compartir este sitio web.",
       "automaticHint": "Confirma el TXT de propiedad y el CNAME del sitio en tu proveedor DNS. HTTPS se configura automáticamente. Después, vuelve y haz clic en Verificar.",
       "backgroundHint": "Puedes cerrar esta ventana. La verificación continuará en segundo plano.",
       "checkFailed": "Requiere atención",
@@ -233,50 +233,50 @@
       "checkPending": "En espera",
       "checks": {
         "certificate": "HTTPS",
-        "dns": "DNS connection",
-        "ownership": "Ownership",
+        "dns": "Conexión DNS",
+        "ownership": "Propiedad del dominio",
         "provider": "Activación del dominio",
         "route": "Enrutamiento del sitio"
       },
       "configureProvider": "Configurar con {{provider}}",
-      "connect": "Connect a domain",
+      "connect": "Conectar un dominio",
       "connecting": "Conectando el dominio",
       "connection": "Conexión del dominio",
-      "continue": "Continue",
-      "copyFailed": "Could not copy. Select the value to copy it.",
+      "continue": "Continuar",
+      "copyFailed": "No se pudo copiar. Selecciona el valor y cópialo manualmente.",
       "copyRecordName": "Copiar nombre {{type}} {{name}}",
       "copyRecordValue": "Copiar valor {{type}} {{name}}",
-      "disconnectConfirm": "This domain will be disconnected from this website.",
+      "disconnectConfirm": "Este dominio se desconectará del sitio web.",
       "dnsConfigured": "DNS configurado",
-      "dnsHelp": "Add these records at your DNS provider, then click Verify",
-      "domain": "Domain",
+      "dnsHelp": "Añade estos registros en tu proveedor de DNS y haz clic en «Verificar».",
+      "domain": "Dominio",
       "findingProvider": "Buscando opciones de configuración DNS…",
       "hostnameExample": "www.example.com",
-      "httpsReady": "HTTPS ready",
+      "httpsReady": "HTTPS listo",
       "keepTxtValues": "Conserva los valores TXT existentes con el mismo nombre. Añade cada valor como un registro TXT independiente.",
-      "manage": "Manage {{hostname}}",
+      "manage": "Gestionar {{hostname}}",
       "manualHint": "Copia los registros en tu configuración DNS y vuelve para verificar.",
-      "needsSetup": "Finish setup",
-      "okouUrl": "Okou URL",
+      "needsSetup": "Completar la configuración",
+      "okouUrl": "URL de Okou",
       "openDns": "Abrir DNS de {{provider}}",
-      "ownDomain": "Enter a domain you own",
+      "ownDomain": "Introduce un dominio que te pertenezca",
       "ready": "Dominio listo",
       "recordName": "Nombre",
       "recordValue": "Valor",
-      "remove": "Remove",
-      "removeConfirm": "Your sharing link will return to {{url}}.",
-      "removeHostname": "Remove {{hostname}}",
-      "removeTitle": "Remove custom domain?",
-      "removing": "This domain is disconnected. Click Remove to finish cleaning up its configuration.",
+      "remove": "Quitar",
+      "removeConfirm": "El enlace para compartir volverá a ser {{url}}.",
+      "removeHostname": "Quitar {{hostname}}",
+      "removeTitle": "¿Quitar el dominio personalizado?",
+      "removing": "El dominio ya está desconectado. Haz clic en «Quitar» para eliminar la configuración restante.",
       "setUpDns": "Configura los registros DNS",
       "setupStages": "Pasos para configurar el dominio",
       "timedOut": "Se agotó el tiempo de verificación",
-      "title": "Custom domain",
+      "title": "Dominio personalizado",
       "verificationChecks": "Comprobaciones del dominio",
-      "verify": "Verify",
+      "verify": "Verificar",
       "verifyAgain": "Volver a verificar",
       "verifyFailed": "No se pudo verificar tu dominio. Inténtalo de nuevo.",
-      "yourDomains": "Connected domains"
+      "yourDomains": "Dominios conectados"
     },
     "deletion": {
       "cancel": "Cancelar",
@@ -608,7 +608,7 @@
       "devices": "Dispositivos"
     },
     "connectionKinds": {
-      "desktop": "Desktop",
+      "desktop": "Escritorio",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
@@ -1024,10 +1024,10 @@
       "selectedPlan": "El plan seleccionado",
       "team": {
         "description": "Más capacidad y control de equipo.",
-        "name": "Equipo"
+        "name": "Team"
       },
       "upgrade": "Actualización",
-      "upgradeTo": "Actualizar a {{plan}}",
+      "upgradeTo": "Pasar a {{plan}}",
       "usagePacks": {
         "bonusCredits": "Créditos de bonificación",
         "bonusIncluded": "{{credits}} de bonificación incluidos",
@@ -1125,7 +1125,7 @@
     },
     "sidebar": {
       "description": "Más créditos y ordenadores en la nube",
-      "getPlan": "Obtener {{plan}}",
+      "getPlan": "Pasar a {{plan}}",
       "topUpFrom": "Recargar desde {{amount}}"
     },
     "toasts": {
@@ -1317,17 +1317,17 @@
       "title": "Acción no disponible"
     },
     "agentSuggestions": {
-      "addReason": "Add a reason",
-      "closeFeedback": "Close feedback",
+      "addReason": "Añadir un motivo",
+      "closeFeedback": "Cerrar comentarios",
       "customDirection": "Me gustaría…",
       "customDirectionDescription": "Haz una pregunta o describe lo que te gustaría hacer.",
       "customPlaceholder": "¿Qué tienes en mente?",
       "dismiss": "Descartar",
-      "dismissRecorded": "Suggestion dismissed",
+      "dismissRecorded": "Sugerencia descartada",
       "done": "Listo",
       "doneRecorded": "Anotado, ya está hecho",
       "editDraft": "Preparar un borrador en el chat existente",
-      "editReason": "Edit reason",
+      "editReason": "Editar el motivo",
       "feedbackPrompt": "¿Qué te parece esta sugerencia?",
       "feedLabel": "Actividad",
       "forYou": {
@@ -1347,30 +1347,30 @@
           "title": "Fuentes para ti",
           "whatsNew": "Novedades"
         },
-        "subtitle": "Lo que Okou elige para ti",
+        "subtitle": "Tareas que Okou ha elegido para ti",
         "title": "Para ti"
       },
       "homeCard": {
-        "completeDescription": "Okou traerá aquí lo siguiente cuando haya algo que merezca tu tiempo.",
+        "completeDescription": "Aquí aparecerán las nuevas sugerencias de Okou.",
         "completeTitle": "Todo al día",
         "feedback": "Acciones de sugerencia",
         "reflection": "Descubre cómo te ve Okou"
       },
-      "label": "Sugerencias",
+      "label": "Sugerencia",
       "later": "Más tarde",
       "laterRecorded": "Anotado para más tarde",
       "lessLikeThis": "Menos como esta",
       "lessRecorded": "Verás menos sugerencias de este tipo.",
       "messageSent": "Mensaje enviado",
       "openChat": "Abrir chat",
-      "reasonLabel": "Add a reason (optional)",
-      "saveReason": "Save",
+      "reasonLabel": "Añade un motivo (opcional)",
+      "saveReason": "Guardar",
       "sending": "Enviando…",
       "sendNew": "Enviar a un chat nuevo",
       "sent": "Enviado a un nuevo chat",
       "sentToChat": "Enviado al chat",
       "unavailable": "Esa sugerencia ya no está disponible. Se han actualizado las sugerencias.",
-      "undoFeedback": "Undo",
+      "undoFeedback": "Deshacer",
       "viewSource": "Ver origen",
       "wontDo": "No lo haré",
       "wontDoRecorded": "Anotado, no lo harás"
@@ -1605,16 +1605,16 @@
     },
     "capabilityHome": {
       "back": "Todas las funciones",
-      "capabilities": "Explora las funciones de Okou",
+      "capabilities": "¿Qué puede hacer Okou?",
       "create": {
-        "description": "De tu primera idea a algo listo para compartir.",
-        "documentFormats": "Doc · PDF · Hoja",
+        "description": "Convierte tu idea en algo que puedas compartir.",
+        "documentFormats": "Documento · PDF · Hoja de cálculo",
         "title": "Crear"
       },
-      "explore": "Explorar",
-      "exploreWhatsNew": "Descubre las novedades",
+      "explore": "Ver ejemplos",
+      "exploreWhatsNew": "Ver novedades",
       "research": {
-        "description": "Tráfico, anuncios, productos, temas",
+        "description": "Tráfico web, anuncios, productos y temas",
         "items": {
           "ads": "Explorar creatividades publicitarias",
           "products": "Investigar productos",
@@ -1627,7 +1627,7 @@
         "title": "Investigar"
       },
       "search": {
-        "description": "Clientes, creadores, responsables",
+        "description": "Clientes, creadores y quienes toman decisiones",
         "items": {
           "affiliates": "Programas de afiliación",
           "creators": "Colaboraciones con creadores",
@@ -1637,7 +1637,7 @@
           "speakers": "Ponentes para eventos"
         },
         "prompt": "Ayúdame a encontrar: {{task}}. Pregúntame primero por el objetivo, los criterios y el alcance. Devuelve una selección con detalles relevantes y enlaces a las fuentes.",
-        "title": "Encontrar personas"
+        "title": "Buscar personas"
       },
       "workflow": {
         "advanced": {
@@ -1645,7 +1645,7 @@
           "shortTitle": "Avanzado",
           "title": "Flujos de trabajo avanzados"
         },
-        "description": "Una pequeña configuración. Mucho menos trabajo.",
+        "description": "Configura una vez las tareas repetitivas y deja que se ejecuten solas.",
         "scheduled": {
           "description": "Ejecuta en el momento adecuado.",
           "items": {
@@ -1658,7 +1658,7 @@
           "title": "Tareas programadas"
         },
         "suggestions": "Empieza con una sugerencia y adáptala a ti.",
-        "summary": "Se ejecuta con un horario o un activador",
+        "summary": "Por horario o por evento",
         "triggers": {
           "description": "Empieza cuando ocurra algo.",
           "eventPrompt": "Ayúdame a configurar {{task}} con {{source}}. Flujo: {{event}} → {{action}} → {{result}}. Pregunta por la fuente, los filtros y el destino del resultado. Prepara un borrador del flujo y confirma la configuración antes de activarlo.",
@@ -1723,7 +1723,7 @@
       "emptyPromptCompact": "¿En qué puedo ayudarte?",
       "followupAcceptLabel": "Aceptar",
       "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
+      "followupTouchLabel": "Usar",
       "mentionArtifactHint": "Buscar chats, proyectos y artefactos…",
       "mentionComputersHint": "Buscar chats, proyectos y ordenadores…",
       "message": "Mensaje",
@@ -1767,7 +1767,7 @@
       },
       "temporarilySwitchTo": "Cambiar temporalmente a",
       "thisChatOnly": "Solo este chat",
-      "ultrafastTemporary": "Ultrafast no se puede usar por defecto.",
+      "ultrafastTemporary": "No puedes establecer «Ultrarrápido» como opción predeterminada.",
       "useForFutureChats": "Usar este modelo en futuros chats",
       "useSuggestion": "Usar esta sugerencia",
       "workflows": {
@@ -1807,36 +1807,59 @@
     "documentTitle": "Chat",
     "elicitation": {
       "addAnswer": "Añade otra respuesta",
+      "allowAction": "Permitir siempre «{{action}}»",
       "allowAndContinue": "Permitir y continuar",
+      "allowFile": "Permitir siempre el acceso a este archivo",
+      "allowFiles": "Permitir siempre el acceso a estos archivos",
+      "allowForwardRecipient": "Permitir siempre el reenvío solo a este destinatario",
+      "allowForwardRecipients": "Permitir siempre el reenvío solo a estos destinatarios",
+      "allowInviteRecipient": "Permitir siempre invitar solo a esta persona",
+      "allowInviteRecipients": "Permitir siempre invitar solo a estas personas",
+      "allowOwner": "Permitir siempre el acceso a elementos que pertenecen a esta persona",
+      "allowOwners": "Permitir siempre el acceso a elementos que pertenecen a estas personas",
       "cancelRequest": "Cancelar solicitud",
       "clear": "Borrar respuesta",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decisionApproved": "He aprobado esta solicitud.",
+      "decisionDeclined": "He rechazado esta solicitud.",
       "decline": "Rechazar",
       "declineAnswer": "Rechazar responder",
       "gmail": {
         "allowAnyRecipient": "Permitir siempre para cualquier destinatario",
+        "allowConversation": "Permitir siempre que Okou lea conversaciones de correo",
+        "allowDraft": "Permitir siempre que Okou lea borradores de correo",
+        "allowEmail": "Permitir siempre que Okou lea correos individuales",
+        "allowForward": "Permitir siempre el reenvío a cualquier destinatario",
         "allowOnce": "Permitir una vez",
         "allowRecipient": "Permitir siempre solo para este destinatario",
         "allowRecipients": "Permitir siempre solo para estos destinatarios",
-        "denySend": "No permitir",
+        "allowSearch": "Permitir siempre que Okou busque correos",
+        "createDraft": "Crear borradores de correo",
+        "createFilter": "Crear un filtro",
+        "createLabel": "Crear una etiqueta",
         "name": "Gmail",
         "policyReason": "Tu organización requiere aprobación para que Okou pueda leer estos correos.",
         "readConversation": "Leer una conversación de correo",
+        "readDraft": "Leer un borrador de correo",
         "readEmail": "Leer un correo",
         "reviewRequest": "Revisar esta solicitud de Gmail",
         "searchEmails": "Buscar en tus correos",
-        "sendEmail": "¿Permites que Okou envíe este correo a través de Gmail?"
+        "sendEmail": "¿Permites que Okou envíe este correo a través de Gmail?",
+        "trashConversation": "Mover una conversación de correo a la papelera",
+        "trashEmail": "Mover un correo a la papelera"
       },
-      "grantScope": "Se aplica a todas tus cuentas y chats de este espacio de trabajo y a todas las rutas con este nombre de herramienta.",
-      "grantTitle": "¿Permitir que {{slug}} use {{toolName}}?",
+      "grantAnswered": "Solicitud respondida",
+      "grantScope": "Se aplica a todas las acciones con este nombre en todas tus cuentas y chats de este espacio de trabajo.",
+      "grantScopeSummary": "Todas tus cuentas y chats",
       "loadFailed": "No se pudo cargar esta solicitud.",
       "loading": "Cargando solicitud…",
       "more": "Más opciones",
       "multi": "Puedes elegir varias",
       "nextQuestion": "Siguiente",
       "no": "No",
-      "notifyApproval": "Enviar la aprobación guardada al chat",
-      "notifyRefusal": "Enviar el rechazo guardado al chat",
+      "notifyApproval": "Comunicar a Okou mi aprobación",
+      "notifyRefusal": "Comunicar a Okou mi rechazo",
+      "notifyRefusalFailed": "Se guardó el rechazo, pero no se pudo enviar al chat.",
       "openConversation": "Abrir conversación",
       "previous": "Atrás",
       "selectPlaceholder": "Selecciona una opción",
@@ -1957,7 +1980,7 @@
       "sourcePartsHeading_other": "{{count}} partes citadas de {{description}}"
     },
     "fork": {
-      "action": "Fork",
+      "action": "Crear rama",
       "description": "Iniciar un chat nuevo con esta selección",
       "from": "Rama de {{title}}",
       "fromHere": "Crear rama desde aquí",
@@ -1968,9 +1991,61 @@
       "title": "Reenviar a"
     },
     "gmailAttachment": {
-      "hint": "Elige un archivo guardado y revísalo en el chat antes de enviarlo.",
-      "pick": "Elegir archivo",
-      "title": "Añadir adjunto de Gmail"
+      "approve": "Permitir una vez y continuar",
+      "closed": "Esta solicitud está cerrada.",
+      "connect": "Conecta Gmail para {{email}}. La cuenta seguirá conectada. Solo la próxima ejecución podrá acceder a estos archivos durante un máximo de 24 horas.",
+      "failed": "No se pudo confirmar el envío. Revisa este chat antes de volver a intentarlo.",
+      "review": "Okou descargará estos archivos de Gmail y continuará en este chat. Solo la siguiente ejecución tendrá acceso a las copias privadas, durante un máximo de 24 horas.",
+      "submitted": "Archivos enviados para una sola ejecución.",
+      "title": "¿Leer los adjuntos de Gmail?",
+      "unavailable": "No se pudieron obtener los archivos. Comprueba la cuenta de Gmail, el remitente, los nombres y el tamaño (25 MB en total)."
+    },
+    "gmailTrigger": {
+      "authorize": "Conectar y crear",
+      "create": "Crear activador",
+      "created": "Activador de Gmail creado",
+      "followup": "Se creó el activador de Gmail. Verifica que esté activo y continúa.",
+      "wrongMailbox": "Elige la cuenta de Gmail indicada e inténtalo de nuevo."
+    },
+    "holidayTemplates": {
+      "aurora": {
+        "description": "Gira los espejos para encender los faroles.",
+        "sample": "Crea un juego de espejos para niños. Al encender cada farol, muestra un animal distinto.",
+        "title": "Espejos de aurora"
+      },
+      "booth": {
+        "description": "Convierte cuatro fotos en una tira vintage.",
+        "sample": "Crea un fotomatón de boda para dejar mensajes a los novios y descargar tiras con la fecha.",
+        "title": "Fotomatón navideño"
+      },
+      "cards": "Crear una tarjeta",
+      "fill": "Usar ejemplo",
+      "fireworks": {
+        "description": "Lanza fuegos artificiales con fotos y deseos.",
+        "sample": "Crea una cuenta atrás de Nochevieja en el puerto. A medianoche, muestra las fotos y los deseos del equipo en los fuegos artificiales.",
+        "title": "Fuegos de deseos"
+      },
+      "hint": "¿Qué quieres cambiar?",
+      "open": "Abrir sitio web",
+      "reference": "Crea un sitio web basado en {{title}} ({{url}}).",
+      "request": "Tu petición",
+      "title": "Taller de Navidad",
+      "together": {
+        "description": "Escribid en la nieve y encended el árbol juntos.",
+        "sample": "Crea un paisaje nevado para mi hermana y para mí. Cuando las dos mantengamos pulsado el botón, que se ilumine la casa de nuestra infancia.",
+        "title": "Nieve en pareja"
+      },
+      "train": {
+        "description": "Imprime tu deseo en un billete hacia 2027.",
+        "sample": "Crea un tren de cumpleaños con fotos de un año en cada parada y una carta al llegar.",
+        "title": "El último tren de 2026"
+      },
+      "tree": {
+        "description": "Cuelga fotos en el árbol y añade un mensaje.",
+        "sample": "Cuelga doce fotos de familia en el árbol, una por mes. Muestra un recuerdo breve al tocar cada foto.",
+        "title": "Árbol de estrellas"
+      },
+      "tryIt": "Probar"
     },
     "homePage": {
       "getStarted": {
@@ -2005,28 +2080,28 @@
           "connector": {
             "confirm": "Ver todos los conectores",
             "connected": "Conectado",
-            "description": "Elige uno y {{assistantName}} empieza a trabajar en él.",
+            "description": "Una vez establecida la conexión, {{assistantName}} podrá trabajar con los permisos que le concedas.",
             "notConnected": "Sin conectar",
             "pickerFailed": "No se han podido cargar los conectores.",
             "pickerLoading": "Cargando conectores…",
-            "title": "{{assistantName}} trabaja dentro de las herramientas que ya usas"
+            "title": "Conecta tus herramientas a {{assistantName}}"
           },
           "invite": {
             "confirm": "Invitar al equipo",
             "description": "Invita a tus compañeros a este espacio de trabajo.",
-            "note": "Lo que montaste una vez deja de ser solo tuyo. Quien entró esta mañana puede ejecutarlo esta tarde sin preguntarte cómo funciona.",
-            "title": "Lo que sabe una persona, lo ejecuta todo el equipo"
+            "note": "Tu equipo puede ejecutar los flujos de trabajo que compartas sin tener que configurarlos de nuevo.",
+            "title": "Comparte flujos de trabajo con tu equipo"
           },
           "later": "Más tarde",
           "slack": {
             "confirm": "Añadir a Slack",
             "description": "Añade {{assistantName}} al espacio de Slack de tu equipo.",
-            "note": "Tus compañeros dejan de pasar por ti. Lo piden en el canal y el trabajo vuelve al hilo, donde lo ve todo el mundo.",
-            "title": "Trabaja con {{assistantName}} donde tu equipo ya habla"
+            "note": "Tu equipo puede hacer preguntas en un canal y ver las respuestas en el mismo hilo.",
+            "title": "Trabaja con {{assistantName}} en Slack"
           },
           "workflow": {
             "description": "Convierte un trabajo que repites en un flujo que el equipo puede ejecutar.",
-            "title": "Una buena ejecución se convierte en algo que el equipo conserva"
+            "title": "Automatiza una tarea que tu equipo repite"
           }
         },
         "invite": {
@@ -2081,6 +2156,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Permitir y continuar",
+      "attachmentsFailed": "No se pudieron cargar los archivos adjuntos. Inténtalo de nuevo o abre el mensaje en Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} devuelto",
         "bouncedCount_many": "{{count}} devueltos",
@@ -2146,11 +2223,22 @@
       "bounceShowLess": "Ver menos",
       "cc": "cc",
       "closeDetails": "Cerrar detalles del correo",
+      "connectedAccountNotice": "Si das permiso, {{email}} seguirá conectado a Okou.",
+      "connectForAttachment": "Aún no puedo abrir «{{filename}}». ¿Me das permiso para cargarlo desde Gmail?",
+      "connectForAttachments": "Aún no puedo ver qué archivos hay adjuntos en este correo. ¿Me das permiso para consultarlo en Gmail?",
       "deleted": "Este borrador fue eliminado.",
       "deletedEmail": "Correo electrónico eliminado: {{subject}}",
       "details": "Detalles del correo electrónico",
       "email": "Correo electrónico",
+      "gmailAttachments": "Abre Gmail para ver o descargar los archivos adjuntos.",
+      "gmailRead": "Revisar acceso",
+      "gmailReadRequired": "Google necesita tu aprobación para mostrar este correo.",
       "gmailTimeout": "Gmail tardó demasiado en responder.",
+      "gmailTrash": "Mover a la papelera",
+      "gmailTrashDescription": "Google pedirá confirmación antes de mover cada borrador de Gmail a la papelera. Los demás borradores seleccionados se eliminarán.",
+      "gmailTrashed": "Movido a la papelera",
+      "gmailTrashUnknown": "Comprueba si el borrador está en la papelera de Gmail. No vuelvas a intentarlo.",
+      "loadAttachments": "Cargar archivos adjuntos",
       "loadFailed": "No se pudo cargar el borrador",
       "loadingDetails": "Cargando detalles del correo electrónico",
       "manager": {
@@ -2189,6 +2277,7 @@
         "title": "Correos"
       },
       "needReconnect": "Debes volver a conectar",
+      "noAttachments": "Sin archivos adjuntos",
       "noMessage": "(Sin mensaje)",
       "noRecipient": "Sin destinatario",
       "noSubject": "(Sin asunto)",
@@ -2252,6 +2341,11 @@
     "permissions": {
       "actionDescription": "{{action}} {{permissionName}}",
       "allow": "Permitir",
+      "allowConversation": "Permitir siempre para esta conversación",
+      "allowEmail": "Permitir siempre para este correo",
+      "allowFile": "Permitir siempre para este archivo",
+      "allowRecipient": "Permitir siempre para este destinatario",
+      "allowTool": "Permitir siempre esta herramienta",
       "alreadyAllowed": "Ya está permitido",
       "alreadyDenied": "Ya denegado",
       "checking": "Comprobando el estado de los permisos...",
@@ -2268,7 +2362,9 @@
       "expiresInHours_other": "Caduca en {{count}} horas",
       "loadFailed": "No se pudo cargar el estado de los permisos",
       "memberNotFound": "El miembro del espacio de trabajo no está disponible.",
+      "once": "Una vez",
       "otherEndpoints": "otros endpoints",
+      "scope": "Alcance del permiso",
       "unknown": "Permiso desconocido",
       "updated": "Permisos actualizados",
       "updateFailed": "No se pudieron actualizar los permisos"
@@ -2368,7 +2464,7 @@
         "minutes": "{{range}} min"
       },
       "expandWorkHistory": "Expandir el historial de trabajo",
-      "fastModelName": "{{model}} Fast",
+      "fastModelName": "{{model}} · Rápido",
       "fastModeOff": "Modo rápido desactivado",
       "fastModeOn": "Modo rápido activado",
       "fastModeWillBeOff": "El modo rápido se desactivará",
@@ -2377,6 +2473,7 @@
       "keepGoing": "Sigue",
       "keepGoingAt": "Sigue adelante · {{timestamp}}",
       "modelChangedTo": "Modelo cambiado a {{model}}",
+      "modelWorkedFor": "{{model}} trabajó durante {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artefacto",
       "relatedArtifactCount_many": "{{formattedCount}} artefactos",
       "relatedArtifactCount_other": "{{formattedCount}} artefactos",
@@ -2386,7 +2483,7 @@
       "thinking": {
         "default": "Pensando..."
       },
-      "ultrafastModelName": "{{model}} · Ultrafast",
+      "ultrafastModelName": "{{model}} · Ultrarrápido",
       "viewLogs": "Ver registros de ejecución",
       "workedFor": "Trabajo realizado durante {{duration}}",
       "workingFor": "Trabajando durante {{duration}}"
@@ -2454,11 +2551,11 @@
     },
     "subscriptionReset": {
       "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "Esta solicitud de restablecimiento ya se ha canjeado.",
+      "alreadyRedeemed": "Esta solicitud de restablecimiento ya se ha procesado.",
       "confirm_one": "{{count}} restablecimiento",
       "confirm_many": "{{count}} restablecimientos",
       "confirm_other": "{{count}} restablecimientos",
-      "confirmation": "Restablecer consume un crédito. Solo se envía la solicitud al hacer clic en Restablecer.",
+      "confirmation": "Restablecer el uso consume un crédito de restablecimiento. La solicitud solo se envía al pulsar el botón.",
       "confirmUnknown": "— restablecimientos",
       "credits_one": "Restablecimientos restantes: {{count}}",
       "credits_many": "Restablecimientos restantes: {{count}}",
@@ -2469,14 +2566,14 @@
       "loadFailed": "No se pudo leer el uso de la suscripción.",
       "loading": "Cargando suscripción…",
       "noCredit": "No hay créditos de restablecimiento disponibles.",
-      "nothingToReset": "No hay ninguna ventana de uso agotada que restablecer.",
+      "nothingToReset": "Aún no has alcanzado ningún límite de uso. No hay nada que restablecer.",
       "reconnect": "Vuelve a conectar esta suscripción en Configuración > Modelos.",
       "reset": "Uso restablecido correctamente.",
       "resetting": "Restableciendo…",
-      "title": "Reset card",
+      "title": "Restablecer el uso de la suscripción",
       "unavailable": "Esta suscripción no está disponible en el espacio de trabajo actual.",
       "unknown": "Desconocido",
-      "unsupported": "No se admite el restablecimiento manual; el uso se recupera automáticamente."
+      "unsupported": "El uso se restablece automáticamente. No se puede restablecer de forma manual."
     },
     "taskChips": {
       "colorPlay": "Juego de colores",
@@ -2496,183 +2593,184 @@
         "document": "Documento",
         "image": "Imagen",
         "presentation": "Diapositivas",
-        "visualization": "Visualización",
-        "website": "Sitio web",
+        "visualization": "Gráfico",
+        "website": "Web",
         "workflow": "Flujo de trabajo"
       },
       "visualization": {
         "allCharts": "Todos los gráficos",
-        "back": "Back to visualization options",
+        "back": "Volver a las opciones de gráfico",
         "categories": {
-          "all": "All",
-          "comparison": "Comparison",
-          "composition": "Composition",
-          "distribution": "Distribution",
-          "map": "Maps",
-          "metric": "Metrics",
-          "more": "More",
-          "relationship": "Relationships",
-          "trend": "Trends"
+          "all": "Todos",
+          "comparison": "Comparación",
+          "composition": "Composición",
+          "distribution": "Distribución",
+          "map": "Mapas",
+          "metric": "Métricas",
+          "more": "Más",
+          "relationship": "Relaciones",
+          "trend": "Tendencias"
         },
-        "chartCategories": "Chart categories",
+        "chartCategories": "Categorías de gráficos",
         "charts": {
-          "3d-bar": "3D bar chart",
-          "3d-line": "3D line chart",
-          "3d-scatter": "3D scatter plot",
-          "3d-surface": "3D surface chart",
-          "animated-timeline": "Animated timeline",
-          "area": "Area chart",
-          "bar": "Bar chart",
-          "bar-race": "Bar chart race",
-          "box-plot": "Box plot",
-          "bubble": "Bubble chart",
-          "bullet": "Bullet chart",
-          "calendar-heatmap": "Calendar heatmap",
-          "candlestick": "Candlestick chart",
-          "chord": "Chord diagram",
-          "choropleth-map": "Choropleth map",
-          "comparison-funnel": "Comparison funnel",
-          "diverging-bar": "Diverging bar chart",
-          "donut": "Donut chart",
-          "flowchart": "Flowchart",
-          "funnel": "Funnel chart",
-          "gantt": "Gantt chart",
-          "gauge": "Gauge chart",
-          "geo-scatter": "Geographic scatter plot",
-          "grade-gauge": "Grade gauge",
-          "grouped-bar": "Grouped bar chart",
-          "heatmap": "Heatmap",
-          "histogram": "Histogram",
-          "horizontal-bar": "Horizontal bar chart",
-          "kpi-card": "KPI card",
-          "kpi-sparkline": "KPI card with sparkline",
-          "line": "Line chart",
-          "liquid-fill": "Liquid fill gauge",
-          "lollipop": "Lollipop chart",
-          "nested-donut": "Nested donut chart",
-          "network": "Network graph",
-          "parallel-coordinates": "Parallel coordinates",
-          "percent-stacked-bar": "100% stacked bar chart",
-          "pictorial-bar": "Pictorial bar chart",
-          "pie": "Pie chart",
-          "polar-bar": "Polar bar chart",
-          "progress-ring": "Progress ring",
-          "radar": "Radar chart",
-          "radial-tree": "Radial tree",
-          "ripple-scatter": "Ripple scatter plot",
-          "rose": "Rose chart",
-          "route-map": "Route map",
-          "sankey": "Sankey diagram",
-          "scatter": "Scatter plot",
-          "scatter-trendline": "Scatter plot with trendline",
-          "small-multiples": "Small multiples",
-          "smooth-line": "Smooth line chart",
-          "stacked-area": "Stacked area chart",
-          "stacked-bar": "Stacked bar chart",
-          "step-line": "Step line chart",
-          "strip-plot": "Strip plot",
-          "sunburst": "Sunburst chart",
-          "theme-river": "Theme river",
-          "threshold-line": "Threshold line chart",
-          "tree": "Tree diagram",
-          "treemap": "Treemap",
-          "waterfall": "Waterfall chart",
-          "word-cloud": "Word cloud"
+          "3d-bar": "Gráfico de barras 3D",
+          "3d-line": "Gráfico de líneas 3D",
+          "3d-scatter": "Gráfico de dispersión 3D",
+          "3d-surface": "Gráfico de superficie 3D",
+          "animated-timeline": "Línea de tiempo animada",
+          "area": "Gráfico de áreas",
+          "bar": "Gráfico de barras",
+          "bar-race": "Carrera de barras",
+          "box-plot": "Diagrama de caja y bigotes",
+          "bubble": "Gráfico de burbujas",
+          "bullet": "Gráfico de bala",
+          "calendar-heatmap": "Mapa de calor de calendario",
+          "candlestick": "Gráfico de velas",
+          "chord": "Diagrama de cuerdas",
+          "choropleth-map": "Mapa de coropletas",
+          "comparison-funnel": "Embudo comparativo",
+          "diverging-bar": "Gráfico de barras divergentes",
+          "donut": "Gráfico de anillos",
+          "flowchart": "Diagrama de flujo",
+          "funnel": "Gráfico de embudo",
+          "gantt": "Diagrama de Gantt",
+          "gauge": "Gráfico de indicador",
+          "geo-scatter": "Mapa de dispersión",
+          "grade-gauge": "Indicador por niveles",
+          "grouped-bar": "Gráfico de barras agrupadas",
+          "heatmap": "Mapa de calor",
+          "histogram": "Histograma",
+          "horizontal-bar": "Gráfico de barras horizontales",
+          "kpi-card": "Tarjeta de KPI",
+          "kpi-sparkline": "Tarjeta de KPI con minigráfico",
+          "line": "Gráfico de líneas",
+          "liquid-fill": "Indicador de nivel de líquido",
+          "lollipop": "Gráfico de piruletas",
+          "nested-donut": "Gráfico de anillos concéntricos",
+          "network": "Grafo de red",
+          "parallel-coordinates": "Coordenadas paralelas",
+          "percent-stacked-bar": "Barras apiladas al 100 %",
+          "pictorial-bar": "Gráfico de barras con pictogramas",
+          "pie": "Gráfico circular",
+          "polar-bar": "Gráfico de barras polares",
+          "progress-ring": "Anillo de progreso",
+          "radar": "Gráfico de radar",
+          "radial-tree": "Árbol radial",
+          "ripple-scatter": "Dispersión con efecto de ondas",
+          "rose": "Diagrama de rosa",
+          "route-map": "Mapa de rutas",
+          "sankey": "Diagrama de Sankey",
+          "scatter": "Gráfico de dispersión",
+          "scatter-trendline": "Dispersión con línea de tendencia",
+          "small-multiples": "Gráficos múltiples pequeños",
+          "smooth-line": "Gráfico de curvas suavizadas",
+          "stacked-area": "Gráfico de áreas apiladas",
+          "stacked-bar": "Gráfico de barras apiladas",
+          "step-line": "Gráfico escalonado",
+          "strip-plot": "Gráfico de puntos en franjas",
+          "sunburst": "Gráfico de proyección solar",
+          "theme-river": "Gráfico de río temático",
+          "threshold-line": "Gráfico de líneas con umbral",
+          "tree": "Diagrama de árbol",
+          "treemap": "Mapa de árbol",
+          "waterfall": "Gráfico de cascada",
+          "word-cloud": "Nube de palabras"
         },
-        "chooseAny": "Choose any",
-        "chooseCharts": "Choose charts",
-        "chooseOne": "Choose one",
-        "close": "Close",
-        "description": "Choose only when you have a preference.",
+        "chooseAny": "Puedes elegir varias opciones",
+        "chooseCharts": "Elegir gráficos",
+        "chooseOne": "Elige una opción",
+        "close": "Cerrar",
+        "description": "Elige solo si tienes alguna preferencia.",
         "done": "Listo",
         "featuredCharts": {
-          "bar": "Bar",
-          "donut": "Donut",
-          "line": "Line",
-          "scatter": "Scatter"
+          "bar": "Barras",
+          "donut": "Anillos",
+          "line": "Líneas",
+          "scatter": "Dispersión"
         },
-        "libraryHint": "No chart is selected until you choose it.",
+        "libraryHint": "No hay ningún gráfico seleccionado de forma predeterminada.",
         "libraryResult": "Mostrando {{visible}} / {{total}} tipos de gráfico · Preferencias, no requisitos",
         "messageCharts": "Gráficos",
-        "methodHint": "Choose at least one · Combine as needed",
+        "methodHint": "Elige al menos una opción · Puedes combinar varias",
         "methods": {
-          "data-charts": "Data charts",
-          "diagrams": "Diagrams",
-          "key-numbers": "Key numbers",
-          "maps": "Maps"
+          "data-charts": "Gráficos de datos",
+          "diagrams": "Diagramas",
+          "key-numbers": "Cifras clave",
+          "maps": "Mapas"
         },
-        "more": "More",
-        "noCharts": "No matching charts",
-        "outputFormat": "Output format",
+        "more": "Más",
+        "noCharts": "No se encontraron gráficos",
+        "outputFormat": "Formato de salida",
         "outputs": {
-          "presentation": "Presentation",
-          "report": "Report",
-          "spreadsheet": "Spreadsheet",
-          "website": "Website"
+          "presentation": "Presentación",
+          "report": "Informe",
+          "spreadsheet": "Hoja de cálculo",
+          "website": "Sitio web"
         },
-        "panelLabel": "Opciones de visualización",
-        "preferredCharts": "Preferred charts",
-        "recommendedForData": "Matched to your data",
+        "panelLabel": "Opciones de gráfico",
+        "preferredCharts": "Gráficos preferidos",
+        "recommendedForData": "Según tus datos",
         "recommendedFrom": "Recomendado a partir de {{filename}}",
-        "searchCharts": "Search 62 chart types",
+        "searchCharts": "Buscar gráficos",
         "selectedCount_one": "{{count}} seleccionado",
+        "selectedCount_many": "{{count}} seleccionados",
         "selectedCount_other": "{{count}} seleccionados",
         "summary": "{{output}} · Métodos {{methodCount}} · Gráficos {{chartCount}}",
-        "useWhenSuitable": "Use when suitable",
-        "visualMethods": "Visual methods"
+        "useWhenSuitable": "Usar cuando sea adecuado",
+        "visualMethods": "Tipos de visualización"
       },
       "workflows": {
         "browse": "Explorar workflows",
         "items": {
           "competitors": {
-            "description": "Vigila precios y funciones en las webs de la competencia, guarda los hallazgos en Notion y avisa en Slack.",
-            "prompt": "Ayúdame a configurar este workflow: Monitor de competencia. Revisar periódicamente las páginas de competidores elegidas. Detectar cambios importantes en precios, ofertas o mensajes. Guardar hallazgos y fuentes en Notion y avisar por Slack si se desea. Prepara primero un borrador. Confirma las fuentes, el alcance, el horario y el destino antes de activarlo.",
-            "title": "Detecta cambios de la competencia"
+            "description": "Compara precios, funciones y mensajes con enlaces a las fuentes.",
+            "prompt": "Sigue los cambios relevantes en los precios, las funciones y los mensajes de mis competidores. Guarda en Notion una comparación del antes y el después con enlaces a las fuentes. Antes de empezar, confirma conmigo qué páginas revisar, con qué frecuencia y si quiero recibir alertas en Slack.",
+            "title": "Sigue los cambios de la competencia"
           },
           "inbox": {
-            "description": "Ordena tu bandeja de entrada y redacta las respuestas a los correos que las necesiten.",
-            "prompt": "Ayúdame a configurar este workflow: Ordena Gmail y redacta las respuestas. Leer los mensajes dentro del alcance elegido. Ordenarlos por urgencia y las reglas acordadas. Guardar propuestas de respuesta como borradores de Gmail. Prepara primero un borrador. Confirma las fuentes, el alcance, el horario y el destino antes de activarlo. Las respuestas a emails deben quedar como borradores que revisaré y enviaré personalmente.",
-            "templateTitle": "Ordena Gmail y redacta las respuestas",
-            "title": "Avanza con los emails importantes"
+            "description": "Ordena los correos y prepara borradores para que los revises.",
+            "prompt": "Ordena los correos entrantes de Gmail por urgencia y prepara borradores para los que necesiten respuesta. Yo revisaré y enviaré las respuestas. Antes de activar el flujo, confirma conmigo qué correos incluir y cómo clasificarlos.",
+            "templateTitle": "Organizar Gmail y redactar respuestas",
+            "title": "Prioriza los correos importantes"
           },
           "invoices": {
-            "description": "Archiva en Drive los correos con facturas y registra cada una en una hoja.",
-            "prompt": "Ayúdame a configurar este workflow: Archivar facturas de Gmail en Google Drive. Identificar una factura mediante la etiqueta de Gmail elegida. Archivar el adjunto en la carpeta de Drive acordada. Registrar detalles en Google Sheets si se desea. Prepara primero un borrador. Confirma las fuentes, el alcance, el horario y el destino antes de activarlo.",
+            "description": "Guarda las facturas etiquetadas en Drive y lleva un registro si quieres.",
+            "prompt": "Cuando etiquete un correo como factura en Gmail, archiva la factura en Google Drive. Pregúntame si quiero llevar un registro en Google Sheets. Antes de activarlo, confirma conmigo la etiqueta, la carpeta de destino y cómo nombrar los archivos.",
             "templateTitle": "Archivar facturas de Gmail en Google Drive",
-            "title": "Mantén las facturas organizadas"
+            "title": "Mantén tus facturas en orden"
           },
           "meetings": {
-            "description": "Investiga a las personas que vas a conocer antes de cada evento del calendario.",
-            "prompt": "Ayúdame a configurar este workflow: Investiga tus reuniones en el calendario. Leer participantes y detalles de un nuevo evento. Investigar el contexto profesional y de las empresas. Preparar un informe con fuentes y temas de conversación. Prepara primero un borrador. Confirma las fuentes, el alcance, el horario y el destino antes de activarlo.",
-            "templateTitle": "Investiga tus reuniones en el calendario",
-            "title": "Llega preparado a las reuniones"
+            "description": "Conoce a los participantes y prepara preguntas útiles.",
+            "prompt": "Ayúdame a preparar mis próximas reuniones externas. Investiga a las personas y empresas con las que voy a reunirme, incluye enlaces a las fuentes y sugiere temas de conversación. Confirma conmigo qué calendario y reuniones incluir y cuándo enviar cada resumen.",
+            "templateTitle": "Preparar las reuniones del calendario",
+            "title": "Prepara tus reuniones"
           },
           "metrics": {
-            "description": "Publica cada día en Slack las cifras de visitantes, registros y activación.",
-            "prompt": "Ayúdame a configurar este workflow: Publicar métricas diarias en Slack. Consultar las métricas web y de registro acordadas. Preparar una vista diaria con el periodo claramente indicado. Compartirla en el destino de Slack elegido. Prepara primero un borrador. Confirma las fuentes, el alcance, el horario y el destino antes de activarlo.",
-            "title": "Sigue la marcha de tu negocio"
+            "description": "Visitas, registros y activaciones en un resumen diario.",
+            "prompt": "Prepara un resumen diario en Slack de visitantes, registros y activaciones con mis datos de PostHog. Indica con claridad el periodo del informe. Antes de empezar, confirma conmigo las métricas disponibles, la hora de envío y dónde publicarlo en Slack.",
+            "title": "Métricas diarias en Slack"
           },
           "morning": {
-            "description": "Convierte las novedades de Gmail, Calendar y Notion en un plan diario breve en Slack.",
-            "prompt": "Ayúdame a configurar este workflow: Resumen matinal. Leer emails importantes y reuniones de hoy. Priorizar decisiones, seguimientos y tiempo de concentración. Enviar un breve plan matinal a Slack. Prepara primero un borrador. Confirma las fuentes, el alcance, el horario y el destino antes de activarlo.",
+            "description": "Recibe un resumen de los correos, reuniones y prioridades del día.",
+            "prompt": "Prepara cada mañana un plan breve en Slack con los correos importantes, las reuniones del día, las prioridades y los asuntos pendientes. Antes de activarlo, confirma conmigo las fuentes y la hora de envío por la mañana.",
             "templateTitle": "Resumen matinal",
-            "title": "Empieza el día con un plan claro"
+            "title": "Empieza el día con un plan"
           },
           "recap": {
-            "description": "Comparte un resumen con las decisiones y acciones después de cada reunión.",
-            "prompt": "Ayúdame a configurar este workflow: Recibir resúmenes de reuniones en Slack. Leer una nueva transcripción de reunión. Extraer decisiones, acciones, responsables y fechas indicados. Enviar un resumen breve al destino elegido. Prepara primero un borrador. Confirma las fuentes, el alcance, el horario y el destino antes de activarlo.",
-            "title": "Convierte las reuniones en acciones"
+            "description": "Resume las decisiones, las tareas y sus responsables.",
+            "prompt": "Resume las nuevas transcripciones de Google Meet. Incluye las decisiones, las tareas, sus responsables y las fechas límite. Señala los datos que no se hayan mencionado. Confirma conmigo cada cuánto buscar nuevas notas y dónde enviar el resumen.",
+            "title": "Convierte cada reunión en acciones"
           },
           "reply": {
-            "description": "Sigue una conversación y recibe los puntos clave de cada respuesta y los siguientes pasos.",
-            "prompt": "Ayúdame a configurar este workflow: Seguimiento de respuestas por email. Seguir una conversación y los remitentes acordados. Detectar una nueva respuesta y resumir sus puntos clave. Notificar una vez y preparar un borrador si hace falta. Prepara primero un borrador. Confirma las fuentes, el alcance, el horario y el destino antes de activarlo. Las respuestas a emails deben quedar como borradores que revisaré y enviaré personalmente.",
-            "title": "No te pierdas la respuesta esperada"
+            "description": "Sigue una conversación y recibe un resumen de cada respuesta y de los próximos pasos.",
+            "prompt": "Sigue una conversación de Gmail y avísame una sola vez por cada respuesta nueva de la persona que espero. Resume los puntos clave y los próximos pasos. Si resulta útil, prepara un borrador de seguimiento. Yo enviaré las respuestas. Confirma conmigo qué conversación seguir y dónde avisarme.",
+            "title": "No te pierdas la respuesta que esperas"
           },
           "weekly": {
-            "description": "Resume la actividad de GitHub, Gmail y Calendar en una actualización semanal en Slack.",
-            "prompt": "Ayúdame a configurar este workflow: Resumen semanal personal. Recopilar actividad de las fuentes elegidas. Agrupar logros, decisiones pendientes y seguimientos. Compartir el resumen semanal en el destino de Slack elegido. Prepara primero un borrador. Confirma las fuentes, el alcance, el horario y el destino antes de activarlo.",
+            "description": "Revisa lo completado, las decisiones pendientes y las prioridades de la próxima semana.",
+            "prompt": "Prepara un breve resumen semanal para Slack con logros, decisiones pendientes, asuntos por retomar y próximos compromisos. Usa las fuentes de trabajo que yo elija. Confirma conmigo las fuentes, el día y la hora de envío y el destino en Slack.",
             "templateTitle": "Resumen semanal personal",
-            "title": "Cierra la semana con claridad"
+            "title": "Repasa tu semana"
           }
         }
       }
@@ -2859,6 +2957,10 @@
       "categoryLabel": "Finalidad del sitio",
       "empty": "No hay ejemplos que coincidan",
       "items": {
+        "beauty-mistgallery": {
+          "prompt": "Crea una galería interactiva para mi línea de maquillaje con salas temáticas, la historia de cada tono y fichas de productos.",
+          "title": "Colección de maquillaje"
+        },
         "beauty-riot": {
           "prompt": "Crea un sitio para una marca de moda independiente donde los visitantes descubran las colecciones de temporada, conozcan la historia de la marca y compren piezas de edición limitada.",
           "title": "Marca de moda independiente"
@@ -2879,9 +2981,25 @@
           "prompt": "Crea un sitio para una marca de bebidas con gas donde los clientes descubran tres sabores, elijan el tamaño de la caja y se suscriban a entregas periódicas.",
           "title": "Tienda de bebidas"
         },
+        "consumer-limelight": {
+          "prompt": "Presenta mis nuevas bebidas con gas con latas 3D que se puedan girar, una guía de sabores y los ingredientes principales.",
+          "title": "Bebidas con gas"
+        },
+        "creative-driftwall": {
+          "prompt": "Crea la web de mi agencia de fotografía con un muro de fotos en movimiento, perfiles de fotógrafos y una selección de encargos.",
+          "title": "Agencia de fotografía"
+        },
         "creative-orbit": {
           "prompt": "Crea un portafolio para un estudio creativo con un globo interactivo de proyectos, casos de estudio detallados y una forma clara de que los clientes inicien un proyecto.",
           "title": "Portafolio de estudio"
+        },
+        "creative-tearline": {
+          "prompt": "Presenta mi estudio de diseño con un mosaico de proyectos ampliable, nuestro proceso creativo y paquetes de servicios.",
+          "title": "Estudio de diseño de marca"
+        },
+        "creator-posterfield": {
+          "prompt": "Crea una web para mi pódcast de entrevistas con carteles de episodios que se puedan arrastrar, perfiles de invitados y un reproductor.",
+          "title": "Archivo de pódcast"
         },
         "creator-signature": {
           "prompt": "Crea un sitio para un coach de liderazgo donde los visitantes descubran su filosofía, exploren los programas individuales y reserven una llamada de presentación.",
@@ -2891,13 +3009,29 @@
           "prompt": "Crea un sitio para un museo de ciencia interactivo donde los visitantes descubran las exposiciones y reserven entradas con hora.",
           "title": "Entradas de museo"
         },
+        "culture-stillwater": {
+          "prompt": "Crea una exposición en 3D que permita pasear entre mis cuadros, con comentarios sobre las obras y un catálogo ilustrado.",
+          "title": "Exposición virtual de arte"
+        },
+        "culture-understory": {
+          "prompt": "Convierte la memoria anual de nuestra ONG en una historia que avance al desplazarse por la página, con fotos, testimonios y cifras clave.",
+          "title": "Informe de impacto social"
+        },
         "dot-matrix": {
           "prompt": "Crea un sitio para un estudio de marca que presente sus servicios y permita solicitar una consulta.",
           "title": "Consultoría de marca"
         },
+        "events-bigtop": {
+          "prompt": "Diseña una web para el festival con un escenario interactivo, el cartel de artistas, los horarios por día y los tipos de entrada.",
+          "title": "Festival de música"
+        },
         "events-cobalt": {
           "prompt": "Crea un sitio para un congreso de negocios donde los asistentes descubran a los ponentes, planifiquen su agenda, comparen pases y se inscriban en línea.",
           "title": "Inscripción a congreso"
+        },
+        "events-frieze": {
+          "prompt": "Diseña una invitación divertida para nuestro viaje de equipo con ilustraciones del destino, el plan de cada día y una lista de equipaje.",
+          "title": "Viaje de equipo"
         },
         "frame-stack": {
           "prompt": "Crea un sitio que muestre paso a paso las funciones principales del producto e invite a probarlo gratis.",
@@ -2919,6 +3053,10 @@
           "prompt": "Crea un sitio para una clínica dental boutique que cuente su filosofía, presente sus tratamientos y profesionales y reciba solicitudes de cita.",
           "title": "Clínica dental"
         },
+        "health-nimbus": {
+          "prompt": "Crea una web para mi clínica dental con un paisaje que cambia del día a la noche, los tratamientos y un formulario para pedir cita.",
+          "title": "Cita con el dentista"
+        },
         "hotel-cumulus": {
           "prompt": "Crea un sitio para una casa de vacaciones familiar junto a un lago, donde los huéspedes vean las habitaciones, conozcan a los anfitriones y reserven su estancia directamente.",
           "title": "Casa de vacaciones"
@@ -2927,9 +3065,17 @@
           "prompt": "Crea un sitio para seis apartamentos de diseño gestionados por su anfitrión en Gante, donde los huéspedes vean las habitaciones, conozcan al anfitrión y soliciten una reserva directa.",
           "title": "Apartamentos de diseño"
         },
+        "professional-casefile": {
+          "prompt": "Presenta nuestro despacho de derecho fiscal con las áreas de práctica, los perfiles de los abogados y una selección de artículos.",
+          "title": "Despacho de derecho fiscal"
+        },
         "professional-halftone": {
           "prompt": "Crea un sitio para una consultora de estrategia donde los visitantes lean un ensayo interactivo, conozcan a los socios y reserven una primera consulta.",
           "title": "Consultora de estrategia"
+        },
+        "professional-tessera": {
+          "prompt": "Presenta nuestra consultoría de operaciones con una animación ambientada en una oficina, una autoevaluación y un formulario de consulta.",
+          "title": "Consultoría de operaciones"
         },
         "realestate-axon": {
           "prompt": "Crea un sitio para una promoción de viviendas frente al agua donde los compradores recorran el edificio planta por planta, comparen las viviendas disponibles y soliciten una visita.",
@@ -2938,6 +3084,10 @@
         "restaurant-roundel": {
           "prompt": "Crea un sitio para un restaurante familiar de barrio donde los clientes consulten los platos del día, reserven mesa y pidan comida para llevar.",
           "title": "Reservas de restaurante"
+        },
+        "restaurant-stacker": {
+          "prompt": "Crea una web para mi tienda de bagels con una animación en 3D de la preparación, las especialidades, el horario y las opciones de recogida.",
+          "title": "Tienda de bagels"
         },
         "saas-glassline": {
           "prompt": "Crea un sitio para un asistente de reuniones con IA para equipos pequeños que muestre cómo graba, transcribe y resume reuniones, e invite a empezar una prueba o reservar una demo.",
@@ -3042,11 +3192,10 @@
       "addAccount": "Añadir cuenta",
       "connected": "Conectada",
       "disconnectAccount": "Desconectar cuenta",
-      "disconnectDescription": "Esto desconecta la cuenta de Okou. Los hilos que la usan volverán a la herencia predeterminada. La cuenta del proveedor no se eliminará.",
-      "disconnectDescriptionWithCount": "Esto desconecta la cuenta de Okou. {{value}} hilos volverán a la herencia predeterminada. La cuenta del proveedor no se eliminará.",
-      "disconnectDescriptionWithCount_one": "",
-      "disconnectDescriptionWithCount_many": "",
-      "disconnectDescriptionWithCount_other": "",
+      "disconnectDescription": "Desconectar esta cuenta de Okou no la elimina del servicio. Los chats que la usan pasarán a la cuenta predeterminada si la hay.",
+      "disconnectDescriptionWithCount_one": "Desconectar esta cuenta de Okou no la elimina del servicio. {{count}} chat pasará a la cuenta predeterminada si la hay.",
+      "disconnectDescriptionWithCount_many": "Desconectar esta cuenta de Okou no la elimina del servicio. {{count}} chats pasarán a la cuenta predeterminada si la hay.",
+      "disconnectDescriptionWithCount_other": "Desconectar esta cuenta de Okou no la elimina del servicio. {{count}} chats pasarán a la cuenta predeterminada si la hay.",
       "disconnectTitle": "¿Desconectar {{account}}?",
       "fallbackByMethod": {
         "api": "Clave de API",
@@ -3099,7 +3248,7 @@
       "uninstalling": "Desinstalando..."
     },
     "authorizationWindow": {
-      "description": "Tu identidad está verificada. {{connector}} se abrirá en una ventana nueva. Inicia sesión y autoriza el acceso para terminar.",
+      "description": "{{connector}} se abrirá en una ventana nueva. Inicia sesión y autoriza el acceso para terminar.",
       "open": "Abrir {{connector}}",
       "titleConnect": "Continuar conectando {{connector}}",
       "titleReconnect": "Continuar reconectando {{connector}}"
@@ -3121,9 +3270,9 @@
       "githubLabel": "GitHub",
       "invalidUrl": "URL de devolución de llamada de conector inválida.",
       "linkLabel": "Link",
-      "mercuryAttribution": "Powered by Mercury",
-      "mercuryDisclosure": "Mercury is a fintech company, not an FDIC-insured bank. Banking services provided through Choice Financial Group and Column N.A., Members FDIC.",
-      "mercuryDisclosureLabel": "Mercury banking disclosure",
+      "mercuryAttribution": "Con tecnología de Mercury",
+      "mercuryDisclosure": "Mercury es una empresa de tecnología financiera. No es un banco asegurado por la FDIC. Los servicios bancarios se prestan a través de Choice Financial Group y Column N.A., ambas entidades miembros de la FDIC.",
+      "mercuryDisclosureLabel": "Información sobre los servicios bancarios de Mercury",
       "mercuryLabel": "Mercury",
       "nativeConnectedAs": "Conectado como {{username}}. Volviendo a Okou…",
       "nativeConnectedDescription": "Tu cuenta se ha conectado. Volviendo a Okou…",
@@ -3769,11 +3918,7 @@
         "uninstallTitle": "¿Desinstalar el bot de {{provider}}?"
       },
       "lark": {
-        "guideReference": "Las capturas muestran la consola de Feishu como referencia. Sigue estos pasos en la consola de desarrolladores de Lark.",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Permite las ventanas emergentes para conectar tu cuenta de Lark."
-        }
+        "guideReference": "Las capturas muestran la consola de Feishu como referencia. Sigue estos pasos en la consola de desarrolladores de Lark."
       },
       "telegram": {
         "loadError": "No se pudo cargar la configuración de Telegram.",
@@ -4448,7 +4593,7 @@
         "industry": "Elige tu área",
         "ready": "Tu primera tarea",
         "skills": "Importa tus skills",
-        "sources": "Conecta tu trabajo"
+        "sources": "Conecta una herramienta de trabajo"
       },
       "experience": {
         "copy": "Empieza directamente con Okou o conecta un plan de Codex o Claude Code que ya tengas.",
@@ -4536,7 +4681,7 @@
         "promptTitle": "¿Qué quieres hacer?",
         "readyTitle": "Empieza tu primera tarea",
         "skillsCopy": "¿Tienes skills en {{provider}}? Impórtalas desde tu ordenador o hazlo más adelante.",
-        "skillsTitle": "Importa tus habilidades",
+        "skillsTitle": "Importa tus skills",
         "sourcesCopy": "Conecta una herramienta o salta este paso y hazlo más adelante.",
         "startTask": "Iniciar tarea"
       },
@@ -4699,6 +4844,17 @@
         "title": "Elige un formato (opcional)",
         "tooLong": "Acorta la tarea para elegir otro formato."
       },
+      "passkey": {
+        "added": "Clave de acceso añadida",
+        "addedCopy": "La próxima vez que tengas que verificar tu identidad, podrás usar esta clave.",
+        "copy": "Tu administrador exige que verifiques tu identidad antes de realizar acciones sensibles como conceder acceso. Con una clave de acceso puedes usar Face ID, tu huella digital o el PIN del dispositivo.",
+        "error": "No se pudo configurar la clave de acceso. Inténtalo de nuevo o elige «Más tarde».",
+        "later": "Más tarde",
+        "mobileCopy": "Tu administrador exige verificar tu identidad para acciones sensibles. Con una clave de acceso puedes usar Face ID, tu huella digital o tu PIN.",
+        "privacy": "Tus datos biométricos se quedan en tu dispositivo.",
+        "setup": "Configurar clave de acceso",
+        "title": "Verifica tu identidad con una clave de acceso"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} caracteres (incluidas las instrucciones de salida)",
         "connectorsDescription": "Conecta tus aplicaciones para que Okou entienda mejor tu trabajo.",
@@ -4722,7 +4878,7 @@
             "stayLocalNote": "El chat y las sesiones en la nube no ven los archivos de tu ordenador."
           },
           "codex": {
-            "keepOpen": "Déjala abierta hasta que tus skills aparezcan abajo",
+            "keepOpen": "Mantén Codex abierto hasta que veas tus skills aquí abajo",
             "openApp": "Abre la app de Codex e inicia un {{control}}",
             "openAppNote": "Usa la app en tu ordenador para que pueda leer tus carpetas de skills."
           },
@@ -4744,22 +4900,22 @@
           }
         },
         "hideFullPrompt": "Ocultar prompt completo",
-        "importedCopy": "Importado como workflow de Okou.",
-        "importedCount_one": "1 importada · esperando más",
+        "importedCopy": "Guardada en Okou como flujo de trabajo.",
+        "importedCount_one": "{{count}} importada · esperando más",
         "importedCount_many": "{{count}} importadas · esperando más",
         "importedCount_other": "{{count}} importadas · esperando más",
         "importedLabel": "Skills importadas",
         "importedTitle": "Tus skills ya están en Okou",
-        "loadingResults": "Cargando habilidades importadas…",
+        "loadingResults": "Cargando las skills importadas…",
         "preparing": "Abriendo tu sesión de importación…",
-        "promptCopy": "Lee las skills de tu ordenador y las escribe en Okou.",
+        "promptCopy": "El prompt lee las skills de tu ordenador y las importa en Okou.",
         "promptLabel": "Prompt de importación de skills",
-        "promptTitle": "Ejecuta esto en {{provider}}",
-        "resultsError": "No se pudieron cargar las habilidades importadas.",
+        "promptTitle": "Ejecuta este prompt en {{provider}}",
+        "resultsError": "No se han podido cargar las skills importadas.",
         "showFullPrompt": "Mostrar prompt completo",
         "startError": "No se pudo abrir la sesión de importación.",
-        "title": "Trae tus skills a Okou",
-        "waiting": "Las skills importadas aparecen aquí a medida que llegan."
+        "title": "Importa tus skills en Okou",
+        "waiting": "Aquí verás las skills importadas."
       },
       "slack": {
         "add": "Añadir a Slack",
@@ -4775,7 +4931,7 @@
       },
       "sources": {
         "copy": "Conecta una herramienta para empezar con una tarea de tu trabajo, o salta este paso y conéctala más adelante.",
-        "permissions": "Okou utiliza una pequeña muestra para sugerir tu primera tarea. Tú decides a qué puede acceder Okou y durante cuánto tiempo.",
+        "permissions": "Okou usa una pequeña muestra para sugerir tu primera tarea y, si activas las sugerencias, una tarjeta en «Para ti». Tú eliges a qué puede acceder Okou y por cuánto tiempo.",
         "securityLink": "Cómo protege Okou tus datos",
         "skipDialog": {
           "connect": "Conectar una herramienta",
@@ -5128,60 +5284,60 @@
     }
   },
   "projects": {
-    "back": "Back",
+    "back": "Volver",
     "clearLocalFolder": "Quitar carpeta",
-    "close": "Close",
+    "close": "Cerrar",
     "collapse": "Contraer",
-    "confirmDeleteThreads": "Permanently delete",
-    "create": "Create Project",
+    "confirmDeleteThreads": "Eliminar definitivamente",
+    "create": "Crear proyecto",
     "createAction": "Crear proyecto",
-    "delete": "Delete",
-    "deleteChoiceDescription": "Delete just the Project to keep your threads, or delete it together with its threads.",
-    "deleteProjectAndThreads_one": "Delete project and {{count}} thread",
-    "deleteProjectAndThreads_many": "Delete project and {{count}} threads",
-    "deleteProjectAndThreads_other": "Delete project and {{count}} threads",
-    "deleteProjectOnly": "Delete project only",
-    "deleteThreadsDescription_one": "Permanently delete this Project and {{count}} thread, including archived threads and their histories. Running tasks will stop and linked automations will be paused. This cannot be undone.",
-    "deleteThreadsDescription_many": "Permanently delete this Project and {{count}} threads, including archived threads and their histories. Running tasks will stop and linked automations will be paused. This cannot be undone.",
-    "deleteThreadsDescription_other": "Permanently delete this Project and {{count}} threads, including archived threads and their histories. Running tasks will stop and linked automations will be paused. This cannot be undone.",
-    "deleteThreadsError": "Deletion stopped. Some threads may already be permanently deleted. Check the Project and remaining threads before continuing.",
-    "deleteThreadsTitle": "Delete project and threads?",
-    "deleteTitle": "Delete Project?",
-    "deletingThreads": "Deleting…",
+    "delete": "Eliminar",
+    "deleteChoiceDescription": "Puedes eliminar solo el proyecto y conservar los chats, o eliminar también los chats que contiene.",
+    "deleteProjectAndThreads_one": "Eliminar el proyecto y {{count}} chat",
+    "deleteProjectAndThreads_many": "Eliminar el proyecto y {{count}} chats",
+    "deleteProjectAndThreads_other": "Eliminar el proyecto y {{count}} chats",
+    "deleteProjectOnly": "Eliminar solo el proyecto",
+    "deleteThreadsDescription_one": "Se eliminarán definitivamente este proyecto y {{count}} chat con todo su historial, incluso si está archivado. Se detendrán las tareas en curso y se pausarán las automatizaciones vinculadas. Esta acción no se puede deshacer.",
+    "deleteThreadsDescription_many": "Se eliminarán definitivamente este proyecto y {{count}} chats, incluidos los archivados y todo su historial. Se detendrán las tareas en curso y se pausarán las automatizaciones vinculadas. Esta acción no se puede deshacer.",
+    "deleteThreadsDescription_other": "Se eliminarán definitivamente este proyecto y {{count}} chats, incluidos los archivados y todo su historial. Se detendrán las tareas en curso y se pausarán las automatizaciones vinculadas. Esta acción no se puede deshacer.",
+    "deleteThreadsError": "La eliminación se detuvo. Es posible que algunos chats ya se hayan eliminado definitivamente. Revisa el proyecto y los chats restantes antes de continuar.",
+    "deleteThreadsTitle": "¿Eliminar el proyecto y sus chats?",
+    "deleteTitle": "¿Eliminar el proyecto?",
+    "deletingThreads": "Eliminando…",
     "description": "Agrupa los chats relacionados.",
-    "empty": "No chats here yet",
+    "empty": "Aún no hay chats",
     "expand": "Expandir",
-    "fromChat": "Create a Project from this chat",
+    "fromChat": "Crear un proyecto a partir de este chat",
     "hidePath": "Ocultar ruta",
     "localFolder": "Carpeta local (opcional)",
-    "move": "Move to Project",
-    "moveError": "Could not move chat",
-    "moveTitle": "Move chat",
+    "move": "Mover a un proyecto",
+    "moveError": "No se pudo mover el chat",
+    "moveTitle": "Mover chat",
     "moveTo": "Mover a {{name}}",
-    "name": "Project name",
+    "name": "Nombre del proyecto",
     "new": "Nuevo proyecto",
     "noMatches": "No se encontraron proyectos",
     "noProject": "Sin proyecto",
     "openHome": "Nuevo chat en {{name}}",
-    "options": "Options for {{name}}",
-    "project": "Project",
-    "projects": "Projects",
-    "remove": "Remove from Project",
-    "rename": "Rename",
-    "renameProject": "Rename Project",
-    "save": "Save",
-    "saveError": "Could not save Project",
-    "saving": "Saving…",
-    "search": "Search projects…",
+    "options": "Opciones de «{{name}}»",
+    "project": "Proyecto",
+    "projects": "Proyectos",
+    "remove": "Quitar del proyecto",
+    "rename": "Cambiar nombre",
+    "renameProject": "Cambiar nombre del proyecto",
+    "save": "Guardar",
+    "saveError": "No se pudo guardar el proyecto",
+    "saving": "Guardando…",
+    "search": "Buscar proyectos…",
     "searchLocation": "Buscar proyectos, dispositivos o carpetas",
     "selectFolder": "Seleccionar carpeta",
     "selectNamedFolder": "Seleccionar «{{name}}»",
     "selectProject": "Seleccionar proyecto",
     "showPath": "Mostrar ruta completa",
-    "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
-    "toggle": "Show or hide chats in {{name}}",
-    "unavailable": "Project unavailable",
-    "untitledThread": "Untitled thread"
+    "threadsChanged": "Han cambiado los chats del proyecto. Revisa la lista actualizada y vuelve a confirmar.",
+    "toggle": "Mostrar u ocultar los chats de «{{name}}»",
+    "unavailable": "Proyecto no disponible",
+    "untitledThread": "Chat sin título"
   },
   "queue": {
     "perMonth": "/mes",
@@ -5221,11 +5377,10 @@
     "bannerTitle": "Cómo usar el acceso remoto"
   },
   "remoteControlSetup": {
-    "computerUse": "Computer use",
+    "computerUse": "Control del ordenador",
     "resourceUnavailable": "Esta configuración no está disponible o ya no tienes acceso a ella."
   },
   "remoteDesktop": {
-    "automatic": "Automática",
     "browserRelay": "Relé principal del navegador",
     "clipCopy": "Copiar del equipo remoto",
     "clipDisconnected": "Portapapeles desconectado",
@@ -5265,7 +5420,7 @@
     "resolutionFailed": "No se pudo conectar con la resolución elegida.",
     "resolutionHint": "Al cambiar el límite se volverá a conectar el escritorio.",
     "retry": "Reconectar",
-    "retryAutomatic": "Reconectar con resolución automática",
+    "retry1080p": "Reconectar a 1080p",
     "sent": "Enviado",
     "stats": "Estadísticas de conexión",
     "title": "Escritorio",
@@ -5286,6 +5441,7 @@
     "agentAccess": "Permisos del agente",
     "allowDuration": "Permitir {{duration}}",
     "alwaysAllowed": "Siempre permitido",
+    "androidPhone": "Teléfono Android",
     "applyProfiles": "Aplicar selección",
     "approval": "Acceso a un dispositivo remoto",
     "approvalReason": "Motivo del acceso",
@@ -5366,7 +5522,7 @@
     "updating": "Actualizando…",
     "usage": {
       "browser": "Navegador",
-      "computer": "Computer",
+      "computer": "Ordenador",
       "cpuLabel": "CPU",
       "cpuUsage": "Uso de CPU",
       "direct": "Directa",
@@ -5456,10 +5612,12 @@
         "lowUsage": "Uso de suscripciones: queda menos del 20 %",
         "modelWeeklyLimit": "Límite semanal de {{model}}",
         "resetTimeUnavailable": "Hora de reinicio no disponible",
+        "updated": "Actualizado el {{date}}",
         "usage": "Uso de {{provider}}",
         "usageRemaining": "{{window}} restante de {{provider}}",
         "usageUnavailable": "Uso no disponible",
-        "weeklyLimit": "Límite semanal"
+        "weeklyLimit": "Límite semanal",
+        "weeklyUsageUnavailable": "Uso semanal no disponible"
       },
       "switchAccount": "Cambiar de cuenta",
       "userFallback": "Usuario"
@@ -5665,6 +5823,12 @@
         "codexGroup": "Tu plan de ChatGPT",
         "codexPlans": "Plus, Pro o Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "Cuenta",
+          "plan": "Plan",
+          "remaining": "Disponible",
+          "resets": "Reinicios"
+        },
         "connect": "Conectar",
         "connectAccount": "Conectar cuenta",
         "creditsBalance": "{{value}} créditos de {{provider}}",
@@ -5722,7 +5886,7 @@
         "pro": "Pro",
         "speed": "Velocidad",
         "standard": "Estándar",
-        "ultrafast": "Ultrafast",
+        "ultrafast": "Ultrarrápido",
         "ultrafastUsage": "Consume más de tu cuota de Codex."
       },
       "reset": {
@@ -5763,8 +5927,14 @@
       "description": "Estas herramientas consumen créditos integrados y Okou las usa automáticamente mientras trabaja en tus tareas. Si desactivas una herramienta, Okou no la usará.",
       "disabledForCreation": "{{tool}} está desactivado para ti",
       "imageModel": {
+        "flux": "Fotos de producto y texturas detalladas",
+        "gptImage": "Diseños complejos e instrucciones precisas",
         "label": "Modelo",
-        "saveError": "No se ha guardado tu modelo de imagen."
+        "nanoBanana": "Imágenes de referencia y retoques locales",
+        "qwen": "Textos en chino, carteles y gráficos",
+        "recraft": "Iconos e ilustraciones SVG editables",
+        "saveError": "No se ha guardado tu modelo de imagen.",
+        "seedream": "Retratos realistas y luz natural"
       },
       "loadError": "No se pudieron cargar tus ajustes.",
       "loading": "Cargando tus ajustes…",
@@ -5788,14 +5958,14 @@
         "colorTheme": {
           "description": "Aplica una paleta luminosa y sutil a todas las capas de la interfaz.",
           "options": {
-            "berryBlush": "Berry blush",
-            "blueHorizon": "Blue horizon",
-            "citrusSpark": "Citrus spark",
-            "cottonSky": "Cotton sky",
-            "daydream": "Daydream",
-            "deepLagoon": "Deep lagoon",
+            "berryBlush": "Rosa frambuesa",
+            "blueHorizon": "Horizonte azul",
+            "citrusSpark": "Chispa cítrica",
+            "cottonSky": "Cielo de algodón",
+            "daydream": "Ensueño",
+            "deepLagoon": "Laguna profunda",
             "default": "Predeterminado",
-            "goldenHour": "Golden hour"
+            "goldenHour": "Hora dorada"
           },
           "title": "Tema de color"
         },
@@ -6133,6 +6303,9 @@
         "invitationSent": "Invitación enviada a {{email}}",
         "invitationUnavailable": "Esta invitación ya no está disponible.",
         "left": "Has salido del espacio de trabajo",
+        "logoDecodeFailed": "No se pudo leer la imagen. Comprueba si el archivo está dañado.",
+        "logoRejected": "No se pudo subir la imagen. Vuelve a intentarlo con otra.",
+        "logoUnsupportedType": "Formato de imagen no compatible. Usa PNG, JPEG, GIF o WebP.",
         "memberRemoved": "Eliminado {{email}}",
         "membershipRequestAccepted": "Solicitud de membresía aceptada",
         "membershipRequestRejected": "Solicitud de membresía rechazada",
@@ -6577,8 +6750,11 @@
         "addMessageTitle": "Añadir automatización de Gmail",
         "allInboundMessages": "todos los mensajes entrantes",
         "anyMessageRule": "Cuando llega cualquier mensaje de Gmail",
+        "authorize": "Permitir y continuar",
         "conditionField": "Campo de la condición {{number}}",
         "conditionOperator": "Operador de la condición {{number}}",
+        "confirmMailbox": "Activar para esta bandeja",
+        "connect": "Necesito acceso a Gmail para detectar mensajes que coincidan. Esta cuenta seguirá conectada a Okou.",
         "editLabel": "Editar etiqueta",
         "editMatch": "Editar coincidencia",
         "enterValue": "Introduce un valor",
@@ -6596,6 +6772,7 @@
         "labelNotFound": "No se encontró la etiqueta en la cuenta de Gmail conectada. Revisa el nombre de la etiqueta y la cuenta conectada.",
         "labelPlaceholder": "Soporte",
         "labelSummary": "Etiqueta {{label}}",
+        "mailbox": "¿Qué bandeja de entrada quieres que revise?",
         "messageMatchesRule": "Cuando un mensaje de Gmail coincide con {{summary}}",
         "newMessageDescription": "Ejecuta este flujo de trabajo cuando llegue un correo que coincida.",
         "newMessageTitle": "Nuevo mensaje de Gmail",
@@ -6605,6 +6782,7 @@
           "doesNotContain": "No contiene",
           "is": "Es"
         },
+        "reconnect": "Vuelve a conectar esta cuenta de Gmail para que pueda detectar los mensajes que coincidan.",
         "removeCondition": "Eliminar la condición {{number}}",
         "saveLabel": "Guardar etiqueta",
         "saveMatch": "Guardar coincidencia",
@@ -6615,6 +6793,7 @@
           "doesNotContainAny": "{{field}} no contiene ninguna de {{value}}",
           "threadId": "El ID del hilo es {{value}}"
         },
+        "unavailable": "No puedo acceder a esta bandeja ahora. Comprueba la conexión a Gmail y vuelve a intentarlo.",
         "updateLabelAria": "Actualizar automatización de etiquetas de Gmail",
         "updateMessageAria": "Actualizar automatización de mensajes nuevos de Gmail"
       },
@@ -6715,11 +6894,21 @@
         "frequencyScheduleTitle": "Hora programada",
         "hour": "Hora",
         "last": "Última",
+        "lastTrigger": "Última activación",
         "minute": "Minuto",
         "next": "Siguiente",
         "noRunsYet": "Aún no hay ejecuciones",
         "noUpcomingRun": "No hay próximas ejecuciones",
         "onceOn": "Una vez, el {{date}} a las {{time}}",
+        "outcome": {
+          "cancelled": "Cancelada",
+          "completed": "Completada",
+          "failed": "Error de ejecución",
+          "insufficientCredits": "Omitida por falta de créditos",
+          "queued": "En cola",
+          "rejected": "No se inició",
+          "running": "En ejecución"
+        },
         "repeatEvery": "Cada {{interval}}",
         "repeats": "Repeticiones",
         "runAt": "Ejecutar a las",
@@ -6894,7 +7083,7 @@
     },
     "skillImport": {
       "action": "Importar skills",
-      "description": "Ejecuta este prompt donde están tus skills. Cada una se convierte en un flujo de trabajo privado.",
+      "description": "Ejecuta este prompt en la aplicación donde guardas tus skills. Cada una se convierte en un flujo de trabajo privado.",
       "emptyAction": "Importar desde Claude Code o Codex",
       "providerLabel": "Importar desde",
       "source": {

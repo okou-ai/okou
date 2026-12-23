@@ -8,7 +8,7 @@ import { createSuggestionsPrompt } from "./suggestions";
 import { createWechatThreadPrompt } from "./wechat";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
 import { computed, type Computed } from "ccstate";
-import { performance } from "node:perf_hooks";
+
 import type { AgentRunContextSignals } from "../agent-run-context.signals";
 import {
   launchFrameworkForProviderType,
@@ -29,7 +29,6 @@ import { createTelegramThreadPrompt } from "./telegram";
 import type { PickedThreadInputEvent } from "./types";
 import { createUserPrompt } from "./user";
 import { createWebThreadPrompt } from "./web";
-import { now } from "../../../lib/time";
 
 export interface PreparedRunPrompt {
   readonly runContext: string;
@@ -94,6 +93,7 @@ function createIntegrationPrompts(
         userPromptVariables: {
           message: [
             instruction,
+            source.discoveryWindow,
             source.includeReflection ? buildReflectionInstruction(source) : "",
             `Scheduled occurrence (UTC): ${source.scheduledAt.toISOString()}`,
             permission,
@@ -129,7 +129,6 @@ function createIntegrationPrompts(
     email: createEmailThreadPrompt(
       threadContext.emailContext$,
       featureSwitches$,
-      threadContext.emailMailboxConnections$,
     ),
     agentphone: createAgentPhoneThreadPrompt(
       pickedEvent$,
@@ -242,8 +241,6 @@ export function createPromptAndPackageSignals(
   );
   const prompt$ = computed(async (get): Promise<PreparedRunPrompt> => {
     const contextType = await get(contextType$);
-    const timing = get(threadContext.dispatchTiming$);
-    const joinStartedAt = performance.now();
     const [
       integration,
       continuation,
@@ -265,16 +262,10 @@ export function createPromptAndPackageSignals(
       get(runtimePrompt$),
       get(suggestionsPrompt$),
     ]);
-    timing.recordDuration(
-      "api_dispatch_prepare_prompt_dependency_join",
-      "nested",
-      performance.now() - joinStartedAt,
-      now(),
-    );
+
     if (!integration) {
       throw unavailablePromptContext(contextType);
     }
-    const renderStartedAt = performance.now();
     const combined = mergeRunPrompt([
       agent,
       integration,
@@ -290,12 +281,7 @@ export function createPromptAndPackageSignals(
       contextType,
       workspaceMcpOnly(await get(featureSwitches$)),
     );
-    timing.recordDuration(
-      "api_dispatch_prepare_prompt_render",
-      "nested",
-      performance.now() - renderStartedAt,
-      now(),
-    );
+
     return {
       runContext: prompts.runContext,
       appendedSystemPrompt: prompts.systemPrompt,

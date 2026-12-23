@@ -2,6 +2,8 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:kotlin
 package ai.okou.android.api.generated.remotedevices
 
+import ai.okou.android.api.generated.CanonicalFalse
+import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.CanonicalTrue
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
@@ -90,6 +92,15 @@ data class ComputerStreamGrant(
 @Serializable
 enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
     @SerialName("desktop") DESKTOP,
+    @SerialName("standalone") STANDALONE,
+    @SerialName("android") ANDROID,
+}
+
+@Serializable
+enum class RemoteDeviceDirectoryDevicesItemConnectionsItemHostKind {
+    @SerialName("desktop") DESKTOP,
+    @SerialName("standalone") STANDALONE,
+    @SerialName("android") ANDROID,
 }
 
 @Serializable
@@ -98,9 +109,9 @@ data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
     val `supportsRemoteDesktop`: Boolean? = null,
     val `id`: String,
     val `kind`: RemoteDeviceDirectoryDevicesItemConnectionsItemKind,
+    val `hostKind`: RemoteDeviceDirectoryDevicesItemConnectionsItemHostKind? = null,
     val `displayName`: String,
     val `lastSeenAt`: String?,
-    val `sshDependencyIds`: List<String>,
 )
 
 @Serializable(with = RemoteDeviceDirectoryDevicesItemSharingSerializer::class)
@@ -666,6 +677,228 @@ data class ComputerUseHostStatus(
     val `osVersion`: String,
     val `status`: ComputerUseHostStatusStatus,
     val `lastSeenAt`: String,
+)
+
+@Serializable
+data class NodeTunnelKeysKeysItem(
+    val `kid`: String,
+    val `publicKey`: String,
+)
+
+@Serializable
+data class NodeTunnelKeys(
+    val `keys`: List<NodeTunnelKeysKeysItem>,
+)
+
+@Serializable
+enum class RegisterNodeHostRequestHostKind {
+    @SerialName("desktop") DESKTOP,
+    @SerialName("standalone") STANDALONE,
+    @SerialName("android") ANDROID,
+}
+
+@Serializable
+enum class RegisterNodeHostRequestPermissionsAutomationChromeStatus {
+    @SerialName("unknown") UNKNOWN,
+    @SerialName("granted") GRANTED,
+    @SerialName("denied") DENIED,
+    @SerialName("not_installed") NOT_INSTALLED,
+    @SerialName("not_running") NOT_RUNNING,
+}
+
+@Serializable
+data class RegisterNodeHostRequestPermissionsAutomationChrome(
+    val `status`: RegisterNodeHostRequestPermissionsAutomationChromeStatus,
+    val `updatedAt`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `reason`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+)
+
+@Serializable
+enum class RegisterNodeHostRequestPermissionsAutomationSafariStatus {
+    @SerialName("unknown") UNKNOWN,
+    @SerialName("granted") GRANTED,
+    @SerialName("denied") DENIED,
+    @SerialName("not_installed") NOT_INSTALLED,
+    @SerialName("not_running") NOT_RUNNING,
+}
+
+@Serializable
+data class RegisterNodeHostRequestPermissionsAutomationSafari(
+    val `status`: RegisterNodeHostRequestPermissionsAutomationSafariStatus,
+    val `updatedAt`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `reason`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+)
+
+@Serializable
+data class RegisterNodeHostRequestPermissionsAutomation(
+    val `chrome`: RegisterNodeHostRequestPermissionsAutomationChrome? = null,
+    val `safari`: RegisterNodeHostRequestPermissionsAutomationSafari? = null,
+)
+
+@Serializable
+data class RegisterNodeHostRequestPermissions(
+    val `accessibility`: Boolean,
+    val `screenRecording`: Boolean,
+    val `automation`: RegisterNodeHostRequestPermissionsAutomation? = null,
+)
+
+@Serializable
+data class RegisterNodeHostRequestIrohTransport(
+    val `endpointId`: String,
+    val `endpointProof`: String,
+    val `proofTimestamp`: Long,
+    val `relayUrls`: List<String>? = null,
+    val `directAddrs`: List<String>? = null,
+)
+
+@Serializable
+data class RegisterNodeHostRequest(
+    val `installationId`: String,
+    val `hostKind`: RegisterNodeHostRequestHostKind? = null,
+    val `hostName`: String,
+    val `appVersion`: String,
+    val `osVersion`: String,
+    val `supportedCapabilities`: List<String>? = null,
+    val `permissions`: RegisterNodeHostRequestPermissions,
+    val `irohTransport`: CanonicalOptional<RegisterNodeHostRequestIrohTransport?> =
+        CanonicalOptional.Absent,
+)
+
+@Serializable
+data class NodeHostRegistration(
+    val `connectionGeneration`: Long,
+    val `hostId`: String,
+    val `rendezvous`: CanonicalFalse,
+    val `v3Channel`: String,
+    val `irohRelays`: List<String>? = null,
+    val `irohRelayToken`: String? = null,
+)
+
+@Serializable
+enum class SyncNodeHostStateRequestHostKind {
+    @SerialName("desktop") DESKTOP,
+    @SerialName("standalone") STANDALONE,
+    @SerialName("android") ANDROID,
+}
+
+@Serializable
+enum class SyncNodeHostStateRequestPermissionsAutomationChromeStatus {
+    @SerialName("unknown") UNKNOWN,
+    @SerialName("granted") GRANTED,
+    @SerialName("denied") DENIED,
+    @SerialName("not_installed") NOT_INSTALLED,
+    @SerialName("not_running") NOT_RUNNING,
+}
+
+@Serializable
+data class SyncNodeHostStateRequestPermissionsAutomationChrome(
+    val `status`: SyncNodeHostStateRequestPermissionsAutomationChromeStatus,
+    val `updatedAt`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `reason`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+)
+
+@Serializable
+enum class SyncNodeHostStateRequestPermissionsAutomationSafariStatus {
+    @SerialName("unknown") UNKNOWN,
+    @SerialName("granted") GRANTED,
+    @SerialName("denied") DENIED,
+    @SerialName("not_installed") NOT_INSTALLED,
+    @SerialName("not_running") NOT_RUNNING,
+}
+
+@Serializable
+data class SyncNodeHostStateRequestPermissionsAutomationSafari(
+    val `status`: SyncNodeHostStateRequestPermissionsAutomationSafariStatus,
+    val `updatedAt`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `reason`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+)
+
+@Serializable
+data class SyncNodeHostStateRequestPermissionsAutomation(
+    val `chrome`: SyncNodeHostStateRequestPermissionsAutomationChrome? = null,
+    val `safari`: SyncNodeHostStateRequestPermissionsAutomationSafari? = null,
+)
+
+@Serializable
+data class SyncNodeHostStateRequestPermissions(
+    val `accessibility`: Boolean,
+    val `screenRecording`: Boolean,
+    val `automation`: SyncNodeHostStateRequestPermissionsAutomation? = null,
+)
+
+@Serializable
+data class SyncNodeHostStateRequestIrohTransport(
+    val `endpointId`: String,
+    val `endpointProof`: String,
+    val `proofTimestamp`: Long,
+    val `relayUrls`: List<String>? = null,
+    val `directAddrs`: List<String>? = null,
+)
+
+@Serializable
+data class SyncNodeHostStateRequest(
+    val `installationId`: String? = null,
+    val `hostKind`: SyncNodeHostStateRequestHostKind? = null,
+    val `hostName`: String,
+    val `appVersion`: String,
+    val `osVersion`: String,
+    val `supportedCapabilities`: List<String>? = null,
+    val `permissions`: SyncNodeHostStateRequestPermissions,
+    val `irohTransport`: CanonicalOptional<SyncNodeHostStateRequestIrohTransport?> =
+        CanonicalOptional.Absent,
+    val `connectionGeneration`: Long,
+    val `hostId`: String,
+)
+
+@Serializable
+data class NodeHostState(
+    val `ok`: CanonicalTrue,
+    val `hostId`: String,
+    val `irohRelays`: List<String>? = null,
+    val `irohRelayToken`: String? = null,
+)
+
+@Serializable
+data class NodeHostGenerationRequest(
+    val `connectionGeneration`: Long,
+    val `hostId`: String,
+)
+
+@Serializable
+data class NodeHostRealtimeToken(
+    val `keyName`: String,
+    val `ttl`: Double? = null,
+    val `timestamp`: Double,
+    val `capability`: String,
+    val `clientId`: String? = null,
+    val `nonce`: String,
+    val `mac`: String,
+)
+
+@Serializable
+data class NodeHostV3AccessRequest(
+    val `connectionGeneration`: Long,
+)
+
+@Serializable
+data class NodeHostV3AccessMembersItem(
+    val `memberId`: String,
+    val `control`: Long,
+    val `network`: Long,
+)
+
+@Serializable
+data class NodeHostV3Access(
+    val `control`: Long,
+    val `network`: Long,
+    val `generation`: Long,
+    val `members`: List<NodeHostV3AccessMembersItem>? = null,
+)
+
+@Serializable
+data class NodeHostStopResponse(
+    val `ok`: CanonicalTrue,
+    val `hostId`: String,
 )
 
 @Serializable

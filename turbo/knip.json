@@ -1,6 +1,9 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["scripts/check-db-transactions.mts"],
+  "entry": [
+    "scripts/check-db-transactions.mts",
+    "scripts/check-wait-until.mts"
+  ],
   "workspaces": {
     ".": {
       "ignoreBinaries": ["caddy"],
@@ -37,6 +40,16 @@
       "project": ["src/**/*.ts", "scripts/worker-*.mjs"],
       "ignoreDependencies": ["clerk", "cloudflare"],
       "ignoreBinaries": ["openssl"]
+    },
+    "apps/desktop-browser-extension": {
+      "entry": [
+        "src/worker.js",
+        "src/popup.js",
+        "src/panel.js",
+        "src/offscreen.js",
+        "tests/*.mjs"
+      ],
+      "project": ["src/**/*.js", "tests/**/*.mjs"]
     },
     "apps/platform": {
       "paths": {

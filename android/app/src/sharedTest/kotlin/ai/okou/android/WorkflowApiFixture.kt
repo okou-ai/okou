@@ -7,8 +7,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
@@ -65,6 +68,7 @@ internal class WorkflowApiFixture(
         else
             "Review launch copy and product notes.\nCheck the website, email, and community assets."
     @Volatile var releaseTitle = if (chinese) "发布检查流程" else "Release checklist"
+    @Volatile var releaseFiles: Map<String, String> = emptyMap()
     @Volatile var releaseInCatalog = true
     val sharedTitle = if (chinese) "发布后跟进" else "Release follow-up"
     private val feedbackTitle = if (chinese) "客户反馈汇总" else "Customer feedback"
@@ -120,9 +124,28 @@ internal class WorkflowApiFixture(
                     body["displayName"]?.jsonPrimitive?.content?.let { releaseTitle = it }
                     body["description"]?.jsonPrimitive?.content?.let { releasePurpose = it }
                     body["instruction"]?.jsonPrimitive?.content?.let { instruction = it }
+                    body["files"]?.jsonArray?.let { rows ->
+                        releaseFiles = rows.associate {
+                            val file = it.jsonObject
+                            file.getValue("path").jsonPrimitive.content to
+                                file.getValue("content").jsonPrimitive.content
+                        }
+                    }
                 }
-                jsonResponse(detail(release(), instruction, "[${releaseRules().joinToString()}]"))
+                jsonResponse(
+                    detail(
+                        release(),
+                        instruction,
+                        "[${releaseRules().joinToString()}]",
+                        releaseFiles,
+                        request.method == "GET",
+                    ),
+                )
             }
+            "/api/workflows/$WORKFLOW_SHARED/access" ->
+                jsonResponse(
+                    """{"visibility":"organization","organizationRole":"viewer","canEdit":false,"canManage":false}""",
+                )
             "/api/workflows/$WORKFLOW_SHARED" ->
                 jsonResponse(
                     detail(
@@ -161,6 +184,23 @@ internal class WorkflowApiFixture(
                     checkNotNull(sharedAutomation).copy(enabled = path.endsWith("/enable"))
                 sharedAutomation = confirmed
                 jsonResponse(confirmed.response())
+            }
+            "/api/workflow-automations/rejected-cron" -> {
+                if (request.method != "PATCH") return null
+                jsonResponse(
+                        """{"error":{"code":"BAD_REQUEST","message":"Invalid cron expression"}}""",
+                    )
+                    .setResponseCode(400)
+            }
+            "/api/workflow-automations/first" -> {
+                if (request.method != "DELETE") return null
+                additionalRules = additionalRules.drop(1)
+                MockResponse().setResponseCode(204)
+            }
+            "/api/workflow-automations/second" -> {
+                if (request.method != "DELETE") return null
+                jsonResponse("""{"error":{"code":"CONFLICT","message":"Rule changed"}}""")
+                    .setResponseCode(409)
             }
             "/api/workflow-automations/shared-weekday" -> {
                 val body = request.jsonBody()
@@ -281,11 +321,38 @@ internal class WorkflowApiFixture(
     ) =
         """{"id":"$id","name":"$name","displayName":"$title","description":"$purpose","visibility":"$visibility","ownerUserId":"$owner","createdAt":"$CHAT_DATE","canManage":$manage,"canPublish":$manage,"official":$official,"shadowedBy":null,"importSource":null}"""
 
-    private fun detail(summary: String, instruction: String, automations: String) =
-        summary.dropLast(1) +
-            ""","createdByUserId":"user-a","updatedByUserId":"user-a","updatedAt":"$CHAT_DATE","instruction":${Json.encodeToString(instruction)},"files":null,"recap":null,"fileContents":null,"automations":$automations}"""
+    private fun detail(
+        summary: String,
+        instruction: String,
+        automations: String,
+        files: Map<String, String> = emptyMap(),
+        includeContents: Boolean = true,
+    ): String {
+        val metadata = files.map { (path, content) ->
+            buildJsonObject {
+                put("path", path)
+                put("size", content.encodeToByteArray().size)
+            }
+        }
+        val bodies =
+            if (includeContents)
+                files.map { (path, content) -> mapOf("path" to path, "content" to content) }
+            else null
+        return summary.dropLast(1) +
+            ""","createdByUserId":"user-a","updatedByUserId":"user-a","updatedAt":"$CHAT_DATE","instruction":${Json.encodeToString(instruction)},"files":${Json.encodeToString(metadata)},"recap":null,"fileContents":${Json.encodeToString(bodies)},"automations":$automations}"""
+    }
 
-    private fun schedule(
+    fun useRepeatedHourRules() {
+        fun once(id: String, at: String) =
+            """{"id":"$id","ownerUserId":"user-a","enabled":false,"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"schedule","schedule":{"type":"once","atTime":"$at","timezone":"europe/london"},"scheduleSummary":"Once at 01:15"}"""
+        additionalRules =
+            listOf(
+                once("first", "2030-10-27T00:15:23.456Z"),
+                once("second", "2030-10-27T01:15:23.456Z"),
+            )
+    }
+
+    fun schedule(
         id: String = "weekday",
         enabled: Boolean = active.get(),
         cron: String = "0 9 * * 1-5",

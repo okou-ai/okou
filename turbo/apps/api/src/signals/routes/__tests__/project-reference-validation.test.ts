@@ -25,8 +25,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
@@ -107,7 +105,6 @@ describe("project reference admission through chat send", () => {
       },
     });
     await accept(clerkWebhookClient.post({ body: "{}" }), [200]);
-    await flushWaitUntilForTest();
   }
 
   async function createProject(actor: ApiTestUser, name: string) {
@@ -196,7 +193,6 @@ describe("project reference admission through chat send", () => {
         mockOptionalEnv("RUNNER_DEFAULT_GROUP", runnerGroup);
       }
       context.mocks.ably.publish.mockResolvedValue(undefined);
-      await settleIncludingAbort(flushWaitUntilForTest);
 
       if (runnerGroup !== undefined) {
         for (const envelope of runs.receivedDispatches(runnerGroup)) {
@@ -225,7 +221,6 @@ describe("project reference admission through chat send", () => {
           );
         }
       }
-      await settleIncludingAbort(flushWaitUntilForTest);
     });
 
     return {
@@ -379,7 +374,6 @@ describe("project reference admission through chat send", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
       expect(runs.unobservedDispatches(runnerGroup)).toStrictEqual([]);
 
       await renameProject(actor, projects.bound.id, "Bound at pick");
@@ -686,7 +680,6 @@ describe("project reference admission through chat send", () => {
       },
     });
 
-    await flushWaitUntilForTest();
     const eventsAfter = await readThreadEvents(actor, thread.id);
     expect(eventsAfter).toStrictEqual(eventsBefore);
   });

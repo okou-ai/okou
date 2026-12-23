@@ -11,6 +11,11 @@ private func registeredHostResponse(generation: Int = 1) -> JSONValue {
   ])
 }
 
+private let hostGeneration: JSONValue = .object([
+  "hostId": .string("00000000-0000-0000-0000-000000000001"),
+  "connectionGeneration": .number(1),
+])
+
 private final class RequestCount: @unchecked Sendable {
   private let lock = NSLock()
   private var count = 0
@@ -261,10 +266,11 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     defer { session.invalidateAndCancel() }
     URLProtocolFixture.boundary.set { connection in
       let path = connection.request.url!.path
-      if path.hasSuffix("/hosts/register") {
+      if path.hasSuffix("/node-tunnel/v3/register") {
         pending.hold(connection)
         received.fulfill()
-      } else if path.hasSuffix("/stop") {
+      } else if path == "/api/node-tunnel/v3/unregister" {
+        XCTAssertEqual(connection.body, hostGeneration)
         XCTAssertFalse(finished.value)
         XCTAssertEqual(
           connection.request.value(forHTTPHeaderField: "Authorization"), "Bearer clerk-session")
@@ -314,11 +320,11 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       let path = connection.request.url!.path
       XCTAssertEqual(
         connection.request.value(forHTTPHeaderField: "Authorization"), "Bearer clerk-session")
-      if path.hasSuffix("/hosts/register") {
+      if path.hasSuffix("/node-tunnel/v3/register") {
         connection.reply(registeredHostResponse())
       } else if path.hasSuffix("/state") {
         connection.reply(upgradeRequiredResponse(minimum: "1.6.0"), status: 426)
-      } else if path.hasSuffix("/stop") {
+      } else if path == "/api/node-tunnel/v3/unregister" {
         stopped.fulfill()
         connection.reply(.object([:]))
       } else {
@@ -356,7 +362,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let started = ContinuousClock.now
     do {
       _ = try await api.request(
-        ApiRoutes.computerUseHostState(hostId: "host"), token: "host-token",
+        ApiRoutes.nodeV3State, token: "host-token",
         body: .object([:]), timeout: 0.15)
       XCTFail("An unfinished state request must reach its total request deadline")
     } catch let error as DesktopFailure {
@@ -414,7 +420,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       baseURL: URL(string: "https://api.example.test")!, version: "0.49.71", session: session,
       now: { started.advanced(by: .seconds(expired && timedOut.value ? 30 : 0)) })
     let trace = APIRequestTrace()
-    let route = ApiRoutes.computerUseHostState(hostId: "host")
+    let route = ApiRoutes.nodeV3State
     do {
       if authenticated {
         _ = try await api.authenticatedRequest(
@@ -433,7 +439,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       XCTAssertEqual(error.code, "network_error")
       XCTAssertEqual(
         error.message,
-        "Desktop API request timed out (POST /api/computer-use/hosts/host/state)")
+        "Desktop API request timed out (POST /api/node-tunnel/v3/state)")
     } catch let error as URLError {
       XCTAssertFalse(expired, "An exhausted total budget must explain the native timeout")
       XCTAssertEqual(error.code, .timedOut)
@@ -466,7 +472,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let trace = APIRequestTrace()
     do {
       _ = try await api.request(
-        ApiRoutes.computerUseHostState(hostId: "host"), token: "host-token",
+        ApiRoutes.nodeV3State, token: "host-token",
         body: .object([:]), timeout: 0, trace: trace)
       XCTFail("An exhausted budget must fail without waiting for transport")
     } catch let error as DesktopFailure {
@@ -493,7 +499,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         baseURL: URL(string: "https://api.example.test")!, version: "0.49.71", session: session)
       let trace = APIRequestTrace()
       let request = Task {
-        let route = ApiRoutes.computerUseHostState(hostId: "host")
+        let route = ApiRoutes.nodeV3State
         if authenticated {
           return try await api.authenticatedRequest(
             route, body: .object([:]), timeout: 30, trace: trace,
@@ -601,7 +607,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let api = APIClient(
       baseURL: URL(string: "https://api.example.test")!, version: "0.50.0", session: session)
     let response = try await api.authenticatedRequest(
-      ApiRoutes.computerUseHostState(hostId: "host"),
+      ApiRoutes.nodeV3State,
       body: result, timeout: 1,
       tokenProvider: { force in force ? "fresh-session" : "cached-session" })
     XCTAssertEqual(response.status, 200)
@@ -633,7 +639,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let trace = APIRequestTrace()
     do {
       _ = try await api.authenticatedRequest(
-        ApiRoutes.computerUseHostState(hostId: "host"), body: .object([:]),
+        ApiRoutes.nodeV3State, body: .object([:]),
         timeout: 1, trace: trace,
         tokenProvider: { force in
           if force {
@@ -654,7 +660,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       diagnostics.finish(outcome: .stopped)
     }
     await fulfillment(of: [refreshing], timeout: 1)
-    let events = try collector.events()
+    let events = try await collector.events(expectedCount: 2)
     XCTAssertEqual(events.compactMap { $0["level"].string }, ["info", "info"])
   }
 
@@ -683,14 +689,14 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let trace = APIRequestTrace()
     do {
       _ = try await api.authenticatedRequest(
-        ApiRoutes.computerUseHostState(hostId: "host"), body: .object([:]),
+        ApiRoutes.nodeV3State, body: .object([:]),
         timeout: 0.15, trace: trace,
         tokenProvider: { force in force ? "refreshed-session" : "session" })
       XCTFail("The total operation must expire while its HTTP request is pending")
     } catch let error as DesktopFailure {
       XCTAssertEqual(error.code, "network_error")
       XCTAssertEqual(error.message,
-        "Desktop API request timed out (POST /api/computer-use/hosts/host/state)")
+        "Desktop API request timed out (POST /api/node-tunnel/v3/state)")
       let operation = await trace.snapshot()
       var diagnostics = HostRequestDiagnostics()
       diagnostics.failed(
@@ -706,7 +712,8 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(
       operation.authentication.map(\.phase),
       refreshesToken ? [.tokenLookup, .tokenRefresh] : [.tokenLookup])
-    let failed = try XCTUnwrap(collector.events().first)
+    let events = try await collector.events(expectedCount: 1)
+    let failed = try XCTUnwrap(events.first)
     let context = failed["contexts"]["hostRequest"]["firstFailure"]["operation"]
     XCTAssertEqual(context["budgetScope"].string, "operation")
     XCTAssertEqual(context["phaseTimings"].array?.first?["phase"].string, "token_lookup")
@@ -729,7 +736,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let trace = APIRequestTrace()
     do {
       _ = try await api.authenticatedRequest(
-        ApiRoutes.computerUseHostRegister, body: .object([:]), timeout: 0.05, trace: trace,
+        ApiRoutes.nodeV3Register, body: .object([:]), timeout: 0.05, trace: trace,
         tokenProvider: { _ in
           try await Task.sleep(for: .seconds(10))
           return "session"
@@ -783,7 +790,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let session = URLSession(configuration: configuration)
     defer { session.invalidateAndCancel() }
     URLProtocolFixture.boundary.set { connection in
-      XCTAssertTrue(connection.request.url!.path.hasSuffix("/hosts/register"))
+      XCTAssertTrue(connection.request.url!.path.hasSuffix("/node-tunnel/v3/register"))
       connection.reply(.object([:]), status: 404)
     }
     let runtime = HostRuntime(
@@ -835,7 +842,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         connection.reply(registeredHostResponse())
       } else if path.hasSuffix("/state") {
         connection.reply(stateResponse())
-      } else if path.hasSuffix("/stop") {
+      } else if path == "/api/node-tunnel/v3/unregister" {
         XCTAssertTrue(recorder.processes.first?.didCloseInput == true)
         connection.reply(.object([:]))
       } else {
@@ -867,10 +874,13 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         pending.hold(connection)
         registering.fulfill()
       } else if path.hasSuffix("/state") {
-        XCTAssertEqual(connection.body["permissions"]["accessibility"], .bool(true))
+        let body = connection.body
+        XCTAssertEqual(body["permissions"]["accessibility"], .bool(true))
+        XCTAssertEqual(body["hostId"], hostGeneration["hostId"])
+        XCTAssertEqual(body["connectionGeneration"], hostGeneration["connectionGeneration"])
         connection.reply(stateResponse())
         synchronized.fulfill()
-      } else if path.hasSuffix("/stop") {
+      } else if path == "/api/node-tunnel/v3/unregister" {
         connection.reply(.object([:]))
       } else {
         XCTFail("Unexpected request: \(path)")
@@ -901,7 +911,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
           id: "mac", displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
           connections: [
             .init(id: "00000000-0000-0000-0000-000000000001", kind: .desktop,
-                  displayName: "Mac", lastSeenAt: nil, sshDependencyIds: [])
+                  displayName: "Mac", lastSeenAt: nil)
           ],
           services: [
             .init(service: .exec, action: .allow, expiresAt: nil),
@@ -913,7 +923,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(connection.body, .object(["service": .string("control"), "action": .string("deny")]))
         saved.finish()
         connection.replyData(Data(), status: 204)
-      } else if path.hasSuffix("/stop") {
+      } else if path == "/api/node-tunnel/v3/unregister" {
         connection.reply(.object([:]))
       } else {
         XCTFail("Unexpected request: \(path)")
@@ -946,7 +956,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
           id: "mac", displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
           connections: [
             .init(id: "00000000-0000-0000-0000-000000000001", kind: .desktop,
-                  displayName: "Mac", lastSeenAt: nil, sshDependencyIds: [])
+                  displayName: "Mac", lastSeenAt: nil)
           ],
           services: [.init(service: .exec, action: writes.value == 0 ? .ask : .allow, expiresAt: nil)])
         connection.replyData(try! JSONEncoder().encode(RemoteDeviceDirectory(devices: [device])), status: 200)
@@ -960,7 +970,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
           "service": .string("control"), "action": .string("allow"), "expiresIn": .string("1h"),
         ]))
         connection.replyData(Data(), status: 204)
-      } else if path.hasSuffix("/stop") {
+      } else if path == "/api/node-tunnel/v3/unregister" {
         connection.reply(.object([:]))
       } else {
         XCTFail("Unexpected request: \(path)")
@@ -1085,7 +1095,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         ]))
         saved.finish()
         connection.replyData(Data(), status: 204)
-      } else if path.hasSuffix("/stop") {
+      } else if path == "/api/node-tunnel/v3/unregister" {
         connection.reply(.object([:]))
       } else {
         XCTFail("Unexpected request: \(path)")
@@ -1148,7 +1158,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
           transitions.notify("readvertised", expectation: readvertised)
         }
         connection.reply(stateResponse())
-      } else if path.hasSuffix("/stop") {
+      } else if path == "/api/node-tunnel/v3/unregister" {
         connection.reply(.object([:]))
       } else {
         XCTFail("Unexpected host request: \(path)")
@@ -1255,7 +1265,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         } else {
           connection.reply(registeredHostResponse())
         }
-      } else if path.hasSuffix("/stop") {
+      } else if path == "/api/node-tunnel/v3/unregister" {
         connection.reply(.object([:]))
       } else {
         XCTFail("Unexpected request: \(path)")
@@ -1285,12 +1295,13 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       let path = connection.request.url!.path
       if path.hasSuffix("/register") {
         connection.reply(registeredHostResponse())
-      } else if path.hasSuffix("/realtime-token") {
+      } else if path == "/api/node-tunnel/v3/realtime-token" {
+        XCTAssertEqual(connection.body, hostGeneration)
         let expected = renewals.next() == 1 ? "cached" : "refreshed"
         XCTAssertEqual(
           connection.request.value(forHTTPHeaderField: "Authorization"), "Bearer \(expected)")
         connection.reply(.object([:]), status: 401)
-      } else if path.hasSuffix("/stop") {
+      } else if path == "/api/node-tunnel/v3/unregister" {
         connection.reply(.object([:]))
       } else {
         XCTFail("Unexpected request: \(path)")
@@ -1376,7 +1387,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
               "message": .string("Node credential is not authorized for this host"),
             ])
           ]), status: 403)
-      } else if path.hasSuffix("/stop") {
+      } else if path == "/api/node-tunnel/v3/unregister" {
         connection.reply(.object([:]))
       } else {
         connection.reply(.object([:]))

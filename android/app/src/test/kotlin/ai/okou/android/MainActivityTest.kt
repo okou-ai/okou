@@ -1,6 +1,8 @@
 package ai.okou.android
 
+import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeAccount
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.preferences.resetApplicationLocale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -43,24 +46,20 @@ class MainActivityTest {
         val auth = app.authentication as TestAuthentication
         compose.runOnIdle { auth.account.value = NativeAccount("other-user", "other@okou.test") }
         compose.openChatListSettings()
-        compose.onNodeWithText("Account and security").performScrollTo().performClick()
+        compose.onNodeWithText("Account and security").performScrollTo()
         compose.onNodeWithText("other@okou.test").assertDoesNotExist()
-        compose.onNodeWithText("Email").assertDoesNotExist()
         val email = "account@example.com"
         compose.runOnIdle { auth.account.value = NativeAccount("user-a", email) }
-        compose.onNodeWithText("Email").assertIsDisplayed()
         assertEquals(
             1,
             compose
-                .onNodeWithText(email)
+                .onAllNodesWithText(email, useUnmergedTree = true)[0]
                 .performScrollTo()
                 .assertIsDisplayed()
                 .textLayoutResult()
                 .lineCount,
         )
         // Sign out is on the Settings home page, in the destructive colour, as on iOS.
-        compose.onNodeWithText("Sign out").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Appearance").assertExists()
         val signOut = compose.onNodeWithText("Sign out")
         signOut.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
@@ -83,8 +82,45 @@ class MainActivityTest {
     }
 
     @Test
+    fun confirmedSignOutOpensTheRemainingAccountsWorkspacePicker() {
+        val app = compose.activity.application as TestOkouApplication
+        val auth = app.authentication as TestAuthentication
+        val current = checkNotNull(auth.state.value.session)
+        val other = testAuthenticationState("user-b", "session-b", workspace = null)
+        compose.runOnIdle {
+            auth.signOutAction = { target ->
+                assertEquals(current, target)
+                auth.state.value = other
+            }
+        }
+        compose.openChatListSettings()
+        compose.onNodeWithText("Sign out").performScrollTo().performClick()
+        compose.onNodeWithText(app.getString(R.string.settings_sign_out_body)).assertIsDisplayed()
+        compose.onNode(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntilExactlyOneExists(hasText("Choose a workspace"), 5_000)
+        compose.onNodeWithText("Account and security").assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.auth_signing_out)).assertDoesNotExist()
+        assertEquals(other.session, auth.state.value.session)
+    }
+
+    @Test
+    fun initializationFailureWithoutASessionOffersRetryInsteadOfSignOut() {
+        val app = compose.activity.application as TestOkouApplication
+        val auth = app.authentication as TestAuthentication
+        compose.runOnIdle { auth.state.value = AuthenticationState(failed = true) }
+        compose.onNodeWithText(app.getString(R.string.auth_unavailable)).assertIsDisplayed()
+        compose.onNodeWithText("Sign out").assertDoesNotExist()
+        compose.runOnIdle {
+            auth.initializeAction = { auth.state.value = testAuthenticationState() }
+        }
+        compose.onNodeWithText(app.getString(UiR.string.okou_retry)).performClick()
+        compose.openChatListSettings()
+        compose.onNodeWithText("Account and security").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w411dp-h731dp-notnight")
-    fun signOutWaitHidesWorkspaceAndFailureRestoresAccountAfterRecreation() {
+    fun signOutWaitHidesWorkspaceAndFailureRestoresSettingsAfterRecreation() {
         val app = compose.activity.application as TestOkouApplication
         val auth = app.authentication as TestAuthentication
         val response = CompletableDeferred<Unit>()
@@ -110,11 +146,11 @@ class MainActivityTest {
 
             response.complete(Unit)
             compose.waitUntilExactlyOneExists(hasText(failed), 5_000)
-            compose.onNodeWithText("Account and security").assertIsDisplayed()
-            compose.onNodeWithText(failed).assertIsDisplayed()
-            compose.onNodeWithText("Sign out of Okou?").assertDoesNotExist()
+            compose.onNodeWithText(failed).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Account and security").performScrollTo().assertIsDisplayed()
+            compose.onAllNodesWithText(email)[0].assertExists()
+            compose.onNodeWithText("Sign out?").assertDoesNotExist()
             compose.onNodeWithText("Appearance").assertExists()
-            compose.onNodeWithText(email).performScrollTo().assertIsDisplayed()
         } finally {
             response.complete(Unit)
         }

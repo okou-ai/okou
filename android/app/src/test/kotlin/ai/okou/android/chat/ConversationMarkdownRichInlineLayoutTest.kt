@@ -1,17 +1,22 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_IN_PROJECT
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.copyTable
 import ai.okou.android.hasTableCopy
+import ai.okou.android.node
+import ai.okou.android.prepareTestApplicationPermissions
+import ai.okou.android.tag
+import ai.okou.android.text
 import ai.okou.android.textLayoutResult
+import ai.okou.android.waitExists
 import ai.okou.android.withKeyboardInput
 import android.content.ClipboardManager
 import android.content.Intent
-import android.os.Build
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.ScrollState
@@ -55,7 +60,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
@@ -87,8 +91,8 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h840dp", application = TestOkouApplication::class)
-class ConversationMarkdownRichInlineLayoutTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     private val notices = mutableListOf<CopyFeedbackNotice>()
 
     @Test
@@ -138,12 +142,12 @@ class ConversationMarkdownRichInlineLayoutTest {
                 Reply(source, links = linkActions { opened += it })
             }
         }
-        compose.onNodeWithText("At 18:30").assertIsDisplayed()
+        text("At 18:30").assertIsDisplayed()
         compose.runOnIdle {
             format = MarkdownTimeFormat(Locale.US, "America/Los_Angeles", "h:mm a")
         }
-        compose.waitUntilExactlyOneExists(hasText("At 10:30 AM"), 5_000)
-        compose.onNodeWithText("At 10:30 AM").performFirstLinkClick()
+        waitExists(hasText("At 10:30 AM"), 5_000)
+        text("At 10:30 AM").performFirstLinkClick()
         assertEquals("https://example.org/", opened.single().webUrl())
     }
 
@@ -151,10 +155,7 @@ class ConversationMarkdownRichInlineLayoutTest {
     @Config(sdk = [32, 35])
     fun clockSettingAndTimeZoneChangesRefreshTheVisibleTimestamp() {
         val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        if (Build.VERSION.SDK_INT == 32) {
-            shadowOf(context)
-                .grantPermissions("${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
-        }
+        prepareTestApplicationPermissions(context)
         val setting = Settings.System.TIME_12_24
         val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
         val previousZone = TimeZone.getDefault()
@@ -169,15 +170,15 @@ class ConversationMarkdownRichInlineLayoutTest {
                     Reply(source)
                 }
             }
-            compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
+            text("18:30", substring = true).assertIsDisplayed()
 
             compose.runOnIdle {
                 TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
                 context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
             }
-            compose.waitUntilExactlyOneExists(hasText("10:30", substring = true), 3_000)
+            waitExists(hasText("10:30", substring = true), 3_000)
             compose.runOnIdle { Settings.System.putString(context.contentResolver, setting, "12") }
-            compose.waitUntilExactlyOneExists(hasText("AM", substring = true), 3_000)
+            waitExists(hasText("AM", substring = true), 3_000)
         } finally {
             Settings.System.putString(context.contentResolver, setting, previousHourCycle)
             TimeZone.setDefault(previousZone)
@@ -191,15 +192,12 @@ class ConversationMarkdownRichInlineLayoutTest {
                 "```\n#fefefe\n```"
         val opened = mutableListOf<ConversationLink>()
         setReply(source, onOpen = { opened += it })
-        val paragraph = compose.onNodeWithText("Color #ffffff", substring = true)
+        val paragraph = text("Color #ffffff", substring = true)
         assertEquals(2, paragraph.textLayoutResult().placeholderRects.filterNotNull().size)
         assertEquals("#123456", paragraph.singleLinkLabel())
         paragraph.performFirstLinkClick()
         assertEquals("https://example.org/", opened.single().webUrl())
-        assertEquals(
-            emptyList<Any>(),
-            compose.onNodeWithText("#fefefe").textLayoutResult().placeholderRects,
-        )
+        assertEquals(emptyList<Any>(), text("#fefefe").textLayoutResult().placeholderRects)
     }
 
     @Test
@@ -252,14 +250,14 @@ class ConversationMarkdownRichInlineLayoutTest {
                 "Visit www.example.net."
         setReply(source, onOpen = { opened += it }, streaming = true)
 
-        compose.onNodeWithText("Email").performFirstLinkClick()
-        compose.onNodeWithText("user@example.org").performFirstLinkClick()
-        compose.onNodeWithText("www.example.org/path!").performFirstLinkClick()
+        text("Email").performFirstLinkClick()
+        text("user@example.org").performFirstLinkClick()
+        text("www.example.org/path!").performFirstLinkClick()
         assertEquals(ConversationLink.Mail("mailto:team@example.org?subject=Hi"), opened[0])
         assertEquals(ConversationLink.Mail("mailto:user@example.org"), opened[1])
         assertEquals("https://www.example.org/path", opened[2].webUrl())
-        compose.onNodeWithText("Bare team@example.org.").assertNoLinks()
-        compose.onNodeWithText("Visit www.example.net.").assertNoLinks()
+        text("Bare team@example.org.").assertNoLinks()
+        text("Visit www.example.net.").assertNoLinks()
     }
 
     @Test
@@ -270,24 +268,24 @@ class ConversationMarkdownRichInlineLayoutTest {
         var source by mutableStateOf("Open $web<br")
         setLightContent { Reply(source, links = linkActions { opened += it }, streaming = true) }
 
-        compose.onNodeWithText("Open $web<br").assertNoLinks()
+        text("Open $web<br").assertNoLinks()
 
         source =
             "Open $web<br>Next line.\n\n" +
                 "www.foo. Then www.example.org<b>now</b>.\n\n" +
                 """<time datetime="bad">$fallback."""
         val promotedWeb = hasText("Open $web\nNext line.")
-        compose.waitUntilExactlyOneExists(promotedWeb, 5_000)
-        compose.onNode(promotedWeb).performFirstLinkClick()
-        val domains = compose.onNodeWithText("www.foo. Then www.example.orgnow.")
+        waitExists(promotedWeb, 5_000)
+        node(promotedWeb).performFirstLinkClick()
+        val domains = text("www.foo. Then www.example.orgnow.")
         assertEquals("www.example.org", domains.singleLinkLabel())
         domains.performFirstLinkClick()
-        compose.onNodeWithText(fallback, substring = true).assertNoLinks()
+        text(fallback, substring = true).assertNoLinks()
 
         source += "</time>"
         val promotedFallback = hasText("$fallback.")
-        compose.waitUntilExactlyOneExists(promotedFallback, 5_000)
-        compose.onNode(promotedFallback).performFirstLinkClick()
+        waitExists(promotedFallback, 5_000)
+        node(promotedFallback).performFirstLinkClick()
         assertEquals(
             listOf("$web/", "https://www.example.org/", "$fallback/"),
             opened.map { it.webUrl() },
@@ -321,20 +319,20 @@ class ConversationMarkdownRichInlineLayoutTest {
             )
         }
 
-        compose.onNodeWithText("$artifact<br").assertIsDisplayed()
+        text("$artifact<br").assertIsDisplayed()
         val artifactCard = hasText(artifactName) and hasClickAction()
-        compose.onNode(artifactCard).assertDoesNotExist()
+        node(artifactCard).assertDoesNotExist()
         source = "$artifact<br>Summary.\n\n$action<b"
-        compose.waitUntilExactlyOneExists(artifactCard, 5_000)
-        compose.onNode(artifactCard).performClick()
-        compose.onNodeWithText("Summary.", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("$action<b").assertIsDisplayed()
-        compose.onNode(hasTestTag("browser-session-card")).assertDoesNotExist()
+        waitExists(artifactCard, 5_000)
+        node(artifactCard).performClick()
+        text("Summary.", substring = true).assertIsDisplayed()
+        text("$action<b").assertIsDisplayed()
+        tag("browser-session-card").assertDoesNotExist()
 
         source += ">Proceed</b>"
         val actionCard = hasTestTag("browser-session-card") and hasClickAction()
-        compose.waitUntilExactlyOneExists(actionCard, 5_000)
-        compose.onNode(actionCard).performClick()
+        waitExists(actionCard, 5_000)
+        node(actionCard).performClick()
         assertEquals(listOf(artifact), openedArtifacts)
         assertTrue(openedLinks.isEmpty())
         assertEquals(
@@ -373,7 +371,7 @@ class ConversationMarkdownRichInlineLayoutTest {
             assertEquals(-1, offsetAtPositioning)
             ready.value = true
         }
-        compose.onNodeWithText("Launch").assertIsDisplayed().assertIsNotFocused()
+        text("Launch").assertIsDisplayed().assertIsNotFocused()
         compose.runOnIdle {
             assertTrue(target.positioned)
             assertEquals(0, offsetAtPositioning)
@@ -401,9 +399,9 @@ class ConversationMarkdownRichInlineLayoutTest {
             }
         }
         val focused = hasTestTag("conversation_find_hit") and isFocused()
-        compose.waitUntilExactlyOneExists(focused, 5_000)
-        compose.onNode(focused).assertIsDisplayed().assertTextEquals(match)
-        compose.onNodeWithText(sibling).assertIsDisplayed()
+        waitExists(focused, 5_000)
+        node(focused).assertIsDisplayed().assertTextEquals(match)
+        text(sibling).assertIsDisplayed()
     }
 
     @Test
@@ -417,7 +415,7 @@ class ConversationMarkdownRichInlineLayoutTest {
                 }
             }
         }
-        compose.waitUntilExactlyOneExists(hasText("Title"), 5_000)
+        waitExists(hasText("Title"), 5_000)
         compose.runOnIdle { assertEquals(listOf(replyHeights.last()), replyHeights) }
     }
 
@@ -427,7 +425,7 @@ class ConversationMarkdownRichInlineLayoutTest {
     fun wrappedConversationLinkShowsOnSurfaceInkOverTheReplyBackground() {
         val onSurface = Color.Blue
         val secondaryContainer = Color.Magenta
-        val text = buildAnnotatedString {
+        val styledText = buildAnnotatedString {
             append("0123456789 ")
             pushStringAnnotation(ConversationLinkAnnotation, "/chats/$CHAT_IN_PROJECT")
             append("设计稿对话")
@@ -443,7 +441,7 @@ class ConversationMarkdownRichInlineLayoutTest {
                     ),
             ) {
                 ConversationLinkText(
-                    text,
+                    styledText,
                     TextStyle(
                         color = Color.Black,
                         fontFamily = OkouMonoFontFamily,
@@ -459,8 +457,8 @@ class ConversationMarkdownRichInlineLayoutTest {
             }
         }
 
-        val node = compose.onNodeWithTag("conversation-link-text")
-        val layout = node.textLayoutResult()
+        val linkNode = tag("conversation-link-text")
+        val layout = linkNode.textLayoutResult()
         val rendered = layout.layoutInput.text
         val link = rendered.getLinkAnnotations(0, rendered.length).single()
         val icon = checkNotNull(layout.placeholderRects.single())
@@ -469,8 +467,8 @@ class ConversationMarkdownRichInlineLayoutTest {
         assertEquals(0, layout.getLineForOffset(link.start + 1))
         assertEquals(1, layout.getLineForOffset(link.end - 1))
 
-        val pixels = node.captureToImage().toPixelMap()
-        fun containsColor(color: Color, xs: IntRange, ys: IntRange) = ys.any { y ->
+        val pixels = linkNode.captureToImage().toPixelMap()
+        fun hasColor(color: Color, xs: IntRange, ys: IntRange) = ys.any { y ->
             xs.any { x -> pixels[x, y] == color }
         }
 
@@ -478,7 +476,7 @@ class ConversationMarkdownRichInlineLayoutTest {
         val secondLine = layout.getLineTop(1).toInt() until layout.getLineBottom(1).toInt()
         assertTrue(
             "Inline icon uses OnSurface",
-            containsColor(onSurface, icon.left.toInt() until icon.right.toInt(), firstLine),
+            hasColor(onSurface, icon.left.toInt() until icon.right.toInt(), firstLine),
         )
         assertEquals(
             "Spacing after the icon shows the reply background",
@@ -487,15 +485,15 @@ class ConversationMarkdownRichInlineLayoutTest {
         )
         assertTrue(
             "First line of the label uses OnSurface",
-            containsColor(onSurface, icon.right.toInt() until pixels.width, firstLine),
+            hasColor(onSurface, icon.right.toInt() until pixels.width, firstLine),
         )
         assertTrue(
             "Wrapped label uses OnSurface",
-            containsColor(onSurface, 0 until pixels.width, secondLine),
+            hasColor(onSurface, 0 until pixels.width, secondLine),
         )
         assertFalse(
             "Resting link has no selected container fill",
-            containsColor(secondaryContainer, 0 until pixels.width, 0 until pixels.height),
+            hasColor(secondaryContainer, 0 until pixels.width, 0 until pixels.height),
         )
     }
 
@@ -600,16 +598,13 @@ class ConversationMarkdownRichInlineLayoutTest {
     }
 
     private fun assertSingleLine(label: String, withIcon: Boolean = false) {
-        val node =
-            compose
-                .onNodeWithText(label, substring = withIcon, useUnmergedTree = true)
-                .assertIsDisplayed()
-        val layout = node.textLayoutResult()
+        val textNode = text(label, substring = withIcon, useUnmergedTree = true).assertIsDisplayed()
+        val layout = textNode.textLayoutResult()
         if (withIcon) assertTrue(label, checkNotNull(layout.placeholderRects.single()).width > 0f)
         assertEquals(label, 1, layout.lineCount)
         assertFalse(label, layout.didOverflowHeight || layout.isLineEllipsized(0))
         // String semantics can rebuild a wider paragraph. Check the rendered line instead.
-        val visible = node.fetchSemanticsNode().boundsInRoot
+        val visible = textNode.fetchSemanticsNode().boundsInRoot
         assertTrue(label, layout.getLineRight(0) <= visible.width + 1f)
         assertEquals(label, layout.size.height.toFloat(), visible.height, 1f)
     }

@@ -9,7 +9,6 @@ import {
   CreateMultipartUploadCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
-  type GetObjectCommandOutput,
   HeadObjectCommand,
   ListMultipartUploadsCommand,
   ListObjectsV2Command,
@@ -20,7 +19,11 @@ import {
 } from "@aws-sdk/client-s3";
 import { FetchHttpHandler } from "@smithy/fetch-http-handler";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import type { R2Bucket } from "@cloudflare/workers-types";
+import type {
+  R2Bucket,
+  ReadableStream as R2ReadableStream,
+  ReadableStreamBYOBReader as R2ByteReader,
+} from "@cloudflare/workers-types";
 import {
   CURRENT_LINK_LAYOUT,
   linkLayoutSegment,
@@ -40,7 +43,7 @@ import {
 import { env, envSingleton, optionalEnv } from "../../lib/env";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { createLazyS3Client } from "../../lib/s3-client";
-import { detach, joinAll, Mechanism, settle } from "../utils";
+import { detach, joinAll, Mechanism, onRejection, settle } from "../utils";
 const S3_DELETE_OBJECTS_LIMIT = 1000;
 
 export interface S3Object {
@@ -218,6 +221,9 @@ function createS3ClientGetter(
         : internalS3Endpoint(),
       credentials: credentials(),
       requestChecksumCalculation: "WHEN_REQUIRED",
+      // Workers' node:http exposes the interim 100 as the final response,
+      // so the SDK never receives the part ETag for uploads of 2 MiB or more.
+      expectContinueHeader: currentRequestRuntime() ? false : undefined,
       requestHandler,
     });
   });
@@ -465,27 +471,14 @@ function boundBucket(client$: Computed<S3Client>, bucket: string) {
   return undefined;
 }
 
-/** Storage operations, including failures and each LIST page. */
-export interface S3ObjectReadCounts {
-  head: number;
-  list: number;
-}
-
 export function listS3Objects(
   bucket: string,
   prefix: string,
-  counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
 ): Computed<Promise<readonly S3Object[]>> {
   const client$ = s3ClientForBucket(bucket);
   return computed(async (get) => {
-    return await listS3ObjectsWithClient(
-      get(client$),
-      bucket,
-      prefix,
-      counts,
-      signal,
-    );
+    return await listS3ObjectsWithClient(get(client$), bucket, prefix, signal);
   });
 }
 
@@ -495,7 +488,6 @@ export const listS3Objects$ = command(
       get(s3ClientForBucket(bucket)),
       bucket,
       prefix,
-      undefined,
       signal,
     );
   },
@@ -512,7 +504,6 @@ export const listHostedDeploymentSizes$ = command(
       get(hostedSitesS3Client$),
       bucket,
       `${deploymentPrefix}/`,
-      undefined,
       signal,
     );
     return new Map(
@@ -527,7 +518,6 @@ async function listS3ObjectsWithClient(
   client: S3Client,
   bucket: string,
   prefix: string,
-  counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
 ): Promise<readonly S3Object[]> {
   const objects: S3Object[] = [];
@@ -535,9 +525,6 @@ async function listS3ObjectsWithClient(
 
   do {
     signal?.throwIfAborted();
-    if (counts) {
-      counts.list += 1;
-    }
     const response = await client.send(
       new ListObjectsV2Command({
         Bucket: bucket,
@@ -802,9 +789,11 @@ async function getObject(
     throw Object.assign(new Error("Object not found"), { name: "NoSuchKey" });
   }
   return {
+    nativeR2: true,
     Body: object.body,
     ContentLength: object.size,
     ETag: object.httpEtag,
+    $metadata: undefined,
   };
 }
 
@@ -993,79 +982,107 @@ function downloadS3BufferWithClient(
 }
 
 async function readS3ObjectBody(
-  response: {
-    readonly Body?: unknown;
-    readonly ContentLength?: number;
-    readonly ETag?: string;
-    readonly $metadata?: GetObjectCommandOutput["$metadata"];
-  },
+  response: Awaited<ReturnType<typeof getObject>>,
   key: string,
   options: DownloadS3BufferOptions,
   signal?: AbortSignal,
 ): Promise<Buffer> {
   const startedAt = performance.now();
   let totalLength = 0;
-  const downloaded = await settle(
-    (async () => {
-      if (!response.Body) {
-        throw new Error("S3 object body is empty");
-      }
-      if (!isAsyncIterableByteStream(response.Body)) {
-        closeS3Body(response.Body);
-        throw new Error("S3 object body is not an async byte stream");
-      }
-      if (signal?.aborted) {
-        closeS3Body(response.Body);
-        signal.throwIfAborted();
-      }
-      if (
-        options.maxBytes !== undefined &&
-        response.ContentLength !== undefined &&
-        response.ContentLength > options.maxBytes
-      ) {
-        closeS3Body(response.Body);
-        throw new S3ObjectSizeLimitError(
-          key,
-          response.ContentLength,
-          options.maxBytes,
-          response.ETag ?? null,
-        );
-      }
-      const chunks: Uint8Array[] = [];
-      for await (const chunk of response.Body) {
-        if (signal?.aborted) {
-          closeS3Body(response.Body);
-          signal.throwIfAborted();
-        }
-        if (!(chunk instanceof Uint8Array)) {
-          closeS3Body(response.Body);
-          throw new Error("S3 object body yielded a non-byte chunk");
-        }
-        totalLength += chunk.length;
-        if (options.maxBytes !== undefined && totalLength > options.maxBytes) {
-          closeS3Body(response.Body);
-          throw new S3ObjectSizeLimitError(
-            key,
-            totalLength,
-            options.maxBytes,
-            response.ETag ?? null,
-          );
-        }
-        chunks.push(chunk);
-      }
-      if (
-        response.ContentLength !== undefined &&
-        totalLength !== response.ContentLength
-      ) {
+  const expected = response.ContentLength;
+
+  function checkSize(size: number) {
+    if (options.maxBytes !== undefined && size > options.maxBytes) {
+      throw new S3ObjectSizeLimitError(
+        key,
+        size,
+        options.maxBytes,
+        response.ETag ?? null,
+      );
+    }
+    if (expected !== undefined && size > expected) {
+      throw new Error(`S3 object body length mismatch for ${key}`);
+    }
+  }
+
+  async function readR2Body(reader: R2ByteReader, size: number) {
+    let bytes = new ArrayBuffer(size);
+    while (totalLength < size) {
+      // Keep partial-read progress even when a later block fails.
+      const length = Math.min(256 * 1024, size - totalLength);
+      const chunk = await reader.readAtLeast(
+        length,
+        new Uint8Array(bytes, totalLength, length),
+      );
+      signal?.throwIfAborted();
+      if (chunk.done) {
         throw new Error(`S3 object body length mismatch for ${key}`);
       }
-      return Buffer.concat(
-        chunks.map((chunk) => {
-          return Buffer.from(chunk);
-        }),
-        totalLength,
-      );
-    })(),
+      // Each BYOB read transfers the entire buffer to the returned view.
+      bytes = chunk.value.buffer;
+      totalLength += chunk.value.byteLength;
+    }
+    // Probe EOF separately so the final read cannot detach the result.
+    const tail = await reader.read(new Uint8Array(1));
+    signal?.throwIfAborted();
+    if (!tail.done) {
+      totalLength += tail.value.byteLength;
+      checkSize(totalLength);
+    }
+    return Buffer.from(bytes);
+  }
+
+  async function readBody() {
+    if (!response.Body) {
+      throw new Error("S3 object body is empty");
+    }
+    if (!isAsyncIterableByteStream(response.Body)) {
+      throw new Error("S3 object body is not an async byte stream");
+    }
+    signal?.throwIfAborted();
+    if (expected !== undefined) {
+      checkSize(expected);
+    }
+    if ("nativeR2" in response) {
+      const reader = response.Body.getReader({ mode: "byob" });
+      // A slow source can leave readAtLeast pending between chunks.
+      const cancel = () => {
+        closeS3Body(reader);
+      };
+      signal?.addEventListener("abort", cancel, { once: true });
+      return readR2Body(reader, response.ContentLength).finally(() => {
+        signal?.removeEventListener("abort", cancel);
+        reader.releaseLock();
+      });
+    }
+
+    const output = expected === undefined ? undefined : Buffer.alloc(expected);
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of response.Body) {
+      signal?.throwIfAborted();
+      if (!(chunk instanceof Uint8Array)) {
+        throw new Error("S3 object body yielded a non-byte chunk");
+      }
+      const offset = totalLength;
+      totalLength += chunk.byteLength;
+      checkSize(totalLength);
+      if (output) {
+        output.set(chunk, offset);
+      } else {
+        chunks.push(chunk);
+      }
+    }
+    if (expected !== undefined && totalLength !== expected) {
+      throw new Error(`S3 object body length mismatch for ${key}`);
+    }
+    return output ?? Buffer.concat(chunks, totalLength);
+  }
+
+  const downloaded = await settle(
+    onRejection(readBody(), () => {
+      closeS3Body(response.Body);
+    }),
+    signal,
   );
   if (!downloaded.ok) {
     options.onFailure?.({
@@ -1155,6 +1172,33 @@ export function s3MetadataHeaders(
   );
 }
 
+interface MultipartDestination {
+  readonly bucket: string;
+  readonly key: string;
+  readonly contentType: string;
+  readonly metadata?: Readonly<Record<string, string>>;
+}
+
+async function startMultipartUpload(
+  client: S3Client,
+  { bucket, key, contentType, metadata }: MultipartDestination,
+  signal?: AbortSignal,
+): Promise<string> {
+  const response = await client.send(
+    new CreateMultipartUploadCommand({
+      Bucket: bucket,
+      Key: key,
+      ContentType: contentType,
+      Metadata: metadata,
+    }),
+    { abortSignal: signal },
+  );
+  if (!response.UploadId) {
+    throw new Error("R2 did not return a multipart upload ID");
+  }
+  return response.UploadId;
+}
+
 export function createMultipartS3Upload(
   bucket: string,
   key: string,
@@ -1171,19 +1215,11 @@ export function createMultipartS3Upload(
         signal,
       ),
     );
-    const response = await client.send(
-      new CreateMultipartUploadCommand({
-        Bucket: bucket,
-        Key: key,
-        ContentType: contentType,
-        Metadata: metadata,
-      }),
-      { abortSignal: signal },
+    return await startMultipartUpload(
+      client,
+      { bucket, key, contentType, metadata },
+      signal,
     );
-    if (!response.UploadId) {
-      throw new Error("R2 did not return a multipart upload ID");
-    }
-    return response.UploadId;
   });
 }
 
@@ -1208,32 +1244,45 @@ export function generatePresignedUploadPartUrl(
   });
 }
 
+interface MultipartLocation {
+  readonly bucket: string;
+  readonly key: string;
+  readonly uploadId: string;
+}
+
+interface MultipartPartInput extends MultipartLocation {
+  readonly partNumber: number;
+  readonly body: Uint8Array;
+}
+
+async function sendMultipartPart(
+  client: S3Client,
+  args: MultipartPartInput,
+  signal?: AbortSignal,
+): Promise<MultipartS3Part> {
+  const result = await client.send(
+    new UploadPartCommand({
+      Bucket: args.bucket,
+      Key: args.key,
+      UploadId: args.uploadId,
+      PartNumber: args.partNumber,
+      Body: args.body,
+    }),
+    { abortSignal: signal },
+  );
+  if (!result.ETag) {
+    throw new Error("R2 did not return a multipart part ETag");
+  }
+  return { partNumber: args.partNumber, etag: result.ETag };
+}
+
 export function uploadMultipartS3Part(
-  args: {
-    readonly bucket: string;
-    readonly key: string;
-    readonly uploadId: string;
-    readonly partNumber: number;
-    readonly body: Uint8Array;
-  },
+  args: MultipartPartInput,
   signal?: AbortSignal,
 ): Computed<Promise<MultipartS3Part>> {
   return computed(async (get): Promise<MultipartS3Part> => {
     const client = get(s3ClientForBucket(args.bucket));
-    const result = await client.send(
-      new UploadPartCommand({
-        Bucket: args.bucket,
-        Key: args.key,
-        UploadId: args.uploadId,
-        PartNumber: args.partNumber,
-        Body: args.body,
-      }),
-      { abortSignal: signal },
-    );
-    if (!result.ETag) {
-      throw new Error("R2 did not return a multipart part ETag");
-    }
-    return { partNumber: args.partNumber, etag: result.ETag };
+    return await sendMultipartPart(client, args, signal);
   });
 }
 
@@ -1296,6 +1345,27 @@ export function tryListMultipartS3Parts(
   });
 }
 
+async function finishMultipartUpload(
+  client: S3Client,
+  { bucket, key, uploadId }: MultipartLocation,
+  parts: readonly MultipartS3Part[],
+  signal?: AbortSignal,
+): Promise<void> {
+  await client.send(
+    new CompleteMultipartUploadCommand({
+      Bucket: bucket,
+      Key: key,
+      UploadId: uploadId,
+      MultipartUpload: {
+        Parts: parts.map((part) => {
+          return { ETag: part.etag, PartNumber: part.partNumber };
+        }),
+      },
+    }),
+    { abortSignal: signal },
+  );
+}
+
 export function completeMultipartS3Upload(
   bucket: string,
   key: string,
@@ -1305,20 +1375,28 @@ export function completeMultipartS3Upload(
 ): Computed<Promise<void>> {
   return computed(async (get): Promise<void> => {
     const client = get(s3ClientForBucket(bucket));
-    await client.send(
-      new CompleteMultipartUploadCommand({
-        Bucket: bucket,
-        Key: key,
-        UploadId: uploadId,
-        MultipartUpload: {
-          Parts: parts.map((part) => {
-            return { ETag: part.etag, PartNumber: part.partNumber };
-          }),
-        },
-      }),
-      { abortSignal: signal },
+    await finishMultipartUpload(
+      client,
+      { bucket, key, uploadId },
+      parts,
+      signal,
     );
   });
+}
+
+async function cancelMultipartUpload(
+  client: S3Client,
+  { bucket, key, uploadId }: MultipartLocation,
+  signal?: AbortSignal,
+): Promise<void> {
+  await client.send(
+    new AbortMultipartUploadCommand({
+      Bucket: bucket,
+      Key: key,
+      UploadId: uploadId,
+    }),
+    { abortSignal: signal },
+  );
 }
 
 export function abortMultipartS3Upload(
@@ -1329,14 +1407,7 @@ export function abortMultipartS3Upload(
 ): Computed<Promise<void>> {
   return computed(async (get): Promise<void> => {
     const client = get(s3ClientForBucket(bucket));
-    await client.send(
-      new AbortMultipartUploadCommand({
-        Bucket: bucket,
-        Key: key,
-        UploadId: uploadId,
-      }),
-      { abortSignal: signal },
-    );
+    await cancelMultipartUpload(client, { bucket, key, uploadId }, signal);
   });
 }
 
@@ -1556,7 +1627,6 @@ function needsDefaultAwsProfileLookup() {
 }
 
 // Each environment fixes the storage bucket, credential identity and cache policy.
-// Keep only the current UTC signing window, with no request or client attached.
 const contentBundleSigning = envSingleton(() => {
   const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
   const privateBucket = bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
@@ -1901,9 +1971,107 @@ async function verifyExistingAttachment(
 
 // Workers derives Content-Length from the body, ignoring the signed header.
 // The SDK's checksum stream can lose the source stream's known length.
-declare const FixedLengthStream: new (
-  size: number,
-) => TransformStream<Uint8Array, Uint8Array>;
+declare const FixedLengthStream: new (size: number) => TransformStream<
+  Uint8Array,
+  Uint8Array
+> & {
+  readonly readable: R2ReadableStream;
+};
+
+/** Preserve the credential check when selecting the native private binding. */
+function privateInputBinding(bucket: string) {
+  if (s3ClientForBucket(bucket) !== privateArtifactsS3Client$) {
+    throw new Error("Invalid private input bucket");
+  }
+  return boundBucket(privateArtifactsS3Client$, bucket);
+}
+
+export interface PrivateInputMultipart {
+  uploadPart(partNumber: number, body: Uint8Array): Promise<MultipartS3Part>;
+  complete(parts: MultipartS3Part[]): Promise<unknown>;
+  abort(): Promise<void>;
+}
+
+/** One provider upload per import. Only the caller owns its part buffers. */
+export const startPrivateInputMultipart$ = command(
+  async (
+    { get },
+    input: MultipartDestination,
+    signal: AbortSignal,
+  ): Promise<PrivateInputMultipart> => {
+    const { bucket, key, contentType, metadata } = input;
+    const binding = privateInputBinding(bucket);
+    if (binding) {
+      // The caller must own the handle before checking for cancellation so it
+      // can abort this upload if the request ended during creation.
+      return await binding.createMultipartUpload(key, {
+        httpMetadata: { contentType },
+        customMetadata: metadata,
+      });
+    }
+    const client = get(privateArtifactsS3Client$);
+    const uploadId = await startMultipartUpload(client, input, signal);
+    const location = { bucket, key, uploadId };
+    return {
+      uploadPart(partNumber, body) {
+        return sendMultipartPart(
+          client,
+          { ...location, partNumber, body },
+          signal,
+        );
+      },
+      complete(parts) {
+        return finishMultipartUpload(client, location, parts, signal);
+      },
+      abort() {
+        // Cancellation of the transfer must not prevent cleanup.
+        return cancelMultipartUpload(
+          client,
+          location,
+          AbortSignal.timeout(15_000),
+        );
+      },
+    };
+  },
+);
+
+export const putPrivateInputStream$ = command(
+  async (
+    { get },
+    args: {
+      readonly bucket: string;
+      readonly key: string;
+      readonly contentType: string;
+      readonly metadata: Readonly<Record<string, string>>;
+      readonly body: ReadableStream<Uint8Array>;
+      readonly size: number;
+    },
+    signal: AbortSignal,
+  ) => {
+    const binding = privateInputBinding(args.bucket);
+    const fixed = new FixedLengthStream(args.size);
+    const body = args.body.pipeThrough(fixed, { signal });
+    if (binding) {
+      await binding.put(args.key, fixed.readable, {
+        customMetadata: args.metadata,
+        httpMetadata: { contentType: args.contentType },
+      });
+      signal.throwIfAborted();
+      return;
+    }
+    await get(privateStreamWriter$).send(
+      new PutObjectCommand({
+        Bucket: args.bucket,
+        Key: args.key,
+        Body: body,
+        ContentLength: args.size,
+        ContentType: args.contentType,
+        Metadata: args.metadata,
+      }),
+      { abortSignal: signal },
+    );
+  },
+);
 
 export const streamPrivateAttachment$ = command(
   async ({ get }, args: AttachmentTransfer, signal: AbortSignal) => {
@@ -2328,13 +2496,9 @@ export function isS3NotFoundError(error: unknown): boolean {
 export function s3ObjectHead(
   bucket: string,
   key: string,
-  counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
 ): Computed<Promise<S3ObjectHead>> {
   return computed(async (get): Promise<S3ObjectHead> => {
-    if (counts) {
-      counts.head += 1;
-    }
     const client$ = s3ClientForBucket(bucket);
     return await objectHead(
       boundBucket(client$, bucket) ?? get(client$),

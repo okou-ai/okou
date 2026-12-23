@@ -3,7 +3,7 @@ import { synchronizeUserPushBadge$ } from "../services/push-notifications.servic
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { writeDb$ } from "../external/db";
 import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
 import { chatThreadMarkUnreadContract } from "@okouai/api-contracts/contracts/chat-threads";
@@ -11,7 +11,7 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 
 import { authRoute } from "../auth/auth-route";
 import { pathParamsOf } from "../context/request";
-import { publishChatThreadReadCursorUpdatedSafely } from "../external/realtime";
+import { publishChatThreadReadCursorUpdatedSafely$ } from "../external/realtime";
 import { notFound } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
 
@@ -37,10 +37,11 @@ const markUnreadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!rowCount) {
     return notFound("Chat thread not found");
   }
-  waitUntil(
+  requestIO().hint(
     set(synchronizeUserPushBadge$, auth.userId, new AbortController().signal),
   );
-  await publishChatThreadReadCursorUpdatedSafely(
+  await set(
+    publishChatThreadReadCursorUpdatedSafely$,
     { userId: auth.userId, orgId: auth.orgId },
     {
       threadId: params.id,

@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -31,6 +32,8 @@ internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferenc
     private val limits = MutableStateFlow<List<CaptureLimit>>(emptyList())
     val supported = limits.asStateFlow()
     val clipboard = DesktopClipboard()
+    private val mac = MutableStateFlow(false)
+    val isMac = mac.asStateFlow()
 
     fun setControl(enabled: Boolean) = targets.setControl(enabled)
 
@@ -67,6 +70,17 @@ internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferenc
                     throw SessionException(ViewerFailure.Disconnected)
                 }
                 launch { while (isActive) sender.writeNext(meter) }
+                if (welcome.desktopLink != null) {
+                    launch {
+                        try {
+                            mac.value = welcome.desktopLink.isMac()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // An unavailable metadata service leaves the standard touchpad active.
+                        }
+                    }
+                }
                 if (welcome.clipboard && welcome.desktopLink != null) {
                     launch {
                         targets.state

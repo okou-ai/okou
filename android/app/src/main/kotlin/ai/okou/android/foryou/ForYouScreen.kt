@@ -69,7 +69,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -1219,8 +1218,8 @@ private fun SuggestionDirections(
 
 /**
  * Why the automation stopped, which one it is and what happens next, as iOS `ForYouAutomationView`:
- * the reason in Body, the automation itself on a bordered card surface (its name in Body medium
- * over its description in Subheadline, `16 × 12` padding, `14 dp` corners), and when it stopped and
+ * the reason in Body, the automation itself on a tonal card surface (its name in Body medium over
+ * its description in Subheadline, `16 × 12` padding, `14 dp` corners), and when it stopped and
  * whether it recovers by itself as one quiet Subheadline note.
  */
 @Composable
@@ -1238,8 +1237,7 @@ private fun AutomationDetails(card: ForYouCard.Automation) {
     val shape = RoundedCornerShape(OkouRadius.control)
     Column(
         Modifier.fillMaxWidth()
-            .background(okou.tokens.card, shape)
-            .border(OkouSpace.hairline, okou.tokens.border, shape)
+            .background(okou.fieldFill, shape)
             .padding(horizontal = OkouSpace.lg, vertical = OkouSpace.md),
         verticalArrangement = Arrangement.spacedBy(OkouSpace.two),
     ) {

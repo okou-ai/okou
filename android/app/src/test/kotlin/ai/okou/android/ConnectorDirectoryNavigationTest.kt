@@ -1,19 +1,14 @@
 package ai.okou.android
 
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
-import android.os.Looper
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -21,16 +16,10 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.pressKey
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -38,7 +27,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 class ConnectorDirectoryRootApplication : TestOkouApplication() {
@@ -60,7 +48,6 @@ class ConnectorDirectoryRootApplication : TestOkouApplication() {
     }
 }
 
-@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
@@ -83,25 +70,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
         val application = app
         application.connectors.overviewReplyGate?.countDown()
         try {
-            val jobs = compose.runOnIdle {
-                ViewModelProvider(compose.activity)[SessionModel::class.java]
-                    .uiState
-                    .value
-                    .ready
-                    ?.let {
-                        listOfNotNull(
-                            it.chats.viewModelScope.coroutineContext[Job],
-                            it.composer.viewModelScope.coroutineContext[Job],
-                            it.connectors?.viewModelScope?.coroutineContext?.get(Job),
-                        )
-                    }
-                    .orEmpty()
-            }
-            compose.activityRule.scenario.close()
-            compose.waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                jobs.all { it.isCompleted }
-            }
+            closeAndDrainReadyJobs()
         } finally {
             application.connectors.use {
                 application.chats.use {
@@ -149,20 +118,19 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
     fun cleanDirectoryPermissionsMovesOnlyTheDetailPaneAndRestoresRowFocus() =
         withTouchModeDisabled {
             val row = directoryPermissionRow()
-            row.performSemanticsAction(SemanticsActions.RequestFocus)
-            row.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
             waitAnyText("Apply")
             val directory = tag("connector-directory")
-            val bounds = directory.getUnclippedBoundsInRoot()
+            val bounds = directory.bounds()
 
             val back = PredictiveBackGesture(compose)
             back.assertSlides(permissionsScreen)
             tag("connector-detail", useUnmergedTree = true).assertExists()
             tag("connector-detail").assertDoesNotExist()
-            assertEquals(bounds, directory.getUnclippedBoundsInRoot())
+            assertEquals(bounds, directory.bounds())
             back.commit()
             row.assertIsDisplayed().assertIsFocused()
-            assertEquals(bounds, directory.getUnclippedBoundsInRoot())
+            assertEquals(bounds, directory.bounds())
 
             row.performClick()
             waitAnyText("Apply")
@@ -190,10 +158,10 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
         text("Allow for 1 hour").performClick()
         val apply = text("Apply").assertIsEnabled()
         val back = PredictiveBackGesture(compose)
-        val bounds = permissionsScreen.getUnclippedBoundsInRoot()
+        val bounds = permissionsScreen.bounds()
         val discard = text("Discard unsaved changes?")
         back.start()
-        assertEquals(bounds, permissionsScreen.getUnclippedBoundsInRoot())
+        assertEquals(bounds, permissionsScreen.bounds())
         discard.assertDoesNotExist()
         back.commit()
         discard.assertIsDisplayed()
@@ -206,7 +174,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
             compose.waitUntil(5_000) { app.connectors.firewallWriteStarted.count == 0L }
             permissionsBack().assertIsNotEnabled()
             back.start()
-            assertEquals(bounds, permissionsScreen.getUnclippedBoundsInRoot())
+            assertEquals(bounds, permissionsScreen.bounds())
             back.commit()
             permissionsScreen.assertIsDisplayed()
             discard.assertDoesNotExist()

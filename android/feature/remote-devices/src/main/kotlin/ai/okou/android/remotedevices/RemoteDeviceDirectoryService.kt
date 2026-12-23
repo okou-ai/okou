@@ -5,6 +5,8 @@ import ai.okou.android.api.generated.remotedevices.ComputerUseHostStatus
 import ai.okou.android.api.generated.remotedevices.ComputerUseHostStatusStatus
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItem
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItem
+import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItemHostKind
+import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItemKind
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemResourcePolicy
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemResourcePolicyAction
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemServicesItem
@@ -214,6 +216,12 @@ class CanonicalRemoteDeviceDirectoryService(
     }
 }
 
+internal val RemoteDeviceDirectoryDevicesItem.isAndroidHost: Boolean
+    get() = connections.any {
+        it.kind == RemoteDeviceDirectoryDevicesItemConnectionsItemKind.ANDROID ||
+            it.hostKind == RemoteDeviceDirectoryDevicesItemConnectionsItemHostKind.ANDROID
+    }
+
 private fun RemoteDeviceDirectoryDevicesItem.toDetailItem(): RemoteDeviceItem =
     RemoteDeviceItem(
         id = id,
@@ -231,6 +239,7 @@ private fun RemoteDeviceDirectoryDevicesItem.toDetailItem(): RemoteDeviceItem =
         serviceSessions = serviceSessions == true,
         supportsTunnelV3 = supportsTunnelV3 == true,
         supportsResources = supportsResources == true,
+        isAndroidHost = isAndroidHost,
         services = services?.map(RemoteDeviceDirectoryDevicesItemServicesItem::toDomain),
         software = software?.toDomain(),
         resourcePolicy = resourcePolicy?.toDomain(),

@@ -30,7 +30,10 @@ import { getAllFeatureStates } from "@okouai/core/feature-switch";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { connectors } from "@okouai/db/runtime/connector";
-import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
+import {
+  connectorCatalog,
+  connectorCatalogEntries,
+} from "@okouai/db/runtime/connector-catalog";
 import { variables } from "@okouai/db/schema/variable";
 import { command } from "ccstate";
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
@@ -50,14 +53,17 @@ import {
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { workspaceMcpOnly } from "./google-workspace-access";
 import {
+  connectorRuntimeCatalogDetail,
   getConnectorRuntimeConnector,
   isConnectorRuntimeVisible,
+  materializeConnectorRuntimeLookup,
   materializeConnectorRuntimeSnapshot,
-  type ConnectorRuntimeSelection,
+  uniqueSortedConnectorSlugs,
+  type ConnectorExecutionRuntimeSelection,
   type ConnectorRuntimeSnapshot,
   type ConnectorRuntimeMethod,
 } from "./connector-catalog-runtime.service";
-import { loadAcceptedConnectorCatalogSnapshot$ } from "./connector-catalog-external-reader.service";
+import { loadConnectorCatalogDiagnosticSnapshot$ } from "./connector-catalog-external-reader.service";
 import {
   resolveConnectorRuntimeDiagnosticTargets$,
   type ConnectorRuntimeDiagnosticResult,
@@ -67,9 +73,16 @@ import type {
   FirewallRoutingRouteMetadata,
 } from "./connector-server-firewall-catalog.service";
 import {
+  connectorCatalogSlugJoin,
+  connectorCatalogSlugSourceFromRows,
   readConnectorRuntimeAuthSelection$,
   readEnvironmentRuntimeSelection$,
 } from "./connector-catalog-slug-source.service";
+import {
+  catalogIdentityColumns,
+  connectorCatalogExecutionColumns,
+  currentCatalogSchema,
+} from "./connector-catalog-columns";
 import {
   resolveBuiltinConnectorCredentialAccess,
   type BuiltinConnectorCredentialAccess,
@@ -628,22 +641,74 @@ function targetAwareUrlRequest(
   );
 }
 
-function runtimeTargetsForRequest(
-  registration: RunDiagnosticRegistration,
-  request: ConnectorCheckRequestBody,
-): readonly ConnectorRuntimeTargetRegistration[] {
-  if (!targetAwareUrlRequest(request)) {
-    return registration.targets.filter((target) => {
-      return target.kind === "builtin";
+const runUrlCandidates$ = command(
+  async (
+    { get },
+    registration: RunDiagnosticRegistration,
+    request: Extract<ConnectorCheckRequestBody, { readonly mode: "url" }>,
+    url: string,
+    signal: AbortSignal,
+  ) => {
+    const requested = requestedUrlTarget(request);
+    const requestedSlug =
+      requested?.kind === "builtin" ? requested.connectorSlug : undefined;
+    const includeCustom =
+      targetAwareUrlRequest(request) &&
+      (request.includeCustomConnectors === true ||
+        requested?.kind === "custom");
+    const slugs = registration.targets.flatMap((target) => {
+      return target.kind === "builtin" ? [target.connectorSlug] : [];
     });
-  }
-  const includeCustomConnectors =
-    request.includeCustomConnectors === true ||
-    request.target?.kind === "custom";
-  return registration.targets.filter((target) => {
-    return target.kind === "builtin" || includeCustomConnectors;
-  });
-}
+    if (slugs.length === 0) {
+      return {
+        targets: includeCustom ? registration.targets : [],
+        snapshot: undefined,
+      };
+    }
+
+    const rows = await get(db$)
+      .select({
+        current: catalogIdentityColumns,
+        entry: connectorCatalogExecutionColumns,
+      })
+      .from(connectorCatalog)
+      .leftJoin(connectorCatalogEntries, connectorCatalogSlugJoin(slugs))
+      .where(currentCatalogSchema);
+    signal.throwIfAborted();
+    // Live account values can move a template to another host. Keep every
+    // possible owner and the explicit target for mismatch and availability.
+    const candidates = rows.flatMap(({ entry }) => {
+      if (!entry) {
+        return [];
+      }
+      const matches =
+        entry.firewall.kind === "http" &&
+        entry.firewall.config.apis.some(({ base }) => {
+          return base.includes("${{") || matchFirewallBaseAuthority(url, base);
+        });
+      return entry.slug === requestedSlug || matches ? [entry.slug] : [];
+    });
+    const source = connectorCatalogSlugSourceFromRows(rows, candidates);
+    const snapshot = {
+      ...materializeConnectorRuntimeLookup({
+        catalogIdentity: source.identity,
+        connectors: source.connectors,
+        catalogDetailForConnector: connectorRuntimeCatalogDetail,
+        filteredMethodKeys: source.filteredMethodKeys,
+        runtimeConnectorSlugs: uniqueSortedConnectorSlugs(candidates),
+        metadataConnectorSlugs: [],
+      }),
+      catalogIdentity: source.identity,
+    };
+    const targets = registration.targets.filter((target) => {
+      return target.kind === "custom"
+        ? includeCustom
+        : target.connectorSlug === requestedSlug ||
+            snapshot.connectors.has(target.connectorSlug);
+    });
+    return { targets, snapshot };
+  },
+);
 
 function unavailableRuntimeReason(
   runtime: Exclude<
@@ -1590,6 +1655,20 @@ async function resolveUrlMode(
   };
 }
 
+/** Selectors that must resolve even when their authority does not match. */
+function requestedConnectorSlugs(
+  request: Extract<ConnectorCheckRequestBody, { readonly mode: "url" }>,
+): readonly ConnectorSlug[] {
+  const target = requestedUrlTarget(request);
+  const slug =
+    target?.kind === "builtin"
+      ? target.connectorSlug
+      : targetAwareUrlRequest(request)
+        ? undefined
+        : request.connectorSlug;
+  return slug === undefined ? [] : [slug];
+}
+
 function parseCheckRequest(
   request: ConnectorCheckRequestBody,
 ): ReturnType<typeof parseConnectorDiagnosticRequest> | null {
@@ -1615,27 +1694,13 @@ const runDiagnosticTimeline$ = command(
     >,
     options: {
       readonly workspaceMcpOnly: boolean;
-      readonly environment?: {
-        readonly connectorSlug: ConnectorSlug;
-        readonly snapshot: ConnectorRuntimeSelection;
-      };
+      readonly targets: readonly ConnectorRuntimeTargetRegistration[];
+      readonly snapshot: ConnectorExecutionRuntimeSelection | undefined;
     },
     signal: AbortSignal,
   ) => {
-    const { environment } = options;
-    const targets = environment
-      ? registration.targets.filter((target) => {
-          return (
-            target.kind === "builtin" &&
-            target.connectorSlug === environment.connectorSlug
-          );
-        })
-      : runtimeTargetsForRequest(registration, args.request);
-    const {
-      runtimes,
-      builtinCatalogSelection: snapshot,
-      allowedChatAccount,
-    } = await set(
+    const { targets, snapshot } = options;
+    const { runtimes, allowedChatAccount } = await set(
       resolveConnectorRuntimeDiagnosticTargets$,
       {
         scope: {
@@ -1648,7 +1713,7 @@ const runDiagnosticTimeline$ = command(
       {
         workspaceMcpOnly: options.workspaceMcpOnly,
         includeRunAccount: args.includeRunAccount,
-        builtinCatalogSelection: environment?.snapshot,
+        builtinCatalogSelection: snapshot,
       },
     );
     signal.throwIfAborted();
@@ -1697,7 +1762,13 @@ const resolveEnvironmentMode$ = command(
           args,
           {
             workspaceMcpOnly: workspaceMcpOnly(features),
-            environment: { connectorSlug, snapshot },
+            targets: registration.targets.filter((target) => {
+              return (
+                target.kind === "builtin" &&
+                target.connectorSlug === connectorSlug
+              );
+            }),
+            snapshot,
           },
           signal,
         )
@@ -1778,16 +1849,32 @@ export const resolveConnectorCheck$ = command(
     );
     let timeline: ConnectorCheckTimeline;
     if (runRegistration) {
+      const candidates = await set(
+        runUrlCandidates$,
+        runRegistration,
+        args.request,
+        parsed.url,
+        signal,
+      );
       timeline = await set(
         runDiagnosticTimeline$,
         runRegistration,
         args,
-        { workspaceMcpOnly: workspaceMcpOnly(features) },
+        { workspaceMcpOnly: workspaceMcpOnly(features), ...candidates },
         signal,
       );
     } else {
       const snapshot = materializeConnectorRuntimeSnapshot(
-        await set(loadAcceptedConnectorCatalogSnapshot$),
+        await set(
+          loadConnectorCatalogDiagnosticSnapshot$,
+          {
+            origin: new URL(parsed.url).origin,
+            connectorSlugs: requestedConnectorSlugs(args.request),
+            orgId: args.orgId,
+            userId: args.userId,
+          },
+          signal,
+        ),
       );
       signal.throwIfAborted();
       const storedScope = storedConnectorReadScope(args, snapshot);

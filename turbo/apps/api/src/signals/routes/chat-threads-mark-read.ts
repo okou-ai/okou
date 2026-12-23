@@ -1,12 +1,12 @@
 import { synchronizeUserPushBadge$ } from "../services/push-notifications.service";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { command, computed } from "ccstate";
 import { chatThreadMarkReadContract } from "@okouai/api-contracts/contracts/chat-threads";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
-import { publishChatThreadReadCursorUpdatedSafely } from "../external/realtime";
+import { publishChatThreadReadCursorUpdatedSafely$ } from "../external/realtime";
 import { badRequestMessage, notFound } from "../../lib/error";
 import {
   advanceChatThreadReadCursors$,
@@ -66,10 +66,11 @@ const markReadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (advanced) {
     // Read-state invalidation only. Thread-list shape is unchanged, and every
     // matching tab receives the user-org signal directly.
-    waitUntil(
+    requestIO().hint(
       set(synchronizeUserPushBadge$, userId, new AbortController().signal),
     );
-    await publishChatThreadReadCursorUpdatedSafely(
+    await set(
+      publishChatThreadReadCursorUpdatedSafely$,
       { userId, orgId },
       { threadId, lastReadAt },
     );

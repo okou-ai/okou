@@ -1,4 +1,4 @@
-"""Read the exact R8 map for an optimized APK."""
+"""Read the exact R8 map for an optimized APK or Play bundle."""
 
 import gzip
 import hashlib
@@ -7,7 +7,7 @@ import re
 import zipfile
 
 
-def read_release_mapping(apk, mapping_gz):
+def read_release_mapping(package, mapping_gz):
     with gzip.open(mapping_gz, "rb") as stream:
         mapping = stream.read()
     compiler_match = re.search(rb"^# compiler_version: (\S+)\r?$", mapping, re.MULTILINE)
@@ -19,16 +19,21 @@ def read_release_mapping(apk, mapping_gz):
         raise ValueError("R8 mapping content does not match its SHA-256 hash")
     compiler = compiler_match[1].decode("ascii")
     map_id = map_id_match[1].decode("ascii")
-    with zipfile.ZipFile(apk) as archive:
+    dex_pattern = r"base/dex/classes\d*\.dex" if package.suffix == ".aab" else r"classes\d*\.dex"
+    with zipfile.ZipFile(package) as archive:
         markers = [
             json.loads(marker)
             for name in archive.namelist()
-            if re.fullmatch(r"classes\d*\.dex", name)
+            if re.fullmatch(dex_pattern, name)
             for marker in re.findall(rb"~~R8(\{[^\x00]*?\})", archive.read(name))
         ]
-    if not markers or any(
-        marker.get("pg-map-id") != map_id or marker.get("version") != compiler
-        for marker in markers
+    # Dependencies can retain R8 markers from their earlier class-file builds.
+    output_markers = [marker for marker in markers if marker.get("backend") != "cf"]
+    if not output_markers or any(
+        marker.get("backend") != "dex"
+        or marker.get("pg-map-id") != map_id
+        or marker.get("version") != compiler
+        for marker in output_markers
     ):
-        raise ValueError("APK and R8 mapping identities do not match")
+        raise ValueError("Android package and R8 mapping identities do not match")
     return mapping, compiler, map_id

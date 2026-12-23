@@ -7,6 +7,7 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.artifacts.MediaStream
 import ai.okou.android.artifacts.rememberArtifactMediaPlayer
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
@@ -35,6 +36,7 @@ internal class VoicePlayback(
     val workspace: String,
     private val authorized: () -> Boolean = { true },
     private val onSessionFailure: (Exception) -> Unit = {},
+    val sentVoiceSeconds: (String) -> Int? = { null },
 ) {
     private val resolvedService =
         (service as? CanonicalVoiceService)?.withReadGate(authorized) ?: service
@@ -69,7 +71,12 @@ internal val LocalVoicePlayback = staticCompositionLocalOf<VoicePlayback?> { nul
 /** A sent voice message. */
 @Composable
 internal fun VoiceMessagePlayer(ids: List<String>) {
-    VoicePlayer(ids, null, null, VoiceClipStyle.Full)
+    val playback = LocalVoicePlayback.current
+    val seconds =
+        remember(playback, ids) {
+            if (playback == null) null else ids.singleOrNull()?.let(playback.sentVoiceSeconds)
+        }
+    VoicePlayer(ids, null, seconds, VoiceClipStyle.Full)
 }
 
 /**
@@ -236,6 +243,7 @@ internal fun VoicePlayer(
                 (elapsed ?: 0L).toInt()
             else length,
         onClick = {
+            if (!interactive) return@VoiceClip
             if (onRetry != null) onRetry()
             else if (active) stop()
             else if (playback != null && !playback.recording) {
@@ -246,7 +254,6 @@ internal fun VoicePlayer(
         modifier = modifier,
         enabled =
             enabled &&
-                interactive &&
                 (onRetry != null ||
                     playback != null && !playback.recording && (ids.isNotEmpty() || local != null)),
         description = description.ifEmpty { null },

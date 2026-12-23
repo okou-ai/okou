@@ -63,8 +63,8 @@ final class ComputerInput {
     orientation.rotate(view, landscape: landscape, failed: failed)
   }
 
-  func send(_ action: String, _ value: String = "", delta: CGSize = .zero) {
-    stream?.send(action, value: value, delta: delta)
+  func send(_ action: String, _ value: String = "") {
+    stream?.send(action, value: value)
   }
 }
 
@@ -105,6 +105,8 @@ struct ComputerFrame: Equatable {
 struct ComputerSurface: UIViewRepresentable {
   @Environment(\.computerOrientation) private var orientation
   let stream: ComputerStream
+  let keyboard: Bool
+  let trackpad: Bool
 
   func makeCoordinator() -> ComputerStream { stream }
 
@@ -113,6 +115,8 @@ struct ComputerSurface: UIViewRepresentable {
   }
 
   func updateUIView(_ view: UIView, context: Context) {
+    stream.viewport?.avoidKeyboard(keyboard)
+    stream.viewport?.useTrackpad(trackpad && stream.frame.canType)
     (view as? ComputerTerminalContainer)?.update(stream.frame)
   }
 
@@ -127,6 +131,7 @@ private final class ComputerTerminalContainer: UIView {
   private let terminal: ComputerTerminal
   private let tools = UIStackView()
   private let keyboard = UIButton(type: .system)
+  private var canType = false
   private lazy var restingEdge = tools.bottomAnchor.constraint(equalTo: bottomAnchor)
 
   init(terminal: ComputerTerminal, input: ComputerInput) {
@@ -170,7 +175,8 @@ private final class ComputerTerminalContainer: UIView {
 
   func update(_ frame: ComputerFrame) {
     tools.isHidden = frame.phase != "ready"
-    keyboard.isHidden = !frame.canType
+    canType = frame.canType
+    keyboard.isHidden = !canType || !restingEdge.isActive
   }
 
   @objc private func keyboardWillChangeFrame(_ notification: Notification) {
@@ -179,6 +185,7 @@ private final class ComputerTerminalContainer: UIView {
     let resting = !terminal.hasKeyboardFocus
     guard window != nil, restingEdge.isActive != resting else { return }
     restingEdge.isActive = resting
+    keyboard.isHidden = !canType || !resting
     guard
       let duration = notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey]
         as? Double,
@@ -219,7 +226,7 @@ final class ComputerStream: Identifiable {
   private let resume: String
   private let watching: Bool
   private var terminal: ComputerTerminal?
-  private var desktop: ComputerDesktopInput?
+  private(set) var desktop: ComputerDesktopInput?
   private var closed = false
   private var opening: Task<Void, Never>?
 
@@ -407,13 +414,14 @@ final class ComputerStream: Identifiable {
   #if DEBUG || STAGING
     private func preview() async throws {
       let format = DesktopFormat(width: 112, height: 64, codec: 1, pixelScroll: true)
+      guard let viewport else { throw CancellationError() }
+      _ = try enable(format, write: ComputerPicturePreview.input(on: viewport))
       while !closed {
         for frame in ComputerPicturePreview.frames {
           try Task.checkCancellation()
           guard let bytes = Data(base64Encoded: frame) else {
             throw ComputerConnectionFailure.invalidVideo
           }
-          if desktop == nil { _ = try enable(format, write: { _ in }) }
           try await display(format, data: bytes, key: true)
           try await Task.sleep(for: .milliseconds(700))
         }
@@ -429,10 +437,13 @@ final class ComputerStream: Identifiable {
     await desktop.flush()
   }
 
-  fileprivate func send(_ action: String, value: String, delta: CGSize) {
-    guard !closed, let view = input.view, isActive(view), !pip.starting, !pip.retainsViewer else {
-      return
-    }
+  var acceptsInput: Bool {
+    guard let view = input.view else { return false }
+    return isActive(view) && !pip.starting && !pip.retainsViewer
+  }
+
+  fileprivate func send(_ action: String, value: String) {
+    guard acceptsInput else { return }
     if let terminal {
       terminal.send(action, value)
       return
@@ -440,14 +451,10 @@ final class ComputerStream: Identifiable {
     guard hasVideo, let desktop else { return }
     switch action {
     case "control":
+      viewport?.cancelGestures()
       desktop.control(!desktop.controlling)
-      viewport?.fit()
       update(ComputerFrame(phase: desktop.controlling ? "controlling" : "watching"))
     case "zoom": viewport?.toggleZoom()
-    case "move": viewport?.move(delta)
-    case "click": desktop.click(secondary: value == "right")
-    case "key": desktop.key(value)
-    case "text": desktop.text(value)
     default: break
     }
   }

@@ -1,10 +1,12 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ChatArtifactLinkPreview
-import ai.okou.android.artifacts.ChatArtifactResources
 import ai.okou.android.artifacts.ChatArtifactSequence
+import ai.okou.android.artifacts.ChatResourcesScreen
 import ai.okou.android.artifacts.isComposerDraftAttachmentPreview
+import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.artifacts.rememberChatArtifactQuoteHandler
+import ai.okou.android.artifacts.resourceHistory
 import ai.okou.android.chat.AssistantRecoveryPanel
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatComposerField
@@ -455,11 +457,7 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
     ConversationToolbarActions(
         listState = models.listState,
         thread = actionableThread.takeIf { models.chats != null },
-        onRowAction = { id, action -> actions.rowAction(id, action, fromConversation = true) },
-        onMove = { actions.requestMove(it, fromList = false) },
-        onRename = { target, restore ->
-            models.namePresentation?.openChat(target, restore, models.listState.value)
-        },
+        onManage = { target, restore -> models.namePresentation?.manageChat(target, restore) },
         renameFocus =
             (models.namePresentation?.focusReturn as? WorkspaceRenameTarget.Chat)?.takeIf {
                 it.fromConversation && it.id == session.visibleConversationId
@@ -489,7 +487,7 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
             },
         canShare = {
             frame.workspaceReady &&
-                actionableThread?.id?.let { models.chats?.canShareConversation(it) } == true
+                actionableThread?.id?.let { models.sharing?.canShare(it) } == true
         },
         onShare =
             actionableThread?.let { selected ->
@@ -575,8 +573,9 @@ internal fun WorkspaceDetailBarHost(
                 if (conversationTitle) detailBarMetrics.conversationTitleStyle
                 else MaterialTheme.typography.titleLarge,
             onBack =
-                if (sharing) actions::finishShare
-                else if (showsBack) {
+                if (sharing) {
+                    { actions.finishShare(visit) }
+                } else if (showsBack) {
                     {
                         platform.focus.clearFocus()
                         platform.keyboard?.hide()
@@ -681,17 +680,22 @@ internal fun WorkspaceConversationSubpageHost(
                             actions.closeResources(returnToActions = false, returnToCard = false)
                         },
                     )
+                val previewActions =
+                    rememberArtifactPreviewActions(
+                        threads = models.threadsState.value,
+                        onSource = inlineSource,
+                        chatReturn = chrome.chatDocumentReturn,
+                        quoteHandler = quoteHandler,
+                        forwardQuoteToDocumentOverlay = quoteHandler != null,
+                    )
                 if (page.visit != null) {
                     ChatArtifactSequence(
                         chatArtifacts,
                         page.visit,
                         listWidth != null,
                         close,
-                        threads = models.threadsState.value,
-                        onSource = inlineSource,
+                        actions = previewActions,
                         handleSystemBack = detailBackAction == null,
-                        chatReturn = chrome.chatDocumentReturn,
-                        quoteHandler = quoteHandler,
                     )
                 } else {
                     ChatArtifactLinkPreview(
@@ -700,11 +704,8 @@ internal fun WorkspaceConversationSubpageHost(
                         listWidth != null,
                         onClose = close,
                         threadId = page.threadId,
-                        threads = models.threadsState.value,
-                        onSource = inlineSource,
+                        actions = previewActions,
                         handleSystemBack = detailBackAction == null,
-                        chatReturn = chrome.chatDocumentReturn,
-                        quoteHandler = quoteHandler,
                     )
                 }
             }
@@ -787,31 +788,40 @@ internal fun WorkspaceConversationSubpageHost(
                 resourcesPageKey(resourcesId),
                 retain = { actions.retainResourcesPage(resourcesId) },
             ) {
-                ChatArtifactResources(
+                val currentHistory =
+                    resourcesHistory.takeIf {
+                        it.thread?.id == resourcesId || it.phase == HistoryPhase.Missing
+                    } ?: HistoryConversationUiState()
+                ChatResourcesScreen(
                     chatArtifacts,
                     resourcesId,
                     listWidth != null,
                     onClose = { actions.closeResources(returnToActions = true) },
                     history =
-                        resourcesHistory.takeIf {
-                            it.thread?.id == resourcesId || it.phase == HistoryPhase.Missing
-                        } ?: HistoryConversationUiState(),
+                        currentHistory.resourceHistory(
+                            onOpenWorkflow =
+                                if (models.workflows != null) {
+                                    { id, key ->
+                                        actions.openWorkflows(id, WorkflowTab.Automations, key)
+                                    }
+                                } else null,
+                        ),
                     resourceFocusKey = chrome.linkFocusKey.takeIf { interactive },
                     availableRelatedChats = availableChats,
-                    threads = threads,
-                    onSource = actions::showArtifactSource,
+                    actions =
+                        rememberArtifactPreviewActions(
+                            threads = threads,
+                            onSource = actions::showArtifactSource,
+                            chatReturn = chrome.chatDocumentReturn,
+                            quoteHandler = quoteHandler,
+                            forwardQuoteToDocumentOverlay = quoteHandler != null,
+                        ),
                     onResourceFocusTaken = { chrome.linkFocusKey = null },
                     onOpenLink = { link, key ->
                         actions.openMessageLink(link, ConversationLinkSource(key, null))
                     },
-                    onOpenWorkflow =
-                        if (models.workflows != null) {
-                            { id, key -> actions.openWorkflows(id, WorkflowTab.Automations, key) }
-                        } else null,
                     handleRootBack = detailBackAction == null,
-                    chatReturn = chrome.chatDocumentReturn,
                     retainedPreviewVisit = page.retainedPreviewVisit,
-                    quoteHandler = quoteHandler,
                 )
             }
         }
@@ -820,6 +830,8 @@ internal fun WorkspaceConversationSubpageHost(
             Box(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
                 ConversationFind(
                     visit,
+                    htmlPreviewEnabled = models.htmlPreviewEnabled,
+                    chatFormsEnabled = models.chatFormsEnabled,
                     history =
                         retainLivePageContent(
                             interactive,
@@ -959,13 +971,11 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
     Column(
         Modifier.fillMaxWidth()
             .weight(1f)
-            .then(
-                // The bar's own color already fills the status bar.
+            .then( // The bar's own color already fills the status bar.
                 if (showsBar) Modifier.consumeWindowInsets(safeInsets.only(WindowInsetsSides.Top))
                 else Modifier,
             )
-            .then(
-                // For You's cover runs edge to edge under its content.
+            .then( // For You's cover runs edge to edge under its content.
                 if (page.target == WorkspaceTarget.ForYou) Modifier
                 else Modifier.windowInsetsPadding(safeInsets),
             ),
@@ -1044,7 +1054,8 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 ConversationShareSheet(
                     pageReplyShare,
                     models.workspaceName,
-                    onDone = state.actions::finishShare,
+                    chatFormsEnabled = models.chatFormsEnabled,
+                    onDone = { state.actions.finishShare(pageReplyShare) },
                 )
             }
             val runControlModel = session.runControlModel
@@ -1151,12 +1162,14 @@ private fun WorkspaceConversationTranscriptHost(
                             it.destination?.isRun == true
                     }
                 val activeListOwner = checkNotNull(models.listOwner)
+                val sharing = models.sharing
                 val hasArtifactActions = chatTarget == null || pageThread != null
                 val chatArtifacts = models.chatArtifacts
                 val chatArtifactFocusKey = frame.navigation.chatArtifactFocusKey
                 val artifactActions =
                     remember(
                         hasArtifactActions,
+                        models.mediaGalleryEnabled,
                         chatArtifacts,
                         threadId,
                         chatArtifactFocusKey,
@@ -1169,6 +1182,7 @@ private fun WorkspaceConversationTranscriptHost(
                                     restoreKey = chatArtifactFocusKey,
                                     restored = actions::clearChatArtifactFocus,
                                     images = model.inlineImages,
+                                    mediaGalleryEnabled = models.mediaGalleryEnabled,
                                     threadId = threadId,
                                     openPreview = { visit, key ->
                                         actions.openChatArtifact(visit.initialLink, key, visit)
@@ -1258,16 +1272,13 @@ private fun WorkspaceConversationTranscriptHost(
                     actionOrgId = models.actionOrgId,
                     actionUserId = models.actionUserId,
                     shareVisit = pageContext.pageShareVisit,
-                    isSharing = { activeListOwner.shareVisit.value != null },
+                    isSharing = { sharing?.visit?.value != null },
                     onShareReply =
                         if (
-                            chatTarget != null &&
-                                frame.workspaceReady &&
-                                activeListOwner.conversationSharingAvailable
+                            chatTarget != null && frame.workspaceReady && sharing?.available == true
                         ) {
                             { replyId ->
-                                activeListOwner.shareConversation(threadId, replyId).also { opened
-                                    ->
+                                sharing.open(threadId, replyId).also { opened ->
                                     if (opened) state.platform.cancelNotificationRouting()
                                 }
                             }
@@ -1450,7 +1461,12 @@ private fun WorkspaceConversationBottomBar(
         if (sharing) {
             val visit = retainLivePageContent(pageShareVisit != null, pageShareVisit)
             if (visit != null) {
-                ConversationShareActions(visit, models.workspaceName, onDone = actions::finishShare)
+                ConversationShareActions(
+                    visit,
+                    models.workspaceName,
+                    chatFormsEnabled = models.chatFormsEnabled,
+                    onDone = { actions.finishShare(visit) },
+                )
             }
         } else if (pageContext.hasComposer && composer != null && composerTarget != null) {
             val composerId = chatTarget?.id ?: composerTarget.key

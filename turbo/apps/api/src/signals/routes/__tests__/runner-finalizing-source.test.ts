@@ -26,7 +26,6 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
@@ -217,10 +216,6 @@ function createRunTracker() {
     initRuntimeMocks();
     context.mocks.ably.publish.mockResolvedValue(undefined);
     const errors: unknown[] = [];
-    const initialFlush = await settleIncludingAbort(flushWaitUntilForTest);
-    if (!initialFlush.ok) {
-      errors.push(initialFlush.error);
-    }
     const pendingCompletions: Promise<unknown>[] = [];
     for (const entry of tracked) {
       if (entry.done) {
@@ -263,10 +258,6 @@ function createRunTracker() {
       if (!completed.ok) {
         errors.push(completed.error);
       }
-    }
-    const finalFlush = await settleIncludingAbort(flushWaitUntilForTest);
-    if (!finalFlush.ok) {
-      errors.push(finalFlush.error);
     }
     if (errors.length === 1) {
       throw errors[0];
@@ -490,7 +481,6 @@ async function setupTerminalPredecessor(
         webhooksClerkApi.post({ body: "{}", extraHeaders: {} }),
         [200],
       );
-      await flushWaitUntilForTest();
     })(),
     accept(
       personalModelProvidersApi.upsert({
@@ -528,7 +518,6 @@ async function setupTerminalPredecessor(
       }),
       [201],
     );
-    await flushWaitUntilForTest();
     const dispatch = registry.latestAcceptedDispatch(beforeCount);
     const runId = dispatch.envelope.executionContext.runId;
     const trackedEntry = tracker.track(
@@ -603,7 +592,6 @@ async function setupTerminalPredecessor(
     }),
     [200],
   );
-  await flushWaitUntilForTest();
   predecessor.trackedEntry.done = true;
 
   async function readRunStatus(threadId: string, runId: string) {

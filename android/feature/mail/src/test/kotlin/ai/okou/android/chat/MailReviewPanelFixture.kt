@@ -420,40 +420,23 @@ abstract class MailReviewPanelFixture {
 
     protected class Fixture(
         draft: MailDraft = mailDraft(),
-        var readFailure: ApiFailure? = null,
+        readFailure: ApiFailure? = null,
         private val batchFailure: ApiFailure? = null,
         var sendFailure: ApiFailure? = null,
         private val precedingUnavailable: List<String> = emptyList(),
         moreDrafts: Map<String, MailDraft> = emptyMap(),
         private val singleMemberBatch: Boolean = false,
-    ) : MailDraftService, AutoCloseable {
-        private val owners = ViewModelStore()
-        private val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+    ) : MailDraftServiceFixture(changesBufferCapacity = 1, readFailure = readFailure) {
         private val drafts =
             mutableMapOf<String, MailDraft?>(
                     firstMailId to draft,
                     secondMailId to mailDraft("Quarterly follow-up"),
                 )
                 .apply { putAll(moreDrafts) }
-        var deletes = 0
-        val deletedIds = mutableListOf<String>()
-        val sends = mutableListOf<String>()
-        val batchSends = mutableListOf<List<String>>()
-        var deleteFailure: (String) -> ApiFailure? = { null }
+        val deletes: Int
+            get() = deletedIds.size
+
         var deleteGate: CompletableDeferred<Unit>? = null
-        var onSendBatch: suspend (List<String>) -> MailDraftBatchSendResponse = { ids ->
-            MailDraftBatchSendResponse(
-                ids.map { id ->
-                    val updated = checkNotNull(drafts[id]).copy(status = MailDraftStatus.SENT)
-                    drafts[id] = updated
-                    MailDraftBatchSendResult(
-                        mailDraftId = id,
-                        outcome = MailDraftBatchSendOutcome.SENT,
-                        mailDraft = updated,
-                    )
-                },
-            )
-        }
         var partText: String? = null
         var firstDraftReadGate: CompletableDeferred<Unit>? = null
         var batchReadGate: CompletableDeferred<Unit>? = null
@@ -463,37 +446,28 @@ abstract class MailReviewPanelFixture {
         var showConversation by mutableStateOf(true)
         var showReview by mutableStateOf(true)
         var partBytes: ByteArray? = null
-        val reads = mutableListOf<String>()
-        val batchReads = mutableListOf<String>()
-        val batchReviewStreams = mutableListOf<String>()
         val externalLinks = mutableListOf<String>()
-        val partReads = mutableListOf<String>()
-        var reviewStreamHandler: ((String) -> Flow<MailReviewItem>)? = null
         var readPart: suspend () -> ByteArray = { error("Unexpected part") }
         var downloadPartHandler: (suspend (String, String, File, Long) -> Unit)? = null
-        private val featureSwitches =
-            WorkspaceFeatureSwitches({
-                    switchFailure?.let { throw it }
-                    if (reviewedGmail) setOf("_googleOAuthRemediation") else emptySet()
-                })
-                .also { owners.put("switches", it) }
-        private val owner =
-            object : ViewModel() {
-                    val mailDrafts =
-                        MailDraftModel(
-                            this@Fixture,
-                            featureSwitches = featureSwitches,
-                            onSessionFailure = { throw AssertionError(it) },
-                            scope = viewModelScope,
-                        )
 
-                    init {
-                        viewModelScope.launch { changes.collect(mailDrafts::onChatChanges) }
-                    }
+        init {
+            onSwitches = {
+                switchFailure?.let { throw it }
+                if (reviewedGmail) setOf("_googleOAuthRemediation") else emptySet()
+            }
+            beforeDelete = { deleteGate?.await() }
+            onPart = { _, _, _ -> readPart() }
+            onDownloadPart = { id, partId, file, maxBytes ->
+                val handler = downloadPartHandler
+                if (handler != null) {
+                    handler(id, partId, file, maxBytes)
+                } else {
+                    val bytes = partBytes
+                    if (bytes != null) file.writeBytes(bytes)
+                    else file.writeText(checkNotNull(partText) { "Unexpected part download" })
                 }
-                .also { owners.put("mail", it) }
-        val model: MailDraftModel
-            get() = owner.mailDrafts
+            }
+        }
 
         fun setFirstDraft(draft: MailDraft) {
             drafts[firstMailId] = draft
@@ -521,78 +495,31 @@ abstract class MailReviewPanelFixture {
             changes.tryEmit(ChatChanges(resync = true))
         }
 
-        override suspend fun get(id: String): MailDraft {
-            reads += id
-            if (id == firstMailId) firstDraftReadGate?.await()
-            readFailure?.let { throw it }
-            return drafts[id] ?: throw ApiFailure.Http(404, null, null, null)
+        override fun draftFor(id: String): MailDraft? = drafts[id]
+
+        override fun storeDraft(id: String, draft: MailDraft) {
+            drafts[id] = draft
         }
 
-        private fun batchMembers(): Map<String, MailDraft?> =
+        override fun batchMembers(): Map<String, MailDraft?> =
             if (singleMemberBatch) mapOf(firstMailId to drafts[firstMailId])
             else
                 precedingUnavailable.associateWith { null } +
                     drafts +
                     if (includeUnavailable) mapOf(unavailableMailId to null) else emptyMap()
 
-        override suspend fun getBatch(id: String): MailDraftBatch {
-            batchReads += id
+        override suspend fun beforeGet(id: String) {
+            if (id == firstMailId) firstDraftReadGate?.await()
+        }
+
+        override suspend fun beforeGetBatch() {
             batchReadGate?.await()
             batchFailure?.let { throw it }
-            return mailBatch(batchMembers())
         }
-
-        override fun reviewBatch(id: String): Flow<MailReviewItem> {
-            batchReviewStreams += id
-            val handler = reviewStreamHandler
-            if (handler != null) return handler(id)
-            return flow {
-                for ((memberId, draft) in batchMembers()) {
-                    emit(MailReviewItem(mailDraftId = memberId, draft = draft?.toReviewDraft()))
-                }
-            }
-        }
-
-        var onReviewed: suspend (String, String, GmailAnswer?) -> GmailSendResult = { _, _, _ ->
-            error("Unexpected Gmail review")
-        }
-
-        override suspend fun sendReviewed(id: String, messageId: String, answer: GmailAnswer?) =
-            onReviewed(id, messageId, answer)
 
         override suspend fun send(id: String): MailDraft {
             sends += id
             throw checkNotNull(sendFailure) { "Unexpected send" }
-        }
-
-        override suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse {
-            batchSends += ids
-            return onSendBatch(ids)
-        }
-
-        override suspend fun delete(id: String) {
-            deletes++
-            deletedIds += id
-            deleteGate?.await()
-            deleteFailure(id)?.let { throw it }
-            val current = checkNotNull(drafts[id])
-            drafts[id] = current.copy(status = MailDraftStatus.DELETED, detailAvailable = false)
-        }
-
-        override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray {
-            partReads += partId
-            return readPart()
-        }
-
-        override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) {
-            val handler = downloadPartHandler
-            if (handler != null) {
-                handler(id, partId, file, maxBytes)
-                return
-            }
-            val bytes = partBytes
-            if (bytes != null) file.writeBytes(bytes)
-            else file.writeText(checkNotNull(partText) { "Unexpected part download" })
         }
 
         private val autoReleasedGates = mutableListOf<() -> Unit>()
@@ -612,9 +539,148 @@ abstract class MailReviewPanelFixture {
 
         override fun close() {
             releaseGates()
-            owners.clear()
+            super.close()
         }
     }
+}
+
+open class MailDraftServiceFixture(
+    changesBufferCapacity: Int = 0,
+    var readFailure: ApiFailure? = null,
+) : MailDraftService, AutoCloseable {
+    private val store = ViewModelStore()
+    val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = changesBufferCapacity)
+    val reads = mutableListOf<String>()
+    val batchReads = mutableListOf<String>()
+    val batchReviewStreams = mutableListOf<String>()
+    val sends = mutableListOf<String>()
+    val batchSends = mutableListOf<List<String>>()
+    val deletedIds = mutableListOf<String>()
+    val partReads = mutableListOf<String>()
+    val reviewActions = mutableListOf<GmailAction>()
+    val sessionFailures = mutableListOf<ApiFailure>()
+    var onSwitches: suspend () -> Set<String> = { emptySet() }
+    var onSessionFailure: (ApiFailure) -> Unit = { throw AssertionError(it) }
+    var reviewStreamHandler: ((String) -> Flow<MailReviewItem>)? = null
+    var beforeDelete: suspend () -> Unit = {}
+    var deleteFailure: (String) -> ApiFailure? = { null }
+    var onSend: suspend (MailDraft) -> MailDraft = { it.copy(status = MailDraftStatus.SENT) }
+    var onDelete: (MailDraft) -> MailDraft = {
+        it.copy(status = MailDraftStatus.DELETED, detailAvailable = false)
+    }
+    var onPart: (suspend (String, String, Long) -> ByteArray)? = null
+    var onDownloadPart: (suspend (String, String, File, Long) -> Unit)? = null
+    var onReviewed: suspend (String, String, GmailAnswer?) -> GmailSendResult = { _, _, _ ->
+        error("Unexpected Gmail review")
+    }
+    var onSendBatch: suspend (List<String>) -> MailDraftBatchSendResponse = { ids ->
+        MailDraftBatchSendResponse(
+            ids.map { id ->
+                val updated = checkNotNull(draftFor(id)).copy(status = MailDraftStatus.SENT)
+                storeDraft(id, updated)
+                MailDraftBatchSendResult(
+                    mailDraftId = id,
+                    outcome = MailDraftBatchSendOutcome.SENT,
+                    mailDraft = updated,
+                )
+            },
+        )
+    }
+    private val featureSwitches =
+        WorkspaceFeatureSwitches({ onSwitches() }).also { store.put("switches", it) }
+    private val owner =
+        object : ViewModel() {
+                val mailDrafts =
+                    MailDraftModel(
+                        this@MailDraftServiceFixture,
+                        featureSwitches = featureSwitches,
+                        onSessionFailure = {
+                            sessionFailures += it
+                            onSessionFailure(it)
+                        },
+                        scope = viewModelScope,
+                    )
+
+                init {
+                    viewModelScope.launch { changes.collect(mailDrafts::onChatChanges) }
+                }
+            }
+            .also { store.put("mail", it) }
+    val model: MailDraftModel
+        get() = owner.mailDrafts
+
+    protected open fun draftFor(id: String): MailDraft? = null
+
+    protected open fun storeDraft(id: String, draft: MailDraft) = Unit
+
+    protected open fun batchMembers(): Map<String, MailDraft?> = emptyMap()
+
+    protected open suspend fun beforeGet(id: String) = Unit
+
+    protected open suspend fun beforeGetBatch() = Unit
+
+    override suspend fun get(id: String): MailDraft {
+        reads += id
+        beforeGet(id)
+        readFailure?.let { throw it }
+        return draftFor(id) ?: throw ApiFailure.Http(404, null, null, null)
+    }
+
+    override suspend fun getBatch(id: String): MailDraftBatch {
+        batchReads += id
+        beforeGetBatch()
+        return mailBatch(batchMembers())
+    }
+
+    override fun reviewBatch(id: String): Flow<MailReviewItem> {
+        batchReviewStreams += id
+        val handler = reviewStreamHandler
+        if (handler != null) return handler(id)
+        val snapshot = batchMembers()
+        return flow {
+            for ((memberId, draft) in snapshot) {
+                emit(MailReviewItem(mailDraftId = memberId, draft = draft?.toReviewDraft()))
+            }
+        }
+    }
+
+    override suspend fun reviewGmail(
+        id: String,
+        messageId: String,
+        answer: GmailAnswer?,
+        action: GmailAction,
+    ): GmailSendResult {
+        reviewActions += action
+        return onReviewed(id, messageId, answer)
+    }
+
+    override suspend fun send(id: String): MailDraft {
+        sends += id
+        return onSend(checkNotNull(draftFor(id))).also { storeDraft(id, it) }
+    }
+
+    override suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse {
+        batchSends += ids
+        return onSendBatch(ids)
+    }
+
+    override suspend fun delete(id: String) {
+        deletedIds += id
+        beforeDelete()
+        deleteFailure(id)?.let { throw it }
+        storeDraft(id, onDelete(checkNotNull(draftFor(id))))
+    }
+
+    override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray {
+        partReads += partId
+        return onPart?.invoke(id, partId, maxBytes) ?: error("Unexpected part read")
+    }
+
+    override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) {
+        onDownloadPart?.invoke(id, partId, file, maxBytes) ?: error("Unexpected part download")
+    }
+
+    override fun close() = store.clear()
 }
 
 internal fun mailDiagramPng(): ByteArray =

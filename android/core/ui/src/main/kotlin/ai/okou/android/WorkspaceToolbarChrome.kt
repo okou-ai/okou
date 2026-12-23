@@ -37,12 +37,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.DropdownMenuPopupPositionProvider
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -68,12 +68,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -237,7 +233,6 @@ fun WorkspaceListSearchToolbar(
         }
     val expanded = { if (reducedMotion) (if (liveSearch) 1f else 0f) else expansion.value }
     val fieldColor = OkouSearchBarDefaults.containerColor
-    val fieldEdge = OkouFloatingControlDefaults.edgeColor
     Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
         WorkspaceSearchToolbar(
             widthDp = widthDp,
@@ -269,16 +264,7 @@ fun WorkspaceListSearchToolbar(
                             .height(workspaceSearchControlHeight())
                             .clip(CircleShape)
                             .drawBehind {
-                                val alpha = expanded()
-                                val stroke = OkouFloatingControlDefaults.EdgeWidth.toPx()
-                                drawRect(fieldColor.copy(alpha = alpha))
-                                drawRoundRect(
-                                    fieldEdge.copy(alpha = alpha),
-                                    topLeft = Offset(stroke / 2, stroke / 2),
-                                    size = Size(size.width - stroke, size.height - stroke),
-                                    cornerRadius = CornerRadius((size.height - stroke) / 2),
-                                    style = Stroke(stroke),
-                                )
+                                drawRect(fieldColor.copy(alpha = expanded()))
                             }
                             .testTag("workspace_search_field"),
                     contentAlignment = Alignment.CenterStart,
@@ -376,7 +362,7 @@ fun WorkspaceToolFilterButton(
             val container =
                 if (active) colors.secondaryContainer
                 else OkouFloatingControlDefaults.containerColor
-            OutlinedIconButton(
+            FilledIconButton(
                 onClick = {
                     onMenuOpened()
                     menu = true
@@ -384,13 +370,12 @@ fun WorkspaceToolFilterButton(
                 enabled = enabled,
                 shape = OkouFloatingControlDefaults.shape,
                 colors =
-                    IconButtonDefaults.outlinedIconButtonColors(
+                    IconButtonDefaults.filledIconButtonColors(
                         containerColor = container,
                         contentColor =
                             if (active) colors.onSecondaryContainer else colors.onSurface,
                         disabledContainerColor = container,
                     ),
-                border = OkouFloatingControlDefaults.edge.takeUnless { active },
                 modifier =
                     Modifier.size(OkouControl.minimumTarget)
                         .focusRequester(focusRequester)
@@ -553,9 +538,6 @@ fun WorkspaceMenu(
             color = MenuDefaults.containerColor,
             tonalElevation = MenuDefaults.TonalElevation,
             shadowElevation = MenuDefaults.ShadowElevation,
-            // At night the menu's fill is the sidebar's own color and a shadow does not show on
-            // black, so the edge is what separates a menu from the page under it.
-            border = OkouFloatingControlDefaults.edge,
         ) {
             key(visit, rendered.filter) {
                 WorkspaceMenuItems(

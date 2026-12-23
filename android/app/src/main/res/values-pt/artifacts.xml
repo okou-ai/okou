@@ -3,9 +3,7 @@
     <string name="artifact_scope_reply_content">Conteúdo da resposta</string>
     <string name="artifact_scope_message_attachments">Anexos da mensagem</string>
     <string name="artifact_scope_unsent_images">Imagens não enviadas</string>
-    <string name="artifact_return_list">Voltar aos artefatos</string>
     <string name="artifact_return_preview">Voltar à prévia</string>
-    <string name="artifact_select_prompt">Selecione um artefato para ver a prévia</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">Mensagens</string>

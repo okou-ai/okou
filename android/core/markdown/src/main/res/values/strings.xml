@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="markdown_footnote">Footnote %1$d</string>
+    <string name="markdown_footnote_back">Back to reference</string>
+    <string name="markdown_footnote_back_number">Back to reference %1$d</string>
     <string name="conversation_mermaid_unavailable">Couldn’t render this diagram</string>
     <string name="conversation_mermaid_diagram">Mermaid diagram</string>
     <string name="conversation_mermaid_open">Open Mermaid diagram</string>

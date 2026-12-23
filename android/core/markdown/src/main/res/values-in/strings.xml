@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="markdown_footnote">Catatan kaki %1$d</string>
+    <string name="markdown_footnote_back">Kembali ke rujukan</string>
+    <string name="markdown_footnote_back_number">Kembali ke rujukan %1$d</string>
     <string name="conversation_mermaid_unavailable">Diagram ini tidak dapat ditampilkan</string>
     <string name="conversation_mermaid_diagram">Diagram Mermaid</string>
     <string name="conversation_mermaid_open">Buka diagram Mermaid</string>

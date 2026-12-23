@@ -7,7 +7,7 @@ import { nowDate } from "../../lib/time";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 
 import { db$, writeDb$ } from "../external/db";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import {
   verifyClerkComputerUseMembership,
   verifyClerkComputerUseSession,
@@ -40,7 +40,7 @@ export function nodeHostSessionId(hostId: string): string {
   return `${NODE_HOST_SESSION_PREFIX}${hostId}`;
 }
 
-export function isNodeHostSessionId(sessionId: string): boolean {
+function isNodeHostSessionId(sessionId: string): boolean {
   return (
     sessionId.startsWith(NODE_HOST_SESSION_PREFIX) &&
     sessionId.length > NODE_HOST_SESSION_PREFIX.length
@@ -178,7 +178,7 @@ const refreshComputerUseHostSession$ = command(
         });
       signal.throwIfAborted();
       if (stopped) {
-        await publishMemberSignal(stopped, "computerUseHostsChanged");
+        await set(publishMemberSignal$, stopped, "computerUseHostsChanged");
       }
       return null;
     }

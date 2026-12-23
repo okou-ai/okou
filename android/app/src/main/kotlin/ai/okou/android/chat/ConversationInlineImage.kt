@@ -27,6 +27,7 @@ import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
+import android.graphics.Bitmap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Image
@@ -108,19 +109,21 @@ internal fun ConversationInlineImage(
     alt: String,
     source: String?,
     outerLink: String?,
-    focusKey: String,
+    focusKey: String?,
     artifacts: ChatArtifactActions,
     links: ConversationLinkActions?,
     find: ConversationFindHighlight?,
+    gallery: Boolean = false,
+    placeholder: Bitmap? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(imageCorner)
     val density = LocalDensity.current
     BoxWithConstraints(
-        Modifier.widthIn(max = OkouControl.mediaTileWidth)
+        Modifier.widthIn(max = if (gallery) 480.dp else OkouControl.mediaTileWidth)
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .aspectRatio(10f / 9)
+            .then(if (gallery) Modifier else Modifier.aspectRatio(10f / 9))
             .conversationFrame(),
     ) {
         val frameWidth = maxWidth
@@ -128,8 +131,9 @@ internal fun ConversationInlineImage(
         val reader = checkNotNull(artifacts.images)
         val state = source?.let {
             val request =
-                remember(artifacts.threadId, source, width) {
-                    InlineImageRequest(artifacts.threadId, source, width)
+                remember(artifacts.threadId, source, width, gallery) {
+                    if (gallery) galleryFrameRequest(artifacts.threadId, source, width)
+                    else InlineImageRequest(artifacts.threadId, source, width)
                 }
             var visible by remember { mutableStateOf(false) }
             val result = if (visible) reader.visibleImageState(request) else reader.get(request)
@@ -143,13 +147,17 @@ internal fun ConversationInlineImage(
             if (source == null) InlineImageStatus.Unavailable
             else state?.result?.status ?: InlineImageStatus.Loading
         val grant = state?.result?.grant
-        val bitmap = state?.result?.bitmap
+        val bitmap =
+            state?.result?.bitmap ?: placeholder?.takeIf { status == InlineImageStatus.Loading }
         val isVideo = grant?.isVideo == true || (source != null && isKnownInlineVideoSource(source))
         val isAnimated = state?.result?.isAnimated == true && !isVideo
         val reducedMotion = rememberReducedMotion()
         val targetOpacity = if (bitmap != null) 1f else 0f
         val shouldAnimate =
-            !reducedMotion && state?.visible == true && state.result?.newlyLoaded == true
+            placeholder == null &&
+                !reducedMotion &&
+                state?.visible == true &&
+                state.result?.newlyLoaded == true
         val animatedOpacity by
             animateFloatAsState(
                 targetOpacity,
@@ -167,7 +175,7 @@ internal fun ConversationInlineImage(
         val outer = outerLink?.let(::conversationLink)?.takeIf { links?.canOpen(it) == true }
         val action: (() -> Unit)? =
             when {
-                grant == null -> null
+                grant == null || focusKey == null -> null
                 outerArtifact != null -> {
                     { artifacts.open(outerArtifact, focusKey) }
                 }
@@ -228,7 +236,8 @@ internal fun ConversationInlineImage(
         val inputMode = LocalInputModeManager.current
         val keyboardMode = inputMode.inputMode == InputMode.Keyboard
         var focused by remember { mutableStateOf(false) }
-        val restore = artifacts.restoreKey == focusKey || links?.restoreKey == focusKey
+        val restore =
+            focusKey != null && (artifacts.restoreKey == focusKey || links?.restoreKey == focusKey)
         val restored = if (artifacts.restoreKey == focusKey) artifacts.restored else links?.restored
         var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
         // The placeholder and clickable image use different focus nodes.
@@ -294,11 +303,13 @@ internal fun ConversationInlineImage(
             contentAlignment = Alignment.Center,
         ) {
             if (bitmap != null) {
+                val crop = gallery && bitmap.width * 16 < bitmap.height * 9
                 Image(
                     remember(bitmap) { bitmap.asImageBitmap() },
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageOpacity },
-                    contentScale = ContentScale.Fit,
+                    contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+                    alignment = if (crop) Alignment.TopCenter else Alignment.Center,
                 )
                 if (playableVideo) {
                     OkouPlayMark(Modifier.testTag("inline_video_play_badge"))

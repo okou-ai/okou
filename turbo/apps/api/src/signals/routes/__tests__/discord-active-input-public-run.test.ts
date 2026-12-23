@@ -6,7 +6,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { integrationsDiscordRoutes } from "../integrations-discord";
 import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -89,7 +88,6 @@ async function queuedDiscordScene(
   }
   const receipt = await postDiscordMessage(context, queued);
   expect(receipt.body.outcome).toBe("accepted");
-  await flushWaitUntilForTest();
 
   function readInput() {
     return runs.nextSteerableInput(running.sandboxToken, running.runId);
@@ -104,7 +102,6 @@ async function queuedDiscordScene(
       { authorization: `Bearer ${running.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
   }
 
   return { linked, provider, thread, running, readInput, finish };
@@ -196,23 +193,59 @@ test(
       url: expiredUrl,
       proxy_url: expiredUrl,
     };
+    const otherFiles = ["before", "truncated", "oversized", "after"].map(
+      (name) => {
+        const fileId = uniqueDiscordSnowflake();
+        const url = `https://cdn.discordapp.com/attachments/${channelId}/${fileId}/${name}.txt`;
+        const body =
+          name === "truncated"
+            ? "short"
+            : name === "oversized"
+              ? "too many bytes"
+              : name;
+        server.use(
+          http.get(url, () => {
+            return new HttpResponse(body, {
+              headers: { "content-type": "text/plain" },
+            });
+          }),
+        );
+        return {
+          ...file,
+          id: fileId,
+          filename: name + ".txt",
+          size: name.length,
+          url,
+          proxy_url: url,
+        };
+      },
+    );
+    const attachments = [otherFiles[0]!, file, ...otherFiles.slice(1)];
     const mention = discordMessageForTest(linked, {
       channelId,
       content: `<@${linked.botUserId}> Inspect the deployment checklist`,
-      attachments: [file],
+      attachments,
     });
-    provider.messages.set(mention.id, {
-      ...mention,
-      attachments: [{ ...file, url: refreshedUrl, proxy_url: refreshedUrl }],
-    });
+    provider.messages.set(mention.id, mention);
     server.use(
       http.get(cdn, ({ request }) => {
-        return new URL(request.url).searchParams.get("signature") ===
-          "refreshed"
-          ? new HttpResponse(text, {
-              headers: { "content-type": "text/plain" },
-            })
-          : new HttpResponse(null, { status: 403 });
+        if (
+          new URL(request.url).searchParams.get("signature") === "refreshed"
+        ) {
+          return new HttpResponse(text, {
+            headers: { "content-type": "text/plain" },
+          });
+        }
+        // The capability expires between reading the message and reaching the CDN.
+        provider.messages.set(mention.id, {
+          ...mention,
+          attachments: attachments.map((attachment) => {
+            return attachment.id === id
+              ? { ...file, url: refreshedUrl, proxy_url: refreshedUrl }
+              : attachment;
+          }),
+        });
+        return new HttpResponse(null, { status: 403 });
       }),
     );
     for (let index = 0; index < 25; index += 1) {
@@ -240,12 +273,29 @@ test(
         event.eventType === "input.prompt" && event.runId === execution.runId
       );
     });
-    const stored =
+    const files =
       input?.eventType === "input.prompt"
-        ? input.userMessage.parts.find((part) => {
+        ? input.userMessage.parts.filter((part) => {
             return part.type === "file";
           })
-        : undefined;
+        : [];
+    expect(
+      files.map((entry) => {
+        return entry.filenameSnapshot;
+      }),
+    ).toStrictEqual([
+      "before.txt",
+      "notes.txt",
+      "truncated.txt",
+      "oversized.txt",
+      "after.txt",
+    ]);
+    for (const file of files.slice(2, 4)) {
+      await expect(
+        chat.requestWebFileUrl(linked.actor, file.fileId, [404]),
+      ).resolves.toMatchObject({ status: 404 });
+    }
+    const stored = files[1];
     expect(stored).toMatchObject({
       type: "file",
       filenameSnapshot: "notes.txt",
@@ -522,7 +572,6 @@ test(
     });
     const queuedReceipt = await postDiscordMessage(context, secondMention);
     expect(queuedReceipt.body.outcome).toBe("accepted");
-    await flushWaitUntilForTest();
 
     expect(provider.channels.has(secondMention.id)).toBeFalsy();
     expect(provider.sentMessages).toContainEqual(

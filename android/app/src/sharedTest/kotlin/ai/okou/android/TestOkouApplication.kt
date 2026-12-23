@@ -1,8 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.AndroidUpdates
-import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.api.generated.SendRequest
@@ -17,7 +15,6 @@ import ai.okou.android.auth.WorkspaceInvitation
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.chat.ChatComposerService
-import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.RealtimeService
 import ai.okou.android.chat.RunControlService
@@ -46,7 +43,9 @@ import ai.okou.android.settings.EnabledFeatureSwitches
 import ai.okou.android.settings.ModelUsageRange
 import ai.okou.android.settings.UserModelCatalog
 import ai.okou.android.updates.AppUpdates
+import ai.okou.android.updates.UpdateInfo
 import ai.okou.android.updates.UpdateRecord
+import ai.okou.android.updates.UpdateRelease
 import ai.okou.android.updates.UpdateService
 import ai.okou.android.updates.UpdateStore
 import ai.okou.android.widget.StatusChatsWidgetPublisher
@@ -221,15 +220,15 @@ open class TestOkouApplication : OkouApplication() {
     private val testUpdates by lazy {
         val service =
             object : UpdateService {
-                override suspend fun initialize(retainedRelease: AndroidUpdatesRelease?) {
+                override suspend fun initialize(retainedRelease: UpdateRelease?) {
                     updateService?.initialize(retainedRelease)
                 }
 
                 override suspend fun check() =
                     updateService?.check()
-                        ?: AndroidUpdates(
+                        ?: UpdateInfo(
                             null,
-                            AndroidUpdatesRelease(
+                            UpdateRelease(
                                 installedVersion.name,
                                 24,
                                 1,
@@ -239,11 +238,11 @@ open class TestOkouApplication : OkouApplication() {
                             ),
                         )
 
-                override suspend fun recover(release: AndroidUpdatesRelease) =
+                override suspend fun recover(release: UpdateRelease) =
                     updateService?.recover(release)
 
                 override suspend fun download(
-                    release: AndroidUpdatesRelease,
+                    release: UpdateRelease,
                     progress: (Long) -> Unit,
                 ): File = checkNotNull(updateService).download(release, progress)
 
@@ -262,7 +261,8 @@ open class TestOkouApplication : OkouApplication() {
             android.os.Build.VERSION.SDK_INT,
         )
     }
-    var chatService: ChatListService = TestChatService()
+    var chatService: WorkspaceSession? = null
+    protected var testChats: TestChatBackend = TestChatService()
     var forYouService: ForYouService? = null
     var workflows: WorkflowService? = null
     var initialPreferences: MemberPreferences? = null
@@ -312,7 +312,10 @@ open class TestOkouApplication : OkouApplication() {
     ): WorkspaceSession {
         val key = Triple(identity.apiOrigin, identity.userId, identity.workspaceId)
         fun stored() = preferences.getOrPut(key) { initialPreferences ?: testPreferences() }
-        val fixture = chatService as? WorkspaceSession
+        val fixture = chatService
+        val chats =
+            if (fixture == null) testChats
+            else object : TestChatBackend, WorkspaceSession by fixture {}
         val canonical = lazy {
             CanonicalWorkspaceSession(identity, tokens, { this }, installedVersion.name)
         }
@@ -320,7 +323,7 @@ open class TestOkouApplication : OkouApplication() {
             WorkspaceSession,
             ai.okou.android.chat.AssistantRecoveryService by recoveryService,
             RealtimeService by realtimeService,
-            ChatListService by chatService,
+            TestChatBackend by chats,
             ai.okou.android.chat.WorkspaceSearchService by searchService,
             ChatComposerService by composerService {
 
@@ -515,7 +518,7 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
             )
     }
     var reverifyAction: suspend (NativeSession) -> Unit = {}
-    var signOutAction: suspend () -> Unit = {
+    var signOutAction: suspend (NativeSession) -> Unit = {
         state.value = AuthenticationState(initialized = true)
     }
     var initializeAction: () -> Unit = {}
@@ -561,7 +564,7 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
 
     override suspend fun reverify(expected: NativeSession) = reverifyAction(expected)
 
-    override suspend fun signOut() = signOutAction()
+    override suspend fun signOut(expected: NativeSession) = signOutAction(expected)
 }
 
 fun testAuthenticationState(
@@ -594,4 +597,4 @@ fun testPreferences() =
     )
 
 const val TEST_PREFERENCES =
-    """{"timezone":"UTC","locale":"en-US","supportedLocales":["en-US","pt-BR","ja-JP","ko-KR","id-ID","de-DE","es-ES","it-IT","fr-FR","hi-IN","zh-Hans","zh-Hant"],"sendMode":"enter","cloudBrowserEnabledByDefault":true,"chatResourcesEnabledByDefault":false,"theme":"system","colorTheme":"default","forYouCoverId":null,"captureNetworkBodiesRemaining":0,"memoryInitialized":true}"""
+    """{"timezone":"UTC","locale":"en-US","supportedLocales":["en-US","pt-BR","ja-JP","ko-KR","id-ID","de-DE","es-ES","it-IT","fr-FR","hi-IN","zh-Hans","zh-Hant"],"sendMode":"enter","cloudBrowserEnabledByDefault":true,"chatResourcesEnabledByDefault":false,"theme":"system","colorTheme":"default","presentationFormat":null,"forYouCoverId":null,"debugRunUntil":null,"captureNetworkBodiesRemaining":0,"memoryInitialized":true}"""

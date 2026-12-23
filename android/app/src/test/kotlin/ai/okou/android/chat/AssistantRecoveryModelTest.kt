@@ -89,7 +89,6 @@ internal abstract class AssistantRecoveryTestFixture {
         var cacheRef: ChatCacheStore? = null
         var journalRef: ComposerJournalStore? = null
         var ownedApi: ChatListApiFixture? = null
-        var lease: ChatCacheStore.Lease? = null
         var history: ConversationHistoryModel? = null
         Dispatchers.setMain(dispatcher)
         withCleanups(
@@ -97,8 +96,7 @@ internal abstract class AssistantRecoveryTestFixture {
                 scopeJobs += owners.viewModelScopeJobs()
                 owners.clear()
             },
-            { if (lease != null) history?.close() },
-            { lease?.close() },
+            { if (!withList) history?.close() },
             { ownedApi?.close() },
             { drainScopeJobs(scopeJobs) },
             { journalRef?.close() },
@@ -119,20 +117,30 @@ internal abstract class AssistantRecoveryTestFixture {
                 owners.clear()
                 retired.complete(Unit)
             }
+            val lease = owners.openChatCache(cache, api.identity, auth::get)
             val list =
                 if (withList)
-                    ChatListModel(api.service, cache, api.identity, auth::get, failure, dispatcher)
+                    ChatListModel(
+                            api.service,
+                            historyService = api.service,
+                            cache = lease,
+                            projectCache = lease,
+                            historyCache = lease,
+                            api.identity,
+                            auth::get,
+                            failure,
+                            dispatcher,
+                        )
                         .also {
                             owners.put("list", it)
                             it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
                         }
                 else null
-            lease = if (list == null) cache.open(api.identity, auth::get) else null
             val activeHistory =
                 list?.history
                     ?: ConversationHistoryModel(
                         api.service,
-                        checkNotNull(lease),
+                        lease,
                         backgroundScope,
                         auth::get,
                         failure,

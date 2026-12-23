@@ -28,7 +28,6 @@ import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberMermaidSourceExpansion
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -48,6 +47,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ColorScheme
@@ -143,7 +143,7 @@ fun ConversationCodeCard(
     val reader = body?.reader
     val target = body?.let { ConversationCodeTarget(it.messageId, it.index, path) }
     val colors = MaterialTheme.colorScheme
-    // Web `.wmde-markdown pre`: the neutral hover layer with a hairline at an 8dp corner.
+    // Web `.wmde-markdown pre`: the neutral hover layer at an 8dp corner.
     val background = LocalOkouColors.current.fillHover
     val language = source.language?.let(::codeLanguageName)
     val copy: (() -> Unit)? = reader?.let {
@@ -257,22 +257,23 @@ fun ConversationCodeCard(
         shape = RoundedCornerShape(OkouRadius.small),
         color = background,
         contentColor = colors.onSurface,
-        border = BorderStroke(OkouSpace.hairline, colors.outlineVariant),
     ) {
         Column {
             ConversationCodeHeader(language, UiR.string.conversation_code_copy, copy)
             if (result != null) {
-                Text(
-                    stringResource(R.string.conversation_mermaid_unavailable),
-                    Modifier.padding(
-                            start = OkouSpace.md,
-                            end = OkouSpace.md,
-                            bottom = OkouSpace.sm,
-                        )
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                    color = colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                DisableSelection {
+                    Text(
+                        stringResource(R.string.conversation_mermaid_unavailable),
+                        Modifier.padding(
+                                start = OkouSpace.md,
+                                end = OkouSpace.md,
+                                bottom = OkouSpace.sm,
+                            )
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
             // The inset belongs to the scrolled text, so a long line runs to the card's edge.
             CodeText(
@@ -315,46 +316,49 @@ private fun CodePreviewFooter(
         )
     val action = stringResource(R.string.conversation_code_view)
     HorizontalDivider(color = colors.outlineVariant)
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp, end = 4.dp),
-    ) {
-        val measure = rememberTextMeasurer()
-        val density = LocalDensity.current
-        val layout = LocalLayoutDirection.current
-        val buttonPadding = ButtonDefaults.TextButtonContentPadding
-        val countWidth = with(density) { measure.measure(count, type.bodySmall).size.width.toDp() }
-        val actionWidth =
-            with(density) { measure.measure(action, type.labelLarge).size.width.toDp() } +
-                buttonPadding.calculateLeftPadding(layout) +
-                buttonPadding.calculateRightPadding(layout)
-        val label: @Composable () -> Unit = {
-            Text(count, style = type.bodySmall, color = colors.onSurfaceVariant)
-        }
-        val interactive = LocalDestinationInteractive.current
-        val button: @Composable () -> Unit = {
-            OkouActionButton(
-                label = action,
-                onClick = open,
-                modifier =
-                    Modifier.focusRequester(focus)
-                        .focusProperties { if (!interactive) canFocus = false }
-                        .onFocusChanged { if (it.isFocused) onFocus() },
-                treatment = OkouActionTreatment.Text,
-            )
-        }
-        if (countWidth + maxOf(48.dp, actionWidth) + 4.dp <= maxWidth) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                label()
-                button()
+    DisableSelection {
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp, end = 4.dp),
+        ) {
+            val measure = rememberTextMeasurer()
+            val density = LocalDensity.current
+            val layout = LocalLayoutDirection.current
+            val buttonPadding = ButtonDefaults.TextButtonContentPadding
+            val countWidth =
+                with(density) { measure.measure(count, type.bodySmall).size.width.toDp() }
+            val actionWidth =
+                with(density) { measure.measure(action, type.labelLarge).size.width.toDp() } +
+                    buttonPadding.calculateLeftPadding(layout) +
+                    buttonPadding.calculateRightPadding(layout)
+            val label: @Composable () -> Unit = {
+                Text(count, style = type.bodySmall, color = colors.onSurfaceVariant)
             }
-        } else {
-            Column(Modifier.fillMaxWidth()) {
-                Box(Modifier.padding(top = 8.dp)) { label() }
-                Box(Modifier.align(Alignment.End)) { button() }
+            val interactive = LocalDestinationInteractive.current
+            val button: @Composable () -> Unit = {
+                OkouActionButton(
+                    label = action,
+                    onClick = open,
+                    modifier =
+                        Modifier.focusRequester(focus)
+                            .focusProperties { if (!interactive) canFocus = false }
+                            .onFocusChanged { if (it.isFocused) onFocus() },
+                    treatment = OkouActionTreatment.Text,
+                )
+            }
+            if (countWidth + maxOf(48.dp, actionWidth) + 4.dp <= maxWidth) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    label()
+                    button()
+                }
+            } else {
+                Column(Modifier.fillMaxWidth()) {
+                    Box(Modifier.padding(top = 8.dp)) { label() }
+                    Box(Modifier.align(Alignment.End)) { button() }
+                }
             }
         }
     }
@@ -673,20 +677,22 @@ internal fun ConversationCodeHeader(
     onCopy: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth()
-            .heightIn(min = OkouControl.codeHeaderHeight)
-            .padding(start = OkouSpace.md),
-        horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label.orEmpty(),
-            Modifier.weight(1f),
-            color = colors.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-        )
-        if (onCopy != null) ConversationCodeCopyButton(copyLabel, onCopy)
+    DisableSelection {
+        Row(
+            Modifier.fillMaxWidth()
+                .heightIn(min = OkouControl.codeHeaderHeight)
+                .padding(start = OkouSpace.md),
+            horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label.orEmpty(),
+                Modifier.weight(1f),
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+            )
+            if (onCopy != null) ConversationCodeCopyButton(copyLabel, onCopy)
+        }
     }
 }
 

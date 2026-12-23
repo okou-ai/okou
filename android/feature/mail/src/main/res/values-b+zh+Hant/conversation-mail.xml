@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="mail_review_draft">郵件草稿</string>
+    <string name="mail_review_allow_any_recipient">一律允許寄給任何收件人</string>
+    <string name="mail_review_allow_once">僅允許這一次</string>
+    <string name="mail_review_always_allow">一律允許</string>
+    <string name="mail_review_allow_recipient">一律允許寄給這位收件人</string>
+    <string name="mail_review_allow_recipients">一律允許寄給這些收件人</string>
+    <string name="mail_review_deny_send">不允許</string>
+    <string name="mail_review_send_email">允許 Okou 透過 Gmail 寄出這封郵件嗎？</string>
+    <string name="mail_review_read_draft">讀取郵件草稿</string>
+    <string name="mail_review_allow_draft">一律允許 Okou 讀取郵件草稿</string>
+    <string name="mail_review_allow_owner">一律允許存取此人擁有的內容</string>
+    <string name="mail_review_allow_owners">一律允許存取這些人擁有的內容</string>
     <string name="mail_review_batch">批次郵件</string>
     <string name="mail_review_no_subject">（無主旨）</string>
     <string name="mail_review_loading">正在載入郵件草稿…</string>
@@ -26,6 +37,12 @@
     <plurals name="mail_review_bounce_more">
         <item quantity="other">另外 %d 個地址退信</item>
     </plurals>
+    <string name="mail_review_gmail_read">查看授權要求</string>
+    <string name="mail_review_gmail_read_required">Google 需要你的授權才能顯示這封郵件。</string>
+    <string name="mail_review_gmail_trash">移至垃圾桶</string>
+    <string name="mail_review_gmail_trash_description">每封 Gmail 草稿移至垃圾桶前，Google 都會要求確認。其他選取的草稿將被刪除。</string>
+    <string name="mail_review_gmail_trash_unknown">請前往 Gmail 確認這封草稿是否已移至垃圾桶。請勿重試。</string>
+    <string name="mail_review_gmail_trashed">已移至垃圾桶</string>
     <string name="mail_review_deleted">已放棄</string>
     <string name="mail_review_unavailable">郵件草稿無法使用</string>
     <string name="mail_review_read_failed">無法載入這封草稿。</string>

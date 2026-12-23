@@ -38,10 +38,9 @@ import { isUniqueViolation, safeSqlStateCode } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import { alias, QueryBuilder, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db$, writeDb$ } from "../external/db";
-import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
+import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import { settle } from "../utils";
 import { fetchClaudeCodeProfileMetadata } from "./claude-code-profile.service";
-import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import {
   decryptStoredSecretValue,
   encryptStoredSecretValue,
@@ -220,23 +219,6 @@ export function personalModelProviderAccounts(
   });
 }
 
-function hasMeasuredSubscriptionUsage(
-  cache: PersonalProviderAccountMetadata["subscriptionUsageCache"],
-): boolean {
-  const usage = cache?.subscriptionUsage;
-  if (!usage) {
-    return false;
-  }
-  return [usage.fiveHour, usage.weekly, ...(usage.modelWindows ?? [])].some(
-    (window) => {
-      return (
-        window !== null &&
-        (window.remainingPercent !== null || window.usedPercent !== null)
-      );
-    },
-  );
-}
-
 function subscriptionMetadataValues(
   type: PersonalSubscriptionProviderType,
   metadata: PersonalProviderAccountMetadata | undefined,
@@ -244,19 +226,12 @@ function subscriptionMetadataValues(
   // Unread Google metadata must survive a same-identity update. On insert,
   // omitting these nullable columns starts the new identity without a plan.
   const missing = type === ANTIGRAVITY_TYPE ? undefined : null;
-  const subscriptionUsageCache = metadata?.subscriptionUsageCache ?? null;
   return {
     planType: normalizedText(metadata?.planType) ?? missing,
-    subscriptionResetPeriod:
-      normalizedText(metadata?.subscriptionResetPeriod) ?? missing,
-    subscriptionNextResetAt: metadata?.subscriptionNextResetAt ?? missing,
-    subscriptionUsageCache,
-    subscriptionUsageCachedAt:
-      subscriptionUsageCache &&
-      subscriptionUsageCache.usageRetryAfterMs === undefined &&
-      hasMeasuredSubscriptionUsage(subscriptionUsageCache)
-        ? nowDate()
-        : null,
+    subscriptionResetPeriod: null,
+    subscriptionNextResetAt: null,
+    subscriptionUsageCache: null,
+    subscriptionUsageCachedAt: null,
   };
 }
 
@@ -395,33 +370,6 @@ function planAccountMutation(args: {
   };
 }
 
-function affectedCodexExpiryBindings(
-  args: Parameters<typeof selectMutationTarget>[0],
-): (string | null)[] {
-  if (args.type !== CODEX_TYPE) {
-    return [];
-  }
-  const selected = selectMutationTarget(args);
-  if (selected && "status" in selected) {
-    return [];
-  }
-  // Fence replaced/deleted rows even when reconnect changes upstream identity.
-  // Unrelated concrete accounts retain their values and Retry-After deadlines.
-  return [
-    null,
-    ...args.accounts
-      .filter((account) => {
-        return (
-          account.id === selected?.id ||
-          identityMatches(account, args.type, args.metadata)
-        );
-      })
-      .map((account) => {
-        return account.id;
-      }),
-  ];
-}
-
 type UpsertPersonalAccountArgs = {
   readonly authSession?: DeviceAuthSessionPublication;
   readonly orgId: string;
@@ -459,18 +407,6 @@ async function resolveConnectionIdentityMetadata(
   );
   signal.throwIfAborted();
   return profile.ok ? profile.value : undefined;
-}
-
-function invalidateAccountExpiry(
-  args: { readonly orgId: string; readonly userId: string },
-  bindings: ReadonlySet<string | null>,
-) {
-  for (const binding of bindings) {
-    invalidateCodexResetCreditExpiry(
-      { orgId: args.orgId, userId: args.userId },
-      { binding },
-    );
-  }
 }
 
 interface PreparedPersonalAccountPublication {
@@ -521,10 +457,6 @@ function preparedPersonalAccountPublication(
       encryptedSecrets: args.encryptedSecrets,
       ...(args.authSession ? { authSession: args.authSession } : {}),
     } satisfies PreparedPersonalAccountPublication,
-    expiryBindings: affectedCodexExpiryBindings({
-      ...args,
-      accounts: hydrated,
-    }),
   };
 }
 
@@ -1019,17 +951,12 @@ export const upsertPersonalModelProviderAccount$ = command(
       provider,
       accounts,
     );
-    const expiryBindings = new Set<string | null>(
-      "status" in prepared.publication.plan ? [] : prepared.expiryBindings,
-    );
     const result = await withAccountConflict(
       set(commitPersonalAccountPublication$, prepared.publication),
-    ).finally(() => {
-      invalidateAccountExpiry(args, expiryBindings);
-    });
+    );
     signal.throwIfAborted();
     if (!("status" in result)) {
-      await publishPersonalModelProvidersChangedSafely(args);
+      await set(publishPersonalModelProvidersChangedSafely$, args);
       signal.throwIfAborted();
     }
     return result;
@@ -1193,7 +1120,7 @@ export const activatePersonalModelProviderAccount$ = command(
       return conflict(ACCOUNT_CONFLICT_MESSAGE);
     }
     const result = accountResponse(account);
-    await publishPersonalModelProvidersChangedSafely(args);
+    await set(publishPersonalModelProvidersChangedSafely$, args);
     signal.throwIfAborted();
     return result;
   },
@@ -1581,78 +1508,6 @@ export interface PersonalSubscriptionAccountCiphertexts {
     readonly name: string;
     readonly encryptedValue: string;
   }[];
-}
-
-/** One non-locking statement for a set of member accounts and their whole
- * ciphertext bundles. Callers execute it once before fan-out so concurrent
- * usage refreshes reuse one pooled connection instead of opening N connections. */
-export function personalSubscriptionAccountsCiphertextsReadPlan(args: {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly accountIds: readonly string[];
-}) {
-  return personalSubscriptionCiphertextsReadPlan(
-    and(
-      inArray(modelProviderAccounts.id, [...args.accountIds]),
-      personalSubscriptionAccountAccessCondition(),
-      eq(modelProviderAccounts.orgId, args.orgId),
-      eq(modelProviderAccounts.userId, args.userId),
-    ),
-  );
-}
-
-export function personalSubscriptionAccountsCiphertextsByIdFromRows(
-  rows: readonly {
-    readonly account: AccountRow;
-    readonly secret: {
-      readonly name: string;
-      readonly encryptedValue: string;
-    } | null;
-  }[],
-): ReadonlyMap<string, PersonalSubscriptionAccountCiphertexts> {
-  const byId = new Map<
-    string,
-    {
-      readonly account: AccountRow;
-      readonly secrets: {
-        readonly name: string;
-        readonly encryptedValue: string;
-      }[];
-    }
-  >();
-  for (const row of rows) {
-    let entry = byId.get(row.account.id);
-    if (!entry) {
-      entry = {
-        account: row.account,
-        secrets: [],
-      };
-      byId.set(row.account.id, entry);
-    }
-    if (row.secret) {
-      entry.secrets.push(row.secret);
-    }
-  }
-  return byId;
-}
-
-export function matchingPersonalSubscriptionAccountCiphertexts(
-  prefetched: PersonalSubscriptionAccountCiphertexts | null,
-  scope: {
-    readonly orgId: string;
-    readonly userId: string;
-    readonly type: PersonalSubscriptionProviderType;
-    readonly sourceId: string;
-  },
-): PersonalSubscriptionAccountCiphertexts | null {
-  return prefetched &&
-    prefetched.account.id === scope.sourceId &&
-    prefetched.account.orgId === scope.orgId &&
-    prefetched.account.userId === scope.userId &&
-    prefetched.account.type === scope.type &&
-    prefetched.account.disconnectedAt === null
-    ? prefetched
-    : null;
 }
 
 export function personalSubscriptionAccountCiphertextsFromRows(

@@ -32,7 +32,7 @@ interface Run {
 export interface ToolRun extends ToolOwner {
   runId: string;
   connectionId: string;
-  liveSelection: boolean | "chat";
+  readonly allowThreadlessRun?: true;
 }
 
 function running(owner: Run) {
@@ -54,16 +54,13 @@ function owned(run: Run) {
 
 // Mirror chatConnectorExecutionFromRows, including its first eligible fallback.
 function selectedAccount(owner: ToolRun) {
-  if (!owner.liveSelection) {
-    return sql`true`;
-  }
   const plan = chatConnectorExecutionReadPlan(
     { ...owner, kind: "run" },
     owner.slug,
   );
   const selected = sql`(select connection_id from (${plan}) as choices where enabled
     order by (connection_id=connector_id) desc nulls last,is_default desc limit 1)=${owner.connectionId}`;
-  return owner.liveSelection === "chat"
+  return owner.allowThreadlessRun
     ? sql`(${activeAgentRuns.chatThreadId} is null or ${selected})`
     : selected;
 }

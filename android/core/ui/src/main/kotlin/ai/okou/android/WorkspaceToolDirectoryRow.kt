@@ -6,10 +6,8 @@ import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
-import ai.okou.android.designsystem.foundations.OkouSpace
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -297,19 +295,15 @@ fun WorkspaceToolDirectorySkeletonLine(
 }
 
 /**
- * The iOS `OkouLogoTile` look at `logoTile` size: a partner mark on a quiet square tile
- * (`state-hover` fill, hairline border), its corner 27 % of its size like an app icon's, so logos
- * of any shape line up. Unlike the shared tile it keeps its content's semantics, which some rows
- * announce.
+ * The iOS `OkouLogoTile` look at `logoTile` size: a partner mark on a quiet square tile (the
+ * neutral `fieldFill`, no edge), its corner 27 % of its size like an app icon's, so logos of any
+ * shape line up. Unlike the shared tile it keeps its content's semantics, which some rows announce.
  */
 @Composable
 fun WorkspaceToolDirectoryMedia(content: @Composable () -> Unit) {
     val okou = LocalOkouColors.current
     Box(
-        Modifier.size(mediaSize)
-            .clip(mediaShape)
-            .background(okou.fillHover)
-            .border(OkouSpace.hairline, okou.tokens.border, mediaShape),
+        Modifier.size(mediaSize).clip(mediaShape).background(okou.fieldFill),
         contentAlignment = Alignment.Center,
     ) {
         content()

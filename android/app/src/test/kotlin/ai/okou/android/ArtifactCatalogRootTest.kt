@@ -26,7 +26,6 @@ import ai.okou.android.designsystem.foundations.okouStyle
 import ai.okou.android.state.SavedStatePolicy
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -64,7 +63,6 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.doubleClick
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
@@ -76,14 +74,12 @@ import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -106,6 +102,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Base64
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -144,14 +141,18 @@ import org.robolectric.shadows.ShadowDialog
 internal abstract class ArtifactCatalogRootTestFixture : MainActivityComposeFixture {
     protected open val composeConfig = ComposeUiTestConfig()
     @get:Rule override val compose by lazy { createAndroidComposeRule<MainActivity>(composeConfig) }
+
     internal val app
         get() = compose.activity.application as ChatListApplication
 
+    private val sessionModel
+        get() = ViewModelProvider(compose.activity)[SessionModel::class.java]
+
     internal val ready
-        get() =
-            checkNotNull(
-                ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
-            )
+        get() = checkNotNull(sessionModel.uiState.value.ready)
+
+    internal val workspaceCache
+        get() = checkNotNull(sessionModel.workspaceCache)
 
     internal val artifactModel
         get() = ready.artifacts
@@ -239,7 +240,10 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityComposeFixt
 
     internal fun selectArtifactFilter(label: String) {
         tag("artifact_type_filter").performClick()
-        compose.onNode(hasText(label) and hasAnyAncestor(isPopup())).performClick()
+        compose
+            .onNode(hasText(label) and hasAnyAncestor(isPopup()))
+            .performScrollTo()
+            .performClick()
     }
 
     protected fun assertArtifactFilterSelected(label: String) {
@@ -362,9 +366,35 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityComposeFixt
         awaitFileAction("Save file")
         text("Save file").assertIsEnabled()
     }
+
+    internal fun registerPlayers(autoReady: Boolean = true) =
+        FakeMediaPlayerRegistry(autoReady = autoReady).also {
+            app.mediaPlayerFactory = it.factory()
+        }
+
+    internal fun serverUrl(path: String) = app.fixture.server.url(path).toString()
+
+    internal fun referenceJson(
+        url: String,
+        filename: String,
+        targetId: String,
+        contentType: String = "video/mp4",
+        previewImageUrl: String? = null,
+    ): MockResponse {
+        val preview = previewImageUrl?.let { ""","previewImageUrl":"$it"""" }.orEmpty()
+        return jsonResponse(
+            """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"$filename","contentType":"$contentType"$preview,"downloadAllowed":true,"target":{"kind":"file","id":"$targetId"}}""",
+        )
+    }
+
+    internal fun posterResponse(): MockResponse =
+        MockResponse()
+            .setHeader("Content-Type", "image/png")
+            .setBody(Buffer().write(samplePngBytes()))
 }
 
 private const val REFRESH_FAILURE = "Couldn’t refresh. Showing the last loaded artifacts."
+
 private const val EMPTY_ITEMS_JSON = """{"items":[]}"""
 
 private val ArtifactCatalogRootTestFixture.realtime
@@ -374,6 +404,12 @@ private fun ArtifactCatalogRootTestFixture.row(title: String) =
     hasText(title) and hasTestTag("artifact_row")
 
 private const val SOURCE_ACTION = "View source conversation"
+
+private fun ArtifactCatalogRootTestFixture.actionsFor(title: String) {
+    val button = hasContentDescription("Artifact actions") and hasAnyAncestor(row(title))
+    waitExists(button)
+    compose.onNode(button).performClick()
+}
 
 private fun ArtifactCatalogRootTestFixture.toolbarMore() =
     hasContentDescription("More actions") and hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
@@ -421,13 +457,6 @@ private val DpRect.cx
 
 private val DpRect.cy
     get() = (top.value + bottom.value) / 2f
-
-private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
-
-private fun SemanticsNodeInteraction.focus() =
-    performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-
-private fun SemanticsNodeInteraction.press(key: Key) = performKeyInput { pressKey(key) }
 
 private fun SemanticsNodeInteraction.scrollBy(dy: Float) =
     performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, dy)) }
@@ -704,23 +733,135 @@ private fun ArtifactCatalogRootTestFixture.installAndOpen(
     return api
 }
 
-private fun pngBytes(width: Int, height: Int, color: Int? = null): ByteArray {
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    return ByteArrayOutputStream().use {
-        try {
-            if (color != null) bitmap.eraseColor(color)
-            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
-            it.toByteArray()
-        } finally {
-            bitmap.recycle()
-        }
-    }
-}
+internal fun samplePngBytes(): ByteArray =
+    Base64.getDecoder()
+        .decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAIAAAAuKetIAAAAZElEQVR4nO3PUQkAIBTAwBfMsBaxmyH8OITBAtxm7fN1wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY8dgGMXi0e63sIfgAAAABJRU5ErkJggg==",
+        )
 
 class ArtifactWorkflowResourcesApplication : ChatListApplication() {
     override fun onCreate() {
         super.onCreate()
         workflows = fixture.service.workflowService
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w411dp-h850dp", application = ChatListApplication::class)
+internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    fun editorCanFavoriteFromResourcesAndRemoveFromTheDirectoryWithoutOwnerControls() {
+        val api = installAndOpen(openResources = true) { editorIds = setOf(checklist.id) }
+        actionsFor(api.checklist.title)
+        awaitText("Add to favorites")
+        text("Delete").assertDoesNotExist()
+        text("Add to favorites").performClick()
+        waitUntilMainIdle("favorite confirmed") { api.checklist.id in api.favoriteIds }
+        waitExists(row(api.checklist.title) and hasContentDescription("Favorites"))
+        back()
+        back()
+        openArtifactsHub()
+        selectArtifactFilter("Favorites")
+        actionsFor(api.checklist.title)
+        awaitText("Remove from favorites")
+        text("Delete").assertDoesNotExist()
+        text("Remove from favorites").performClick()
+        awaitText("No favorites yet")
+        assertFalse(api.checklist.id in api.removedCatalogIds)
+    }
+
+    @Test
+    fun ownerDeletionRequiresConfirmationAndKeepsTheUnavailableRelation() {
+        val api = installAndOpen(openHub = true) { favoriteIds = setOf(site.id) }
+        actionsFor(api.site.title)
+        clickAfter("Delete")
+        awaitText("“${api.site.title}” and all its published versions will go offline.")
+        text("Cancel").performClick()
+        waitTextGone("Delete artifact?")
+        actionsFor(api.site.title)
+        clickAfter("Delete")
+        awaitText("Delete artifact?")
+        assertTrue(api.removedCatalogIds.isEmpty())
+        text("Delete").performClick()
+        waitTextGone(api.site.title)
+        selectArtifactFilter("Favorites")
+        actionsFor("Unavailable")
+        assertMissing(api.site.title, "Delete")
+        clickAfter("Remove from favorites")
+        awaitText("No favorites yet")
+        assertTrue(api.favoriteIds.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h640dp")
+    fun deletingAnEarlierRowKeepsTheOpenWebsiteReadingPosition() {
+        val api =
+            installAndOpen(
+                ArtifactApiFixture(app.fixture, websiteCover = testPngBytes(240, 680)),
+                openHub = true,
+                clickItem = { it.site.title },
+            )
+        val cover = hasTestTag("artifact_website_cover")
+        waitExists(cover)
+        val displayed = node(cover)
+        val top = displayed.bounds().top
+        node(verticalScrollParent(cover)).scrollBy(180f)
+        val reading = displayed.bounds()
+        assertTrue(reading.top < top)
+
+        actionsFor(api.checklist.title)
+        clickAfter("Delete")
+        awaitText("Delete artifact?")
+        text("Delete").performClick()
+        awaitRemovedFromCatalog(api.checklist.id)
+        waitTextGone("Delete artifact?")
+        displayed.assertIsDisplayed()
+        assertEquals(reading, displayed.bounds())
+    }
+
+    @Test
+    fun sharedFavoriteShowsTheFileWithoutGrantingExportOrManagement() {
+        val api =
+            installAndOpen(openHub = true, filter = "Favorites") {
+                favoriteIds = setOf(checklist.id)
+                editorIds = setOf(checklist.id)
+            }
+        clickAfter(api.checklist.title)
+        awaitText("Check the release notes", partial = true)
+        openArtifactActions()
+        awaitText("Remove from favorites")
+        assertMissing("Save file", "Share file", "Manage access", "Delete")
+    }
+
+    @Test
+    fun favoritePreviewKeepsFailedDeleteOpenAndReturnsToTheDirectoryOnRetry() {
+        val api =
+            installAndOpen(openHub = true, filter = "Favorites") {
+                favoriteIds = setOf(checklist.id)
+            }
+        failPath("/api/artifacts/catalog/${api.checklist.id}", 403, oneShot = true)
+        app.fixture.interceptCommandPath("/api/artifacts/${api.checklist.id}/visibility") {
+            jsonResponse(
+                """{"artifactId":"${api.checklist.id}","kind":"file","visibility":"private","ownerUrl":"https://app.okou.ai/artifacts/checklist1.md","shareUrl":null,"shortUrl":null,"organization":{"id":"org","name":"Launch team"}}""",
+            )
+        }
+        clickAfter(api.checklist.title)
+        awaitText("Check the release notes", partial = true)
+        openArtifactActions()
+        awaitText("Remove from favorites")
+        text("Save file").assertIsEnabled()
+        desc("Share file").assertExists()
+        awaitText("Manage access")
+        text("Delete").performScrollTo().performClick()
+        awaitText("Delete artifact?")
+        text("Delete").performClick()
+        awaitText("Couldn’t delete artifact.")
+        assertTrue(api.removedCatalogIds.isEmpty())
+        text("Delete").assertIsEnabled().performClick()
+        awaitText("Unavailable")
+        assertArtifactFilterSelected("Favorites")
+        assertMissing(api.checklist.title, "Delete artifact?")
+        assertTrue(api.checklist.id in api.removedCatalogIds)
     }
 }
 
@@ -980,10 +1121,6 @@ internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ArtifactCatalogPreviewReturnRootTest : ArtifactCatalogRootTestFixture() {
-    @Test
-    fun catalogReturnsFocusToTheNearestVisibleResultWhenTheOpenedImageIsRemoved() =
-        verifyReturnAfterImageRemoval()
-
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun wideCatalogRestoresFocusWithoutReplacingTheVisibleList() = verifyReturnAfterImageRemoval()
@@ -1368,7 +1505,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         awaitText(firstReadError)
         assertInitialReadFeedback(firstReadError)
         text(fixture.summary.title).assertDoesNotExist()
-        val cache = ready.chats.cache
+        val cache = workspaceCache
         waitUntilMainIdle { runBlocking { cache.loadArtifactCatalog(CHAT_PERSONAL) == null } }
     }
 
@@ -1759,30 +1896,10 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
-    fun resourcesFailureWhileCoveredIsAnnouncedWhenTheListReturns() {
-        val fixture = installAndOpen(openResources = true, awaitItem = { it.summary.title })
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        releaseLatches(release) {
-            failCatalogRefresh(latch = release) { entered.countDown() }
-            awaitLatch(entered, "catalog refresh entered", 5_000)
-            text(fixture.summary.title).performClick()
-            val back = desc("Back to chat resources").assertIsDisplayed()
-            release.countDown()
-            waitUntilMainIdle(5_000) { chatCatalog.value.refreshFailure != null }
-            advance(5_500)
-            text(REFRESH_FAILURE).assertDoesNotExist()
-            back.performClick()
-            text(fixture.summary.title).assertIsDisplayed().assertIsNotFocused()
-            awaitText(REFRESH_FAILURE)
-        }
-    }
-
-    @Test
     fun staleChatResourcesRestoreWhileSyncingAndRefreshFailureKeepsRows() {
         val fixture = installAndOpen()
         val item = ArtifactItem(fixture.summary.id, fixture.summary.title, ArtifactKind.File, 1_000)
-        val cache = ready.chats.cache
+        val cache = workspaceCache
         val refreshing = desc("Syncing chat resources")
         val resource = text(item.title)
         val (resourceBounds, _) =
@@ -1805,6 +1922,41 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
             item,
             runBlocking { cache.loadArtifactCatalog(CHAT_PERSONAL)?.page?.items?.single() },
         )
+    }
+
+    @Test
+    fun refreshingACachedChatRowKeepsThePendingDeleteAndItsFailure() {
+        val fresh = CountDownLatch(1)
+        val deleting = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val api = installAndOpen { beforeCatalog = { fresh.waitOrFail(15) } }
+        val cached = ArtifactItem(api.checklist.id, api.checklist.title, ArtifactKind.File, 1_000)
+        seedChatCatalog(listOf(cached), ageMinutes = 1)
+        failPath(
+            "/api/artifacts/catalog/${cached.id}",
+            403,
+            oneShot = true,
+            latch = release,
+            onHit = { deleting.countDown() },
+        )
+        releaseLatches(fresh, release) {
+            openChatResources(api.sourceTitle)
+            actionsFor(cached.title)
+            clickAfter("Delete")
+            awaitText("Delete artifact?")
+            text("Delete").performClick()
+            awaitLatch(deleting, "delete request started")
+
+            fresh.countDown()
+            waitUntilMainIdle("live catalog confirms the cached row's owner") {
+                chatCatalog.value.page?.items?.any { it.id == cached.id && it.isOwner == true } ==
+                    true
+            }
+            text("Cancel").assertIsNotEnabled()
+            release.countDown()
+            awaitText("Couldn’t delete artifact.")
+            text("Delete").assertIsEnabled()
+        }
     }
 
     @Test
@@ -1864,8 +2016,8 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
 
     private fun openCatalog() = installAndOpen(openHub = true, awaitItem = { it.summary.title })
 
-    private fun failCatalogRefresh(latch: CountDownLatch? = null, onHit: (() -> Unit)? = null) {
-        failPath("/api/artifacts/catalog", 400, oneShot = true, latch = latch, onHit = onHit)
+    private fun failCatalogRefresh() {
+        failPath("/api/artifacts/catalog", 400, oneShot = true)
         resumeArtifactRoute()
     }
 
@@ -1899,14 +2051,10 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
                 System.currentTimeMillis() - ageMinutes * 60_000L,
             )
         runBlocking {
-            ready.chats.cache.saveArtifactCatalog(CHAT_PERSONAL, confirmed, appendedTo = null)
+            workspaceCache.saveArtifactCatalog(CHAT_PERSONAL, confirmed, appendedTo = null)
         }
     }
-}
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
-internal class ArtifactWorkflowResourcesRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(
         qualifiers = "en-rUS-w400dp-h560dp",
@@ -2094,7 +2242,7 @@ internal class ArtifactWorkflowResourcesRootTest : ArtifactCatalogRootTestFixtur
         }
 
     private fun seedAutomationResources(workflowTitle: String) = runBlocking {
-        val store = ready.chats.cache
+        val store = workspaceCache
         val checkpoint =
             ConversationHistorySync(app.fixture.service).synchronize(CHAT_PERSONAL, null)
         val now = System.currentTimeMillis()
@@ -2775,34 +2923,11 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         cancelSaveAfterLeavingPreview(fixture.checklist.title, "Back to chat resources")
         assertTrue(fixture.requestedDownloads.isEmpty())
     }
-
-    @Test
-    fun workspaceSearchKeepsArtifactScopeThroughPreviewAndSourceBack() {
-        val fixture = installAndOpen { pageSize = 1 }
-        val query = openWorkspaceSearch("Product launch")
-        val scope = tag("search_type_Artifacts")
-        scope.performClick()
-        awaitText(fixture.site.title)
-        text(fixture.summary.title).performClick()
-        tag("artifact_preview").assertIsDisplayed()
-        openSource()
-        tag("conversation").assertIsDisplayed()
-        backToPreview()
-        awaitSource()
-        backToArtifacts()
-        query.assertTextContains("Product launch")
-        scope.assertIsSelected()
-        text(fixture.summary.title).assertIsDisplayed()
-        assertTrue(fixture.catalogQueries.all { it.second == "Product launch" })
-    }
 }
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
-    private fun registerPlayers() =
-        FakeMediaPlayerRegistry().also { app.mediaPlayerFactory = it.factory() }
-
     private val FakeMediaPlayerRegistry.active
         get() = compose.runOnIdle { current }
 
@@ -3028,7 +3153,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun decodedOriginalKeepsZoomAndUsesTheFullViewportUntilFit() {
-        val bytes = pngBytes(512, 256, Color.rgb(20, 70, 220))
+        val bytes = testPngBytes(512, 256, Color.rgb(20, 70, 220))
         val releaseOriginal = CountDownLatch(1)
         releaseLatches(releaseOriginal) {
             val fixture =
@@ -3590,7 +3715,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
             }
             advanceFrame()
             checkNotNull(websiteView())
-            advance(80)
+            advance(176)
             val loading = tag("artifact_preview_loading")
             loading.assertDoesNotExist()
             val preview = tag("artifact_preview")
@@ -3607,7 +3732,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
                     preview.captureToImage().toPixelMap()[x, y]
                 }
             assertEquals(theme.surface, centerPixel(frame, viewport))
-            advance(200)
+            advance(320)
             loading.assertIsDisplayed()
             val settledFrame = surfaceBounds()
             val settledViewport = preview.bounds()
@@ -3637,7 +3762,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
                 text(fixture.slides.title).performClick()
                 advance(160)
                 placeholder.assertDoesNotExist()
-                advance(160)
+                advance(320)
                 placeholder.assertIsDisplayed()
                 compose.waitUntil(10_000) {
                     advanceFrame()
@@ -3786,7 +3911,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         val recheckStarted = CountDownLatch(1)
         val release = CountDownLatch(1)
         withInputMode(release) {
-            val fixture = ArtifactApiFixture(app.fixture, websiteCover = pngBytes(240, 320))
+            val fixture = ArtifactApiFixture(app.fixture, websiteCover = testPngBytes(240, 320))
             openLinkedWebsite(fixture)
             val bounds = awaitFourByThreeCover()
             val browser = browserAction()
@@ -3848,7 +3973,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun chatResourceSourceReturnsToTheSameWebsiteReadingPosition() {
-        val fixture = ArtifactApiFixture(app.fixture, websiteCover = pngBytes(240, 680))
+        val fixture = ArtifactApiFixture(app.fixture, websiteCover = testPngBytes(240, 680))
         installAndOpen(fixture, openResources = true, clickItem = { it.site.title })
         val website = hasTestTag("artifact_website_cover")
         waitExists(website)
@@ -3926,7 +4051,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
     fun websiteCoverUsesItsOriginalRatioAndOpensTheCanonicalAddressExternally() {
         val longTitle =
             "A deliberately long website title that keeps its full accessible name in the preview"
-        val fixture = openSite(cover = pngBytes(240, 320), title = longTitle)
+        val fixture = openSite(cover = testPngBytes(240, 320), title = longTitle)
         val _ = awaitFourByThreeCover()
         val title = tag("artifact_preview_title").assertTextContains(fixture.site.title)
         val layout = title.textLayoutResult()
@@ -3973,7 +4098,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun failedWebsiteRefreshKeepsTheCoverAndReadingPosition() {
-        val fixture = openSite(cover = pngBytes(240, 680))
+        val fixture = openSite(cover = testPngBytes(240, 680))
         val website = hasTestTag("artifact_website_cover")
         waitExists(website)
         val displayedCover = node(website)

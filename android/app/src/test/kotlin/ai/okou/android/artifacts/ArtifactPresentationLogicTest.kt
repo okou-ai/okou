@@ -3,13 +3,18 @@ package ai.okou.android.artifacts
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.jsonResponse
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class ArtifactPresentationLogicTest {
+    @get:Rule val temporary = TemporaryFolder()
+
     @Test
     fun avatarArtifactDetailForwardsThumbnailUpdatedAtAndVideoFlags() = runBlocking {
         ChatListApiFixture().use { api ->
@@ -105,5 +110,35 @@ class ArtifactPresentationLogicTest {
         down("middle overflow", true, true, true)
         move("middle lock", 130f, true, PresentationTouchOwner.WebView)
         end("middle overflow")
+    }
+
+    @Test
+    fun supportsPdfPasswordUnlockMatchesApiLevelAndSExtensionMatrix() {
+        assertFalse(supportsPdfPasswordUnlock(sdkInt = 28) { 0 })
+        assertFalse(supportsPdfPasswordUnlock(sdkInt = 29) { 0 })
+        assertFalse(supportsPdfPasswordUnlock(sdkInt = 30) { 0 })
+        assertFalse(supportsPdfPasswordUnlock(sdkInt = 30) { 12 })
+        assertTrue(supportsPdfPasswordUnlock(sdkInt = 30) { 13 })
+        assertFalse(supportsPdfPasswordUnlock(sdkInt = 34) { 12 })
+        assertTrue(supportsPdfPasswordUnlock(sdkInt = 34) { 13 })
+        assertTrue(supportsPdfPasswordUnlock(sdkInt = 35) { 0 })
+    }
+
+    @Test
+    fun copyLocalFileToOutputHandlesSuccessSecurityAndProviderExceptions() = runBlocking {
+        val payload = byteArrayOf(7, 8, 9)
+        val existing = temporary.newFile("export.bin").apply { writeBytes(payload) }
+        val output = ByteArrayOutputStream()
+        assertEquals(ArtifactSaveResult.Saved, copyLocalFileToOutput(existing) { output })
+        assertTrue(payload.contentEquals(output.toByteArray()))
+        assertEquals(
+            ArtifactSaveResult.Denied,
+            copyLocalFileToOutput(existing) { throw SecurityException("denied") },
+        )
+        assertEquals(
+            ArtifactSaveResult.Failed,
+            copyLocalFileToOutput(existing) { throw IllegalArgumentException("broken provider") },
+        )
+        assertEquals(ArtifactSaveResult.Failed, copyLocalFileToOutput(existing) { null })
     }
 }

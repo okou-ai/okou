@@ -13,7 +13,10 @@ import {
   listCustomConnectors,
 } from "../../lib/api/domains/connectors";
 import { connectorDiscoveryItems } from "./discovery";
-import { findConnectorBySelector } from "./connector-selector";
+import {
+  findConnectorBySelector,
+  parseConnectorSelector,
+} from "./connector-selector";
 
 export function parseConnectionId(value: string): string {
   const parsed = uuid().safeParse(value);
@@ -81,7 +84,7 @@ export function accountMutation(options: AccountMutationOptions) {
 
 export async function resolveManagementConnector(selector: string) {
   const [{ connectors }, custom] = await Promise.all([
-    listConnectorCatalog(),
+    listConnectorCatalog({ selector: parseConnectorSelector(selector).value }),
     listCustomConnectors(),
   ]);
   const connector = findConnectorBySelector(

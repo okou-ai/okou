@@ -5,7 +5,6 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import android.content.ClipboardManager
 import android.os.Looper
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
@@ -13,13 +12,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
@@ -30,11 +27,9 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextRange
@@ -54,7 +49,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -145,18 +139,13 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         awaitUnavailableImage()
         clickBack("Back to artifacts")
         images.readyReferenceDenied = false
-        val originalQualifiers = RuntimeEnvironment.getQualifiers()
-        try {
-            RuntimeEnvironment.setQualifiers("+xhdpi")
-            compose.activityRule.scenario.recreate()
+        withQualifiers("+xhdpi", recreate = ::recreate) {
             text(fixture.summary.title).performClick()
             val image = hasContentDescription("Launch measurement")
             val clickable = image and hasClickAction()
             waitExists(clickable)
-            compose.onNode(clickable).performClick()
+            node(clickable).performClick()
             waitExists(image and hasTestTag("artifact_image_transform"))
-        } finally {
-            RuntimeEnvironment.setQualifiers(originalQualifiers)
         }
     }
 
@@ -485,7 +474,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         assertClipboard(source)
         val open = text("View full code").performScrollTo().focus()
         val origin = open.bounds()
-        open.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        open.assertIsFocused().press(Key.Enter)
         awaitText("Full code")
         val viewer = tag("conversation_full_code")
         val pane = viewer.bounds()
@@ -498,10 +487,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         assertTrue(viewer.bounds().width > pane.width)
         desc("Collapse code viewer").performClick()
         assertEquals(pane, viewer.bounds())
-        assertEquals(
-            selection,
-            full.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        assertEquals(selection, full.selectionRange())
         back()
         waitExists(hasText("View full code") and isFocused())
         assertEquals(origin, open.bounds())
@@ -536,14 +522,10 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         val intent = shadowOf(compose.activity).nextStartedActivity
         assertEquals(url, intent.dataString)
         assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
-        val android = shadowOf(app)
-        android.checkActivities(true)
-        try {
+        withCheckedActivities(app) {
             text("Open browser").performFirstLinkClick()
-            awaitText(app.getString(UiR.string.browser_unavailable))
+            awaitText(str(UiR.string.browser_unavailable))
             link.assertIsDisplayed()
-        } finally {
-            android.checkActivities(false)
         }
     }
 
@@ -556,9 +538,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
                         hasAnyAncestor(hasText(label, substring = true)),
                     useUnmergedTree = true,
                 )[index]
-                .apply {
-                    focus().assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-                }
+                .apply { focus().assertIsFocused().press(Key.Enter) }
         val notes = "Notes\n\n".repeat(24)
         openDocument(
             markdown =
@@ -703,8 +683,8 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         openLink("Missing event", partial = true)
         assertConversationUnavailable()
         assertLinkFocused("Missing event")
-        compose.mainClock.advanceTimeBy(5_500)
-        text(app.getString(R.string.conversation_link_unavailable)).assertDoesNotExist()
+        advance(5_500)
+        text(str(R.string.conversation_link_unavailable)).assertDoesNotExist()
         openLink("Hidden chat", partial = true)
         assertConversationUnavailable()
     }
@@ -772,10 +752,8 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         diagramSource and SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse)
 
     private fun assertClipboard(expected: String) {
-        val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
-        compose.waitUntil(5_000) {
-            compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() == expected }
-        }
+        val clipboard = compose.activity.clipboardManager()
+        waitIdle(5_000) { clipboard.primaryClip?.getItemAt(0)?.text?.toString() == expected }
     }
 }
 
@@ -798,12 +776,8 @@ internal abstract class ArtifactMarkdownRootFixture : ArtifactCatalogRootTestFix
 
 private const val MERMAID_TD =
     "~~~mermaid\nflowchart TD\nA[Draft] --> B[Review]\nB --> C[Publish]\n~~~"
+
 private const val MERMAID_LR = "~~~mermaid\nflowchart LR\nA[Draft] --> B[Review]\n~~~"
-
-private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
-
-private fun SemanticsNodeInteraction.focus() =
-    performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
 
 private fun ArtifactMarkdownRootFixture.clickBack(to: String = "Back to artifact preview") =
     desc(to).performClick()

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_action_allow_hour">1 घंटे के लिए अनुमति दें</string>
     <string name="chat_remote_access">रिमोट डिवाइस का ऐक्सेस</string>
     <string name="chat_remote_approval_failed">ऐक्सेस की अनुमति नहीं दी जा सकी।</string>
     <string name="chat_remote_allowed">ऐक्सेस की अनुमति दी गई</string>
@@ -64,7 +63,6 @@
     <string name="computers_cloud_busy_notice">सभी क्लाउड कंप्यूटर व्यस्त हैं। स्लॉट खाली होने तक नए संदेश प्रतीक्षा करेंगे।</string>
     <string name="computers_cloud_active_chats">मेरी सक्रिय चैट</string>
     <string name="computers_cloud_no_active_chats">अभी कोई सक्रिय चैट नहीं है।</string>
-    <string name="computers_cloud_scope_hint">कुछ सक्रिय रन बैकग्राउंड कार्यों या संग्रहीत चैट के हो सकते हैं।</string>
     <string name="computers_cloud_load_failed">क्लाउड कंप्यूटर स्थिति लोड नहीं हो सकी</string>
     <string name="computers_cloud_refresh_failed">क्लाउड कंप्यूटर स्थिति रीफ़्रेश नहीं हो सकी। पिछली बार लोड की गई स्थिति दिखाई जा रही है।</string>
     <string name="computers_cloud_loading">क्लाउड कंप्यूटर स्थिति लोड हो रही है</string>
@@ -84,11 +82,7 @@
     <string name="computers_update_manual_desktop">इस कंप्यूटर पर सीधे Okou Desktop ऐप से अपडेट करें।</string>
     <string name="computers_update_manual_node">इस कंप्यूटर पर सीधे Okou Node अपडेट करें।</string>
     <string name="computers_agent_access">एजेंट एक्सेस</string>
-    <string name="computers_policy_ask">हर बार पूछें</string>
     <string name="computers_policy_stop_and_ask">एक्सेस रोकें और हर बार पूछें</string>
-    <string name="computers_policy_allow_always">हमेशा अनुमति दें</string>
-    <string name="computers_policy_allow_24h">24 घंटे के लिए अनुमति दें</string>
-    <string name="computers_policy_allow_7d">7 दिन के लिए अनुमति दें</string>
     <string name="computers_policy_allow_14d">14 दिन के लिए अनुमति दें</string>
     <string name="computers_policy_allow_30d">30 दिन के लिए अनुमति दें</string>
     <string name="computers_policy_active">आंशिक एक्सेस</string>
@@ -96,7 +90,6 @@
     <string name="computers_policy_block">एक्सेस रोकें</string>
     <string name="computers_policy_stop_network">नेटवर्क एक्सेस रोकें</string>
     <string name="computers_sharing">साझाकरण</string>
-    <string name="computers_sharing_only_me">केवल मैं</string>
     <string name="computers_sharing_organization">वर्कस्पेस</string>
     <string name="computers_sharing_specific_members">चुने गए सदस्य</string>
     <string name="computers_sharing_choose_members">सदस्य चुनें</string>
@@ -105,13 +98,10 @@
     <string name="computers_sharing_loading_members">सदस्य लोड हो रहे हैं</string>
     <string name="computers_rename">कंप्यूटर का नाम बदलें</string>
     <string name="computers_rename_label">कंप्यूटर का नाम</string>
-    <string name="computers_rename_required">कृपया नाम दर्ज करें।</string>
     <string name="computers_rename_too_long">नाम बहुत लंबा है।</string>
     <string name="computers_delete">कंप्यूटर हटाएँ</string>
     <string name="computers_delete_title">%1$s हटाएँ?</string>
     <string name="computers_delete_body">इससे कंप्यूटर और उसके सभी कनेक्शन हमेशा के लिए हट जाएँगे।</string>
-    <string name="computers_delete_confirm">हटाएँ</string>
-    <string name="computers_deleting">हटाया जा रहा है…</string>
     <string name="computers_feedback_access_limit">कम एक्सेस अवधि चुनें।</string>
     <string name="computers_feedback_revocation_pending">पिछला एक्सेस अभी बंद हो रहा है। थोड़ी देर में फिर प्रयास करें।</string>
     <string name="computers_feedback_policy_failed">एक्सेस नीति परिवर्तन सहेजा नहीं जा सका।</string>
@@ -151,6 +141,7 @@
     <string name="computer_viewer_keyboard">कीबोर्ड</string>
     <string name="computer_viewer_touchpad">ट्रैकपैड</string>
     <string name="computer_viewer_touchpad_help">पॉइंटर हिलाने के लिए स्लाइड करें, क्लिक के लिए टैप करें, राइट क्लिक के लिए दबाकर रखें।</string>
+    <string name="computer_viewer_mac_touchpad_help">खींचने के लिए दबाकर रखें। राइट क्लिक के लिए दो उंगलियों से टैप करें। डेस्कटॉप बदलने के लिए तीन उंगलियों से स्वाइप करें।</string>
     <string name="computers_empty_detail">अपना डेस्कटॉप देखें, टर्मिनल इस्तेमाल करें या अपने एजेंट को अपने कंप्यूटर पर काम करने दें।</string>
     <string name="computers_no_connection">कोई कनेक्शन नहीं</string>
     <string name="computers_status_unavailable">स्थिति उपलब्ध नहीं</string>

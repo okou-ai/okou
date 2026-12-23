@@ -1,11 +1,9 @@
 package ai.okou.android.auth
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.LocalWorkspaceAccount
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouApp
@@ -26,6 +24,7 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.UpdateToolbarContent
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -39,6 +38,7 @@ import ai.okou.android.chat.rememberChatCameraCapture
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.okouFloatingContainer
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouAvatarSize
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
@@ -54,6 +54,7 @@ import ai.okou.android.preferences.toUiThemeMode
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.WorkspaceNotificationTap
 import ai.okou.android.rememberSystemTimeFormatRevision
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settings.BuiltInToolsPage
 import ai.okou.android.settings.ConversationDebugVisibility
 import ai.okou.android.settings.CreditUsagePage
@@ -67,7 +68,6 @@ import ai.okou.android.settings.WorkspaceSettingsDataPage
 import ai.okou.android.settings.WorkspaceSettingsFeedback
 import ai.okou.android.settings.WorkspaceSettingsProgress
 import ai.okou.android.settings.WorkspaceSettingsVisibility
-import ai.okou.android.settings.settingsWebClick
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
@@ -76,7 +76,6 @@ import ai.okou.android.state.rememberSettingsReturnFocus
 import ai.okou.android.state.rememberWorkspacePresentationState
 import ai.okou.android.state.rememberWorkspaceSwitchTarget
 import ai.okou.android.updateFocusOutline
-import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.web.AuthenticatedWebSessionScope
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import ai.okou.android.web.rememberAuthenticatedWebOpener
@@ -95,6 +94,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
@@ -124,8 +124,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -141,6 +144,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.clerk.api.ui.ClerkColors
+import com.clerk.api.ui.ClerkDesign
+import com.clerk.api.ui.ClerkTheme
+import com.clerk.api.ui.ClerkTypography
 import kotlinx.coroutines.launch
 
 @Composable
@@ -153,10 +160,10 @@ internal fun SessionRoot(
     createWorkspace: () -> Unit = {},
     refreshWorkspaceChooser: () -> Unit = {},
     account: NativeAccount? = null,
-    appUpdates: @Composable (() -> Unit)? = null,
+    appUpdates: @Composable ((SnackbarHostState) -> Unit)? = null,
     notifications: @Composable (() -> Unit)? = null,
     pushDiagnostics: @Composable (() -> Unit)? = null,
-    updateToolbarAction: UpdateToolbarAction? = null,
+    updateToolbarAction: UpdateToolbarContent? = null,
     incomingShare: IncomingShare? = null,
     consumeIncomingShare: (String) -> IncomingShare? = { null },
     notificationTaps: NotificationTapInbox? = null,
@@ -234,7 +241,7 @@ internal fun SessionRoot(
                 val presentation = rememberWorkspacePresentationState()
                 val actionCards = ready?.actionCards ?: opened?.actionCards
                 val workspaceContent: @Composable () -> Unit = {
-                    if (ready != null) WorkspaceRealtimeLifecycle(ready.chats.updates)
+                    if (ready != null) WorkspaceRealtimeLifecycle(ready.updates)
                     val snackbar = remember { SnackbarHostState() }
                     val settingsReturn =
                         WorkspaceSettingsReturn(
@@ -314,6 +321,7 @@ internal fun SessionRoot(
                                             ?: opened?.projectExpansion
                                             ?: cached?.projectExpansion,
                                     recovery = ready?.recovery,
+                                    sharing = ready?.sharing,
                                     artifacts = entries?.artifacts,
                                     chatArtifacts = entries?.chatArtifacts,
                                     workspaceSearch = entries?.search,
@@ -429,7 +437,7 @@ internal fun SessionRoot(
                                 ),
                             config =
                                 OkouAppConfig(
-                                    workspaceReady = ready != null,
+                                    sessionStage = state.stage,
                                     workflowDirectoryReadAnnouncements =
                                         entries?.workflowDirectoryReadAnnouncements,
                                     workflowDetailReadAnnouncements =
@@ -439,6 +447,7 @@ internal fun SessionRoot(
                                     debugRunLinksEnabled = switches?.debug == true,
                                     htmlPreviewEnabled = switches?.markdownHtmlPreview == true,
                                     chatFormsEnabled = switches?.chatForms == true,
+                                    mediaGalleryEnabled = switches?.chatMediaGallery == true,
                                     actionOrgId = identity.workspaceId,
                                     actionUserId = identity.userId,
                                     workspaceName = ready?.organization?.name ?: workspace?.name,
@@ -541,6 +550,58 @@ internal fun SessionRoot(
     }
 }
 
+/**
+ * Okou's look for the pages Clerk draws: the extra sign-in steps and the account profile. [line] is
+ * the ink of Clerk's borders, which it draws at 6 to 11 %: the page color hides those around the
+ * fields and buttons, and the profile passes ink for the dividers between its rows.
+ */
+@Composable
+internal fun okouClerkTheme(
+    muted: Color = MaterialTheme.colorScheme.surfaceVariant,
+    line: Color = MaterialTheme.colorScheme.background,
+): ClerkTheme {
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    val okou = LocalOkouColors.current
+    return ClerkTheme(
+        colors =
+            ClerkColors( // Sign-in's Continue is the brand commit: amber with an ink label, as on
+                // iOS.
+                primary = okou.primaryAction,
+                primaryForeground = okou.onPrimaryAction,
+                background = colors.background,
+                foreground =
+                    colors.onBackground, // Fields and provider buttons are tonal fills with no
+                // outline, as in the app.
+                input = okou.fieldFill.compositeOver(colors.background),
+                inputForeground = colors.onSurface,
+                muted = muted,
+                mutedForeground = colors.onSurfaceVariant,
+                border = line,
+                ring = colors.onSurface,
+                danger = colors.error,
+                secondaryButtonBackground = okou.tonalFill.compositeOver(colors.background),
+                secondaryButtonForeground = colors.onSurface,
+                shadow = Color.Transparent,
+            ), // iOS rounds the provider buttons, field and Continue at the control radius.
+        design = ClerkDesign(borderRadius = OkouRadius.control),
+        typography =
+            ClerkTypography(
+                displaySmall = type.displaySmall,
+                headlineLarge = type.headlineLarge,
+                headlineMedium = type.headlineMedium,
+                headlineSmall = type.headlineSmall,
+                titleMedium = type.titleMedium,
+                titleSmall = type.titleSmall,
+                bodyLarge = type.bodyLarge,
+                bodyMedium = type.bodyMedium,
+                bodySmall = type.bodySmall,
+                labelMedium = type.labelMedium,
+                labelSmall = type.labelSmall,
+            ),
+    )
+}
+
 private class WorkspaceSettingsReturn(
     pageState: MutableState<SettingsDestination?>,
     emailState: MutableState<Boolean>,
@@ -571,7 +632,7 @@ private fun WorkspaceSettingsContent(
     refreshWorkspaceChooser: () -> Unit,
     account: NativeAccount?,
     signOut: () -> Unit,
-    appUpdates: @Composable (() -> Unit)?,
+    appUpdates: @Composable ((SnackbarHostState) -> Unit)?,
     notifications: @Composable (() -> Unit)?,
     pushDiagnostics: @Composable (() -> Unit)?,
     snackbar: SnackbarHostState,
@@ -640,10 +701,8 @@ private fun WorkspaceSettingsContent(
     ) {
         if (
             destination in
-                setOf(
-                    SettingsDestination.DeveloperOptions,
-                    SettingsDestination.FeatureSwitches,
-                ) && (developerOptionsUnavailable || (settings == null && !waitingForSettings))
+                setOf(SettingsDestination.DeveloperOptions, SettingsDestination.FeatureSwitches) &&
+                (developerOptionsUnavailable || (settings == null && !waitingForSettings))
         ) {
             returnFocus.featureSwitches = false
             returnFocus.page = SettingsDestination.Account
@@ -674,20 +733,23 @@ private fun WorkspaceSettingsContent(
             SettingsDestination.FeatureSwitches -> settings != null
             else -> true
         }
+    val inputMode = LocalInputModeManager.current
     // Back can reactivate the same settings page before its exit finishes.
     LaunchedWhileInteractive(destination) {
         if (destination == SettingsDestination.DeveloperOptions && returnFocus.featureSwitches) {
-            rowFocus.getValue(SettingsDestination.FeatureSwitches).requestFocus()
+            rowFocus.getValue(SettingsDestination.FeatureSwitches).restoreFocusIfKeyboard(inputMode)
             returnFocus.featureSwitches = false
         }
         if (destination == SettingsDestination.CreditBalance && returnFocus.memberBalances) {
             if (creditState?.usagePack?.value != null && creditState.showMemberCreditBalances) {
-                rowFocus.getValue(SettingsDestination.MemberCreditBalances).requestFocus()
+                rowFocus
+                    .getValue(SettingsDestination.MemberCreditBalances)
+                    .restoreFocusIfKeyboard(inputMode)
             }
             returnFocus.memberBalances = false
         }
         if (destination == SettingsDestination.Overview) {
-            if (returnFocus.email) emailFocus.requestFocus()
+            if (returnFocus.email) emailFocus.restoreFocusIfKeyboard(inputMode)
             else
                 returnFocus.page?.let { page ->
                     val rowAvailable =
@@ -698,7 +760,7 @@ private fun WorkspaceSettingsContent(
                             else -> true
                         }
                     if (rowAvailable) {
-                        rowFocus.getValue(page).requestFocus()
+                        rowFocus.getValue(page).restoreFocusIfKeyboard(inputMode)
                     }
                 }
             returnFocus.email = false
@@ -713,8 +775,9 @@ private fun WorkspaceSettingsContent(
         return
     }
     when (destination) {
+        SettingsDestination.Account,
         SettingsDestination.OpenSourceLicenses,
-        SettingsDestination.OpenSourceLicenseDetail -> Unit // The app shell owns the offline pages.
+        SettingsDestination.OpenSourceLicenseDetail -> Unit // The app shell owns these pages.
         SettingsDestination.ModelAccounts,
         SettingsDestination.CreditBalance,
         SettingsDestination.MemberCreditBalances ->
@@ -755,16 +818,6 @@ private fun WorkspaceSettingsContent(
                 )
             }
         }
-        SettingsDestination.Account ->
-            AccountSettings(
-                account,
-                settingsWebClick(
-                    BuildConfig.WEB_ORIGIN,
-                    "preference",
-                    snackbar,
-                    title = stringResource(SettingsR.string.settings_account_web),
-                ),
-            )
         SettingsDestination.DeveloperOptions -> {
             if (showDeveloperOptions) {
                 DeveloperOptionsPage(
@@ -815,7 +868,11 @@ private fun WorkspaceSettingsContent(
             val preferenceModel = ready?.preferences
             SettingsScreen(
                 profile = { SettingsProfileCard(account) },
-                appUpdates = appUpdates,
+                appUpdates =
+                    if (appUpdates == null) null
+                    else {
+                        { appUpdates(snackbar) }
+                    },
                 notifications = notifications,
                 workspacePreferences = {
                     MemberPreferencesSettings(preferenceModel, state.cachedPreferences)
@@ -842,7 +899,7 @@ private fun WorkspaceSettingsContent(
                         )
                         WorkspaceCardDivider()
                         SettingsRow(
-                            stringResource(SettingsR.string.settings_credit_usage),
+                            stringResource(UiR.string.okou_credit_usage),
                             leading = { WorkspaceCardIcon(UiR.drawable.okou_ic_history) },
                             modifier = focusFor(SettingsDestination.CreditUsage),
                             onClick = { openPage(SettingsDestination.CreditUsage) },
@@ -893,7 +950,7 @@ private fun WorkspaceSettingsContent(
                         SettingsDivider()
                         SettingsRow(
                             stringResource(SettingsR.string.settings_proactive_services),
-                            leading = { SettingsIcon(R.drawable.ic_auto_awesome) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_auto_awesome) },
                             modifier = focusFor(SettingsDestination.ProactiveServices),
                             onClick = { openPage(SettingsDestination.ProactiveServices) },
                         )
@@ -906,6 +963,7 @@ private fun WorkspaceSettingsContent(
                                 stringResource(SettingsR.string.settings_account_security),
                                 leading = { SettingsIcon(R.drawable.ic_account_circle) },
                                 modifier = focusFor(SettingsDestination.Account),
+                                supportingText = account?.email,
                                 onClick = { openPage(SettingsDestination.Account) },
                             )
                             SettingsDivider()
@@ -942,7 +1000,7 @@ private fun WorkspaceSettingsContent(
                         {
                             SettingsRow(
                                 stringResource(SettingsR.string.settings_developer_options),
-                                leading = { SettingsIcon(R.drawable.ic_code) },
+                                leading = { SettingsIcon(UiR.drawable.okou_ic_code) },
                                 modifier = focusFor(SettingsDestination.DeveloperOptions),
                                 onClick = { openPage(SettingsDestination.DeveloperOptions) },
                             )
@@ -979,10 +1037,7 @@ private fun workspacePreparationMessage(state: SessionUiState): Int? =
     }
 
 @Composable
-private fun WorkspaceStartupRecovery(
-    signOut: () -> Unit,
-    signOutFailed: Boolean,
-) {
+private fun WorkspaceStartupRecovery(signOut: () -> Unit, signOutFailed: Boolean) {
     Column {
         Text(
             stringResource(R.string.auth_unavailable),
@@ -1103,13 +1158,14 @@ private fun InstructionsSetting(
     enabled: Boolean,
     openInstructions: () -> Unit,
 ) {
+    val inputMode = LocalInputModeManager.current
     val instructionsFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by rememberSettingsFlag()
     LaunchedWhenInteractive(instructionsOpen, enabled, restoreFocus) {
         if (!instructionsOpen && restoreFocus && enabled) {
             restoreFocus = false
-            instructionsFocus.requestFocus()
+            instructionsFocus.restoreFocusIfKeyboard(inputMode)
         }
     }
     SettingsRow(
@@ -1123,30 +1179,6 @@ private fun InstructionsSetting(
             openInstructions()
         },
     )
-}
-
-@Composable
-private fun AccountSettings(
-    account: NativeAccount?,
-    openOnWeb: () -> Unit,
-) {
-    SettingsGroup {
-        if (account != null) {
-            SettingsRow(
-                stringResource(SettingsR.string.settings_account_email),
-                leading = { SettingsIcon(UiR.drawable.okou_ic_mail) },
-                value = account.email,
-                valueMaxWidth = 192.dp,
-            )
-            SettingsDivider()
-        }
-        SettingsRow(
-            stringResource(SettingsR.string.settings_account_web),
-            leading = { SettingsIcon(UiR.drawable.okou_ic_language) },
-            trailingIcon = UiR.drawable.okou_ic_open_in_new,
-            onClick = openOnWeb,
-        )
-    }
 }
 
 /** iOS draws the last row of Settings, icon and title, in the destructive colour. */
@@ -1192,6 +1224,7 @@ private fun WorkspaceAvatar(
     val size = workspaceSearchControlHeight()
     val enabled = !state.signingOut && state.hasWorkspaceChoices
     val label = stringResource(R.string.auth_switch_workspace)
+    val inputMode = LocalInputModeManager.current
     val destinationFocus = remember { FocusRequester() }
     // The menu opens from its parent, so the Box is the control it hangs under.
     Box {
@@ -1246,7 +1279,7 @@ private fun WorkspaceAvatar(
     }
     LaunchedWhenInteractive(restoreFocus, enabled) {
         if (restoreFocus && enabled) {
-            destinationFocus.requestFocus()
+            destinationFocus.restoreFocusIfKeyboard(inputMode)
             onRestored()
         }
     }
@@ -1264,10 +1297,7 @@ internal fun WorkspaceHeaderLabel(
     uploadedImageUrl: String?,
     size: Dp,
 ) {
-    Box(
-        Modifier.size(size).okouFloatingContainer(),
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(Modifier.size(size).okouFloatingContainer(), contentAlignment = Alignment.Center) {
         // Round, as iOS clips it: concentric in the round control.
         WorkspaceLogo(workspaceId, name, uploadedImageUrl, OkouAvatarSize.glassControl, CircleShape)
     }
@@ -1340,8 +1370,9 @@ internal fun WorkspaceChooser(
                         trailing =
                             if (target == workspace.id) {
                                 { SwitchProgress(R.string.auth_switch_workspace_pending) }
-                            } else if (current) null
-                            // The check's place, so a name keeps its width while it is opening.
+                            } else if (current)
+                                null // The check's place, so a name keeps its width while it is
+                            // opening.
                             else {
                                 { Spacer(Modifier.size(menuTrailingSlot)) }
                             },
@@ -1429,7 +1460,6 @@ internal fun WorkspaceChooser(
 /** iOS keeps the switcher closed until there is a workspace to list, so it never opens empty. */
 private val SessionUiState.hasWorkspaceChoices: Boolean
     get() = memberships.isNotEmpty() || invitations.isNotEmpty() || canCreateWorkspace
-
 private val menuTrailingSlot = 24.dp
 
 private fun WorkspaceSwitch.message(): Int =

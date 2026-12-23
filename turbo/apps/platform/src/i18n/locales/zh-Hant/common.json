@@ -90,8 +90,8 @@
         "blurComposer": "退出輸入框",
         "changeIcon": "更換圖示",
         "clearIcon": "清除圖示",
-        "collapseProject": "收合 Project",
-        "expandProject": "展開 Project",
+        "collapseProject": "收合專案",
+        "expandProject": "展開專案",
         "newChat": "新建聊天",
         "nextThread": "下一個對話",
         "openFirstThread": "開啟第一個對話",
@@ -222,7 +222,7 @@
     },
     "customDomain": {
       "addressHint": "選擇分享此網站時使用的網址。",
-      "automaticHint": "在 DNS 服務商處確認歸屬 TXT 和網站 CNAME。HTTPS 將自動設定，完成後返回此處點擊驗證。",
+      "automaticHint": "請在 DNS 服務商後台確認用於驗證網域擁有權的 TXT 記錄，以及指向網站的 CNAME 記錄。系統會自動設定 HTTPS，完成後請回到這裡點選「驗證」。",
       "backgroundHint": "可以關閉此視窗，系統會在背景繼續檢查。",
       "checkFailed": "需要處理",
       "checking": "驗證中…",
@@ -245,14 +245,14 @@
       "copyRecordValue": "複製 {{type}} 值 {{name}}",
       "disconnectConfirm": "此網域將與網站中斷連線。",
       "dnsConfigured": "DNS 已設定",
-      "dnsHelp": "請在 DNS 服務商新增這些記錄，再按驗證。",
+      "dnsHelp": "在 DNS 服務商後台新增下列記錄，然後點選「驗證」。",
       "domain": "網域",
       "findingProvider": "正在尋找 DNS 設定方式…",
       "hostnameExample": "www.example.com",
       "httpsReady": "HTTPS 已就緒",
       "keepTxtValues": "保留同名的現有 TXT 值，每個值分別新增為一筆 TXT 記錄。",
       "manage": "管理 {{hostname}}",
-      "manualHint": "將記錄複製到 DNS 設定，完成後回來按驗證。",
+      "manualHint": "將下列記錄複製到 DNS 設定中，然後回到這裡點選「驗證」。",
       "needsSetup": "繼續設定",
       "okouUrl": "Okou 網址",
       "openDns": "開啟 {{provider}} DNS",
@@ -264,7 +264,7 @@
       "removeConfirm": "分享連結將恢復為 {{url}}。",
       "removeHostname": "移除 {{hostname}}",
       "removeTitle": "移除自訂網域？",
-      "removing": "此網域已中斷連線。按移除即可清除設定。",
+      "removing": "此網域已中斷連線。點選「移除」即可清除剩餘設定。",
       "setUpDns": "設定 DNS 記錄",
       "setupStages": "網域設定步驟",
       "timedOut": "檢查逾時",
@@ -603,7 +603,7 @@
       "devices": "裝置"
     },
     "connectionKinds": {
-      "desktop": "Desktop",
+      "desktop": "桌面",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
@@ -1014,7 +1014,7 @@
         "name": "Team"
       },
       "upgrade": "升級",
-      "upgradeTo": "升級到{{plan}}",
+      "upgradeTo": "升級至 {{plan}}",
       "usagePacks": {
         "bonusCredits": "贈送積分",
         "bonusIncluded": "含 {{credits}} 贈送積分",
@@ -1112,7 +1112,7 @@
     },
     "sidebar": {
       "description": "更多積分和雲端電腦",
-      "getPlan": "獲取{{plan}}",
+      "getPlan": "升級至 {{plan}}",
       "topUpFrom": "{{amount}} 起儲值"
     },
     "toasts": {
@@ -1333,11 +1333,11 @@
           "title": "為你推薦的來源",
           "whatsNew": "新功能"
         },
-        "subtitle": "Okou 為你挑出的待處理事項",
+        "subtitle": "Okou 為你挑選的待辦事項",
         "title": "為你推薦"
       },
       "homeCard": {
-        "completeDescription": "有值得你花時間的事時，Okou 會把下一件帶到這裡。",
+        "completeDescription": "有新的推薦時，Okou 會在這裡告訴你。",
         "completeTitle": "全部處理完了",
         "feedback": "建議操作",
         "reflection": "看看 Okou 眼中的你"
@@ -1348,13 +1348,13 @@
       "lessLikeThis": "少推薦這類內容",
       "lessRecorded": "會少推薦類似的建議",
       "messageSent": "訊息已傳送",
-      "openChat": "開啟聊天",
+      "openChat": "開啟對話",
       "reasonLabel": "補充原因（選填）",
       "saveReason": "儲存",
       "sending": "正在傳送…",
       "sendNew": "傳送到新對話",
-      "sent": "已傳送到新聊天",
-      "sentToChat": "已傳送到該聊天",
+      "sent": "已傳送到新對話",
+      "sentToChat": "已傳送到該對話",
       "unavailable": "這則建議已無法使用，建議清單已重新整理。",
       "undoFeedback": "復原",
       "viewSource": "查看來源",
@@ -1583,39 +1583,39 @@
       "uncertainDescription": "瀏覽器可能已收到這些資訊。請讓代理檢查結果。"
     },
     "capabilityHome": {
-      "back": "所有能力",
-      "capabilities": "探索 Okou 的能力",
+      "back": "返回所有功能",
+      "capabilities": "Okou 能做什麼",
       "create": {
-        "description": "從一個想法，到可以分享的作品。",
+        "description": "把想法變成可以分享的作品",
         "documentFormats": "文件 · PDF · 試算表",
         "title": "創作"
       },
-      "explore": "探索",
-      "exploreWhatsNew": "看看有什麼新功能",
+      "explore": "查看範例",
+      "exploreWhatsNew": "瞭解新功能",
       "research": {
-        "description": "流量、廣告、產品、話題",
+        "description": "分析流量和廣告，研究產品和話題",
         "items": {
-          "ads": "探索廣告創意",
+          "ads": "分析廣告創意",
           "products": "研究產品",
-          "searchOpportunities": "發現搜尋機會",
-          "tools": "比較工具",
-          "topic": "研究一個主題",
+          "searchOpportunities": "找出搜尋機會",
+          "tools": "比較不同工具",
+          "topic": "深入瞭解某個主題",
           "traffic": "比較網站流量"
         },
-        "prompt": "{{task}}。先確認我想了解什麼，再比較證據並總結關鍵發現，附上來源。",
+        "prompt": "{{task}}。先確認我想瞭解什麼，再比對各方資料，整理主要發現並註明來源。",
         "title": "研究"
       },
       "search": {
-        "description": "客戶、創作者、決策者",
+        "description": "篩選潛在客戶、創作者和決策者",
         "items": {
           "affiliates": "聯盟行銷計畫",
-          "creators": "創作者合作",
+          "creators": "適合合作的創作者",
           "customers": "潛在客戶",
           "decisionMakers": "決策者",
-          "podcasts": "可投稿的 Podcast",
+          "podcasts": "適合投稿的 Podcast",
           "speakers": "活動講者"
         },
-        "prompt": "幫我尋找{{task}}。先向我確認目標、篩選條件和範圍，再提供包含相關資訊和來源連結的精選名單。",
+        "prompt": "幫我找{{task}}。先確認我的目標、篩選條件和範圍，再列出推薦名單，附上相關資料和來源連結。",
         "title": "找人"
       },
       "workflow": {
@@ -1629,15 +1629,15 @@
           "description": "在合適的時間自動執行。",
           "items": {
             "once": "在指定時間執行一次",
-            "recurring": "按計畫重複執行"
+            "recurring": "依排程重複執行"
           },
           "prompt": "{{task}}。先確認要做什麼、執行時間和時區。",
-          "setupTitle": "安排任務",
-          "shortTitle": "定時",
-          "title": "定時任務"
+          "setupTitle": "設定排程任務",
+          "shortTitle": "排程任務",
+          "title": "排程任務"
         },
         "suggestions": "從一條建議開始，按你的需要調整。",
-        "summary": "依排程或觸發器自動執行",
+        "summary": "依排程執行，或由事件觸發",
         "triggers": {
           "description": "事件發生時自動開始。",
           "eventPrompt": "幫我使用 {{source}} 設定「{{task}}」。流程：{{event}} → {{action}} → {{result}}。先確認具體來源、篩選條件和輸出位置，準備工作流程草稿，確認設定後再啟用。",
@@ -1680,8 +1680,8 @@
             }
           },
           "monitorPrompt": "幫我使用 {{source}} 設定「{{task}}」。流程：{{event}} → {{action}} → {{result}}。先確認要追蹤的訂閱來源、主題或帳號、檢查頻率和摘要儲存位置。定期檢查，只處理尚未處理的新內容，確認設定後再啟用。",
-          "shortTitle": "觸發",
-          "title": "觸發器"
+          "shortTitle": "事件觸發",
+          "title": "事件觸發"
         }
       }
     },
@@ -1702,7 +1702,7 @@
       "emptyPromptCompact": "想讓我幫你做什麼？",
       "followupAcceptLabel": "採用",
       "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
+      "followupTouchLabel": "使用",
       "mentionArtifactHint": "搜尋聊天、專案或產物…",
       "mentionComputersHint": "搜尋聊天、專案或電腦…",
       "message": "訊息",
@@ -1746,7 +1746,7 @@
       },
       "temporarilySwitchTo": "臨時切換到",
       "thisChatOnly": "僅限本次對話",
-      "ultrafastTemporary": "Ultrafast 無法設為預設。",
+      "ultrafastTemporary": "無法將極速模式設為預設模式。",
       "useForFutureChats": "以後的對話都用這個",
       "useSuggestion": "使用這項建議",
       "workflows": {
@@ -1786,36 +1786,59 @@
     "documentTitle": "聊天",
     "elicitation": {
       "addAnswer": "也可以補充其他答案",
+      "allowAction": "一律允許「{{action}}」",
       "allowAndContinue": "允許並繼續",
+      "allowFile": "一律允許存取這份檔案",
+      "allowFiles": "一律允許存取這些檔案",
+      "allowForwardRecipient": "一律允許僅轉寄給這位收件者",
+      "allowForwardRecipients": "一律允許僅轉寄給這些收件者",
+      "allowInviteRecipient": "一律允許僅邀請此人",
+      "allowInviteRecipients": "一律允許僅邀請這些人",
+      "allowOwner": "一律允許存取此人擁有的內容",
+      "allowOwners": "一律允許存取這些人擁有的內容",
       "cancelRequest": "取消請求",
       "clear": "清空本題",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decisionApproved": "我已允許這項要求。",
+      "decisionDeclined": "我已拒絕這項要求。",
       "decline": "拒絕",
       "declineAnswer": "拒絕回答",
       "gmail": {
         "allowAnyRecipient": "一律允許寄給任何收件人",
+        "allowConversation": "一律允許 Okou 讀取郵件串",
+        "allowDraft": "一律允許 Okou 讀取郵件草稿",
+        "allowEmail": "一律允許 Okou 讀取單封郵件",
+        "allowForward": "一律允許轉寄給任何收件者",
         "allowOnce": "僅允許這一次",
         "allowRecipient": "一律允許寄給這位收件人",
         "allowRecipients": "一律允許寄給這些收件人",
-        "denySend": "不允許",
+        "allowSearch": "一律允許 Okou 搜尋郵件",
+        "createDraft": "建立郵件草稿",
+        "createFilter": "建立篩選器",
+        "createLabel": "建立標籤",
         "name": "Gmail",
         "policyReason": "根據組織的要求，Okou 讀取這些郵件前需要你允許。",
         "readConversation": "閱讀郵件對話",
+        "readDraft": "讀取郵件草稿",
         "readEmail": "閱讀郵件",
         "reviewRequest": "確認這次 Gmail 請求",
         "searchEmails": "搜尋郵件",
-        "sendEmail": "允許 Okou 透過 Gmail 寄出這封郵件嗎？"
+        "sendEmail": "允許 Okou 透過 Gmail 寄出這封郵件嗎？",
+        "trashConversation": "將郵件串移至垃圾桶",
+        "trashEmail": "將郵件移至垃圾桶"
       },
-      "grantScope": "適用於此工作區中你的所有帳號和聊天，包括所有使用此工具名稱的呼叫路徑。",
-      "grantTitle": "允許 {{slug}} 使用 {{toolName}}？",
+      "grantAnswered": "已處理要求",
+      "grantScope": "此權限適用於你在這個工作區的所有帳號和對話，涵蓋所有同名操作。",
+      "grantScopeSummary": "你的所有帳號和聊天",
       "loadFailed": "無法載入此請求。",
       "loading": "正在載入要求…",
       "more": "更多選項",
       "multi": "可複選",
       "nextQuestion": "下一題",
       "no": "否",
-      "notifyApproval": "將已儲存的同意決定傳送至對話",
-      "notifyRefusal": "將已儲存的拒絕決定傳送至對話",
+      "notifyApproval": "告知 Okou 我已允許",
+      "notifyRefusal": "告知 Okou 我已拒絕",
+      "notifyRefusalFailed": "拒絕已儲存，未能通知聊天。",
       "openConversation": "開啟對話",
       "previous": "上一題",
       "selectPlaceholder": "請選擇一項",
@@ -1933,7 +1956,7 @@
       "sourcePartsHeading_other": "從{{description}}引用了 {{count}} 段內容"
     },
     "fork": {
-      "action": "Fork",
+      "action": "建立分支",
       "description": "以選取內容建立新聊天",
       "from": "分支自「{{title}}」",
       "fromHere": "從這裡分支",
@@ -1944,9 +1967,61 @@
       "title": "轉發到"
     },
     "gmailAttachment": {
-      "hint": "選擇已儲存的檔案，在聊天框確認後傳送。",
-      "pick": "選擇檔案",
-      "title": "新增 Gmail 附件"
+      "approve": "允許一次並繼續",
+      "closed": "此請求已關閉。",
+      "connect": "請連接 {{email}} 的 Gmail。帳號會保持連接，僅下一次執行可讀取這些附件，最長 24 小時。",
+      "failed": "無法確認是否已提交。請先查看對話再重試。",
+      "review": "Okou 將從 Gmail 下載這些附件，在目前的對話中繼續處理。私人副本僅供下一輪任務讀取，最長 24 小時。",
+      "submitted": "已提交檔案，僅本輪可用。",
+      "title": "允許讀取 Gmail 附件嗎？",
+      "unavailable": "無法取得附件。請核對 Gmail 帳戶、寄件者與檔名，附件總大小不得超過 25 MB。"
+    },
+    "gmailTrigger": {
+      "authorize": "授權並建立",
+      "create": "建立觸發條件",
+      "created": "已建立 Gmail 觸發條件",
+      "followup": "已建立 Gmail 觸發條件，請確認已啟用並繼續。",
+      "wrongMailbox": "請使用卡片上的 Gmail 信箱授權後重試。"
+    },
+    "holidayTemplates": {
+      "aurora": {
+        "description": "轉動鏡子，讓光線點亮所有燈籠。",
+        "sample": "做一個給小朋友玩的反射解謎遊戲，每點亮一盞燈籠，就出現一隻不同的小動物。",
+        "title": "極光魔鏡"
+      },
+      "booth": {
+        "description": "為四連拍加上聖誕貼紙，印出復古大頭貼。",
+        "sample": "製作婚禮拍照亭，讓賓客拍完照後給新人留言，再下載印有婚禮日期的照片條。",
+        "title": "聖誕拍照亭"
+      },
+      "cards": "製作賀卡",
+      "fill": "填入範例",
+      "fireworks": {
+        "description": "輕點夜空，讓照片和心願隨煙火綻放。",
+        "sample": "做一個海港跨年倒數，午夜時讓團隊合照和大家的新年願望隨煙火一起出現。",
+        "title": "許願煙火"
+      },
+      "hint": "想把這個網站改成什麼樣子？",
+      "open": "開啟網站",
+      "reference": "參考《{{title}}》製作網站（{{url}}）。",
+      "request": "你的需求",
+      "title": "聖誕創作工廠",
+      "together": {
+        "description": "在雪地留言，和朋友一起點亮聖誕樹。",
+        "sample": "做一個我和妹妹的雪地樂園。兩人一起長按時，點亮我們小時候住過的小屋。",
+        "title": "一起看雪"
+      },
+      "train": {
+        "description": "把照片與心願印在開往 2027 的車票上。",
+        "sample": "改成送給好友的生日專列，每一站展示一年的合照，終點打開一封生日信。",
+        "title": "2026 年的末班車"
+      },
+      "tree": {
+        "description": "把照片掛上樹，寫下聖誕祝福。",
+        "sample": "做一棵家庭回憶樹，掛上十二個月的合照。點開每張照片，都能讀到當月的一段故事。",
+        "title": "星光聖誕樹"
+      },
+      "tryIt": "試玩"
     },
     "homePage": {
       "getStarted": {
@@ -1985,7 +2060,7 @@
             "notConnected": "未連線",
             "pickerFailed": "無法載入連接器。",
             "pickerLoading": "正在載入連接器…",
-            "title": "連接你常用的工具"
+            "title": "將常用工具連接到 {{assistantName}}"
           },
           "invite": {
             "confirm": "邀請同事",
@@ -1997,8 +2072,8 @@
           "slack": {
             "confirm": "新增到 Slack",
             "description": "把 {{assistantName}} 新增到團隊的 Slack 工作區。",
-            "note": "同事可以直接在頻道裡用 @ 提問，不必先來找你。頻道成員都能在同一個討論串裡看到回覆。",
-            "title": "在 Slack 裡協作"
+            "note": "同事可以直接在頻道裡提問，並在同一個討論串查看回覆。",
+            "title": "在 Slack 裡與 {{assistantName}} 協作"
           },
           "workflow": {
             "description": "把常做的事儲存為工作流，團隊就能重複使用。例如，你可以設定每天早上自動整理郵件。",
@@ -2057,6 +2132,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "授權並繼續",
+      "attachmentsFailed": "無法載入附件。請再試一次或在 Gmail 中開啟郵件。",
       "batch": {
         "bouncedCount_other": "已退信 {{count}} 封",
         "collapseAll": "全部收合",
@@ -2100,11 +2177,22 @@
       "bounceShowLess": "收起",
       "cc": "抄送",
       "closeDetails": "關閉郵件詳情",
+      "connectedAccountNotice": "授權後，{{email}} 會與 Okou 保持連線。",
+      "connectForAttachment": "我還看不到「{{filename}}」的內容。可以授權我從 Gmail 讀取它嗎？",
+      "connectForAttachments": "我還看不到這封郵件有哪些附件。可以授權我到 Gmail 看看嗎？",
       "deleted": "這封草稿已刪除。",
       "deletedEmail": "已刪除的郵件：{{subject}}",
       "details": "郵件詳情",
       "email": "郵件",
+      "gmailAttachments": "請在 Gmail 中查看或下載附件。",
+      "gmailRead": "查看授權要求",
+      "gmailReadRequired": "Google 需要你的授權才能顯示這封郵件。",
       "gmailTimeout": "Gmail 回應逾時。",
+      "gmailTrash": "移至垃圾桶",
+      "gmailTrashDescription": "每封 Gmail 草稿移至垃圾桶前，Google 都會要求確認。其他選取的草稿將被刪除。",
+      "gmailTrashed": "已移至垃圾桶",
+      "gmailTrashUnknown": "請前往 Gmail 確認這封草稿是否已移至垃圾桶。請勿重試。",
+      "loadAttachments": "載入附件",
       "loadFailed": "無法載入草稿",
       "loadingDetails": "正在載入郵件詳情",
       "manager": {
@@ -2143,6 +2231,7 @@
         "title": "郵件"
       },
       "needReconnect": "需要重新連線",
+      "noAttachments": "沒有附件",
       "noMessage": "（無正文）",
       "noRecipient": "無收件人",
       "noSubject": "（無主題）",
@@ -2206,6 +2295,11 @@
     "permissions": {
       "actionDescription": "{{action}}{{permissionName}}",
       "allow": "允許",
+      "allowConversation": "一律允許存取此對話",
+      "allowEmail": "一律允許存取這封郵件",
+      "allowFile": "一律允許存取此檔案",
+      "allowRecipient": "一律允許寄給此收件人",
+      "allowTool": "一律允許使用此工具",
       "alreadyAllowed": "已允許",
       "alreadyDenied": "已拒絕",
       "checking": "正在檢查權限狀態…",
@@ -2220,7 +2314,9 @@
       "expiresInHours_other": "{{count}} 小時後過期",
       "loadFailed": "無法載入權限狀態",
       "memberNotFound": "工作區成員無法使用。",
+      "once": "僅這次",
       "otherEndpoints": "其他介面",
+      "scope": "授權範圍",
       "unknown": "未知權限",
       "updated": "權限已更新",
       "updateFailed": "無法更新權限"
@@ -2316,7 +2412,7 @@
         "minutes": "{{range}} 分鐘"
       },
       "expandWorkHistory": "展開工作記錄",
-      "fastModelName": "{{model}}快速模式",
+      "fastModelName": "{{model}} · 快速",
       "fastModeOff": "快速模式已關閉",
       "fastModeOn": "快速模式已開啟",
       "fastModeWillBeOff": "快速模式將關閉",
@@ -2325,6 +2421,7 @@
       "keepGoing": "繼續",
       "keepGoingAt": "繼續 · {{timestamp}}",
       "modelChangedTo": "模型已切換為{{model}}",
+      "modelWorkedFor": "{{model}} 耗時 {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} 個成果",
       "relatedArtifactCount_other": "{{formattedCount}} 個成果",
       "relatedArtifacts": "相關成果",
@@ -2333,7 +2430,7 @@
       "thinking": {
         "default": "思考中…"
       },
-      "ultrafastModelName": "{{model}} · Ultrafast",
+      "ultrafastModelName": "{{model}} · 極速",
       "viewLogs": "檢視執行日誌",
       "workedFor": "共工作 {{duration}}",
       "workingFor": "已工作 {{duration}}"
@@ -2397,32 +2494,32 @@
     },
     "subscriptionReset": {
       "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "此重設請求已經兌換。",
+      "alreadyRedeemed": "這次重設要求已處理。",
       "confirm_other": "{{count}} 次重設",
-      "confirmation": "重設會消耗一次重設額度。只有點擊重設才會提交請求。",
+      "confirmation": "重設用量會消耗 1 次重設額度。按下按鈕後才會送出要求。",
       "confirmUnknown": "— 次重設",
       "credits_other": "剩餘重設次數：{{count}}",
       "creditsUnknown": "剩餘重設次數：未知",
       "error": "無法確認重設結果。",
-      "expiresAt": "重設次數到期：{{time}}",
+      "expiresAt": "重設額度將於 {{time}} 到期",
       "loadFailed": "無法讀取訂閱用量。",
       "loading": "正在讀取訂閱…",
       "noCredit": "沒有可用的重設次數。",
-      "nothingToReset": "沒有需要重設的已耗盡用量時段。",
+      "nothingToReset": "用量尚未達到上限，目前無需重設。",
       "reconnect": "請在「設定 > 模型」中重新連線此訂閱。",
       "reset": "用量已成功重設。",
       "resetting": "正在重設…",
-      "title": "Reset card",
+      "title": "重設訂閱用量",
       "unavailable": "目前工作區無法存取此訂閱。",
       "unknown": "未知",
-      "unsupported": "不支援手動重設；用量將自然恢復。"
+      "unsupported": "可用額度會自動恢復，不支援手動重設。"
     },
     "taskChips": {
       "colorPlay": "隨心換色",
       "inMotion": "流動光影",
       "motionBadge": "動態",
       "presentationTemplates": "簡報模板",
-      "removeTask": "移除{{task}}",
+      "removeTask": "移除「{{task}}」",
       "shelf": {
         "document": "文件模板",
         "image": "圖片風格",
@@ -2433,15 +2530,15 @@
       "signatureStyles": "風格精選",
       "tasks": {
         "document": "文件",
-        "image": "圖片",
+        "image": "圖片生成",
         "presentation": "簡報",
-        "visualization": "視覺化",
+        "visualization": "圖表",
         "website": "網站",
         "workflow": "工作流"
       },
       "visualization": {
         "allCharts": "全部圖表",
-        "back": "返回視覺化選項",
+        "back": "返回圖表選項",
         "categories": {
           "all": "全部",
           "comparison": "對比",
@@ -2522,7 +2619,7 @@
         "chooseCharts": "選擇圖表",
         "chooseOne": "選一項",
         "close": "關閉",
-        "description": "只有你有偏好時再選。",
+        "description": "可依需求選擇。",
         "done": "完成",
         "featuredCharts": {
           "bar": "柱狀圖",
@@ -2530,8 +2627,8 @@
           "line": "折線圖",
           "scatter": "散點圖"
         },
-        "libraryHint": "在你選擇之前，不會使用任何圖表。",
-        "libraryResult": "顯示 {{visible}}/{{total}} 種圖表型別 · 只是偏好，不是硬性要求",
+        "libraryHint": "預設不選取任何圖表。",
+        "libraryResult": "顯示 {{visible}}/{{total}} 種圖表 · 選取的圖表僅供參考",
         "messageCharts": "圖表",
         "methodHint": "至少選一項 · 可自由組合",
         "methods": {
@@ -2549,11 +2646,11 @@
           "spreadsheet": "電子表格",
           "website": "網站"
         },
-        "panelLabel": "視覺化選項",
+        "panelLabel": "圖表選項",
         "preferredCharts": "偏好的圖表",
         "recommendedForData": "匹配你的資料",
         "recommendedFrom": "根據 {{filename}} 推薦",
-        "searchCharts": "搜尋 62 種圖表型別",
+        "searchCharts": "搜尋圖表",
         "selectedCount_one": "已選 {{count}} 項",
         "selectedCount_other": "已選 {{count}} 項",
         "summary": "{{output}} · 方式 {{methodCount}} · 圖表 {{chartCount}}",
@@ -2572,7 +2669,7 @@
             "description": "給收到的郵件分類，並準備好回覆草稿供你確認。",
             "prompt": "幫我按緊急程度整理 Gmail 裡收到的郵件，併為需要回復的郵件準備草稿。回覆由我自己確認後傳送。開啟之前，幫我確定收件箱範圍和分類規則。",
             "templateTitle": "整理 Gmail 並起草回覆",
-            "title": "讓重要郵件不卡住"
+            "title": "優先處理重要郵件"
           },
           "invoices": {
             "description": "把打了標籤的發票郵件歸檔到 Drive，並留下清晰記錄。",
@@ -2583,8 +2680,8 @@
           "meetings": {
             "description": "提前瞭解你要見的人、他們的背景，以及該問什麼。",
             "prompt": "幫我為接下來的外部會議做準備。調研我要見的人和公司，附上來源連結，並給出有價值的交流話題。幫我選擇要包含的日曆和會議，以及每份簡報的傳送時間。",
-            "templateTitle": "調研你的日曆會議",
-            "title": "帶著準備走進會議"
+            "templateTitle": "為行事曆中的會議做準備",
+            "title": "準備對外會議"
           },
           "metrics": {
             "description": "訪客、註冊和啟用，匯成每天一份好讀的快照。",
@@ -2604,14 +2701,14 @@
           },
           "reply": {
             "description": "盯住一個對話，回覆一到就告訴你要點和下一步。",
-            "prompt": "幫我盯住一個 Gmail 對話，等我在等的那個人回覆。每有一封新回覆就提醒我一次，總結要點和下一步，必要時準備一封跟進草稿。回覆由我自己傳送。幫我選擇要盯的對話，以及提醒的接收位置。",
-            "title": "不錯過你在等的那封回覆"
+            "prompt": "請追蹤 Gmail 中的一個郵件討論串。指定聯絡人每次回覆時，只提醒我一次，並整理重點與下一步行動。若需跟進，請準備草稿，由我自行寄出。先和我確認要追蹤哪個討論串，以及在哪裡接收提醒。",
+            "title": "收到新回覆時提醒我"
           },
           "weekly": {
             "description": "已完成的工作、待定的決定，以及下週的優先事項。",
-            "prompt": "幫我生成每週工作小結，包含完成的成果、待定的決定、跟進事項和接下來的承諾。使用我選擇的工作資料來源，整理成簡潔的 Slack 更新。幫我選擇資料來源、每週傳送時間和接收位置。",
+            "prompt": "請根據我選定的工作資料，整理一份簡短的 Slack 週報，列出本週成果、待決事項、需要跟進的工作和接下來的安排。先和我確認資料來源、每週傳送的時間和接收位置。",
             "templateTitle": "個人週報",
-            "title": "清清爽爽收尾一週"
+            "title": "回顧本週工作"
           }
         }
       }
@@ -2798,6 +2895,10 @@
       "categoryLabel": "網站用途",
       "empty": "找不到符合的範例",
       "items": {
+        "beauty-mistgallery": {
+          "prompt": "幫我的彩妝系列打造互動展間，用不同主題的房間展示色號靈感與產品細節。",
+          "title": "彩妝系列展"
+        },
         "beauty-riot": {
           "prompt": "幫我做一個獨立時裝品牌網站，展示當季系列和品牌故事，讓顧客購買限量單品。",
           "title": "獨立時裝品牌"
@@ -2818,9 +2919,25 @@
           "prompt": "幫我做一個氣泡飲料品牌網站，展示三種口味，讓顧客選擇箱裝規格並訂閱定期配送。",
           "title": "氣泡飲料商店"
         },
+        "consumer-limelight": {
+          "prompt": "為我的氣泡飲設計新品發表頁，用能旋轉的 3D 罐身介紹各款口味和成分。",
+          "title": "氣泡飲新品發表"
+        },
+        "creative-driftwall": {
+          "prompt": "為攝影經紀公司製作網站，用錯落捲動的照片牆呈現旗下攝影師與精選商業作品。",
+          "title": "攝影經紀公司"
+        },
         "creative-orbit": {
           "prompt": "幫我做一個創意工作室作品集網站，用可互動的專案地球展示作品，附詳細案例，讓客戶方便地發起合作。",
           "title": "創意工作室作品集"
+        },
+        "creative-tearline": {
+          "prompt": "幫我的設計工作室製作網站，放上能隨捲動放大的作品牆、創意流程和服務方案。",
+          "title": "品牌設計工作室"
+        },
+        "creator-posterfield": {
+          "prompt": "幫我的訪談節目做個網站，讓聽眾可以拖曳單集海報、查看來賓介紹並直接收聽。",
+          "title": "Podcast 節目庫"
         },
         "creator-signature": {
           "prompt": "幫我做一個領導力教練網站，介紹教練理念和一對一課程，讓訪客預約初次通話。",
@@ -2830,13 +2947,29 @@
           "prompt": "幫我做一個互動科學博物館網站，介紹展覽，讓觀眾按時段預約門票。",
           "title": "博物館門票預約"
         },
+        "culture-stillwater": {
+          "prompt": "把我的畫作做成可以漫步參觀的 3D 展覽，附上作品介紹與圖文索引。",
+          "title": "線上藝術展"
+        },
+        "culture-understory": {
+          "prompt": "將我們公益組織的年度報告做成捲動式故事，用照片、社區訪談和關鍵數據分享成果。",
+          "title": "社區影響力報告"
+        },
         "dot-matrix": {
           "prompt": "幫我做一個品牌工作室網站，介紹品牌策略與設計服務，讓潛在客戶預約諮詢。",
           "title": "品牌工作室諮詢"
         },
+        "events-bigtop": {
+          "prompt": "幫我做一個音樂祭網站，包含互動舞台、演出陣容、每日節目表和票種選擇。",
+          "title": "音樂祭購票"
+        },
         "events-cobalt": {
           "prompt": "幫我做一個商業大會網站，介紹講者，讓參會者規劃日程、比較票種並線上報名。",
           "title": "大會報名"
+        },
+        "events-frieze": {
+          "prompt": "幫這次團隊旅行設計一張有趣的邀請函，放上當地特色插畫、每日行程和行李清單。",
+          "title": "團隊旅遊邀請函"
         },
         "frame-stack": {
           "prompt": "幫我做一個產品網站，逐步介紹核心功能，並引導訪客免費試用。",
@@ -2858,6 +2991,10 @@
           "prompt": "幫我做一個精品牙科診所網站，講清診療理念，介紹治療項目和醫師，讓患者線上申請預約。",
           "title": "精品牙科診所"
         },
+        "health-nimbus": {
+          "prompt": "幫我的牙醫診所製作網站，讓訪客切換日夜場景、瀏覽診療項目並預約諮詢。",
+          "title": "牙醫診所預約"
+        },
         "hotel-cumulus": {
           "prompt": "幫我做一個湖邊家庭度假屋網站，介紹房間和主人，讓客人直接預訂入住。",
           "title": "度假屋預訂"
@@ -2866,9 +3003,17 @@
           "prompt": "幫我做一個根特的設計公寓網站，房東親自打理六套公寓，介紹房間和房東，讓客人直接申請預訂。",
           "title": "設計公寓預訂"
         },
+        "professional-casefile": {
+          "prompt": "為我們的稅務律師事務所製作官網，介紹業務領域、律師團隊和精選專業文章。",
+          "title": "稅務律師事務所"
+        },
         "professional-halftone": {
           "prompt": "幫我做一個策略顧問公司網站，用一篇互動長文講觀點，介紹合夥人，讓客戶預約首次諮詢。",
           "title": "策略顧問公司"
+        },
+        "professional-tessera": {
+          "prompt": "為營運顧問公司製作網站，用辦公室動畫介紹服務，附上經營自評和諮詢表單。",
+          "title": "營運顧問"
         },
         "realestate-axon": {
           "prompt": "幫我做一個水岸公寓建案網站，讓購屋者逐層查看大樓、比較可售戶型並預約賞屋。",
@@ -2877,6 +3022,10 @@
         "restaurant-roundel": {
           "prompt": "幫我做一個社區家庭餐廳網站，展示每日特價菜，讓客人訂位和點外帶。",
           "title": "餐廳訂位"
+        },
+        "restaurant-stacker": {
+          "prompt": "幫我的貝果店做個網站，用 3D 動畫展示貝果的製作過程，附上招牌口味、營業時間和取餐說明。",
+          "title": "貝果店"
         },
         "saas-glassline": {
           "prompt": "幫我做一個面向小團隊的 AI 會議助理網站，展示錄音、轉寫和總結會議的過程，引導訪客開始試用或預約示範。",
@@ -2980,8 +3129,7 @@
       "connected": "已連線",
       "disconnectAccount": "斷開帳號連線",
       "disconnectDescription": "中斷連線後，原本使用此帳號的對話會改用預設帳號（如有）。你在原平台上的帳號不會被刪除。",
-      "disconnectDescriptionWithCount": "中斷連線後，原本使用此帳號的 {{value}} 個對話會改用預設帳號（如有）。你在原平台上的帳號不會被刪除。",
-      "disconnectDescriptionWithCount_other": "",
+      "disconnectDescriptionWithCount_other": "中斷連線後，原本使用此帳號的 {{count}} 個對話會改用預設帳號（如有）。你在原平台上的帳號不會被刪除。",
       "disconnectTitle": "斷開{{account}}的連線？",
       "fallbackByMethod": {
         "api": "API 金鑰",
@@ -3034,7 +3182,7 @@
       "uninstalling": "正在解除安裝…"
     },
     "authorizationWindow": {
-      "description": "身分已驗證。{{connector}} 會在新視窗開啟，登入並完成授權即可。",
+      "description": "{{connector}} 會在新視窗開啟，登入並完成授權即可。",
       "open": "開啟 {{connector}}",
       "titleConnect": "繼續連接 {{connector}}",
       "titleReconnect": "繼續重新連接 {{connector}}"
@@ -3700,11 +3848,7 @@
         "uninstallTitle": "解除安裝{{provider}}機器人？"
       },
       "lark": {
-        "guideReference": "截圖以飛書後臺為參考。請在 Lark 開發者後臺按這些步驟操作。",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "請允許彈出視窗以連接 Lark 帳號。"
-        }
+        "guideReference": "截圖以飛書後臺為參考。請在 Lark 開發者後臺按這些步驟操作。"
       },
       "telegram": {
         "loadError": "無法載入 Telegram 設定。",
@@ -4374,12 +4518,12 @@
         "industry": "選擇你的領域",
         "ready": "你的第一個任務",
         "skills": "匯入你的技能",
-        "sources": "連線你的工作"
+        "sources": "連接常用工具"
       },
       "experience": {
-        "copy": "直接使用 Okou 開始，或連接你已有的 Codex、Claude Code 訂閱。",
-        "no": "使用 Okou 開始",
-        "noCopy": "讓 Okou 幫你開始第一個任務。",
+        "copy": "你可以直接使用 Okou，也可以連接現有的 Codex 或 Claude Code 訂閱。",
+        "no": "直接使用 Okou",
+        "noCopy": "讓 Okou 幫你完成第一個任務。",
         "title": "你想怎樣開始使用 Okou？",
         "trust": "連接訂閱後，任務會使用該訂閱的額度，而非 Okou 點數。可以稍後連接，原訂閱的用量限制仍然適用。"
       },
@@ -4441,7 +4585,7 @@
         }
       },
       "industry": {
-        "copy": "告訴我們你從事什麼工作，Okou 會推薦一件適合你先嘗試的任務。",
+        "copy": "告訴我們你平常做哪些工作，Okou 會依你的工作內容推薦第一個任務。",
         "title": "你主要做哪類工作？"
       },
       "mobile": {
@@ -4454,14 +4598,14 @@
         "industryCopy": "我們會推薦適合你的第一個任務。",
         "industryTitle": "選擇你的工作領域",
         "instructions": "操作說明",
-        "newCopy": "協助你開始第一個任務。",
-        "newTitle": "從 Okou 開始",
+        "newCopy": "讓 Okou 幫你完成第一個任務。",
+        "newTitle": "直接使用 Okou",
         "pasteIntoProvider": "貼到 {{provider}} 並傳送。",
         "permissionsLabel": "權限與隱私",
         "planCopy": "用現有訂閱執行任務。",
         "promptTitle": "你想完成什麼？",
         "readyTitle": "開始你的第一個任務",
-        "skillsCopy": "在 {{provider}} 中有儲存的技能？可以從電腦匯入，也可以稍後再做。",
+        "skillsCopy": "你可以從電腦匯入儲存在 {{provider}} 裡的技能，也可以稍後再匯入。",
         "skillsTitle": "匯入你的技能",
         "sourcesCopy": "先連接一個工具，也可以略過，稍後再連接。",
         "startTask": "開始任務"
@@ -4625,10 +4769,21 @@
         "title": "選擇結果格式（選填）",
         "tooLong": "請縮短任務內容，以選擇其他產出形式。"
       },
+      "passkey": {
+        "added": "已新增通行密鑰",
+        "addedCopy": "下次需要驗證身分時，就可以使用通行密鑰了。",
+        "copy": "管理員要求你在授予存取權等敏感操作前驗證身分。你可以設定通行密鑰，日後用 Face ID、指紋或裝置 PIN 碼驗證。",
+        "error": "無法設定通行密鑰。請再試一次或選擇「稍後再說」。",
+        "later": "稍後再說",
+        "mobileCopy": "管理員要求你在敏感操作前驗證身分。設定通行密鑰後，你可以用 Face ID、指紋或 PIN 碼驗證。",
+        "privacy": "你的生物辨識資料只會保留在裝置上。",
+        "setup": "設定通行密鑰",
+        "title": "使用通行密鑰驗證身分"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} 個字元（含輸出指示）",
         "connectorsDescription": "連接應用程式，讓 Okou 更了解你的工作。",
-        "connectorsTitle": "連接你的工作工具",
+        "connectorsTitle": "連接常用工具",
         "fileTooLarge": "{{filename}} 超過 10 MB 上限。貼上的文字仍保留在提示詞中。",
         "intro": "連接應用程式，讓成果更符合需求，並選擇輸出格式。",
         "tooLong": "請縮短提示詞或取消選取輸出格式後繼續。輸出指示也會計入字元數上限。",
@@ -4637,20 +4792,20 @@
       },
       "skills": {
         "copied": "已複製",
-        "copy": "如果你在 {{provider}} 中儲存過技能，可以匯入，讓 Okou 沿用你的工作方式。也可以略過，稍後再匯入。",
+        "copy": "將儲存在 {{provider}} 裡的技能匯入 Okou，就能沿用你熟悉的工作方式。你也可以先略過這個步驟，之後再匯入。",
         "copyError": "無法複製提示詞。",
         "copyPrompt": "複製提示詞",
         "guide": {
           "claudeCode": {
             "openApp": "開啟 Claude 應用程式，切換到 {{control}} 分頁",
             "openAppNote": "Code 在你的電腦上執行，所以能讀取你的技能資料夾。",
-            "stayLocal": "讓工作階段保持在 {{control}}",
-            "stayLocalNote": "Chat 和雲端工作階段看不到你電腦上的檔案。"
+            "stayLocal": "確認工作階段已設為 {{control}}",
+            "stayLocalNote": "使用 Chat 或雲端工作階段時，Claude 無法讀取你電腦上的檔案。"
           },
           "codex": {
-            "keepOpen": "保持開啟，直到技能出現在下方",
+            "keepOpen": "下方顯示匯入的技能前，請勿關閉 Codex",
             "openApp": "開啟 Codex 應用程式，點選 {{control}}",
-            "openAppNote": "請使用你電腦上的應用程式，這樣它才能讀取你的技能資料夾。"
+            "openAppNote": "請使用 Codex 桌面版，才能讀取電腦上的技能資料夾。"
           },
           "controls": {
             "codeTab": "Code",
@@ -4670,20 +4825,20 @@
           }
         },
         "hideFullPrompt": "收合完整提示詞",
-        "importedCopy": "已匯入為 Okou 工作流。",
-        "importedCount_other": "已匯入 {{count}} 個 · 繼續等待",
+        "importedCopy": "已儲存為 Okou 工作流。",
+        "importedCount_other": "已匯入 {{count}} 個技能 · 等待後續匯入",
         "importedLabel": "已匯入的技能",
-        "importedTitle": "你的工作流已就緒",
+        "importedTitle": "技能已匯入 Okou",
         "loadingResults": "正在載入已匯入的技能…",
-        "preparing": "正在開啟匯入會話…",
-        "promptCopy": "它會讀取你本機上的技能，並寫入 Okou。",
+        "preparing": "正在準備匯入…",
+        "promptCopy": "執行後，應用程式會讀取電腦上的技能並匯入 Okou。",
         "promptLabel": "技能匯入提示詞",
-        "promptTitle": "在{{provider}}中執行",
+        "promptTitle": "在 {{provider}} 中執行這段提示詞",
         "resultsError": "無法載入已匯入的技能。",
         "showFullPrompt": "查看完整提示詞",
-        "startError": "無法開啟匯入會話。",
-        "title": "把你已有的技能匯入 Okou",
-        "waiting": "匯入的技能會在到達後顯示在這裡。"
+        "startError": "無法開始匯入。",
+        "title": "將現有技能匯入 Okou",
+        "waiting": "匯入的技能會逐一顯示在這裡。"
       },
       "slack": {
         "add": "新增到 Slack",
@@ -4698,16 +4853,16 @@
         "otherTelegram": "Telegram"
       },
       "sources": {
-        "copy": "連接一個日常工具，讓第一個任務貼近你的實際工作；也可以略過，稍後再連接。",
-        "permissions": "Okou 會用少量資訊推薦你的第一個任務。你決定 Okou 可以存取什麼，以及授權多久。",
+        "copy": "連接一項常用工具，Okou 就能依你的工作內容推薦第一個任務。你也可以先略過這個步驟，之後再連接。",
+        "permissions": "Okou 會用少量資訊推薦你的第一個任務。開啟建議後，同一份資訊還可用來產生一張「為你推薦」卡片。你決定 Okou 能存取什麼、授權多久。",
         "securityLink": "瞭解 Okou 如何保護你的資料",
         "skipDialog": {
-          "connect": "繼續連接",
-          "description": "你現在就可以開始一個任務。需要 Okou 使用郵件、文件或資料時，再連接相應工具。",
-          "skip": "仍然略過",
-          "title": "先不連接工具，繼續開始？"
+          "connect": "返回選擇工具",
+          "description": "即使還沒連接工具，也能開始任務。等需要 Okou 處理電子郵件、文件或其他資料時，再連接相關工具。",
+          "skip": "暫時略過",
+          "title": "要先略過工具連接，直接開始嗎？"
         },
-        "title": "連接一個工作工具"
+        "title": "連接常用工具"
       },
       "startingPrompt": {
         "exact": {
@@ -5054,53 +5209,53 @@
   "projects": {
     "back": "返回",
     "clearLocalFolder": "清除資料夾",
-    "close": "Close",
+    "close": "關閉",
     "collapse": "收合",
     "confirmDeleteThreads": "永久刪除",
-    "create": "创建 Project",
+    "create": "建立專案",
     "createAction": "建立專案",
-    "delete": "删除",
-    "deleteChoiceDescription": "可以只刪除 Project 並保留對話，也可以同時刪除其中的對話。",
-    "deleteProjectAndThreads_other": "刪除 Project 和 {{count}} 個對話",
-    "deleteProjectOnly": "僅刪除 Project",
-    "deleteThreadsDescription_other": "永久刪除此 Project 和 {{count}} 個對話，包括封存對話及其歷史記錄。正在執行的任務會停止，關聯的自動化會暫停。此操作無法復原。",
-    "deleteThreadsError": "刪除已停止。部分對話可能已被永久刪除，請檢查 Project 和剩餘對話後再繼續。",
-    "deleteThreadsTitle": "刪除 Project 及其中的對話？",
-    "deleteTitle": "删除 Project？",
+    "delete": "刪除",
+    "deleteChoiceDescription": "可以只刪除專案並保留對話，也可以同時刪除其中的對話。",
+    "deleteProjectAndThreads_other": "刪除專案和 {{count}} 個對話",
+    "deleteProjectOnly": "僅刪除專案",
+    "deleteThreadsDescription_other": "永久刪除此專案和 {{count}} 個對話，包括封存對話及其歷史記錄。正在執行的任務會停止，關聯的自動化會暫停。此操作無法復原。",
+    "deleteThreadsError": "刪除已停止。部分對話可能已被永久刪除，請檢查專案和剩餘對話後再繼續。",
+    "deleteThreadsTitle": "刪除專案及其中的對話？",
+    "deleteTitle": "刪除專案？",
     "deletingThreads": "正在刪除…",
     "description": "將相關的聊天集中在同一個專案。",
-    "empty": "暂无聊天",
+    "empty": "尚無聊天",
     "expand": "展開",
-    "fromChat": "从此聊天创建 Project",
+    "fromChat": "從目前的聊天建立專案",
     "hidePath": "隱藏路徑",
     "localFolder": "本機資料夾（選填）",
-    "move": "移至 Project",
-    "moveError": "无法移动聊天",
-    "moveTitle": "移动聊天",
+    "move": "移至專案",
+    "moveError": "無法移動聊天",
+    "moveTitle": "移動聊天",
     "moveTo": "移至 {{name}}",
-    "name": "Project 名称",
+    "name": "專案名稱",
     "new": "新增專案",
     "noMatches": "找不到相符的專案",
     "noProject": "不關聯專案",
     "openHome": "在 {{name}} 中新增聊天",
-    "options": "Options for {{name}}",
-    "project": "Project",
-    "projects": "Projects",
-    "remove": "移出 Project",
-    "rename": "重命名",
-    "renameProject": "重命名 Project",
-    "save": "保存",
-    "saveError": "无法保存 Project",
-    "saving": "正在保存…",
-    "search": "Search projects…",
+    "options": "「{{name}}」的選項",
+    "project": "專案",
+    "projects": "專案",
+    "remove": "移出專案",
+    "rename": "重新命名",
+    "renameProject": "重新命名專案",
+    "save": "儲存",
+    "saveError": "無法儲存專案",
+    "saving": "正在儲存…",
+    "search": "搜尋專案…",
     "searchLocation": "搜尋專案、裝置或資料夾",
     "selectFolder": "選擇資料夾",
     "selectNamedFolder": "選擇「{{name}}」",
     "selectProject": "選擇專案",
     "showPath": "顯示完整路徑",
-    "threadsChanged": "此 Project 中的對話已發生變化，請檢查更新後的清單並再次確認。",
-    "toggle": "Show or hide chats in {{name}}",
-    "unavailable": "Project 不可用",
+    "threadsChanged": "此專案中的對話已發生變化，請檢查更新後的清單並再次確認。",
+    "toggle": "展開或收合「{{name}}」中的聊天",
+    "unavailable": "專案不可用",
     "untitledThread": "未命名對話"
   },
   "queue": {
@@ -5141,11 +5296,10 @@
     "bannerTitle": "如何使用遠端存取"
   },
   "remoteControlSetup": {
-    "computerUse": "Computer use",
+    "computerUse": "電腦操作",
     "resourceUnavailable": "此設定無法使用，或你已失去存取權限。"
   },
   "remoteDesktop": {
-    "automatic": "自動",
     "browserRelay": "瀏覽器主中繼",
     "clipCopy": "從遠端複製",
     "clipDisconnected": "剪貼簿連線已中斷",
@@ -5185,7 +5339,7 @@
     "resolutionFailed": "無法以所選解析度連線至桌面。",
     "resolutionHint": "切換解析度上限會重新連線至桌面。",
     "retry": "重新連線",
-    "retryAutomatic": "使用自動解析度重新連線",
+    "retry1080p": "以 1080p 重新連線",
     "sent": "已傳送",
     "stats": "連線統計",
     "title": "桌面",
@@ -5206,6 +5360,7 @@
     "agentAccess": "Agent 存取權限",
     "allowDuration": "允許 {{duration}}",
     "alwaysAllowed": "一律允許",
+    "androidPhone": "Android 手機",
     "applyProfiles": "套用選擇",
     "approval": "遠端裝置存取",
     "approvalReason": "存取原因",
@@ -5284,7 +5439,7 @@
     "updating": "正在升級…",
     "usage": {
       "browser": "瀏覽器",
-      "computer": "Computer",
+      "computer": "電腦",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "direct": "直連",
@@ -5373,10 +5528,12 @@
         "lowUsage": "訂閱用量：剩餘額度低於 20%",
         "modelWeeklyLimit": "{{model}} 每週額度",
         "resetTimeUnavailable": "重置時間不可用",
+        "updated": "更新於 {{date}}",
         "usage": "{{provider}}用量",
         "usageRemaining": "{{provider}}{{window}}剩餘用量",
         "usageUnavailable": "暫無用量資料",
-        "weeklyLimit": "每週額度"
+        "weeklyLimit": "每週額度",
+        "weeklyUsageUnavailable": "暫無每週額度資料"
       },
       "switchAccount": "切換帳號",
       "userFallback": "使用者"
@@ -5515,7 +5672,7 @@
     },
     "models": {
       "actions": {
-        "resetUsage": "重置用量"
+        "resetUsage": "重設用量"
       },
       "antigravity": {
         "title": "Google AI"
@@ -5582,6 +5739,12 @@
         "codexGroup": "你的 ChatGPT 方案",
         "codexPlans": "Plus、Pro 或 Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "帳號",
+          "plan": "方案",
+          "remaining": "剩餘額度",
+          "resets": "重設次數"
+        },
         "connect": "連接",
         "connectAccount": "連接帳號",
         "creditsBalance": "{{value}} {{provider}} 積分",
@@ -5639,7 +5802,7 @@
         "pro": "Pro",
         "speed": "速度",
         "standard": "標準",
-        "ultrafast": "Ultrafast",
+        "ultrafast": "極速",
         "ultrafastUsage": "會消耗更多 Codex 額度。"
       },
       "reset": {
@@ -5677,8 +5840,14 @@
       "description": "這些工具會消耗內建積分，Okou 在執行任務時會依需要自動使用。關閉後，Okou 在執行過程中就不會再使用該工具。",
       "disabledForCreation": "{{tool}}已在你的內建工具設定中關閉。",
       "imageModel": {
+        "flux": "產品攝影、材質細節與商業視覺",
+        "gptImage": "複雜構圖、精細排版與指令還原",
         "label": "模型",
-        "saveError": "圖片模型沒有儲存成功。"
+        "nanoBanana": "日常創作、多圖參考與局部修改",
+        "qwen": "中文文字、海報與圖文設計",
+        "recraft": "生成可編輯的 SVG 圖示和向量插畫",
+        "saveError": "圖片模型沒有儲存成功。",
+        "seedream": "寫實人像、自然光影與生活攝影"
       },
       "loadError": "無法載入你的工具設定。",
       "loading": "正在載入你的工具設定…",
@@ -6046,6 +6215,9 @@
         "invitationSent": "邀請已傳送至{{email}}",
         "invitationUnavailable": "此邀請已失效。",
         "left": "你已退出該工作區",
+        "logoDecodeFailed": "無法解析圖片，請檢查圖片是否損毀。",
+        "logoRejected": "圖片上傳失敗，請更換圖片後再試。",
+        "logoUnsupportedType": "不支援此圖片格式，請使用 PNG、JPEG、GIF 或 WebP。",
         "memberRemoved": "已移除{{email}}",
         "membershipRequestAccepted": "已透過加入申請",
         "membershipRequestRejected": "已拒絕加入申請",
@@ -6483,8 +6655,11 @@
         "addMessageTitle": "新增 Gmail 自動化",
         "allInboundMessages": "所有收到的郵件",
         "anyMessageRule": "當收到任意 Gmail 郵件時",
+        "authorize": "授權並繼續",
         "conditionField": "條件 {{number}} 的欄位",
         "conditionOperator": "條件 {{number}} 的運算子",
+        "confirmMailbox": "使用這個信箱啟用",
+        "connect": "我還看不到這個信箱裡的郵件。授權後，我就能幫你留意符合條件的郵件了。信箱會與 Okou 保持連線。",
         "editLabel": "編輯標籤",
         "editMatch": "編輯匹配條件",
         "enterValue": "輸入一個值",
@@ -6502,6 +6677,7 @@
         "labelNotFound": "目前綁定的 Gmail 帳戶中找不到此標籤，請檢查標籤名稱和帳戶。",
         "labelPlaceholder": "客服",
         "labelSummary": "標籤{{label}}",
+        "mailbox": "你想讓我留意哪個信箱？",
         "messageMatchesRule": "當 Gmail 郵件匹配{{summary}}時",
         "newMessageDescription": "由匹配的郵件觸發此工作流。",
         "newMessageTitle": "Gmail 新郵件",
@@ -6511,6 +6687,7 @@
           "doesNotContain": "不包含",
           "is": "等於"
         },
+        "reconnect": "請重新授權這個 Gmail 信箱，我才能繼續留意符合條件的郵件。",
         "removeCondition": "移除條件 {{number}}",
         "saveLabel": "儲存標籤",
         "saveMatch": "儲存匹配條件",
@@ -6521,6 +6698,7 @@
           "doesNotContainAny": "{{field}}不包含{{value}}中的任何一項",
           "threadId": "會話 ID 為{{value}}"
         },
+        "unavailable": "我暫時無法查看這個信箱，請檢查 Gmail 連線後再試。",
         "updateLabelAria": "更新 Gmail 標籤自動化",
         "updateMessageAria": "更新 Gmail 新郵件自動化"
       },
@@ -6621,11 +6799,21 @@
         "frequencyScheduleTitle": "定時執行",
         "hour": "小時",
         "last": "上次",
+        "lastTrigger": "上次觸發",
         "minute": "分鐘",
         "next": "下次",
         "noRunsYet": "尚未執行過",
         "noUpcomingRun": "沒有計劃中的執行",
         "onceOn": "僅在{{date}} {{time}}執行一次",
+        "outcome": {
+          "cancelled": "已取消",
+          "completed": "已完成",
+          "failed": "執行失敗",
+          "insufficientCredits": "額度不足，未啟動",
+          "queued": "排隊中",
+          "rejected": "未啟動",
+          "running": "執行中"
+        },
         "repeatEvery": "每{{interval}}",
         "repeats": "重複",
         "runAt": "執行時間",
@@ -6800,7 +6988,7 @@
     },
     "skillImport": {
       "action": "匯入技能",
-      "description": "在你的技能所在的地方執行這段提示詞。每個技能都會成為一個私人工作流程。",
+      "description": "在儲存技能的應用程式中執行這段提示詞。每個技能都會在 Okou 中儲存為一個私有工作流。",
       "emptyAction": "從 Claude Code 或 Codex 匯入",
       "providerLabel": "匯入來源",
       "source": {
@@ -6808,7 +6996,7 @@
         "codex": "匯入自 Codex"
       },
       "title": "匯入你的技能",
-      "viewWorkflows": "查看工作流程"
+      "viewWorkflows": "查看工作流"
     },
     "workspace": {
       "copyDescription": "在此工作區建立你自己的私有工作流程。只會複製你自己的自動化。",

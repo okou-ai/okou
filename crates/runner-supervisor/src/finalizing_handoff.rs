@@ -3,8 +3,8 @@
 //! The Runner composition root owns supplied input, activation, and the executor task.
 //! This module owns the selection policy before activation and returns its owned resource.
 //!
-//! A one-shot physical handoff races predecessor publication and cancellation. Sources use the local intake deadline before
-//! finalization, then acceptance grace once finalization and successor waiting have both begun.
+//! A one-shot physical handoff races predecessor publication and cancellation.
+//! The short wait for finalization and the provider's acceptance grace have separate deadlines.
 //! Accepted delivery wins a deadline race, while cancellation recovers delivered candidates.
 //! Fallback rechecks source-bound and compatible idle resources around pressure selection and
 //! waits on idle-pool revisions and budget availability without spending a retiring lease twice.
@@ -44,6 +44,10 @@ use runner_lifecycle::resource_budget::{BudgetLease, ResourceBudget};
 use runner_lifecycle::status::StatusTracker;
 use runner_provider::RunCancellationRegistration;
 use runner_types::ids::RunId;
+
+// The Guest can report completion before host cleanup starts. Pending also
+// covers active execution, so don't spend the full dispatch lifetime here.
+const PENDING_HANDOFF_GRACE: Duration = Duration::from_millis(600);
 
 /// Grace for an in-progress predecessor to accept a successor's handoff request.
 pub const FINALIZING_HANDOFF_ACCEPTANCE_GRACE: Duration = Duration::from_millis(
@@ -299,15 +303,10 @@ async fn select_finalizing_resource_inner(
 
 /// Wait for a physical predecessor handoff, a published exact reservation, or fallback.
 ///
-/// The handoff request is one-shot and is created before observing the predecessor state so a
-/// successor accepted before finalization can race publication safely. Generic sources retain their
-/// Runner acceptance deadline, including during finalization. A native-matching source
-/// uses that deadline before finalization, then a separate acceptance grace starting when both
-/// finalization and this successor's wait have begun. A late request cannot arrive expired. Only an
-/// unaccepted request expires at either boundary, while an accepted handoff is still received.
-/// A cancellation can recover a candidate already sent over the
-/// request, and the caller owns destroying that candidate or rolling back an exact reservation
-/// returned through `reserved_exact`.
+/// Request once before reading the producer state so publication can race the request safely.
+/// The intake deadline can shorten the pending wait. Provider grace starts once both finalization
+/// and this wait have begun. Only unaccepted requests expire. Cancellation recovers any queued
+/// candidate for the caller to destroy or an exact reservation in `reserved_exact` to roll back.
 async fn wait_for_finalizing_resource(
     request: FinalizingWait<'_>,
     reserved_exact: &mut Option<ReservedIdleActivation>,
@@ -419,7 +418,8 @@ async fn wait_for_finalizing_resource(
                 FinalizingHandoffOutcome::NotAcceptedBeforeDeadline,
             ),
             ActiveRunReuseState::Pending => (
-                tokio::time::Instant::from_std(handoff_context.deadline),
+                tokio::time::Instant::from_std(handoff_context.deadline)
+                    .min(wait_started_at + PENDING_HANDOFF_GRACE),
                 FinalizingHandoffReason::PreFinalizationDeadline,
                 FinalizingHandoffOutcome::PreFinalizationDeadline,
             ),

@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.1](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.4.0...ably-subscriber-v2.4.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* keep node subscriptions alive across ably token renewal failures ([#58939](https://github.com/okou-ai/okou/issues/58939)) ([bc06c14](https://github.com/okou-ai/okou/commit/bc06c14702d44e5988086ae2685b716990fe8065))
+
 ## [2.4.0](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.3.2...ably-subscriber-v2.4.0) (2026-12-22)
 
 

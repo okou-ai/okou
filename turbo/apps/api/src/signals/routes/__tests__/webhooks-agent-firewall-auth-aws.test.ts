@@ -23,7 +23,6 @@ import {
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { connectorAccountRoutes } from "../connector-accounts";
@@ -317,7 +316,6 @@ function prepareProAwsRunEnvironment() {
     }
     context.mocks.ably.publish.mockResolvedValue(undefined);
     const result = await settleIncludingAbort(async () => {
-      await flushWaitUntilForTest();
       const activeRuns = trackedRuns.filter((tracked) => {
         return !tracked.done;
       });
@@ -347,7 +345,6 @@ function prepareProAwsRunEnvironment() {
           }),
         );
       }
-      await flushWaitUntilForTest();
     });
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", previousRunnerGroup);
     if (!result.ok) {
@@ -448,7 +445,6 @@ function prepareProAwsRunEnvironment() {
       }),
       [201],
     );
-    await flushWaitUntilForTest();
     const execution = await runs.nextReceivedExecution(runnerGroup);
     trackedRuns.push({
       runId: execution.runId,

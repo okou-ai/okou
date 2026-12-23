@@ -52,7 +52,7 @@ async fn connect(ctx: &Arc<NodeContext>, profile: Uuid, protocol: u32) -> UnixSt
 fn client(ctx: &Arc<NodeContext>, expiry: watch::Receiver<u64>) -> tokio::io::DuplexStream {
     let (mut server, client) = tokio::io::duplex(16384);
     let ctx = ctx.clone();
-    tokio::spawn(async move { serve(&ctx, &mut server, expiry, None).await });
+    tokio::spawn(async move { serve(&ctx, &mut server, expiry, None, Some(Uuid::nil())).await });
     client
 }
 
@@ -75,6 +75,43 @@ fn inactive_host_is_silent_until_explicitly_configured() {
 }
 
 #[test]
+fn store_and_bundled_origins_share_only_the_production_listener() {
+    use std::os::unix::net::UnixListener;
+
+    // Keep the socket paths below macOS's sockaddr_un limit.
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let dir = home.path().join(".okou/chrome");
+    std::fs::create_dir_all(&dir).unwrap();
+    let bundled = "poamihhgpdaecnbkadnjdbnnbbcjbjbc";
+    let store = "bmognlenmkabmphpncckgpgihdapkief";
+    let dev = "hhgdkphkgelbkkpkmhipademihjdgfcd";
+    let production = UnixListener::bind(dir.join(bundled)).unwrap();
+    let development = UnixListener::bind(dir.join(dev)).unwrap();
+    production.set_nonblocking(true).unwrap();
+    development.set_nonblocking(true).unwrap();
+    for (id, listener) in [
+        (store, &production),
+        (bundled, &production),
+        (dev, &development),
+    ] {
+        let origin = format!("chrome-extension://{id}/");
+        let _connection = connect_extension(home.path(), &origin).unwrap();
+        listener.accept().unwrap();
+    }
+    for origin in [
+        format!("chrome-extension://{store}"),
+        format!("chrome-extension://{store}/extra/"),
+        format!("https://{store}/"),
+        format!("chrome-extension://{}/", "a".repeat(32)),
+    ] {
+        assert_eq!(
+            connect_extension(home.path(), &origin).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+}
+
+#[test]
 fn requires_desktop_permissions_switch_and_valid_extension_id() {
     let ctx = context(NodeKind::Standalone);
     assert!(!ctx.chrome.available(&ctx));
@@ -94,7 +131,7 @@ fn requires_desktop_permissions_switch_and_valid_extension_id() {
 async fn duplicate_port_cannot_steal_identity_and_incompatible_profiles_cannot_bind() {
     let ctx = context(NodeKind::Desktop);
     let id = Uuid::new_v4();
-    let _first = connect(&ctx, id, 2).await;
+    let _first = connect(&ctx, id, 1).await;
     let (node, mut duplicate) = UnixStream::pair().unwrap();
     post(
         &mut duplicate,
@@ -120,23 +157,29 @@ async fn distinct_ports_route_replies_by_binding_and_drop_late_input_at_expiry()
     let ctx = context(NodeKind::Desktop);
     let a = Uuid::new_v4();
     let b = Uuid::new_v4();
-    let mut work = connect(&ctx, a, 1).await;
-    let mut personal = connect(&ctx, b, 1).await;
+    let mut work = connect(&ctx, a, 2).await;
+    let mut personal = connect(&ctx, b, 2).await;
     let (tx, rx) = watch::channel(200);
     let mut first = client(&ctx, rx);
     let (_second_tx, rx) = watch::channel(300);
     let mut second = client(&ctx, rx);
-    for (stream, profile) in [(&mut first, a), (&mut second, b)] {
-        write_json(
-            stream,
-            &json!({"kind":"bind","profileId":profile,"newTab":true}),
-        )
-        .await
-        .unwrap();
-    }
+    write_json(
+        &mut first,
+        &json!({"kind":"bind","profileId":a,"newTab":true,"title":"  机票\n比价  "}),
+    )
+    .await
+    .unwrap();
+    write_json(
+        &mut second,
+        &json!({"kind":"bind","profileId":b,"newTab":true}),
+    )
+    .await
+    .unwrap();
     let left = next(&mut work).await;
     let right = next(&mut personal).await;
     assert_ne!(left["binding"], right["binding"]);
+    assert_eq!(left["title"], "机票比价");
+    assert!(right["title"].is_null());
     post(
         &mut personal,
         json!({"id":left["id"],"body":{"origin":"wrong"}}),
@@ -199,11 +242,12 @@ async fn rejects_oversized_frame_and_ambiguous_or_spoofed_tab_selection() {
     assert!(read_native(&mut b).await.is_err());
     let ctx = context(NodeKind::Desktop);
     let id = Uuid::new_v4();
-    let _peer = connect(&ctx, id, 1).await;
+    let _peer = connect(&ctx, id, 2).await;
     for req in [
         json!({"kind":"bind","profileId":id,"tab":Uuid::new_v4(),"newTab":true}),
         json!({"kind":"bind","profileId":id,"newTab":false}),
         json!({"kind":"bind","profileId":id,"newTab":true,"binding":Uuid::new_v4()}),
+        json!({"kind":"bind","profileId":id,"newTab":false,"tab":Uuid::new_v4(),"title":"Rename"}),
     ] {
         let (_tx, rx) = watch::channel(200);
         let mut session = client(&ctx, rx);
@@ -215,4 +259,52 @@ async fn rejects_oversized_frame_and_ambiguous_or_spoofed_tab_selection() {
                 .is_err()
         );
     }
+}
+
+#[tokio::test]
+async fn actions_are_bound_to_one_run_and_cannot_change_target_between_chunks() {
+    let ctx = context(NodeKind::Desktop);
+    let id = Uuid::new_v4();
+    let mut peer = connect(&ctx, id, PROTOCOL).await;
+    let (_tx, rx) = watch::channel(200);
+    let request =
+        json!({"kind":"action","profileId":id,"op":"content.export","args":{"format":"text"}});
+    let mut session = client(&ctx, rx.clone());
+    write_json(&mut session, &request).await.unwrap();
+    let first = next(&mut peer).await;
+    assert_eq!(first["run"], json!(Uuid::nil()));
+    assert_eq!(first["op"], "content.export");
+    post(
+        &mut peer,
+        json!({"id":first["id"],"body":{"next":"read","chunk":"YQ=="}}),
+    )
+    .await;
+    assert_eq!(
+        read_json::<Value>(&mut session).await.unwrap()["next"],
+        "read"
+    );
+    write_json(
+        &mut session,
+        &json!({"kind":"action","op":"bookmarks.remove","binding":Uuid::new_v4(),"offset":1}),
+    )
+    .await
+    .unwrap();
+    let part = next(&mut peer).await;
+    assert_eq!(part["kind"], "continue");
+    assert_eq!(part["binding"], first["binding"]);
+    assert_eq!(part["offset"], 1);
+    assert!(part.get("op").is_none());
+    post(
+        &mut peer,
+        json!({"id":part["id"],"body":{"result":{"size":1}}}),
+    )
+    .await;
+    assert_eq!(
+        read_json::<Value>(&mut session).await.unwrap()["result"]["size"],
+        1
+    );
+    assert_eq!(next(&mut peer).await["kind"], "release");
+    let (mut server, mut caller) = tokio::io::duplex(2048);
+    write_json(&mut caller, &request).await.unwrap();
+    assert!(serve(&ctx, &mut server, rx, None, None).await.is_err());
 }

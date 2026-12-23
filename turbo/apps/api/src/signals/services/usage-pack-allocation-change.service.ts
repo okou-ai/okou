@@ -15,6 +15,7 @@ import type {
   UsagePackManagementResponse,
   UsagePackUsd,
 } from "@okouai/api-contracts/contracts/billing";
+import { requiresPaidUsagePack } from "@okouai/api-contracts/validators/billing";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 
 import {
@@ -93,6 +94,8 @@ import {
 import type { EmptyUsagePackCancellation } from "./billing-downgrade.service";
 import {
   activeUsagePackPriceId,
+  isUsagePackPlanPriceId,
+  tierForKnownPriceId,
   usagePackUsdForKnownPriceId,
 } from "./billing-checkout.service";
 import {
@@ -1399,6 +1402,12 @@ export const previewUsagePackAllocationAddition$ = command(
   },
 );
 
+function isTeamBasePrice(priceId: string): boolean {
+  return (
+    isUsagePackPlanPriceId(priceId) && tierForKnownPriceId(priceId) === "team"
+  );
+}
+
 /**
  * An operation-owned projection keeps its idempotency key. An identity-only
  * configuration repair sends none: it sets absolute quantities, so replay is
@@ -1426,11 +1435,13 @@ async function syncUsagePackProjection(
   },
   signal?: AbortSignal,
 ): Promise<void> {
-  if (args.currentQuantities.size === 0) {
-    throw new Error("A usage pack subscription must retain a package");
-  }
-  if (args.renewalQuantities.size === 0) {
-    throw new Error("A usage pack subscription must renew with a package");
+  if (
+    (args.currentQuantities.size === 0 || args.renewalQuantities.size === 0) &&
+    !subscription.items.data.some((item) => {
+      return isTeamBasePrice(item.price.id);
+    })
+  ) {
+    throw new Error("A Pro subscription must retain a package");
   }
   const projectionId = `${projectionFingerprint(args.currentQuantities)}:${projectionFingerprint(args.renewalQuantities)}`;
   const stripe = getStripeClient();
@@ -1666,6 +1677,15 @@ function projectedPhaseItems(
   phase: StripeSchedulePhaseParam,
   quantities: ReadonlyMap<string, number>,
 ): StripeSchedulePhaseItemParam[] {
+  // The renewal phase may already be switching from Team to Pro.
+  if (
+    quantities.size === 0 &&
+    !phase.items.some((item) => {
+      return isTeamBasePrice(item.price);
+    })
+  ) {
+    throw new Error("A Pro subscription must renew with a package");
+  }
   const existing = new Map(
     phase.items.map((item) => {
       return [item.price, item];
@@ -1774,7 +1794,10 @@ export const syncUsagePackSubscriptionConfiguration$ = command(
       return false;
     }
     const desired = desiredUsagePackConfiguration(source.context);
-    if (desired.current.size === 0 || desired.renewal.size === 0) {
+    if (
+      requiresPaidUsagePack(source.context.subscription.tier) &&
+      (desired.current.size === 0 || desired.renewal.size === 0)
+    ) {
       return false;
     }
     const stripe = getStripeClient();
@@ -1970,10 +1993,11 @@ async function scheduleUsagePackAllocationChange(
 ): Promise<{ readonly scheduleId: string; readonly effectiveAt: Date }> {
   const period = usagePackItemPeriod(subscription);
   const targetQuantities = projectedPackageQuantities(context, change);
-  if (targetQuantities.size === 0) {
-    throw new Error(
-      "A usage pack subscription cannot be scheduled without a package",
-    );
+  if (
+    targetQuantities.size === 0 &&
+    requiresPaidUsagePack(context.subscription.tier)
+  ) {
+    throw new Error("A Pro subscription must renew with a package");
   }
   const { existingScheduleId, createdSchedule } = await ensureUsagePackSchedule(
     subscription,
@@ -2266,6 +2290,36 @@ const applyImmediateUsagePackMemberRemoval$ = command(
   },
 );
 
+// A pending Team-to-Pro downgrade keeps Team active until the period ends.
+// Match the attached schedule before applying Pro's last-package rule.
+const renewalRequiresPaidUsagePack$ = command(
+  async (
+    { get },
+    subscription: UsagePackSubscriptionRow,
+    stripeSubscription: UsagePackChangeSubscriptionInput,
+  ): Promise<boolean> => {
+    if (requiresPaidUsagePack(subscription.tier)) {
+      return true;
+    }
+    const scheduleId = stripeObjectId(stripeSubscription.schedule);
+    if (!scheduleId) {
+      return false;
+    }
+    const db = get(db$);
+    const [pending] = await db
+      .select({ targetTier: orgMetadata.pendingSubscriptionTargetTier })
+      .from(orgMetadata)
+      .where(
+        and(
+          eq(orgMetadata.orgId, subscription.orgId),
+          eq(orgMetadata.pendingSubscriptionScheduleId, scheduleId),
+        ),
+      )
+      .limit(1);
+    return pending?.targetTier === "pro";
+  },
+);
+
 export const removeUsagePackMemberAllocation$ = command(
   async function removeUsagePackMemberAllocation(
     { set },
@@ -2310,11 +2364,19 @@ export const removeUsagePackMemberAllocation$ = command(
     const stripeSubscription =
       await getStripeClient().subscriptions.retrieve(stripeSubscriptionId);
     signal.throwIfAborted();
-    const remainingQuantities = projectedQuantitiesAfterChanges(
+    const renewalQuantities = projectedPackageQuantities(
       prepared.context,
-      [prepared.change],
+      prepared.change,
     );
-    if (remainingQuantities.size === 0) {
+    const cancelAtPeriodEnd =
+      renewalQuantities.size === 0 &&
+      (await set(
+        renewalRequiresPaidUsagePack$,
+        prepared.context.subscription,
+        stripeSubscription,
+      ));
+    signal.throwIfAborted();
+    if (cancelAtPeriodEnd) {
       validateCurrentStripeProjection(prepared.context, stripeSubscription);
       const deferred = await set(
         scheduleDeferredUsagePackChange$,
@@ -5004,7 +5066,14 @@ const prepareCandidateDeferredSchedule$ = command(
     }
     validateCurrentStripeProjection(context, subscription);
     const targetQuantities = projectedPackageQuantities(context, change);
-    if (targetQuantities.size === 0) {
+    if (
+      targetQuantities.size === 0 &&
+      (await set(
+        renewalRequiresPaidUsagePack$,
+        context.subscription,
+        subscription,
+      ))
+    ) {
       if (change.kind !== "removal") {
         throw new Error("A usage pack downgrade must retain a package");
       }

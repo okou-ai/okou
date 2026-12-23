@@ -94,8 +94,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 const val PreviewAspectRatio = 16f / 9f
 
@@ -461,7 +459,7 @@ private fun OpenInBrowserStatus(
                     onOpenInBrowser?.let { open ->
                         {
                             PreviewOutlineButton(
-                                label = stringResource(MediaR.string.artifact_open_website),
+                                label = stringResource(UiR.string.okou_action_open_in_browser),
                                 onClick = { if (focusable) open() },
                                 modifier =
                                     Modifier.focusProperties { if (!focusable) canFocus = false }
@@ -654,8 +652,6 @@ fun ArtifactTextPreviewBody(
     }
 }
 
-private data class PlainTextFindState(val query: String, val matches: TextFindMatches)
-
 @Composable
 private fun ArtifactPlainTextPreview(
     text: String,
@@ -663,71 +659,24 @@ private fun ArtifactPlainTextPreview(
     active: Boolean,
     find: PreviewFindController?,
 ) {
-    val colors = MaterialTheme.colorScheme
-    BindPreviewFindMode(
-        find = find,
-        enabled = active && find != null && text.isNotEmpty(),
-        mode = PreviewFindMode.NavigateMatches,
-    )
-    val activeFind = find?.takeIf { active && it.isOpen }
-    val findOpen = activeFind != null
-    val findQuery = activeFind?.debouncedQuery.orEmpty()
-    var findState by
-        remember(text) { mutableStateOf(PlainTextFindState("", TextFindMatches(emptyList()))) }
-    LaunchedEffect(text, activeFind, findQuery) {
-        if (activeFind == null || findQuery.isBlank()) {
-            findState = PlainTextFindState("", TextFindMatches(emptyList()))
-            activeFind?.updateStatus(PreviewFindStatus.Idle)
-            return@LaunchedEffect
-        }
-        val found = withContext(Dispatchers.Default) { findTextMatchesSuspend(text, findQuery) }
-        findState = PlainTextFindState(findQuery, found)
-        val activeIdx =
-            if (found.ranges.isEmpty()) 0
-            else activeFind.activeMatchIndex.coerceIn(0, found.ranges.lastIndex)
-        activeFind.updateStatus(
-            PreviewFindStatus.Matches(
-                activeIndex = activeIdx,
-                count = found.ranges.size,
-                hasMore = found.hasMore,
-            ),
-        )
-    }
-    val currentMatches =
-        if (findOpen && findState.query == findQuery) findState.matches.ranges else emptyList()
-    val activeMatchIndex = activeFind?.activeMatchIndex ?: 0
     val baseText = remember(text) { AnnotatedString(text) }
-    val okou = LocalOkouColors.current
-    val shownText =
-        remember(baseText, currentMatches, activeMatchIndex, colors, okou) {
-            if (currentMatches.isEmpty()) {
-                baseText
-            } else {
-                applyTextFindHighlights(
-                    base = baseText,
-                    matches = currentMatches,
-                    activeIndex = activeMatchIndex,
-                    matchBackground = colors.secondaryContainer,
-                    matchForeground = colors.onSecondaryContainer,
-                    activeBackground = okou.primaryAction,
-                    activeForeground = okou.onPrimaryAction,
-                )
-            }
-        }
+    val textFind =
+        rememberSingleTextFind(
+            searchText = text,
+            baseText = baseText,
+            active = active,
+            find = find,
+        )
     val bringIntoView = remember { BringIntoViewRequester() }
-    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    val activeRange =
-        if (currentMatches.isNotEmpty()) {
-            currentMatches.getOrNull(activeMatchIndex.coerceIn(0, currentMatches.lastIndex))
-        } else null
+    var textLayout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
     BringTextRangeIntoView(
         bringIntoView = bringIntoView,
         textLayout = textLayout,
-        activeRange = activeRange,
-        navigationKey = Triple(findQuery, activeMatchIndex, activeFind?.navigationEpoch ?: 0),
+        activeRange = textFind.activeRange,
+        navigationKey = textFind.navigationKey,
     )
     Text(
-        text = shownText,
+        text = textFind.shownText,
         modifier =
             Modifier.fillMaxWidth()
                 .bringIntoViewRequester(bringIntoView)

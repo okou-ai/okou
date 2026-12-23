@@ -17,7 +17,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
@@ -25,6 +24,7 @@ import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 import { createPublicAutomationRunApi } from "./helpers/public-automation-run";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
@@ -726,7 +726,6 @@ describe("workflows", () => {
       name: slug(),
       chatThreadId: thread.body.id,
     });
-    await flushWaitUntilForTest();
     const adminChannels = channelsPublishedTo(context.mocks, topic);
     const adminPrepared = await accept(
       detail().chatThread({
@@ -740,7 +739,6 @@ describe("workflows", () => {
       name: slug(),
       chatThreadId: thread.body.id,
     });
-    await flushWaitUntilForTest();
     const peerPrepared = await accept(
       detail().chatThread({
         headers: as(peer),
@@ -944,6 +942,67 @@ describe("workflow owner profiles", () => {
     expect(ownerProfileLookups(owner.userId)).toBe(1);
   });
 
+  it.each([
+    {
+      owner: "without an email",
+      lookup: (userId: string) => {
+        return Promise.resolve({
+          id: userId,
+          firstName: "Phone",
+          lastName: "Owner",
+          imageUrl: "https://example.com/phone.png",
+          primaryEmailAddressId: null,
+          emailAddresses: [],
+        });
+      },
+      profile: {
+        displayName: "Phone Owner",
+        imageUrl: "https://example.com/phone.png",
+      },
+    },
+    {
+      owner: "that no longer exists",
+      lookup: () => {
+        return Promise.reject(
+          new ClerkTransportTestError(404, [
+            { code: "resource_not_found", message: "not found" },
+          ]),
+        );
+      },
+      profile: { displayName: null, imageUrl: null },
+    },
+  ])(
+    "keeps answering for an owner $owner while the identity provider is down",
+    async ({ lookup, profile }) => {
+      const owner = member(workspace());
+      const created = await createWorkflow(owner, {
+        name: slug(),
+        visibility: "private",
+      });
+      mockNow(now() + 16 * 60 * 1000);
+      const readProfile = () => {
+        return detail().ownerProfile({
+          headers: as(owner),
+          params: { workflowId: created.id },
+        });
+      };
+
+      context.mocks.clerk.users.getUser.mockImplementation(() => {
+        return lookup(owner.userId);
+      });
+      const first = await readProfile();
+      context.mocks.clerk.users.getUser.mockRejectedValue(
+        new Error("Identity provider is down"),
+      );
+      const second = await readProfile();
+
+      expect(first.status).toBe(200);
+      expect(first.body).toStrictEqual(profile);
+      expect(second.status).toBe(200);
+      expect(second.body).toStrictEqual(profile);
+    },
+  );
+
   it("workflows-041 does not disclose a workflow profile after sharing is withdrawn", async () => {
     const orgId = workspace();
     const owner = member(orgId);
@@ -1005,7 +1064,6 @@ describe("workflows execution", () => {
 
   function registerRunCleanup(actor: ApiTestUser, runnerGroup: () => string) {
     onTestFinished(async () => {
-      await flushWaitUntilForTest();
       const cleanedRunIds = new Set<string>();
       for (let round = 0; round < 5; round++) {
         const dispatches = runsApi.receivedDispatches(runnerGroup());
@@ -1026,7 +1084,6 @@ describe("workflows execution", () => {
               { authorization: `Bearer ${sandboxToken}` },
               [200],
             );
-            await flushWaitUntilForTest();
             cleanedAny = true;
           }
           cleanedRunIds.add(runId);
@@ -1075,7 +1132,6 @@ describe("workflows execution", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
 
       const events = await workflowsBdd.readThreadEvents(
         publicRun.body.chatThreadId,
@@ -1221,7 +1277,6 @@ describe("workflows execution", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
       const threadId = firstTrigger.body.chatThreadId;
 
       const secondTrigger = await accept(
@@ -1232,7 +1287,6 @@ describe("workflows execution", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
       expect(secondTrigger.body).toStrictEqual({
         chatThreadId: threadId,
         runId: null,
@@ -1262,7 +1316,6 @@ describe("workflows execution", () => {
         [200],
       );
       expect(failComplete.status).toBe(200);
-      await flushWaitUntilForTest();
 
       const eventsAfterFail = await workflowsBdd.readThreadEvents(threadId);
       const launchedRunIds = eventsAfterFail.flatMap((event) => {
@@ -1290,7 +1343,6 @@ describe("workflows execution", () => {
         [200],
       );
       expect(successComplete.status).toBe(200);
-      await flushWaitUntilForTest();
 
       const [firstRun, secondRun] = await Promise.all([
         runsApi.readThreadRunOutcome(actor, threadId, firstRunId),

@@ -43,7 +43,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.jsoup.Jsoup
 
 private const val MaxPreviewHeight = 16_000
 // Several cards can become eligible together. Bound their parsing and image compression.
@@ -284,13 +283,7 @@ suspend fun staticChatDocument(
 ): String? {
     val (content, images) =
         withContext(htmlDispatcher) {
-            val parsed = Jsoup.parse(source)
-            parsed.outputSettings().prettyPrint(false)
-            parsed
-                .select(
-                    "script,iframe,frame,object,embed,form,input,button,select,textarea,link,meta,base,foreignObject,animate,animateMotion,animateTransform,set,audio,video,source,track,template",
-                )
-                .remove()
+            val parsed = parseStaticChatHtml(source)
             for (node in parsed.allElements) {
                 val tag = node.normalName()
                 for (attribute in node.attributes().asList()) {

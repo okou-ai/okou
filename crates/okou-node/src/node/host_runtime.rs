@@ -40,13 +40,13 @@ pub(crate) trait Host {
         grant: &Self::Grant,
         transport: &Transport,
         state: &Self::State,
-    ) -> Result<Option<Relays>, Self::Error>;
+    ) -> Result<Relays, Self::Error>;
     async fn presence(
         &self,
         grant: &Self::Grant,
         stop: CancellationToken,
     ) -> Result<(), Self::Error>;
-    fn relay_error(&self, error: String) -> Result<(), Self::Error>;
+    fn relay_error(&self, error: String) -> Self::Error;
     fn endpoint_error(&self) -> Self::Error;
     async fn drain(&self);
     // A Run can withdraw by endpoint even if the register response was lost.
@@ -155,14 +155,10 @@ async fn refresh<H: Host>(
 ) -> Result<(), H::Error> {
     // Addresses can change during registration even if the API has no
     // relay directory. Sample once before waiting for the next change.
-    if let Err(error) = host
-        .configure(&initial.urls, initial.token, initial.timeout)
+    host.configure(&initial.urls, initial.token, initial.timeout)
         .await
-    {
-        api.relay_error(error)?;
-    }
+        .map_err(|error| api.relay_error(error))?;
     let mut check_now = true;
-    let mut unpublished = false;
     loop {
         let event = if std::mem::take(&mut check_now) {
             HostEvent::AddressChanged
@@ -170,30 +166,22 @@ async fn refresh<H: Host>(
             tokio::select! {
                 event = host.next_event() => event.ok_or_else(|| api.endpoint_error())?,
                 Ok(()) = state.changed() => HostEvent::AddressChanged,
-                // Standalone devices retry dirty state only. Run failures are terminal.
-                () = tokio::time::sleep(Duration::from_secs(15)), if unpublished => HostEvent::AddressChanged,
             }
         };
         let next = host.registration(binding).await;
         let current = state.borrow_and_update().clone();
-        unpublished = next.relay_urls != published.relay_urls
+        let changed = next.relay_urls != published.relay_urls
             || next.direct_addrs != published.direct_addrs
             || observed != current;
-        if !unpublished && !matches!(event, HostEvent::RefreshCredentials) {
+        if !changed && !matches!(event, HostEvent::RefreshCredentials) {
             continue;
         }
-        let Some(relays) = api.publish(grant, &next, &current).await? else {
-            continue;
-        };
-        unpublished = false;
+        let relays = api.publish(grant, &next, &current).await?;
         published = next;
         observed = current;
-        match host
+        check_now = host
             .configure(&relays.urls, relays.token, relays.timeout)
             .await
-        {
-            Ok(changed) => check_now = changed,
-            Err(error) => api.relay_error(error)?,
-        }
+            .map_err(|error| api.relay_error(error))?;
     }
 }

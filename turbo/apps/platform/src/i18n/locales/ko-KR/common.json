@@ -90,8 +90,8 @@
         "blurComposer": "작성기 포커스 해제",
         "changeIcon": "아이콘 변경",
         "clearIcon": "아이콘 지우기",
-        "collapseProject": "Project 접기",
-        "expandProject": "Project 펼치기",
+        "collapseProject": "프로젝트 접기",
+        "expandProject": "프로젝트 펼치기",
         "newChat": "새 채팅",
         "nextThread": "다음 스레드",
         "openFirstThread": "첫 번째 스레드 열기",
@@ -221,7 +221,7 @@
       "loading": "아티팩트 로딩 중"
     },
     "customDomain": {
-      "addressHint": "Choose the full address used when you share this website.",
+      "addressHint": "이 웹사이트를 공유할 때 사용할 전체 주소를 선택하세요.",
       "automaticHint": "DNS 제공업체에서 소유권 TXT와 웹사이트 CNAME을 확인하세요. HTTPS는 자동으로 설정됩니다. 그런 다음 여기로 돌아와 확인을 클릭하세요.",
       "backgroundHint": "이 창을 닫아도 백그라운드에서 확인이 계속됩니다.",
       "checkFailed": "조치 필요",
@@ -230,50 +230,50 @@
       "checkPending": "대기 중",
       "checks": {
         "certificate": "HTTPS",
-        "dns": "DNS connection",
-        "ownership": "Ownership",
+        "dns": "DNS 연결",
+        "ownership": "도메인 소유권",
         "provider": "도메인 활성화",
         "route": "웹사이트 라우팅"
       },
       "configureProvider": "{{provider}}에서 설정",
-      "connect": "Connect a domain",
+      "connect": "도메인 연결",
       "connecting": "도메인 연결 중",
       "connection": "도메인 연결",
-      "continue": "Continue",
-      "copyFailed": "Could not copy. Select the value to copy it.",
+      "continue": "계속",
+      "copyFailed": "복사하지 못했습니다. 값을 선택해 직접 복사하세요.",
       "copyRecordName": "{{type}} 이름 {{name}} 복사",
       "copyRecordValue": "{{type}} 값 {{name}} 복사",
-      "disconnectConfirm": "This domain will be disconnected from this website.",
+      "disconnectConfirm": "이 웹사이트와 도메인의 연결이 해제됩니다.",
       "dnsConfigured": "DNS가 설정되었습니다",
-      "dnsHelp": "Add these records at your DNS provider, then click Verify",
-      "domain": "Domain",
+      "dnsHelp": "DNS 제공업체에서 이 레코드를 추가한 다음 ‘확인’을 클릭하세요.",
+      "domain": "도메인",
       "findingProvider": "DNS 설정 방법을 확인하는 중…",
       "hostnameExample": "www.example.com",
-      "httpsReady": "HTTPS ready",
+      "httpsReady": "HTTPS 준비 완료",
       "keepTxtValues": "같은 이름의 기존 TXT 값을 유지하세요. 각 값을 별도의 TXT 레코드로 추가하세요.",
-      "manage": "Manage {{hostname}}",
+      "manage": "{{hostname}} 관리",
       "manualHint": "DNS 설정에 레코드를 복사한 후 돌아와서 확인하세요.",
-      "needsSetup": "Finish setup",
-      "okouUrl": "Okou URL",
+      "needsSetup": "설정 완료하기",
+      "okouUrl": "Okou 주소",
       "openDns": "{{provider}} DNS 열기",
-      "ownDomain": "Enter a domain you own",
+      "ownDomain": "소유한 도메인을 입력하세요",
       "ready": "도메인 준비 완료",
       "recordName": "이름",
       "recordValue": "값",
-      "remove": "Remove",
-      "removeConfirm": "Your sharing link will return to {{url}}.",
-      "removeHostname": "Remove {{hostname}}",
-      "removeTitle": "Remove custom domain?",
-      "removing": "This domain is disconnected. Click Remove to finish cleaning up its configuration.",
+      "remove": "제거",
+      "removeConfirm": "공유 링크가 {{url}} 주소로 돌아갑니다.",
+      "removeHostname": "{{hostname}} 제거",
+      "removeTitle": "맞춤 도메인을 제거할까요?",
+      "removing": "이미 연결이 해제된 도메인입니다. ‘제거’를 클릭해 남은 설정을 삭제하세요.",
       "setUpDns": "DNS 레코드 설정",
       "setupStages": "도메인 설정 단계",
       "timedOut": "확인 시간 초과",
-      "title": "Custom domain",
+      "title": "맞춤 도메인",
       "verificationChecks": "도메인 확인 항목",
-      "verify": "Verify",
+      "verify": "확인",
       "verifyAgain": "다시 확인",
       "verifyFailed": "도메인을 확인할 수 없습니다. 다시 시도하세요.",
-      "yourDomains": "Connected domains"
+      "yourDomains": "연결된 도메인"
     },
     "deletion": {
       "cancel": "취소",
@@ -603,7 +603,7 @@
       "devices": "기기"
     },
     "connectionKinds": {
-      "desktop": "Desktop",
+      "desktop": "데스크톱",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
@@ -1011,10 +1011,10 @@
       "selectedPlan": "선택한 플랜",
       "team": {
         "description": "팀을 위한 더 많은 용량과 관리 기능.",
-        "name": "팀"
+        "name": "Team"
       },
       "upgrade": "업그레이드",
-      "upgradeTo": "{{plan}}으로 업그레이드",
+      "upgradeTo": "{{plan}} 플랜으로 업그레이드",
       "usagePacks": {
         "bonusCredits": "보너스 크레딧",
         "bonusIncluded": "보너스 {{credits}} 포함",
@@ -1112,7 +1112,7 @@
     },
     "sidebar": {
       "description": "더 많은 크레딧과 클라우드 컴퓨터",
-      "getPlan": "{{plan}} 받기",
+      "getPlan": "{{plan}} 플랜으로 업그레이드",
       "topUpFrom": "{{amount}}부터 충전"
     },
     "toasts": {
@@ -1303,17 +1303,17 @@
       "title": "작업을 사용할 수 없음"
     },
     "agentSuggestions": {
-      "addReason": "Add a reason",
-      "closeFeedback": "Close feedback",
+      "addReason": "이유 추가",
+      "closeFeedback": "피드백 닫기",
       "customDirection": "이렇게 하고 싶어요…",
       "customDirectionDescription": "질문하거나 하고 싶은 일을 알려주세요.",
       "customPlaceholder": "어떤 생각을 하고 계신가요?",
-      "dismiss": "무시",
-      "dismissRecorded": "Suggestion dismissed",
+      "dismiss": "숨기기",
+      "dismissRecorded": "제안을 숨겼습니다",
       "done": "완료",
       "doneRecorded": "이미 마쳤다고 기록했어요",
       "editDraft": "기존 채팅에 초안 준비",
-      "editReason": "Edit reason",
+      "editReason": "이유 수정",
       "feedbackPrompt": "이 제안은 어떤가요?",
       "feedLabel": "피드",
       "forYou": {
@@ -1333,11 +1333,11 @@
           "title": "추천 소식의 출처",
           "whatsNew": "새 소식"
         },
-        "subtitle": "Okou가 고른 처리할 일",
+        "subtitle": "Okou가 추천하는 할 일",
         "title": "추천"
       },
       "homeCard": {
-        "completeDescription": "시간을 들일 만한 일이 생기면 Okou가 다음 일을 여기로 가져올게요.",
+        "completeDescription": "Okou의 새 제안이 여기에 표시됩니다.",
         "completeTitle": "모두 확인했어요",
         "feedback": "제안 작업",
         "reflection": "Okou가 바라본 내 모습"
@@ -1349,14 +1349,14 @@
       "lessRecorded": "앞으로 비슷한 제안을 줄일게요.",
       "messageSent": "메시지를 보냈습니다",
       "openChat": "채팅 열기",
-      "reasonLabel": "Add a reason (optional)",
-      "saveReason": "Save",
+      "reasonLabel": "이유 입력(선택 사항)",
+      "saveReason": "저장",
       "sending": "보내는 중…",
       "sendNew": "새 채팅으로 보내기",
       "sent": "새 채팅으로 보냈습니다",
       "sentToChat": "채팅에 보냈습니다",
       "unavailable": "이 제안은 더 이상 사용할 수 없습니다. 제안을 새로고침했습니다.",
-      "undoFeedback": "Undo",
+      "undoFeedback": "실행 취소",
       "viewSource": "출처 보기",
       "wontDo": "하지 않을래요",
       "wontDoRecorded": "이 일은 하지 않겠다고 기록했어요"
@@ -1584,16 +1584,16 @@
     },
     "capabilityHome": {
       "back": "모든 기능",
-      "capabilities": "Okou 기능 살펴보기",
+      "capabilities": "Okou로 할 수 있는 일",
       "create": {
-        "description": "첫 아이디어부터 바로 공유할 수 있는 결과물까지.",
-        "documentFormats": "문서 · PDF · 시트",
+        "description": "아이디어를 바로 공유할 수 있는 결과물로 만드세요.",
+        "documentFormats": "문서 · PDF · 스프레드시트",
         "title": "만들기"
       },
-      "explore": "탐색",
-      "exploreWhatsNew": "새로운 소식 보기",
+      "explore": "예시 보기",
+      "exploreWhatsNew": "새 기능 보기",
       "research": {
-        "description": "트래픽, 광고, 제품, 주제",
+        "description": "웹 트래픽, 광고, 제품, 관심 주제를 조사하세요",
         "items": {
           "ads": "광고 소재 살펴보기",
           "products": "제품 조사",
@@ -1603,10 +1603,10 @@
           "traffic": "웹사이트 트래픽 비교"
         },
         "prompt": "{{task}}. 알고 싶은 내용을 확인한 다음 근거를 비교하고 주요 결과를 출처와 함께 요약해 주세요.",
-        "title": "리서치"
+        "title": "조사하기"
       },
       "search": {
-        "description": "고객, 크리에이터, 의사결정자",
+        "description": "잠재 고객, 크리에이터, 의사 결정권자를 찾아보세요",
         "items": {
           "affiliates": "제휴 프로그램",
           "creators": "크리에이터 협업",
@@ -1624,7 +1624,7 @@
           "shortTitle": "고급",
           "title": "고급 워크플로"
         },
-        "description": "간단한 설정으로 반복 작업을 줄이세요.",
+        "description": "한 번 설정해 반복 작업을 자동화하세요.",
         "scheduled": {
           "description": "알맞은 시간에 실행하세요.",
           "items": {
@@ -1637,7 +1637,7 @@
           "title": "예약 작업"
         },
         "suggestions": "추천 작업을 선택하고 필요에 맞게 조정하세요.",
-        "summary": "예약 또는 트리거로 실행",
+        "summary": "예약 시간이나 이벤트에 따라 자동 실행",
         "triggers": {
           "description": "이벤트가 발생하면 시작하세요.",
           "eventPrompt": "{{source}}로 {{task}} 설정을 도와주세요. 흐름: {{event}} → {{action}} → {{result}}. 소스, 필터, 결과 저장 위치를 물어보고 워크플로 초안을 준비한 뒤 설정을 확인하고 활성화해 주세요.",
@@ -1702,7 +1702,7 @@
       "emptyPromptCompact": "무엇을 도와드릴까요?",
       "followupAcceptLabel": "적용",
       "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
+      "followupTouchLabel": "사용",
       "mentionArtifactHint": "채팅, 프로젝트, 아티팩트 검색…",
       "mentionComputersHint": "채팅, 프로젝트 및 컴퓨터 검색…",
       "message": "메시지",
@@ -1746,7 +1746,7 @@
       },
       "temporarilySwitchTo": "임시로 전환할 모델",
       "thisChatOnly": "이 채팅에만 적용",
-      "ultrafastTemporary": "Ultrafast는 기본값으로 설정할 수 없습니다.",
+      "ultrafastTemporary": "‘매우 빠름’은 기본값으로 설정할 수 없습니다.",
       "useForFutureChats": "향후 채팅에도 사용",
       "useSuggestion": "이 제안 사용",
       "workflows": {
@@ -1786,36 +1786,59 @@
     "documentTitle": "채팅",
     "elicitation": {
       "addAnswer": "다른 답변 추가",
+      "allowAction": "‘{{action}}’ 항상 허용",
       "allowAndContinue": "허용하고 계속",
+      "allowFile": "이 파일에 대한 액세스 항상 허용",
+      "allowFiles": "이 파일들에 대한 액세스 항상 허용",
+      "allowForwardRecipient": "이 수신자에게만 전달하도록 항상 허용",
+      "allowForwardRecipients": "이 수신자들에게만 전달하도록 항상 허용",
+      "allowInviteRecipient": "이 사용자만 초대하도록 항상 허용",
+      "allowInviteRecipients": "이 사용자들만 초대하도록 항상 허용",
+      "allowOwner": "이 사용자가 소유한 항목에 대한 액세스 항상 허용",
+      "allowOwners": "이 사용자들이 소유한 항목에 대한 액세스 항상 허용",
       "cancelRequest": "요청 취소",
       "clear": "답변 지우기",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decisionApproved": "이 요청을 승인했습니다.",
+      "decisionDeclined": "이 요청을 거절했습니다.",
       "decline": "거절",
       "declineAnswer": "응답 거부",
       "gmail": {
         "allowAnyRecipient": "모든 수신자에게 항상 전송 허용",
+        "allowConversation": "Okou가 이메일 대화를 읽도록 항상 허용",
+        "allowDraft": "Okou가 이메일 초안을 읽도록 항상 허용",
+        "allowEmail": "Okou가 개별 이메일을 읽도록 항상 허용",
+        "allowForward": "모든 수신자에게 전달하도록 항상 허용",
         "allowOnce": "이번만 허용",
         "allowRecipient": "이 수신자에게만 항상 전송 허용",
         "allowRecipients": "이 수신자들에게만 항상 전송 허용",
-        "denySend": "허용 안 함",
+        "allowSearch": "Okou가 이메일을 검색하도록 항상 허용",
+        "createDraft": "이메일 초안 작성",
+        "createFilter": "필터 만들기",
+        "createLabel": "라벨 만들기",
         "name": "Gmail",
         "policyReason": "조직 정책에 따라 Okou가 이 이메일을 읽으려면 승인이 필요합니다.",
         "readConversation": "이메일 대화 읽기",
+        "readDraft": "이메일 초안 읽기",
         "readEmail": "이메일 읽기",
         "reviewRequest": "Gmail 요청 확인",
         "searchEmails": "이메일 검색",
-        "sendEmail": "Okou가 Gmail로 이 이메일을 보내도록 허용할까요?"
+        "sendEmail": "Okou가 Gmail로 이 이메일을 보내도록 허용할까요?",
+        "trashConversation": "이메일 대화를 휴지통으로 이동",
+        "trashEmail": "이메일을 휴지통으로 이동"
       },
-      "grantScope": "이 워크스페이스의 모든 내 계정과 채팅, 이 도구 이름을 사용하는 모든 경로에 적용됩니다.",
-      "grantTitle": "{{slug}}에서 {{toolName}} 사용을 허용할까요?",
+      "grantAnswered": "요청에 응답함",
+      "grantScope": "이 워크스페이스의 모든 계정과 채팅에서 이름이 같은 모든 작업에 적용됩니다.",
+      "grantScopeSummary": "내 모든 계정 및 채팅",
       "loadFailed": "이 요청을 불러올 수 없습니다.",
       "loading": "요청을 불러오는 중…",
       "more": "더 보기",
       "multi": "복수 선택 가능",
       "nextQuestion": "다음",
       "no": "아니요",
-      "notifyApproval": "저장된 승인 결정을 채팅으로 보내기",
-      "notifyRefusal": "저장된 거절 결정을 채팅으로 보내기",
+      "notifyApproval": "Okou에 승인했다고 알리기",
+      "notifyRefusal": "Okou에 거절했다고 알리기",
+      "notifyRefusalFailed": "거부 결정을 저장했지만 채팅에 전송하지 못했습니다.",
       "openConversation": "대화 열기",
       "previous": "이전",
       "selectPlaceholder": "옵션 선택",
@@ -1933,7 +1956,7 @@
       "sourcePartsHeading_other": "{{description}}에서 {{count}}개 부분 인용"
     },
     "fork": {
-      "action": "Fork",
+      "action": "분기하기",
       "description": "선택한 내용으로 새 채팅 시작",
       "from": "{{title}}에서 분기됨",
       "fromHere": "여기서 분기",
@@ -1944,9 +1967,61 @@
       "title": "전달 대상"
     },
     "gmailAttachment": {
-      "hint": "저장된 파일을 선택하고 채팅에서 확인한 후 보내세요.",
-      "pick": "파일 선택",
-      "title": "Gmail 첨부파일 추가"
+      "approve": "이번만 허용하고 계속",
+      "closed": "요청이 종료되었습니다.",
+      "connect": "{{email}}의 Gmail을 연결하세요. 계정 연결은 유지됩니다. 이 파일은 다음 실행에서만 최대 24시간 동안 사용할 수 있습니다.",
+      "failed": "제출 여부를 확인할 수 없습니다. 다시 시도하기 전에 채팅을 확인하세요.",
+      "review": "Okou가 Gmail에서 파일을 다운로드하고 이 채팅에서 작업을 계속합니다. 비공개 사본은 다음 실행에서만 최대 24시간 동안 사용할 수 있습니다.",
+      "submitted": "이번 실행에만 사용할 파일을 제출했습니다.",
+      "title": "Gmail 첨부파일을 읽을까요?",
+      "unavailable": "파일을 가져오지 못했습니다. Gmail 계정, 보낸 사람, 파일 이름과 크기(총 25MB 이하)를 확인하세요."
+    },
+    "gmailTrigger": {
+      "authorize": "연결 후 만들기",
+      "create": "트리거 만들기",
+      "created": "Gmail 트리거를 만들었습니다",
+      "followup": "Gmail 트리거가 활성화되어 있는지 확인하고 계속하세요.",
+      "wrongMailbox": "표시된 Gmail 계정을 선택하고 다시 시도하세요."
+    },
+    "holidayTemplates": {
+      "aurora": {
+        "description": "거울을 돌려 등불을 모두 밝혀 보세요.",
+        "sample": "어린이용 거울 퍼즐을 만들어 줘. 등불을 하나씩 켤 때마다 다른 동물이 나타나게 해 줘.",
+        "title": "오로라 거울"
+      },
+      "booth": {
+        "description": "사진 네 장을 레트로 네 컷 사진으로 만들어 보세요.",
+        "sample": "신혼부부에게 메시지를 남기고 결혼 날짜가 적힌 사진을 저장할 수 있는 웨딩 포토 부스를 만들어 주세요.",
+        "title": "크리스마스 포토 부스"
+      },
+      "cards": "카드 만들기",
+      "fill": "예시 입력",
+      "fireworks": {
+        "description": "사진과 소원을 담은 불꽃을 쏘아 올려 보세요.",
+        "sample": "항구를 배경으로 새해 카운트다운을 만들어 줘. 자정에 불꽃과 함께 팀 사진과 새해 소원을 보여 줘.",
+        "title": "소원 불꽃놀이"
+      },
+      "hint": "어떤 부분을 바꾸고 싶으세요?",
+      "open": "웹사이트 열기",
+      "reference": "{{title}}({{url}})을 참고해 웹사이트를 만들어 주세요.",
+      "request": "요청 사항",
+      "title": "크리스마스 공방",
+      "together": {
+        "description": "눈 위에 글을 쓰고 친구와 함께 트리를 밝혀 보세요.",
+        "sample": "동생과 함께 놀 눈밭을 만들어 줘. 두 사람이 동시에 버튼을 길게 누르면 어린 시절 살던 집에 불이 켜지게 해 줘.",
+        "title": "함께 눈놀이"
+      },
+      "train": {
+        "description": "2027년행 표에 소원을 담아 보세요.",
+        "sample": "친구의 생일 열차로 바꿔 주세요. 역마다 한 해의 사진을 보여 주고 종착역에서 편지를 열어 주세요.",
+        "title": "2026년의 마지막 열차"
+      },
+      "tree": {
+        "description": "트리에 사진을 걸고 메시지를 남겨 보세요.",
+        "sample": "매달 찍은 가족사진을 한 장씩 트리에 걸어 줘. 사진을 누르면 그달의 추억을 짧게 보여 줘.",
+        "title": "별빛 트리"
+      },
+      "tryIt": "체험하기"
     },
     "homePage": {
       "getStarted": {
@@ -1981,28 +2056,28 @@
           "connector": {
             "confirm": "모든 커넥터 보기",
             "connected": "연결됨",
-            "description": "하나를 선택하면 {{assistantName}}이(가) 그 안에서 작업을 시작합니다.",
+            "description": "연결하면 허용한 권한 범위 내에서 {{assistantName}}의 도움을 받을 수 있습니다.",
             "notConnected": "연결 안 됨",
             "pickerFailed": "커넥터를 불러오지 못했습니다.",
             "pickerLoading": "커넥터 불러오는 중…",
-            "title": "{{assistantName}}는 이미 쓰고 있는 도구 안에서 일합니다"
+            "title": "자주 쓰는 도구를 {{assistantName}}에 연결"
           },
           "invite": {
             "confirm": "팀원 초대하기",
             "description": "이 워크스페이스로 팀원을 초대합니다.",
-            "note": "한 번 만들어 둔 것이 더는 나만의 것이 아니게 됩니다. 오늘 아침에 합류한 사람도 방법을 묻지 않고 오후에 바로 돌릴 수 있습니다.",
-            "title": "한 사람이 아는 것을 모두가 실행합니다"
+            "note": "공유한 워크플로는 팀원이 다시 설정할 필요 없이 바로 실행할 수 있습니다.",
+            "title": "팀과 워크플로 공유하기"
           },
           "later": "나중에",
           "slack": {
             "confirm": "Slack에 추가",
             "description": "팀의 Slack 워크스페이스에 {{assistantName}}를 추가합니다.",
-            "note": "팀원들이 매번 나를 거치지 않아도 됩니다. 채널에서 부탁하면 결과가 그 스레드로 돌아오고, 모두가 함께 봅니다.",
-            "title": "팀이 이미 대화하는 곳에서 {{assistantName}}와 일하세요"
+            "note": "팀원이 채널에서 질문하고 같은 스레드에서 답변을 확인할 수 있어요.",
+            "title": "Slack에서 {{assistantName}} 사용하기"
           },
           "workflow": {
             "description": "반복하는 일을 팀이 실행할 수 있는 워크플로로 만듭니다.",
-            "title": "잘된 실행 한 번이 팀의 자산이 됩니다"
+            "title": "팀의 반복 작업 자동화하기"
           }
         },
         "invite": {
@@ -2057,6 +2132,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "허용하고 계속하기",
+      "attachmentsFailed": "첨부파일을 불러올 수 없습니다. 다시 시도하거나 Gmail에서 메일을 열어 보세요.",
       "batch": {
         "bouncedCount_other": "{{count}}통 반송됨",
         "collapseAll": "모두 접기",
@@ -2100,11 +2177,22 @@
       "bounceShowLess": "접기",
       "cc": "참조",
       "closeDetails": "이메일 세부정보 닫기",
+      "connectedAccountNotice": "허용하면 {{email}} 계정이 Okou에 계속 연결됩니다.",
+      "connectForAttachment": "아직 ‘{{filename}}’의 내용을 볼 수 없어요. Gmail에서 이 파일을 불러와도 될까요?",
+      "connectForAttachments": "아직 이 이메일에 어떤 파일이 첨부되어 있는지 볼 수 없어요. Gmail에서 확인해도 될까요?",
       "deleted": "이 초안은 삭제되었습니다.",
       "deletedEmail": "삭제된 이메일: {{subject}}",
       "details": "이메일 세부정보",
       "email": "이메일",
+      "gmailAttachments": "Gmail에서 첨부파일을 확인하거나 다운로드하세요.",
+      "gmailRead": "액세스 검토",
+      "gmailReadRequired": "이 이메일을 표시하려면 Google의 승인 요청을 확인하세요.",
       "gmailTimeout": "Gmail 응답 시간이 초과되었습니다.",
+      "gmailTrash": "휴지통으로 이동",
+      "gmailTrashDescription": "Google에서 Gmail 임시보관 메일을 휴지통으로 이동하기 전에 각각 확인을 요청합니다. 선택한 다른 임시보관 메일은 삭제됩니다.",
+      "gmailTrashed": "휴지통으로 이동됨",
+      "gmailTrashUnknown": "Gmail에서 임시보관 메일이 휴지통으로 이동했는지 확인하세요. 다시 시도하지 마세요.",
+      "loadAttachments": "첨부파일 불러오기",
       "loadFailed": "임시보관 메일을 불러오지 못했습니다",
       "loadingDetails": "이메일 세부정보 로딩 중",
       "manager": {
@@ -2143,6 +2231,7 @@
         "title": "이메일"
       },
       "needReconnect": "다시 연결 필요",
+      "noAttachments": "첨부파일 없음",
       "noMessage": "(메시지 없음)",
       "noRecipient": "수신자 없음",
       "noSubject": "(제목 없음)",
@@ -2206,6 +2295,11 @@
     "permissions": {
       "actionDescription": "{{action}} {{permissionName}}",
       "allow": "허용",
+      "allowConversation": "이 대화에 항상 허용",
+      "allowEmail": "이 이메일에 항상 허용",
+      "allowFile": "이 파일에 항상 허용",
+      "allowRecipient": "이 수신자에게 항상 허용",
+      "allowTool": "이 도구 항상 허용",
       "alreadyAllowed": "이미 허용됨",
       "alreadyDenied": "이미 거부됨",
       "checking": "권한 상태 확인 중...",
@@ -2220,7 +2314,9 @@
       "expiresInHours_other": "{{count}}시간 후 만료",
       "loadFailed": "권한 상태를 불러올 수 없습니다",
       "memberNotFound": "워크스페이스 멤버를 찾을 수 없습니다.",
+      "once": "이번만",
       "otherEndpoints": "기타 엔드포인트",
+      "scope": "권한 범위",
       "unknown": "알 수 없는 권한",
       "updated": "권한이 업데이트되었습니다",
       "updateFailed": "권한을 업데이트할 수 없습니다"
@@ -2316,15 +2412,16 @@
         "minutes": "{{range}}분"
       },
       "expandWorkHistory": "작업 기록 펼치기",
-      "fastModelName": "{{model}} Fast",
-      "fastModeOff": "Fast 모드 꺼짐",
-      "fastModeOn": "Fast 모드 켜짐",
-      "fastModeWillBeOff": "Fast 모드가 꺼집니다",
-      "fastModeWillBeOn": "Fast 모드가 켜집니다",
+      "fastModelName": "{{model}} · 빠름",
+      "fastModeOff": "빠른 모드 꺼짐",
+      "fastModeOn": "빠른 모드 켜짐",
+      "fastModeWillBeOff": "빠른 모드가 꺼집니다",
+      "fastModeWillBeOn": "빠른 모드가 켜집니다",
       "justNow": "방금",
       "keepGoing": "계속 진행",
       "keepGoingAt": "계속 진행 · {{timestamp}}",
       "modelChangedTo": "모델을 {{model}}로 변경했습니다",
+      "modelWorkedFor": "{{model}} · {{duration}} 동안 작업 완료",
       "relatedArtifactCount_one": "{{formattedCount}}개의 아티팩트",
       "relatedArtifactCount_other": "{{formattedCount}}개의 아티팩트",
       "relatedArtifacts": "관련 아티팩트",
@@ -2333,7 +2430,7 @@
       "thinking": {
         "default": "생각 중..."
       },
-      "ultrafastModelName": "{{model}} · Ultrafast",
+      "ultrafastModelName": "{{model}} · 매우 빠름",
       "viewLogs": "실행 로그 보기",
       "workedFor": "{{duration}} 동안 작업 완료",
       "workingFor": "{{duration}} 동안 작업 중"
@@ -2397,9 +2494,9 @@
     },
     "subscriptionReset": {
       "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "이 초기화 요청은 이미 사용되었습니다.",
+      "alreadyRedeemed": "이미 처리된 초기화 요청입니다.",
       "confirm_other": "{{count}}회 초기화",
-      "confirmation": "초기화에는 크레딧 1회분이 사용됩니다. 초기화를 클릭해야만 요청이 전송됩니다.",
+      "confirmation": "사용량을 초기화하면 초기화 가능 횟수가 1회 차감됩니다. 버튼을 눌러야 요청이 전송됩니다.",
       "confirmUnknown": "—회 초기화",
       "credits_other": "남은 초기화 횟수: {{count}}",
       "creditsUnknown": "남은 초기화 횟수: 알 수 없음",
@@ -2408,14 +2505,14 @@
       "loadFailed": "구독 사용량을 읽을 수 없습니다.",
       "loading": "구독 불러오는 중…",
       "noCredit": "사용 가능한 초기화 크레딧이 없습니다.",
-      "nothingToReset": "초기화할 소진된 사용 구간이 없습니다.",
+      "nothingToReset": "아직 사용 한도에 도달하지 않아 초기화할 필요가 없습니다.",
       "reconnect": "설정 > 모델에서 이 구독을 다시 연결하세요.",
       "reset": "사용량이 초기화되었습니다.",
       "resetting": "초기화 중…",
-      "title": "Reset card",
+      "title": "구독 사용량 초기화",
       "unavailable": "현재 워크스페이스에서 이 구독을 사용할 수 없습니다.",
       "unknown": "알 수 없음",
-      "unsupported": "수동 초기화는 지원되지 않으며 사용량은 자동으로 복구됩니다."
+      "unsupported": "사용량은 자동으로 초기화됩니다. 수동 초기화는 지원되지 않습니다."
     },
     "taskChips": {
       "colorPlay": "컬러 플레이",
@@ -2435,183 +2532,183 @@
         "document": "문서",
         "image": "이미지",
         "presentation": "슬라이드",
-        "visualization": "시각화",
+        "visualization": "차트",
         "website": "웹사이트",
         "workflow": "워크플로"
       },
       "visualization": {
         "allCharts": "모든 차트",
-        "back": "Back to visualization options",
+        "back": "차트 옵션으로 돌아가기",
         "categories": {
-          "all": "All",
-          "comparison": "Comparison",
-          "composition": "Composition",
-          "distribution": "Distribution",
-          "map": "Maps",
-          "metric": "Metrics",
-          "more": "More",
-          "relationship": "Relationships",
-          "trend": "Trends"
+          "all": "전체",
+          "comparison": "비교",
+          "composition": "구성",
+          "distribution": "분포",
+          "map": "지도",
+          "metric": "지표",
+          "more": "더 보기",
+          "relationship": "관계",
+          "trend": "추세"
         },
-        "chartCategories": "Chart categories",
+        "chartCategories": "차트 카테고리",
         "charts": {
-          "3d-bar": "3D bar chart",
-          "3d-line": "3D line chart",
-          "3d-scatter": "3D scatter plot",
-          "3d-surface": "3D surface chart",
-          "animated-timeline": "Animated timeline",
-          "area": "Area chart",
-          "bar": "Bar chart",
-          "bar-race": "Bar chart race",
-          "box-plot": "Box plot",
-          "bubble": "Bubble chart",
-          "bullet": "Bullet chart",
-          "calendar-heatmap": "Calendar heatmap",
-          "candlestick": "Candlestick chart",
-          "chord": "Chord diagram",
-          "choropleth-map": "Choropleth map",
-          "comparison-funnel": "Comparison funnel",
-          "diverging-bar": "Diverging bar chart",
-          "donut": "Donut chart",
-          "flowchart": "Flowchart",
-          "funnel": "Funnel chart",
-          "gantt": "Gantt chart",
-          "gauge": "Gauge chart",
-          "geo-scatter": "Geographic scatter plot",
-          "grade-gauge": "Grade gauge",
-          "grouped-bar": "Grouped bar chart",
-          "heatmap": "Heatmap",
-          "histogram": "Histogram",
-          "horizontal-bar": "Horizontal bar chart",
-          "kpi-card": "KPI card",
-          "kpi-sparkline": "KPI card with sparkline",
-          "line": "Line chart",
-          "liquid-fill": "Liquid fill gauge",
-          "lollipop": "Lollipop chart",
-          "nested-donut": "Nested donut chart",
-          "network": "Network graph",
-          "parallel-coordinates": "Parallel coordinates",
-          "percent-stacked-bar": "100% stacked bar chart",
-          "pictorial-bar": "Pictorial bar chart",
-          "pie": "Pie chart",
-          "polar-bar": "Polar bar chart",
-          "progress-ring": "Progress ring",
-          "radar": "Radar chart",
-          "radial-tree": "Radial tree",
-          "ripple-scatter": "Ripple scatter plot",
-          "rose": "Rose chart",
-          "route-map": "Route map",
-          "sankey": "Sankey diagram",
-          "scatter": "Scatter plot",
-          "scatter-trendline": "Scatter plot with trendline",
-          "small-multiples": "Small multiples",
-          "smooth-line": "Smooth line chart",
-          "stacked-area": "Stacked area chart",
-          "stacked-bar": "Stacked bar chart",
-          "step-line": "Step line chart",
-          "strip-plot": "Strip plot",
-          "sunburst": "Sunburst chart",
-          "theme-river": "Theme river",
-          "threshold-line": "Threshold line chart",
-          "tree": "Tree diagram",
-          "treemap": "Treemap",
-          "waterfall": "Waterfall chart",
-          "word-cloud": "Word cloud"
+          "3d-bar": "3D 막대 차트",
+          "3d-line": "3D 꺾은선 차트",
+          "3d-scatter": "3D 산점도",
+          "3d-surface": "3D 표면형 차트",
+          "animated-timeline": "애니메이션 타임라인",
+          "area": "영역 차트",
+          "bar": "막대 차트",
+          "bar-race": "막대 차트 레이스",
+          "box-plot": "상자 수염 그림",
+          "bubble": "거품형 차트",
+          "bullet": "불릿 차트",
+          "calendar-heatmap": "달력 히트맵",
+          "candlestick": "캔들 차트",
+          "chord": "코드 다이어그램",
+          "choropleth-map": "단계 구분도",
+          "comparison-funnel": "비교 깔때기 차트",
+          "diverging-bar": "양방향 막대 차트",
+          "donut": "도넛 차트",
+          "flowchart": "순서도",
+          "funnel": "깔때기 차트",
+          "gantt": "간트 차트",
+          "gauge": "게이지 차트",
+          "geo-scatter": "지도 산점도",
+          "grade-gauge": "등급 게이지",
+          "grouped-bar": "묶은 막대 차트",
+          "heatmap": "히트맵",
+          "histogram": "히스토그램",
+          "horizontal-bar": "가로 막대 차트",
+          "kpi-card": "KPI 카드",
+          "kpi-sparkline": "스파크라인이 있는 KPI 카드",
+          "line": "꺾은선 차트",
+          "liquid-fill": "수위 게이지",
+          "lollipop": "롤리팝 차트",
+          "nested-donut": "다중 도넛 차트",
+          "network": "네트워크 그래프",
+          "parallel-coordinates": "평행 좌표 그래프",
+          "percent-stacked-bar": "100% 누적 막대 차트",
+          "pictorial-bar": "그림 막대 차트",
+          "pie": "원형 차트",
+          "polar-bar": "극좌표 막대 차트",
+          "progress-ring": "진행률 링",
+          "radar": "방사형 차트",
+          "radial-tree": "방사형 트리",
+          "ripple-scatter": "파동 효과 산점도",
+          "rose": "장미 차트",
+          "route-map": "경로 지도",
+          "sankey": "생키 다이어그램",
+          "scatter": "산점도",
+          "scatter-trendline": "추세선이 있는 산점도",
+          "small-multiples": "작은 다중 차트",
+          "smooth-line": "곡선 차트",
+          "stacked-area": "누적 영역 차트",
+          "stacked-bar": "누적 막대 차트",
+          "step-line": "계단형 차트",
+          "strip-plot": "스트립 플롯",
+          "sunburst": "선버스트 차트",
+          "theme-river": "주제 흐름도",
+          "threshold-line": "임계값이 있는 꺾은선 차트",
+          "tree": "트리 다이어그램",
+          "treemap": "트리맵",
+          "waterfall": "폭포 차트",
+          "word-cloud": "워드 클라우드"
         },
-        "chooseAny": "Choose any",
-        "chooseCharts": "Choose charts",
-        "chooseOne": "Choose one",
-        "close": "Close",
-        "description": "Choose only when you have a preference.",
+        "chooseAny": "여러 개 선택 가능",
+        "chooseCharts": "차트 선택",
+        "chooseOne": "하나만 선택",
+        "close": "닫기",
+        "description": "원하는 항목이 있을 때만 선택하세요.",
         "done": "완료",
         "featuredCharts": {
-          "bar": "Bar",
-          "donut": "Donut",
-          "line": "Line",
-          "scatter": "Scatter"
+          "bar": "막대",
+          "donut": "도넛",
+          "line": "꺾은선",
+          "scatter": "산점도"
         },
-        "libraryHint": "No chart is selected until you choose it.",
+        "libraryHint": "기본적으로 선택된 차트는 없습니다.",
         "libraryResult": "{{visible}} / {{total}}개 차트 유형 표시 · 선호 항목이며 필수 조건이 아닙니다",
         "messageCharts": "차트",
-        "methodHint": "Choose at least one · Combine as needed",
+        "methodHint": "하나 이상 선택 · 자유롭게 조합 가능",
         "methods": {
-          "data-charts": "Data charts",
-          "diagrams": "Diagrams",
-          "key-numbers": "Key numbers",
-          "maps": "Maps"
+          "data-charts": "데이터 차트",
+          "diagrams": "다이어그램",
+          "key-numbers": "주요 수치",
+          "maps": "지도"
         },
-        "more": "More",
-        "noCharts": "No matching charts",
-        "outputFormat": "Output format",
+        "more": "더 보기",
+        "noCharts": "일치하는 차트가 없습니다",
+        "outputFormat": "출력 형식",
         "outputs": {
-          "presentation": "Presentation",
-          "report": "Report",
-          "spreadsheet": "Spreadsheet",
-          "website": "Website"
+          "presentation": "프레젠테이션",
+          "report": "보고서",
+          "spreadsheet": "스프레드시트",
+          "website": "웹사이트"
         },
-        "panelLabel": "시각화 옵션",
-        "preferredCharts": "Preferred charts",
-        "recommendedForData": "Matched to your data",
+        "panelLabel": "차트 옵션",
+        "preferredCharts": "선호하는 차트",
+        "recommendedForData": "데이터에 맞는 차트",
         "recommendedFrom": "{{filename}} 기반 추천",
-        "searchCharts": "Search 62 chart types",
+        "searchCharts": "차트 검색",
         "selectedCount_one": "{{count}}개 선택됨",
         "selectedCount_other": "{{count}}개 선택됨",
         "summary": "{{output}} · 표현 방식 {{methodCount}} · 차트 {{chartCount}}",
-        "useWhenSuitable": "Use when suitable",
-        "visualMethods": "Visual methods"
+        "useWhenSuitable": "적합할 때 사용",
+        "visualMethods": "시각화 방식"
       },
       "workflows": {
         "browse": "워크플로 둘러보기",
         "items": {
           "competitors": {
-            "description": "경쟁사 사이트의 가격과 기능 변화를 모니터링해 Notion에 기록하고 Slack에 알립니다.",
-            "prompt": "다음 워크플로 설정을 도와주세요: 경쟁사 동향 모니터. 선택한 경쟁사 페이지를 정기적으로 확인. 가격, 상품 구성, 메시지의 중요한 변경 확인. 출처와 함께 Notion에 저장하고 선택적으로 Slack 알림. 활성화 전에 자료, 범위, 실행 시점, 전달 위치를 확인해 주세요. 먼저 초안을 만들어 주세요.",
-            "title": "경쟁사의 변화 파악하기"
+            "description": "가격과 기능, 홍보 문구의 변화를 출처 링크와 함께 확인하세요.",
+            "prompt": "경쟁사의 가격과 기능, 홍보 문구에서 중요한 변화를 추적해 주세요. 변경 전후를 비교한 보고서에 출처 링크를 넣어 Notion에 저장해 주세요. 시작하기 전에 확인할 페이지와 주기, Slack 알림을 받을지 저에게 확인해 주세요.",
+            "title": "경쟁사 변화 추적"
           },
           "inbox": {
-            "description": "받은편지함을 정리하고 답장이 필요한 이메일에 답장 초안을 작성합니다.",
-            "prompt": "다음 워크플로 설정을 도와주세요: Gmail 정리 및 답장 초안 작성. 선택한 받은편지함 범위의 이메일 읽기. 합의한 규칙과 긴급도에 따라 분류. 답장 제안을 Gmail 초안으로 저장. 활성화 전에 자료, 범위, 실행 시점, 전달 위치를 확인해 주세요. 먼저 초안을 만들어 주세요. 이메일 답장은 초안으로만 만들고 제가 검토한 뒤 전송합니다.",
+            "description": "받은 메일을 분류하고 검토할 답장 초안을 준비하세요.",
+            "prompt": "Gmail에 도착한 메일을 긴급도에 따라 정리하고 답장이 필요한 메일은 초안을 작성해 주세요. 검토와 전송은 제가 직접 할게요. 활성화하기 전에 대상 메일의 범위와 분류 기준을 저에게 확인해 주세요.",
             "templateTitle": "Gmail 정리 및 답장 초안 작성",
-            "title": "중요한 이메일에 계속 대응하기"
+            "title": "중요한 메일 먼저 처리하기"
           },
           "invoices": {
-            "description": "인보이스 이메일을 Drive에 저장하고 각 항목을 시트에 기록합니다.",
-            "prompt": "다음 워크플로 설정을 도와주세요: Gmail 인보이스를 Google Drive에 저장. 선택한 Gmail 라벨로 청구서 식별. 첨부 청구서를 지정한 Drive 폴더에 저장. 필요하면 Google Sheets에 세부 정보 기록. 활성화 전에 자료, 범위, 실행 시점, 전달 위치를 확인해 주세요. 먼저 초안을 만들어 주세요.",
-            "templateTitle": "Gmail 인보이스를 Google Drive에 저장",
-            "title": "청구서 정리하기"
+            "description": "라벨이 붙은 청구서를 드라이브에 저장하고 필요하면 내역도 기록하세요.",
+            "prompt": "Gmail에서 메일에 청구서 라벨을 붙이면 청구서를 Google Drive에 저장해 주세요. Google Sheets에도 기록할지 물어봐 주세요. 활성화하기 전에 라벨, 저장할 폴더, 파일 이름 규칙을 저에게 확인해 주세요.",
+            "templateTitle": "Gmail 청구서를 Google 드라이브에 저장",
+            "title": "청구서 정리"
           },
           "meetings": {
-            "description": "각 캘린더 이벤트 전에 만나는 사람을 조사합니다.",
-            "prompt": "다음 워크플로 설정을 도와주세요: 캘린더 회의 조사. 새 일정의 참석자와 세부 정보 읽기. 관련 업무 및 회사 배경 조사. 출처와 논의 사항을 담은 브리핑 준비. 활성화 전에 자료, 범위, 실행 시점, 전달 위치를 확인해 주세요. 먼저 초안을 만들어 주세요.",
-            "templateTitle": "캘린더 회의 조사",
-            "title": "준비된 상태로 회의에 참석하기"
+            "description": "참석자에 대해 알아보고 질문을 준비하세요.",
+            "prompt": "다가오는 외부 회의에 대비해 만날 사람과 회사에 대해 조사하고 출처 링크와 함께 논의할 주제를 제안해 주세요. 어떤 캘린더와 회의를 포함할지, 회의별 자료를 언제 보낼지 저에게 확인해 주세요.",
+            "templateTitle": "캘린더 일정에 맞춰 회의 준비",
+            "title": "미리 회의 준비하기"
           },
           "metrics": {
-            "description": "일일 방문자, 가입자 및 활성화 수치를 Slack에 게시합니다.",
-            "prompt": "다음 워크플로 설정을 도와주세요: 일일 지표를 Slack에 게시하기. 합의한 웹사이트 및 가입 지표 확인. 집계 기간을 명시한 일일 현황 작성. 선택한 Slack 위치에 현황 공유. 활성화 전에 자료, 범위, 실행 시점, 전달 위치를 확인해 주세요. 먼저 초안을 만들어 주세요.",
-            "title": "매일 사업 현황 확인하기"
+            "description": "방문자 수, 가입 수, 활성화 지표를 매일 한눈에 확인하세요.",
+            "prompt": "제 PostHog 데이터로 방문자 수, 가입 수, 활성화 지표를 매일 요약해 Slack으로 보내 주세요. 집계 기간을 명확히 표시해 주세요. 시작하기 전에 사용 가능한 지표, 전송 시간, Slack에서 받을 곳을 저에게 확인해 주세요.",
+            "title": "Slack에서 일일 지표 확인"
           },
           "morning": {
-            "description": "Gmail, 캘린더, Notion 업데이트를 짧은 하루 계획으로 만들어 Slack에 보냅니다.",
-            "prompt": "다음 워크플로 설정을 도와주세요: 모닝 브리핑. 중요한 이메일과 오늘의 일정을 읽기. 결정 사항, 후속 작업, 집중 시간의 우선순위 정리. 간단한 아침 계획을 Slack에 전달. 활성화 전에 자료, 범위, 실행 시점, 전달 위치를 확인해 주세요. 먼저 초안을 만들어 주세요.",
+            "description": "중요한 메일과 회의, 우선순위를 한눈에 확인하세요.",
+            "prompt": "매일 아침 중요한 이메일, 오늘의 회의, 우선순위와 후속 조치를 짧은 하루 계획으로 정리해 Slack으로 보내 주세요. 활성화하기 전에 참고할 자료와 아침에 보낼 시간을 저에게 확인해 주세요.",
             "templateTitle": "모닝 브리핑",
-            "title": "명확한 계획으로 하루 시작하기"
+            "title": "오늘의 계획 세우기"
           },
           "recap": {
-            "description": "각 회의 후 결정 사항과 액션 아이템이 포함된 요약을 공유합니다.",
-            "prompt": "다음 워크플로 설정을 도와주세요: Slack에서 회의 요약 받기. 새 회의 대화록 읽기. 명시된 결정, 작업, 담당자, 기한 추출. 선택한 위치에 간단한 회의 요약 전달. 활성화 전에 자료, 범위, 실행 시점, 전달 위치를 확인해 주세요. 먼저 초안을 만들어 주세요.",
-            "title": "회의를 다음 행동으로 연결하기"
+            "description": "결정 사항과 할 일, 담당자를 정리하세요.",
+            "prompt": "새 Google Meet 스크립트에서 결정 사항, 할 일, 담당자와 기한을 간단히 정리해 주세요. 회의에서 언급되지 않은 항목은 따로 표시해 주세요. 새 기록을 확인할 주기와 요약을 보낼 곳을 저에게 확인해 주세요.",
+            "title": "회의 후 할 일 정리"
           },
           "reply": {
-            "description": "한 대화를 추적하여 새 답장의 핵심 내용과 다음 할 일을 알려줍니다.",
-            "prompt": "다음 워크플로 설정을 도와주세요: 이메일 답장 확인. 한 이메일 대화와 선택한 발신자 추적. 새 답장을 확인하고 핵심 내용 요약. 새 답장마다 한 번 알리고 필요하면 답장 초안 준비. 활성화 전에 자료, 범위, 실행 시점, 전달 위치를 확인해 주세요. 먼저 초안을 만들어 주세요. 이메일 답장은 초안으로만 만들고 제가 검토한 뒤 전송합니다.",
-            "title": "기다리던 답장 놓치지 않기"
+            "description": "한 대화의 새 답장과 핵심 내용, 다음 단계를 확인하세요.",
+            "prompt": "Gmail 대화 한 건을 확인해 기다리는 사람에게서 새 답장이 올 때마다 한 번씩만 알려 주세요. 핵심과 다음 단계를 정리하고 필요하면 후속 메일 초안을 작성해 주세요. 전송은 제가 직접 할게요. 확인할 대화와 알림을 받을 곳을 저에게 물어봐 주세요.",
+            "title": "기다리던 답장 알림 받기"
           },
           "weekly": {
-            "description": "GitHub, Gmail, 캘린더 활동을 한 주 단위로 정리해 Slack에 보냅니다.",
-            "prompt": "다음 워크플로 설정을 도와주세요: 개인 주간 다이제스트. 선택한 자료에서 활동 수집. 성과, 미결정 사항, 후속 작업 정리. 선택한 Slack 위치에 주간 요약 공유. 활성화 전에 자료, 범위, 실행 시점, 전달 위치를 확인해 주세요. 먼저 초안을 만들어 주세요.",
+            "description": "완료한 일, 보류 중인 결정과 다음 주 우선순위를 확인하세요.",
+            "prompt": "제가 고른 업무 자료를 바탕으로 이번 주 성과, 결정이 필요한 사항, 후속 조치와 다가오는 약속을 간단한 Slack 주간 보고로 정리해 주세요. 참고할 자료와 매주 보낼 요일, 시간, 전송 위치를 저에게 확인해 주세요.",
             "templateTitle": "개인 주간 다이제스트",
-            "title": "한 주의 업무를 깔끔하게 정리하기"
+            "title": "한 주 돌아보기"
           }
         }
       }
@@ -2798,6 +2895,10 @@
       "categoryLabel": "웹사이트 용도",
       "empty": "일치하는 예시가 없습니다",
       "items": {
+        "beauty-mistgallery": {
+          "prompt": "테마별 전시실에서 색상에 담긴 이야기와 제품 정보를 살펴볼 수 있는 메이크업 브랜드의 인터랙티브 갤러리를 만들어 줘.",
+          "title": "메이크업 컬렉션"
+        },
         "beauty-riot": {
           "prompt": "독립 패션 브랜드 사이트를 만들어 줘. 시즌 컬렉션과 브랜드 이야기를 소개하고 한정판 제품을 구매할 수 있게 해 줘.",
           "title": "독립 패션 브랜드"
@@ -2818,9 +2919,25 @@
           "prompt": "탄산음료 브랜드 사이트를 만들어 줘. 세 가지 맛을 소개하고 박스 크기를 골라 정기 배송을 구독할 수 있게 해 줘.",
           "title": "음료 쇼핑몰"
         },
+        "consumer-limelight": {
+          "prompt": "새 탄산음료를 소개하는 사이트를 만들어 줘. 3D로 캔을 돌려 보면서 맛과 원재료를 살펴볼 수 있게 해 줘.",
+          "title": "탄산음료 출시"
+        },
+        "creative-driftwall": {
+          "prompt": "스크롤에 따라 움직이는 사진 벽과 소속 작가 소개, 주요 의뢰 작업을 담은 사진 에이전시 사이트를 만들어 줘.",
+          "title": "사진 에이전시"
+        },
         "creative-orbit": {
           "prompt": "크리에이티브 스튜디오 포트폴리오 사이트를 만들어 줘. 프로젝트를 담은 인터랙티브 지구본, 자세한 사례 소개, 프로젝트 문의 버튼이 필요해.",
           "title": "스튜디오 포트폴리오"
+        },
+        "creative-tearline": {
+          "prompt": "스크롤하면 확대되는 작품 모음과 작업 과정, 서비스 패키지를 소개하는 디자인 스튜디오 사이트를 만들어 줘.",
+          "title": "브랜드 디자인 스튜디오"
+        },
+        "creator-posterfield": {
+          "prompt": "회차별 포스터를 드래그하고 게스트 소개를 읽으며 바로 재생할 수 있는 인터뷰 팟캐스트 사이트를 만들어 줘.",
+          "title": "팟캐스트 아카이브"
         },
         "creator-signature": {
           "prompt": "리더십 코치 사이트를 만들어 줘. 코칭 철학과 1:1 프로그램을 소개하고 소개 상담을 예약할 수 있게 해 줘.",
@@ -2830,13 +2947,29 @@
           "prompt": "전시를 소개하고 방문객이 시간대별 입장권을 예매할 수 있는 체험형 과학관 사이트를 만들어 줘.",
           "title": "박물관 티켓 예매"
         },
+        "culture-stillwater": {
+          "prompt": "내 그림을 감상하며 걸어 다닐 수 있는 3D 전시장을 만들고 작품 해설과 이미지 목록을 넣어 줘.",
+          "title": "온라인 미술 전시"
+        },
+        "culture-understory": {
+          "prompt": "우리 비영리 단체의 연례 보고서를 사진과 주민 인터뷰, 주요 수치가 스크롤에 따라 펼쳐지는 이야기로 만들어 줘.",
+          "title": "지역사회 활동 보고서"
+        },
         "dot-matrix": {
           "prompt": "브랜드 스튜디오의 서비스를 소개하고 잠재 고객이 상담을 예약할 수 있는 사이트를 만들어 줘.",
           "title": "브랜드 스튜디오 상담"
         },
+        "events-bigtop": {
+          "prompt": "직접 조작할 수 있는 무대와 출연진, 날짜별 공연 시간표, 티켓 종류를 담은 축제 사이트를 만들어 줘.",
+          "title": "음악 축제"
+        },
         "events-cobalt": {
           "prompt": "비즈니스 콘퍼런스 사이트를 만들어 줘. 연사 소개, 일정 짜기, 패스 비교, 온라인 등록을 할 수 있게 해 줘.",
           "title": "콘퍼런스 등록"
+        },
+        "events-frieze": {
+          "prompt": "현지 풍경 일러스트와 날짜별 일정, 준비물 목록을 담은 재미있는 팀 워크숍 초대장을 만들어 줘.",
+          "title": "팀 워크숍 초대장"
         },
         "frame-stack": {
           "prompt": "핵심 기능을 차례로 소개하고 무료 체험으로 안내하는 제품 사이트를 만들어 줘.",
@@ -2858,6 +2991,10 @@
           "prompt": "부티크 치과 사이트를 만들어 줘. 진료 철학, 치료 항목, 의료진을 소개하고 예약 요청을 받을 수 있게 해 줘.",
           "title": "부티크 치과"
         },
+        "health-nimbus": {
+          "prompt": "낮과 밤의 풍경을 전환할 수 있는 치과 사이트를 만들고 진료 항목과 상담 예약 양식을 넣어 줘.",
+          "title": "치과 상담 예약"
+        },
         "hotel-cumulus": {
           "prompt": "호숫가에 있는 가족 운영 별장 사이트를 만들어 줘. 객실과 호스트를 소개하고 숙박을 바로 예약할 수 있게 해 줘.",
           "title": "별장 예약"
@@ -2866,9 +3003,17 @@
           "prompt": "겐트에서 호스트가 직접 운영하는 디자인 아파트 6곳의 사이트를 만들어 줘. 객실과 호스트를 소개하고 직접 예약을 요청할 수 있게 해 줘.",
           "title": "디자인 아파트 예약"
         },
+        "professional-casefile": {
+          "prompt": "우리 조세 전문 법률사무소의 업무 분야와 변호사 소개, 주요 기고문을 담은 사이트를 만들어 줘.",
+          "title": "조세 전문 법률사무소"
+        },
         "professional-halftone": {
           "prompt": "전략 컨설팅 회사 사이트를 만들어 줘. 인터랙티브 에세이와 파트너 소개를 담고 첫 상담을 예약할 수 있게 해 줘.",
           "title": "전략 컨설팅"
+        },
+        "professional-tessera": {
+          "prompt": "사무실 애니메이션으로 운영 컨설팅 서비스를 설명하고 자가 진단과 상담 신청 양식을 제공하는 사이트를 만들어 줘.",
+          "title": "운영 컨설팅"
         },
         "realestate-axon": {
           "prompt": "워터프런트 아파트 분양 사이트를 만들어 줘. 건물을 층별로 둘러보고 남은 세대를 비교하고 방문 상담을 신청할 수 있게 해 줘.",
@@ -2877,6 +3022,10 @@
         "restaurant-roundel": {
           "prompt": "동네 가족 레스토랑 사이트를 만들어 줘. 오늘의 메뉴를 보고 테이블 예약과 포장 주문을 할 수 있게 해 줘.",
           "title": "레스토랑 예약"
+        },
+        "restaurant-stacker": {
+          "prompt": "베이글 샌드위치가 완성되는 3D 애니메이션과 대표 메뉴, 영업시간, 픽업 안내를 담은 매장 사이트를 만들어 줘.",
+          "title": "베이글 전문점"
         },
         "saas-glassline": {
           "prompt": "작은 팀을 위한 AI 회의 어시스턴트 사이트를 만들어 줘. 회의 녹음, 받아쓰기, 요약 과정을 보여 주고 무료 체험이나 데모 예약으로 이어지게 해 줘.",
@@ -2979,9 +3128,8 @@
       "addAccount": "계정 추가",
       "connected": "연결됨",
       "disconnectAccount": "계정 연결 해제",
-      "disconnectDescription": "이 계정과 Okou의 연결을 해제합니다. 이 계정을 사용하는 스레드는 기본 상속으로 돌아갑니다. 제공업체의 계정은 삭제되지 않습니다.",
-      "disconnectDescriptionWithCount": "이 계정과 Okou의 연결을 해제합니다. {{value}}개 스레드가 기본 상속으로 돌아갑니다. 제공업체의 계정은 삭제되지 않습니다.",
-      "disconnectDescriptionWithCount_other": "",
+      "disconnectDescription": "Okou에서 연결을 해제해도 해당 서비스의 계정은 삭제되지 않습니다. 기본 계정이 있으면 이 계정을 사용하던 채팅은 기본 계정으로 전환됩니다.",
+      "disconnectDescriptionWithCount_other": "Okou에서 연결을 해제해도 해당 서비스의 계정은 삭제되지 않습니다. 기본 계정이 있으면 채팅 {{count}}개가 기본 계정으로 전환됩니다.",
       "disconnectTitle": "{{account}}의 연결을 해제할까요?",
       "fallbackByMethod": {
         "api": "API 키",
@@ -3034,7 +3182,7 @@
       "uninstalling": "제거 중..."
     },
     "authorizationWindow": {
-      "description": "본인 확인이 완료되었습니다. {{connector}}이(가) 새 창에서 열립니다. 로그인하고 액세스를 승인하면 완료됩니다.",
+      "description": "{{connector}}이(가) 새 창에서 열립니다. 로그인하고 액세스를 승인하면 완료됩니다.",
       "open": "{{connector}} 열기",
       "titleConnect": "{{connector}} 연결 계속하기",
       "titleReconnect": "{{connector}} 다시 연결 계속하기"
@@ -3056,9 +3204,9 @@
       "githubLabel": "GitHub",
       "invalidUrl": "잘못된 커넥터 콜백 URL입니다.",
       "linkLabel": "Link",
-      "mercuryAttribution": "Powered by Mercury",
-      "mercuryDisclosure": "Mercury is a fintech company, not an FDIC-insured bank. Banking services provided through Choice Financial Group and Column N.A., Members FDIC.",
-      "mercuryDisclosureLabel": "Mercury banking disclosure",
+      "mercuryAttribution": "Mercury 제공",
+      "mercuryDisclosure": "Mercury는 핀테크 기업이며 미국 연방예금보험공사(FDIC)의 예금자 보호를 받는 은행이 아닙니다. 은행 서비스는 FDIC 회원사인 Choice Financial Group과 Column N.A.를 통해 제공됩니다.",
+      "mercuryDisclosureLabel": "Mercury 은행 서비스 관련 고지",
       "mercuryLabel": "Mercury",
       "nativeConnectedAs": "{{username}} 계정으로 연결되었습니다. Okou로 돌아가는 중…",
       "nativeConnectedDescription": "계정이 연결되었습니다. Okou로 돌아가는 중…",
@@ -3700,11 +3848,7 @@
         "uninstallTitle": "{{provider}} 봇을 제거하시겠습니까?"
       },
       "lark": {
-        "guideReference": "스크린샷은 참고용 Feishu 콘솔입니다. Lark 개발자 콘솔에서 이 단계를 진행하세요.",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Lark 계정을 연결하려면 팝업을 허용하세요."
-        }
+        "guideReference": "스크린샷은 참고용 Feishu 콘솔입니다. Lark 개발자 콘솔에서 이 단계를 진행하세요."
       },
       "telegram": {
         "loadError": "Telegram 설정을 불러올 수 없습니다.",
@@ -4374,7 +4518,7 @@
         "industry": "분야 선택",
         "ready": "첫 작업",
         "skills": "스킬 가져오기",
-        "sources": "업무 연결"
+        "sources": "업무 도구 연결"
       },
       "experience": {
         "copy": "Okou로 바로 시작하거나 기존 Codex 또는 Claude Code 요금제를 연결하세요.",
@@ -4461,7 +4605,7 @@
         "planCopy": "기존 구독으로 작업을 실행하세요.",
         "promptTitle": "무엇을 하고 싶으세요?",
         "readyTitle": "첫 작업 시작하기",
-        "skillsCopy": "{{provider}}에 스킬이 있나요? 컴퓨터에서 가져오거나 나중에 진행하세요.",
+        "skillsCopy": "{{provider}}에 저장한 스킬을 컴퓨터에서 가져올 수 있습니다. 지금은 건너뛰고 나중에 가져와도 됩니다.",
         "skillsTitle": "스킬 가져오기",
         "sourcesCopy": "도구 하나를 연결하거나, 건너뛰고 나중에 연결하세요.",
         "startTask": "작업 시작"
@@ -4625,6 +4769,17 @@
         "title": "결과 형식 선택 (선택 사항)",
         "tooLong": "다른 형식을 선택하려면 작업 내용을 줄여 주세요."
       },
+      "passkey": {
+        "added": "패스키가 추가되었습니다",
+        "addedCopy": "다음 본인 확인부터 이 패스키를 사용할 수 있습니다.",
+        "copy": "관리자가 액세스 권한 부여 등 민감한 작업을 하기 전에 본인 확인을 하도록 설정했습니다. 패스키를 설정하면 Face ID, 지문 또는 기기 PIN으로 인증할 수 있습니다.",
+        "error": "패스키를 설정하지 못했습니다. 다시 시도하거나 ‘나중에’를 선택하세요.",
+        "later": "나중에",
+        "mobileCopy": "관리자 설정에 따라 민감한 작업에는 본인 확인이 필요합니다. 패스키를 설정하면 Face ID, 지문 또는 PIN으로 인증할 수 있습니다.",
+        "privacy": "생체 인식 정보는 기기에만 저장됩니다.",
+        "setup": "패스키 설정",
+        "title": "패스키로 본인 확인"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}}자 (출력 지침 포함)",
         "connectorsDescription": "앱을 연결하면 Okou가 업무를 더 잘 이해할 수 있어요.",
@@ -4644,11 +4799,11 @@
           "claudeCode": {
             "openApp": "Claude 앱을 열고 {{control}} 탭으로 전환하기",
             "openAppNote": "Code는 컴퓨터에서 실행되므로 스킬 폴더를 읽을 수 있습니다.",
-            "stayLocal": "세션을 {{control}}에 두기",
+            "stayLocal": "세션이 {{control}} 모드인지 확인하기",
             "stayLocalNote": "Chat과 클라우드 세션은 컴퓨터의 파일을 볼 수 없습니다."
           },
           "codex": {
-            "keepOpen": "아래에 스킬이 나타날 때까지 열어 두기",
+            "keepOpen": "아래에 스킬이 표시될 때까지 Codex를 열어 두기",
             "openApp": "Codex 앱을 열고 {{control}} 시작하기",
             "openAppNote": "스킬 폴더를 읽을 수 있도록 컴퓨터에 설치된 앱을 사용하세요."
           },
@@ -4671,19 +4826,19 @@
         },
         "hideFullPrompt": "전체 프롬프트 숨기기",
         "importedCopy": "Okou 워크플로로 가져왔습니다.",
-        "importedCount_other": "{{count}}개 가져옴 · 더 기다리는 중",
+        "importedCount_other": "스킬 {{count}}개 가져옴 · 다음 스킬 대기 중",
         "importedLabel": "가져온 스킬",
-        "importedTitle": "스킬이 Okou에 들어왔습니다",
+        "importedTitle": "Okou로 스킬을 가져왔습니다",
         "loadingResults": "가져온 스킬 불러오는 중…",
-        "preparing": "가져오기 세션을 여는 중…",
-        "promptCopy": "내 컴퓨터의 스킬을 읽어 Okou에 씁니다.",
+        "preparing": "가져오기 준비 중…",
+        "promptCopy": "컴퓨터에 저장된 스킬을 읽어 Okou로 가져옵니다.",
         "promptLabel": "스킬 가져오기 프롬프트",
-        "promptTitle": "{{provider}}에서 실행하세요",
+        "promptTitle": "{{provider}}에서 이 프롬프트를 실행하세요",
         "resultsError": "가져온 스킬을 불러오지 못했습니다.",
         "showFullPrompt": "전체 프롬프트 보기",
-        "startError": "가져오기 세션을 열지 못했습니다.",
+        "startError": "가져오기를 시작할 수 없습니다.",
         "title": "기존 스킬을 Okou로 가져오세요",
-        "waiting": "가져온 스킬은 도착하는 대로 여기에 표시됩니다."
+        "waiting": "가져온 스킬이 여기에 표시됩니다."
       },
       "slack": {
         "add": "Slack에 추가",
@@ -4699,7 +4854,7 @@
       },
       "sources": {
         "copy": "평소 사용하는 도구 하나를 연결해 실제 업무로 시작하세요. 이 단계를 건너뛰고 나중에 연결해도 됩니다.",
-        "permissions": "Okou는 소량의 정보를 활용해 첫 작업을 추천합니다. Okou가 접근할 수 있는 정보와 허용 기간은 직접 정할 수 있습니다.",
+        "permissions": "Okou는 소량의 정보로 첫 작업을 제안합니다. 제안 기능이 켜져 있으면 같은 정보로 ‘추천’ 카드 한 장도 만들 수 있습니다. 접근 범위와 기간은 직접 정할 수 있습니다.",
         "securityLink": "Okou의 데이터 보호 방식",
         "skipDialog": {
           "connect": "도구 연결하기",
@@ -5052,56 +5207,56 @@
     }
   },
   "projects": {
-    "back": "Back",
+    "back": "뒤로",
     "clearLocalFolder": "폴더 지우기",
-    "close": "Close",
+    "close": "닫기",
     "collapse": "접기",
-    "confirmDeleteThreads": "Permanently delete",
-    "create": "Create Project",
+    "confirmDeleteThreads": "영구 삭제",
+    "create": "프로젝트 만들기",
     "createAction": "프로젝트 만들기",
-    "delete": "Delete",
-    "deleteChoiceDescription": "Delete just the Project to keep your threads, or delete it together with its threads.",
-    "deleteProjectAndThreads_other": "Delete project and {{count}} threads",
-    "deleteProjectOnly": "Delete project only",
-    "deleteThreadsDescription_other": "Permanently delete this Project and {{count}} threads, including archived threads and their histories. Running tasks will stop and linked automations will be paused. This cannot be undone.",
-    "deleteThreadsError": "Deletion stopped. Some threads may already be permanently deleted. Check the Project and remaining threads before continuing.",
-    "deleteThreadsTitle": "Delete project and threads?",
-    "deleteTitle": "Delete Project?",
-    "deletingThreads": "Deleting…",
+    "delete": "삭제",
+    "deleteChoiceDescription": "프로젝트만 삭제하고 채팅을 남겨 두거나, 프로젝트에 포함된 채팅까지 함께 삭제할 수 있습니다.",
+    "deleteProjectAndThreads_other": "프로젝트 및 채팅 {{count}}개 삭제",
+    "deleteProjectOnly": "프로젝트만 삭제",
+    "deleteThreadsDescription_other": "이 프로젝트와 채팅 {{count}}개가 영구 삭제됩니다. 보관된 채팅과 대화 기록도 포함됩니다. 실행 중인 작업은 중지되고 연결된 자동화는 일시 중지됩니다. 이 작업은 되돌릴 수 없습니다.",
+    "deleteThreadsError": "삭제가 중단되었습니다. 일부 채팅은 이미 영구 삭제되었을 수 있습니다. 계속하기 전에 프로젝트와 남은 채팅을 확인하세요.",
+    "deleteThreadsTitle": "프로젝트와 채팅을 삭제할까요?",
+    "deleteTitle": "프로젝트를 삭제할까요?",
+    "deletingThreads": "삭제 중…",
     "description": "관련 채팅을 한곳에 모으세요.",
-    "empty": "No chats here yet",
+    "empty": "아직 채팅이 없습니다",
     "expand": "펼치기",
-    "fromChat": "Create a Project from this chat",
+    "fromChat": "이 채팅으로 프로젝트 만들기",
     "hidePath": "경로 숨기기",
     "localFolder": "로컬 폴더(선택 사항)",
-    "move": "Move to Project",
-    "moveError": "Could not move chat",
-    "moveTitle": "Move chat",
+    "move": "프로젝트로 이동",
+    "moveError": "채팅을 이동하지 못했습니다",
+    "moveTitle": "채팅 이동",
     "moveTo": "{{name}}(으)로 이동",
-    "name": "Project name",
+    "name": "프로젝트 이름",
     "new": "새 프로젝트",
     "noMatches": "검색된 프로젝트가 없습니다",
     "noProject": "프로젝트 없음",
     "openHome": "{{name}}에서 새 채팅",
-    "options": "Options for {{name}}",
-    "project": "Project",
-    "projects": "Projects",
-    "remove": "Remove from Project",
-    "rename": "Rename",
-    "renameProject": "Rename Project",
-    "save": "Save",
-    "saveError": "Could not save Project",
-    "saving": "Saving…",
-    "search": "Search projects…",
+    "options": "{{name}} 옵션",
+    "project": "프로젝트",
+    "projects": "프로젝트",
+    "remove": "프로젝트에서 제외",
+    "rename": "이름 변경",
+    "renameProject": "프로젝트 이름 변경",
+    "save": "저장",
+    "saveError": "프로젝트를 저장하지 못했습니다",
+    "saving": "저장 중…",
+    "search": "프로젝트 검색…",
     "searchLocation": "프로젝트, 기기 또는 폴더 검색",
     "selectFolder": "폴더 선택",
     "selectNamedFolder": "“{{name}}” 선택",
     "selectProject": "프로젝트 선택",
     "showPath": "전체 경로 표시",
-    "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
-    "toggle": "Show or hide chats in {{name}}",
-    "unavailable": "Project unavailable",
-    "untitledThread": "Untitled thread"
+    "threadsChanged": "이 프로젝트의 채팅이 변경되었습니다. 업데이트된 목록을 확인한 후 다시 확인해 주세요.",
+    "toggle": "{{name}}의 채팅 표시 또는 숨기기",
+    "unavailable": "프로젝트를 사용할 수 없습니다",
+    "untitledThread": "제목 없는 채팅"
   },
   "queue": {
     "perMonth": "/월",
@@ -5141,11 +5296,10 @@
     "bannerTitle": "원격 액세스 사용 방법"
   },
   "remoteControlSetup": {
-    "computerUse": "Computer use",
+    "computerUse": "컴퓨터 제어",
     "resourceUnavailable": "이 설정을 사용할 수 없거나 더 이상 접근 권한이 없습니다."
   },
   "remoteDesktop": {
-    "automatic": "자동",
     "browserRelay": "브라우저 기본 릴레이",
     "clipCopy": "원격 기기에서 복사",
     "clipDisconnected": "클립보드 연결이 끊어졌습니다",
@@ -5185,7 +5339,7 @@
     "resolutionFailed": "선택한 해상도로 연결할 수 없습니다.",
     "resolutionHint": "상한을 변경하면 데스크톱에 다시 연결됩니다.",
     "retry": "다시 연결",
-    "retryAutomatic": "자동 해상도로 다시 연결",
+    "retry1080p": "1080p로 다시 연결",
     "sent": "송신량",
     "stats": "연결 통계",
     "title": "데스크톱",
@@ -5206,6 +5360,7 @@
     "agentAccess": "에이전트 권한",
     "allowDuration": "{{duration}} 허용",
     "alwaysAllowed": "항상 허용",
+    "androidPhone": "Android 휴대전화",
     "applyProfiles": "선택 적용",
     "approval": "원격 기기 액세스",
     "approvalReason": "접근 사유",
@@ -5284,7 +5439,7 @@
     "updating": "업데이트 중…",
     "usage": {
       "browser": "브라우저",
-      "computer": "Computer",
+      "computer": "컴퓨터",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 사용률",
       "direct": "직접 연결",
@@ -5373,10 +5528,12 @@
         "lowUsage": "구독 사용량: 남은 한도 20% 미만",
         "modelWeeklyLimit": "{{model}} 주간 한도",
         "resetTimeUnavailable": "재설정 시간 사용 불가",
+        "updated": "업데이트됨 {{date}}",
         "usage": "{{provider}} 사용량",
         "usageRemaining": "{{provider}} {{window}} 남음",
         "usageUnavailable": "사용량 정보 없음",
-        "weeklyLimit": "주간 한도"
+        "weeklyLimit": "주간 한도",
+        "weeklyUsageUnavailable": "주간 사용량을 확인할 수 없습니다"
       },
       "switchAccount": "계정 전환",
       "userFallback": "사용자"
@@ -5582,6 +5739,12 @@
         "codexGroup": "내 ChatGPT 요금제",
         "codexPlans": "Plus, Pro 또는 Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "계정",
+          "plan": "요금제",
+          "remaining": "남은 할당량",
+          "resets": "초기화 횟수"
+        },
         "connect": "연결",
         "connectAccount": "계정 연결",
         "creditsBalance": "{{value}} {{provider}} 크레딧",
@@ -5639,7 +5802,7 @@
         "pro": "프로",
         "speed": "속도",
         "standard": "표준",
-        "ultrafast": "Ultrafast",
+        "ultrafast": "매우 빠름",
         "ultrafastUsage": "Codex 사용 한도를 더 많이 소모합니다."
       },
       "reset": {
@@ -5677,8 +5840,14 @@
       "description": "이 도구들은 기본 제공 크레딧을 사용하며, Okou가 작업 중 필요에 따라 자동으로 사용합니다. 도구를 끄면 Okou가 해당 도구를 사용하지 않습니다.",
       "disabledForCreation": "{{tool}} 기능이 내 설정에서 꺼져 있습니다",
       "imageModel": {
+        "flux": "소재의 질감을 살린 제품 사진과 광고",
+        "gptImage": "복잡한 구도와 세밀한 레이아웃 지시",
         "label": "모델",
-        "saveError": "이미지 모델이 저장되지 않았습니다."
+        "nanoBanana": "일상 이미지 제작, 여러 이미지 참조와 부분 수정",
+        "qwen": "중국어 문구가 들어간 포스터와 그래픽",
+        "recraft": "편집 가능한 SVG 아이콘과 벡터 일러스트",
+        "saveError": "이미지 모델이 저장되지 않았습니다.",
+        "seedream": "자연광을 살린 사실적인 인물 사진"
       },
       "loadError": "도구 설정을 불러올 수 없습니다.",
       "loading": "도구 설정을 불러오는 중…",
@@ -5702,14 +5871,14 @@
         "colorTheme": {
           "description": "밝고 은은한 팔레트를 인터페이스의 모든 계층에 적용합니다.",
           "options": {
-            "berryBlush": "Berry blush",
-            "blueHorizon": "Blue horizon",
-            "citrusSpark": "Citrus spark",
-            "cottonSky": "Cotton sky",
-            "daydream": "Daydream",
-            "deepLagoon": "Deep lagoon",
+            "berryBlush": "베리 핑크",
+            "blueHorizon": "푸른 지평선",
+            "citrusSpark": "상큼한 시트러스",
+            "cottonSky": "뭉게구름",
+            "daydream": "백일몽",
+            "deepLagoon": "깊은 석호",
             "default": "기본",
-            "goldenHour": "Golden hour"
+            "goldenHour": "황금빛 노을"
           },
           "title": "컬러 테마"
         },
@@ -6046,6 +6215,9 @@
         "invitationSent": "{{email}} 님께 초대장이 전송되었습니다",
         "invitationUnavailable": "더 이상 사용할 수 없는 초대입니다.",
         "left": "워크스페이스를 나갔습니다",
+        "logoDecodeFailed": "이미지를 읽을 수 없습니다. 파일이 손상되었는지 확인해 주세요.",
+        "logoRejected": "이미지 업로드에 실패했습니다. 다른 이미지로 다시 시도해 주세요.",
+        "logoUnsupportedType": "지원하지 않는 이미지 형식입니다. PNG, JPEG, GIF 또는 WebP를 사용해 주세요.",
         "memberRemoved": "{{email}} 님이 제거되었습니다",
         "membershipRequestAccepted": "멤버십 요청이 승인되었습니다",
         "membershipRequestRejected": "멤버십 요청이 거부되었습니다",
@@ -6388,7 +6560,7 @@
         "issuesAndPullRequests": "이슈 및 풀 리퀘스트",
         "issuesOnly": "이슈만",
         "jobs": "작업",
-        "jobsPlaceholder": "테스트, 빌드",
+        "jobsPlaceholder": "test, build",
         "jobsSummary": "작업 {{values}}",
         "loadError": "GitHub 설정을 불러올 수 없습니다.",
         "nonProductionOnly": "비프로덕션 전용",
@@ -6483,8 +6655,11 @@
         "addMessageTitle": "Gmail 자동화 추가",
         "allInboundMessages": "모든 수신 메시지",
         "anyMessageRule": "Gmail 메시지가 도착하면",
+        "authorize": "허용하고 계속",
         "conditionField": "조건 {{number}} 필드",
         "conditionOperator": "조건 {{number}} 연산자",
+        "confirmMailbox": "이 받은편지함에서 사용",
+        "connect": "조건에 맞는 메일을 확인하려면 Gmail 접근 권한이 필요해요. 이 계정은 Okou에 계속 연결돼요.",
         "editLabel": "라벨 편집",
         "editMatch": "일치 조건 편집",
         "enterValue": "값 입력",
@@ -6502,6 +6677,7 @@
         "labelNotFound": "연결된 Gmail 계정에서 라벨을 찾을 수 없습니다. 라벨 이름과 연결된 계정을 확인하세요.",
         "labelPlaceholder": "지원",
         "labelSummary": "라벨 {{label}}",
+        "mailbox": "어떤 받은편지함을 확인할까요?",
         "messageMatchesRule": "Gmail 메시지가 {{summary}}와(과) 일치할 때",
         "newMessageDescription": "일치하는 이메일에서 이 워크플로를 실행합니다.",
         "newMessageTitle": "Gmail 새 메시지",
@@ -6511,6 +6687,7 @@
           "doesNotContain": "포함하지 않음",
           "is": "일치"
         },
+        "reconnect": "조건에 맞는 메일을 확인할 수 있도록 이 Gmail 계정을 다시 연결해 주세요.",
         "removeCondition": "조건 {{number}} 제거",
         "saveLabel": "라벨 저장",
         "saveMatch": "일치 조건 저장",
@@ -6521,6 +6698,7 @@
           "doesNotContainAny": "{{field}}에 {{value}} 중 어느 것도 포함하지 않음",
           "threadId": "스레드 ID는 {{value}}입니다"
         },
+        "unavailable": "지금은 이 받은편지함에 접근할 수 없어요. Gmail 연결을 확인하고 다시 시도해 주세요.",
         "updateLabelAria": "Gmail 라벨 자동화 업데이트",
         "updateMessageAria": "Gmail 새 메시지 자동화 업데이트"
       },
@@ -6621,11 +6799,21 @@
         "frequencyScheduleTitle": "예약된 시간",
         "hour": "시간",
         "last": "마지막",
+        "lastTrigger": "마지막 트리거",
         "minute": "분",
         "next": "다음",
         "noRunsYet": "아직 실행된 적 없음",
         "noUpcomingRun": "예정된 실행 없음",
         "onceOn": "{{date}} {{time}}에 한 번 실행",
+        "outcome": {
+          "cancelled": "취소됨",
+          "completed": "완료됨",
+          "failed": "실행 실패",
+          "insufficientCredits": "크레딧 부족으로 건너뜀",
+          "queued": "대기 중",
+          "rejected": "시작되지 않음",
+          "running": "실행 중"
+        },
         "repeatEvery": "매 {{interval}}",
         "repeats": "반복",
         "runAt": "실행 시간",
@@ -6800,7 +6988,7 @@
     },
     "skillImport": {
       "action": "스킬 가져오기",
-      "description": "스킬이 있는 곳에서 이 프롬프트를 실행하세요. 각 스킬은 비공개 워크플로가 됩니다.",
+      "description": "스킬을 저장한 앱에서 이 프롬프트를 실행하세요. 스킬마다 비공개 워크플로가 하나씩 만들어집니다.",
       "emptyAction": "Claude Code 또는 Codex에서 가져오기",
       "providerLabel": "가져올 곳",
       "source": {

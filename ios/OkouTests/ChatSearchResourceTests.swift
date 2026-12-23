@@ -2,6 +2,7 @@ import ChatData
 import ChatDataTestSupport
 import ChatDomain
 import Observation
+import SwiftUI
 import Synchronization
 import XCTest
 
@@ -9,6 +10,22 @@ import XCTest
 
 @MainActor
 final class ChatSearchResourceTests: XCTestCase {
+  func testSearchTintsOnlyTheMatchedColorEmoji() async throws {
+    let fixture = ChatHTTPFixture.api { _ in
+      ChatHTTPResponse(
+        body: """
+          {"results":[{"chatThreadId":"thread","matchedMessage":{"chatThreadId":"thread",
+          "role":"assistant","content":"📋 12 🗞️ 📋","createdAt":"2026-10-19T12:00:00Z","seqId":5},
+          "matchedRanges":[{"start":0,"end":2},{"start":3,"end":5},{"start":6,"end":9}]}]}
+          """)
+    }
+    let results = try await ChatSync(client: fixture.client).searchMessages(keyword: "📋 12 🗞️")
+    let snippet = try XCTUnwrap(results.first).displaySnippet
+    let tinted = snippet.runs.filter { $0.backgroundColor == OkouColor.brandSubtle }
+    XCTAssertEqual(tinted.map { String(snippet[$0.range].characters) }, ["📋", "🗞️"])
+    XCTAssertEqual(String(snippet.characters), "… 📋 12 🗞️ 📋 …")
+  }
+
   func testSearchDebounceReplacementClearingDismissalAndWorkspaceIsolation() async throws {
     let started = expectation(description: "Old search started")
     let cancelled = expectation(description: "The old search handler observed cancellation")
@@ -78,14 +95,14 @@ final class ChatSearchResourceTests: XCTestCase {
       switch query(request, "keyword") {
       case "empty": return ChatHTTPResponse(body: "{\"results\":[]}")
       case "denied":
-        return ChatHTTPResponse(status: 403, body: "{\"error\":{\"message\":\"Forbidden\"}}")
+        return ChatHTTPResponse(status: 403, errorCode: "FORBIDDEN", message: "Forbidden")
       default:
         let current = attempt.withLock {
           $0 += 1
           return $0
         }
         return current == 1
-          ? ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Try later\"}}")
+          ? ChatHTTPResponse(status: 400, errorCode: "BAD_REQUEST", message: "Invalid search")
           : searchResponse(content: "Recovered")
       }
     }
@@ -96,7 +113,7 @@ final class ChatSearchResourceTests: XCTestCase {
     search.updateQuery("empty")
     let empty = try await search.stateStore.get(search.messagesValue).value
     XCTAssertTrue(empty.isEmpty)
-    for (keyword, status) in [("denied", 403), ("retry", 503)] {
+    for (keyword, status) in [("denied", 403), ("retry", 400)] {
       search.updateQuery(keyword)
       do {
         _ = try await search.stateStore.get(search.messagesValue).value

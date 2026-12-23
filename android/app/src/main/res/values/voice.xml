@@ -2,6 +2,7 @@
 <resources>
     <string name="voice_record">Record voice</string>
     <string name="voice_message">Voice message</string>
+    <string name="voice_loading">Loading voice recording</string>
     <string name="voice_recording">Recording</string>
     <string name="voice_time">%1$02d / %2$d s</string>
     <string name="voice_text">To text</string>
@@ -30,6 +31,5 @@
     <string name="voice_send_recording">Send recording</string>
     <string name="voice_transcribe">Transcribe recording</string>
     <string name="voice_uploading">Uploading recording…</string>
-    <string name="voice_loading">Loading voice recording</string>
     <string name="voice_retry">Retry voice recording</string>
 </resources>

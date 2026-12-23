@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -41,6 +43,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
@@ -85,6 +88,84 @@ class ImageViewerPagerContainmentTest {
             }
         }
         return null
+    }
+
+    private inline fun withManualClock(block: () -> Unit) {
+        compose.mainClock.autoAdvance = false
+        try {
+            block()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun renderImagePager(
+        pager: PagerState,
+        platformScale: MutableFloatState? = null,
+        page0PresentationUrl: String? = null,
+        onRootView: (View) -> Unit = {},
+        onSettlement: (PagerSettlement) -> Unit = {},
+        imagePage: (Int) -> Pair<Bitmap?, String>,
+    ) {
+        compose.setContent {
+            onRootView(LocalView.current)
+            val body: @Composable () -> Unit = {
+                MaterialTheme {
+                    val settlement = rememberPagerSettlement(pager)
+                    onSettlement(settlement)
+                    Box(Modifier.size(360.dp, 500.dp)) {
+                        ImageViewerGroup(
+                            pager = pager,
+                            wide = false,
+                            activeUnavailable = page0PresentationUrl != null,
+                            mixedTypes = page0PresentationUrl != null,
+                            keepNeighbors = true,
+                            settlement = settlement,
+                            toolbar = { _, _ -> },
+                        ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
+                            val active = index == settlement.settledPage
+                            val pagingFocus =
+                                ViewerPagingFocus(actions = pagingActions, focusForPaging = active)
+                            if (index == 0 && page0PresentationUrl != null) {
+                                PresentationViewerPage(
+                                    source =
+                                        MediaPresentationSource(
+                                            presentation =
+                                                HostedPresentation(
+                                                    page0PresentationUrl.toHttpUrl(),
+                                                    remainingRetries = 0,
+                                                ),
+                                        ),
+                                    description = "Slides",
+                                    modifier = modifier,
+                                    active = active,
+                                    animationScale = animationScale,
+                                    pagingFocus = pagingFocus,
+                                )
+                            } else {
+                                val (bitmap, description) = imagePage(index)
+                                ImageViewerPage(
+                                    source = MediaImageSource(fallbackBitmap = bitmap),
+                                    description = description,
+                                    zoom = zoom,
+                                    viewer = viewer,
+                                    modifier = modifier,
+                                    animationScale = animationScale,
+                                    pagingFocus = pagingFocus,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (platformScale != null) {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                    body()
+                }
+            } else {
+                body()
+            }
+        }
     }
 
     @Test
@@ -175,41 +256,8 @@ class ImageViewerPagerContainmentTest {
         val secondBitmap = testBitmap()
         val scale = mutableFloatStateOf(0f)
 
-        compose.setContent {
-            CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                MaterialTheme {
-                    val settlement = rememberPagerSettlement(pager)
-                    Box(Modifier.size(360.dp, 500.dp)) {
-                        ImageViewerGroup(
-                            pager = pager,
-                            wide = false,
-                            activeUnavailable = false,
-                            keepNeighbors = true,
-                            settlement = settlement,
-                            toolbar = { _, _ -> },
-                        ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
-                            val active = index == settlement.settledPage
-                            ImageViewerPage(
-                                source =
-                                    MediaImageSource(
-                                        fallbackBitmap =
-                                            if (index == 0) firstBitmap else secondBitmap,
-                                    ),
-                                description = if (index == 0) "Photo 1" else "Photo 2",
-                                zoom = zoom,
-                                viewer = viewer,
-                                modifier = modifier,
-                                animationScale = animationScale,
-                                pagingFocus =
-                                    ViewerPagingFocus(
-                                        actions = pagingActions,
-                                        focusForPaging = active,
-                                    ),
-                            )
-                        }
-                    }
-                }
-            }
+        renderImagePager(pager, platformScale = scale) { index ->
+            if (index == 0) firstBitmap to "Photo 1" else secondBitmap to "Photo 2"
         }
 
         val first = hasTestTag("artifact_image_transform") and hasContentDescription("Photo 1")
@@ -246,59 +294,12 @@ class ImageViewerPagerContainmentTest {
         val secondBitmap = testBitmap()
         lateinit var rootView: View
 
-        compose.setContent {
-            rootView = LocalView.current
-            MaterialTheme {
-                val settlement = rememberPagerSettlement(pager)
-                Box(Modifier.size(360.dp, 500.dp)) {
-                    ImageViewerGroup(
-                        pager = pager,
-                        wide = false,
-                        activeUnavailable = true,
-                        mixedTypes = true,
-                        keepNeighbors = true,
-                        settlement = settlement,
-                        toolbar = { _, _ -> },
-                    ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
-                        val active = index == settlement.settledPage
-                        if (index == 0) {
-                            PresentationViewerPage(
-                                source =
-                                    MediaPresentationSource(
-                                        presentation =
-                                            HostedPresentation(
-                                                "https://slides.example.test/deck".toHttpUrl(),
-                                                remainingRetries = 0,
-                                            ),
-                                    ),
-                                description = "Slides",
-                                modifier = modifier,
-                                active = active,
-                                animationScale = animationScale,
-                                pagingFocus =
-                                    ViewerPagingFocus(
-                                        actions = pagingActions,
-                                        focusForPaging = active,
-                                    ),
-                            )
-                        } else {
-                            ImageViewerPage(
-                                source = MediaImageSource(fallbackBitmap = secondBitmap),
-                                description = "Photo 2",
-                                zoom = zoom,
-                                viewer = viewer,
-                                modifier = modifier,
-                                animationScale = animationScale,
-                                pagingFocus =
-                                    ViewerPagingFocus(
-                                        actions = pagingActions,
-                                        focusForPaging = active,
-                                    ),
-                            )
-                        }
-                    }
-                }
-            }
+        renderImagePager(
+            pager,
+            page0PresentationUrl = "https://slides.example.test/deck",
+            onRootView = { rootView = it },
+        ) {
+            secondBitmap to "Photo 2"
         }
 
         compose.waitForIdle()

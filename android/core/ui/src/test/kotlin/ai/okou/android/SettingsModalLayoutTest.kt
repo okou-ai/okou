@@ -3,15 +3,12 @@ package ai.okou.android
 import ai.okou.android.core.ui.R
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import android.app.Dialog
-import android.graphics.Insets
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Window
-import android.view.WindowInsets
 import android.view.WindowManager.LayoutParams.MATCH_PARENT
 import androidx.activity.ComponentActivity
-import androidx.activity.ComponentDialog
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
@@ -20,6 +17,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarDuration
@@ -47,7 +45,6 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -73,7 +70,6 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
-import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -102,13 +98,6 @@ class SettingsModalLayoutTest {
     private fun SemanticsNodeInteraction.bounds(): DpRect = getUnclippedBoundsInRoot()
 
     private fun textBounds(label: String): DpRect = text(label).assertIsDisplayed().bounds()
-
-    private fun drawFrames(count: Int) {
-        repeat(count) {
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-        }
-    }
 
     private fun advanceAndSettle(ms: Long) {
         compose.mainClock.advanceTimeBy(ms)
@@ -139,11 +128,6 @@ class SettingsModalLayoutTest {
         compose.runOnIdle {
             dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
             dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
-        }
-
-    private fun dispatchSystemBack(dialog: Dialog = ShadowDialog.getLatestDialog()) =
-        compose.runOnIdle {
-            (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed()
         }
 
     private fun setThemedContent(content: @Composable () -> Unit) {
@@ -186,12 +170,6 @@ class SettingsModalLayoutTest {
             feedback = if (showing) null else rootFeedback,
             content = content,
         )
-    }
-
-    @Composable
-    private fun CaptureDialogWindow(onWindow: (Window) -> Unit) {
-        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-        SideEffect { window?.let(onWindow) }
     }
 
     private inner class PageLifecycleTracker {
@@ -365,14 +343,14 @@ class SettingsModalLayoutTest {
         compose.withManualClock {
             fun show(page: String) {
                 compose.runOnIdle { step.value = page }
-                drawFrames(3)
+                compose.drawFrames(3)
             }
 
             show("Link")
             preview.assertDoesNotExist()
             assertEquals(previewLeft, link.bounds().left)
             assertEquals(headingEnd(), linkHeading.bounds().right)
-            drawFrames(3)
+            compose.drawFrames(3)
             val growingHeight = sheet.bounds().height
             // Well past the disclosure spring's rest.
             compose.mainClock.advanceTimeBy(1_000)
@@ -414,7 +392,7 @@ class SettingsModalLayoutTest {
                 scale.floatValue = 1f
                 limitedHeight.value = true
             }
-            drawFrames(3)
+            compose.drawFrames(3)
             compose
                 .onNode(hasScrollAction() and hasAnyDescendant(hasText("Access heading")))
                 .assertExists()
@@ -468,7 +446,7 @@ class SettingsModalLayoutTest {
 
         compose.withManualClock {
             open.performClick()
-            drawFrames(3)
+            compose.drawFrames(3)
             lifecycle.assertState(setOf(true), setOf(false, true)) {
                 assertSame(dialog, ShadowDialog.getLatestDialog())
             }
@@ -485,7 +463,7 @@ class SettingsModalLayoutTest {
             assertEquals(bodyGap, text("Detail body").bounds().top - pushingTitle.top)
 
             back.performClick()
-            drawFrames(1)
+            compose.drawFrames(1)
             open.assertExists()
             back.assertDoesNotExist()
             text("Detail body").assertDoesNotExist()
@@ -496,7 +474,7 @@ class SettingsModalLayoutTest {
 
             compose.runOnIdle { scale.floatValue = 0f }
             open.performClick()
-            drawFrames(3)
+            compose.drawFrames(3)
             lifecycle.assertState(setOf(true), setOf(true))
             assertEquals(detailBounds, sheet.bounds())
             assertEquals(detailTitleStart, details.bounds().left)
@@ -657,10 +635,10 @@ class SettingsModalLayoutTest {
 
             compose.withManualClock {
                 backButton().performClick()
-                drawFrames(2)
+                compose.drawFrames(2)
                 lifecycle.assertState(setOf(false), setOf(false, true))
                 text("Open model").performClick()
-                drawFrames(1)
+                compose.drawFrames(1)
                 advanceAndSettle(256)
                 lifecycle.assertState(setOf(true), setOf(true))
                 assertTrue(verticalScrollOffset() > 0f)
@@ -709,7 +687,7 @@ class SettingsModalLayoutTest {
 
         compose.withManualClock {
             open.performClick()
-            drawFrames(3)
+            compose.drawFrames(3)
             assertScroll(setOf(true), setOf(false, true))
             manage.assertDoesNotExist()
             text("Account").assertExists()
@@ -718,7 +696,7 @@ class SettingsModalLayoutTest {
             lifecycle.assertState(setOf(true), setOf(true))
             text("Account").assertIsDisplayed()
             backButton().performClick()
-            drawFrames(3)
+            compose.drawFrames(3)
             assertScroll(setOf(false), setOf(false, true))
             advanceAndSettle(200)
             assertScroll(setOf(false), setOf(false))
@@ -744,22 +722,10 @@ class SettingsModalLayoutTest {
         text("Row 20").performScrollTo().assertIsDisplayed()
         val previousOffset = verticalScrollOffset()
         assertTrue(previousOffset > 0f)
-        fun dispatchIme(visible: Boolean) {
-            compose.runOnIdle {
-                val decor = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
-                val ime = WindowInsets.Type.ime()
-                val bottom = decor.height - with(compose.density) { 112.dp.roundToPx() }
-                val insets = if (visible) Insets.of(0, 0, 0, bottom) else Insets.NONE
-                decor.dispatchApplyWindowInsets(
-                    WindowInsets.Builder().setInsets(ime, insets).setVisible(ime, visible).build(),
-                )
-            }
-            compose.waitForIdle()
-        }
-
-        dispatchIme(visible = true)
+        val reservedPx = with(compose.density) { 112.dp.roundToPx() }
+        compose.dispatchIme(visible = true) { it - reservedPx }
         assertEquals(previousOffset, verticalScrollOffset())
-        dispatchIme(visible = false)
+        compose.dispatchIme(visible = false)
         assertEquals(previousOffset, verticalScrollOffset())
     }
 
@@ -798,6 +764,33 @@ class SettingsModalLayoutTest {
         text("Could not submit feedback.").assertIsDisplayed()
         assertEquals(sheetBounds, sheet.bounds())
         assertEquals(cancelBounds, cancel.bounds())
+    }
+
+    @Test
+    fun detailRowsStackAtTheAvailableBodyWidthWithOrWithoutAnActionBar() {
+        val width = mutableStateOf(343.dp)
+        val withActions = mutableStateOf(false)
+        setThemedContent {
+            SettingsSheet(
+                title = "Usage",
+                onDismiss = {},
+                modifier = Modifier.requiredWidth(width.value),
+                actions =
+                    if (withActions.value) {
+                        { Text("Close") }
+                    } else null,
+            ) {
+                SettingsDetailRow("Total", "42")
+            }
+        }
+        fun top(label: String) = compose.onNodeWithText(label, useUnmergedTree = true).bounds().top
+
+        // The wide host window holds a panel with 16dp insets on each side.
+        assertTrue(top("42") > top("Total"))
+        compose.runOnIdle { withActions.value = true }
+        assertTrue(top("42") > top("Total"))
+        compose.runOnIdle { width.value = 344.dp }
+        assertEquals(top("Total"), top("42"))
     }
 
     @Test
@@ -1055,7 +1048,7 @@ class SettingsModalLayoutTest {
 
         val initialDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
         text("Subpage").assertIsDisplayed()
-        dispatchSystemBack(initialDialog)
+        compose.dispatchSystemBack(initialDialog)
         text("Parent").assertIsDisplayed()
         modal.assertCounts(back = 1, dismiss = 0)
         compose.runOnIdle { assertSame(initialDialog, ShadowDialog.getLatestDialog()) }
@@ -1075,38 +1068,6 @@ class SettingsModalLayoutTest {
         dispatchEscape()
         tag("modal-content").assertDoesNotExist()
         modal.assertCounts(back = 1, dismiss = 2)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w600dp-h320dp")
-    fun compactFullScreenModalRoutesSystemBackToOnBackWithoutDismissing() {
-        val modal = ModalState()
-        setThemedContent {
-            if (modal.open.value) {
-                SettingsModal(
-                    onDismiss = modal.onDismiss,
-                    fullScreen = true,
-                    onBack = modal.onBack(),
-                ) {
-                    Text(
-                        if (modal.subpage.value) "Subpage" else "Parent",
-                        Modifier.height(96.dp).testTag("modal-content"),
-                    )
-                }
-            }
-        }
-
-        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
-        text("Subpage").assertIsDisplayed()
-        dispatchSystemBack(dialog)
-        text("Parent").assertIsDisplayed()
-        modal.assertCounts(back = 1, dismiss = 0)
-        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
-
-        // System Back on the root page dismisses the full-screen modal.
-        dispatchSystemBack(dialog)
-        tag("modal-content").assertDoesNotExist()
-        modal.assertCounts(back = 1, dismiss = 1)
     }
 
     @Test

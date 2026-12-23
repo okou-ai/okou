@@ -12,7 +12,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { integrationsDiscordRoutes } from "../integrations-discord";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -839,7 +838,6 @@ describe("verified Discord integration settings", () => {
         { "content-type": "application/json" },
         [200],
       );
-      await flushWaitUntilForTest();
       await members.revoke(departingOrgA);
 
       const peerStatus = await readStatus(peer);
@@ -894,7 +892,6 @@ describe("Discord installation link run access", () => {
           { authorization: `Bearer ${run.execution.sandboxToken}` },
           [200],
         );
-        await flushWaitUntilForTest();
       });
 
       expect(run.execution.appendSystemPrompt ?? "").not.toContain(

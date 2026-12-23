@@ -41,10 +41,9 @@ final class ChatComposerAccessTests: XCTestCase {
         request, method: "GET", path: "/api/chat-threads/\(FixtureData.threadID)/metadata")
       {
         let value = try XCTUnwrap(selected.withLock { $0 })
-        return ChatHTTPResponse(
-          body: """
-            {"id":"\(FixtureData.threadID)","computerUseHostId":null,"cloudBrowserEnabled":\(value.cloudBrowserEnabled)}
-            """)
+        return ChatHTTPResponse.threadMetadata(
+          id: FixtureData.threadID, computerUseHostID: value.computerUseHostId,
+          cloudBrowserEnabled: value.cloudBrowserEnabled)
       }
       throw URLError(.unsupportedURL)
     }

@@ -185,11 +185,30 @@ export async function getConnectorSkill(slug: string) {
   handleError(result, "Failed to download connector skill");
 }
 
-export async function listConnectorCatalog(): Promise<ConnectorCatalogListResponse> {
+/**
+ * Reads only the entries a command needs. An older API ignores the filter and
+ * returns the whole catalog, so callers still select from the response.
+ */
+export async function listConnectorCatalog(
+  filter: {
+    readonly connectorSlugs?: readonly string[];
+    readonly selector?: string;
+    readonly generation?: string;
+  } = {},
+): Promise<ConnectorCatalogListResponse> {
+  const { connectorSlugs, selector, generation } = filter;
+  if (connectorSlugs?.length === 0) return { connectors: [] };
   const config = await getClientConfig();
   const client = initClient(connectorCatalogContract, config);
 
-  const result = await client.list({ headers: {} });
+  const result = await client.list({
+    headers: {},
+    query: {
+      connectorSlugs: connectorSlugs?.join(","),
+      selector,
+      generation,
+    },
+  });
 
   if (result.status === 200) {
     return result.body;
@@ -253,12 +272,6 @@ export async function diagnoseConnectorCheckWithContext(
   }
 
   handleError(result, "Failed to diagnose connector");
-}
-
-export async function diagnoseConnectorCheck(
-  request: ConnectorDiagnosticRequest,
-): Promise<ConnectorCheckDiagnosticResult> {
-  return (await diagnoseConnectorCheckWithContext(request)).diagnostic;
 }
 
 export async function connectBuiltinConnectorManualGrant(

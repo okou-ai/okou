@@ -619,6 +619,9 @@ describe("okou wallet", () => {
   it("explains the consent/approval distinction and refuses alternate credential retrieval in its guide", async () => {
     await run(["guide"]);
     expect(output).toHaveBeenCalledWith(
+      expect.stringContaining("authorization.capabilities"),
+    );
+    expect(output).toHaveBeenCalledWith(
       expect.stringContaining("OAuth consent authorizes this user's wallet"),
     );
     expect(output).toHaveBeenCalledWith(

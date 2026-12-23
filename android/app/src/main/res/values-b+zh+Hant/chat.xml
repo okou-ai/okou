@@ -19,18 +19,13 @@
     <string name="chat_muted">已靜音</string>
     <string name="chat_project_empty">尚無聊天</string>
     <string name="chat_empty">你的聊天會顯示在這裡。</string>
-    <string name="chat_empty_inbox">收件匣是空的</string>
     <string name="chat_empty_unread">沒有未讀聊天</string>
     <string name="chat_empty_archived">沒有封存聊天</string>
     <string name="chat_empty_muted">沒有靜音聊天</string>
-    <string name="chat_show_all">顯示全部聊天</string>
-    <string name="chat_show_archived">顯示已歸檔的聊天</string>
-    <string name="chat_first_load_failed">無法載入你的聊天。請再次嘗試更新。</string>
-    <string name="chat_sync_failed">無法更新聊天</string>
-    <string name="chat_new_message">新訊息</string>
     <string name="chat_pinned">已置頂</string>
     <string name="chat_active">活躍</string>
     <string name="chat_actions">聊天操作</string>
+    <string name="chat_manage">管理聊天</string>
     <string name="chat_mark_read">標為已讀</string>
     <string name="chat_mark_unread">標為未讀</string>
     <string name="chat_read_action_pending">正在更新已讀狀態…</string>
@@ -80,9 +75,6 @@
     <string name="chat_project_rename_pending">正在重新命名專案…</string>
     <string name="chat_move_project">移至專案</string>
     <string name="chat_project_outside">專案外</string>
-    <string name="chat_project_remove">移出專案</string>
-    <string name="chat_project_search">搜尋專案</string>
-    <string name="chat_project_search_empty">找不到專案</string>
     <string name="chat_project_archive">封存專案</string>
     <string name="chat_project_restore">還原專案</string>
     <string name="chat_project_move_up">上移</string>
@@ -94,7 +86,6 @@
     <string name="chat_project_delete_rejected">無法刪除專案。</string>
     <string name="chat_row_action_rejected_named">未能完成「%1$s」。</string>
     <string name="chat_row_action_offline_named">未能完成「%1$s」。請檢查網路連線後再試。</string>
-    <string name="chat_rename_required">請輸入名稱。</string>
     <string name="inline_image_no_thumbnail">無縮圖</string>
     <string name="inline_image_view_original">查看原圖</string>
     <string name="inline_image_open_link">開啟連結</string>
@@ -103,6 +94,15 @@
     <string name="workflow_creation_prompt">幫我建立私人工作流。先執行 okou workflow guide 閱讀指南，再問我想重複執行什麼任務，並在儲存前讓我確認說明。只有我明確要求時才建立自動化。</string>
     <string name="workflow_draft_unavailable">無法開啟新聊天草稿。已保留現有草稿。</string>
     <string name="workflow_history_scheduled">排程觸發</string>
+    <string name="chat_empty_inbox">收件匣是空的</string>
+    <string name="chat_show_all">顯示全部聊天</string>
+    <string name="chat_show_archived">顯示已歸檔的聊天</string>
+    <string name="chat_first_load_failed">無法載入你的聊天。請再次嘗試更新。</string>
+    <string name="chat_sync_failed">無法更新聊天</string>
+    <string name="chat_new_message">新訊息</string>
+    <string name="chat_project_remove">移出專案</string>
+    <string name="chat_project_search">搜尋專案</string>
+    <string name="chat_project_search_empty">找不到專案</string>
     <string name="chat_options_open">新增附件和工具</string>
     <string name="chat_options_clear_draft">清除草稿</string>
 </resources>

@@ -7,6 +7,7 @@ import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
+import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouActionTile
 import ai.okou.android.designsystem.components.listsandrows.OkouActionRow
@@ -22,7 +23,6 @@ import ai.okou.android.settings.ModelPickerContent
 import ai.okou.android.settings.ModelPickerPage
 import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.ComposerOptionsPresentation
-import ai.okou.android.state.rememberComposerOptions
 import ai.okou.android.state.rememberSettingsChoiceFocus
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -78,6 +78,8 @@ internal fun ChatConnectorOptionsButton(
     composer: ChatComposerModel,
     hasDraft: Boolean,
     target: ComposerTarget,
+    options: MutableState<ComposerOptionsPresentation>,
+    editorBlockId: String?,
     editorFocused: Boolean,
     editorFocus: FocusRequester,
     defaultModel: DefaultModelSettings? = null,
@@ -92,7 +94,7 @@ internal fun ChatConnectorOptionsButton(
     showModelRow: Boolean = false,
     buttonFocus: FocusRequester = remember { FocusRequester() },
     workspacePreparing: Boolean = false,
-    editAvailable: Boolean = true,
+    editingEnabled: Boolean = true,
     dismissOptionsToken: Int = 0,
     dismissChatOptions: Boolean = false,
     onChatOptionsDismissed: () -> Unit = {},
@@ -101,7 +103,7 @@ internal fun ChatConnectorOptionsButton(
     openModelDirectly: Boolean = false,
     onDirectModelOpened: () -> Unit = {},
 ) {
-    var presentation by rememberComposerOptions(target.key)
+    var presentation by options
     val modelFocus = remember { FocusRequester() }
     val modelBackFocus = remember { FocusRequester() }
     val focus = LocalFocusManager.current
@@ -110,6 +112,11 @@ internal fun ChatConnectorOptionsButton(
     var restoreTrigger by remember { mutableStateOf(false) }
     var restoreEntry by remember { mutableStateOf<ComposerOptionsPage?>(null) }
     val interactive = LocalDestinationInteractive.current
+    val lostEditor =
+        hasDraft &&
+            (presentation.page != ComposerOptionsPage.Closed || presentation.restoreEditor) &&
+            presentation.blockId != editorBlockId
+    val editAvailable = editingEnabled && !lostEditor
     val page = if (editAvailable) presentation.page else ComposerOptionsPage.Closed
     val activated = rememberDestinationActivated(page != ComposerOptionsPage.Closed)
     val open = interactive && page != ComposerOptionsPage.Closed && activated
@@ -159,14 +166,11 @@ internal fun ChatConnectorOptionsButton(
             presentation = ComposerOptionsPresentation()
         }
     }
-
     val modelState = modelPicker?.defaults
     val catalogUnavailable = modelState?.catalogUnavailable == true && modelState.options == null
     val showModel = showModelRow && (workspacePreparing || modelPicker?.visible == true)
     val modelEnabled = modelPicker?.enabled == true
-
     val canPickAttachments = pickAttachment != null && hasDraft
-
     fun openOptions(directModel: Boolean) {
         onOpen()
         presentation =
@@ -175,6 +179,7 @@ internal fun ChatConnectorOptionsButton(
                 editorFocused,
                 imeVisible,
                 directModel = directModel,
+                blockId = editorBlockId,
             )
         // The modal has its own window. Keep keyboard focus on the direct opener underneath.
         if (!directModel || editorFocused) focus.clearFocus()
@@ -186,7 +191,6 @@ internal fun ChatConnectorOptionsButton(
             onDirectModelOpened()
         }
     }
-
     IconButton(
         onClick = { openOptions(directModel = false) },
         enabled =
@@ -195,9 +199,7 @@ internal fun ChatConnectorOptionsButton(
                     clearDraft != null && !workspacePreparing ||
                     showModel && modelEnabled),
         colors =
-            IconButtonDefaults.iconButtonColors(
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ),
+            IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
         modifier = Modifier.focusRequester(buttonFocus).size(48.dp).testTag("chat-options-button"),
     ) {
         // iOS OkouToolbarIcon("plus"): the 20 dp toolbar glyph in the label colour.
@@ -208,22 +210,18 @@ internal fun ChatConnectorOptionsButton(
         )
     }
     if (!open || dismissOptionsToken > 0 || dismissChatOptions) return
-
     val optionsScroll = rememberScrollState()
     val focusedModel = rememberSettingsChoiceFocus()
     val showingModels = page == ComposerOptionsPage.ModelList && modelPicker != null
     val showingModel = showingModels || page == ComposerOptionsPage.Model && modelPicker != null
-
     fun close() {
         restoreEntry = null
         restoreTrigger = !presentation.directModel || !modelEnabled
         presentation =
-            presentation.copy(
-                page = ComposerOptionsPage.Closed,
-                directModel = false,
-            )
+            if (presentation.restoreEditor)
+                presentation.copy(page = ComposerOptionsPage.Closed, directModel = false)
+            else ComposerOptionsPresentation()
     }
-
     fun back() {
         val current = presentation
         // A release can arrive after the page changes and before the modal recomposes.
@@ -242,7 +240,6 @@ internal fun ChatConnectorOptionsButton(
             else -> close()
         }
     }
-
     if (conversationSnackbar != null) {
         SideEffect { routeFeedback(true) }
         DisposableEffect(Unit) {
@@ -250,7 +247,6 @@ internal fun ChatConnectorOptionsButton(
             onDispose { routeFeedback(false) }
         }
     }
-
     val title =
         when {
             showingModels -> stringResource(SettingsR.string.settings_model_list)
@@ -335,7 +331,6 @@ internal fun ChatConnectorOptionsButton(
                 )
         }
     }
-
     // iOS `ComposerAddSheet` stands on the page's white; the model pages are grouped cards on gray.
     val sheetGround =
         if (currentSheetPage == ChatOptionsSheetPage.Options) MaterialTheme.colorScheme.background
@@ -443,7 +438,7 @@ private fun ChatOptionsModelPage(
                     conversationModel.chats.saveConversationModel(
                         conversationModel.confirmed.id,
                         choice.id,
-                        effort,
+                        SetThreadModelRequestReasoningEffort.valueOf(effort.name),
                         fast = if (preserveServerTier) null else false,
                     )
                 }
@@ -483,10 +478,7 @@ internal fun ComposerAddPage(
     canAttach: Boolean = true,
     model: (@Composable () -> Unit)? = null,
 ) {
-    Column(
-        Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(OkouSpace.lg),
-    ) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(OkouSpace.lg)) {
         if (takePhoto != null)
             OkouActionTile(
                 stringResource(R.string.chat_attachment_camera),
@@ -519,7 +511,7 @@ internal fun ComposerAddPage(
                 ComposerAddDivider(pickPhotos != null || pickFiles != null || model != null)
                 OkouActionRow(
                     stringResource(R.string.chat_options_clear_draft),
-                    R.drawable.ic_delete,
+                    UiR.drawable.okou_ic_delete,
                     clearDraft,
                     Modifier.testTag("chat-options-clear"),
                     destructive = true,

@@ -25,7 +25,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
@@ -117,7 +116,6 @@ async function grantProPlan(user: ApiTestUser): Promise<void> {
     },
     [200],
   );
-  await flushWaitUntilForTest();
 }
 
 describe("chat-run-finished workflow automations", () => {
@@ -166,7 +164,6 @@ describe("chat-run-finished workflow automations", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
 
       const [recoverySummary, recoveryEvents] = await Promise.all([
         readAutomation(actor, recovery.id),
@@ -257,7 +254,6 @@ describe("chat-run-finished workflow automations", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
 
       const [
         alwaysSummary,
@@ -538,7 +534,6 @@ describe("chat-run-finished workflow automations", () => {
       }),
     ]);
 
-    await flushWaitUntilForTest();
     const watchedEvents = await readThreadEvents(actor, watchedThreadId);
     const watchedRunId = watchedEvents.find((event) => {
       return event.revokesEventId === sendEventId;
@@ -663,7 +658,6 @@ describe("chat-run-finished workflow automations", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
 
       const [failedOnlySummary, completedOnlySummary, failedOnlyEvents] =
         await Promise.all([
@@ -724,7 +718,6 @@ describe("chat-run-finished workflow automations", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
 
       const [failedBoomSummary, failedRateLimitedSummary] = await Promise.all([
         readAutomation(actor, failedBoom.id),
@@ -786,7 +779,6 @@ describe("chat-run-finished workflow automations", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
 
       const [recoverySummary, sourceEvents, recoveryEvents] = await Promise.all(
         [

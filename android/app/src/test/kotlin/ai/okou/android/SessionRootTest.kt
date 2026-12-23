@@ -9,14 +9,12 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -26,9 +24,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -42,9 +37,9 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = PendingAuthenticationApplication::class)
-class SessionRootTest {
+internal class SessionRootTest : MainActivityComposeFixture {
     @get:Rule
-    val compose =
+    override val compose =
         createAndroidComposeRule<MainActivity>(ComposeUiTestConfig(inputMode = InputMode.Keyboard))
 
     private fun app() = ApplicationProvider.getApplicationContext<TestOkouApplication>()
@@ -53,9 +48,9 @@ class SessionRootTest {
 
     private fun string(@StringRes id: Int) = app().getString(id)
 
-    private fun text(@StringRes id: Int) = compose.onNodeWithText(string(id))
+    private fun text(@StringRes id: Int) = text(string(id))
 
-    private fun waitText(value: String) = compose.waitUntilExactlyOneExists(hasText(value), 5_000)
+    private fun waitText(value: String) = waitExists(hasText(value), 5_000)
 
     private fun waitText(@StringRes id: Int) = waitText(string(id))
 
@@ -65,7 +60,7 @@ class SessionRootTest {
 
     private fun waitWorkspaceReady(workspaceName: String) {
         val label = "${string(R.string.auth_switch_workspace)}, $workspaceName"
-        compose.waitUntilExactlyOneExists(hasContentDescription(label) and isEnabled(), 5_000)
+        waitExists(hasContentDescription(label) and isEnabled(), 5_000)
     }
 
     @Test
@@ -141,9 +136,9 @@ class SessionRootTest {
                     error("Workspace check failed")
                 }
             }
-            check.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            val bounds = check.getUnclippedBoundsInRoot()
-            check.performKeyInput { pressKey(Key.Enter) }
+            check.focus(assertSuccess = false).assertIsFocused()
+            val bounds = check.bounds()
+            check.press(Key.Enter)
             compose.waitUntil(5_000) { requests.get() > 0 }
 
             check.assertIsFocused().assertIsNotEnabled()
@@ -151,15 +146,15 @@ class SessionRootTest {
                 "Static-label Check workspace button must not attach a duplicate polite live region",
                 SemanticsProperties.LiveRegion in check.fetchSemanticsNode().config,
             )
-            assertEquals(bounds, check.getUnclippedBoundsInRoot())
+            assertEquals(bounds, check.bounds())
             signOut.assertIsEnabled()
             text(R.string.auth_checking_workspace).assertExists()
-            check.performKeyInput { pressKey(Key.Enter) }
+            check.press(Key.Enter)
 
             response.complete(Unit)
             waitText(R.string.auth_check_failed)
             check.assertIsFocused().assertIsEnabled()
-            assertEquals(bounds, check.getUnclippedBoundsInRoot())
+            assertEquals(bounds, check.bounds())
             assertEquals(1, requests.get())
         } finally {
             response.complete(Unit)
@@ -225,7 +220,7 @@ class SessionRootTest {
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
-class SessionEntryProgressTest {
+internal class SessionEntryProgressTest : ComposeRuleFixture {
     private val motion =
         object : MotionDurationScale {
             private val scale = mutableFloatStateOf(1f)
@@ -242,7 +237,7 @@ class SessionEntryProgressTest {
                 }
         }
 
-    @get:Rule val compose = createComposeRule(ComposeUiTestConfig(motion))
+    @get:Rule override val compose = createComposeRule(ComposeUiTestConfig(motion))
 
     @Test
     fun workspacePreparationSurvivesFirstMotionScaleRead() {
@@ -260,13 +255,13 @@ class SessionEntryProgressTest {
                     signOut = {},
                 )
             }
-            compose.mainClock.advanceTimeByFrame()
-            val title = compose.onNodeWithText(app.getString(R.string.auth_preparing_workspace))
-            val bounds = title.assertIsDisplayed().getUnclippedBoundsInRoot()
+            advanceFrame()
+            val title = text(app.getString(R.string.auth_preparing_workspace))
+            val bounds = title.assertIsDisplayed().bounds()
 
-            compose.mainClock.advanceTimeBy(250)
+            advance(250)
             title.assertIsDisplayed()
-            assertEquals(bounds, title.getUnclippedBoundsInRoot())
+            assertEquals(bounds, title.bounds())
         }
     }
 }

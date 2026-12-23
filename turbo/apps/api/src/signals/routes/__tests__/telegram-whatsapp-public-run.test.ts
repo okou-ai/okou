@@ -15,7 +15,6 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { integrationsTelegramRoutes } from "../integrations-telegram";
 import { integrationsTelegramLinkRoutes } from "../integrations-telegram-link";
 import { integrationsTelegramMessageRoutes } from "../integrations-telegram-message";
@@ -337,7 +336,6 @@ describe("Telegram and WhatsApp public runs", () => {
 
       const queuedText = "follow-up Telegram prompt for queue rebuild";
       await postDm(2202, queuedText);
-      await flushWaitUntilForTest();
 
       const eventsWhileQueued = await readProjectedChatEvents(context, {
         threadId,
@@ -504,7 +502,6 @@ describe("Telegram and WhatsApp public runs", () => {
           from: phone,
           body: "Prepare the meeting plan",
         });
-        await flushWaitUntilForTest();
         const received = await runs.nextReceivedExecution(owner.runnerGroup);
         owner.rememberExecution(received.runId, received.sandboxToken);
         return received;
@@ -522,7 +519,6 @@ describe("Telegram and WhatsApp public runs", () => {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
 
       const phoneSends = provider.sends.filter((entry) => {
         return entry.channel === "whatsapp" && entry.toNumber === phone;

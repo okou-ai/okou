@@ -7,12 +7,11 @@ import {
 import { writeDb$ } from "../external/db";
 import { chatEventAppendResultSchema } from "./chat-event-append.service";
 import { command } from "ccstate";
-import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { and, eq, isNotNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
-import { publishChatThreadReadCursorUpdatedSafely } from "../external/realtime";
+import { publishChatThreadReadCursorUpdatedSafely$ } from "../external/realtime";
 import { nowDate } from "../../lib/time";
 import { assistantEventIdForRunEvent } from "./assistant-event-id";
 import { chatEventsInsertSql } from "./chat-event.service";
@@ -204,7 +203,8 @@ export const touchChatThreadLastMessageAtIndependently$ = command(
     );
     signal.throwIfAborted();
     if (thread && !thread.hidden && thread.lastReadAt && thread.hadUnread) {
-      await publishChatThreadReadCursorUpdatedSafely(
+      await set(
+        publishChatThreadReadCursorUpdatedSafely$,
         { userId: thread.userId, orgId: thread.orgId },
         { threadId, lastReadAt: thread.lastReadAt.toISOString() },
       );
@@ -216,7 +216,6 @@ export const touchChatThreadLastMessageAtIndependently$ = command(
 interface AppendAssistantEventRowsResult {
   readonly insertedRowCount: number;
   readonly syncThroughSeqId: number | undefined;
-  readonly shouldAttemptFirstAssistantEventClaim: boolean;
 }
 
 export const appendAssistantEventRows$ = command(
@@ -231,25 +230,8 @@ export const appendAssistantEventRows$ = command(
       return {
         insertedRowCount: 0,
         syncThroughSeqId: undefined,
-        shouldAttemptFirstAssistantEventClaim: false,
       };
     }
-
-    const [run] = await database
-      .select({
-        apiStartedAt: activeAgentRuns.apiStartedAt,
-        firstAssistantEventAcknowledgedAt:
-          activeAgentRuns.firstAssistantEventAcknowledgedAt,
-      })
-      .from(activeAgentRuns)
-      .where(
-        and(
-          eq(activeAgentRuns.runId, args.runId),
-          isNotNull(activeAgentRuns.triggerSource),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
 
     const insertedRows = parseRawRows(
       chatEventAppendResultSchema,
@@ -292,10 +274,6 @@ export const appendAssistantEventRows$ = command(
     return {
       insertedRowCount: insertedRows.length,
       syncThroughSeqId,
-      shouldAttemptFirstAssistantEventClaim:
-        run !== undefined &&
-        run.apiStartedAt !== null &&
-        run.firstAssistantEventAcknowledgedAt === null,
     };
   },
 );

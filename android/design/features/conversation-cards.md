@@ -14,10 +14,10 @@ characters.
   table pipe, supported inline HTML tag, or finalized persistence) while
   promoting closed Markdown links and closed emphasis wrappers immediately.
 - **Chat & message links:** Transparent `OnSurface` inline chips with `16dp`
-  `chat` icon (`4dp` gap), wrapping naturally, jumping to the target chat or
+  `message-circle` icon (`4dp` gap), wrapping naturally, jumping to the target chat or
   message and restoring draft/anchor/focus on return (case-insensitive chat
   IDs; explain unavailable targets in the source). Keep remote-device approval
-  and `#gmail-attachment` links out of plain chat-jump routing.
+  and Gmail attachment picker links out of plain chat-jump routing.
 - **External & provisional links:** External URLs and valid platform links
   without a native card use
   [External links](../shared/layout-and-navigation.md#external-links). During a
@@ -32,7 +32,7 @@ characters.
   omitting empty wrapper punctuation/quote borders around standalone cards.
 - **Artifacts in replies:** Keep artifact cards in reading order (including
   previewable inline links inside tables in the
-  [reply preview sequence](artifacts-and-viewers.md#continuous-browsing)).
+  [reply preview sequence](artifacts.md#continuous-browsing)).
   Retain table image artifact cards when earlier replies collapse unless the
   latest reply already shows the same artifact.
 
@@ -42,15 +42,21 @@ Within one reply, leave `8dp` between adjacent cards and `12dp` between a
 card and text. Use the same spacing across saved workflow cards, Markdown
 content and artifact cards retained from collapsed work.
 
-Artifact, mail draft, and saved workflow cards share one container: `Surface`,
-`16dp` corners, `1dp` `OutlineVariant` border, `0dp` elevation, full reply
-width, single clickable target with ripple and `2dp` focus outline.
+Artifact, mail draft, saved workflow and Cloud Browser preview cards share a
+`Surface` in `CardFill` with `16dp` corners, no border and `0dp` elevation at
+the full reply width. The open action has a ripple and a `2dp` focus outline.
 
+- **Open target:** When the entire card opens, all four corners of the target
+  follow the card. When a header opens above a workflow recap or a [mail retry
+  row](mail-review.md#gmail-read-timeouts), round only the top two corners of
+  the target, ripple and focus outline to `16dp`. The lower edge meets the body
+  squarely. Keep the outer card rounded on all sides and the body outside the
+  open action.
 - **Header:** `>= 60dp` tall, `12dp` horizontal / `8dp` vertical padding, `8dp`
   gaps, `20dp` leading icon or `32 × 32dp` thumbnail (`8dp` corners on
   `SurfaceContainerHigh`), wrapping `bodyMedium` SemiBold (`600`) title, `2dp`
-  gap to wrapping `bodySmall` supporting text, trailing `24dp` `chevron_right`
-  (in-app) or `20dp` `open_in_new` (browser) in `OnSurfaceVariant`.
+  gap to wrapping `bodySmall` supporting text, trailing `24dp` `chevron-right`
+  (in-app) or `20dp` `arrow-up-right` (browser) in `OnSurfaceVariant`.
 - **Status roles:** `OnSurfaceVariant` for supporting text, stopped states, and
   temporary read failures; `Primary` for live status; `Error` for actionable
   account/auth issues and confirmed email bounces (`Bounced`).
@@ -103,10 +109,17 @@ workflows, unidentified recaps and earlier runs intact.
   a new save replaces the first card in the reply. If a user taps
   an attachment as it moves below the reply, open the preview at the
   tapped item in the original gallery.
-- Show each connector once in a wrapping row of chips. Follow with numbered
-  steps, their connector badges and optional descriptions. Separate distinct
-  outputs with a divider and show each with a check mark. Wrap long labels and
-  descriptions at narrow widths and large font sizes.
+- Show each connector once in a wrapping row of read-only labels. Use the
+  public catalog name when already available, otherwise a readable name
+  such as `GitHub`. Use the same name on each step and in share previews
+  without loading the catalog for a recap.
+- Number steps in `bodyMedium` with `OnSurfaceVariant` text. Use `OnSurface`
+  for the workflow symbol and step titles, and `OnSurfaceVariant` for
+  optional `bodyMedium` descriptions. Follow the
+  [recap typography](../shared/foundations.md#registered-typography-exceptions)
+  and [read-only label colors](../shared/foundations.md#color-exceptions).
+  Separate distinct outputs with a divider and show each with a check mark.
+  Wrap long labels and descriptions at narrow widths and large font sizes.
 - Find and Copy use readable saved text, including steps and outputs. Keep
   diagrams and internal identifiers out of that text. Copy reply includes
   the cards and confirmation in order. Share reply includes these results
@@ -128,11 +141,11 @@ preview, the Gmail attachment picker and failure recovery) use
 `ConversationActionCard`.
 
 - **Approval sheet:** Group the facts in inset sections: the status with the
-  glyph and color of its tone, then key-value rows, then the reason in full.
-  Pin the actions below the scrolling content, the confirming action filled and
-  last, the others outlined, sharing one row when every label fits and stacked
-  full width otherwise. Close the sheet with its header button, Back or a
-  swipe; closing never answers the request. Block closing only while an account
+  glyph and color of its tone, then key-value rows, then the reason in full. Pin
+  the actions below the scrolling content, the confirming action filled and
+  last, the others tonal, sharing one row when every label fits and stacked full
+  width otherwise. Close the sheet with its header button, Back or a swipe;
+  closing never answers the request. Block closing only while an account
   selection is being saved.
 - **One sheet at a time:** Requests with a draft of their own (Cloud Browser
   input, forms, banking accounts, permission batches) keep the exclusive lock
@@ -182,8 +195,8 @@ page under its heading in a fixed `16:10` frame.
 - Refresh mounted cards on foreground return (including returning from the
   authenticated in-app WebView), session updates, and realtime resync without
   acquiring a viewer, extending leases, or resuming runs. Tapping opens the
-  trusted `WEB_ORIGIN` link in the authenticated in-app WebView when supported,
-  falling back to Custom Tabs in every state (and reporting
+  trusted first-party Okou web link in the authenticated in-app WebView when
+  supported, falling back to Custom Tabs in every state (and reporting
   `Couldn’t open a browser.` on launch failure).
 
 ## Remote device access
@@ -239,7 +252,27 @@ outcome, since it explains the disabled action.
   the supporting line, adding `Reconnect required` when the account is
   unhealthy. The card itself is the action. A healthy default account (or
   connected managed integration) continues directly (or shows `Connected` when
-  no follow-up exists). Unhealthy accounts open the connector authorization
+  no follow-up exists).
+  If this card still has a pending
+  authorization, tapping it reopens that panel even when a refresh shows a
+  healthy default. After verification, on `Continue` and on message retry,
+  check the target again before sending. A refresh started before the action
+  cannot confirm it. If another change arrives during this check, read again.
+  Only continue with the same healthy account or managed integration. If the
+  default disappears, offer connection again. Keep the action disabled when
+  the check fails. A confirmed first send stays with its original chat across
+  navigation.
+  If the panel closes without verification, check any default seen during
+  authorization again before offering `Continue` or showing `Connected`.
+  Losing access ends automatic continuation for the pending authorization.
+  Recheck unavailable cards on return or a matching change. After access
+  returns, show any recorded outcome or wait for a new user decision. If the card
+  observes a different default while verification is pending, show the new
+  account and wait for the user to continue or authorize it. A tap on
+  `Connect` can only open the panel, even if `Continue` becomes available
+  before the tap is handled. Explicit reconnects stay bound to the requested
+  account.
+  Unhealthy accounts open the connector authorization
   panel (supporting OAuth, automatic, manual with protected secret entry and
   in-memory cleanup on dismissal, and no-sign-in modes; integration-managed
   connectors whose reconnect is unsupported render targeted reconnect cards as
@@ -249,6 +282,9 @@ outcome, since it explains the disabled action.
   (`1 hour`, `24 hours`, `7 days`, `Always`, persisted in the approval store
   across scroll-off) until access is confirmed or recorded. Offer `Continue` if
   the current policy already allows the account.
+  Recheck an unavailable account on return or a matching change, even before
+  the first approval. After access returns, show the current review or recorded
+  outcome without automatically approving or sending.
 - **Single & batch firewall permissions:** The card shows the connector and the
   permission, or how many permissions a batch asks for; its sheet shows the
   optional method, path and reason, and the current explicit decisions. A batch
@@ -263,6 +299,22 @@ outcome, since it explains the disabled action.
   disappears, and show `Request saved` for follow-up-free requests while all
   decisions still match (asking for confirmation again if any timed grant
   expires).
+  Apply only outstanding decisions from the confirmed review. Recheck changes
+  during verification, token lookup or a save before writing the next group
+  or continuing. Use all grants returned for the saved connector. Skip grants
+  that now match without changing their duration. Require a new review if a
+  previously satisfied permission is needed again.
+- **Retrying a connector message:** Check access again on explicit retry,
+  including after missed notifications. Keep `Continue` disabled during the
+  check or if it fails. A retry can only send the original message once.
+  If access has changed, restore the appropriate permission or connection
+  action. Show a changed default account for confirmation before continuing.
+  A targeted reconnect must still match its verified account. A recorded
+  message outcome prevents another send. Keep that outcome with the card
+  across chat switches, even if it arrives while the card is unavailable
+  after a send error and the next transcript does not include it yet. Keep
+  the card unavailable until a successful access check. When access returns,
+  show the recorded outcome without repeating the permission change or message.
 
 ## Personal banking access
 
@@ -271,10 +323,11 @@ Show `Personal banking access` as a
 requested purpose (unavailable if disabled, malformed, or cross-chat). The sheet
 repeats the purpose verbatim with `Read-only access · Automation runs off`.
 
-- `Connect bank`, in the sheet, opens Mastercard Data Connect in Custom Tabs (never embedding
-  credentials), refreshing status on return (`Waiting for bank connection…`
-  while pending; `Connect bank` stays usable to restart abandoned visits;
-  healthy accounts remain selectable while another institution needs repair).
+- `Connect bank`, in the sheet, opens Mastercard Data Connect in Custom Tabs
+  (never embedding credentials), refreshing status on return
+  (`Waiting for bank connection…` while pending; `Connect bank` stays usable to
+  restart abandoned visits; healthy accounts remain selectable while another
+  institution needs repair).
 - With accounts to manage, the card opens the approval sheet directly,
   listing repair notices, healthy account checkboxes, and the duration selector
   (`1 hour`, `24 hours`, `7 days` default, `30 days`). New requests start
@@ -312,59 +365,116 @@ offer `Continue` for any missing follow-up.
 ## MCP form elicitation requests
 
 Show the supplied title, if any, and the source and message. Member cards
-load the signed-in user's form automatically on activation. Duplicate cards
-share the read and a known transcript receipt skips it. Show the delayed
-skeleton during loading, `Try again` for a failed read and `Action unavailable`
-for expired or mismatched requests.
+load the signed-in user's form automatically on activation, foreground return,
+and realtime resync. Duplicate cards share the read and a known transcript
+receipt skips it. Show the delayed skeleton during loading, `OnSurfaceVariant`
+`Couldn’t load this request.` with no manual retry button after bounded read
+failure (matching sibling action cards), and `Action unavailable` for expired
+or mismatched requests.
 
 - **Tool grants** show the connector and tool name, workspace scope and
   duration selector immediately. Keep the menu open and preserve the selection
   when the matching form loads. Never display arguments or account IDs.
-  Enable `Allow and continue` and `Decline` only after the saved target matches.
+  Enable `Allow and continue` and `Don't allow` only after the saved target matches.
   Only an explicit grant runs native reverification.
 - **Service confirmations** take their question, context and choices from
   the authenticated response. They never grant tool access.
+- **Google approvals** offer direct actions for verified Gmail requests with
+  standard approval choices. Other Google Workspace requests use the same
+  layout when native approvals are enabled for them. Keep regular form
+  controls for other questions.
+  - For Gmail, show the requested operation as the single heading beside a
+    mail icon. Align the wrapping `Gmail · account` line and the approval
+    reason with the heading. Leave an `8dp` gap between account and reason.
+  - Show `Allow once`, the available persistent choices, then `Don't allow`.
+    Use `Always allow` when the heading names the operation and the only
+    persistent choice covers that operation. Distinguish reading a draft
+    from sending it and selected recipients from any recipient. Preserve
+    custom prompts, policy text and unfamiliar labels.
+  - Tapping any choice, including denial, submits it immediately.
 
-Save member decisions before sending the server callback to Chat. Recover
-an interrupted notification with `Send saved approval to chat` or
-`Send saved refusal to chat` without re-submitting the answer.
+Save the member's decision before reporting it in Chat. Show the decision
+in the chat bubble and keep internal commands hidden. If delivery stops,
+offer `Tell Okou I approved` or `Tell Okou I declined` to send the saved
+decision without answering the form again.
 
 Ordinary and provider forms use these controls.
 
 - **No fields:** `Submit` and `Decline` on the card.
 - **Single required choice (`<= 4` options):** Labeled native radio rows on the
-  card (`Submit` disabled until selected; submits exact chosen value).
-- **Larger forms:** A [summary card](#conversation-action-cards) opens a
-  [mixed form sheet](../shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
-  (`Decline to answer` / `Submit`, with `Cancel request` below) supporting strings, numbers, choices, checkboxes, and
-  native date/date-time pickers (applying device time-zone offsets).
+  card. Disable `Submit` until the user has an answer.
+- **Larger forms:** A [summary card](#conversation-action-cards) opens a [mixed
+  form
+  sheet](../shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
+  (`Decline to answer` / `Submit`, with `Cancel request` below) supporting
+  strings, numbers, choices, checkboxes, and native date/date-time pickers
+  (applying device time-zone offsets).
+- **Write-in answers.** With ChatForms enabled, ordinary chat questions
+  include a labeled, single-line text field below the radios, dropdown or
+  checkboxes. Keep member and tool confirmations, Google Workspace approvals
+  and other provider forms limited to their supplied options.
+  - For single choice, typing a nonblank answer clears the selection. Deleting
+    the answer leaves the question unanswered. Choosing a preset clears the text.
+  - For multiple choice, keep checked options and append one typed answer.
+    Trim whitespace, resolve exact option labels to their values, and count
+    each distinct answer once when enforcing selection limits.
+  - Ignore blank input. Retain the text and selections after a failed send.
+    Show known answers by label and other answers as trimmed text in the
+    submitted message and conversation history.
+  - If a status check restores access while the card is visible, show the
+    empty write-in field again alongside the original choices and defaults.
+- **Optional chat questions.** Use `Clear` below a selected radio group or
+  dropdown to remove only that answer. Keep other edits intact. When all
+  questions are optional and the form is valid with no answers, replace
+  `Submit` with `Skip all`. Reserve space for both labels. `Skip all` declines
+  the questions without sending values. `Submit` sends only the answers
+  provided. The receipt shows `Skipped` for each unanswered question.
+  The sheet’s `Cancel` closes it without sending a decision. While a sheet
+  submission is pending, keep the card’s button labels unchanged and show
+  progress in its status row, even if navigation closes the sheet.
 - `Decline` or `Decline to answer` refuses the request. `Cancel request`
   dismisses it without answering. Neither sends field values. Show
   `Response submitted`, `Follow-up rejected`, or `Follow-up revoked` on
   settlement. Preserve drafts for retry when a write fails.
 - **Non-member questions and structured receipts.** Apply the
   [input status rules](#conversation-action-cards) to ordinary questions.
-  Member approvals use their own verified form. Accepting or
-  declining an eligible chat question (non-member with fields, excluding Google
-  Workspace `decision` / `approval_choice` approvals) sends the compatible
-  two-part `Okou question answer v1:` (`additional_info` + plain-text fallback)
-  user message, and history renders verified `Okou question answer v1:` bubbles
-  as muted question labels over medium-weight answers inside the user bubble
-  (preserving selection, copy, Find, and Share fidelity).
+  Member approvals use their own verified form. Check delivery only when
+  recovering a saved decision with no receipt in the conversation.
+  Accepting or declining an eligible non-member chat question (excluding
+  provider approval choices) sends a structured question-and-answer message
+  with a plain-text fallback. History shows verified replies as muted questions
+  over medium-weight answers inside the user bubble (preserving selection,
+  copy, Find, and Share fidelity).
 
 ## Options preview and confirmation
 
-Show trusted current-chat `/options/<requestId>` payloads in an
+With ChatForms enabled, a valid top-level `okou-options` fenced block in an
+assistant reply uses the same Options card. Keep an unfinished block hidden
+while streaming, including in Copy reply and conversation Find. Disabled,
+malformed and nested examples retain ordinary code behavior.
+
+For these inline cards, Copy reply, conversation Find and the local Share
+preview use the title, visible choice label, active preview text and optional
+note in reading order. Keep visible URLs and the labels of links without
+adding hidden destinations. Omit JSON, internal identifiers and inactive previews.
+While a cached chat shows a placeholder or the card is unavailable, omit
+that card's text. Each occurrence keeps its own selection. A delayed prompt
+must not restore a choice that the card has already marked rejected or
+revoked. Returning to Find after changing a choice refreshes the matches.
+If there is no text to copy, leave the clipboard intact and show the copy
+error. Share remains read-only and these text operations never activate a card.
+
+Show trusted current-chat options payloads in an
 [action card](#conversation-action-cards) (rendering malformed, oversized,
 or cross-chat links outside tables as `Action unavailable`, while keeping valid
 table links inline):
 
-- **Option switcher (`options.size > 1`):** Show the active option label in the
+- **Option switcher (multiple options):** Show the active option label in the
   shared outlined selection field below the title, opening an
   [adaptive single-choice panel](../shared/components.md#switches-and-single-choices)
   through the single-overlay host with two-line radio rows displaying each
-  option’s `label` and optional `description` (auto-closing and returning focus
-  on selection or settlement).
+  option’s label and optional description (auto-closing and returning focus on
+  selection or settlement).
 - **Preview & note:** Render the active option’s Markdown inside a
   `SurfaceContainerLow` (`12dp` corners, `12dp` padding, `320dp` max height
   with vertical scroll resetting on option switch) with raw HTML kept literal
@@ -372,46 +482,58 @@ table links inline):
   `{{template variable}}` spans outside code with `TertiaryContainer` /
   `OnTertiaryContainer` (`Medium` weight; see
   [color exceptions](../shared/foundations.md#color-exceptions)), followed by
-  any optional `note` in `bodySmall` `OnSurfaceVariant`.
-- **Actions, prefill, and reconciliation:** While checking uncached input
-  status for the request, keep the preview visible with the `250ms` footer
-  skeleton. Apply the [shared input status rules](#conversation-action-cards)
-  to retries, failures and access changes. Pending cards show the
-  primary filled `confirm` button first and any optional secondary outlined
-  `prefill` button second (`8dp` wrapping gaps); `prefill` replaces
-  `{{option}}` with the active option label and inserts/focuses the composer
-  without auto-sending. Confirming submits the deterministic
-  `requestId`-keyed selection message. Settled cards lock controls. Pair the
-  submitted label (or `Selection submitted`) with a
+  any optional note in `bodySmall` `OnSurfaceVariant`.
+- **Actions, prefill, and reconciliation:** While checking uncached input status
+  for the request, keep the preview visible with the `250ms` footer skeleton.
+  Apply the [shared input status rules](#conversation-action-cards) to retries,
+  failures, and access changes. Pending cards show the primary filled confirm
+  button first and any optional secondary tonal prefill button second (`8dp`
+  wrapping gaps); prefill substitutes the active option label into the template
+  and inserts/focuses the composer without auto-sending. Confirming submits a
+  deterministic selection message keyed to the request. Settled cards lock
+  controls and pair the submitted label (or `Selection submitted`) with a
   [decorative check](../shared/foundations.md#color-exceptions) in a single
-  polite live region. Rejected and revoked receipts use shared follow-up
-  notes. Failed writes show an `Error` live-region note and keep the chosen
-  option ready for retry.
+  polite live region. Rejected and revoked receipts use shared follow-up notes.
+  Failed writes show an `Error` live-region note and keep the chosen option
+  ready for retry.
 - **Confirmation message:** Show the original title above the selected label
-  using the question-and-answer bubble. Keep the callback in hidden context.
-  Copy, Find and Share use the visible title and answer. When a chat reopens,
-  restore the confirmed preview from Web or Android receipts, including older
-  text-only receipts. Preserve the original text of older messages and any
-  visible text that does not match its adjacent receipt.
+  using the question-and-answer bubble while keeping callback metadata hidden.
+  Copy, Find, and Share use the visible title and answer. Reopening restores
+  the confirmed preview from Web or Android receipts (including older
+  text-only receipts) while preserving any visible text that does not match its
+  adjacent receipt.
+
+## One-run Gmail attachments
+
+- When Gmail attachment review is enabled, show an inline card for a single
+  standalone `#gmail-attachment?...` request in a completed assistant event
+  in the current writable chat. Show sender, exact filenames and the next-run
+  access limit of 24 hours. Do not promote examples inside code or tables.
+- Check the event with Okou before enabling consent. Only an explicit allow
+  can start the normal Gmail connector for the indicated account. Use its
+  existing provider UI without an intermediate sheet. Closing the card,
+  refusing OAuth, an expired attempt or a mismatched account cannot resume.
+- The server creates one input in that chat. Reuse its receipt on foreground,
+  remount or another device. Never synthesize a composer message or repeat
+  a write on an ambiguous response. Keep the picker below independent.
 
 ## Gmail attachment picker
 
-Promote trusted current-chat `/chats/<threadId>#gmail-attachment` links (bare or
-Markdown, exact `#gmail-attachment` fragment, no query string, outside tables)
-in assistant replies to an [action card](#conversation-action-cards) displaying
-`Add a Gmail attachment`, short guidance copy (`Choose a saved file. Review it
-in chat before sending.`), and a primary filled `Choose file` button:
+Promote trusted current-chat Gmail attachment picker links (bare or Markdown,
+outside tables) in assistant replies to an
+[action card](#conversation-action-cards) displaying `Add a Gmail attachment`,
+short guidance copy (`Choose a saved file. Review it in chat before sending.`),
+and a primary filled `Choose file` button:
 
-- Cross-thread, malformed, query-bearing, trailing-slash, untrusted-origin, and
-  user-message variants stay out of native picker promotion, and
-  `#gmail-attachment` never misroutes as a plain chat-jump link (keeping normal
-  `/chats/<id>`, `#event-`, and `#run-` links unaffected).
-- Tapping `Choose file` launches the active chat composer’s native document
-  picker (`OpenMultipleDocuments`, matching the composer’s `Files` attachment
-  flow). Disable `Choose file` when composer attachment picking is unavailable
-  (share mode, reply share sheet, provisional/unconfirmed or read-only state,
-  unloaded draft journal, missing attachment service, or an active picker/camera
-  session).
+- Cross-thread, malformed, query-bearing, untrusted-origin, and user-message
+  variants stay out of native picker promotion, and attachment picker links
+  never misroute as plain chat-jump links (keeping normal chat, message, and
+  run anchor links unaffected).
+- Tapping `Choose file` launches the active chat composer’s native multi-file
+  document picker (matching the composer’s `Files` attachment flow). Disable
+  `Choose file` when composer attachment picking is unavailable (share mode,
+  reply share sheet, provisional/unconfirmed or read-only state, unloaded draft
+  journal, missing attachment service, or an active picker/camera session).
 
 ## Cloud Browser authorization and usage resets
 
@@ -431,14 +553,12 @@ in chat before sending.`), and a primary filled `Choose file` button:
 
 - **Workspace plan card:** Displays current plan name, refreshes on billing
   changes or resync (`Couldn’t check the workspace plan.` on read failure), and
-  opens plan comparison via
-  [Authenticated first-party in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
-  (falling back to Custom Tabs) when upgrades are available. Trusted
-  `/?settings=billing&billingView=plans` links
-  with a valid UUID `presentationPaywallRun` parameter promote to the same card
-  preserving their destination URL and keep `Compare plans` available on
-  `limited-free-1` workspaces (while absent or malformed values follow standard
-  plan-card availability).
+  opens plan comparison via [Authenticated first-party in-app
+  WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
+  (falling back to Custom Tabs) when upgrades are available. Presentation
+  paywall upgrade links promote to the same card preserving their destination
+  URL and keep `Compare plans` available on limited free workspaces (while
+  absent or malformed upgrade links follow standard plan-card availability).
 - **Link Wallet cards (consent, spend approval, hosted verification):** Show
   the `250ms` static skeleton (`Checking request…`) before first status, open
   the provider link in Custom Tabs (`Open Link` for fallback/hosted actions),
@@ -450,32 +570,33 @@ in chat before sending.`), and a primary filled `Choose file` button:
 
 ## Verification
 
+- Check that connector names agree across the summary and steps with and
+  without catalog data. Verify the entire lower edge of the header opens the
+  workflow, the body stays independent and keyboard focus follows the header.
 - Verify a saved workflow next to another workflow, an artifact card or a
   text confirmation. Check the card and toolbar gaps, text selection on a
   step, read-only share previews and the reading position when opening and
   closing Share conversation. At the start of a long chat, verify that the
   first card returns to the same position when the composer reappears.
 - Verify streaming bare URL boundaries, table inline link preservation,
-  `Action unavailable` cards (including retired Desktop Shell / Computer Use
-  links), and cold-start skeleton placeholders on cached history.
-- With an Options picker or question form open, check that temporary failures
-  preserve input and announce the failure. Losing access closes the panel.
-  Confirm that a later failed refresh leaves the card locked and restoring
-  access starts with fresh input.
-- Verify a single grant and a mixed batch when the last online connection
-  drops and reconnects during review. Check that an unknown connection does
-  not count as offline and completed receipts stay settled.
-- Verify Cloud Browser preview statuses/aspect ratio, Remote device unified Mac
-  vs. per-service grants, builtin and custom connector auth modes & exclusive
-  overlay locking, firewall batch review, banking selection/revocation, Cloud
-  Browser input color/file/secure fields, MCP inline vs. sheet forms,
-  non-member input-status reconciliation, structured `Okou question answer v1:`
-  Q&A user bubbles, and native member confirmation (automatic loading,
-  reverification, saved decision recovery), Options switcher/preview/`{{variable}}`
-  highlighting/prefill/reconciliation, Gmail attachment picker recognition, link
-  non-interference, composer picker launch, and disabled states, presentation
-  paywall upgrade link classification and tier availability, Codex
-  idempotent reset, and Link Wallet consent continuation.
-- Verify error vs. supporting color roles, passive chat-history follow-up
-  settlement, and wrapping/reachability across light/dark, compact height, and
-  `320dp` at `200%` font scale.
+  `Action unavailable` cards (including retired legacy links), cold-start
+  skeleton placeholders, and saved workflow recap spacing/selection/sharing.
+- Verify Cloud Browser preview statuses and aspect ratio, Remote device single
+  and batch grants (including offline/reconnect transitions), builtin/custom
+  connector auth modes and exclusive overlay locking, firewall batch review
+  during permission changes on the same or another connector, retries after a
+  grant is renewed or revoked, and banking selection/revocation.
+- Clear an optional radio or dropdown choice while editing another answer.
+  Verify the receipt after submitting that answer and after skipping all.
+- Verify Cloud Browser input forms, MCP inline/sheet forms and member
+  confirmation (automatic activation/foreground/resync recovery with
+  `OnSurfaceVariant` load failure and no manual retry button, reverification,
+  saved-decision callback recovery), Options preview/switcher/prefill/receipt
+  reconciliation, Gmail attachment picker, Codex idempotent reset, Workspace
+  plan / presentation paywall cards, and Link Wallet consent continuation.
+- Check that a long Gmail address wraps without obscuring the reason or
+  actions. Verify that distinct scopes remain clear and each choice sends
+  the displayed decision once.
+- Verify error vs. supporting color roles, passive chat-history settlement, and
+  wrapping/reachability across light/dark, compact height, and `320dp` at
+  `200%` font scale.

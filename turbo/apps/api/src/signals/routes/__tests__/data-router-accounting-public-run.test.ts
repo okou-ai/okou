@@ -13,7 +13,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { dataRouterHistoryRoutes } from "../data-router-history";
 import { webhooksAgentDataRequestRoutes } from "../webhooks-agent-data-request";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -21,6 +20,10 @@ import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import type { RunnerExecutionInput } from "./helpers/chat-events-fixture";
+import {
+  configureDataReceipts,
+  dataReceiptClient,
+} from "./helpers/data-router-receipts";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
@@ -75,7 +78,6 @@ async function complete(input: RunnerExecutionInput) {
     bearer(input.sandboxToken),
     [200],
   );
-  await flushWaitUntilForTest();
   return terminal.body;
 }
 
@@ -139,6 +141,18 @@ test(
       headers: { Authorization: `Bearer ${token}` },
       resolvedSecrets: ["OKOU_DATA_TOKEN"],
       expiresAt: expect.any(Number),
+    });
+    const stillLegacy = await firewall.requestFirewallAuth(
+      headers,
+      {
+        authHeaders: { ...authHeaders, "X-Okou-Data-Usage": "v1" },
+        firewallBillable: true,
+        dataRouterReceipts: true,
+      },
+      [200],
+    );
+    expect(stillLegacy.body).toMatchObject({
+      headers: { Authorization: `Bearer ${token}` },
     });
     const incompatible = await firewall.requestFirewallAuth(
       headers,
@@ -267,5 +281,105 @@ test(
       [200],
     );
     expect(sessionHistoryB.body).toStrictEqual({ requestIds: [reqB] });
+  },
+);
+
+test(
+  "signed supplier and runner deliveries charge 3 + 4 once across concurrent replays",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const owner = await publicChatActor(context, { stripeTransport: "http" });
+    configureDataReceipts();
+    const launched = await owner.sendChatRun(owner.actor, {
+      prompt: "Research references",
+    });
+    const input = await owner.executionInput(launched.runId);
+    const opening = (await runs.readBillingStatus(owner.actor)).credits;
+    const client = await dataReceiptClient(context, input);
+    const a = randomUUID();
+    const b = randomUUID();
+    await accept(
+      registrations.register({
+        headers: bearer(input.sandboxToken),
+        body: { runId: input.runId, requestId: a },
+      }),
+      [409],
+    );
+    await firewall.requestFirewallAuth(
+      bearer(input.firewallToken),
+      {
+        authHeaders: {
+          Authorization: `Bearer ${secretTemplate("OKOU_DATA_TOKEN")}`,
+        },
+        firewallBillable: true,
+      },
+      [502],
+    );
+    const first = client.sign(a, 3);
+    const second = client.sign(b, 4);
+    await client.report(client.sign(b, "pending"), "runner");
+    await Promise.all([
+      client.report(first, "runner"),
+      client.report(first, "supplier"),
+      client.report(second, "supplier"),
+      client.report(second, "runner"),
+    ]);
+    await client.report(client.sign(b, "pending"), "runner");
+    await client.report(client.sign(a, 8), "supplier", 409);
+    await client.report(first.replace(".3.", ".30."), "supplier", 401);
+    const free = randomUUID();
+    await client.report(client.sign(free, 0), "runner");
+    await client.report(client.sign(free, 1), "supplier", 409);
+    await client.authorize();
+    await complete(input);
+    expect((await runs.readBillingStatus(owner.actor)).credits).toBe(
+      opening - 7,
+    );
+    const view = await accept(
+      history.list({ headers: session(owner.actor) }),
+      [200],
+    );
+    expect(view.body.requestIds.sort()).toStrictEqual([a, b, free].sort());
+
+    const next = await owner.sendChatRun(owner.actor, {
+      prompt: "Continue in another Run",
+    });
+    const otherInput = await owner.executionInput(next.runId);
+    const other = await dataReceiptClient(context, otherInput);
+    await other.report(first, "runner", 401);
+    await other.report(other.sign(a, 3), "supplier", 409);
+    await complete(otherInput);
+    expect((await runs.readBillingStatus(owner.actor)).credits).toBe(
+      opening - 7,
+    );
+  },
+);
+
+test(
+  "an unobserved call is attributed by the supplier and caps the next authorization locally",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const owner = await publicChatActor(context, {
+      stripeTransport: "http",
+      optionalEnvironmentNames: ["OKOU_DATA_ROUTER_URL", "OKOU_DATA_TOKEN"],
+      tier: "pro",
+    });
+    configureDataReceipts();
+    const launched = await owner.sendChatRun(owner.actor, {
+      prompt: "Check local budget",
+    });
+    const input = await owner.executionInput(launched.runId);
+    const opening = (await runs.readBillingStatus(owner.actor)).credits;
+    const client = await dataReceiptClient(context, input);
+    const budget = Math.floor(opening / 10);
+    await client.report(client.sign(randomUUID(), budget), "supplier");
+    const blocked = await client.authorize(402);
+    expect(blocked.body).toMatchObject({
+      error: { code: "INSUFFICIENT_CREDITS" },
+    });
+    await complete(input);
+    expect((await runs.readBillingStatus(owner.actor)).credits).toBe(
+      opening - budget,
+    );
   },
 );

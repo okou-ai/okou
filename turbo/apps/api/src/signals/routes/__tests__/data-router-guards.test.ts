@@ -18,7 +18,6 @@ import {
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { chatEventsRoutes } from "../chat-events";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
@@ -257,7 +256,6 @@ test(
       bearer(ordinaryExecution.sandboxToken),
       [200],
     );
-    await flushWaitUntilForTest();
 
     const proactiveExecution = await runs.nextReceivedExecution(group);
     expect(
@@ -318,7 +316,7 @@ test(
         nodes.connectV3({
           headers: bearer(okouToken),
           query: { service: "sandbox" },
-          body: { threadId: ordinaryThread, target: "tcp://127.0.0.1:38657" },
+          body: { threadId: ordinaryThread, target: "svc:network" },
         }),
         [403],
       ),
@@ -578,7 +576,6 @@ async function completeTestRun(execution: {
     bearer(execution.sandboxToken),
     [200],
   );
-  await flushWaitUntilForTest();
 }
 
 test(

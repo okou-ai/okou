@@ -119,7 +119,10 @@ private func replySessionRequest(_ connection: SessionURLProtocol) {
     connection.reply(
       .object([
         "enabled": .array(org == "org_a"
-          ? [.string("_debug"), .string("_geminiAntigravity"), .string("okouChromeExtension")]
+          ? [
+            .string("_debug"), .string("_geminiAntigravity"), .string("okouChromeExtension"),
+            .string("desktopComputers"),
+          ]
           : []),
       ]))
   default: XCTFail("Unexpected HTTP request: \(connection.request.url!.path)")
@@ -154,6 +157,91 @@ private func sessionTestAPI() -> (APIClient, URLSession) {
 }
 
 final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
+  @MainActor
+  func testComputersFollowsLabChangesWithoutChangingHostAccess() async throws {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let view = SessionView()
+    let coordinator = DesktopSessionCoordinator(
+      source: SessionBoundary(), api: api,
+      stopHost: { XCTFail("Viewer rollout must not stop the host") }, onChange: view.apply)
+    XCTAssertFalse(view.state.computersAvailable)
+    await coordinator.start()
+    XCTAssertTrue(view.state.computersAvailable)
+
+    SessionURLProtocol.boundary.set { connection in
+      if connection.request.url!.path == "/api/feature-switches/enabled" {
+        connection.reply(.object(["enabled": .array([.string("computers"), .string("_debug")])]))
+      } else {
+        replySessionRequest(connection)
+      }
+    }
+    await coordinator.synchronize()
+    XCTAssertFalse(view.state.computersAvailable)
+    XCTAssertTrue(view.state.developerToolsAvailable)
+    XCTAssertTrue(view.state.canAuthenticateHost)
+    let token = try await coordinator.token(forceRefresh: false)
+    XCTAssertEqual(token, "token-a")
+
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    await coordinator.synchronize()
+    XCTAssertTrue(view.state.computersAvailable)
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testProfileUpdateDuringSwitchRefreshKeepsComputersAvailable() async {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary()
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let view = SessionView()
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: view.apply)
+    await coordinator.start()
+    let pending = PendingSessionResponse()
+    let requested = expectation(description: "Workspace switches are refreshing")
+    SessionURLProtocol.boundary.set { connection in
+      if connection.request.url!.path == "/api/feature-switches/enabled" {
+        pending.hold(connection)
+        requested.fulfill()
+      } else {
+        replySessionRequest(connection)
+      }
+    }
+    let refresh = Task { await coordinator.synchronize() }
+    await fulfillment(of: [requested], timeout: 1)
+    let renamed = expectation(description: "Profile updates while switches are in flight")
+    view.conditions = [("renamed", { $0.organizationName == "Renamed" }, renamed)]
+    source.change(signedInSnapshot(name: "Renamed"))
+    await fulfillment(of: [renamed], timeout: 1)
+    XCTAssertTrue(view.state.computersAvailable)
+    pending.reply()
+    await refresh.value
+    XCTAssertTrue(view.state.computersAvailable)
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testComputersDoesNotCarryOverToAnotherWorkspace() async {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary()
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let view = SessionView()
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: view.apply)
+    await coordinator.start()
+    XCTAssertTrue(view.state.computersAvailable)
+    source.change(signedInSnapshot(org: "org_b", name: "Workspace B"))
+    await coordinator.synchronize()
+    XCTAssertEqual(view.state.identity?.organizationId, "org_b")
+    XCTAssertFalse(view.state.computersAvailable)
+    XCTAssertTrue(view.state.canAuthenticateHost)
+    await coordinator.stop()
+  }
+
   @MainActor
   func testProfileAndTokenEventsKeepVerifiedScopeWithoutRepeatedConfigurationReads() async throws {
     SessionURLProtocol.boundary.set(replySessionRequest)
@@ -279,6 +367,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(view.state.signedIn)
     XCTAssertFalse(view.state.developerToolsAvailable)
     XCTAssertFalse(view.state.antigravityAvailable)
+    XCTAssertFalse(view.state.computersAvailable)
     XCTAssertNotNil(view.state.error)
     view.conditions = [
       (
@@ -288,6 +377,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
       )
     ]
     await fulfillment(of: [recovered], timeout: 4)
+    XCTAssertTrue(view.state.computersAvailable)
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches/enabled"), 2)
     await coordinator.stop()
   }
@@ -355,7 +445,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(view.state.canAuthenticateHost)
     XCTAssertTrue(view.state.retryingConnection)
     XCTAssertFalse(view.state.preparing)
-    XCTAssertEqual(view.state.error, "Unable to verify Desktop account")
+    XCTAssertEqual(view.state.error, String(localized: "We couldn’t verify your account. Try again."))
     let recovered = expectation(description: "The existing retry re-verifies the account")
     view.conditions = [
       ("recovered", { $0.signedIn && $0.developerToolsAvailable && $0.error == nil }, recovered)
@@ -565,6 +655,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(coordinator.state.canAuthenticateHost)
     XCTAssertFalse(coordinator.state.developerToolsAvailable)
     XCTAssertFalse(coordinator.state.antigravityAvailable)
+    XCTAssertFalse(coordinator.state.computersAvailable)
     let token = try await coordinator.token(forceRefresh: false)
     XCTAssertEqual(token, "token-a")
     await coordinator.stop()

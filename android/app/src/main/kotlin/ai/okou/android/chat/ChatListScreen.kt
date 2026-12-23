@@ -242,15 +242,14 @@ internal fun Modifier.sidebarRow(): Modifier = fillMaxWidth().heightIn(min = Oko
 @Composable
 internal fun ChatListScreen(
     state: ChatListUiState,
-    composer: State<ComposerState>?,
+    draftIds: State<Set<String>>,
     open: (ConfirmedChat) -> Unit,
     provisionalChats: List<ProvisionalChat>,
     openProvisional: (ProvisionalChat) -> Unit,
     performRowAction: (String, ChatRowAction) -> Boolean,
-    requestMove: (String) -> Unit,
     moveFocus: ProjectMoveFocus?,
     onMoveFocusFinished: (ProjectMoveFocus) -> Unit,
-    renameThread: (WorkspaceRenameTarget.Chat, Boolean) -> Unit,
+    manageChat: (WorkspaceRenameTarget.Chat, Boolean) -> Unit,
     renameProject: (String, Boolean) -> Unit,
     setProjectArchived: (String, Boolean) -> Boolean,
     stepProject: (String, Boolean) -> Boolean,
@@ -270,6 +269,7 @@ internal fun ChatListScreen(
     cachedRowsOpen: Boolean,
     startupPending: Boolean,
     startupRecovery: @Composable (() -> Unit)?,
+    openProjectCreation: (() -> Unit)? = null,
     retryLoad: () -> Unit = {},
     forYou: ForYouEntry? = null,
     expandProjects: Set<String> = emptySet(),
@@ -277,34 +277,6 @@ internal fun ChatListScreen(
     barTrailing: (@Composable () -> Unit)? = null,
     feedback: @Composable () -> Unit,
 ) {
-    val draftIds by
-        remember(composer, state.draftThreadIds) {
-            derivedStateOf(structuralEqualityPolicy()) {
-                draftThreadIdsForList(
-                    state.draftThreadIds,
-                    composer?.value?.journal?.drafts.orEmpty(),
-                )
-            }
-        }
-    var deletingId by remember { mutableStateOf<String?>(null) }
-    deletingId?.let { id ->
-        val thread = state.threads.firstOrNull { it.id == id && it.hidden != true }
-        if (thread != null && chatActionsEnabled) {
-            DeleteChatDialog(
-                chatName = thread.title,
-                enabled =
-                    id !in state.pendingRowActions &&
-                        ChatRowAction.Delete in state.rowActions(thread),
-                dismiss = { deletingId = null },
-                confirm = {
-                    deletingId = null
-                    performRowAction(id, ChatRowAction.Delete).let {}
-                },
-            )
-        } else {
-            LaunchedEffect(id) { deletingId = null }
-        }
-    }
     val unreadAt = state.displayUnreadAt
     val archivedProjectIds =
         remember(state.projects) {
@@ -683,6 +655,7 @@ internal fun ChatListScreen(
         contentChangeKey = lastContentKey to knownProjects,
         newChatEnabled = newChatEnabled,
         newChat = { newChat(null) },
+        openProjectCreation = openProjectCreation,
         feedback = feedback,
         barLeading = barLeading,
         barTrailing = barTrailing,
@@ -1144,7 +1117,7 @@ internal fun ChatListScreen(
                                                 thread.muted == true,
                                                 unread,
                                             ),
-                                    hasDraft = thread != null && id in draftIds,
+                                    hasDraft = thread != null && id in draftIds.value,
                                     isSelected = id == selectedChatId,
                                     actions =
                                         thread
@@ -1214,20 +1187,15 @@ internal fun ChatListScreen(
                                                 )
                                         }
                                     },
-                                    deleteDialogOpen = deletingId == id,
                                     undoFocus = undoRowFocus.takeIf { id == undoFocus?.rowKey },
-                                    rename = renameThread,
+                                    manage = manageChat,
                                     renameFocus =
                                         (renameFocus as? WorkspaceRenameTarget.Chat)?.takeIf {
                                             !it.fromConversation && it.id == id
                                         },
                                     onRenameFocusFinished = onRenameFocusFinished,
                                     performAction = { action ->
-                                        when (action) {
-                                            ChatRowAction.Delete -> deletingId = id
-                                            ChatRowAction.MoveProject -> requestMove(id)
-                                            else -> performRowAction(id, action).let {}
-                                        }
+                                        performRowAction(id, action).let {}
                                     },
                                 ) {
                                     if (provisional != null) openProvisional(provisional)
@@ -1784,10 +1752,8 @@ private fun ForYouRow(entry: ForYouEntry, modifier: Modifier) {
     val foreground =
         if (entry.selected) itemColors.selectedContentColor else itemColors.contentColor
     val locale = LocalConfiguration.current.locales[0]
-    val count =
-        remember(locale, entry.unread) {
-            NumberFormat.getIntegerInstance(locale).format(entry.unread)
-        }
+    val number = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    val count = remember(number, entry.unread) { number.format(entry.unread) }
     val unread =
         if (entry.unread > 0)
             pluralStringResource(
@@ -2047,7 +2013,7 @@ private fun ProjectRow(
                     add(
                         WorkspaceMenuItem(
                             stringResource(R.string.chat_project_delete),
-                            R.drawable.ic_delete,
+                            UiR.drawable.okou_ic_delete,
                             enabled = canDelete,
                             destructive = true,
                         ) {
@@ -2219,9 +2185,8 @@ private fun ChatRow(
     modifier: Modifier,
     activeSwipe: ChatSwipeTransition?,
     commitSwipe: (ChatRowAction, Float, IntSize) -> Unit,
-    deleteDialogOpen: Boolean,
     undoFocus: FocusRequester?,
-    rename: (WorkspaceRenameTarget.Chat, Boolean) -> Unit,
+    manage: (WorkspaceRenameTarget.Chat, Boolean) -> Unit,
     renameFocus: WorkspaceRenameTarget?,
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
     performAction: (ChatRowAction) -> Unit,
@@ -2237,8 +2202,8 @@ private fun ChatRow(
     var restoreMenuFocus by remember { mutableStateOf(false) }
     val canOpenMenu = actions.isNotEmpty() && pendingAction == null
     LaunchedEffect(canOpenMenu) { if (!canOpenMenu) menuOpen = false }
-    LaunchedWhenInteractive(menuOpen, deleteDialogOpen, restoreMenuFocus) {
-        if (!menuOpen && !deleteDialogOpen && restoreMenuFocus) {
+    LaunchedWhenInteractive(menuOpen, restoreMenuFocus) {
+        if (!menuOpen && restoreMenuFocus) {
             restoreMenuFocus = false
             if (enabled) rowFocus.requestFocus()
         }
@@ -2343,115 +2308,95 @@ private fun ChatRow(
                 }
             }
         }
-        val showMenu = menuOpen && canOpenMenu
-        val menu =
-            if (!showMenu) null
+        val items: List<WorkspaceMenuItem> =
+            if (!menuOpen || !canOpenMenu) emptyList()
             else
-                chatActionMenu(
-                    actions,
-                    title,
-                    rename = { editStatus ->
-                        menuOpen = false
-                        rename(
-                            WorkspaceRenameTarget.Chat(
-                                threadId,
-                                fromConversation = false,
-                                editStatus = editStatus,
-                            ),
-                            restoreMenuFocus,
+                buildList {
+                    for (action in actions) {
+                        if (!action.isDirectChatAction()) continue
+                        add(
+                            WorkspaceMenuItem(
+                                stringResource(action.label()),
+                                action.icon(),
+                                key = action.menuItemKey(),
+                            ) {
+                                menuOpen = false
+                                performAction(action)
+                            },
                         )
-                        restoreMenuFocus = false
-                    },
-                ) { action ->
-                    menuOpen = false
-                    performAction(action)
+                    }
                 }
-        WorkspaceMenu(
-            expanded = showMenu,
-            items = menu?.items.orEmpty(),
-            separatorsBefore = menu?.separatorsBefore.orEmpty(),
+        ChatActionMenu(
+            expanded = menuOpen && canOpenMenu,
+            items = items,
             heading = title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new),
+            canManage = menuOpen && actions.any { !it.isDirectChatAction() },
             close = { menuOpen = false },
+            manage = {
+                manage(
+                    WorkspaceRenameTarget.Chat(threadId, fromConversation = false),
+                    restoreMenuFocus,
+                )
+                restoreMenuFocus = false
+            },
         )
     }
 }
 
-/** A chat's menu: its items and the positions that start a new group. */
-internal data class ChatActionMenu(
-    val items: List<WorkspaceMenuItem>,
-    val separatorsBefore: Set<Int>,
-)
+internal fun ChatRowAction.isDirectChatAction(): Boolean =
+    this != ChatRowAction.Rename &&
+        this != ChatRowAction.MoveProject &&
+        this != ChatRowAction.Delete
 
 /**
- * iOS `ChatThreadMenu`: the chat's [actions] in one order wherever its menu opens. An open chat
- * adds [share] after its pin and its own tools in [beforeArchive]; archiving and deleting stand
- * apart.
+ * iOS `ChatThreadMenu` in its groups: the chat's own [items], then the page's [tools], with the
+ * [heading] naming the chat where the menu opens away from it. Archiving stands apart. Renaming,
+ * its status, moving and deleting are one step further, in the panel that [manage] opens.
  */
 @Composable
-internal fun chatActionMenu(
-    actions: List<ChatRowAction>,
-    title: String?,
+internal fun ChatActionMenu(
+    expanded: Boolean,
+    items: List<WorkspaceMenuItem>,
+    canManage: Boolean,
+    close: () -> Unit,
     enabled: Boolean = true,
-    share: WorkspaceMenuItem? = null,
-    beforeArchive: List<WorkspaceMenuItem> = emptyList(),
-    rename: (editStatus: Boolean) -> Unit,
-    performAction: (ChatRowAction) -> Unit,
-): ChatActionMenu {
-    val status =
-        if (ChatRowAction.Rename !in actions || !title.canSetChatStatus()) null
-        else
-            WorkspaceMenuItem(
-                stringResource(R.string.chat_status),
-                R.drawable.ic_check_circle,
-                enabled = enabled,
-                key = "chat-status",
-            ) {
-                rename(true)
-            }
-    val pin = mutableListOf<WorkspaceMenuItem>()
-    val edit = mutableListOf<WorkspaceMenuItem>()
-    val read = mutableListOf<WorkspaceMenuItem>()
-    val archive = mutableListOf<WorkspaceMenuItem>()
-    val delete = mutableListOf<WorkspaceMenuItem>()
-    for (action in actions) {
-        val item =
-            WorkspaceMenuItem(
-                stringResource(action.label()),
-                action.icon(),
-                enabled = enabled,
-                destructive = action == ChatRowAction.Delete,
-                key = action.menuItemKey(),
-            ) {
-                if (action == ChatRowAction.Rename) rename(false) else performAction(action)
-            }
-        when (action) {
-            ChatRowAction.Pin,
-            ChatRowAction.Unpin -> pin
-            ChatRowAction.MovePinUp,
-            ChatRowAction.MovePinDown,
-            ChatRowAction.Rename,
-            ChatRowAction.MoveProject -> edit
-            ChatRowAction.Mute,
-            ChatRowAction.Unmute,
-            ChatRowAction.MarkRead,
-            ChatRowAction.MarkUnread -> read
-            ChatRowAction.Archive,
-            ChatRowAction.Unarchive -> archive
-            ChatRowAction.Delete -> delete
-        }.add(item)
-    }
-    val items = mutableListOf<WorkspaceMenuItem>()
+    tools: List<WorkspaceMenuItem> = emptyList(),
+    heading: String? = null,
+    manage: () -> Unit,
+) {
+    val archiveKeys =
+        setOf(ChatRowAction.Archive.menuItemKey(), ChatRowAction.Unarchive.menuItemKey())
+    val (archive, main) = items.partition { it.key in archiveKeys }
+    val management =
+        if (expanded && canManage)
+            listOf(
+                WorkspaceMenuItem(
+                    stringResource(R.string.chat_manage),
+                    UiR.drawable.okou_ic_sliders_horizontal,
+                    enabled = enabled,
+                ) {
+                    close()
+                    manage()
+                },
+            )
+        else emptyList()
+    val entries = mutableListOf<WorkspaceMenuItem>()
     val separators = mutableSetOf<Int>()
-    val main = pin + listOfNotNull(share) + edit + listOfNotNull(status) + read
-    for (group in listOf(main, beforeArchive, archive, delete)) {
+    for (group in listOf(main + management, tools, archive)) {
         if (group.isEmpty()) continue
-        if (items.isNotEmpty()) separators += items.size
-        items += group
+        if (entries.isNotEmpty()) separators += entries.size
+        entries += group
     }
-    return ChatActionMenu(items, separators)
+    WorkspaceMenu(
+        expanded = expanded,
+        items = entries,
+        close = close,
+        separatorsBefore = separators,
+        heading = heading,
+    )
 }
 
-internal fun ChatRowAction.menuItemKey(): Any =
+internal fun ChatRowAction.menuItemKey(): String =
     when (this) {
         ChatRowAction.Pin,
         ChatRowAction.Unpin -> "pin"
@@ -2461,7 +2406,7 @@ internal fun ChatRowAction.menuItemKey(): Any =
         ChatRowAction.Unmute -> "mute"
         ChatRowAction.Archive,
         ChatRowAction.Unarchive -> "archive"
-        else -> this
+        else -> name
     }
 
 internal fun ChatRowAction.label(short: Boolean = false): Int =
@@ -2492,7 +2437,7 @@ internal fun ChatRowAction.icon(): Int =
         ChatRowAction.Unmute -> UiR.drawable.okou_ic_notifications
         ChatRowAction.Archive -> R.drawable.ic_archive
         ChatRowAction.Unarchive -> R.drawable.ic_unarchive
-        ChatRowAction.Delete -> R.drawable.ic_delete
+        ChatRowAction.Delete -> UiR.drawable.okou_ic_delete
         ChatRowAction.Rename -> R.drawable.ic_edit
         ChatRowAction.MoveProject -> R.drawable.ic_folder_input
         ChatRowAction.Pin -> R.drawable.ic_keep

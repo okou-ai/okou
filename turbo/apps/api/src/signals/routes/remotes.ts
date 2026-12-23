@@ -18,7 +18,7 @@ const overview$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const owner = { orgId: auth.orgId, userId: auth.userId };
   const [hosts, capabilities, paidSlots] = await Promise.all([
-    set(listComputerUseHosts$, owner, signal),
+    set(listComputerUseHosts$, { ...owner, excludeAndroid: true }, signal),
     set(loadOrgPlanCapabilities$, owner.orgId),
     set(loadActivePaidConcurrencySlots$, owner.orgId),
   ]);
@@ -28,6 +28,7 @@ const overview$ = command(async ({ get, set }, signal: AbortSignal) => {
   return {
     status: 200 as const,
     body: {
+      // This overview lists targets for general computer use.
       computerUseHosts: hosts.hosts.map((host) => {
         return {
           id: host.id,

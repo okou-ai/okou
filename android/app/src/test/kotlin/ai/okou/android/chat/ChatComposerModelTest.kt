@@ -31,6 +31,10 @@ import ai.okou.android.settings.DefaultModelRecord
 import ai.okou.android.settings.DefaultModelState
 import ai.okou.android.settings.ModelEffort
 import ai.okou.android.settings.ModelSetting
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.pm.ProviderInfo
+import android.database.Cursor
 import android.net.Uri
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -65,6 +69,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -73,6 +78,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowContentResolver
 
 private val homeTarget = ComposerTarget()
 private val projectTarget = ComposerTarget(projectId = CHAT_PROJECT)
@@ -110,21 +116,6 @@ private fun draftAttachment(
         failure = failure,
     )
 
-private fun ComposerJournalStore.registerAttachment(
-    name: String,
-    content: String = "notes",
-    authority: String = "test-attachment",
-): Uri = registerAttachment(name, content.byteInputStream(), authority)
-
-private fun ComposerJournalStore.registerAttachment(
-    name: String,
-    stream: InputStream,
-    authority: String = "test-attachment",
-): Uri =
-    Uri.parse("content://$authority/$name").also {
-        shadowOf(contentResolver).registerInputStream(it, stream)
-    }
-
 private fun textAttachmentRef(
     filename: String = "ready.txt",
     id: String = "12391eff-72d2-4c18-ac1a-acbb18e471c0",
@@ -156,11 +147,64 @@ private suspend fun ChatComposerModel.sendPreset(target: ComposerTarget = cardTa
         listOf(textDraftPart("Follow the recommendation"))
     }
 
+internal open class StubContentProvider : ContentProvider() {
+    override fun onCreate() = true
+
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?,
+    ): Cursor? = null
+
+    override fun getType(uri: Uri): String? = null
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+
+    override fun update(
+        uri: Uri,
+        values: ContentValues?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+    ) = 0
+}
+
+internal fun failingInputStream(message: String = "The file is unreadable"): InputStream =
+    object : InputStream() {
+        override fun read(): Int = throw IOException(message)
+    }
+
+internal fun ComposerJournalStore.registerAttachment(
+    name: String,
+    content: String = "notes",
+    authority: String = "test-attachment",
+): Uri = registerAttachment(name, content.byteInputStream(), authority)
+
+internal fun ComposerJournalStore.registerAttachment(
+    name: String,
+    stream: InputStream,
+    authority: String = "test-attachment",
+): Uri =
+    Uri.parse("content://$authority/$name").also {
+        shadowOf(contentResolver).registerInputStream(it, stream)
+    }
+
 internal abstract class ChatComposerModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
+    protected val app: TestOkouApplication
+        get() = ApplicationProvider.getApplicationContext()
+
     protected val identity =
         WorkspaceIdentity("https://api.example/", "user-a", "session-a", "org-a")
     protected val existing = ComposerTarget(threadId = CHAT_PERSONAL)
+
+    protected fun registerStubProvider(authority: String, provider: ContentProvider) {
+        provider.attachInfo(app, ProviderInfo().apply { this.authority = authority })
+        ShadowContentResolver.registerProviderInternal(authority, provider)
+    }
 
     // Simulate an immediate picker result through the same draft binding as the system picker.
     protected fun ChatComposerModel.addAttachments(
@@ -432,6 +476,16 @@ internal abstract class ChatComposerModelTestFixture {
             if (settle) advanceUntilIdle() else runCurrent()
         }
 
+    protected fun TestScope.openIdle(
+        create: (Boolean, WorkspaceIdentity) -> ChatComposerModel,
+        target: ComposerTarget = existing,
+        replace: Boolean = false,
+        text: String? = null,
+    ) =
+        openModel(create, target, replace, settle = true).also {
+            if (text != null) it.edit(target, text)
+        }
+
     protected fun TestScope.advance(ms: Long) {
         advanceTimeBy(ms)
         runCurrent()
@@ -453,11 +507,12 @@ internal abstract class ChatComposerModelTestFixture {
         owner: ViewModelStore,
         service: ChatComposerService?,
         store: ComposerJournalStore,
+        authorized: () -> Boolean = { true },
     ): ChatComposerModel =
         ViewModelProvider(
             owner,
             viewModelFactory {
-                initializer { ChatComposerModel(service, store, identity, { true }, {}, {}) }
+                initializer { ChatComposerModel(service, store, identity, authorized, {}, {}) }
             },
         )[ChatComposerModel::class.java]
 
@@ -1172,7 +1227,189 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
+internal class ChatComposerSuggestionDraftTest : ChatComposerModelTestFixture() {
+    @Test
+    fun malformedQuoteLeavesTheDraftAndSuggestionReceiptUntouched() = check { service, _, create ->
+        val original =
+            Json.parseToJsonElement(
+                    """{"draftAttachments":null,"draftUserMessage":{"version":1,"parts":[
+                        {"type":"additional_info","text":"Context"},
+                        {"type":"feedback","quote":"Q","eventId":"$CHAT_EVENT","note":[
+                            {"type":"artifact","artifactId":"$CHAT_PROJECT","titleSnapshot":"Plan"}
+                        ]}
+                    ]}}""",
+                )
+                .jsonObject
+        service.drafts[existingRemote] = original
+        val model = openIdle(create)
+        val result = runCatching {
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, plainDraftDocument("Review"))
+        }
+        advanceUntilIdle()
+
+        assertTrue(result.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+        assertNull(model.entry(cardTarget).suggestionOption)
+        assertEquals(ComposerSync.Unsupported, model.sync())
+        assertEquals(original, service.drafts[existingRemote])
+    }
+
+    @Test
+    fun malformedPresetSourceCannotBecomeAdditionalContext() = checkOpened { service, _, model ->
+        val source = Json.parseToJsonElement("""{"type":"source","kind":"slack"}""").jsonObject
+        val original =
+            plainDraftDocument("Keep", structuredParts = listOf(textDraftPart("Keep"), source))
+        service.drafts[existingRemote] = original
+        val preset =
+            Json.parseToJsonElement(
+                    """{"draftAttachments":null,"draftUserMessage":{"version":1,"parts":[
+                        {"type":"source","kind":"mcp","clientId":" "},
+                        {"type":"artifact","artifactId":"$CHAT_PROJECT","titleSnapshot":"Plan"}
+                    ]}}""",
+                )
+                .jsonObject
+        val result = runCatching {
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, preset)
+        }
+        advanceUntilIdle()
+
+        assertTrue(result.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+        assertNull(model.entry(cardTarget).suggestionOption)
+        assertEquals(original, service.drafts[existingRemote])
+    }
+
+    @Test
+    fun refreshDuringSuggestionUsesTheNewerDraftAndAppliesTheCardOnce() =
+        checkOpened { service, _, model ->
+            val response = service.gate()
+            service.drafts[existingRemote] = plainDraftDocument("First")
+            service.draftRead = { target ->
+                val captured = service.drafts.getValue(target)
+                response.await()
+                captured
+            }
+            val lead = plainDraftDocument("Review")
+            val handoff = async { model.prependSuggestion("card", "preset", CHAT_PERSONAL, lead) }
+            runCurrent()
+            service.drafts[existingRemote] = plainDraftDocument("From Web")
+            model.open(existing)
+            runCurrent()
+            response.complete(Unit)
+            handoff.await()
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, lead)
+            advanceUntilIdle()
+
+            assertEquals("Review\n\nFrom Web", model.entry().text)
+            assertEquals(listOf("Review\n\nFrom Web"), service.saves.map { it.second })
+        }
+
+    @Test
+    fun invalidSuggestionLeavesConcurrentTypingReadyToSave() = checkOpened { service, _, model ->
+        val response = service.gate()
+        service.draftRead = {
+            response.await()
+            plainDraftDocument("Web")
+        }
+        val handoff = async {
+            runCatching {
+                model.prependSuggestion("card", "preset", CHAT_PERSONAL, JsonObject(emptyMap()))
+            }
+        }
+        runCurrent()
+        model.edit(existing, "Keep typing")
+        response.complete(Unit)
+        assertTrue(handoff.await().exceptionOrNull() is ApiFailure.IncompatibleResponse)
+        advanceUntilIdle()
+
+        assertNull(model.entry(cardTarget).suggestionOption)
+        assertEquals("Keep typing", model.entry().text)
+        assertEquals("Keep typing", service.draftText())
+    }
+
+    @Test
+    fun suggestionCombinesAPausedForwardedDraftWithSeparateLocalEdits() =
+        check { service, _, create ->
+            val source =
+                Json.parseToJsonElement(
+                    """{"type":"chat_thread","threadId":"$CHAT_PERSONAL","runId":"$CHAT_EVENT","titleSnapshot":"Original"}""",
+                ) as JsonObject
+            service.drafts[existingRemote] =
+                plainDraftDocument("Web", structuredParts = listOf(textDraftPart("Web"), source))
+            val model = openIdle(create)
+            assertEquals(ComposerSync.Unsupported, model.sync())
+            model.edit(existing, "Local")
+            advanceUntilIdle()
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, plainDraftDocument("Review"))
+            advanceUntilIdle()
+
+            assertEquals(ComposerSync.Saved, model.sync())
+            assertEquals("Review\n\nWeb\n\nLocal", model.entry().text)
+            val saved = service.drafts.getValue(existingRemote)
+            assertEquals(listOf(source), saved.messageParts()!!.filter { it.isMessageSource() })
+            assertEquals(model.entry().text, saved.structuredContent()?.text)
+        }
+
+    @Test
+    fun refreshAfterRejectedSuggestionStillSavesEditsMadeDuringSend() =
+        checkOpened { service, _, model ->
+            val suggestion =
+                Json.parseToJsonElement(
+                    """{"draftUserMessage":{"version":1,"parts":[
+                        {"type":"additional_info","text":"Suggested action"},
+                        {"type":"artifact","artifactId":"$CHAT_EVENT","titleSnapshot":"Plan"}
+                    ]},"draftAttachments":null}""",
+                ) as JsonObject
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, suggestion)
+            advanceUntilIdle()
+            assertEquals(suggestion, service.drafts[existingRemote])
+
+            val response = service.gate()
+            service.write = {
+                response.await()
+                throw httpError(422)
+            }
+            model.send(existing)
+            runCurrent()
+            model.edit(existing, "Next")
+            response.complete(Unit)
+            runCurrent()
+            assertEquals(Disposition.Rejected, model.entry().receipt?.disposition)
+            model.open(existing)
+            advanceUntilIdle()
+
+            assertEquals(ComposerSync.Saved, model.sync())
+            assertEquals("Next", service.draftText())
+            assertEquals(1, service.requests.size)
+        }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
+    @Test
+    fun replacingTheSavingConnectionDoesNotRestoreAnAcceptedMessage() =
+        check { service, _, create ->
+            val remaining = openModel(create)
+            val writer = openModel(create)
+            val receipt = service.gate()
+            service.draftWrite = { target, text ->
+                service.drafts[target] = plainDraftDocument(text)
+                if (text.isNotEmpty()) receipt.await()
+            }
+            writer.edit(existing, "Send once")
+            advance(500)
+            assertEquals("Send once", service.draftText())
+            writer.send(existing)
+            advanceUntilIdle()
+            assertEquals(Disposition.Accepted, writer.entry().receipt?.disposition)
+
+            // Only the writer goes away. The other connection refreshes the same server draft.
+            val _ = create(true, identity)
+            advanceUntilIdle()
+            assertEquals(listOf("Send once", ""), service.saves.map { it.second })
+            assertEquals("", remaining.entry().text)
+            assertEquals("", service.draftText())
+        }
+
     @Test
     fun replacingAnOversizedAttachmentPreservesItsSlotAndUploadedSibling() =
         check { service, store, create ->
@@ -1268,25 +1505,37 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
     }
 
     @Test
-    fun projectPickerKeepsTheHomeFollowUpTogetherDuringMetadataRead() {
-        val gate = StorageGate()
-        check(storageDispatcher = gate::wrap) { service, store, create ->
-            val (model, receipt, id, thread) =
-                startHeldFirstInput(service, create, homeTarget, "With file", projectTarget)
-            val uri = store.registerAttachment("notes.txt")
-            val selection = model.draftInputFor(projectTarget)
-            gate.holdingNextRead(start = { model.addAttachments(selection, listOf(uri)) }) {
-                receipt.complete(Unit)
-                runCurrent()
-                model.acknowledge(id)
-                assertEquals("With file", model.entry(projectTarget).text)
-                assertFalse(model.canSend(projectTarget))
-                assertTrue(model.entry(thread).text.isEmpty())
+    fun fileReadFollowsOrKeepsTheFollowUpDependingOnWhereThePickerStarted() {
+        fun verify(
+            initial: ComposerTarget,
+            openNext: ComposerTarget?,
+            keepsInPicker: Boolean,
+        ) {
+            val gate = StorageGate()
+            check(storageDispatcher = gate::wrap) { service, store, create ->
+                val (model, receipt, id, thread) =
+                    startHeldFirstInput(service, create, initial, "With file", openNext)
+                val uri = store.registerAttachment("notes.txt")
+                val selection = model.draftInputFor(projectTarget)
+                val owner = if (keepsInPicker) projectTarget else thread
+                val other = if (keepsInPicker) thread else projectTarget
+                gate.holdingNextRead(start = { model.addAttachments(selection, listOf(uri)) }) {
+                    receipt.complete(Unit)
+                    runCurrent()
+                    model.acknowledge(id)
+                    if (!keepsInPicker) model.edit(projectTarget, "Unrelated")
+                    assertEquals("With file", model.entry(owner).text)
+                    assertFalse(model.canSend(owner))
+                    if (keepsInPicker) assertTrue(model.entry(other).text.isEmpty())
+                    else assertTrue(model.canSend(other))
+                }
+                val ready = model.uiState.first { it.canSend(owner) }
+                assertEquals("notes.txt", ready.attachments(owner).single().filename)
+                assertTrue(ready.attachments(other).isEmpty())
             }
-            val ready = model.uiState.first { it.canSend(projectTarget) }
-            assertEquals("notes.txt", ready.attachments(projectTarget).single().filename)
-            assertTrue(ready.attachments(thread).isEmpty())
         }
+        verify(initial = homeTarget, openNext = projectTarget, keepsInPicker = true)
+        verify(initial = projectTarget, openNext = null, keepsInPicker = false)
     }
 
     @Test
@@ -1322,29 +1571,6 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             assertEquals(followUp, model.entry(thread).text)
             assertTrue(model.entry(projectTarget).text.isEmpty())
         }
-
-    @Test
-    fun fileReadFollowsTheFirstMessageAndOnlyBlocksItsOwnDraft() {
-        val gate = StorageGate()
-        check(storageDispatcher = gate::wrap) { service, store, create ->
-            val (model, receipt, id, thread) =
-                startHeldFirstInput(service, create, projectTarget, "With file")
-            val selection = model.draftInputFor(projectTarget)
-            val uri = store.registerAttachment("notes.txt")
-            gate.holdingNextRead(start = { model.addAttachments(selection, listOf(uri)) }) {
-                receipt.complete(Unit)
-                runCurrent()
-                model.acknowledge(id)
-                model.edit(projectTarget, "Unrelated")
-                assertEquals("With file", model.entry(thread).text)
-                assertFalse(model.canSend(thread))
-                assertTrue(model.canSend(projectTarget))
-            }
-            val ready = model.uiState.first { it.canSend(thread) }
-            assertEquals("notes.txt", ready.attachments(thread).single().filename)
-            assertTrue(ready.attachments(projectTarget).isEmpty())
-        }
-    }
 
     @Test
     fun successivePickerResultsKeepTheirOrderWhenMetadataCompletesOutOfOrder() {
@@ -1394,9 +1620,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             val selection =
                 store.registerAttachment(
                     "file.txt",
-                    object : InputStream() {
-                        override fun read(): Int = throw IOException("The file is unreadable")
-                    },
+                    failingInputStream(),
                     authority = "unavailable-test-document",
                 )
             model.addAttachments(existing.key, existing.key, listOf(selection))
@@ -1771,6 +1995,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
     @Test
     fun interruptedFirstInputRestoresItsOriginalRequestAfterOwnerReplacement() =
         check { service, _, create ->
+            service.drafts[workspaceDraft] = plainDraftDocument("first prompt")
             var model = openModel(create, projectTarget)
             service.firstWrite = { throw networkError("lost first input response") }
             sendToNewProject(model, projectTarget, "first prompt", "Interview notes")
@@ -1780,6 +2005,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             model = openModel(create, projectTarget, replace = true)
             assertEquals(listOf(request, request), service.firstInputs)
             assertEquals(request.clientThreadId, model.entry(projectTarget).createdThreadId)
+            assertEquals("", service.draftText(workspaceDraft))
         }
 
     @Test

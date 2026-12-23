@@ -9,8 +9,8 @@ data class NativeAccount(
     val userId: String,
     val email: String,
     val name: String? = null,
-    /** The photo the person uploaded; null while the account only has a generated picture. */
-    val uploadedImageUrl: String? = null,
+    /** The account's picture as Web shows it: the uploaded photo, else the one Clerk generates. */
+    val imageUrl: String? = null,
     val firstName: String? = null,
 )
 
@@ -120,7 +120,8 @@ interface Authentication {
         return renewToken(current)
     }
 
-    suspend fun signOut()
+    /** End the confirmed sign-in only, even if another account is available on this device. */
+    suspend fun signOut(expected: NativeSession)
 }
 
 private fun Authentication.matchingActiveSession(

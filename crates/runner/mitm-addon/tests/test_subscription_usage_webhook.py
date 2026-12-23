@@ -118,10 +118,13 @@ async def _run_and_capture(
     stream_chunks: list[bytes] | None = None,
     confirm_auth: bool = True,
     release_before_finalize: bool = False,
+    forwarded_headers: dict[str, str] | None = None,
 ) -> list[tuple[str, str, dict[str, object]]]:
     sent: list[tuple[str, str, dict[str, object]]] = []
 
     async def fake_send(request, body: bytes, _progress):
+        if forwarded_headers is not None:
+            forwarded_headers.update((k.lower(), v) for k, v in request.header_items())
         sent.append(
             (
                 request.full_url,
@@ -192,7 +195,23 @@ async def test_forwards_compact_json_response_body_with_firewall_token() -> None
     assert body["responseBody"] == json.dumps(payload, separators=(",", ":"))
 
 
-async def test_claude_usage_only_forwards_bound_successful_oauth_reads() -> None:
+async def test_codex_credit_details_only_forward_the_exact_read() -> None:
+    url = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
+    payload = b'{"credits":[{"status":"available","expires_at":"2030-01-01T00:00:00Z"}]}'
+    sent = await _run_and_capture(_make_flow(url=url, content=payload))
+    assert len(sent) == 1
+    assert sent[0][2]["accountId"] == ACCOUNT_ID
+    assert sent[0][2]["endpoint"] == "codex_reset_credits"
+    assert sent[0][2]["responseBody"] == payload.decode()
+    for flow in (
+        _make_flow(url=url, method="POST"),
+        _make_flow(url=f"{url}/consume"),
+        _make_flow(url=url, status_code=401),
+    ):
+        assert await _run_and_capture(flow) == []
+
+
+async def test_claude_usage_only_forwards_bound_oauth_reads() -> None:
     firewall = "model-provider:claude-code-oauth-usage"
     provider = "claude-code-oauth-token"
     secret = "CLAUDE_CODE_OAUTH_TOKEN"
@@ -352,6 +371,25 @@ async def test_codex_quota_text_error_logs_only_the_http_error(tmp_path, status)
         assert "responseBody" not in body
     else:
         assert sent == []
+
+
+async def test_forwards_only_the_retry_deadline_for_bound_429_responses() -> None:
+    headers = {"Retry-After": "1800", "Set-Cookie": "not-for-the-api"}
+    forwarded: dict[str, str] = {}
+    [(_, _, body)] = await _run_and_capture(
+        _make_flow(status_code=429, headers=headers, content=b'{"error":"private"}'),
+        forwarded_headers=forwarded,
+    )
+    assert body["httpStatus"] == 429
+    assert "responseBody" not in body
+    assert forwarded["x-upstream-retry-after"] == "1800"
+    assert "set-cookie" not in forwarded
+    assert not await _run_and_capture(
+        _make_flow(status_code=429, headers=headers), confirm_auth=False
+    )
+    assert not await _run_and_capture(
+        _make_flow(status_code=429, headers={"Retry-After": "9" * 129})
+    )
 
 
 async def test_forwards_401_without_body_and_rejects_non_object_or_invalid_json() -> None:

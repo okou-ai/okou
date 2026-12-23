@@ -10,6 +10,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 
 /**
  * Okou's semantic colors for one appearance: the Web roles ([tokens]) plus the few native roles iOS
@@ -69,17 +70,29 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
         tokens.stateSelected.compositeOver(if (dark) groupedRow else groupedBackground)
 
     /**
-     * A neutral control that stands on its own over a page (iOS `OkouGlassControl`): the `card`
-     * surface, white by day and one step above the page at night, inside a one-dp
-     * [floatingControlEdge]. No fill can clear every ground by itself (white is 1.05:1 on the
-     * sidebar's ground), so the edge carries the shape: `control-border` by day, since `border` is
-     * only 1.21:1 on the grouped ground, and `border` at night. Both keep at least 1.35:1 on the
-     * page, the sidebar and the grouped ground. These stay neutral under every color theme, like
-     * the grounds they stand on.
+     * A neutral control that stands on its own over a page (iOS `OkouGlassControl`): one opaque
+     * tonal fill between `gray-200` and `gray-300` (`gray-300` at night), with no outline and no
+     * shadow. It is dark enough to read as a shape on the white page, the sidebar's warm ground and
+     * the cooler grouped ground, so nothing needs a line around it. It stays neutral under every
+     * color theme, like the grounds it stands on.
      */
-    val floatingControl: Color = tokens.card
-    val floatingControlEdge: Color = if (dark) tokens.border else tokens.controlBorder
-    val floatingControlPressed: Color = tokens.statePressed.compositeOver(tokens.card)
+    val floatingControl: Color =
+        if (dark) tokens.gray300 else lerp(tokens.gray200, tokens.gray300, 0.35f)
+    val floatingControlPressed: Color =
+        if (dark) tokens.gray400 else tokens.statePressed.compositeOver(floatingControl)
+
+    /** The composer: a larger area than a button, so a step lighter than [floatingControl]. */
+    val composerFill: Color = tokens.gray200
+
+    /** A card on the page canvas; its own controls ([tonalFill]) still read a step darker on it. */
+    val cardFill: Color = tokens.gray200.copy(alpha = 0.6f).compositeOver(tokens.background)
+
+    /**
+     * A secondary button, a field and a track inside content. A state layer rather than a colour,
+     * so one recipe reads on the page, a card, a sheet and a grouped row.
+     */
+    val tonalFill: Color = tokens.statePressed
+    val fieldFill: Color = tokens.stateSelectedHover
 
     /** Swipe-action fills carry a white glyph in both appearances; delete is iOS 26 `systemRed`. */
     val swipeNeutral: Color = tokens.brandDarkGray
@@ -107,8 +120,8 @@ val LocalOkouColors = staticCompositionLocalOf { OkouLightColors }
  * no tonal tint. Amber is not a Material role: as on iOS it is kept for a filled primary commit
  * ([OkouColors.primaryAction]), so it never has to carry text or a focus edge on white, where it
  * cannot reach the 4.5:1 contrast Material's `primary` needs. For the same reason the field
- * `outline` is the first gray that keeps 3:1 on the page; the Web's lighter control border stays on
- * outlined buttons, whose label identifies them.
+ * `outline` is the first gray that keeps 3:1 on the page; neutral buttons and cards take a tonal
+ * fill instead of a border.
  */
 private fun materialScheme(t: OkouColorTokens, dark: Boolean, okou: OkouColors): ColorScheme {
     val errorContainer = t.destructive.copy(alpha = 0.12f).compositeOver(t.background)
@@ -148,7 +161,8 @@ private fun materialScheme(t: OkouColorTokens, dark: Boolean, okou: OkouColors):
             surfaceDim = t.gray0,
             surfaceContainerLowest = t.gray0,
             surfaceContainerLow = t.card,
-            surfaceContainer = t.popover,
+            // Menus: a step above the page and the list, since a shadow does not show at night.
+            surfaceContainer = t.gray200,
             surfaceContainerHigh = t.popover,
             surfaceContainerHighest = t.gray200,
             primaryFixed = t.primary100,

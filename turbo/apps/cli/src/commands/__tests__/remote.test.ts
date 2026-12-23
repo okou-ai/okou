@@ -63,6 +63,141 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("reports the real kinds of legacy and direct Run directory entries", async () => {
+  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  const hosts = [
+    { kind: "desktop", hostKind: "standalone", sshDependencyIds: [] },
+    { kind: "standalone" },
+    { kind: "android" },
+    { kind: "desktop" },
+  ].map((entry, index) => {
+    const id = `d0000000-0000-4000-8000-00000000000${index}`;
+    const displayName = `Device ${index}`;
+    return {
+      id,
+      displayName,
+      accessAllowed: false,
+      accessExpiresAt: null,
+      connections: [{ id, displayName, lastSeenAt: null, ...entry }],
+    };
+  });
+  server.use(
+    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+      return HttpResponse.json({ chatThreadId, devices: hosts });
+    }),
+  );
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  await createRemoteCommand().parseAsync(["list", "--json"], { from: "user" });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toMatchObject({
+    connections: [
+      { kind: "standalone" },
+      { kind: "standalone" },
+      { kind: "android" },
+      { kind: "desktop" },
+    ],
+  });
+  await createRemoteCommand().parseAsync(["show", hosts[0]!.id], {
+    from: "user",
+  });
+  expect(log.mock.lastCall?.[0]).toContain("standalone: Device 0");
+
+  const node = hosts[1]!;
+  await createRemoteCommand().parseAsync(["list"], { from: "user" });
+  expect(log.mock.calls.flat().join("\n")).toContain(
+    `standalone: ${node.displayName} (${node.id})`,
+  );
+  await createRemoteCommand().parseAsync(["show", node.id, "--json"], {
+    from: "user",
+  });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toMatchObject({
+    id: node.id,
+    kind: "standalone",
+  });
+});
+
+it("shows a phone alongside computers with standard Control and Network services in a Run directory", async () => {
+  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
+  const id = "c0000000-0000-4000-8000-000000000004";
+  const displayName = "Pixel";
+  const phone = {
+    id,
+    displayName,
+    accessAllowed: false,
+    accessExpiresAt: null,
+    supportsTunnelV3: true,
+    serviceSessions: true,
+    services: [
+      { service: "exec", action: "ask", expiresAt: null },
+      { service: "fs", action: "ask", expiresAt: null },
+      { service: "forward", action: "ask", expiresAt: null },
+    ],
+    connections: [
+      {
+        id,
+        displayName,
+        kind: "desktop",
+        hostKind: "android",
+        lastSeenAt: null,
+        sshDependencyIds: [],
+      },
+    ],
+  };
+  server.use(
+    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+      return HttpResponse.json({ chatThreadId, devices: [...devices, phone] });
+    }),
+  );
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  await remoteCommand.parseAsync(["list", "--json"], { from: "user" });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({
+    connections: [
+      ...connections,
+      {
+        id,
+        displayName,
+        lastSeenAt: null,
+        kind: "android",
+        supportsTunnelV3: true,
+        serviceSessions: true,
+        services: [
+          { service: "control", action: "ask", expiresAt: null },
+          { service: "network", action: "ask", expiresAt: null },
+        ],
+      },
+    ],
+  });
+  await createRemoteCommand().parseAsync(["show", id], { from: "user" });
+  expect(log.mock.lastCall?.[0]).toContain("android: Pixel");
+  expect(log.mock.lastCall?.[0]).toContain("control=ask, network=ask");
+
+  await createRemoteCommand().parseAsync(
+    [
+      "request-access",
+      id,
+      "--reason",
+      "Run checks on phone",
+      "--callback-prompt",
+      "Continue after approval",
+      "--json",
+    ],
+    { from: "user" },
+  );
+  const approval = JSON.parse(String(log.mock.lastCall?.[0])) as {
+    connectionId: string;
+    displayName: string;
+    authorizationUrl: string;
+  };
+  expect(approval.connectionId).toBe(id);
+  expect(approval.displayName).toBe(displayName);
+  const approvalUrl = new URL(approval.authorizationUrl);
+  expect(approvalUrl.pathname).toBe(`/chats/${chatThreadId}`);
+  expect(approvalUrl.searchParams.get("remoteConnectionApproval")).toBe(id);
+  expect(approvalUrl.searchParams.get("remoteService")).toBe("control");
+});
+
 it("prints exact connection IDs and builds a Chat-scoped approval link from the Run directory", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
@@ -193,7 +328,7 @@ it("shows publish in remote help only for Runs with Sandbox publication", () => 
   }
 });
 
-it("limits Thread pipes to exact authorized loopback and agent targets", async () => {
+it("limits Thread pipes to loopback TCP and separately authorized agent services", async () => {
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   const threadId = "a0000000-0000-4000-8000-000000000002";
   const requests: unknown[] = [];
@@ -215,27 +350,17 @@ it("limits Thread pipes to exact authorized loopback and agent targets", async (
   });
   for (const [capabilities, args] of [
     [[], []],
-    [["sandbox-node:publish"], ["--service", "svc:agent"]],
-    [["chat-event:write"], ["--service", "svc:agent"]],
+    [[], ["--service", "svc:agent"]],
     [["sandbox-node:publish"], ["--remote-host", "example.com"]],
     [
-      ["sandbox-node:publish", "chat-event:write"],
+      ["sandbox-node:publish"],
       ["--service", "svc:agent", "--remote-port", "3000"],
     ],
     [["sandbox-node:publish"], ["--connection-id", desktopConnectionId]],
     [["sandbox-node:publish"], ["--remote-port", "3000"]],
-    [
-      ["sandbox-node:publish", "chat-event:write"],
-      ["--service", "svc:network"],
-    ],
-    [
-      ["sandbox-node:publish", "chat-event:write"],
-      ["--service", "svc:agent:context"],
-    ],
-    [
-      ["sandbox-node:publish", "chat-event:write"],
-      ["--service", "svc:agent"],
-    ],
+    [["sandbox-node:publish"], ["--service", "svc:network"]],
+    [["sandbox-node:publish"], ["--service", "svc:agent:context"]],
+    [["sandbox-node:publish"], ["--service", "svc:agent"]],
   ] as const) {
     const payload = Buffer.from(
       JSON.stringify({ runId: chatThreadId, scope: "okou", capabilities }),
@@ -249,7 +374,7 @@ it("limits Thread pipes to exact authorized loopback and agent targets", async (
     ).rejects.toThrow("process.exit called");
   }
   expect(requests).toEqual([
-    { threadId, target: "tcp://127.0.0.1:3000" },
+    { threadId, target: "svc:network" },
     { threadId, target: "svc:agent:context" },
     { threadId, target: "svc:agent" },
   ]);

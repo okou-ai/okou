@@ -6,10 +6,9 @@ import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/pr
 import { onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { feedRoutes } from "../feed";
 import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
 import { proactiveSuggestionsRoutes } from "../proactive-preferences";
@@ -74,7 +73,6 @@ async function launchPrimaryRun(actor: ApiTestUser) {
       { authorization: `Bearer ${active.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
   });
 
   await chat.requestSendEvent(
@@ -104,11 +102,46 @@ async function launchPrimaryRun(actor: ApiTestUser) {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
       settled = true;
     },
   };
 }
+
+test("rejects invalid Morning Brief updates without changing the saved preference", async () => {
+  const bdd = createBddApi(context);
+  const actor = bdd.user();
+  await bdd.updateUserTimezone(actor, "UTC");
+  const headers = sessionHeaders(actor);
+  const brief = setupApp({ context, routes: morningBriefPreferenceRoutes })(
+    morningBriefPreferenceContract,
+  );
+  const request = setupRawAppRequest({
+    context,
+    routes: morningBriefPreferenceRoutes,
+  });
+  const saved = await accept(
+    brief.update({ headers, body: { enabled: true } }),
+    [200],
+  );
+  expect(saved.body).toStrictEqual({
+    enabled: true,
+    status: "enabled",
+    unavailableReason: null,
+  });
+
+  for (const body of ["{", "{}", '{"enabled":1}', '{"enabled":"yes"}']) {
+    const result = await request(morningBriefPreferenceContract.update.path, {
+      method: "PUT",
+      headers: { ...headers, "content-type": "application/json" },
+      body,
+    });
+    expect(result.status).toBe(400);
+    expect(result.body).toMatchObject({ error: { code: "BAD_REQUEST" } });
+  }
+
+  const current = await accept(brief.get({ headers }), [200]);
+  expect(current.body).toStrictEqual(saved.body);
+});
 
 describe("Built-in proactive preferences for a primary Run", () => {
   it(

@@ -21,23 +21,16 @@ import {
 import {
   accessibleTemplatePreviewAssets,
   deleteOwnedPresentationTemplate$,
-  publishTemplateCatalogChangedSafely,
+  publishTemplateCatalogChangedSafely$,
   resolveCatalogPreviewAssets$,
   templatePreviewAssetsForRow,
-  templateReadAuth,
+  templateAuth,
   visiblePresentationTemplatesWhere,
-  templateWriteAuth,
   updateOwnedPresentationTemplateMetadata$,
 } from "../services/template-package.service";
 import type { RouteEntry } from "../route-entry";
 
 /** Publishing is done by the analysis run, not by the browser session. */
-const templatePublishAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "presentation-template:write",
-} as const;
-
 function templateNotFound(templateId: string) {
   return notFound(`Presentation template not found: ${templateId}`);
 }
@@ -101,7 +94,11 @@ const presentationTemplateSummaryResponse$ = command(
       })[0],
     );
     signal.throwIfAborted();
-    await publishTemplateCatalogChangedSafely(args.workspaceVisible, auth);
+    await set(
+      publishTemplateCatalogChangedSafely$,
+      args.workspaceVisible,
+      auth,
+    );
     signal.throwIfAborted();
     return {
       status: 200 as const,
@@ -275,7 +272,8 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!deleted) {
     return templateNotFound(params.templateId);
   }
-  await publishTemplateCatalogChangedSafely(
+  await set(
+    publishTemplateCatalogChangedSafely$,
     deleted.visibility === "public",
     auth,
   );
@@ -286,26 +284,26 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 export const presentationTemplatesRoutes: readonly RouteEntry[] = [
   {
     route: presentationTemplatesContract.publish,
-    handler: authRoute(templatePublishAuth, publishInner$),
+    handler: authRoute(templateAuth, publishInner$),
   },
   {
     route: presentationTemplatesContract.list,
-    handler: authRoute(templateReadAuth, listInner$),
+    handler: authRoute(templateAuth, listInner$),
   },
   {
     route: presentationTemplatesContract.get,
-    handler: authRoute(templateReadAuth, getInner$),
+    handler: authRoute(templateAuth, getInner$),
   },
   {
     route: presentationTemplatesContract.resolvePreviewUrls,
-    handler: authRoute(templateReadAuth, resolvePreviewUrlsInner$),
+    handler: authRoute(templateAuth, resolvePreviewUrlsInner$),
   },
   {
     route: presentationTemplatesContract.update,
-    handler: authRoute(templateWriteAuth, updateInner$),
+    handler: authRoute(templateAuth, updateInner$),
   },
   {
     route: presentationTemplatesContract.delete,
-    handler: authRoute(templateWriteAuth, deleteInner$),
+    handler: authRoute(templateAuth, deleteInner$),
   },
 ];

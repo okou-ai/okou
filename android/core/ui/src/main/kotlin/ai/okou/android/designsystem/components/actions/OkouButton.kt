@@ -10,7 +10,6 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.InteractionSource
@@ -24,9 +23,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,10 +48,10 @@ import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.flow.Flow
 
 /**
- * The theming of Material's Button, OutlinedButton and TextButton for iOS `OkouButtonStyle`: amber
- * with an ink label for the primary commit, the Web's outline button (a gray-400 hairline around an
- * ink label), and an ink text action. Material keeps its ripple, focus ring and touch target; Okou
- * sets the colors, shape, type, heights and paddings. Buttons are flat: no elevation.
+ * The theming of Material's Button, FilledTonalButton and TextButton for iOS `OkouButtonStyle`:
+ * amber with an ink label for the primary commit, a neutral tonal fill under an ink label for the
+ * rest, and an ink text action. Material keeps its ripple, focus ring and touch target; Okou sets
+ * the colors, shape, type, heights and paddings. Buttons are flat: no elevation.
  */
 object OkouButtonDefaults {
     /** iOS `OkouControl.largeHeight`: a page's one full-width action. */
@@ -106,27 +105,22 @@ object OkouButtonDefaults {
     private fun label(destructive: Boolean): Color =
         if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
 
-    /** A destructive action keeps the outline and turns its label red (Remove, Delete). */
+    /**
+     * The secondary button: iOS outlines it, Android fills it with the neutral
+     * [OkouColors.tonalFill] and draws no line. A destructive one keeps the fill and turns its
+     * label red (Remove, Delete).
+     */
     @Composable
-    fun outlineColors(
-        destructive: Boolean = false,
-        containerColor: Color = LocalOkouColors.current.tokens.background,
-    ): ButtonColors {
+    fun tonalColors(destructive: Boolean = false): ButtonColors {
         val label = label(destructive)
+        val container = LocalOkouColors.current.tonalFill
         return ButtonColors(
-            containerColor = containerColor,
+            containerColor = container,
             contentColor = label,
-            disabledContainerColor = containerColor,
+            disabledContainerColor = container.copy(alpha = container.alpha * DisabledAlpha),
             disabledContentColor = label.copy(alpha = DisabledAlpha),
         )
     }
-
-    @Composable
-    fun outlineBorder(
-        enabled: Boolean,
-        color: Color = LocalOkouColors.current.tokens.gray400,
-    ): BorderStroke =
-        BorderStroke(OkouSpace.hairline, if (enabled) color else color.copy(alpha = DisabledAlpha))
 
     @Composable
     fun textColors(destructive: Boolean = false): ButtonColors {
@@ -142,7 +136,7 @@ object OkouButtonDefaults {
 
 internal enum class OkouButtonKind {
     Primary,
-    Outline,
+    Tonal,
     Text,
 }
 
@@ -181,8 +175,6 @@ internal fun OkouButtonFrame(
     destructive: Boolean,
     isCompact: Boolean,
     shape: Shape,
-    outlineContainer: Color,
-    outlineEdge: Color,
     contentPadding: PaddingValues,
     minHeight: Dp = if (isCompact) OkouButtonDefaults.CompactHeight else OkouButtonDefaults.Height,
     textStyle: TextStyle = OkouButtonDefaults.textStyle(isCompact),
@@ -195,8 +187,7 @@ internal fun OkouButtonFrame(
     val colors =
         when (kind) {
             OkouButtonKind.Primary -> OkouButtonDefaults.primaryColors()
-            OkouButtonKind.Outline ->
-                OkouButtonDefaults.outlineColors(destructive, outlineContainer)
+            OkouButtonKind.Tonal -> OkouButtonDefaults.tonalColors(destructive)
             OkouButtonKind.Text -> OkouButtonDefaults.textColors(destructive)
         }
     // A pending write stays enabled for Material, so it keeps keyboard focus, but it is drawn and
@@ -213,7 +204,7 @@ internal fun OkouButtonFrame(
     val pressedContainer =
         when (kind) {
             OkouButtonKind.Primary -> okou.primaryActionPressed
-            OkouButtonKind.Outline -> okou.tokens.statePressed.compositeOver(colors.containerColor)
+            OkouButtonKind.Tonal -> okou.tokens.statePressed.compositeOver(colors.containerColor)
             OkouButtonKind.Text -> colors.containerColor
         }
     val frameColors =
@@ -255,14 +246,14 @@ internal fun OkouButtonFrame(
                     interactionSource = interactions,
                     content = label,
                 )
-            OkouButtonKind.Outline ->
-                OutlinedButton(
+            OkouButtonKind.Tonal ->
+                FilledTonalButton(
                     onClick = activate,
                     modifier = frameModifier,
                     enabled = materialEnabled,
                     shape = shape,
                     colors = frameColors,
-                    border = OkouButtonDefaults.outlineBorder(active, outlineEdge),
+                    elevation = null,
                     contentPadding = contentPadding,
                     interactionSource = interactions,
                     content = label,

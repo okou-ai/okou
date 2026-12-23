@@ -11,8 +11,6 @@
     <string name="chat_search_all_types">Search all types</string>
     <string name="chat_search_unavailable">Some search results are temporarily unavailable.</string>
     <string name="chat_search_message_unavailable">This message is no longer available.</string>
-    <string name="chat_search_preview_scope">Search results</string>
-    <string name="chat_search_close_artifact_preview">Close artifact preview</string>
     <string name="chat_search_short">Search</string>
     <string name="chat_search_saved_chats">Couldn’t refresh. Showing the last loaded chats.</string>
     <string name="chat_search_messages_failed">Couldn’t search messages</string>
@@ -25,6 +23,7 @@
     <string name="chat_search_count_at_least">At least %1$s results</string>
     <string name="chat_search_computers">Computers</string>
     <string name="chat_search_computer_match">Computer</string>
+    <string name="chat_search_android_match" translatable="false">Android</string>
     <string name="chat_search_messages_loading">Searching messages…</string>
     <string name="chat_search_messages_blank">Find a message by any word in it.</string>
     <string name="chat_search_no_results_messages">Recent messages may take time to appear in search.</string>

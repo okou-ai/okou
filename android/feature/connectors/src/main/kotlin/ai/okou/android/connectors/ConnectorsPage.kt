@@ -27,6 +27,7 @@ import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
 import ai.okou.android.designsystem.components.listsandrows.okouRowClickable
 import ai.okou.android.designsystem.components.statusandfeedback.OkouAttentionLabel
+import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
@@ -39,6 +40,7 @@ import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.ConnectorDirectoryScope
@@ -48,7 +50,6 @@ import ai.okou.android.workspaceSearchEmptyBottomPadding
 import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -251,6 +252,7 @@ fun ConnectorDetailHost(
     normalizeCustomIcon: (suspend (Uri) -> CustomConnectorIconResult)? = null,
     onDeleted: () -> Unit = onBack,
 ) {
+    val inputMode = LocalInputModeManager.current
     val interactive = LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()
     SideEffect {
@@ -398,7 +400,7 @@ fun ConnectorDetailHost(
                 if (!permissionsOpen && restorePermissionsFocus && detailResolved) {
                     if (showsEntry) {
                         withFrameNanos {}
-                        permissionsFocus.requestFocus()
+                        permissionsFocus.restoreFocusIfKeyboard(inputMode)
                     }
                     restorePermissionsFocus = false
                 }
@@ -412,7 +414,7 @@ fun ConnectorDetailHost(
                 if (!showingCustomEditor && restoreMoreFocusFromEdit && detailResolved) {
                     if (showsMoreAfterEdit) {
                         withFrameNanos {}
-                        moreFocus.requestFocus()
+                        moreFocus.restoreFocusIfKeyboard(inputMode)
                     }
                     restoreMoreFocusFromEdit = false
                 }
@@ -439,13 +441,15 @@ fun ConnectorDetailHost(
             ) { page ->
                 when (page) {
                     ConnectorDetailSubpage.Permissions -> {
+                        // Discard clears the draft before the slide ends. Access loss still wins.
+                        val showLive = showingPermissions || !current.canEditPermissions
                         val displayedTime = retainLivePageContent(showingPermissions, now)
                         ConnectorPermissionsScreen(
                             model,
-                            current,
+                            retainLivePageContent(showLive, current),
                             actionsEnabled,
                             now = checkNotNull(displayedTime),
-                            canApply = canApply,
+                            canApply = retainLivePageContent(showLive, canApply),
                             onClose = ::closePermissions,
                             pendingExit = pendingPermissionExit,
                             onDismissPendingExit = dismissPermissionExit,
@@ -773,15 +777,12 @@ fun ConnectorCatalogBody(
             if (inputMode.inputMode == InputMode.Keyboard) {
                 position.scrollToItem(0)
                 withFrameNanos {}
-                createCustomFocus.requestFocus()
             }
-            onCreateCustomFocusRestored()
+            createCustomFocus.restoreFocusIfKeyboard(inputMode)
         } else {
-            if (inputMode.inputMode == InputMode.Keyboard) {
-                fallbackFocus.requestFocus()
-            }
-            onCreateCustomFocusRestored()
+            fallbackFocus.restoreFocusIfKeyboard(inputMode)
         }
+        onCreateCustomFocusRestored()
     }
     val headerRow: (@Composable () -> Unit)? = createAction?.let { create ->
         {
@@ -908,7 +909,7 @@ fun ConnectorCatalogBody(
                                     action = R.string.connector_clear_category,
                                 ) {
                                     setCategory(null)
-                                    filterFocus.requestFocus()
+                                    filterFocus.restoreFocusIfKeyboard(inputMode)
                                 }
                             customOnly ->
                                 ConnectorDirectoryEmpty(
@@ -917,7 +918,7 @@ fun ConnectorCatalogBody(
                                     action = R.string.connector_discover_action,
                                 ) {
                                     setScope(ConnectorDirectoryScope.All)
-                                    filterFocus.requestFocus()
+                                    filterFocus.restoreFocusIfKeyboard(inputMode)
                                 }
                             connectedOnly ->
                                 ConnectorDirectoryEmpty(
@@ -926,7 +927,7 @@ fun ConnectorCatalogBody(
                                     action = R.string.connector_discover_action,
                                 ) {
                                     setScope(ConnectorDirectoryScope.All)
-                                    filterFocus.requestFocus()
+                                    filterFocus.restoreFocusIfKeyboard(inputMode)
                                 }
                             else ->
                                 ConnectorDirectoryEmpty(
@@ -1211,7 +1212,7 @@ fun ConnectorFilterButton(
     val filterStateLabel =
         when {
             scope == ConnectorDirectoryScope.Connected && categoryLabel != null ->
-                stringResource(UiR.string.artifact_metadata, connectedOnlyLabel, categoryLabel)
+                stringResource(UiR.string.okou_metadata, connectedOnlyLabel, categoryLabel)
             scope == ConnectorDirectoryScope.Connected -> connectedOnlyLabel
             scope == ConnectorDirectoryScope.Custom -> customLabel
             categoryLabel != null -> categoryLabel
@@ -1333,7 +1334,7 @@ fun customConnectorSubtitle(entry: ConnectorEntry): String? {
         } else {
             primary
         }
-    return stringResource(UiR.string.artifact_metadata, kindLabel, targetText)
+    return stringResource(UiR.string.okou_metadata, kindLabel, targetText)
 }
 
 internal fun formatCustomTargetDisplay(raw: String): String =
@@ -1475,9 +1476,9 @@ private fun ConnectorDirectoryEmpty(
 }
 
 /**
- * An in-flow status line, iOS `OkouBanner`: a hairline card at the chat corner around one sentence.
- * A status is supporting text; [error] is only for a change the reader started that failed, never
- * for a failed read.
+ * An in-flow status line, iOS `OkouBanner`: a `tonalFill` card at the chat corner around one
+ * sentence. A status is supporting text; [error] is only for a change the reader started that
+ * failed, never for a failed read.
  */
 @Composable
 internal fun ConnectorStatusBanner(message: Int, error: Boolean = false) {
@@ -1485,11 +1486,7 @@ internal fun ConnectorStatusBanner(message: Int, error: Boolean = false) {
         stringResource(message),
         Modifier.fillMaxWidth()
             .padding(bottom = OkouSpace.sm, top = OkouSpace.xs)
-            .border(
-                OkouSpace.hairline,
-                MaterialTheme.colorScheme.outlineVariant,
-                RoundedCornerShape(OkouRadius.chat),
-            )
+            .background(LocalOkouColors.current.tonalFill, RoundedCornerShape(OkouRadius.chat))
             .padding(horizontal = OkouSpace.md, vertical = OkouSpace.sm)
             .semantics { liveRegion = LiveRegionMode.Polite },
         color =
@@ -1536,9 +1533,11 @@ internal fun connectorCategory(category: String, full: Boolean = false): String 
     return stringResource(if (full) long else short)
 }
 
+private fun oneName(name: Int) = name to name
+
 private val connectorCategoryNames: Map<String, Pair<Int, Int>> =
     mapOf(
-        "ai" to (R.string.connector_category_ai to R.string.connector_category_ai),
+        "ai" to oneName(R.string.connector_category_ai),
         "ai-agent-apps" to
             (R.string.connector_category_agents to R.string.connector_category_agents_full),
         "ai-general-models" to
@@ -1547,8 +1546,7 @@ private val connectorCategoryNames: Map<String, Pair<Int, Int>> =
             (R.string.connector_category_media to R.string.connector_category_media_full),
         "ai-memory-tracing-eval" to
             (R.string.connector_category_memory to R.string.connector_category_memory_full),
-        "ai-voice-audio" to
-            (R.string.connector_category_voice to R.string.connector_category_voice),
+        "ai-voice-audio" to oneName(R.string.connector_category_voice),
         "communication-collaboration" to
             (R.string.connector_category_collaboration to
                 R.string.connector_category_collaboration_full),
@@ -1556,17 +1554,15 @@ private val connectorCategoryNames: Map<String, Pair<Int, Int>> =
             (R.string.connector_category_data to R.string.connector_category_data_full),
         "docs-files-knowledge" to
             (R.string.connector_category_docs to R.string.connector_category_docs_full),
-        "email" to (R.string.connector_category_email to R.string.connector_category_email),
+        "email" to oneName(R.string.connector_category_email),
         "engineering-team-execution" to
             (R.string.connector_category_developer to R.string.connector_category_developer_full),
-        "finance" to (R.string.connector_category_finance to R.string.connector_category_finance),
-        "marketing-content-growth" to
-            (R.string.connector_category_marketing to R.string.connector_category_marketing_full),
+        "finance" to oneName(R.string.connector_category_finance),
+        "marketing-content-growth" to oneName(R.string.connector_category_marketing),
         "meetings-scheduling" to
             (R.string.connector_category_meetings to R.string.connector_category_meetings_full),
-        "other" to (R.string.connector_category_other to R.string.connector_category_other),
-        "productivity" to
-            (R.string.connector_category_productivity to R.string.connector_category_productivity),
+        "other" to oneName(R.string.connector_category_other),
+        "productivity" to oneName(R.string.connector_category_productivity),
         "sales-crm-business-operations" to
             (R.string.connector_category_sales to R.string.connector_category_sales_full),
     )

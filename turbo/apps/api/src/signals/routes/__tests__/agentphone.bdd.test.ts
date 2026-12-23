@@ -25,7 +25,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -2295,7 +2294,6 @@ async function setupLinkedPhoneRun(
         success: true,
         status: options.error ? "failed" : "completed",
       });
-      await flushWaitUntilForTest();
     };
     await acknowledge();
     return acknowledge;

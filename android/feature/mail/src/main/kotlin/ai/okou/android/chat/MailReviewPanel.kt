@@ -42,7 +42,6 @@ import android.content.Context
 import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -299,6 +298,7 @@ fun MailReviewCard(
         modifier,
         contentModifier = Modifier.focusRequester(focus).testTag("mail-review-card"),
         onClick = if (enabled) onOpen else null,
+        headerOnly = timeoutId != null,
     ) { cardContent ->
         val header: @Composable () -> Unit = {
             ConversationResourceCardHeader(
@@ -306,12 +306,11 @@ fun MailReviewCard(
                 leading = {
                     if (batchLink != null) {
                         // iOS `MailBatchHeader`: the provider logo on a 40 dp `OkouLogoTile`, a
-                        // quiet neutral tile with a hairline whose corner is 27 % of its size.
+                        // quiet neutral tile whose corner is 27 % of its size.
                         val shape = RoundedCornerShape(MailBatchTileSize * 0.27f)
                         Box(
                             Modifier.size(MailBatchTileSize)
-                                .background(LocalOkouColors.current.fillHover, shape)
-                                .border(OkouSpace.hairline, colors.outlineVariant, shape),
+                                .background(LocalOkouColors.current.fieldFill, shape),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (icon != null && renderProviderMark != null) {
@@ -785,12 +784,29 @@ fun MailReviewPanel(
                     }
                 }
             }
+            id != null && draft?.gmailReview == GmailReviewState.APPROVAL -> {
+                {
+                    OkouActionButton(
+                        label = stringResource(MailR.string.mail_review_gmail_read),
+                        onClick = { model.requestRead(id, draft) },
+                    )
+                }
+            }
             id != null && draft != null && draftStatusAllowsWrite && entry.showWriteActions -> {
                 {
                     val deleting = entry.writing == MailDraftModel.Write.Delete
                     val sending = entry.writing == MailDraftModel.Write.Send
-                    val deleteLabel = stringResource(MailR.string.mail_review_discard)
-                    val deletingLabel = stringResource(MailR.string.mail_review_discarding)
+                    val trash = draft.gmailReview == GmailReviewState.READY
+                    val deleteLabel =
+                        stringResource(
+                            if (trash) MailR.string.mail_review_gmail_trash
+                            else MailR.string.mail_review_discard,
+                        )
+                    val deletingLabel =
+                        stringResource(
+                            if (trash) UiR.string.okou_action_deleting
+                            else MailR.string.mail_review_discarding,
+                        )
                     val sendLabel = stringResource(UiR.string.composer_send)
                     val sendingLabel = stringResource(UiR.string.composer_sending)
                     val footerError = mailDraftErrorLabel(entry.error)
@@ -813,7 +829,10 @@ fun MailReviewPanel(
                             // A destructive verb keeps the outline with a red label (iOS).
                             OkouActionButton(
                                 label = if (deleting) deletingLabel else deleteLabel,
-                                onClick = { model.openDeleteConfirmation(id, draft) },
+                                onClick = {
+                                    if (trash) model.delete(id, draft)
+                                    else model.openDeleteConfirmation(id, draft)
+                                },
                                 enabled = entry.canDelete,
                                 treatment = OkouActionTreatment.Outline,
                                 destructive = true,
@@ -1406,20 +1425,34 @@ fun MailReviewPanel(
                     }
                 }
             } else {
+                val trash =
+                    confirmation.drafts.all { it.second.gmailReview == GmailReviewState.READY }
                 OkouConfirmationDialog(
                     title =
-                        pluralStringResource(
-                            MailR.plurals.mail_review_batch_discard_title,
-                            count,
-                            count,
+                        if (trash) stringResource(MailR.string.mail_review_gmail_trash)
+                        else
+                            pluralStringResource(
+                                MailR.plurals.mail_review_batch_discard_title,
+                                count,
+                                count,
+                            ),
+                    confirm =
+                        stringResource(
+                            if (trash) MailR.string.mail_review_gmail_trash
+                            else MailR.string.mail_review_discard,
                         ),
-                    confirm = stringResource(MailR.string.mail_review_discard),
                     destructive = true,
                     confirmEnabled = confirmValid,
                     onDismiss = { model.dismissBatchConfirmation(batchLink.id) },
                     onConfirm = { model.confirmAndDiscardBatch(batchLink.id) },
                 ) {
-                    Text(stringResource(MailR.string.mail_review_batch_discard_description))
+                    Text(
+                        stringResource(
+                            if (confirmation.drafts.any { it.second.gmailReview != null })
+                                MailR.string.mail_review_gmail_trash_description
+                            else MailR.string.mail_review_batch_discard_description,
+                        ),
+                    )
                 }
             }
         }
@@ -1443,9 +1476,62 @@ fun MailReviewPanel(
     }
 }
 
+// Send reviews can include a separate read challenge or custom policy text.
+private enum class GmailReviewAction {
+    ReadDraft,
+    Send,
+}
+
+@Composable
+private fun GmailChoice.reviewLabel(
+    action: GmailReviewAction?,
+    approval: GmailSendResult.Approval,
+): String {
+    if (action == null) return label
+    return when (value to label) {
+        "ALLOW_ONCE" to "Allow once" -> stringResource(MailR.string.mail_review_allow_once)
+        "DENY_ONCE" to "Don't allow" -> stringResource(MailR.string.mail_review_deny_send)
+        "ALLOW_AUDIENCE_ALWAYS" to "Always allow for this recipient" ->
+            if (action == GmailReviewAction.Send)
+                stringResource(MailR.string.mail_review_allow_recipient)
+            else label
+        "ALLOW_AUDIENCE_ALWAYS" to "Always allow for these recipients" ->
+            if (action == GmailReviewAction.Send)
+                stringResource(MailR.string.mail_review_allow_recipients)
+            else label
+        "ALLOW_OWNER_ALWAYS" to "Always allow for this owner" ->
+            if (action == GmailReviewAction.ReadDraft)
+                stringResource(MailR.string.mail_review_allow_owner)
+            else label
+        "ALLOW_OWNER_ALWAYS" to "Always allow for these owners" ->
+            if (action == GmailReviewAction.ReadDraft)
+                stringResource(MailR.string.mail_review_allow_owners)
+            else label
+        "ALLOW_TOOL_ALWAYS" to "Always allow this tool" ->
+            when (action) {
+                GmailReviewAction.ReadDraft ->
+                    stringResource(
+                        if (approval.persistent.size == 1) MailR.string.mail_review_always_allow
+                        else MailR.string.mail_review_allow_draft,
+                    )
+                GmailReviewAction.Send ->
+                    stringResource(MailR.string.mail_review_allow_any_recipient)
+            }
+        else -> label
+    }
+}
+
 @Composable
 private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Unit) {
     val approval = review.approval
+    val action =
+        when (approval.title) {
+            "Allow Okou to use get_draft?" -> GmailReviewAction.ReadDraft
+            "Allow Okou to use send_message?",
+            "Allow Okou to use send_message for this recipient?",
+            "Allow Okou to use send_message for these recipients?" -> GmailReviewAction.Send
+            else -> null
+        }
     val draft = review.draft
     val busy = review.submitting != null
     OkouFormFooter(
@@ -1463,7 +1549,18 @@ private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Un
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                approval.title?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                approval.title?.let {
+                    Text(
+                        when (action) {
+                            GmailReviewAction.ReadDraft ->
+                                stringResource(MailR.string.mail_review_read_draft)
+                            GmailReviewAction.Send ->
+                                stringResource(MailR.string.mail_review_send_email)
+                            null -> it
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
                 Text(approval.message, style = MaterialTheme.typography.bodyMedium)
                 approval.description?.let {
                     Text(
@@ -1481,7 +1578,7 @@ private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Un
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             OkouActionButton(
-                label = approval.deny.label,
+                label = approval.deny.reviewLabel(action, approval),
                 onClick = { choose(approval.deny) },
                 enabled = !busy,
                 treatment = OkouActionTreatment.Outline,
@@ -1489,7 +1586,7 @@ private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Un
                 pending = review.submitting == approval.deny,
             )
             OkouActionButton(
-                label = approval.allow.label,
+                label = approval.allow.reviewLabel(action, approval),
                 onClick = { choose(approval.allow) },
                 enabled = !busy,
                 pending = review.submitting == approval.allow,
@@ -1510,7 +1607,10 @@ private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Un
                         close = { expanded = false },
                         items =
                             approval.persistent.map { option ->
-                                WorkspaceMenuItem(label = option.label, key = option.value) {
+                                WorkspaceMenuItem(
+                                    label = option.reviewLabel(action, approval),
+                                    key = option.value,
+                                ) {
                                     expanded = false
                                     choose(option)
                                 }
@@ -1669,6 +1769,11 @@ private fun MailDraftDetails(
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
+    if (
+        draft.gmailReview == GmailReviewState.APPROVAL ||
+            draft.gmailReview == GmailReviewState.TRASHING
+    )
+        return
     if (status == MailR.string.mail_review_bounced)
         key(id) {
             OkouApprovalSection {
@@ -1793,6 +1898,11 @@ private fun mailBatchRowStatusLabel(
         status == null ->
             if (unconfirmed) MailR.string.mail_review_batch_row_unconfirmed
             else MailR.string.mail_review_read_failed
+        summary?.gmailReview == GmailReviewState.APPROVAL ->
+            MailR.string.mail_review_gmail_read_required
+        summary?.gmailReview == GmailReviewState.TRASHING ->
+            MailR.string.mail_review_gmail_trash_unknown
+        summary?.gmailReview == GmailReviewState.TRASHED -> MailR.string.mail_review_gmail_trashed
         member.reviewNeedsReconnect(summary) -> UiR.string.settings_account_reconnect
         unconfirmed -> MailR.string.mail_review_batch_row_unconfirmed
         status == MailDraftStatus.DRAFT && item?.error == Error.RateLimited ->
@@ -1940,6 +2050,11 @@ private fun mailDraftStatusLabel(
         status == MailDraftStatus.SENT &&
             (member?.bounced == true || !draft?.bounces.isNullOrEmpty()) ->
             MailR.string.mail_review_bounced
+        draft?.gmailReview == GmailReviewState.APPROVAL ->
+            MailR.string.mail_review_gmail_read_required
+        draft?.gmailReview == GmailReviewState.TRASHING ->
+            MailR.string.mail_review_gmail_trash_unknown
+        draft?.gmailReview == GmailReviewState.TRASHED -> MailR.string.mail_review_gmail_trashed
         member.needsReconnect(draft) -> UiR.string.settings_account_reconnect
         else ->
             when (status) {

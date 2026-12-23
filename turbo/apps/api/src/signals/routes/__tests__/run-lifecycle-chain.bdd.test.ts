@@ -35,7 +35,7 @@ import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/wor
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { array, literal, object, string, type infer as zInfer } from "zod";
+import type { infer as zInfer } from "zod";
 
 import {
   apiTestS3PresignedUrl,
@@ -51,7 +51,6 @@ import {
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { builtinConnectorsRoutes } from "../connectors";
@@ -107,11 +106,6 @@ const CODEX_MODEL = "gpt-6-astra";
 const DEFAULT_PROFILE = "vm0/default";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-
-const okouTokenClaimsSchema = object({
-  scope: literal("okou"),
-  capabilities: array(string()),
-});
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -269,23 +263,6 @@ function heartbeatPayload(args: {
   };
 }
 
-function readOkouTokenCapabilities(
-  token: string | undefined,
-): readonly string[] {
-  if (!token?.startsWith("vm0_sandbox_")) {
-    throw new Error("Expected a real vm0_sandbox_ Okou token");
-  }
-  const jwt = token.slice("vm0_sandbox_".length);
-  const payload = jwt.split(".")[1];
-  if (!payload) {
-    throw new Error("Expected JWT payload segment in Okou token");
-  }
-  const decoded: unknown = JSON.parse(
-    Buffer.from(payload, "base64url").toString("utf8"),
-  );
-  return okouTokenClaimsSchema.parse(decoded).capabilities;
-}
-
 function createRunTracker() {
   const tracked: TrackedRun[] = [];
 
@@ -298,10 +275,6 @@ function createRunTracker() {
     );
     context.mocks.ably.publish.mockResolvedValue(undefined);
     const errors: unknown[] = [];
-    const initialFlush = await settleIncludingAbort(flushWaitUntilForTest);
-    if (!initialFlush.ok) {
-      errors.push(initialFlush.error);
-    }
     const pendingCompletions: Promise<unknown>[] = [];
     for (const entry of tracked) {
       if (entry.done) {
@@ -344,10 +317,6 @@ function createRunTracker() {
       if (!completed.ok) {
         errors.push(completed.error);
       }
-    }
-    const finalFlush = await settleIncludingAbort(flushWaitUntilForTest);
-    if (!finalFlush.ok) {
-      errors.push(finalFlush.error);
     }
     if (errors.length === 1) {
       throw errors[0];
@@ -477,7 +446,6 @@ async function provisionOrg(actor: ApiTestUser): Promise<void> {
     data: { id: actor.orgId, created_by: actor.userId, created_at: now() },
   });
   await accept(webhooksClerkApi.post({ body: "{}", extraHeaders: {} }), [200]);
-  await flushWaitUntilForTest();
 }
 
 async function addPersonalClaudeProvider(actor: ApiTestUser): Promise<void> {
@@ -607,7 +575,6 @@ async function setupNativeRunMember(
       }),
       [201],
     );
-    await flushWaitUntilForTest();
     const execution = runner.nextAccepted(beforeCount);
     const trackedEntry = tracker.track(
       sender,
@@ -653,7 +620,6 @@ async function setupNativeRunMember(
       }),
       [200],
     );
-    await flushWaitUntilForTest();
     launched.trackedEntry.done = true;
   }
 
@@ -693,7 +659,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         }),
         [200],
       );
-      await flushWaitUntilForTest();
       first.trackedEntry.done = true;
 
       // Another Runner in the same group heartbeats with no admittable profiles.
@@ -937,7 +902,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
   );
 
   it(
-    "run-lifecycle-chain.bdd-006 advertises current Run usage and grants its Run capability",
+    "run-lifecycle-chain.bdd-006 advertises current Run usage",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
@@ -947,12 +912,8 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CLAUDE_MODEL,
       });
       const prompt = launched.execution.appendSystemPrompt ?? "";
-      const capabilities = readOkouTokenCapabilities(
-        launched.execution.platformEnvironment.OKOU_TOKEN,
-      );
 
       expect(prompt).toContain("okou run usage --json");
-      expect(capabilities).toContain("run-usage:read");
     },
   );
 
@@ -1194,7 +1155,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         }),
         [200],
       );
-      await flushWaitUntilForTest();
       first.trackedEntry.done = true;
 
       const completedFirst = await setup.readRunOutcome(
@@ -1457,7 +1417,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         }),
         [200],
       );
-      await flushWaitUntilForTest();
       expect(completeRes.status).toBe(200);
       launched.trackedEntry.done = true;
 
@@ -1510,7 +1469,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         }),
         [200],
       );
-      await flushWaitUntilForTest();
       first.trackedEntry.done = true;
 
       const continued = await setup.launchChatRun({
@@ -1531,7 +1489,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         }),
         [200],
       );
-      await flushWaitUntilForTest();
       continued.trackedEntry.done = true;
 
       const [firstAfter, continuedAfter] = await Promise.all([

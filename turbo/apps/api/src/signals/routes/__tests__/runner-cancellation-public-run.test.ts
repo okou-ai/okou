@@ -1,3 +1,5 @@
+import { setupRawAppRequestWithRoutes } from "../../../__tests__/test-app";
+import { runsCancelRoutes } from "../runs-cancel";
 import { randomBytes, randomUUID } from "node:crypto";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import { runnersCancellationContract } from "@okouai/api-contracts/contracts/runners";
@@ -13,7 +15,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summary";
 import { runnerCancellationRoutes } from "../runner-cancellation";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
@@ -135,7 +136,6 @@ async function acknowledge(execution: RunnerExecutionInput) {
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
   );
-  await flushWaitUntilForTest();
 }
 
 async function assertActiveRuns(actor: ApiTestUser, expected: number) {
@@ -196,7 +196,6 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
     await assertActiveRuns(actor, 1);
     const threadId = executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
     if (!threadId) {
@@ -260,7 +259,6 @@ async function clerkDelivery() {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
     return receipt.body;
   };
 }
@@ -290,7 +288,24 @@ test(
       }
       return Promise.resolve(undefined);
     });
-    await runs.requestCancelRun(actor, execution.runId, [200]);
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    const cancel = setupRawAppRequestWithRoutes({
+      context,
+      routes: runsCancelRoutes,
+    });
+    const failed = await cancel(`/api/runs/${execution.runId}/cancel`, {
+      method: "POST",
+      headers: { authorization: "Bearer clerk-session" },
+    });
+    expect(failed.status).toBe(500);
+    expect(failed.body).toStrictEqual({ error: "Internal server error" });
+    await expect(readMode(owned, execution)).resolves.toStrictEqual(
+      present(execution, "cooperative"),
+    );
     await runs.requestCancelRun(actor, execution.runId, [200]);
     await expect(readMode(owned, execution)).resolves.toStrictEqual(
       present(execution, "cooperative"),
@@ -333,7 +348,6 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
     await assertActiveRuns(actor, 0);
     await runs.requestCancelRun(actor, execution.runId, [404]);
     await expect(readMode(owned, execution)).resolves.toStrictEqual(
@@ -433,7 +447,6 @@ test(
       { authorization: `Bearer ${other.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
     await expect(
       runs.readThreadRunOutcome(peer, otherThreadId, other.runId),
     ).resolves.toMatchObject({

@@ -36,7 +36,8 @@ final class ChatForkTests: XCTestCase {
       defer { try! sheet.cancel() }
       XCTAssertNotNil(fork.composer.voice)
       let note = try XCTUnwrap(fork.composer.editorBlocks.first(where: \.isFeedback))
-      fork.composer.editBlock(note.id, text: "Explain the risks")
+      let question = "Explain the risks in https://example.invalid/report"
+      fork.composer.editBlock(note.id, text: question)
       if retry {
         let accepted = await fork.send()
         XCTAssertFalse(accepted)
@@ -69,7 +70,7 @@ final class ChatForkTests: XCTestCase {
       XCTAssertEqual(feedback["range"], selection.part["range"])
       XCTAssertEqual(
         feedback["note"],
-        .array([.object(["type": .string("text"), "text": .string("Explain the risks")])]))
+        .array([.object(["type": .string("text"), "text": .string(question)])]))
       let success = try XCTUnwrap(workspace.threadFeedback)
       XCTAssertEqual(success.actionTitle, "Open")
       await success.action()
@@ -113,17 +114,18 @@ private final class ForkFixture: Sendable {
         }
         if let firstSendStatus, count == 1 {
           return ChatHTTPResponse(
-            status: firstSendStatus, body: #"{"error":{"message":"Delivery unavailable"}}"#)
+            status: firstSendStatus, errorCode: "EVENT_DELIVERY_UNAVAILABLE",
+            message: "Delivery unavailable")
         }
         return ChatHTTPResponse(
           status: 201, body: "{\"threadId\":\"\(writes.value.withLock { $0.threadID })\"}")
       },
       threadSnapshot: { _ in
         let project = projectID.map { "\"\($0)\"" } ?? "null"
-        return ChatHTTPResponse(
-          body: """
-            {"chatThreads":[{"id":"\(ConversationHistoryFixture.threadID)","title":"History","projectId":\(project),"createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z"}],"latestEventId":"60000000-0000-4000-8000-000000000090","latestSeqId":1}
-            """)
+        return ChatHTTPResponse.threadSnapshot(
+          archive: """
+            {"chatThreads":[{"id":"\(ConversationHistoryFixture.threadID)","title":"History","projectId":\(project),"createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z","pinnedAt":null,"renamedAt":null,"archived":false}]}
+            """, cursor: ("60000000-0000-4000-8000-000000000090", 1))
       },
       additional: { request in
         let path = request.url?.path ?? ""
@@ -144,9 +146,8 @@ private final class ForkFixture: Sendable {
             $0.creations.append(data)
             $0.threadID = input.clientThreadId
           }
-          return ChatHTTPResponse(
-            status: 201,
-            body: "{\"id\":\"\(input.clientThreadId)\",\"createdAt\":\"2026-10-20T10:00:00Z\"}")
+          return try ChatHTTPResponse.createdThread(
+            id: input.clientThreadId, createdAt: "2026-10-20T10:00:00Z")
         case ("GET", "/api/chat-threads/\(createdThreadID)") where !createdThreadID.isEmpty:
           return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
         case ("GET", "/api/chat-threads/\(createdThreadID)/event-snapshot")
@@ -156,10 +157,7 @@ private final class ForkFixture: Sendable {
         where !createdThreadID.isEmpty:
           return try chatEventRowsResponse(request, threadID: createdThreadID, rows: [])
         case ("GET", "/api/chat-threads/\(createdThreadID)/metadata") where !createdThreadID.isEmpty:
-          return ChatHTTPResponse(
-            body:
-              "{\"id\":\"\(writes.value.withLock { $0.threadID })\",\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"
-          )
+          return ChatHTTPResponse.threadMetadata(id: writes.value.withLock { $0.threadID })
         default: throw URLError(.unsupportedURL)
         }
       })

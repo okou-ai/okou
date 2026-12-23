@@ -26,6 +26,7 @@ function account(
     subscriptionResetSupported: true,
     subscriptionResetCredits: 3,
     subscriptionResetCreditsNextExpiresAt: "2026-11-01T00:00:00.000Z",
+    subscriptionUsageCachedAt: "2026-10-01T10:00:00.000Z",
     subscriptionUsage: {
       fiveHour: {
         usedPercent: 75,
@@ -65,7 +66,7 @@ function output() {
 }
 
 describe("okou subscription", () => {
-  it("lists every account with provider counts, live windows, and remaining reset credits", async () => {
+  it("lists every account with provider counts, observed windows, and remaining reset credits", async () => {
     server.use(
       http.get("http://localhost:3000/api/me/model-providers", () => {
         return HttpResponse.json({
@@ -100,6 +101,7 @@ describe("okou subscription", () => {
       active: true,
       resetCredits: 3,
       resetCreditsNextExpiresAt: "2026-11-01T00:00:00.000Z",
+      usageCachedAt: "2026-10-01T10:00:00.000Z",
       usage: { fiveHour: { remainingPercent: 25 } },
     });
     expect(result.subscriptions[2]).toMatchObject({
@@ -156,6 +158,7 @@ describe("okou subscription", () => {
     expect(output()).toContain(
       "5-hour: used unknown, remaining unknown; reset unknown",
     );
+    expect(output()).toContain("Usage updated at 2026-10-01T10:00:00.000Z");
     expect(output()).toContain("Weekly: used 40%, remaining 60%");
     expect(output()).toContain("remaining reset credits: unknown");
   });

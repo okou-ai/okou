@@ -15,7 +15,7 @@ final class ChatClientTests: XCTestCase {
         throw URLError(.unsupportedURL)
       }
       seen.withLock { $0.append(request) }
-      return ChatHTTPResponse(body: "{}")
+      return ChatHTTPResponse(body: #"{"enabled":[]}"#)
     }
     var sessions = Set<String>()
     for channel in ClientDistribution.allCases {
@@ -78,7 +78,7 @@ final class ChatClientTests: XCTestCase {
           request, method: "GET", path: "/api/chat-threads/\(fixtureThread)/event-snapshot")
       else { throw URLError(.unsupportedURL) }
       return ChatHTTPResponse(
-        status: 426, body: "{\"error\":{\"message\":\"Client update required\"}}")
+        status: 426, errorCode: "IOS_UPDATE_REQUIRED", message: "Client update required")
     }
     do {
       _ = try await ChatSync(client: fixture.client).eventHistory(threadID: fixtureThread)
@@ -94,10 +94,10 @@ final class ChatClientTests: XCTestCase {
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
         try requireListSnapshotRead(request)
-        return ChatHTTPResponse(
-          body: """
-            {"chatThreads":[\(threadJSON(id: fixtureThread, date: "2026-09-17T10:00:00.123456")),\(threadJSON(id: deletedThread, date: "2026-09-17T10:00:00"))],"latestEventId":"\(eventIdentity(10))","latestSeqId":10}
-            """)
+        return ChatHTTPResponse.threadSnapshot(
+          archive: """
+            {"chatThreads":[\(threadJSON(id: fixtureThread, date: "2026-09-17T10:00:00.123456")),\(threadJSON(id: deletedThread, date: "2026-09-17T10:00:00"))]}
+            """, cursor: (eventIdentity(10), 10))
       case "/api/chat-threads/events":
         return try listEventsResponse(
           request, path: "/api/chat-threads/events",
@@ -137,7 +137,7 @@ final class ChatClientTests: XCTestCase {
         case "/api/chat-threads/snapshot":
           return ChatHTTPResponse(
             body: """
-              {"url":"https://\(request.url!.host!)/list-snapshot","latestEventId":"\(eventIdentity(10))","latestSeqId":10}
+              {"url":"https://\(request.url!.host!)/list-snapshot","expiresInSeconds":60,"latestEventId":"\(eventIdentity(10))","latestSeqId":10}
               """)
         case "/list-snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
           return ChatHTTPResponse(body: "{\"chatThreads\":[\(threadJSON(id: fixtureThread))]}")
@@ -233,7 +233,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
           let sequence = current == 1 ? 10 : 20
           return ChatHTTPResponse(
             body: """
-              {"url":"https://\(request.url!.host!)/list-snapshot","latestEventId":"\(eventIdentity(sequence))","latestSeqId":\(sequence)}
+              {"url":"https://\(request.url!.host!)/list-snapshot","expiresInSeconds":60,"latestEventId":"\(eventIdentity(sequence))","latestSeqId":\(sequence)}
               """)
         case "/list-snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
           let title = current == 1 ? "Old title" : "Rebased title"
@@ -242,7 +242,8 @@ final class ChatCursorRecoveryTests: XCTestCase {
           return ChatHTTPResponse(body: "{\"chatThreads\":[\(thread)]}")
         case "/api/chat-threads/events":
           if current == 2 && since == "10" {
-            return ChatHTTPResponse(status: 410, body: "{\"error\":{\"message\":\"Expired\"}}")
+            return ChatHTTPResponse(
+              status: 410, errorCode: "CHAT_THREAD_EVENTS_EXPIRED", message: "Expired")
           }
           if current == 2 && since == "20" {
             return ChatHTTPResponse(
@@ -263,7 +264,8 @@ final class ChatCursorRecoveryTests: XCTestCase {
           return Self.historySnapshot(generation: current)
         case "/api/chat-threads/\(fixtureThread)/event-rows":
           if current == 2 && since == "1" {
-            return ChatHTTPResponse(status: 410, body: #"{"error":{"message":"Expired"}}"#)
+            return ChatHTTPResponse(
+              status: 410, errorCode: "CHAT_EVENTS_EXPIRED", message: "Expired")
           }
           let sequence = current == 1 ? 1 : 3
           let rows = current == 1 ? [] : [eventJSON(seq: 4, type: "run.completed")]
@@ -359,7 +361,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
           return $0.tailCount
         }
         if count == 3 {
-          return ChatHTTPResponse(status: 410, body: "{\"error\":{\"message\":\"Expired\"}}")
+          return ChatHTTPResponse(status: 410, errorCode: "CHAT_EVENTS_EXPIRED", message: "Expired")
         }
         let sequence = count <= 3 ? 2 : 4
         return ChatHTTPResponse(

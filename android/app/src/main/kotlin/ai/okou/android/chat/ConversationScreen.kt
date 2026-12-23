@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFeedback
 import ai.okou.android.ControlFailureSnackbar
@@ -119,7 +118,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal val ConversationContentMaxWidth = 760.dp
-
 private const val TimelineEnd = "conversation_end"
 private const val TimelineStart = "conversation_start"
 private const val TimelineInitial = "conversation_initial"
@@ -212,9 +210,8 @@ internal fun ConversationRoute(
                         remember { model.observe(threadId) }.collectAsStateWithLifecycle().value
                     }
             val actionCards = LocalConversationActionCards.current
-            val mailModel = actionCards?.mailDrafts.takeIf { historyAvailable }
-            var mailLinkRestore by
-                remember(threadId, mailModel, overlayDismissEpoch) { mutableStateOf<String?>(null) }
+            val linkHost =
+                rememberConversationLinkHost(threadId, historyAvailable, overlayDismissEpoch)
             var handledDismissEpoch by
                 remember(actionCards) { mutableIntStateOf(overlayDismissEpoch) }
             if (overlayDismissEpoch != handledDismissEpoch) {
@@ -224,17 +221,13 @@ internal fun ConversationRoute(
                     model.responseFeedback?.dismiss()
                 }
             }
-            fun nativeMail(link: ConversationLink): MailReviewLink? {
-                val url = (link as? ConversationLink.Web)?.url ?: return null
-                // Resolve the action against the model even if this composition has not caught up
-                // yet.
-                return mailModel?.reviewLink(
-                    url.toString(),
-                    BuildConfig.WEB_ORIGIN,
-                    BuildConfig.API_ORIGIN,
-                )
-            }
             val sharing = shareVisit?.state?.collectAsStateWithLifecycle()?.value
+            val shareOptionsText =
+                remember(shareVisit, actionCards, chatFormsEnabled) {
+                    shareVisit?.let {
+                        actionCards?.optionsActions.textFor(it.threadId, chatFormsEnabled)
+                    }
+                }
             val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
             val input =
                 if (controls == null) composer?.uiState?.collectAsStateWithLifecycle() else null
@@ -300,12 +293,66 @@ internal fun ConversationRoute(
                     it.runId == summarizeRun
                 }
             val conversationRow by rememberConversationRow(listState, threadId)
+            val gmailAttachmentsEnabled =
+                thread != null &&
+                    !missing &&
+                    shareVisit == null &&
+                    actionCards
+                        ?.gmailAttachments
+                        ?.switches
+                        ?.collectAsStateWithLifecycle()
+                        ?.value
+                        ?.get(GmailAttachmentSwitch) == true
+            val rowActionContext =
+                remember(
+                    threadId,
+                    actionOrgId,
+                    actionUserId,
+                    htmlPreviewEnabled,
+                    chatFormsEnabled,
+                    gmailAttachmentsEnabled,
+                ) {
+                    ConversationActionContext(
+                        threadId = threadId,
+                        orgId = actionOrgId,
+                        userId = actionUserId,
+                        htmlPreviewEnabled = htmlPreviewEnabled,
+                        chatFormsEnabled = chatFormsEnabled,
+                        gmailAttachmentsEnabled = gmailAttachmentsEnabled,
+                    )
+                }
             val completion = presentation?.completion?.takeIf { activity == null }
-            // Request a follow-up only where the composer can offer it, and only for the current
-            // key.
-            val followupKey =
-                completion?.followupKey?.takeIf { onFollowup != null && shareVisit == null }
-            LaunchedWhenInteractive(visit, followupKey) { visit?.showFollowup(followupKey) }
+            val candidate = completion?.takeIf {
+                it.followupKey != null && onFollowup != null && shareVisit == null
+            }
+            val interactiveLinks = onLink != null || linkHost.hasNativeLinks
+            val artifactCards = artifactActions != null
+            val inlineImages = artifactActions?.images != null
+            val markdownTimeFormat = rememberMarkdownTimeFormat()
+            // A fixed suggestion can contradict a preview the reader can still change.
+            val hasOptions =
+                remember(
+                    candidate,
+                    rowActionContext,
+                    interactiveLinks,
+                    artifactCards,
+                    inlineImages,
+                    markdownTimeFormat,
+                ) {
+                    candidate?.replies?.any {
+                        it.hasOptionsCard(
+                            rowActionContext,
+                            interactiveLinks = interactiveLinks,
+                            artifactCards = artifactCards,
+                            inlineImages = inlineImages,
+                            timeFormat = markdownTimeFormat,
+                        )
+                    } == true
+                }
+            val followupKey = candidate?.followupKey.takeUnless { hasOptions }
+            LaunchedWhenInteractive(visit, followupKey, hasOptions) {
+                if (hasOptions) visit?.clearFollowup() else visit?.showFollowup(followupKey)
+            }
             // A cached transcript can be laid out before the foreground read visit attaches.
             val followupResult =
                 visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf {
@@ -322,14 +369,7 @@ internal fun ConversationRoute(
                 DisposableEffect(composerLink) { onDispose { composerLink.publish(null, null) } }
             }
             val incomingTimeline =
-                remember(
-                    content,
-                    activity,
-                    activeMessage,
-                    replying,
-                    completion,
-                    summarizeRun,
-                ) {
+                remember(content, activity, activeMessage, replying, completion, summarizeRun) {
                     conversationTimeline(
                         content = content,
                         activity = activity,
@@ -362,7 +402,6 @@ internal fun ConversationRoute(
                 remember(transcript, searchMessageAnchor) {
                     searchMessageAnchor?.let { transcript?.searchMessage(it.sequence) }
                 }
-            val inlineImages = artifactActions?.images != null
             val requestedSearchTarget =
                 if (searchMessage != null && searchMessageAnchor != null) {
                     key(searchMessageAnchor, searchMessage, inlineImages) {
@@ -855,8 +894,7 @@ internal fun ConversationRoute(
                                 sentRow >= 0 &&
                                 rowAbove != null
                         )
-                            position.holdRowsAbove(
-                                // The end spacer comes before the newest row.
+                            position.holdRowsAbove( // The end spacer comes before the newest row.
                                 sentRow + 2,
                                 rowAbove,
                                 with(density) { DefaultTimelineEndClearance.roundToPx() },
@@ -995,37 +1033,24 @@ internal fun ConversationRoute(
                         activity != null -> R.string.conversation_view_progress
                         else -> R.string.conversation_jump_latest
                     }
-                val restoringLink = mailLinkRestore ?: linkFocusKey
+                val restoringLink = linkHost.restoreKey ?: linkFocusKey
                 val linkRestored = {
-                    if (mailLinkRestore != null) mailLinkRestore = null else onLinkFocusRestored()
+                    if (linkHost.restoreKey != null) linkHost.restored() else onLinkFocusRestored()
                 }
                 val links =
-                    if (onLink != null || mailModel != null) {
-                        ConversationLinkActions(
-                            { link, key ->
-                                val anchor =
-                                    position
-                                        .firstVisibleMessage()
-                                        ?.takeIf { position.canScrollBackward }
-                                        ?.readingAnchor(density)
-                                val source = ConversationLinkSource(key, anchor)
-                                val review = nativeMail(link)
-                                if (review != null && actionCards != null) {
-                                    actionCards.showMailReview(
-                                        ConversationCardOverlay.MailReview(
-                                            review = review,
-                                            link = link,
-                                            source = source,
-                                            threadId = threadId,
-                                        ),
-                                    )
-                                } else onLink?.invoke(link, source)
+                    if (interactiveLinks) {
+                        linkHost.actions(
+                            onLink = onLink,
+                            readingAnchor = {
+                                position
+                                    .firstVisibleMessage()
+                                    ?.takeIf { position.canScrollBackward }
+                                    ?.readingAnchor(density)
                             },
-                            restoringLink.takeIf { destinationResumed && readingReady },
-                            linkRestored,
-                            canOpenTriggerLink,
-                            isNativeMail = { nativeMail(it) != null },
-                            canOpenNonMail = onLink != null,
+                            restoreKey =
+                                restoringLink.takeIf { destinationResumed && readingReady },
+                            restored = linkRestored,
+                            canOpenTrigger = canOpenTriggerLink,
                         )
                     } else null
                 val browserUnavailable =
@@ -1101,6 +1126,10 @@ internal fun ConversationRoute(
                     { actions, topGap ->
                         ConversationReplyActions(
                             actions = actions,
+                            htmlPreviewEnabled = htmlPreviewEnabled,
+                            optionsText = {
+                                actionCards?.optionsActions.textFor(threadId, chatFormsEnabled)
+                            },
                             artifacts = visibleArtifacts,
                             onCopyFeedback = copyActions.feedback,
                             canInvoke = canInvokeReplyAction,
@@ -1207,7 +1236,6 @@ internal fun ConversationRoute(
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalHtmlViewport provides htmlViewport,
                         ) {
-                            val markdownTimeFormat = rememberMarkdownTimeFormat()
                             val dates = rememberLocalActivityDates()
                             val dayLabels =
                                 remember(visibleTimeline, dates) {
@@ -1399,6 +1427,7 @@ internal fun ConversationRoute(
                                                         ConversationShareChoice(
                                                             message,
                                                             entry = entry,
+                                                            optionsText = shareOptionsText,
                                                             artifactActions = visibleArtifacts,
                                                             enabled = sharing.canChoose,
                                                             selected =
@@ -1441,9 +1470,7 @@ internal fun ConversationRoute(
                                                     ?.anchorKey == entry.key
                                             // Keep a message's lower edge independent of a new
                                             // reply below it.
-                                            Column(
-                                                trackSize.conversationEntrance(entrance),
-                                            ) {
+                                            Column(trackSize.conversationEntrance(entrance)) {
                                                 if (dayLabel != null) {
                                                     ConversationDayDivider(
                                                         dayLabel,
@@ -1472,22 +1499,6 @@ internal fun ConversationRoute(
                                                         Modifier.padding(bottom = OkouSpace.sm),
                                                     )
                                                 }
-                                                val rowActionContext =
-                                                    remember(
-                                                        threadId,
-                                                        actionOrgId,
-                                                        actionUserId,
-                                                        htmlPreviewEnabled,
-                                                        chatFormsEnabled,
-                                                    ) {
-                                                        ConversationActionContext(
-                                                            threadId = threadId,
-                                                            orgId = actionOrgId,
-                                                            userId = actionUserId,
-                                                            htmlPreviewEnabled = htmlPreviewEnabled,
-                                                            chatFormsEnabled = chatFormsEnabled,
-                                                        )
-                                                    }
                                                 CompositionLocalProvider(
                                                     LocalConversationCopy provides copyActions,
                                                     LocalMarkdownTimeFormat provides
@@ -1626,10 +1637,8 @@ internal fun ConversationRoute(
                             contentWidth.align(Alignment.BottomCenter).fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            ConversationJumpOverlay(
-                                jump,
-                                animate = animateJump && !workflowOpen,
-                            ) { selected ->
+                            ConversationJumpOverlay(jump, animate = animateJump && !workflowOpen) {
+                                selected ->
                                 scope.launch {
                                     if (reducedMotion) position.scrollToItem(0)
                                     else position.glideTo(0)
@@ -1687,52 +1696,11 @@ internal fun ConversationRoute(
                 if (interactive && shareVisit == null && ratingModel != null && ratings != null) {
                     ResponseFeedbackSheet(ratings, ratingModel)
                 }
-                val overlayState = actionCards?.overlayState?.collectAsStateWithLifecycle()?.value
-                val activeMail = overlayState?.activeMailReview?.takeIf { it.threadId == threadId }
-                if (missing && actionCards != null && activeMail != null) {
-                    LaunchedEffect(actionCards, activeMail) {
-                        actionCards.closeMailReview(activeMail)
-                    }
-                }
-                if (mailModel != null && actionCards != null && activeMail != null && !missing) {
-                    val review = activeMail.review
-                    val link = activeMail.link
-                    val source = activeMail.source
-                    val dismiss: () -> Unit = {
-                        actionCards.closeMailReview(activeMail, returnFocus = true)
-                        source?.key?.let { mailLinkRestore = it }
-                    }
-                    MailReviewPanel(
-                        model = mailModel,
-                        review = review,
-                        attachmentHost = AppMailAttachmentHost,
-                        onUnavailable = {
-                            if (onLink == null || link == null || source == null) dismiss()
-                            else {
-                                actionCards.closeMailReview(activeMail)
-                                onLink(link, source)
-                            }
-                        },
-                        selectionModifier =
-                            mailSelectionQuoteModifier(
-                                onQuoteSelection
-                                    ?.takeIf { shareVisit == null }
-                                    ?.let { quote ->
-                                        { selection ->
-                                            quote(selection).also { accepted ->
-                                                if (accepted) {
-                                                    actionCards.closeMailReview(
-                                                        activeMail,
-                                                        returnFocus = false,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    },
-                            ),
-                        dismiss = dismiss,
-                    )
-                }
+                linkHost.Overlay(
+                    missing = missing,
+                    onLink = onLink,
+                    onQuoteSelection = onQuoteSelection.takeIf { shareVisit == null },
+                )
             }
         }
     }
@@ -1890,8 +1858,10 @@ private fun LazyListState.keepReplyTop(key: String) {
     requestScrollToItem(reply.index + 1, -(reply.offset + reply.size))
 }
 
-private fun LazyListItemInfo.readingAnchor(density: Density): ConversationAnchor =
-    // The saved offset is relative to the original 16dp reference, including across upgrades.
+private fun LazyListItemInfo.readingAnchor(
+    density: Density,
+): ConversationAnchor = // The saved offset is relative to the original 16dp reference, including
+    // across upgrades.
     ConversationAnchor(
         key as String,
         with(density) { (DefaultTimelineEndClearance.roundToPx() - offset).toDp().value },
@@ -1922,11 +1892,7 @@ internal fun rememberConversationRow(
     return remember(list, threadId) {
         derivedStateOf(structuralEqualityPolicy()) {
             val state = list.value
-            ConversationRow(
-                chat,
-                state.conversationModelEdits[threadId],
-                state.isUnread(threadId),
-            )
+            ConversationRow(chat, state.conversationModelEdits[threadId], state.isUnread(threadId))
         }
     }
 }

@@ -39,6 +39,8 @@ internal data class ConversationCompletion(
     val completedAtMillis: Long?,
     /** The completed user input a follow-up for this row is requested with, when one exists. */
     val followupKey: String? = null,
+    /** All assistant outputs in this display turn, including folded earlier messages. */
+    val replies: List<HistoryMessage> = emptyList(),
     val terminalSequence: Long? = null,
     /** Picks the finish line's phrase, so one run always reads the same way. */
     val phraseSeed: Int = 0,
@@ -321,6 +323,7 @@ internal fun conversationTurns(
                         ConversationCompletion(
                             last?.key,
                             end,
+                            replies = replies,
                             terminalSequence = terminal.sourceSeqId,
                             phraseSeed = terminal.id.lastOrNull()?.code ?: 0,
                             turnActions = if (actionHost == null) turnActions else null,

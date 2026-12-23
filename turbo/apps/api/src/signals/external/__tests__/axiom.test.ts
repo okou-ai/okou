@@ -16,7 +16,6 @@ import {
   webhookCompleteContract,
   webhookEventsContract,
 } from "@okouai/api-contracts/contracts/webhooks";
-import { findDocumentTemplateItem } from "@okouai/core/document-template-items";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -28,20 +27,13 @@ import {
   type infer as zInfer,
 } from "zod";
 
-import {
-  apiTestS3PresignedUrl,
-  mockAxiomSdkTelemetryFailure,
-} from "../../../__tests__/mocks";
+import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-} from "../../../__tests__/test-timeouts";
+import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../../routes/chat-events";
 import { featureSwitchesRoutes } from "../../routes/feature-switches";
 import { meModelProvidersUpsertRoutes } from "../../routes/me-model-providers-upsert";
@@ -80,7 +72,6 @@ const SESSION_HEADERS = Object.freeze({
 
 const CLAUDE_MODEL = "claude-fable-5-1";
 const DEFAULT_PROFILE = "vm0/default";
-const SIMPLE_INVOICE_TEMPLATE_ID = "document-template:simple-invoice" as const;
 const AXIOM_INGEST_URL = "https://api.axiom.co/v1/datasets/:dataset/ingest";
 
 const axiomEventsBodySchema = array(record(string(), zUnknown()));
@@ -214,7 +205,6 @@ function createRunTracker() {
       return !entry.done;
     });
     if (pendingEntries.length === 0) {
-      await flushWaitUntilForTest();
       return;
     }
     initRuntimeMocks();
@@ -225,10 +215,6 @@ function createRunTracker() {
     );
     context.mocks.ably.publish.mockResolvedValue(undefined);
     const errors: unknown[] = [];
-    const initialFlush = await settleIncludingAbort(flushWaitUntilForTest);
-    if (!initialFlush.ok) {
-      errors.push(initialFlush.error);
-    }
     const pendingCompletions: Promise<unknown>[] = [];
     for (const entry of pendingEntries) {
       const cleaned = await settleIncludingAbort(async () => {
@@ -268,10 +254,6 @@ function createRunTracker() {
       if (!completed.ok) {
         errors.push(completed.error);
       }
-    }
-    const finalFlush = await settleIncludingAbort(flushWaitUntilForTest);
-    if (!finalFlush.ok) {
-      errors.push(finalFlush.error);
     }
     if (errors.length === 1) {
       throw errors[0];
@@ -387,7 +369,6 @@ async function provisionOrg(actor: ApiTestUser): Promise<void> {
     data: { id: actor.orgId, created_by: actor.userId, created_at: now() },
   });
   await accept(webhooksClerkApi.post({ body: "{}", extraHeaders: {} }), [200]);
-  await flushWaitUntilForTest();
 }
 
 async function addPersonalClaudeProvider(actor: ApiTestUser): Promise<void> {
@@ -460,7 +441,6 @@ async function setupNativeRunMember(
       }),
       [201],
     );
-    await flushWaitUntilForTest();
     const execution = runner.nextAccepted(beforeCount);
     const trackedEntry = tracker.track(
       actor,
@@ -481,7 +461,6 @@ async function setupNativeRunMember(
 
   async function completeClaudeRun(
     launched: Awaited<ReturnType<typeof launchChatRun>>,
-    options: { readonly flush?: boolean } = {},
   ) {
     const headers = bearerHeaders(launched.execution.sandboxToken);
     await accept(
@@ -511,9 +490,6 @@ async function setupNativeRunMember(
       }),
       [200],
     );
-    if (options.flush !== false) {
-      await flushWaitUntilForTest();
-    }
     launched.trackedEntry.done = true;
   }
 
@@ -713,9 +689,8 @@ describe("Axiom telemetry and run observation transport", () => {
       expect(researchMark.headers.get("cache-control")).toBe("no-store");
       expect(generationMark.headers.get("cache-control")).toBe("no-store");
 
-      await setup.completeClaudeRun(launched, { flush: false });
+      await setup.completeClaudeRun(launched);
 
-      await flushWaitUntilForTest();
       const completed = await setup.readRunOutcome(
         launched.threadId,
         launched.runId,
@@ -743,9 +718,8 @@ describe("Axiom telemetry and run observation transport", () => {
       const launched = await setup.launchChatRun({
         prompt: "Complete normally when Axiom returns HTTP 503",
       });
-      await setup.completeClaudeRun(launched, { flush: false });
+      await setup.completeClaudeRun(launched);
 
-      await flushWaitUntilForTest();
       const completed = await setup.readRunOutcome(
         launched.threadId,
         launched.runId,
@@ -759,55 +733,6 @@ describe("Axiom telemetry and run observation transport", () => {
           run_id: launched.runId,
         },
       ]);
-    },
-  );
-
-  it(
-    "log-axiom-transport-026 preserves a created template run when Axiom ingestion fails",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const invoiceItem = findDocumentTemplateItem(SIMPLE_INVOICE_TEMPLATE_ID);
-      if (!invoiceItem) {
-        throw new Error("Expected simple-invoice built-in document template");
-      }
-
-      const setup = await setupNativeRunMember();
-      mockAxiomSdkTelemetryFailure({
-        mode: "ingest",
-        datasets: ["vm0-web-logs-dev"],
-        eventTypes: ["template_used"],
-      });
-
-      const prompt = "Generate an invoice for ACME Consulting.";
-      const launched = await setup.launchChatRun({
-        prompt,
-        userMessage: {
-          version: 1,
-          parts: [
-            {
-              type: "template",
-              titleSnapshot: invoiceItem.title,
-              template: {
-                type: "document",
-                selection: { documentTemplateId: SIMPLE_INVOICE_TEMPLATE_ID },
-              },
-            },
-            { type: "text", text: prompt },
-          ],
-        },
-      });
-
-      const currentRun = await setup.readRunOutcome(
-        launched.threadId,
-        launched.runId,
-      );
-      expect(currentRun.status).toBe("running");
-      expect(launched.execution.prompt).toContain(
-        "Selected document template:",
-      );
-      expect(launched.execution.appendSystemPrompt ?? "").not.toContain(
-        "Selected document template:",
-      );
     },
   );
 });

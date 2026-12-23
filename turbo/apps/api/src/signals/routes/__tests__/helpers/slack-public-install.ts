@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 
 import type { TestContext } from "../../../../__tests__/test-context";
 import { mockEnv, mockOptionalEnv } from "../../../../lib/env";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
 import {
   createBddIntegrationApi,
@@ -90,8 +89,7 @@ export function createPublicSlackOrgApi(context: TestContext) {
   }
 
   /** Clears Slack client call history left by OAuth notifications. */
-  async function settleSlackNotifications(): Promise<void> {
-    await flushWaitUntilForTest();
+  function clearSlackNotifications() {
     context.mocks.slack.chat.postMessage.mockClear();
     context.mocks.slack.views.publish.mockClear();
     context.mocks.slack.conversations.open.mockClear();
@@ -132,7 +130,7 @@ export function createPublicSlackOrgApi(context: TestContext) {
         teamName,
         run: args.run,
       });
-    await settleSlackNotifications();
+    clearSlackNotifications();
     return {
       slackWorkspaceId: teamId,
       slackWorkspaceName: teamName,
@@ -157,7 +155,7 @@ export function createPublicSlackOrgApi(context: TestContext) {
       { workspaceId: args.slackWorkspaceId, slackUserId },
       { run: args.run },
     );
-    await settleSlackNotifications();
+    clearSlackNotifications();
     return { slackUserId };
   }
 
@@ -167,7 +165,6 @@ export function createPublicSlackOrgApi(context: TestContext) {
     await integrations.postSlackEvent(slackWorkspaceId, {
       type: "app_uninstalled",
     });
-    await flushWaitUntilForTest();
   }
 
   return { installOrg, installForOrg, connectMember, uninstallWorkspace };

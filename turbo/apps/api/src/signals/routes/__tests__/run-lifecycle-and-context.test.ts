@@ -18,7 +18,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { connectorCheckRoutes } from "../connector-check";
 import { builtinConnectorsAutomaticRoutes } from "../connectors-automatic";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
@@ -529,7 +528,6 @@ describe("run lifecycle and context", () => {
             );
           }),
         );
-        await flushWaitUntilForTest();
 
         const expectedBreakdown = [
           {
@@ -1270,7 +1268,6 @@ describe("run lifecycle and context", () => {
         await chatFixture.completeChatRunOk(launched.runId, {
           authorization: `Bearer ${execution.sandboxToken}`,
         });
-        await flushWaitUntilForTest();
 
         const completed = await chat.completeUploadWithBearer(
           `Bearer ${okouToken}`,

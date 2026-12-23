@@ -1,6 +1,5 @@
 import { Command, Option } from "commander";
 import chalk from "chalk";
-import type { Capability } from "@okouai/api-contracts/contracts/capabilities";
 import type { BillingStatusResponse } from "@okouai/api-contracts/contracts/billing";
 
 import {
@@ -8,12 +7,8 @@ import {
   getBillingStatus,
 } from "../lib/api/domains/billing";
 import { withErrorHandler } from "../lib/command/with-error-handler";
-import { decodeSandboxTokenPayload } from "../lib/api/sandbox-token";
 import { getPlatformOrigin } from "../lib/platform-url";
-import {
-  currentPlanCanBuyCredits,
-  currentTokenCanReadBilling,
-} from "./shared/billing-capabilities";
+import { currentPlanCanBuyCredits } from "./shared/billing-capabilities";
 import { planUpgradeUrl } from "./shared/billing-links";
 import { printLinkInstruction } from "./shared/action-link-instruction";
 
@@ -23,16 +18,6 @@ function parseCredits(value: string): number {
     throw new Error("credits must be a positive integer");
   }
   return credits;
-}
-
-function requireCapabilityForCreditAction(
-  capability: Capability,
-  message: string,
-): void {
-  const payload = decodeSandboxTokenPayload();
-  if (payload && !payload.capabilities.includes(capability)) {
-    throw new Error(message);
-  }
 }
 
 interface CreditOptions {
@@ -105,10 +90,6 @@ function printCreditStatus(billing: BillingStatusResponse): void {
 }
 
 async function showCreditStatus(options: CreditOptions): Promise<void> {
-  requireCapabilityForCreditAction(
-    "billing:read",
-    "checking credit status requires billing:read capability",
-  );
   if (
     options.autoRecharge === true ||
     options.autoRechargeThreshold !== undefined ||
@@ -123,17 +104,11 @@ async function buyCredits(
   credits: number,
   options: CreditOptions,
 ): Promise<void> {
-  requireCapabilityForCreditAction(
-    "billing:write",
-    "buying credits requires billing:write capability",
-  );
   const autoRecharge = autoRechargeConfiguration(options);
   // Only workspace admins can buy credits; the checkout route enforces it.
-  const billing = currentTokenCanReadBilling()
-    ? await getBillingStatus()
-    : null;
+  const billing = await getBillingStatus();
   const origin = await getPlatformOrigin();
-  if (billing && !currentPlanCanBuyCredits(billing)) {
+  if (!currentPlanCanBuyCredits(billing)) {
     console.log(
       chalk.yellow(
         "Credit purchases are not available for this workspace plan.",

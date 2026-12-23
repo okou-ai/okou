@@ -15,5 +15,13 @@
     <string name="options_action_write_failed">Tidak dapat mengirim pilihan Anda. Silakan coba lagi.</string>
     <string name="gmail_attachment_title">Tambahkan lampiran Gmail</string>
     <string name="gmail_attachment_hint">Pilih file tersimpan dan periksa di chat sebelum mengirim.</string>
-    <string name="gmail_attachment_choose_file">Pilih file</string>
+    <string name="gmail_run_attachment_approve">Izinkan sekali dan lanjutkan</string>
+    <string name="gmail_run_attachment_closed">Permintaan ini sudah ditutup.</string>
+    <string name="gmail_run_attachment_connect">Hubungkan Gmail untuk %1$s. Akun akan tetap terhubung. Hanya proses berikutnya yang dapat mengakses file ini, hingga 24 jam.</string>
+    <string name="gmail_run_attachment_failed">Pengiriman belum terkonfirmasi. Periksa chat ini sebelum mencoba lagi.</string>
+    <string name="gmail_run_attachment_review">Okou akan mengunduh file ini dari Gmail dan melanjutkan di obrolan ini. Salinan pribadi hanya tersedia untuk proses berikutnya, maksimal 24 jam.</string>
+    <string name="gmail_run_attachment_submitted">File telah dikirim untuk satu proses.</string>
+    <string name="gmail_run_attachment_title">Baca lampiran Gmail?</string>
+    <string name="gmail_run_attachment_unavailable">File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB).</string>
+    <string name="gmail_run_attachment_from">Dari: %1$s</string>
 </resources>

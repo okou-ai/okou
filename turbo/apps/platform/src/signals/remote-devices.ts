@@ -11,7 +11,7 @@ import type {
   RemoteDeviceAccess,
   RemoteServicePolicy,
   RemoteServiceChange,
-  RemoteDeviceDirectoryItem,
+  RemoteDirectoryDevice,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { command, computed, state, type Computed } from "ccstate";
 import { uuid } from "zod";
@@ -27,10 +27,15 @@ import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-u
 
 import {
   remoteDeviceDirectory$,
+  remoteDeviceInventory$,
   directoryRevision$ as revision$,
   invalidateRemoteDeviceDirectory$,
 } from "./remote-device-directory.ts";
-export { remoteDeviceDirectory$, invalidateRemoteDeviceDirectory$ };
+export {
+  remoteDeviceDirectory$,
+  remoteDeviceInventory$,
+  invalidateRemoteDeviceDirectory$,
+};
 // Browsers cannot schedule a single timeout beyond this delay. The open
 // composer schedules the remaining time again if the grant is still active.
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -123,7 +128,7 @@ export function controlPolicy(services: RemoteServicePolicy[], time: number) {
 }
 
 export function deviceAccessAllowed(
-  device: RemoteDeviceDirectoryItem,
+  device: RemoteDirectoryDevice,
   time: number,
   service?: RemoteServicePolicy["service"],
 ) {
@@ -222,18 +227,13 @@ export const mountRemoteDeviceDirectory$ = onRef(
 export const computerAllowance$ = computed(async (get) => {
   const [org, devices] = await Promise.all([
     get(org$),
-    get(remoteDeviceDirectory$),
+    get(remoteDeviceInventory$),
   ]);
   if (org === undefined) {
     return null;
   }
   const used = devices.filter((device) => {
-    return (
-      !device.sharedWithMe &&
-      device.connections.some((connection) => {
-        return connection.kind === "desktop";
-      })
-    );
+    return !device.sharedWithMe && device.connections.length > 0;
   }).length;
   return {
     used,

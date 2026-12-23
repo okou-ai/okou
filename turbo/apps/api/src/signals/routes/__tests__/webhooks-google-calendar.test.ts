@@ -21,7 +21,6 @@ import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__te
 import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
@@ -30,6 +29,7 @@ import { webhooksGoogleCalendarRoutes } from "../webhooks-google-calendar";
 import { webhooksGoogleWorkspaceEventsRoutes } from "../webhooks-google-workspace-events";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import {
   createWorkflowsBddApi,
   mockGoogleCalendarConnectorOAuth,
@@ -206,10 +206,11 @@ async function setupCalendarAutomation(
     }),
     [201],
   );
-  await flushWaitUntilForTest();
   return {
     actor,
     provider,
+    workflowId,
+    chatThreadId: created.body.chatThreadId,
     automationId: created.body.id,
     automations,
     authenticate() {
@@ -252,6 +253,67 @@ async function setupDisabledAfterFailedStop() {
 }
 
 describe("POST /api/webhooks/google-calendar", () => {
+  it("shows one credit notice per Calendar rule sharing the same chat", async () => {
+    const {
+      actor,
+      provider,
+      workflowId,
+      chatThreadId,
+      automations,
+      authenticate,
+    } = await setupCalendarAutomation();
+    await createRunsApi(context).grantProEntitlement(actor, {
+      periodEndUnix: Math.floor(now() / 1000) - 90 * 86_400,
+      stripeTransport: "http",
+    });
+    if (!chatThreadId) {
+      throw new Error("Expected a Calendar automation thread");
+    }
+    const updated = await accept(
+      automations.create({
+        headers: authenticate(),
+        params: { workflowId },
+        body: { kind: "event", eventType: "google-calendar-event-updated" },
+      }),
+      [201],
+    );
+    expect(updated.body.chatThreadId).toBe(chatThreadId);
+    const workflows = createWorkflowsBddApi(context);
+    const deliver = async (messageNumber: string, change: CalendarEvent) => {
+      provider.incremental = [change];
+      const result = await accept(
+        notify(provider.channel(), { messageNumber }),
+        [200],
+      );
+      return result.body.dispatched;
+    };
+    const meeting = { id: randomUUID(), etag: '"1"', status: "confirmed" };
+    await expect(deliver("2", meeting)).resolves.toBe(1);
+    await expect(
+      deliver("3", { ...meeting, etag: '"2"', summary: "Renamed" }),
+    ).resolves.toBe(1);
+    authenticate();
+    const notices = await workflows.readThreadEvents(chatThreadId);
+    expect(
+      notices.filter((event) => {
+        return event.eventType === "output.error";
+      }),
+    ).toMatchObject([
+      { error: "insufficient_credits" },
+      { error: "insufficient_credits" },
+    ]);
+    await expect(deliver("4", { ...meeting, id: randomUUID() })).resolves.toBe(
+      0,
+    );
+    await expect(
+      deliver("5", { ...meeting, etag: '"3"', summary: "Moved" }),
+    ).resolves.toBe(0);
+    authenticate();
+    await expect(
+      workflows.readThreadEvents(chatThreadId),
+    ).resolves.toStrictEqual(notices);
+  });
+
   it("webhooks-google-calendar-017 acknowledges updated and cancelled events without dispatching", async () => {
     const existing = {
       id: `event-${randomUUID()}`,
@@ -325,7 +387,6 @@ describe("POST /api/webhooks/google-calendar", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
       const [firstWatch] = provider.watches;
       if (!firstWatch) {
         throw new Error("Expected initial Calendar watch on default account");
@@ -340,7 +401,6 @@ describe("POST /api/webhooks/google-calendar", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
       expect(denied.body).toMatchObject({
         connectionId: first.connectionId,
         allowed: false,
@@ -363,7 +423,6 @@ describe("POST /api/webhooks/google-calendar", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
       expect(deleted.body.deletedConnectionId).toBe(second.connectionId);
 
       const policies = await accept(
@@ -410,7 +469,6 @@ describe("POST /api/webhooks/google-calendar", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
       const second = await addCalendarAccount(authenticate, "second");
 
       const [firstWatch] = provider.watches;
@@ -427,7 +485,6 @@ describe("POST /api/webhooks/google-calendar", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
       expect(deletedFirst.body).toMatchObject({
         deletedConnectionId: first.connectionId,
         promotedDefaultConnectionId: second.connectionId,
@@ -458,7 +515,6 @@ describe("POST /api/webhooks/google-calendar", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
       expect(deletedSecond.body).toMatchObject({
         deletedConnectionId: second.connectionId,
         promotedDefaultConnectionId: null,
@@ -514,7 +570,6 @@ describe("Google Workspace Events subscription lifecycle", () => {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
 
     const pushed = await accept(pushMeetTranscript(subscriptionName), [200]);
 
@@ -658,7 +713,6 @@ async function addCalendarAccount(
     oauthStarted.body.authorizationUrl,
     `code-${label}-${randomUUID()}`,
   );
-  await flushWaitUntilForTest();
   const listed = await accept(
     connectorAccountsApi.connections({
       headers: authenticate(),
@@ -729,7 +783,6 @@ async function setupFastCalendarAutomation() {
     }),
     [201],
   );
-  await flushWaitUntilForTest();
   return { actor, provider, automationId: created.body.id, authenticate };
 }
 
@@ -940,7 +993,6 @@ async function setupMeetAutomation(
     }),
     [201],
   );
-  await flushWaitUntilForTest();
 
   return {
     provider,

@@ -19,32 +19,20 @@ import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { meModelProvidersResetSubscriptionRoutes } from "../me-model-providers-reset-subscription";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { createRouteMocks } from "./helpers/route-test";
-import {
-  createCodexExpiryFixture,
-  credentials,
-  detailsUrl,
-  headers,
-  jwt,
-} from "./helpers/codex-reset-credit-expiry";
+import { credentials, headers, jwt } from "./helpers/codex-reset-credit-expiry";
 
 const context = testContext();
 const mocks = createRouteMocks(context);
-const codexFixture = createCodexExpiryFixture(context);
 const routes = Object.freeze([
   ...meModelProvidersListRoutes,
   ...meModelProvidersUpsertRoutes,
 ]);
 
-const CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 const CODEX_CONSUME_URL =
   "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume";
 const CODEX_REFRESH_URL = "https://auth.openai.com/oauth/token";
-const FIVE_HOURS = 5 * 60 * 60;
-const WEEK = 7 * 24 * 60 * 60;
 
 interface CodexProvider {
-  usageTokens: (string | null)[];
-  usageAccounts: (string | null)[];
   refreshTokens: unknown[];
   consumed: {
     bearer: string | null;
@@ -54,24 +42,14 @@ interface CodexProvider {
 }
 
 function codexProvider(options: {
-  usage?: (call: number) => Response;
   refresh?: { token: string; rotatedToken?: string; respond: () => Response };
 }): CodexProvider {
   const seen: CodexProvider = {
-    usageTokens: [],
-    usageAccounts: [],
     refreshTokens: [],
     consumed: [],
   };
   const refresh = options.refresh;
   server.use(
-    http.get(CODEX_USAGE_URL, ({ request }) => {
-      seen.usageTokens.push(request.headers.get("authorization"));
-      seen.usageAccounts.push(request.headers.get("chatgpt-account-id"));
-      return options.usage
-        ? options.usage(seen.usageTokens.length)
-        : HttpResponse.json({ plan_type: "pro" });
-    }),
     refresh
       ? codexRefreshHandler(
           refresh.rotatedToken
@@ -99,30 +77,6 @@ function codexProvider(options: {
     }),
   );
   return seen;
-}
-
-function usageBody() {
-  const fiveHourReset = Math.floor(now() / 1000) + 3600;
-  const weeklyReset = Math.floor(now() / 1000) + 3 * 24 * 3600;
-  return {
-    fiveHourReset,
-    weeklyReset,
-    body: {
-      plan_type: "pro",
-      rate_limit: {
-        primary_window: {
-          used_percent: 25,
-          limit_window_seconds: FIVE_HOURS,
-          reset_at: fiveHourReset,
-        },
-        secondary_window: {
-          used_percent: 40,
-          limit_window_seconds: WEEK,
-          reset_at: weeklyReset,
-        },
-      },
-    },
-  };
 }
 
 function expiredCredentials() {
@@ -331,36 +285,8 @@ test("me-model-providers-upsert-006 reuses a legacy Claude account after recover
   ]);
 });
 
-test("me-model-providers-upsert-009 imports Codex auth.json with ID-token account, plan, credits and usage", async () => {
-  const usage = usageBody();
-  const seen = codexProvider({
-    usage: () => {
-      return HttpResponse.json({
-        ...usage.body,
-        workspace: { name: "Personal Acme" },
-        rate_limit_reset_credits: { available_count: 3 },
-      });
-    },
-  });
-  const earliest = new Date(now() + 2 * 3_600_000).toISOString();
-  server.use(
-    http.get(detailsUrl, () => {
-      return HttpResponse.json({
-        credits: [
-          {
-            status: "redeemed",
-            expires_at: new Date(now() + 600_000).toISOString(),
-          },
-          {
-            status: "available",
-            expires_at: new Date(now() + 9 * 3_600_000).toISOString(),
-          },
-          { status: "available", expires_at: earliest },
-          { status: "available", expires_at: null },
-        ],
-      });
-    }),
-  );
+test("me-model-providers-upsert-009 imports account, plan and workspace from the Codex ID token before the first Run", async () => {
+  const seen = codexProvider({});
   const idTokenAccountId = randomUUID();
   const raw = JSON.stringify({
     tokens: {
@@ -372,6 +298,7 @@ test("me-model-providers-upsert-009 imports Codex auth.json with ID-token accoun
         "https://api.openai.com/auth": {
           chatgpt_account_id: idTokenAccountId,
           chatgpt_plan_type: "pro",
+          chatgpt_workspace_name: "Personal Acme",
         },
       }),
     },
@@ -380,56 +307,40 @@ test("me-model-providers-upsert-009 imports Codex auth.json with ID-token accoun
   const imported = await importCodex(raw);
   const providers = await imported.list();
 
-  expect(seen.usageAccounts[0]).toBe(idTokenAccountId);
   expect(imported.created.body.provider).toMatchObject({
     type: "codex-oauth-token",
     workspaceName: "Personal Acme",
     planType: "pro",
-    subscriptionResetPeriod: "weekly",
-    subscriptionNextResetAt: new Date(usage.weeklyReset * 1000).toISOString(),
+    subscriptionResetPeriod: null,
+    subscriptionNextResetAt: null,
     needsReconnect: false,
   });
   expect(providers).toHaveLength(1);
   expect(providers[0]).toMatchObject({
     id: imported.created.body.provider.id,
     accountEmail: "codex-owner@example.com",
-    subscriptionResetCredits: 3,
-    subscriptionResetCreditsNextExpiresAt: earliest,
-    subscriptionUsage: {
-      fiveHour: {
-        usedPercent: 25,
-        resetAt: new Date(usage.fiveHourReset * 1000).toISOString(),
-        windowSeconds: FIVE_HOURS,
-      },
-      weekly: {
-        usedPercent: 40,
-        resetAt: new Date(usage.weeklyReset * 1000).toISOString(),
-        windowSeconds: WEEK,
-      },
-    },
+    subscriptionResetCreditsNextExpiresAt: null,
+    subscriptionUsage: null,
+    subscriptionUsageCachedAt: null,
   });
+  expect(providers[0]?.subscriptionResetCredits).toBeUndefined();
+  await accept(resetByType(randomUUID()), [200]);
+  expect(seen.consumed[0]?.accountId).toBe(idTokenAccountId);
 });
 
 test("me-model-providers-upsert-011 consumes a Codex reset credit with the idempotency key", async () => {
-  const seen = codexProvider({
-    usage: () => {
-      return HttpResponse.json({
-        plan_type: "pro",
-        rate_limit_reset_credits: { available_count: 2 },
-      });
-    },
-  });
-  const fixture = await codexFixture();
+  const seen = codexProvider({});
+  const auth = credentials();
+  await importCodex(auth.raw);
   const idempotencyKey = randomUUID();
 
-  fixture.session();
   const result = await accept(resetByType(idempotencyKey), [200]);
 
   expect(result.body).toMatchObject({ outcome: "reset" });
   expect(seen.consumed).toStrictEqual([
     {
-      bearer: `Bearer ${fixture.auth.accessToken}`,
-      accountId: fixture.auth.accountId,
+      bearer: `Bearer ${auth.accessToken}`,
+      accountId: auth.accountId,
       body: { redeem_request_id: idempotencyKey },
     },
   ]);
@@ -438,10 +349,9 @@ test("me-model-providers-upsert-011 consumes a Codex reset credit with the idemp
 test("me-model-providers-upsert-012 consumes a reset credit using the stored Codex token without on-demand refresh", async () => {
   const seen = codexProvider({});
   const auth = expiredCredentials();
-  const fixture = await codexFixture({ auth });
+  await importCodex(auth.raw);
   const idempotencyKey = randomUUID();
 
-  fixture.session();
   const result = await accept(resetByType(idempotencyKey), [200]);
 
   expect(result.body).toMatchObject({ outcome: "reset" });
@@ -477,7 +387,7 @@ test("me-model-providers-upsert-013 rejects reset-credit consumption after sched
       },
     },
   });
-  const fixture = await codexFixture({ auth });
+  const fixture = await importCodex(auth.raw);
 
   await accept(
     cron.refresh({
@@ -486,13 +396,12 @@ test("me-model-providers-upsert-013 rejects reset-credit consumption after sched
     [200],
   );
 
-  fixture.session();
   const reset = await setupApp({
     context,
     routes: meModelProviderAccountRoutes,
   })(personalModelProviderAccountsByIdContract).resetSubscriptionUsage({
     headers,
-    params: { id: fixture.id },
+    params: { id: fixture.created.body.provider.id },
     body: { idempotencyKey: randomUUID() },
   });
   const providers = await fixture.list();
@@ -502,7 +411,7 @@ test("me-model-providers-upsert-013 rejects reset-credit consumption after sched
   expect(seen.consumed).toHaveLength(0);
   expect(providers).toHaveLength(1);
   expect(providers[0]).toMatchObject({
-    id: fixture.id,
+    id: fixture.created.body.provider.id,
     needsReconnect: true,
     lastRefreshErrorCode: "refresh_token_expired",
   });
@@ -514,16 +423,12 @@ test("me-model-providers-upsert-015 uses the stored rotated token after schedule
     cronRefreshCodexTokensContract,
   );
   const fresh = freshTokens();
-  const usage = usageBody();
   const auth = expiredCredentials();
   const seen = codexProvider({
     refresh: {
       token: storedRefreshToken(auth),
       rotatedToken: fresh.rotatedToken,
       respond: fresh.response,
-    },
-    usage: () => {
-      return HttpResponse.json(usage.body);
     },
   });
 
@@ -544,57 +449,15 @@ test("me-model-providers-upsert-015 uses the stored rotated token after schedule
     expect(providers[0]).toMatchObject({
       id,
       needsReconnect: false,
-      subscriptionUsage: {
-        fiveHour: { usedPercent: 25 },
-        weekly: { usedPercent: 40 },
-      },
+      subscriptionUsage: null,
     });
   }
   expect(seen.refreshTokens).toStrictEqual([storedRefreshToken(auth)]);
-  expect(seen.usageTokens).toStrictEqual([
-    `Bearer ${auth.accessToken}`,
-    `Bearer ${fresh.accessToken}`,
-    `Bearer ${fresh.accessToken}`,
-  ]);
-  expect(seen.usageAccounts).toStrictEqual([
-    auth.accountId,
-    auth.accountId,
-    auth.accountId,
-  ]);
-});
-
-test("me-model-providers-upsert-019 keeps the Codex provider through an upstream usage outage", async () => {
-  const usage = usageBody();
-  const seen = codexProvider({
-    usage: (call) => {
-      return call <= 2
-        ? HttpResponse.json({ detail: "unavailable" }, { status: 503 })
-        : HttpResponse.json(usage.body);
-    },
+  await accept(resetByType(randomUUID()), [200]);
+  expect(seen.consumed[0]).toMatchObject({
+    bearer: `Bearer ${fresh.accessToken}`,
+    accountId: auth.accountId,
   });
-
-  const imported = await importCodex(credentials().raw);
-  const during = await imported.list();
-  const recovered = await imported.list();
-
-  const id = imported.created.body.provider.id;
-  expect(during).toHaveLength(1);
-  expect(during[0]).toMatchObject({
-    id,
-    needsReconnect: false,
-    lastRefreshErrorCode: null,
-  });
-  expect(during[0]?.subscriptionUsage ?? null).toBeNull();
-  expect(seen.refreshTokens).toHaveLength(0);
-  expect(recovered).toHaveLength(1);
-  expect(recovered[0]).toMatchObject({
-    id,
-    subscriptionUsage: {
-      fiveHour: { usedPercent: 25 },
-      weekly: { usedPercent: 40 },
-    },
-  });
-  expect(seen.usageTokens).toHaveLength(3);
 });
 
 test("me-model-providers-upsert-020 rejects Codex auth.json without a refresh token", async () => {
@@ -658,72 +521,9 @@ test("me-model-providers-upsert-021 rejects a free-plan Codex account", async ()
   expect(result.body.error.code).toBe("CODEX_FREE_PLAN_REJECTED");
 });
 
-test("imports Codex using the live five-hour reset when the weekly window omits reset_at", async () => {
-  const start = Date.UTC(2030, 0, 1, 12, 0, 0);
-  mockNow(start);
-  const fiveHourReset = start / 1000 + 3600;
-  codexProvider({
-    usage: (call) => {
-      if (call === 1) {
-        return HttpResponse.json({
-          plan_type: "pro",
-          rate_limit: {
-            primary_window: {
-              used_percent: 40,
-              limit_window_seconds: FIVE_HOURS,
-              reset_at: fiveHourReset,
-            },
-            secondary_window: {
-              used_percent: 20,
-              limit_window_seconds: WEEK,
-            },
-          },
-        });
-      }
-      return HttpResponse.json({ error: "unavailable" }, { status: 503 });
-    },
-  });
-
-  const imported = await importCodex(credentials().raw);
-  const expected = {
-    subscriptionResetPeriod: "5-hour window",
-    subscriptionNextResetAt: new Date(fiveHourReset * 1000).toISOString(),
-  };
-  expect(imported.created.body.provider).toMatchObject(expected);
-  expect((await imported.list())[0]).toMatchObject(expected);
-});
-
-test("does not persist a Codex reset period on import when no window has reset_at", async () => {
-  const start = Date.UTC(2030, 0, 1, 12, 0, 0);
-  mockNow(start);
-  codexProvider({
-    usage: () => {
-      return HttpResponse.json({
-        plan_type: "pro",
-        rate_limit: {
-          primary_window: {
-            used_percent: 40,
-            limit_window_seconds: FIVE_HOURS,
-          },
-        },
-      });
-    },
-  });
-
-  const imported = await importCodex(credentials().raw);
-  expect(imported.created.body.provider).toMatchObject({
-    subscriptionResetPeriod: null,
-    subscriptionNextResetAt: null,
-  });
-});
-
 const ANTIGRAVITY_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const ANTIGRAVITY_USERINFO_URL =
   "https://www.googleapis.com/oauth2/v1/userinfo";
-const ANTIGRAVITY_LOAD_CODE_ASSIST_URL =
-  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
-const ANTIGRAVITY_QUOTA_URL =
-  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:retrieveUserQuotaSummary$/;
 
 function configureAntigravityOAuth() {
   const clientId = `client-${randomUUID()}.apps.googleusercontent.com`;
@@ -742,7 +542,6 @@ function mockAntigravityGoogle(options: {
         readonly email: string;
         readonly accessToken?: string;
         readonly scope?: string;
-        readonly planName?: string;
       }
     >
   >;
@@ -750,7 +549,7 @@ function mockAntigravityGoogle(options: {
   const exchanges: URLSearchParams[] = [];
   const tokenByAccess = new Map<
     string,
-    { readonly id: string; readonly email: string; readonly planName?: string }
+    { readonly id: string; readonly email: string }
   >();
   server.use(
     http.post(ANTIGRAVITY_TOKEN_URL, async ({ request }) => {
@@ -786,37 +585,6 @@ function mockAntigravityGoogle(options: {
       }
       return HttpResponse.json({ id: account.id, email: account.email });
     }),
-    http.post(ANTIGRAVITY_LOAD_CODE_ASSIST_URL, ({ request }) => {
-      const token = (request.headers.get("authorization") ?? "").replace(
-        /^Bearer /,
-        "",
-      );
-      const account = tokenByAccess.get(token);
-      return HttpResponse.json({
-        cloudaicompanionProject: "default-cloud-project",
-        currentTier: {
-          id: "pro-tier",
-          name: account?.planName ?? "Google AI Pro",
-        },
-      });
-    }),
-    http.post(ANTIGRAVITY_QUOTA_URL, () => {
-      return HttpResponse.json({
-        groups: [
-          {
-            displayName: "Gemini",
-            buckets: [
-              {
-                bucketId: "gemini-5h",
-                window: "5h",
-                remainingFraction: 0.8,
-                resetTime: new Date(now() + 3_600_000).toISOString(),
-              },
-            ],
-          },
-        ],
-      });
-    }),
   );
   return { exchanges };
 }
@@ -830,21 +598,18 @@ test("imports, updates, and adds personal Antigravity subscriptions from local r
         email: "first@example.test",
         scope:
           "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/aicode",
-        planName: "Google AI Pro",
       },
       "agy-refresh-1-rotated": {
         id: "google-sub-1",
         email: "first@example.test",
         scope:
           "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/aicode",
-        planName: "Google AI Ultra",
       },
       "agy-refresh-2": {
         id: "google-sub-2",
         email: "second@example.test",
         scope:
           "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/aicode",
-        planName: "Google AI Pro",
       },
     },
   });
@@ -863,7 +628,7 @@ test("imports, updates, and adds personal Antigravity subscriptions from local r
   expect(first.body.provider).toMatchObject({
     type: "antigravity",
     accountEmail: "first@example.test",
-    planType: "pro",
+    planType: null,
     needsReconnect: false,
   });
   expect(google.exchanges[0]?.get("client_id")).toBe(oauth.clientId);
@@ -881,7 +646,7 @@ test("imports, updates, and adds personal Antigravity subscriptions from local r
   );
   expect(updated.body.created).toBeFalsy();
   expect(updated.body.provider.id).toBe(first.body.provider.id);
-  expect(updated.body.provider.planType).toBe("ultra");
+  expect(updated.body.provider.planType).toBeNull();
 
   // Syncing a distinct Google identity adds a second account without replacing the first.
   const second = await accept(

@@ -1,7 +1,7 @@
 import type { TriggerSource } from "@okouai/api-contracts/contracts/logs";
 import { performance } from "node:perf_hooks";
 import { normalizeBuildCommitSha } from "../../lib/build-info";
-import type { PgQueryExecution } from "../../lib/db-instrumentation";
+
 import { env } from "../../lib/env";
 import { singleton } from "../../lib/singleton";
 import { now } from "../../lib/time";
@@ -72,7 +72,6 @@ export type ApiDispatchTimingActionType =
   | "api_dispatch_discord_prompt_binding"
   | "api_dispatch_discord_prompt_provider"
   | "api_dispatch_discord_prompt_capability"
-  | "api_dispatch_pre_create_agent_capture_subscription_account"
   | "api_dispatch_pre_create_agent_workflow_slash_prepare_normal_send"
   | "api_dispatch_pre_create_agent_workflow_slash_load_thread_mapping"
   | "api_dispatch_pre_create_agent_workflow_slash_ensure_thread"
@@ -95,53 +94,6 @@ export type ApiDispatchTimingActionType =
   | "api_dispatch_pre_create_agent_automation_event_record_processed_event"
   | "api_dispatch_pre_create_agent_automation_event_build_run_input"
   | "api_dispatch_pre_create_agent_automation_event_handoff_run"
-  | "api_dispatch_prepare_context_resolve_model_provider"
-  | "api_dispatch_prepare_context_load_connector_contexts"
-  | "api_dispatch_prepare_context_materialize_stored_connector_snapshot"
-  | "api_dispatch_prepare_context_load_custom_connector_rows"
-  | "api_dispatch_prepare_context_load_custom_connector_value_rows"
-  | "api_dispatch_prepare_context_project_custom_connector_value_rows"
-  | "api_dispatch_prepare_context_connector_context_environment_query"
-  | "api_dispatch_prepare_context_connector_context_pool_acquire"
-  | "api_dispatch_prepare_context_connector_context_environment_materialize"
-  | "api_dispatch_prepare_context_connector_context_sources_materialize"
-  | "api_dispatch_prepare_context_build_custom_connector_firewalls"
-  | "api_dispatch_prepare_context_build_permission_manifest"
-  | "api_dispatch_prepare_context_select_builtin_targets"
-  | "api_dispatch_prepare_context_builtin_metadata_lookup"
-  | "api_dispatch_prepare_context_builtin_base_url_validation"
-  | "api_dispatch_prepare_context_builtin_target_assembly"
-  | "api_dispatch_prepare_context_apply_custom_permission_policies"
-  | "api_dispatch_prepare_context_merge_permission_manifest"
-  | "api_dispatch_prepare_context_finalize_connector_environment"
-  | "api_dispatch_insert_run_with_concurrency"
-  | "api_dispatch_prepare_atomic_launch_persistence"
-  | "api_dispatch_persist_atomic_launch"
-  | "api_dispatch_persist_atomic_launch_build"
-  | "api_dispatch_persist_atomic_launch_sql_call"
-  | "api_dispatch_persist_atomic_launch_application_remainder"
-  | "api_dispatch_persist_atomic_launch_materialize"
-  | "api_dispatch_prepare_execution_package_sources"
-  | "api_dispatch_prepare_execution_package_wait"
-  | "api_dispatch_prepare_launch_pick_snapshot"
-  | "api_dispatch_prepare_launch_initialize"
-  | "api_dispatch_prepare_launch_resources"
-  | "api_dispatch_prepare_launch_run_plan"
-  | "api_dispatch_prepare_launch_runner_resources"
-  | "api_dispatch_prepare_launch_runner_input"
-  | "api_dispatch_prepare_launch_memory"
-  | "api_dispatch_prepare_launch_memory_initialization"
-  | "api_dispatch_prepare_launch_assembly"
-  | "api_dispatch_prepare_prompt_assembly_join"
-  | "api_dispatch_prepare_prompt_model_route"
-  | "api_dispatch_prepare_prompt_dependency_join"
-  | "api_dispatch_prepare_prompt_render"
-  | "api_dispatch_prepare_prompt_history_query"
-  | "api_dispatch_prepare_launch_resources_join"
-  | "api_dispatch_prepare_launch_connector_sources"
-  | "api_dispatch_prepare_launch_connector_thread_selection"
-  | "api_dispatch_prepare_launch_preparation_join"
-  | "api_dispatch_prepare_launch_queue_observation"
   | "api_dispatch_phase_prepare_launch"
   | "api_dispatch_phase_commit";
 
@@ -204,55 +156,6 @@ export class ApiDispatchTimingCollector {
   /** Completed observations passed as plain data to the publication owner. */
   snapshot(): readonly ApiDispatchTimingRecord[] {
     return [...this.records];
-  }
-
-  recordDatabaseElapsed(
-    parentActionType: ApiDispatchTimingActionType,
-    sqlActionType: ApiDispatchTimingActionType,
-    applicationActionType: ApiDispatchTimingActionType,
-    startedAt: number,
-    executions: readonly PgQueryExecution[],
-  ): void {
-    safeSync(() => {
-      const durationMs = performance.now() - startedAt;
-      const finishedAt = now();
-      const dimensions = {
-        db_query_capture:
-          executions.length === 1
-            ? "single"
-            : executions.length === 0
-              ? "missing"
-              : "multiple",
-      };
-      this.recordDuration(
-        parentActionType,
-        "nested",
-        durationMs,
-        finishedAt,
-        dimensions,
-      );
-      const [execution] = executions;
-      if (executions.length === 1 && execution) {
-        this.recordDuration(
-          sqlActionType,
-          "nested",
-          execution.durationMs,
-          execution.finishedAt,
-          dimensions,
-        );
-        // Query construction, ORM/schema decoding and projection are outside
-        // the client's SQL-call wall. Never infer them from missing capture.
-        if (durationMs >= execution.durationMs) {
-          this.recordDuration(
-            applicationActionType,
-            "nested",
-            durationMs - execution.durationMs,
-            finishedAt,
-            dimensions,
-          );
-        }
-      }
-    });
   }
 
   recordDuration(

@@ -14,7 +14,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import type { RouteEntry } from "../../route-entry";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactCatalogRoutes } from "../artifact-catalog";
@@ -345,7 +344,6 @@ describe("artifact favorites page batching", () => {
         [200],
       );
     });
-    await flushWaitUntilForTest();
     await ownerRun.cancelRun();
     const generatedAtMs = now();
 
@@ -742,7 +740,6 @@ describe("artifact favorites page batching", () => {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
 
     for (const [idx, artifactId] of [
       ownDoc.artifactId,

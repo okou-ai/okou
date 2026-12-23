@@ -39,7 +39,9 @@ final class MailDraftBatchHTTPFixture: Sendable {
     var readStatus = 200
     var sendResult = "sent"
     var gmailMessageID: String?
+    var gmailReview: String?
     var approvals: [String] = []
+    var dropSendResponseOnce = false
     var sendErrorOnce: Int?
     var sendErrorCodeOnce: String?
     var batchSendOutcomeOnce: String?
@@ -71,7 +73,7 @@ final class MailDraftBatchHTTPFixture: Sendable {
       })
     var batches = [MailDraftBatchHTTPFixture.batchID: Batch(ids: MailDraftBatchHTTPFixture.ids)]
     var batchSendErrorOnce: Int?
-    var batchSendErrorCodeOnce: String?
+    var dropBatchSendResponseOnce = false
     var batchSendPayloads: [[String]] = []
     var reviewed: [ReviewedRequest] = []
     var requests: [URLRequest] = []
@@ -107,17 +109,19 @@ final class MailDraftBatchHTTPFixture: Sendable {
           return ChatHTTPResponse(
             body: """
               {"connector":{"slug":"\(slug)","label":"Mail","description":"Email","category":"email",
-              "authMethods":[],"permissionSummary":{"hasPermissions":true},
+              "generation":[],"tags":[],"authMethods":[],"singleAuthCodeAuthMethodId":null,
+              "connectNotice":null,"permissionSummary":{"hasPermissions":true,
+                "permissionCount":1,"hasCategories":false,"hasDefaultPolicyOverrides":false},
               "icon":{"url":"https://icons.example.invalid/\(slug).svg","invertInDarkMode":false}}}
               """)
         }
         if let id = Self.requestedBatchReviewID(request) {
           value.requests.append(request)
-          return Self.batchReviewResponse(id: id, &value)
+          return try Self.batchReviewResponse(id: id, &value)
         }
         if let id = Self.requestedBatchID(request) {
           value.requests.append(request)
-          return Self.batchResponse(id: id, value)
+          return try Self.batchResponse(id: id, value)
         }
         if matchesChatRequest(request, method: "POST", path: Self.batchSendPath) {
           value.requests.append(request)
@@ -127,17 +131,25 @@ final class MailDraftBatchHTTPFixture: Sendable {
           let id = Self.allIDs.first(where: {
             path == Self.path($0) || path == Self.path($0) + "/send"
               || path == Self.path($0) + "/send-reviewed"
+              || path == Self.path($0) + "/trash-reviewed"
+              || path == Self.path($0) + "/read-reviewed"
           }), var draft = value.drafts[id]
         else { throw URLError(.unsupportedURL) }
         if matchesChatRequest(request, method: "GET", path: Self.path(id)) {
           value.requests.append(request)
           return draft.readStatus == 200
             ? Self.response(id: id, draft: draft)
-            : Self.failure(
+            : try Self.failure(
               draft.readStatus, code: draft.readStatus == 409 ? "GMAIL_DRAFT_READ_TIMEOUT" : nil)
         }
-        let reviewed = matchesChatRequest(
-          request, method: "POST", path: Self.path(id) + "/send-reviewed")
+        let trash = matchesChatRequest(
+          request, method: "POST", path: Self.path(id) + "/trash-reviewed")
+        let read = matchesChatRequest(
+          request, method: "POST", path: Self.path(id) + "/read-reviewed")
+        let reviewed =
+          trash || read
+          || matchesChatRequest(
+            request, method: "POST", path: Self.path(id) + "/send-reviewed")
         if reviewed || matchesChatRequest(request, method: "POST", path: Self.path(id) + "/send") {
           value.requests.append(request)
           if reviewed {
@@ -151,14 +163,26 @@ final class MailDraftBatchHTTPFixture: Sendable {
               return Self.approval(id: challenge)
             }
           }
+          if draft.dropSendResponseOnce {
+            draft.dropSendResponseOnce = false
+            value.drafts[id] = draft
+            throw URLError(.networkConnectionLost)
+          }
           if let status = draft.sendErrorOnce {
             let code = draft.sendErrorCodeOnce
             draft.sendErrorOnce = nil
             draft.sendErrorCodeOnce = nil
             value.drafts[id] = draft
-            return Self.failure(status, code: code)
+            return try Self.failure(status, code: code)
           }
-          draft.status = draft.sendResult
+          if trash {
+            draft.status = "deleted"
+            draft.gmailReview = "trashed"
+          } else if read {
+            draft.gmailReview = "ready"
+          } else {
+            draft.status = draft.sendResult
+          }
           value.drafts[id] = draft
           return Self.response(id: id, draft: draft)
         }
@@ -239,9 +263,9 @@ final class MailDraftBatchHTTPFixture: Sendable {
     return try JSONDecoder().decode(ChatMailDraftBatch.self, from: data)
   }
 
-  private static func batchResponse(id: String, _ state: State) -> ChatHTTPResponse {
-    guard let batch = state.batches[id] else { return failure(404) }
-    guard batch.readStatus == 200 else { return failure(batch.readStatus) }
+  private static func batchResponse(id: String, _ state: State) throws -> ChatHTTPResponse {
+    guard let batch = state.batches[id] else { return try failure(404) }
+    guard batch.readStatus == 200 else { return try failure(batch.readStatus) }
     let drafts = batch.ids.map { draftID -> [String: Any] in
       // Like the API, a member whose draft no longer exists has no provider or status.
       guard let draft = state.drafts[draftID] else {
@@ -259,9 +283,11 @@ final class MailDraftBatchHTTPFixture: Sendable {
     return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
   }
 
-  private static func batchReviewResponse(id: String, _ state: inout State) -> ChatHTTPResponse {
-    guard let batch = state.batches[id] else { return failure(404) }
-    guard batch.reviewStatus == 200 else { return failure(batch.reviewStatus) }
+  private static func batchReviewResponse(id: String, _ state: inout State) throws
+    -> ChatHTTPResponse
+  {
+    guard let batch = state.batches[id] else { return try failure(404) }
+    guard batch.reviewStatus == 200 else { return try failure(batch.reviewStatus) }
     var lines: [String] = []
     for draftID in batch.ids {
       var item: [String: Any] = ["mailDraftId": draftID]
@@ -301,11 +327,13 @@ final class MailDraftBatchHTTPFixture: Sendable {
     struct Payload: Decodable { let mailDraftIds: [String] }
     let payload = try JSONDecoder().decode(Payload.self, from: chatRequestBody(request))
     state.batchSendPayloads.append(payload.mailDraftIds)
+    if state.dropBatchSendResponseOnce {
+      state.dropBatchSendResponseOnce = false
+      throw URLError(.networkConnectionLost)
+    }
     if let status = state.batchSendErrorOnce {
-      let code = state.batchSendErrorCodeOnce
       state.batchSendErrorOnce = nil
-      state.batchSendErrorCodeOnce = nil
-      return failure(status, code: code)
+      return try failure(status)
     }
     var sentImmediateGmail = false
     var results: [[String: Any]] = []
@@ -356,11 +384,13 @@ final class MailDraftBatchHTTPFixture: Sendable {
     return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
   }
 
-  private static func failure(_ status: Int, code: String? = nil) -> ChatHTTPResponse {
-    var error: [String: String] = ["message": "Isolated mail failure"]
-    if let code { error["code"] = code }
-    let data = try! JSONSerialization.data(withJSONObject: ["error": error])
-    return ChatHTTPResponse(status: status, body: String(data: data, encoding: .utf8)!)
+  private static func failure(_ status: Int, code: String? = nil) throws -> ChatHTTPResponse {
+    let message = "Isolated mail failure"
+    if let code { return ChatHTTPResponse(status: status, errorCode: code, message: message) }
+    if status == 400 {
+      return ChatHTTPResponse(status: status, errorCode: "BAD_REQUEST", message: message)
+    }
+    return try ChatHTTPResponse.accessFailure(status, message: message)
   }
 
   private static func mailObject(id: String, draft: Draft) -> [String: Any] {
@@ -381,6 +411,10 @@ final class MailDraftBatchHTTPFixture: Sendable {
       mail["outlookConversationId"] = "thread-" + id
       mail["outlookWebLink"] = "https://outlook.office.com/mail/deeplink/compose/" + id
     } else {
+      if let review = draft.gmailReview {
+        mail["gmailReview"] = review
+        mail["detailAvailable"] = review == "ready"
+      }
       mail["gmailDraftId"] = "provider-" + id
       mail["gmailMessageId"] = draft.gmailMessageID ?? "message-" + id
       mail["gmailThreadId"] = "thread-" + id

@@ -4,6 +4,22 @@ import XCTest
 @testable import OkouCore
 
 final class RemoteDeviceAccessTests: XCTestCase {
+  func testDirectKindsKeepStandaloneAccessAndExcludePhones() throws {
+    let data = Data(
+      """
+      {"devices":[
+        {"id":"node","displayName":"Build","accessAllowed":false,"accessExpiresAt":null,
+         "connections":[{"id":"node","kind":"standalone","displayName":"Build","lastSeenAt":null}]},
+        {"id":"phone","displayName":"Pixel","accessAllowed":false,"accessExpiresAt":null,
+         "connections":[{"id":"phone","kind":"android","displayName":"Pixel","lastSeenAt":null}]}
+      ]}
+      """.utf8)
+    let directory = try JSONDecoder().decode(RemoteDeviceDirectory.self, from: data)
+    XCTAssertEqual(
+      RemoteDeviceAccessState.from(directory: directory, hostId: "node")?.displayName, "Build")
+    XCTAssertNil(RemoteDeviceAccessState.from(directory: directory, hostId: "phone"))
+  }
+
   func testFormatRemainingUsesCalmAdaptiveUnits() {
     XCTAssertNil(RemoteDeviceAccessState.formatRemaining(0))
     XCTAssertNil(RemoteDeviceAccessState.formatRemaining(-10))
@@ -134,19 +150,23 @@ final class RemoteDeviceAccessTests: XCTestCase {
   func testDirectoryLookupMatchesDesktopHostConnection() {
     let directory = RemoteDeviceDirectory(devices: [
       .init(
+        id: "phone", displayName: "Pixel", accessAllowed: false, accessExpiresAt: nil,
+        connections: [
+          .init(
+            id: "phone", kind: .desktop, hostKind: .android, displayName: "Pixel", lastSeenAt: nil)
+        ]),
+      .init(
         id: "dev-unknown", displayName: "box", accessAllowed: true, accessExpiresAt: nil,
         connections: [
           .init(
-            id: "host-1", kind: .init(rawValue: "unknown"), displayName: "box", lastSeenAt: nil,
-            sshDependencyIds: [])
+            id: "host-1", kind: .init(rawValue: "unknown"), displayName: "box", lastSeenAt: nil)
         ]),
       .init(
         id: "dev-mac", displayName: "lisa", accessAllowed: true,
         accessExpiresAt: "2026-12-10T15:00:00.000Z",
         connections: [
           .init(
-            id: "host-1", kind: .desktop, displayName: "lisa", lastSeenAt: nil,
-            sshDependencyIds: [])
+            id: "host-1", kind: .desktop, displayName: "lisa", lastSeenAt: nil)
         ], services: [.init(service: .exec, action: .allow, expiresAt: "2026-12-10T15:00:00.000Z")]),
     ])
 
@@ -154,6 +174,7 @@ final class RemoteDeviceAccessTests: XCTestCase {
     XCTAssertEqual(found?.deviceId, "dev-mac")
     XCTAssertEqual(found?.displayName, "lisa")
     XCTAssertEqual(found?.services.first?.action, .allow)
+    XCTAssertNil(RemoteDeviceAccessState.from(directory: directory, hostId: "phone"))
     XCTAssertNil(RemoteDeviceAccessState.from(directory: directory, hostId: "host-missing"))
   }
 }

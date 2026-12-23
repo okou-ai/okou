@@ -102,21 +102,28 @@ internal fun ArtifactPreviewPages(
 ) {
     val isStandalone = standalone != null
     // The preview slot can host another visit. Resume only this visit's settled page.
-    val pager = remember(visit) { PagerState(visit.selectedIndex) { visit.entries.size } }
+    val pager =
+        remember(visit, visit.removals) { PagerState(visit.selectedIndex) { visit.entries.size } }
     val settlement = rememberPagerSettlement(pager)
     val currentSettlement by rememberUpdatedState(settlement)
     val expanded = rememberImageViewerExpanded(overlay?.initiallyExpanded == true)
     val settledPage = settlement.settledPage
     val paging = !settlement.isSettled
+    // Read the same live entries as pageCount, including appends before recomposition.
+    val pageKey = visit::pageKey
     val selectedEntry = visit.entries[settledPage]
     val selected = selectedEntry.source
+    if (isStandalone && model.previewStore.removedSelection == selected) {
+        LaunchedWhenInteractive(model, selected) { onBack() }
+        return
+    }
+    val activeKey = visit to pageKey(settledPage)
+    val find = rememberPreviewFindController(pageKey = activeKey, store = findStore)
     // A chat file's address carries its name, so the bar has it before the file is read.
     val selectedName =
         remember(selected) {
             (parsePreviewTarget(selected) as? PreviewTarget.ChatAttachment)?.attachment?.filename
         }
-    val findPageKey = Triple(visit, settledPage, selected)
-    val find = rememberPreviewFindController(pageKey = findPageKey, store = findStore)
     val restoreSourceFocus = page.restoreSourceArtifactId == selected
     val current by
         remember(model, selected) { model.observePreview(selected) }.collectAsStateWithLifecycle()
@@ -132,7 +139,7 @@ internal fun ArtifactPreviewPages(
     val presentation = mode == ArtifactPreviewMode.Presentation
     val fullViewport = mode.isFullViewport
     val context = LocalContext.current
-    var pdfPagingLocked by remember(visit, settledPage, selected) { mutableStateOf(false) }
+    var pdfPagingLocked by remember(activeKey) { mutableStateOf(false) }
     val currentUnavailable = current?.problem.isImageUnavailable
     val original = current?.access?.save.takeUnless { currentUnavailable }
     val allowOpenWith =
@@ -280,6 +287,30 @@ internal fun ArtifactPreviewPages(
     val toolbarShare = if (presentation) null else export.share
     val toolbarOpenWith = export.openWith
     val linkSource = current?.linkSource.takeUnless { currentUnavailable }
+    val actionItem =
+        current
+            ?.takeIf { it.access != null || it.content != null }
+            ?.info
+            ?.item
+            ?.takeUnless {
+                currentUnavailable || selectedEntry.localFile != null || it.id != selected
+            }
+    val target = remember(model, selected) { parsePreviewTarget(selected, model::parseArtifact) }
+    val artifactActions =
+        if (
+            actionItem != null &&
+                (target is PreviewTarget.Artifact || target is PreviewTarget.MessageLink)
+        ) {
+            artifactMenuActions(
+                model,
+                actionItem,
+                link = (target as? PreviewTarget.MessageLink)?.artifact?.canonicalLink,
+            ) {
+                export.onLinkCopyFeedback(
+                    CopyFeedbackNotice(R.string.artifact_favorite_failed, isError = true),
+                )
+            }
+        } else ViewerOverflowActions.None
     val hasMediaActions =
         toolbarSource != null ||
             toolbarOpenWith != null ||
@@ -303,6 +334,8 @@ internal fun ArtifactPreviewPages(
                 keepNeighbors = visit.hasPaging,
                 lockPaging = pdf && pdfPagingLocked,
                 settlement = settlement,
+                activeKey = activeKey,
+                itemKey = pageKey,
                 expandedState = expanded,
                 // A visit that can still load more does not know how many there are.
                 showCount = visit.nextCursor == null,
@@ -319,7 +352,7 @@ internal fun ArtifactPreviewPages(
                             wide = wide,
                             expanded = expanded,
                             wideDetailInset = !fullViewport,
-                            resetKey = findPageKey,
+                            resetKey = activeKey,
                         ) { onFind ->
                             ImageViewerToolbar(
                                 backLabel,
@@ -335,6 +368,7 @@ internal fun ArtifactPreviewPages(
                                 onShare = toolbarShare,
                                 onSource = toolbarSource?.let { { openSource(it) } },
                                 links = links,
+                                artifactActions = artifactActions,
                                 restoreSourceFocus =
                                     returnSourceToToolbar || find.pendingRestoreTriggerFocus,
                                 restoreBrowserFocus = browserFocus.shouldRestore(hasMediaActions),
@@ -430,7 +464,9 @@ internal fun ArtifactPreviewPages(
                                 } else null
                             val initialAutoPlay =
                                 if (entryMode == ArtifactPreviewMode.Video) {
-                                    remember(visit, index) { visit.consumeInitialAutoPlay(index) }
+                                    remember(visit, pageKey(index)) {
+                                        visit.consumeInitialAutoPlay(index)
+                                    }
                                 } else false
                             val mediaState =
                                 if (!isStandalone && entryMode == ArtifactPreviewMode.Video) {
@@ -671,7 +707,7 @@ internal fun ArtifactPreviewPages(
     } else {
         visit.readingHistory.Content { savedPages ->
             visitBody { index, pageContent ->
-                savedPages.SaveableStateProvider(index, pageContent)
+                savedPages.SaveableStateProvider(pageKey(index), pageContent)
             }
         }
     }
@@ -765,7 +801,6 @@ private fun PreviewEdgeFeedback(edge: ArtifactPreviewEdge, modifier: Modifier) {
             shape = RoundedCornerShape(OkouRadius.control),
             color = OkouFloatingControlDefaults.containerColor,
             contentColor = colors.onSurfaceVariant,
-            border = OkouFloatingControlDefaults.edge,
             content = content,
         )
     }
@@ -802,7 +837,7 @@ private fun PreviewEdgeFeedback(edge: ArtifactPreviewEdge, modifier: Modifier) {
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Text(
-                        stringResource(R.string.artifact_catalog_page_failed),
+                        stringResource(UiR.string.okou_load_more_failed),
                         if (interactive) {
                             Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                         } else Modifier,

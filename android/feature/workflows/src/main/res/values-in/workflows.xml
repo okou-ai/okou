@@ -100,6 +100,7 @@
     <string name="workflow_scope_filter">Filter berdasarkan cakupan alur kerja</string>
     <string name="workflow_select">Pilih alur kerja untuk melihat detailnya</string>
     <string name="workflow_shadowed">Alur kerja privat menggunakan perintah ini.</string>
+    <string name="workflow_command_unavailable">Perintah tidak tersedia</string>
     <string name="workflow_shared">Dibagikan di ruang kerja</string>
     <string name="workflow_shared_manageable">Dibagikan di ruang kerja · Dapat dikelola</string>
     <string name="workflow_shared_usable">Dibagikan di ruang kerja · Dapat digunakan</string>

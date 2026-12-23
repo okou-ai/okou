@@ -18,16 +18,16 @@ SCRIPTS = Path(__file__).resolve().parent
 
 
 class ReleaseDiagnosticsTest(unittest.TestCase):
-    def test_shared_transport_requires_both_arm_libraries_and_jni_callbacks(self):
+    def test_shared_transport_requires_one_arm64_library_and_jni_callbacks(self):
         check = runpy.run_path(str(SCRIPTS / "check-release-node.py"))["check_node"]
         with tempfile.TemporaryDirectory() as directory, mock.patch("subprocess.check_output") as dex:
             apk = Path(directory) / "release.apk"
             with zipfile.ZipFile(apk, "w") as archive:
-                archive.writestr("lib/arm64-v8a/libokou_node_android.so", b"arm64")
+                archive.writestr("lib/arm64-v8a/libsqliteJni.so", b"sqlite")
             with self.assertRaisesRegex(ValueError, "Unexpected native"):
                 check(apk, "apkanalyzer")
             with zipfile.ZipFile(apk, "a") as archive:
-                archive.writestr("lib/armeabi-v7a/libokou_node_android.so", b"arm")
+                archive.writestr("lib/arm64-v8a/libokou_node_android.so", b"arm64")
             dex.return_value = ""
             with self.assertRaisesRegex(ValueError, "NodeCall.complete"):
                 check(apk, "apkanalyzer")
@@ -240,8 +240,10 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
         component = "ai.okou.android/.MainActivity"
         hierarchy = """<hierarchy>
           <node package="ai.okou.android" text="Update Okou to continue"/>
-          <node package="ai.okou.android" text="Current version: 0.36.0"/>
-          <node package="ai.okou.android" text="New version: 0.40.0"/>
+          <node package="ai.okou.android" text="Installed"/>
+          <node package="ai.okou.android" text="0.36.0"/>
+          <node package="ai.okou.android" text="Available"/>
+          <node package="ai.okou.android" text="0.40.0"/>
         </hierarchy>"""
         screenshot = b"\x89PNG\r\n\x1a\nfixture"
 
@@ -365,14 +367,15 @@ else:
             self.assertFalse((root / "cold-start").exists())
 
     def test_quick_boot_discards_stale_devices_but_never_retries_an_install_failure(self):
-        smoke = runpy.run_path(str(SCRIPTS / "release-smoke.py"))["smoke"]
+        module = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
+        smoke = module["smoke"]
         boot_id = "f2758ed9-e92a-428a-b842-3e88006fc801"
         for fault in ("none", "different boot", "installed"):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
-                home = root / "okou-release-smoke-restored"
+                home = module["release_avd"].device_home(root)
                 home.mkdir()
-                (root / "ready").write_text(home.name)
+                (root / "ready").write_text("ready")
                 (home / "boot-id").write_text("old" if fault == "different boot" else boot_id)
                 boots = []
                 installs = []

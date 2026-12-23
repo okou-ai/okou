@@ -25,7 +25,6 @@ import android.text.style.UnderlineSpan
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -508,14 +507,13 @@ private fun MailInlineImageLoading(cacheKey: String) {
 private fun MailInlineImageUnavailable() {
     val interactive = LocalDestinationInteractive.current
     val shape = MaterialTheme.shapes.small
-    // iOS `OkouPictureLoading`: the neutral state-hover ground with a hairline, never a tint.
+    // iOS `OkouPictureLoading`: the neutral ground, never a tint.
     Box(
         Modifier.fillMaxWidth()
             .heightIn(min = MailInlineImagePlaceholderHeight)
             .testTag("mail_inline_image_unavailable")
             .clip(shape)
-            .background(LocalOkouColors.current.fillHover)
-            .border(OkouSpace.hairline, MaterialTheme.colorScheme.outlineVariant, shape)
+            .background(LocalOkouColors.current.fieldFill)
             .padding(OkouSpace.lg),
         contentAlignment = Alignment.Center,
     ) {

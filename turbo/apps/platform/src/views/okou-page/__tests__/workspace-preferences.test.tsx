@@ -157,6 +157,55 @@ async function enabled(control: HTMLElement, value: boolean) {
     expect(control).toBeEnabled();
   });
 }
+test("a rejected Morning Brief update leaves the previous choice available for retry", async () => {
+  context.mocks.api(morningBriefPreferenceContract.get, ({ respond }) => {
+    return respond(200, response(true));
+  });
+  context.mocks.api(morningBriefPreferenceContract.update, ({ respond }) => {
+    return respond(400, {
+      error: { code: "BAD_REQUEST", message: "Invalid request body" },
+    });
+  });
+  await settings("my-okou");
+  const brief = await toggle("Morning brief");
+  await enabled(brief, true);
+  click(brief);
+  const failure = "Morning Brief settings could not be loaded or updated.";
+  await expect(screen.findByText(failure)).resolves.toBeInTheDocument();
+  await enabled(brief, true);
+
+  context.mocks.api(
+    morningBriefPreferenceContract.update,
+    ({ body, respond }) => {
+      return respond(200, response(body.enabled));
+    },
+  );
+  click(brief);
+  await enabled(brief, false);
+  expect(screen.queryByText(failure)).not.toBeInTheDocument();
+});
+
+test("a conflicting Morning Brief update still shows the schedule conflict", async () => {
+  context.mocks.api(morningBriefPreferenceContract.update, ({ respond }) => {
+    return respond(409, {
+      error: {
+        code: "MORNING_BRIEF_STATE_CONFLICT",
+        message: "Morning Brief changed concurrently.",
+      },
+    });
+  });
+  await settings("my-okou");
+  const brief = await toggle("Morning brief");
+  await enabled(brief, false);
+  click(brief);
+  await expect(
+    screen.findByText(
+      "Morning Brief is temporarily unavailable because its installation state is inconsistent.",
+    ),
+  ).resolves.toBeInTheDocument();
+  expect(brief).toHaveAttribute("aria-disabled", "true");
+});
+
 test("settings-refresh-state-003 Morning brief remains usable while a Suggestions save is held", async () => {
   const { hold, started } = settingsData(false, true);
   try {
@@ -266,6 +315,8 @@ function generalPreferences(): UserPreferencesResponse {
     forYouCoverId: null,
     theme: "system",
     colorTheme: null,
+    presentationFormat: null,
+    debugRunUntil: null,
     captureNetworkBodiesRemaining: 0,
     memoryInitialized: true,
   };

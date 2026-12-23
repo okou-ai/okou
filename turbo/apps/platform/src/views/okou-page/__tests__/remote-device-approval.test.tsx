@@ -1820,6 +1820,67 @@ test("devices only request resource tickets when selected, including when the en
   expect(tickets).toStrictEqual([deviceId]);
 });
 
+async function openConnectionDetails(
+  hostKind: "standalone" | "android",
+  linkKind: string,
+) {
+  const displayName = hostKind === "android" ? "Pixel" : "Build node";
+  const connectionName = hostKind === "android" ? "Pixel 8" : "Linux server";
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: deviceId,
+              displayName: connectionName,
+              kind: "desktop",
+              hostKind,
+              sshDependencyIds: [],
+              lastSeenAt: "2026-12-08T14:45:00Z",
+            },
+          ],
+        },
+      ],
+    });
+  });
+  await setupPage({
+    context,
+    path: `/computers?scope=remote-control&remoteDevice=${deviceId}&remoteResource=${linkKind}:${deviceId}`,
+  });
+  return screen.findByRole("dialog", { name: connectionName });
+}
+
+test.each(["desktop", "standalone"])(
+  "closing a standalone Node's %s link returns to its settings",
+  async (kind) => {
+    const detail = await openConnectionDetails("standalone", kind);
+    expect(detail).toHaveTextContent("Build node · Computer use");
+    expect(within(detail).getByText(/Last seen/)).toBeVisible();
+    click(await findFastControl("button", "Close", detail));
+    await expect(
+      screen.findByRole("textbox", { name: "Device name" }),
+    ).resolves.toHaveValue("Build node");
+  },
+);
+
+test.each(["desktop", "android"])(
+  "closing a phone's %s link returns directly to the directory",
+  async (kind) => {
+    const detail = await openConnectionDetails("android", kind);
+    expect(detail).toHaveTextContent("Pixel · Android phone");
+    click(await findFastControl("button", "Close", detail));
+    await waitFor(() => {
+      expect(location.search).toBe("?scope=remote-control");
+      expect(detail).not.toBeInTheDocument();
+    });
+  },
+);
+
 test("Add node provides a direct Mac download and copies the Linux installer verbatim", async () => {
   const clipboard = context.mocks.browser.clipboardWriteText();
   await setupPage({
@@ -2146,10 +2207,6 @@ test("Computers separates workspace capacity from personal chats and opens a dev
   ).toBeVisible();
   expect(usageSummary).toHaveTextContent(/1\s*Other members/);
   expect(usageSummary).toHaveTextContent(/7\s*Available now/);
-  await expect(findFastControl("link", "New chat")).resolves.toHaveAttribute(
-    "href",
-    "/",
-  );
   await screen.findByRole("heading", { name: "My active chats 1" });
   await expect(
     findFastControl("link", "Review launch notes"),
@@ -2238,7 +2295,9 @@ async function openComputerChat() {
   if (!row) {
     throw new Error("Missing computer row");
   }
-  await click(await findFastControl("button", "New chat", row));
+  const newChat = await findFastControl("button", "New chat", row);
+  expect(newChat).toHaveTextContent(/^$/);
+  await click(newChat);
   const dialog = await screen.findByRole("dialog", { name: "New chat" });
   return { dialog, expiresAt, extended };
 }
@@ -2386,6 +2445,48 @@ async function openSavedComputerReference(
   return editor;
 }
 
+function openChromeReference() {
+  return openSavedComputerReference(
+    {
+      services: [
+        { service: "exec", action: "allow", expiresAt: null },
+        { service: "fs", action: "allow", expiresAt: null },
+        { service: "desktop", action: "allow", expiresAt: null },
+        { service: "forward", action: "ask", expiresAt: null },
+      ],
+      resourcePolicy: { action: "allow", expiresAt: null },
+    },
+    true,
+  );
+}
+
+test("Chrome profile discovery can be retried after connecting a profile", async () => {
+  let available = false;
+  mockTunnelNode(context, {
+    nodeId: deviceId,
+    chromeProfiles() {
+      return available
+        ? [{ profileId: "11223300-0000-4000-8000-000000000001", name: "Work" }]
+        : [];
+    },
+    fs: () => {
+      throw new Error("Unexpected filesystem access");
+    },
+  });
+  await openChromeReference();
+  const discover = await screen.findByText("Chrome profiles");
+  click(discover);
+  await expect(
+    screen.findByText(
+      "Connect a Chrome profile in Okou Desktop and try again.",
+    ),
+  ).resolves.toBeInTheDocument();
+
+  available = true;
+  click(screen.getByText("Chrome profiles"));
+  await expect(screen.findByText("112233")).resolves.toBeInTheDocument();
+});
+
 test("a computer reference sends both selected Chrome profiles even with identical names", async () => {
   const profiles = [
     { profileId: "11223300-0000-4000-8000-000000000001", name: "Work" },
@@ -2399,23 +2500,14 @@ test("a computer reference sends both selected Chrome profiles even with identic
   });
   mockTunnelNode(context, {
     nodeId: deviceId,
-    chromeProfiles: profiles,
+    chromeProfiles() {
+      return profiles;
+    },
     fs: () => {
       throw new Error("Unexpected filesystem access");
     },
   });
-  const editor = await openSavedComputerReference(
-    {
-      services: [
-        { service: "exec", action: "allow", expiresAt: null },
-        { service: "fs", action: "allow", expiresAt: null },
-        { service: "desktop", action: "allow", expiresAt: null },
-        { service: "forward", action: "ask", expiresAt: null },
-      ],
-      resourcePolicy: { action: "allow", expiresAt: null },
-    },
-    true,
-  );
+  const editor = await openChromeReference();
   const user = userEvent.setup({ delay: null });
   await user.click(await screen.findByText("Chrome profiles"));
   await user.click(await screen.findByText("112233"));

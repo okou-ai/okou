@@ -373,7 +373,7 @@ export const chatThreadRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:read",
+        agentAccess: true,
         oauthScope: "okou:chat:read",
       },
       listChatIndicators$,
@@ -385,7 +385,7 @@ export const chatThreadRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:read",
+        agentAccess: true,
         oauthScope: "okou:chat:read",
       },
       getChatThreadSnapshotInner$,
@@ -397,7 +397,7 @@ export const chatThreadRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:read",
+        agentAccess: true,
         oauthScope: "okou:chat:read",
       },
       listChatThreadLifecycleEventsInner$,
@@ -429,7 +429,7 @@ export const chatThreadRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
+        agentAccess: true,
       },
       catchUpChatEventsInner$,
     ),
@@ -439,7 +439,7 @@ export const chatThreadRoutes: readonly RouteEntry[] = [
     handler: authRoute(
       {
         requireOrganization: true,
-        requiredCapability: "chat-event:read",
+        agentAccess: true,
         oauthScope: "okou:chat:read",
       },
       getChatEventSnapshotInner$,
@@ -450,7 +450,7 @@ export const chatThreadRoutes: readonly RouteEntry[] = [
     handler: authRoute(
       {
         requireOrganization: true,
-        requiredCapability: "chat-event:read",
+        agentAccess: true,
         oauthScope: "okou:chat:read",
       },
       listChatEventRowsInner$,
@@ -462,7 +462,7 @@ export const chatThreadRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
+        agentAccess: true,
         oauthScope: "okou:chat:read",
       },
       searchChatInner$,

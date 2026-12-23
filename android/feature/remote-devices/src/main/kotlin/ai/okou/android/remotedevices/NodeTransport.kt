@@ -11,8 +11,10 @@ import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 internal class NodeReply(val handle: Long, val bytes: ByteArray?)
 
@@ -29,6 +31,16 @@ internal class NodeCall(private val continuation: CancellableContinuation<NodeRe
     external fun finish(stream: Long): Long
 
     external fun close(handle: Long): Long
+
+    external fun createHostIdentity(installationId: ByteArray): Long
+
+    external fun startHost(identity: Long, config: ByteArray): Long
+
+    external fun hostRegistration(host: Long, installationId: ByteArray): Long
+
+    external fun hostConfigureRelays(host: Long, config: ByteArray): Long
+
+    external fun hostNextEvent(host: Long): Long
 
     // Invoked from Tokio. A positive handle transfers ownership, zero denotes
     // an ordinary result and a negative value denotes a transport failure.
@@ -72,10 +84,36 @@ internal object NodeTransport {
 
     private external fun path(connection: Long, stats: LongArray): Boolean
 
+    private external fun replyHost(host: Long, replyId: Long, payload: ByteArray?)
+
     fun selectedPath(connection: Long): DesktopPath? {
         val stats = LongArray(2)
         if (!path(connection, stats)) return null
         return DesktopPath(stats[0] != 0L, stats[1])
+    }
+
+    fun replyToHost(host: Long, replyId: Long, payload: ByteArray?) {
+        replyHost(host, replyId, payload)
+    }
+
+    fun watchNetworkChanges(handle: Long): AutoCloseable {
+        val callback =
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onLinkPropertiesChanged(
+                    network: Network,
+                    properties: LinkProperties,
+                ) = networkChange(handle)
+
+                override fun onLost(network: Network) = networkChange(handle)
+            }
+        networks.registerDefaultNetworkCallback(callback)
+        return AutoCloseable {
+            try {
+                networks.unregisterNetworkCallback(callback)
+            } catch (_: IllegalArgumentException) {
+                // Callback already unregistered.
+            }
+        }
     }
 
     suspend fun withViewer(offer: ByteArray, use: suspend (Long) -> Unit) {
@@ -109,20 +147,23 @@ internal suspend fun closeNode(id: Long) {
     withContext(NonCancellable) { nodeCall { close(id) } }
 }
 
+internal fun ComputerConnectionTarget.nodeOffer(): ByteArray = buildJsonObject {
+    put("endpointId", endpointId)
+    putJsonArray("directAddrs") { directAddrs.forEach { add(it) } }
+    putJsonArray("relayUrls") { relayUrls.forEach { add(it) } }
+    relayToken?.let { put("relayToken", it) }
+}
+    .toString()
+    .encodeToByteArray()
+
 internal suspend fun ComputerConnectionTarget.withConnection(use: suspend (Long) -> Unit) {
-    val offer =
-        JSONObject()
-            .put("endpointId", endpointId)
-            .put("directAddrs", JSONArray(directAddrs))
-            .put("relayUrls", JSONArray(relayUrls))
-            .put("relayToken", relayToken)
-    NodeTransport.withViewer(offer.toString().encodeToByteArray(), use)
+    NodeTransport.withViewer(nodeOffer(), use)
 }
 
-internal suspend fun Long.withStream(block: suspend (QuicStream) -> Unit) {
+internal suspend fun <T> Long.withStream(block: suspend (QuicStream) -> T): T {
     val id = nodeCall { open(this@withStream) }.handle
     try {
-        block(QuicStream(id))
+        return block(QuicStream(id))
     } finally {
         closeNode(id)
     }

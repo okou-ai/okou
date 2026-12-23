@@ -41,7 +41,7 @@ fn registration_uses_a_bounded_name_without_changing_enrollment() {
 
     let run = |name: &str, expected: &str| {
         let registration = api.mock(|when, then| {
-            when.path("/api/computer-use/hosts/register")
+            when.path("/api/node-tunnel/v3/register")
                 .json_body_includes(
                     serde_json::json!({
                         "hostName": expected,
@@ -132,7 +132,7 @@ fn upgrade_keeps_the_runtime_path_while_the_previous_updater_waits_for_reconnect
     let updater = okou_node::update::lifecycle_lock(&legacy).unwrap();
     let api = httpmock::MockServer::start();
     let register = api.mock(|when, then| {
-        when.path("/api/computer-use/hosts/register")
+        when.path("/api/node-tunnel/v3/register")
             .header("authorization", "Bearer test")
             .body_includes("local-test");
         then.status(403);
@@ -201,12 +201,12 @@ mod linux {
         enrolled(home.path());
         let api = httpmock::MockServer::start();
         let remote = api.mock(|when, then| {
-            when.path("/api/computer-use/hosts/register")
+            when.path("/api/node-tunnel/v3/register")
                 .body_includes("node.update.v1");
             then.status(403);
         });
         let local = api.mock(|when, then| {
-            when.path("/api/computer-use/hosts/register")
+            when.path("/api/node-tunnel/v3/register")
                 .body_excludes("node.update.v1");
             then.status(403);
         });
@@ -247,12 +247,12 @@ mod linux {
             let api = httpmock::MockServer::start();
             // A terminal response ends the foreground process after registration.
             let screen = api.mock(|when, then| {
-                when.path("/api/computer-use/hosts/register")
+                when.path("/api/node-tunnel/v3/register")
                     .body_includes("node.screen.v2");
                 then.status(403);
             });
             let headless = api.mock(|when, then| {
-                when.path("/api/computer-use/hosts/register")
+                when.path("/api/node-tunnel/v3/register")
                     .body_excludes("node.screen.v2");
                 then.status(403);
             });
@@ -302,7 +302,7 @@ mod linux {
             config.api_url = api.base_url();
             config.save(&path).unwrap();
             let registration = api.mock(|when, then| {
-                when.path("/api/computer-use/hosts/register")
+                when.path("/api/node-tunnel/v3/register")
                     .header("authorization", "Bearer test")
                     .body_includes("container-node");
                 then.status(403);
@@ -432,8 +432,10 @@ esac"#,
         );
         assert!(output.status.success(), "{output:?}");
         let stdout = String::from_utf8(output.stdout).unwrap();
-        assert!(stdout.contains("Device enrolled: test-box"));
-        assert!(stdout.contains("Connected to Okou"));
+        assert!(stdout.contains(
+            "test-box is online\nOpen Okou in the same environment.\nType @test-box in a chat"
+        ));
+        assert!(stdout.contains("You can close this terminal now."));
         assert!(String::from_utf8_lossy(&output.stderr).contains("loginctl enable-linger"));
         let calls = fs::read_to_string(home.join("calls")).unwrap();
         assert!(calls.contains("--user daemon-reload\n--user enable okou-node.service\n--user restart okou-node.service"));
@@ -447,6 +449,7 @@ esac"#,
         use std::process::Stdio;
 
         for (session, answer, sudo, enabled) in [
+            ("default", "yes", Some(0), false),
             ("greeter", "yes", Some(0), true),
             ("user", "y", Some(0), true),
             ("greeter", "", Some(0), false),
@@ -488,9 +491,19 @@ esac"#,
             let mut terminal = fs::File::from(tty.master);
             writeln!(terminal, "{answer}").unwrap();
             let mut install = cli(home);
+            install.arg("install");
+            if session != "default" {
+                install.arg("--login-screen");
+            }
             install
-                .arg("install")
-                .env("CLASS", if session == "user" { "user" } else { "greeter" })
+                .env(
+                    "CLASS",
+                    if matches!(session, "user" | "default") {
+                        "user"
+                    } else {
+                        "greeter"
+                    },
+                )
                 .env(
                     "DISPLAY_TYPE",
                     if session == "wayland-greeter" {
@@ -505,7 +518,7 @@ esac"#,
             }
             let out = reinstall(home, &mut install, node);
             assert!(out.status.success(), "{out:?}");
-            assert!(String::from_utf8_lossy(&out.stdout).contains("Connected to Okou"));
+            assert!(String::from_utf8_lossy(&out.stdout).contains("is online"));
             let bundle = home.join("bundle");
             assert_eq!(bundle.exists(), enabled || sudo == Some(1), "{session}");
             let calls = fs::read_to_string(home.join("calls")).unwrap();
@@ -571,7 +584,9 @@ esac"#,
         assert!(!out.status.success());
         let message = String::from_utf8_lossy(&out.stderr);
         assert!(message.contains("Unit masked") && message.contains("journalctl"));
-        assert!(!String::from_utf8_lossy(&out.stdout).contains("Connected to Okou"));
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(!stdout.contains("is online"));
+        assert!(!stdout.contains("https://app.okou.ai"));
     }
 }
 

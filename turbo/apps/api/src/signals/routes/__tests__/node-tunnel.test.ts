@@ -22,7 +22,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
-import { computerUseRoutes } from "../computer-use";
 
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
@@ -84,7 +83,7 @@ describe("node tunnel routes", () => {
       hostName: "Mac",
       supportedCapabilities: serviceCapabilities(
         "node.screen.v2",
-        "node.chrome.v1",
+        "node.chrome.v2",
       ),
       irohTransport: identity.transport,
     });
@@ -137,6 +136,7 @@ describe("node tunnel routes", () => {
       access_exp: expect.any(Number),
     });
     expect(payload).not.toHaveProperty("owner");
+    expect(payload).not.toHaveProperty("chrome_run");
     expect(allowed.body.ticketExp).toBeLessThanOrEqual(
       Math.floor(now() / 1000) + 90,
     );
@@ -759,7 +759,7 @@ describe("node tunnel routes", () => {
 
     const rawRegister = setupRawAppRequest({
       context,
-      routes: computerUseRoutes,
+      routes: nodeTunnelRoutes,
     });
     for (const badRelay of [
       "http://127.0.0.1:3340",
@@ -769,7 +769,7 @@ describe("node tunnel routes", () => {
       "https://relay.n0.network",
       "https://user:pass@relay.okou.ai",
     ]) {
-      const rejected = await rawRegister("/api/computer-use/hosts/register", {
+      const rejected = await rawRegister("/api/node-tunnel/v3/register", {
         method: "POST",
         headers: {
           ...headers,

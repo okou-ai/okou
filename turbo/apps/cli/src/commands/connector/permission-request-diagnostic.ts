@@ -1,6 +1,5 @@
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-types";
 import type { ConnectorCheckPolicy } from "@okouai/api-contracts/contracts/connector-check";
-import { diagnoseConnectorCheck } from "../../lib/api/domains/connectors";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import {
   buildConnectorUrlDiagnosticRequest,
@@ -12,7 +11,7 @@ import {
   customConnectorIdFromSelector,
   customConnectorSettingsGuidance,
 } from "./custom-connector-guidance";
-import { resolveDiagnosticConnectorSelector } from "./diagnostic-connector-selector";
+import { diagnoseWithConnectorSelector } from "./diagnostic-connector-selector";
 
 function permissionMismatchError(args: {
   readonly permission: string;
@@ -63,28 +62,31 @@ export async function diagnosePermissionRequest(
   permission: string,
   options: CheckConnectorOptions,
 ) {
-  const connectorSlug = await resolveDiagnosticConnectorSelector(selector);
-  const customId = customConnectorIdFromSelector(connectorSlug);
-  if (customId !== undefined) {
-    throw new Error(
-      customConnectorSettingsGuidance(
-        customId,
-        await getPlatformOrigin(),
-        permission,
-      ),
-    );
-  }
-  if (options.url === undefined) {
-    throw new Error(
-      "--url is required for connector permission requests. Run okou connector check --url <FAILED_URL> --method <METHOD> and use the permission-request command it prints.",
-    );
-  }
-  const request = buildConnectorUrlDiagnosticRequest({
-    ...options,
-    url: options.url,
-    connector: connectorSlug,
-  });
-  const diagnostic = await diagnoseConnectorCheck(request);
+  const { request, diagnostic } = await diagnoseWithConnectorSelector(
+    { connector: selector, url: options.url },
+    async (connector) => {
+      const customId = customConnectorIdFromSelector(connector);
+      if (customId !== undefined) {
+        throw new Error(
+          customConnectorSettingsGuidance(
+            customId,
+            await getPlatformOrigin(),
+            permission,
+          ),
+        );
+      }
+      if (options.url === undefined) {
+        throw new Error(
+          "--url is required for connector permission requests. Run okou connector check --url <FAILED_URL> --method <METHOD> and use the permission-request command it prints.",
+        );
+      }
+      return buildConnectorUrlDiagnosticRequest({
+        ...options,
+        url: options.url,
+        connector,
+      });
+    },
+  );
   const result = resolveConnectorCheckDiagnostic(request, diagnostic);
   if (result.connector.target.kind !== "builtin") {
     throw new Error(

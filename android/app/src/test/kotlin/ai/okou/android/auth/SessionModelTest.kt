@@ -2,6 +2,9 @@
 
 package ai.okou.android.auth
 
+import ai.okou.android.CHAT_DATE
+import ai.okou.android.CHAT_IN_PROJECT
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CONNECTOR_AUTHORIZATION_URL
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
@@ -11,6 +14,7 @@ import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TEST_APP_VERSION
 import ai.okou.android.TestAndroidPushService
 import ai.okou.android.TestAuthentication
+import ai.okou.android.TestChatBackend
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestChatService
 import ai.okou.android.TestOkouApplication
@@ -18,26 +22,34 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.api.generated.ChatArchive
+import ai.okou.android.api.generated.HistorySnapshot
+import ai.okou.android.api.generated.Indicators
+import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.chat.ApprovedRemoteDevice
+import ai.okou.android.chat.CachedUnread
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
+import ai.okou.android.chat.ChatCheckpoint
 import ai.okou.android.chat.ChatComposerService
+import ai.okou.android.chat.ChatCursor
 import ai.okou.android.chat.ChatListFilter
-import ai.okou.android.chat.ChatListService
+import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.CodexResetModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConversationWorkspaceRequest
 import ai.okou.android.chat.FollowupState
+import ai.okou.android.chat.HistoryBatch
+import ai.okou.android.chat.HistoryCursor
+import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.ProjectExpansionStore
-import ai.okou.android.chat.RealtimePhase
-import ai.okou.android.chat.RealtimeSnapshot
 import ai.okou.android.chat.RemoteDeviceAccessTarget
 import ai.okou.android.chat.RemoteDeviceActionModel
 import ai.okou.android.chat.RemoteDeviceActionService
@@ -48,11 +60,12 @@ import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.WorkspaceConversationActionService
+import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.connectors.ConnectorAuthorization
-import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.drainScopeJobs
+import ai.okou.android.historyEventWire
 import ai.okou.android.instructions.InstructionsPhase
 import ai.okou.android.instructions.PersonalInstructions
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
@@ -79,7 +92,11 @@ import ai.okou.android.settings.DefaultModelPreferenceUpdate
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.EnabledFeatureSwitches
 import ai.okou.android.settings.ModelUsageRange
+import ai.okou.android.settings.UsagePackCredits
+import ai.okou.android.settings.UsagePackCreditsResponse
+import ai.okou.android.state.SettingsDestination
 import ai.okou.android.testAuthenticationState
+import ai.okou.android.testConfirmedChat
 import ai.okou.android.testImageContext
 import ai.okou.android.testOrganization
 import ai.okou.android.testPreferences
@@ -106,8 +123,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -144,7 +163,7 @@ abstract class SessionModelTestFixture {
         ai.okou.android.chat.AssistantRecoveryService by ai.okou.android
             .TestAssistantRecoveryService(),
         ai.okou.android.chat.RealtimeService by realtime,
-        ChatListService by TestChatService(),
+        TestChatBackend by TestChatService(),
         ai.okou.android.chat.WorkspaceSearchService by ai.okou.android.EmptyWorkspaceSearchService,
         ChatComposerService by composerService {
         var closed = false
@@ -154,13 +173,18 @@ abstract class SessionModelTestFixture {
         override var remoteDevices: RemoteDeviceActionService? = null
         override var conversationActions: WorkspaceConversationActionService? = null
         override var connectors: ai.okou.android.connectors.ConnectorService? = null
+        override var forYou: ai.okou.android.foryou.ForYouService? = null
+        override var proactivePreferences: ai.okou.android.settings.ProactivePreferencesService? =
+            null
         override var mailDrafts: ai.okou.android.chat.MailDraftService? = null
 
         fun enableMailDrafts() {
             mailDrafts = canonical.mailDrafts
         }
 
-        override suspend fun usagePackCredits() = canonical.usagePackCredits()
+        var readUsagePack: suspend () -> UsagePackCreditsResponse = canonical::usagePackCredits
+
+        override suspend fun usagePackCredits() = readUsagePack()
 
         override suspend fun orgMembers() = canonical.orgMembers()
 
@@ -241,7 +265,7 @@ abstract class SessionModelTestFixture {
         auth: TestAuthentication = TestAuthentication(),
         configure: (Resource) -> Unit = {},
         preparePreferences: suspend MemberPreferencesCache.(File) -> Unit = {},
-        prepareCache: (File) -> Unit = {},
+        prepareCache: suspend ChatCacheStore.(File) -> Unit = {},
         composerService: ChatComposerService = TestChatComposerService(),
         notificationTaps: NotificationTapInbox? = null,
         journalDirectory: File? = null,
@@ -251,6 +275,8 @@ abstract class SessionModelTestFixture {
         pushForeground: PushForegroundTracker? = null,
         afterClear: () -> Unit = {},
         extraScopes: () -> Iterable<Job> = { emptyList() },
+        workspaceFactory: WorkspaceSessionFactory? = null,
+        updatesRequired: Flow<Boolean?> = flowOf(false),
         block: suspend TestScope.(SessionModel, MutableList<Resource>) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -294,7 +320,7 @@ abstract class SessionModelTestFixture {
                             }
                         }
                         try {
-                            prepareCache(cacheDirectory)
+                            cache.prepareCache(cacheDirectory)
                             preferencesCache.preparePreferences(preferencesDirectory)
                             val registrar = pushRegistrar()
                             val model =
@@ -304,7 +330,7 @@ abstract class SessionModelTestFixture {
                                         initializer {
                                             SessionModel(
                                                 auth,
-                                                factory,
+                                                workspaceFactory ?: factory,
                                                 "https://api.okou.ai/",
                                                 cache,
                                                 drafts,
@@ -314,6 +340,7 @@ abstract class SessionModelTestFixture {
                                                 expansion,
                                                 defaultModelStore,
                                                 dispatcher,
+                                                updatesRequired = updatesRequired,
                                                 notificationTaps = notificationTaps,
                                                 pushRegistrar = registrar,
                                                 pushForeground = pushForeground,
@@ -625,14 +652,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         )
 
     @Test
-    fun transcriptAndMailInvalidateSharedDirectoryWhenAccountsArriveFirst() =
-        verifySharedDirectoryInvalidation(accountsFirst = true)
-
-    @Test
-    fun transcriptAndMailInvalidateSharedDirectoryWhenDetailArrivesFirst() =
-        verifySharedDirectoryInvalidation(accountsFirst = false)
-
-    private fun verifySharedDirectoryInvalidation(accountsFirst: Boolean) {
+    fun transcriptAndMailInvalidateSharedDirectoryAfterAuthorization() {
         ConnectorApiFixture().use { fixture ->
             val trackedScopes = mutableListOf<Job>()
             check(
@@ -672,7 +692,10 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                         assertNotNull(directory.uiState.value.connected.data?.get(target))
                     }
                     authorization.setOpen(true, loadBrowse = false)
-                    authorization.selectAndAwaitBothReads(slug, fixture, accountsFirst)
+                    authorization.select(target)
+                    authorization.uiState.first {
+                        it.detail.data != null && it.accounts.data != null
+                    }
                     authorization.startAuthorization(id.takeIf { index == 0 }, "oauth", emptyMap())
                     val started = authorization.uiState.first { it.action?.busy != true }
                     assertTrue(
@@ -698,36 +721,48 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         }
     }
 
-    private suspend fun ConnectorModel.selectAndAwaitBothReads(
-        slug: String,
-        fixture: ConnectorApiFixture,
-        accountsFirst: Boolean,
-    ) {
-        val releaseSecondReply = CountDownLatch(1)
-        releaseLatches(releaseSecondReply) {
-            if (accountsFirst) fixture.detailReplyGate = releaseSecondReply
-            else fixture.accountsReplyGate = releaseSecondReply
-            select(ConnectorTarget.Builtin(slug))
-            if (accountsFirst) {
-                assertNull(uiState.first { it.accounts.data != null }.detail.data)
-            } else {
-                assertNull(uiState.first { it.detail.data != null }.accounts.data)
-            }
+    private fun instructionsSnapshot(content: String) =
+        PersonalInstructions("org-a", "user-a", content, "2026-12-07T00:00:00Z", "v1")
+
+    private fun TestScope.primeInstructions(model: SessionModel, expected: String): ReadyWorkspace {
+        model.foregroundChanged(true)
+        runCurrent()
+        return model.readyWorkspace().also { ready ->
+            ready.instructions.open()
+            runCurrent()
+            assertEquals(expected, ready.instructions.uiState.value.saved?.content)
+            ready.instructions.closePanel()
         }
-        uiState.first { it.detail.data != null && it.accounts.data != null }
+    }
+
+    private fun TestScope.assertInstructionsEvictedAndReloaded(
+        model: SessionModel,
+        reloaded: PersonalInstructions,
+        setHeld: (CompletableDeferred<PersonalInstructions>) -> Unit,
+        checkStartedAt: Boolean = false,
+        closeAfter: Boolean = false,
+        recover: () -> Unit,
+    ) {
+        val reload = CompletableDeferred<PersonalInstructions>()
+        setHeld(reload)
+        recover()
+        runCurrent()
+        val instructions = model.readyWorkspace().instructions
+        instructions.open()
+        runCurrent()
+        assertNull(instructions.uiState.value.saved)
+        assertEquals(InstructionsPhase.Loading, instructions.uiState.value.phase)
+        if (checkStartedAt) assertNotNull(instructions.uiState.value.initialReadStartedAt)
+        reload.complete(reloaded)
+        runCurrent()
+        assertEquals(reloaded.content, instructions.uiState.value.saved?.content)
+        if (closeAfter) instructions.closePanel()
     }
 
     @Test
     fun workspaceSessionFailureEvictsApplicationScopedInstructionsMemorySnapshot() {
         val auth = memberAuth()
-        val savedInstructions =
-            PersonalInstructions(
-                "org-a",
-                "user-a",
-                "Cached instructions",
-                "2026-12-07T00:00:00Z",
-                "v1",
-            )
+        val savedInstructions = instructionsSnapshot("Cached instructions")
         var heldInstructions: CompletableDeferred<PersonalInstructions>? = null
         var rejectPreferenceWrite = false
         check(
@@ -737,13 +772,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 resource.update = { if (rejectPreferenceWrite) throw httpError(401) }
             },
         ) { model, _ ->
-            model.foregroundChanged(true)
-            runCurrent()
-            val ready = model.readyWorkspace()
-            ready.instructions.open()
-            runCurrent()
-            assertEquals("Cached instructions", ready.instructions.uiState.value.saved?.content)
-            ready.instructions.closePanel()
+            val ready = primeInstructions(model, "Cached instructions")
 
             // A 401 on an unrelated workspace surface retires the session and evicts the
             // application-scoped PersonalInstructionsDraftStore 10-minute snapshot.
@@ -753,25 +782,14 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
 
             rejectPreferenceWrite = false
-            val reload = CompletableDeferred<PersonalInstructions>()
-            heldInstructions = reload
-            model.retry()
-            runCurrent()
-            val recovered = model.readyWorkspace()
-            recovered.instructions.open()
-            runCurrent()
-            assertNull(recovered.instructions.uiState.value.saved)
-            assertEquals(InstructionsPhase.Loading, recovered.instructions.uiState.value.phase)
-            assertNotNull(recovered.instructions.uiState.value.initialReadStartedAt)
-
-            reload.complete(
+            assertInstructionsEvictedAndReloaded(
+                model,
                 savedInstructions.copy(content = "Reloaded instructions", version = "v2"),
-            )
-            runCurrent()
-            assertEquals(
-                "Reloaded instructions",
-                recovered.instructions.uiState.value.saved?.content,
-            )
+                { heldInstructions = it },
+                checkStartedAt = true,
+            ) {
+                model.retry()
+            }
         }
     }
 
@@ -781,14 +799,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         val updatedAccess = memberAccess()
         val baseState = testAuthenticationState().copy(membershipAccess = listOf(initialAccess))
         val auth = TestAuthentication(baseState)
-        val savedInstructions =
-            PersonalInstructions(
-                "org-a",
-                "user-a",
-                "Admin instructions",
-                "2026-12-07T00:00:00Z",
-                "v1",
-            )
+        val savedInstructions = instructionsSnapshot("Admin instructions")
         var heldInstructions: CompletableDeferred<PersonalInstructions>? = null
         check(
             auth,
@@ -796,37 +807,21 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 resource.readInstructions = { heldInstructions?.await() ?: savedInstructions }
             },
         ) { model, _ ->
-            model.foregroundChanged(true)
-            runCurrent()
-            val ready = model.readyWorkspace()
-            ready.instructions.open()
-            runCurrent()
-            assertEquals("Admin instructions", ready.instructions.uiState.value.saved?.content)
-            ready.instructions.closePanel()
+            primeInstructions(model, "Admin instructions")
 
             // Changing membershipAccess and back within the same sign-in must not restore the
             // pre-revocation confirmed snapshot from before the intermediate permission change.
             auth.state.value = baseState.copy(membershipAccess = listOf(updatedAccess))
             runCurrent()
 
-            val reloadAfterPermissionChange = CompletableDeferred<PersonalInstructions>()
-            heldInstructions = reloadAfterPermissionChange
-            auth.state.value = baseState.copy(membershipAccess = listOf(initialAccess))
-            runCurrent()
-            val regranted = model.readyWorkspace()
-            regranted.instructions.open()
-            runCurrent()
-            assertNull(regranted.instructions.uiState.value.saved)
-            assertEquals(InstructionsPhase.Loading, regranted.instructions.uiState.value.phase)
-            reloadAfterPermissionChange.complete(
+            assertInstructionsEvictedAndReloaded(
+                model,
                 savedInstructions.copy(content = "Refreshed after re-grant", version = "v2"),
-            )
-            runCurrent()
-            assertEquals(
-                "Refreshed after re-grant",
-                regranted.instructions.uiState.value.saved?.content,
-            )
-            regranted.instructions.closePanel()
+                { heldInstructions = it },
+                closeAfter = true,
+            ) {
+                auth.state.value = baseState.copy(membershipAccess = listOf(initialAccess))
+            }
 
             // Losing active workspaceId (choosingWorkspace) in the same sign-in also evicts the
             // workspace's confirmed memory snapshot.
@@ -836,19 +831,13 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             runCurrent()
             assertEquals(SessionStage.ChooseWorkspace, model.uiState.value.stage)
 
-            val reloadAfterWorkspaceReturn = CompletableDeferred<PersonalInstructions>()
-            heldInstructions = reloadAfterWorkspaceReturn
-            auth.state.value = baseState
-            runCurrent()
-            val returned = model.readyWorkspace()
-            returned.instructions.open()
-            runCurrent()
-            assertNull(returned.instructions.uiState.value.saved)
-            assertEquals(InstructionsPhase.Loading, returned.instructions.uiState.value.phase)
-            reloadAfterWorkspaceReturn.complete(
+            assertInstructionsEvictedAndReloaded(
+                model,
                 savedInstructions.copy(content = "Reloaded after workspace return", version = "v3"),
-            )
-            runCurrent()
+                { heldInstructions = it },
+            ) {
+                auth.state.value = baseState
+            }
         }
     }
 
@@ -1049,19 +1038,114 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun realtimeOrganizationAndBillingChangesRefreshWorkspaceOrganizationAndCancelOnSwitch() {
+    fun realtimeRefreshesOnlyEligibleDraftsOnceInTheCurrentWorkspace() {
+        val reads = mutableListOf<ServerDraftTarget>()
+        var remoteText = "Original"
+        val service =
+            object : TestChatComposerService() {
+                override suspend fun newChatReady() = true
+
+                override suspend fun composerDraft(target: ServerDraftTarget) =
+                    plainDraftDocument(remoteText).also { reads += target }
+            }
+        check(composerService = service) { session, resources ->
+            runCurrent()
+            val target = ComposerTarget()
+            fun openDraft(): ReadyWorkspace {
+                val ready = session.readyWorkspace()
+                step {
+                    ready.composer.open(target)
+                    ready.updates.foreground(true)
+                }
+                assertEquals(remoteText, ready.composer.uiState.value.entry(target).text)
+                reads.clear()
+                return ready
+            }
+
+            val first = openDraft()
+            val original = resources.single().realtime
+            val changed = ChatChanges(draftTargets = setOf("new", CHAT_PERSONAL))
+            remoteText = "Edited elsewhere"
+            step { original.invalidate(changed) }
+            assertEquals(listOf(ServerDraftTarget()), reads)
+            assertEquals(remoteText, first.composer.uiState.value.entry(target).text)
+
+            step { session.chooseWorkspace("org-b", session.uiState.value.generation) }
+            assertEquals(1, original.closed.get())
+            val second = openDraft()
+            val replacement = resources.last().realtime
+            assertEquals(1, replacement.opened.get())
+            remoteText = "Second workspace"
+            step {
+                first.updates.foreground(true)
+                original.invalidate(changed)
+            }
+            assertTrue(reads.isEmpty())
+            assertEquals(1, original.opened.get())
+            step { replacement.invalidate(changed) }
+            assertEquals(listOf(ServerDraftTarget()), reads)
+            assertEquals(remoteText, second.composer.uiState.value.entry(target).text)
+        }
+    }
+
+    @Test
+    fun usageEventsForMultipleThreadsRefreshOnlyTheVisiblePersonalBalanceOnce() {
+        var credits = 50L
+        var packReads = 0
+        var organizationReads = 0
+        check(
+            configure = { resource ->
+                resource.verifyOrganization = {
+                    organizationReads++
+                    testOrganization(resource.identity.workspaceId)
+                }
+                resource.readUsagePack = {
+                    packReads++
+                    UsagePackCreditsResponse(UsagePackCredits(credits, credits, 0))
+                }
+            },
+        ) { model, resources ->
+            model.foregroundChanged(true)
+            runCurrent()
+            val ready = model.readyWorkspace()
+            ready.updates.foreground(true)
+            runCurrent()
+            val beforeUsage = organizationReads
+            val changes = ChatChanges(usageThreads = setOf(CHAT_PERSONAL, CHAT_IN_PROJECT))
+            val realtime = resources.single().realtime
+            val balance = ready.settings.creditBalance.state
+            ready.settings.visible(SettingsDestination.CreditBalance)
+            runCurrent()
+            assertEquals(50L, balance.value.usagePack.value?.totalCredits)
+            assertFalse(balance.value.showWorkspaceCredits)
+            credits = 35L
+            realtime.invalidate(changes)
+            runCurrent()
+            assertEquals(35L, balance.value.usagePack.value?.totalCredits)
+            assertEquals(2, packReads)
+            assertEquals(beforeUsage, organizationReads)
+
+            ready.settings.visible(null)
+            realtime.invalidate(changes)
+            runCurrent()
+            assertEquals(2, packReads)
+        }
+    }
+
+    @Test
+    fun realtimeResyncOrganizationAndBillingRefreshMetadataAndCancelOnSwitch() {
         val auth = TestAuthentication()
         var orgAReads = 0
         var orgAComputerLimit = 2L
         var orgARole = OrganizationRole.MEMBER
-        var secondRefreshGate: CompletableDeferred<Organization>? = null
+        var heldRefresh: CompletableDeferred<Organization>? = null
         check(
             auth,
             configure = { resource ->
                 if (resource.identity.workspaceId == "org-a") {
                     resource.verifyOrganization = {
                         orgAReads++
-                        val gate = secondRefreshGate
+                        val gate = heldRefresh
                         if (gate != null) {
                             gate.await()
                         } else {
@@ -1079,47 +1163,41 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         ) { model, resources ->
             model.foregroundChanged(true)
             runCurrent()
-            val orgAResource = resources.single()
+            val realtime = resources.single().realtime
             assertEquals(1, orgAReads)
-            // Initial realtime connect and generic resyncs do not duplicate the startup
-            // organization fetch.
-            model.readyWorkspace().chats.updates.foreground(true)
+            // Hold the foreground resync while two reconnects arrive.
+            val firstRefresh = CompletableDeferred<Organization>()
+            heldRefresh = firstRefresh
+            model.readyWorkspace().updates.foreground(true)
             runCurrent()
-            orgAResource.realtime.snapshot.value =
-                RealtimeSnapshot(
-                    RealtimePhase.Connected,
-                    revision = 1,
-                    changes = ChatChanges(resync = true),
-                )
-            runCurrent()
+            repeat(2) {
+                realtime.invalidate(ChatChanges(resync = true))
+                runCurrent()
+            }
+            assertEquals(2, orgAReads)
             assertEquals(2L, model.readyWorkspace().organization.computerLimit)
             assertEquals(OrganizationRole.MEMBER, model.readyWorkspace().organization.role)
-            assertEquals(1, orgAReads)
+            orgAComputerLimit = 6L
+            heldRefresh = null
+            firstRefresh.complete(model.readyWorkspace().organization)
+            runCurrent()
+            assertEquals(3, orgAReads)
+            assertEquals(6L, model.readyWorkspace().organization.computerLimit)
 
             // computerAccessLimitChanged -> ChatChanges(organization = true) refreshes
             // computerLimit
             orgAComputerLimit = 10L
-            orgAResource.realtime.snapshot.value =
-                RealtimeSnapshot(
-                    RealtimePhase.Connected,
-                    revision = 2,
-                    changes = ChatChanges(remoteDevices = true, organization = true),
-                )
+            realtime.invalidate(ChatChanges(remoteDevices = true, organization = true))
             runCurrent()
-            assertEquals(2, orgAReads)
+            assertEquals(4, orgAReads)
             assertEquals(10L, model.readyWorkspace().organization.computerLimit)
 
             // billing:changed -> ChatChanges(billing = true) refreshes role/plan metadata
             orgAComputerLimit = 25L
             orgARole = OrganizationRole.ADMIN
-            orgAResource.realtime.snapshot.value =
-                RealtimeSnapshot(
-                    RealtimePhase.Connected,
-                    revision = 3,
-                    changes = ChatChanges(billing = true),
-                )
+            realtime.invalidate(ChatChanges(billing = true))
             runCurrent()
-            assertEquals(3, orgAReads)
+            assertEquals(5, orgAReads)
             assertEquals(25L, model.readyWorkspace().organization.computerLimit)
             assertEquals(OrganizationRole.ADMIN, model.readyWorkspace().organization.role)
 
@@ -1128,23 +1206,21 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             orgAComputerLimit = 40L
             orgARole = OrganizationRole.MEMBER
             model.foregroundChanged(false)
+            realtime.invalidate(ChatChanges(resync = true))
+            runCurrent()
+            assertEquals(5, orgAReads)
             model.foregroundChanged(true)
             runCurrent()
-            assertEquals(4, orgAReads)
+            assertEquals(6, orgAReads)
             assertEquals(40L, model.readyWorkspace().organization.computerLimit)
             assertEquals(OrganizationRole.MEMBER, model.readyWorkspace().organization.role)
 
             // In-flight organization refresh is cancelled and ignored when switching workspaces
             val staleRefresh = CompletableDeferred<Organization>()
-            secondRefreshGate = staleRefresh
-            orgAResource.realtime.snapshot.value =
-                RealtimeSnapshot(
-                    RealtimePhase.Connected,
-                    revision = 4,
-                    changes = ChatChanges(organization = true),
-                )
+            heldRefresh = staleRefresh
+            realtime.invalidate(ChatChanges(organization = true))
             runCurrent()
-            assertEquals(5, orgAReads)
+            assertEquals(7, orgAReads)
 
             model.chooseWorkspace("org-b", model.uiState.value.generation)
             runCurrent()
@@ -1466,7 +1542,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 class SessionEntryModelTest : SessionModelTestFixture() {
     private fun checkInitialMembershipFailures(
         failLimit: Int = Int.MAX_VALUE,
-        signOutAction: (suspend () -> Unit)? = null,
+        signOutAction: (suspend (NativeSession) -> Unit)? = null,
         block: suspend TestScope.(SessionModel, TestAuthentication, () -> Int) -> Unit,
     ) {
         val auth = noWorkspaceAuth()
@@ -1591,6 +1667,122 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             assertEquals(Stage.Unavailable, model.stage)
             assertFalse(model.state.working)
             assertNull(taps.pending.value)
+        }
+    }
+
+    @Test
+    fun cachedStartupSharesTheLeaseThroughVerificationAndRetiresItOnSwitch() {
+        val verification = gate()
+        val auth = memberAuth().apply { refreshAction = { verification.await() } }
+        val unread = CachedUnread(1234, mapOf(CHAT_PERSONAL to CHAT_DATE))
+        val chat = testConfirmedChat()
+        check(
+            auth,
+            prepareCache = {
+                val identity =
+                    WorkspaceIdentity(
+                        "https://api.okou.ai/",
+                        "user-a",
+                        "previous-session",
+                        "org-a",
+                        scopeHash(listOf("org:member", "org:member", "known")),
+                    )
+                open(identity) { true }
+                    .use { lease ->
+                        val checkpoint =
+                            ChatCheckpoint(
+                                ChatArchive(listOf(chat)),
+                                ChatCursor(),
+                                emptyList(),
+                                ChatCursor(),
+                            )
+                        assertTrue(lease.save(checkpoint, 1234))
+                        assertTrue(lease.saveUnread(unread))
+                    }
+            },
+        ) { model, _ ->
+            runCurrent()
+            val cached = model.state.opening as OpeningWorkspace.Cached
+            val lease = checkNotNull(model.workspaceCache)
+            assertEquals(chat.id, cached.chats.uiState.value.threads.single().id)
+            assertEquals(unread, cached.chats.uiState.value.cachedUnread)
+
+            open(verification)
+            assertSame(cached.chats, model.readyWorkspace().chats)
+            assertSame(lease, model.workspaceCache)
+            assertNotNull(lease.load())
+
+            step { model.chooseWorkspace("org-b") }
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertTrue(lease.retired)
+            val replacement = checkNotNull(model.workspaceCache)
+            assertTrue(
+                runCatching { lease.saveUnread(unread) }.exceptionOrNull() is CancellationException,
+            )
+            assertNotEquals(unread, replacement.loadUnread())
+        }
+    }
+
+    @Test
+    fun switchingWorkspacesCancelsSnapshotRecoveryAndWarmsTheReplacementLease() {
+        val recovering = gate()
+        val cancelled = gate()
+        val factory = WorkspaceSessionFactory { identity, tokens ->
+            val resource = Resource(identity, tokens, TestChatComposerService())
+            object : WorkspaceSession by resource {
+                override suspend fun indicators() =
+                    Indicators(mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.ACTIVE), emptyMap())
+
+                override suspend fun historyCatchUp(
+                    cursors: Map<String, HistoryCursor>,
+                ): HistoryBatch {
+                    if (identity.workspaceId == "org-a")
+                        return HistoryBatch(emptyMap(), cursors.keys.toList())
+                    val event = HistoryEvent.decode(historyEventWire(seq = 42))
+                    return HistoryBatch(mapOf(CHAT_PERSONAL to listOf(event)), emptyList())
+                }
+
+                override suspend fun historySnapshot(threadId: String): HistorySnapshot {
+                    recovering.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled.complete(Unit)
+                    }
+                }
+            }
+        }
+        check(workspaceFactory = factory) { model, _ ->
+            step { model.foregroundChanged(true) }
+            model.readyWorkspace().updates.foreground(true)
+            recovering.await()
+
+            step { model.chooseWorkspace("org-b") }
+            assertTrue(cancelled.isCompleted)
+            assertEquals("org-b", model.readyWorkspaceId)
+            val replacement = model.readyWorkspace()
+            replacement.updates.foreground(true)
+            replacement.entries.warming.state.first { it.phase == ChatReadPhase.Ready }
+            val history = checkNotNull(model.workspaceCache).loadHistory(CHAT_PERSONAL)
+            assertEquals(42L, history?.checkpoint?.cursor?.seqId)
+        }
+    }
+
+    @Test
+    fun deniedVerificationReleasesTheCachedLeaseWithoutWaitingForAnotherWorkspace() {
+        val verification = gate()
+        val auth = memberAuth().apply { refreshAction = { verification.await() } }
+        check(auth) { model, resources ->
+            runCurrent()
+            val lease = checkNotNull(model.workspaceCache)
+            step { verification.completeExceptionally(httpError(403)) }
+            val _ = model.assertRetired(Stage.AccessRemoved)
+            assertTrue(resources.single().closed)
+            assertNull(model.workspaceCache)
+            assertTrue(lease.retired)
+            assertTrue(
+                runCatching { lease.loadUnread() }.exceptionOrNull() is CancellationException,
+            )
         }
     }
 
@@ -1733,6 +1925,20 @@ class SessionEntryModelTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun rejectedSignOutSupersedesAnExplicitWorkspaceRecheck() =
+        checkEntryPicker { auth, model, _, picker ->
+            val check = gate()
+            auth.refreshAction = { check.await() }
+            step { model.retry() }
+            assertTrue(model.state.checkingWorkspace)
+            auth.signOutAction = { error("sign-out rejected") }
+            step { model.signOut() }
+            open(check)
+            model.assertPicker(picker.memberships, EntryFailure.SignOut)
+            assertFalse(model.state.checkingWorkspace)
+        }
+
+    @Test
     fun failedFirstSelectionAndSignOutRestoreTheSameWorkspacePicker() =
         checkEntryPicker { auth, model, _, picker ->
             auth.selectAction = { _, _ -> error("selection rejected") }
@@ -1820,6 +2026,35 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             assertEquals("org-a", model.readyWorkspaceId)
             assertEquals(tap, taps.pending.value)
             assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
+
+    @Test
+    fun restoredBlockPreventsOpeningAnAlreadyAuthenticatedWorkspace() {
+        val required = MutableStateFlow<Boolean?>(null)
+        check(memberAuth(), updatesRequired = required) { model, resources ->
+            runCurrent()
+            assertEquals(Stage.Restoring, model.stage)
+            required.value = true
+            runCurrent()
+            assertEquals(Stage.UpdateRequired, model.stage)
+            assertTrue(resources.isEmpty())
+        }
+    }
+
+    @Test
+    fun allowedVersionOpensWorkspaceAndLiveRejectionRetiresIt() {
+        val required = MutableStateFlow<Boolean?>(null)
+        check(memberAuth(), updatesRequired = required) { model, resources ->
+            runCurrent()
+            assertEquals(Stage.Restoring, model.stage)
+            required.value = false
+            runCurrent()
+            assertEquals(Stage.Ready, model.stage)
+            required.value = true
+            runCurrent()
+            assertEquals(Stage.UpdateRequired, model.stage)
+            assertTrue(resources.single().closed)
         }
     }
 }
@@ -2237,6 +2472,7 @@ class SessionModelTest : SessionModelTestFixture() {
         ) { model, resources ->
             step { model.foregroundChanged(true) }
             val opened = model.state.opening as OpeningWorkspace.Authorized
+            val lease = checkNotNull(model.workspaceCache)
             assertEquals(Stage.Unavailable, model.stage)
             assertTrue(model.state.working)
             assertEquals(1, organizations)
@@ -2251,6 +2487,7 @@ class SessionModelTest : SessionModelTestFixture() {
             assertEquals(1, preferences)
             step { model.foregroundChanged(true) }
             assertSame(opened.chats, model.readyWorkspace().chats)
+            assertSame(lease, model.workspaceCache)
             assertEquals(2, organizations)
             assertEquals(2, preferences)
             assertFalse(resources.single().closed)

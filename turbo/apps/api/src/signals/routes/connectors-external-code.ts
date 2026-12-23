@@ -1,5 +1,5 @@
-import { waitUntil } from "../context/wait-until";
-import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
+import { requestIO } from "../context/request-io";
+import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import { builtinConnectorExternalCodeSessionContract } from "@okouai/api-contracts/contracts/connectors";
 import type {
   AppRoute,
@@ -60,7 +60,9 @@ export function builtinConnectorSessionRoute<
     if ("getStartedTaskEventId" in result) {
       const { getStartedTaskEventId, ...response } = result;
       if (typeof getStartedTaskEventId === "string" && getStartedTaskEventId) {
-        waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
+        requestIO().join(
+          set(publishGetStartedTaskRefresh$, getStartedTaskEventId, signal),
+        );
       }
       return response;
     }

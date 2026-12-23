@@ -12,7 +12,6 @@ import {
 import { mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise } from "../../utils";
 import { androidPushRegistrationsRoutes } from "../android-push-registrations";
 import {
@@ -108,7 +107,8 @@ async function registerAndroidDevice(
 
 function setupGoogleFcmMocks() {
   const project = "android-fcm-test";
-  const fcmAccount = `fcm-dev@${project}.iam.gserviceaccount.com`;
+  // The stored access token is keyed by service account.
+  const fcmAccount = `fcm-${randomUUID().slice(0, 8)}@${project}.iam.gserviceaccount.com`;
   mockOptionalEnv("GCP_LLM_PROJECT_ID", project);
   mockOptionalEnv("GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER", GOOGLE_FCM_PROVIDER);
   mockOptionalEnv("GCP_FCM_SERVICE_ACCOUNT_EMAIL", fcmAccount);
@@ -129,7 +129,7 @@ function setupGoogleFcmMocks() {
   const fcmRequests: FcmMessageRequest[] = [];
   const tokenResponses = new Map<string, FcmMockResponse[]>();
   const pendingReplies: (() => void)[] = [];
-  const arrivalResolvers = new Map<string, () => void>();
+  const arrivalResolvers = new Map<string, (signal: AbortSignal) => void>();
 
   onTestFinished(() => {
     for (const release of pendingReplies.splice(0)) {
@@ -180,7 +180,7 @@ function setupGoogleFcmMocks() {
         const onArrived = arrivalResolvers.get(body.message.token);
         if (onArrived) {
           arrivalResolvers.delete(body.message.token);
-          onArrived();
+          onArrived(request.signal);
         }
         if (next.pause) {
           const deferred = createDeferredPromise<void>(context.signal);
@@ -207,11 +207,9 @@ function setupGoogleFcmMocks() {
       existing.push(response);
       tokenResponses.set(token, existing);
     },
-    waitForToken(token: string): Promise<void> {
-      const deferred = createDeferredPromise<void>(context.signal);
-      arrivalResolvers.set(token, () => {
-        deferred.resolve();
-      });
+    waitForToken(token: string): Promise<AbortSignal> {
+      const deferred = createDeferredPromise<AbortSignal>(context.signal);
+      arrivalResolvers.set(token, deferred.resolve);
       return deferred.promise;
     },
     releasePaused() {
@@ -274,14 +272,13 @@ function setupActor(
     await owner.run(async () => {
       const response = await requestCompletion(run, outcome);
       await response.text();
-      await flushWaitUntilForTest();
     });
   }
 
   return { actor, launchRun, completeRun, requestCompletion };
 }
 
-describe("Android FCM background push delivery", () => {
+describe("Android FCM push delivery", () => {
   let member: EntitledChatActor;
   beforeEach(async () => {
     context.mocks.ably.publish.mockResolvedValue(undefined);
@@ -324,15 +321,6 @@ describe("Android FCM background push delivery", () => {
       authenticateAndroidSession(actor.userId, actor.orgId);
       const response = await requestCompletion(first, { exitCode: 0 });
 
-      // The caller may leave the response unread while waitUntil work finishes.
-      while (fcm.host.background.length > 0) {
-        const results = await Promise.allSettled(fcm.host.background.splice(0));
-        expect(
-          results.filter((result) => {
-            return result.status === "rejected";
-          }),
-        ).toStrictEqual([]);
-      }
       expect(fcm.fcmRequests).toHaveLength(1);
       await expect(response.json()).resolves.toMatchObject({
         success: true,
@@ -464,10 +452,9 @@ describe("Android FCM background push delivery", () => {
       const activeRun = await launchRun("Active workspace prompt");
       pauseSigningOutLookup = true;
       configureSessionLookup(true);
-      const activeResponse = await requestCompletion(activeRun, {
+      const activeResponse = requestCompletion(activeRun, {
         exitCode: 0,
       });
-      await activeResponse.text();
       await signingOutLookupStarted.promise;
       context.mocks.clerk.authenticateRequest.mockResolvedValue({
         isAuthenticated: true,
@@ -491,7 +478,7 @@ describe("Android FCM background push delivery", () => {
         [204],
       );
       releaseSigningOutLookup.resolve();
-      await flushWaitUntilForTest();
+      expect((await activeResponse).status).toBe(200);
       expect(fcm.fcmRequests).toHaveLength(1);
       expect(fcm.fcmRequests[0]?.body.message.token).toBe(device.fcmToken);
     },
@@ -586,8 +573,19 @@ describe("Android FCM background push delivery", () => {
       const first = await launchRun("Run 1 error classification");
       const tokenAArrived = fcm.waitForToken(deviceA.fcmToken);
       authenticateAndroidSession(actor.userId, actor.orgId);
-      const completeFirst = requestCompletion(first, { exitCode: 0 });
-      await tokenAArrived;
+      // Keep the first request open until the in-flight token has been replaced.
+      const firstResponse = requestCompletion(first, { exitCode: 0 });
+      const firstResult = await Promise.race([
+        tokenAArrived.then(() => {
+          return "delivery";
+        }),
+        firstResponse.then(() => {
+          return "response";
+        }),
+      ]);
+      expect(firstResult).toBe("delivery");
+      const delivery = await tokenAArrived;
+      expect(delivery.aborted).toBeFalsy();
       const tokenARev2 = "token-a-rev-2";
       await registerAndroidDevice(actor, {
         installationId: deviceA.installationId,
@@ -595,9 +593,10 @@ describe("Android FCM background push delivery", () => {
         fcmToken: tokenARev2,
       });
       fcm.releasePaused();
-      const firstResponse = await completeFirst;
-      await firstResponse.text();
-      await flushWaitUntilForTest();
+      await expect((await firstResponse).json()).resolves.toMatchObject({
+        success: true,
+        status: "completed",
+      });
 
       // Run 2:
       // - Device A rev 2 is still enabled and now gets 404 UNREGISTERED -> disabled.

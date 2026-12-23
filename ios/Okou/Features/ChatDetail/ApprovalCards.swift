@@ -101,6 +101,7 @@ final class ApprovalCardRegistry {
   private let persistedEventIDs: Computed<Set<String>>?
   // Every draft card of this conversation reads within one mailbox budget, matching Web.
   private let mailDraftReads = MailDraftReadLimit(maxConcurrent: 8)
+  private var gmailAttachments = RetainedCards<ChatGmailAttachmentRequest, GmailAttachmentStore>()
   private var mailDrafts = RetainedCards<String, MailDraftCardStore>()
   private var mailDraftBatchLinks = RetainedCards<String, MailDraftBatchLinkStore>()
   private var mailDraftBatches = RetainedCards<String, MailDraftBatchStore>()
@@ -173,7 +174,7 @@ final class ApprovalCardRegistry {
   var isBusy: Bool {
     mailDraftBatches.liveCards().contains(where: \.isWorking)
       || mailDrafts.liveCards().contains(where: \.isWorking)
-      || !elicitations.interactions.isEmpty
+      || !elicitations.interactions.isEmpty || !gmailAttachments.interactions.isEmpty
   }
 
   /// A reply from another device can settle a draft even while its row is offscreen.
@@ -190,12 +191,16 @@ final class ApprovalCardRegistry {
       key, state: lifecycleState,
       make: {
         ElicitationStore(
-          form: form, commands: commands, graph: graph,
+          form: form, commands: commands, graph: graph, gmailReviewEnabled: gmailReviewEnabled,
           persistedEventIDs: persistedEventIDs, didFail: didFail, didContinue: didContinue,
           retain: { [weak self] card in self?.elicitations.retain(card, for: key) },
           release: { [weak self] in self?.elicitations.release(key) })
       },
       activate: { $0.activate() }, close: { $0.close() })
+    // Member links carry a target, not a draft. JSON key order doesn't change that target.
+    if form.requiresMemberConfirmation, card.form.requiresMemberConfirmation {
+      return card.form.grant == form.grant ? card : nil
+    }
     // One event ID cannot safely stand for two different prompts.
     return card.form == form ? card : nil
   }
@@ -214,6 +219,26 @@ final class ApprovalCardRegistry {
     case "outlook": return outlookIcon
     default: return nil
     }
+  }
+
+  func interruptGmailAttachments() {
+    for card in gmailAttachments.liveCards() { card.interrupt() }
+  }
+
+  func gmailAttachment(_ request: ChatGmailAttachmentRequest, connectors: ConnectorActionStore)
+    -> GmailAttachmentStore?
+  {
+    guard request.threadID == thread.id else { return nil }
+    return gmailAttachments.resolve(
+      request, state: lifecycleState,
+      make: {
+        GmailAttachmentStore(
+          card: request, client: client, graph: graph, enabled: gmailReviewEnabled,
+          connectors: connectors, didFail: didFail, didContinue: didContinue,
+          retain: { [weak self] card in self?.gmailAttachments.retain(card, for: request) },
+          release: { [weak self] in self?.gmailAttachments.release(request) })
+      },
+      activate: { $0.activate() }, close: { $0.deactivate() })
   }
 
   func mailDraft(_ id: String) -> MailDraftCardStore {
@@ -372,6 +397,7 @@ final class ApprovalCardRegistry {
     guard !closed else { return }
     active = true
     deviceApprovals.forEachLive { $0.activate() }
+    gmailAttachments.forEachLive { $0.activate() }
     mailDrafts.forEachLive { $0.activate() }
     mailDraftBatchLinks.forEachLive { $0.activate() }
     mailDraftBatches.forEachLive { $0.activate() }
@@ -391,6 +417,7 @@ final class ApprovalCardRegistry {
     mailDraftBatchLinks.forEachLive { $0.deactivate() }
     // A dismissed Gmail prompt can synchronously release its batch from interactions.
     for batch in mailDraftBatches.liveCards() { batch.deactivate() }
+    for card in gmailAttachments.liveCards() { card.deactivate() }
     mailDrafts.forEachLive { $0.deactivate() }
     computers.forEachLive { $0.deactivate() }
     browserSessions.forEachLive { $0.deactivate() }
@@ -421,6 +448,7 @@ final class ApprovalCardRegistry {
     deviceApprovals.closeAll { $0.deactivate() }
     mailDraftBatchLinks.closeAll { $0.close() }
     mailDraftBatches.closeAll { $0.close() }
+    gmailAttachments.closeAll { $0.deactivate() }
     mailDrafts.closeAll { $0.close() }
     computers.closeAll { $0.close() }
     browserSessions.closeAll { $0.close() }

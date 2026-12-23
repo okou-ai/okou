@@ -1,8 +1,11 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.InputLayer
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.LocalPagerSettled
+import ai.okou.android.OkouActionSurface
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsChoiceSheet
 import ai.okou.android.chat.CodeIconButton
@@ -27,7 +30,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -100,9 +102,7 @@ internal fun DiffReadingArea(
             content(Modifier.weight(1f))
         }
         val interactive = active && LocalDestinationInteractive.current && LocalPagerSettled.current
-        CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-            DiffNavigationBar(navigation, interactive)
-        }
+        InputLayer(interactive) { DiffNavigationBar(navigation, interactive) }
     }
 }
 
@@ -120,7 +120,7 @@ private fun DiffNavigationBar(navigation: DiffNavigation, interactive: Boolean) 
             numbers.format(selected + 1),
             numbers.format(changes.size),
         )
-    val description = stringResource(UiR.string.artifact_metadata, file.path, position)
+    val description = stringResource(UiR.string.okou_metadata, file.path, position)
     val trigger = remember { FocusRequester() }
     val inputMode = LocalInputModeManager.current
     var open by remember(navigation, interactive) { mutableStateOf(false) }
@@ -132,17 +132,13 @@ private fun DiffNavigationBar(navigation: DiffNavigation, interactive: Boolean) 
     ) {
         HorizontalDivider(thickness = OkouSpace.hairline)
         Row(
-            Modifier.fillMaxWidth()
-                .padding(horizontal = 4.dp)
-                .then(if (interactive) Modifier else Modifier.clearAndSetSemantics {}),
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            // Text actions are ink, as on iOS; amber stays for a primary commit.
-            TextButton(
+            OkouActionSurface(
+                treatment = OkouActionTreatment.Text,
                 onClick = { open = true },
-                enabled = interactive,
-                colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurface),
                 modifier =
                     Modifier.weight(1f).heightIn(min = 48.dp).focusRequester(trigger).semantics {
                         contentDescription = title
@@ -168,13 +164,13 @@ private fun DiffNavigationBar(navigation: DiffNavigation, interactive: Boolean) 
                 )
             }
             CodeIconButton(
-                R.drawable.ic_keyboard_arrow_up,
+                R.drawable.okou_ic_keyboard_arrow_up,
                 R.string.artifact_diff_previous,
                 { navigation.select(selected - 1) },
                 enabled = selected > 0,
             )
             CodeIconButton(
-                R.drawable.ic_keyboard_arrow_down,
+                R.drawable.okou_ic_keyboard_arrow_down,
                 R.string.artifact_diff_next,
                 { navigation.select(selected + 1) },
                 enabled = selected < changes.lastIndex,
@@ -196,18 +192,18 @@ private fun DiffNavigationBar(navigation: DiffNavigation, interactive: Boolean) 
             val group = change.file
             val fileLabel =
                 stringResource(
-                    UiR.string.artifact_metadata,
+                    UiR.string.okou_metadata,
                     group.path,
                     stringResource(R.string.artifact_diff_lines, group.added, group.removed),
                 )
             Column {
                 if (change.heading != null && changes.getOrNull(index - 1)?.file !== group) {
-                    TextButton(
+                    OkouActionSurface(
+                        treatment = OkouActionTreatment.Text,
                         onClick = {
                             dismiss()
                             navigation.select(index, group.start)
                         },
-                        colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurface),
                         modifier =
                             Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { heading() },
                     ) {

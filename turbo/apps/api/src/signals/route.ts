@@ -1,9 +1,6 @@
 import { retiredHostRoutes } from "./routes/retired-hosts";
 import { auditEventsRoutes } from "./routes/audit-events";
 import { artifactAccessRoutes } from "./routes/artifact-access";
-import { larkOfficialReadRoutes } from "./routes/lark-official-read";
-import { larkOfficialEventsRoutes } from "./routes/lark-official-events";
-import { larkOfficialRoutes } from "./routes/lark-official";
 import { integrationsEmailRoutes } from "./routes/integrations-email";
 import { integrationsEmailUploadCompleteRoutes } from "./routes/integrations-email-upload-complete";
 import { integrationsEmailSessionRoutes } from "./routes/integrations-email-session";
@@ -235,6 +232,7 @@ import { voiceIoPolishRoutes } from "./routes/voice-io-polish";
 import { voiceIoQuotaRoutes } from "./routes/voice-io-quota";
 import { transcribeRoutes } from "./routes/transcribe";
 import { voiceIoTranscribeRoutes } from "./routes/voice-io-transcribe";
+import { gmailRunAttachmentRoutes } from "./routes/gmail-run-attachments";
 import { webFileUrlRoutes } from "./routes/web-file-url";
 
 import { dataRouterHistoryRoutes } from "./routes/data-router-history";
@@ -424,6 +422,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...transcribeRoutes,
   ...voiceIoTranscribeRoutes,
   ...webFileUrlRoutes,
+  ...gmailRunAttachmentRoutes,
   ...realtimeTokenRoutes,
   ...runsRoutes,
   ...runsCancelRoutes,
@@ -470,10 +469,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...discordGatewayRoutes,
   ...slackInteractiveRoutes,
   ...feishuBrowserConnectRoutes,
-  ...larkOfficialReadRoutes,
-  ...larkOfficialRoutes,
   ...feishuConnectRoutes,
-  ...larkOfficialEventsRoutes,
   ...feishuEventsRoutes,
   ...feishuOauthRoutes,
   ...teamsBrowserConnectRoutes,

@@ -1,3 +1,4 @@
+import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { webhookWorkflowAutomationContract } from "@okouai/api-contracts/contracts/webhooks";
 import {
   workflowAutomationsContract,
@@ -10,7 +11,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { webhooksWorkflowAutomationsRoutes } from "../webhooks-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
@@ -21,6 +21,7 @@ import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 import { taskProgress } from "./helpers/get-started-progress";
 import { createPublicAutomationRunApi } from "./helpers/public-automation-run";
 import { publicChatActor } from "./helpers/public-chat-actor";
+import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -38,6 +39,10 @@ const webhook = setupApp({
   routes: webhooksWorkflowAutomationsRoutes,
 })(webhookWorkflowAutomationContract);
 
+function progressNotifications() {
+  return channelsPublishedTo(context.mocks, GET_STARTED_REWARDS_CHANGED_EVENT);
+}
+
 function session(actor: ApiTestUser) {
   createRouteMocks(context).clerk.session(
     actor.userId,
@@ -48,7 +53,6 @@ function session(actor: ApiTestUser) {
 }
 
 async function launchedInput(actor: ApiTestUser, threadId: string) {
-  await flushWaitUntilForTest();
   session(actor);
   const events = await workflows.readThreadEvents(threadId);
   const prompt = events.find((event) => {
@@ -145,8 +149,15 @@ test(
       name: "member-workflow",
       instruction: "Summarize the private workspace planning notes.",
     });
+    const beforeRun = progressNotifications();
     const { runId, threadId } = await runWorkflow(member, workflowId);
     const execution = await runs.executionInput(runId);
+    const creator = `user:${owner.actor.userId}`;
+    expect(progressNotifications()).toStrictEqual([
+      ...beforeRun,
+      creator,
+      creator,
+    ]);
     await expect(
       taskProgress(context, owner.actor, "workflow"),
     ).resolves.toMatchObject({
@@ -163,12 +174,17 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
+    expect(progressNotifications()).toStrictEqual([
+      ...beforeRun,
+      creator,
+      creator,
+      creator,
+    ]);
     const deleted = await accept(
       details.delete({ headers: session(owner.actor), params: { workflowId } }),
       [204],
     );
     expect(deleted.status).toBe(204);
-    await flushWaitUntilForTest();
     await expect(
       runs.readThreadRunOutcome(member, threadId, runId),
     ).resolves.toMatchObject({
@@ -196,8 +212,21 @@ test(
     const owner = await publicChatActor(context, { tier: "team" });
     const { actor } = owner;
     const event = await createEventWorkflow(actor);
+    const beforeTrigger = progressNotifications();
     const failedRunId = await triggerEvent(actor, event);
     const failedExecution = await runs.executionInput(failedRunId);
+    const channel = `user:${actor.userId}`;
+    expect(progressNotifications()).toStrictEqual([
+      ...beforeTrigger,
+      channel,
+      channel,
+    ]);
+    await expect(
+      taskProgress(context, actor, "workflow"),
+    ).resolves.toMatchObject({
+      completedCount: 0,
+      pendingCount: 1,
+    });
     await createWebhookCallbackApi(context).requestAgentComplete(
       {
         runId: failedRunId,
@@ -221,8 +250,12 @@ test(
       { authorization: `Bearer ${chatExecution.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
-
+    expect(progressNotifications()).toStrictEqual([
+      ...beforeTrigger,
+      channel,
+      channel,
+      channel,
+    ]);
     await expect(
       runs.readThreadRunOutcome(actor, event.threadId, failedRunId),
     ).resolves.toMatchObject({

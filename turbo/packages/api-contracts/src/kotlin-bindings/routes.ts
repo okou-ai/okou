@@ -11,11 +11,11 @@ import { isNever, scalarPredicate } from "./schema-shapes";
 /** Retrofit represents an optional 204 alongside a single body with a null response body. */
 export function successResponse(
   route: KotlinRouteBinding["route"],
-  hasAcceptedResponse = false,
+  alternateStatus?: 201 | 202,
 ): KotlinRouteBinding["route"]["responses"][number] {
   const successes = Object.entries(route.responses).filter(([status]) => {
     const code = Number(status);
-    if (code === 202 && hasAcceptedResponse) return false;
+    if (code === alternateStatus) return false;
     return Number.isInteger(code) && code >= 200 && code < 300;
   });
   if (

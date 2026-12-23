@@ -37,6 +37,11 @@ import {
   isCreateTask,
   useTemplatePages,
 } from "./create-template-page.tsx";
+import {
+  HolidayTemplatePage,
+  HolidayTemplateEntry,
+  useHolidayTemplates,
+} from "./holiday-template-page.tsx";
 
 /**
  * Every capability card shares one anatomy: copy at the top left, its drawing
@@ -49,32 +54,43 @@ const CAPABILITY_CARD =
 
 function CapabilityCopy({
   title,
+  action,
   description,
   className,
 }: {
   readonly title: string;
+  readonly action?: ReactNode;
   readonly description: string;
   /** The copy column's width, which stops short of the card's drawing. */
   readonly className: string;
 }) {
   return (
-    <span className={cn("relative z-[2] flex flex-col items-start", className)}>
-      <h2 className="text-lg font-medium leading-7 tracking-tight whitespace-nowrap text-foreground">
-        {title}
-      </h2>
+    <div
+      className={cn(
+        "relative flex flex-col items-start",
+        action ? "pointer-events-none z-[4]" : "z-[2]",
+        className,
+      )}
+    >
+      <div className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1">
+        <h2 className="text-lg font-medium leading-7 tracking-tight whitespace-nowrap text-foreground">
+          {title}
+        </h2>
+        {action}
+      </div>
       {/* Balanced, so a description that wraps never leaves one word alone
           on its last line ("share.", "topics"). */}
       <span className="mt-0.5 text-sm leading-5 text-balance text-muted-foreground">
         {description}
       </span>
-    </span>
+    </div>
   );
 }
 
 /**
  * Every card opens from anywhere on it, not only from its buttons: this
- * button covers the whole card, above its copy and drawing and below its row
- * of choices, which keep their own actions. A click elsewhere on the card
+ * button covers the whole card, below its choices and any title action.
+ * The copy lets pointer events through. A click elsewhere on the card
  * does what the card's first choice does. Those choices stay the card's
  * keyboard and assistive-technology controls, so the cover repeats one of
  * them for the pointer only and stays out of the tab order and the
@@ -258,9 +274,11 @@ function WorkflowCapabilityCard({
 function CapabilityCards({
   signals,
   templatePages,
+  holidayTemplates,
 }: {
   readonly signals: ComposerSignals;
   readonly templatePages: boolean;
+  readonly holidayTemplates: boolean;
 }) {
   const { t } = useTranslation();
   const createTitle = t(($) => {
@@ -303,6 +321,9 @@ function CapabilityCards({
         <CapabilityArt card="create" />
         <CapabilityCopy
           title={createTitle}
+          action={
+            holidayTemplates && <HolidayTemplateEntry signals={signals} />
+          }
           description={t(($) => {
             return $.chat.capabilityHome.create.description;
           })}
@@ -361,7 +382,11 @@ export function CapabilityHomeContent({
   const swap = useHomeSwap(signals);
   const open = selected !== null;
   const templatePages = useTemplatePages();
-  const page = templatePages && isCreateTask(selected);
+  const holidayTemplates = useHolidayTemplates();
+  const holidayOpen = useGet(signals.taskChips.home.holidayTemplates$);
+  const holidayPage = holidayTemplates && holidayOpen && selected === "website";
+  const createPage = templatePages && isCreateTask(selected);
+  const page = holidayPage || createPage;
   const closeButton = (
     <CapabilityCloseButton
       signals={signals}
@@ -405,7 +430,9 @@ export function CapabilityHomeContent({
               : "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)]",
         )}
       >
-        {page ? (
+        {holidayPage ? (
+          <HolidayTemplatePage signals={signals} closeButton={closeButton} />
+        ) : createPage ? (
           <CreateTemplatePage
             selected={selected}
             signals={signals}
@@ -423,7 +450,11 @@ export function CapabilityHomeContent({
               // showing it never pushes the cards or the composer down.
               <div className={cn(GREETING_ROW, "items-center")}>{heading}</div>
             )}
-            <CapabilityCards signals={signals} templatePages={templatePages} />
+            <CapabilityCards
+              signals={signals}
+              templatePages={templatePages}
+              holidayTemplates={holidayTemplates}
+            />
             <CapabilityHomeCompliance />
           </div>
         ) : (

@@ -9,7 +9,6 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { integrationsSlackMessageRoutes } from "../integrations-slack-message";
 import { createBddApi } from "./helpers/api-bdd";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
@@ -126,7 +125,6 @@ async function slackSender(options: DestinationOptions = {}) {
     prompt: "Send the release announcement",
   });
   const execution = await owner.executionInput(current.runId);
-  await flushWaitUntilForTest();
   slack.clearSlackCallHistory();
   return {
     owner,
@@ -325,7 +323,6 @@ test(
       { "content-type": "application/json" },
       [200],
     );
-    await flushWaitUntilForTest();
     context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
       data: [],
     });
@@ -342,7 +339,7 @@ test(
 );
 
 test(
-  "integrations-slack-message-005 denies a real sandbox credential without Slack write capability",
+  "integrations-slack-message-005 denies a real sandbox credential",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const sender = await slackSender();
@@ -352,7 +349,9 @@ test(
       403,
     );
     expect(denied.body).toMatchObject({
-      error: { message: expect.stringContaining("slack:write") },
+      error: {
+        message: expect.stringContaining("not available for sandbox tokens"),
+      },
     });
     expect(context.mocks.slack.chat.postMessage).not.toHaveBeenCalled();
   },

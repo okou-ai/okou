@@ -43,7 +43,7 @@
     <string name="run_failure_usage_limit_title">Se alcanzó el límite del proveedor de modelos</string>
     <string name="run_failure_usage_limit_description">Puedes continuar cuando se restablezca tu límite de uso o cambiar de modelo ahora.</string>
     <string name="run_failure_unknown_title">No se pudo completar esta ejecución</string>
-    <string name="run_failure_unknown_description">Abre el chat en el sitio web de Okou para ver los detalles.</string>
+    <string name="run_failure_unknown_description">Envía «continuar» aquí para pedirle a Okou que retome la tarea.</string>
     <string name="run_failure_guest_memory_oom_killed_title">La ejecución se quedó sin memoria</string>
     <string name="run_failure_guest_memory_oom_killed_description">El contenido generado hasta ahora sigue disponible.</string>
     <string name="run_failure_provider_image_too_large_title">La imagen es demasiado grande</string>

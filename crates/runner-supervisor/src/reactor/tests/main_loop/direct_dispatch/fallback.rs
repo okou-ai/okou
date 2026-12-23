@@ -59,13 +59,18 @@ async fn preferred_dispatch_retries_after_cross_process_home_publication() {
     assert_eq!(busy.2["disposition"], "busy");
     assert!(env.cancel_tokens.handle(run_id).await.is_none());
 
-    // A local predecessor alone is insufficient for a native sandbox handoff.
+    // Ambiguous local producers cannot bypass the cross-process lock probe,
+    // even when one matches the preferred disk generation.
     let local_predecessor =
         env.active_runs
             .register(predecessor, Some(key.into()), "vm0/default".into());
+    let other = env
+        .active_runs
+        .register(RunId::new_v4(), Some(key.into()), "vm0/default".into());
     let busy = client(&socket, identity, run_id, &body).await;
     assert_eq!(busy.0, 429);
     assert_eq!(busy.2["disposition"], "busy");
+    drop(other);
     drop(local_predecessor);
 
     // Neither an ordinary offer nor an expired preference defers on this lock.

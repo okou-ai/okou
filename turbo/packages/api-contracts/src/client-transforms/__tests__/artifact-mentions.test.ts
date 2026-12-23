@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { beforeAll, describe, expect, it } from "vitest";
+import { assert, beforeAll, describe, expect, it } from "vitest";
 import { fromJSONSchema, type core } from "zod";
 
 import type { ComposerDraft } from "../../contracts/chat-threads";
@@ -18,6 +18,7 @@ import {
   feedSummaryArtifactTransforms,
   feedConsumeArtifactTransforms,
 } from "../artifact-mentions";
+import { selectClientResponseTransforms } from "../select";
 import type { ClientResponseTransform } from "../types";
 
 const artifactId = "11111111-1111-4111-8111-111111111111";
@@ -307,6 +308,33 @@ function previousResponse(
   }
   return response.schema;
 }
+
+it("limits the structured artifact opt-in to the two iOS composer reads", () => {
+  for (const { transforms, current, expected } of cases) {
+    const route = transforms[0];
+    assert.isDefined(route);
+    const composer =
+      route.path === "/api/chat-drafts/composer" ||
+      route.path === "/api/chat-threads/:id/composer-draft";
+    for (const value of ["0", "1"]) {
+      const selected = selectClientResponseTransforms({
+        transforms,
+        client: "iOS",
+        version: "0.124.0",
+        headers: new Headers({ "X-Okou-Draft-Artifacts": value }),
+        method: route.method,
+        path: route.path,
+        status: route.status,
+      });
+      const result = selected.reduce<unknown>((body, entry) => {
+        return entry.transform(body);
+      }, current);
+      expect(result).toStrictEqual(
+        composer && value === "1" ? current : expected,
+      );
+    }
+  }
+});
 
 describe.each(cases)(
   "artifact compatibility: $name",

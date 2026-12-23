@@ -7,17 +7,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 
+/** The signed-in account, for the avatar that opens Settings. */
+internal val LocalWorkspaceAccount = staticCompositionLocalOf<NativeAccount?> { null }
+
 /**
- * The signed-in person's avatar: the photo they uploaded, or the initial of their name or email
- * when there is none or it cannot load. A photo on its way shows the neutral tile, so the initial
- * never flashes before it.
+ * The signed-in person's avatar, as Web's `UserAvatar` shows it: the account's picture, uploaded or
+ * generated, or the initial of their name or email when it cannot load. A photo on its way shows
+ * the neutral tile, so the initial never flashes before it.
  */
 @Composable
 internal fun AccountAvatar(account: NativeAccount?, size: Dp, modifier: Modifier = Modifier) {
-    val photo = account?.uploadedImageUrl
+    val photo = account?.imageUrl
     var failed by remember(photo) { mutableStateOf(false) }
     OkouProfileAvatar(
         initial = okouAccountInitial(account?.name, account?.email),

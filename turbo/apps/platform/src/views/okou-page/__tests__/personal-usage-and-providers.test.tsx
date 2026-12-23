@@ -493,7 +493,11 @@ async function disconnect() {
 }
 test("personal-providers-tab-006 ChatGPT accounts occupy a labelled table before the empty Claude group", async () => {
   context.mocks.data.personalModelProviders([
-    personalAccount("ChatGPT"),
+    personalAccount("ChatGPT", 1, {
+      subscriptionCredits: { balance: 12_345.6, unlimited: false },
+      subscriptionUsage: { fiveHour: null, weekly: usageWindow(65, 604_800) },
+      subscriptionResetCredits: 1,
+    }),
     personalAccount("ChatGPT", 2),
   ]);
   await models();
@@ -507,7 +511,24 @@ test("personal-providers-tab-006 ChatGPT accounts occupy a labelled table before
   ).toBeTruthy();
   const table = codex.getByRole("table", { name: "ChatGPT (Codex)" });
   expect(table).toHaveAttribute("aria-labelledby", heading.id);
-  expect(within(table).getByText("member1@example.test")).toBeVisible();
+  expect(
+    queryAllByRoleFast("columnheader", table).map((header) => {
+      return header.textContent;
+    }),
+  ).toStrictEqual(["Account", "Plan", "Remaining", "Resets", "More options"]);
+  const row = within(table).getByRole("row", {
+    name: /member1@example\.test/u,
+  });
+  const [identity, plan, remaining, resets, actions] = queryAllByRoleFast(
+    "cell",
+    row,
+  );
+  expect(identity).toHaveTextContent("member1@example.test");
+  expect(identity).toHaveTextContent("Connected · 12,345.6 ChatGPT credits");
+  expect(plan).toHaveTextContent("Pro");
+  expect(remaining).toHaveTextContent("65%");
+  expect(within(resets!).getByLabelText("1 reset left")).toBeEnabled();
+  expect(within(actions!).getByLabelText("More options")).toBeEnabled();
   expect(within(table).getByText("member2@example.test")).toBeVisible();
   expect(claude.getByText("No accounts connected.")).toBeVisible();
   expect(claude.queryByRole("table")).toBeNull();
@@ -584,7 +605,7 @@ test("personal-providers-tab-010 switching ChatGPT accounts preserves both balan
   await models();
   const section = await providerGroup("ChatGPT (Codex)");
   await section.findByText("member2@example.test");
-  const [a, b] = section.getAllByRole("row");
+  const [a, b] = within(section.getByRole("rowgroup")).getAllByRole("row");
   const select = (row: HTMLElement) => {
     return within(row).getByLabelText(/^(Active|Use):/u, {
       selector: "button",
@@ -680,7 +701,7 @@ test("personal-providers-tab-013 submitting the code adds the Pro identity and b
   click(getAction("button", "Connect", dialog));
   await screen.findByText("Claude connected");
   await area.findByText("member3@example.test");
-  const row = within(area.getByRole("row"));
+  const row = within(within(area.getByRole("rowgroup")).getByRole("row"));
   expect(row.getByText("Pro")).toBeVisible();
   expect(
     row.getByRole("progressbar", { name: /5h remaining/u }),
@@ -688,6 +709,73 @@ test("personal-providers-tab-013 submitting the code adds the Pro identity and b
   expect(
     row.getByRole("progressbar", { name: /Week remaining/u }),
   ).toHaveAttribute("aria-valuenow", "76");
+});
+
+test("Models shows remaining percentages inline and opens exact quota and credit times without resetting", async () => {
+  mockNow(new Date(march), context.signal);
+  const member = personalAccount("ChatGPT", 1, {
+    subscriptionUsage: {
+      fiveHour: { ...usageWindow(72, 18_000), resetAt: "2026-03-21T15:00:00Z" },
+      weekly: usageWindow(46, 604_800),
+    },
+    subscriptionUsageCachedAt: march,
+    subscriptionResetCredits: 3,
+    subscriptionResetCreditsNextExpiresAt: expiry,
+  });
+  context.mocks.data.personalModelProviders([member]);
+  await models();
+  const group = await providerGroup("ChatGPT (Codex)");
+  const row = within(await group.findByTestId("oauth-account-" + member.id));
+  expect(row.queryByText(/^Updated at /u)).toBeNull();
+  expect(row.getByText("72%")).toBeVisible();
+  expect(row.getByText("46%")).toBeVisible();
+  expect(row.getByText("3 resets left")).toBeVisible();
+  const user = userEvent.setup();
+  await user.click(row.getByLabelText(/5h remaining/u, { selector: "button" }));
+  const panel = await screen.findByRole("dialog", { name: /5h remaining/u });
+  expect(within(panel).queryByText(/72%/u)).toBeNull();
+  expect(within(panel).getByText("3 resets left")).toBeVisible();
+  expect(within(panel).getByText(/^Updated at .*2026/u)).toHaveAttribute(
+    "datetime",
+    march,
+  );
+  expect(within(panel).getByText(/^Credits expire:.*Apr.*2026/u)).toBeVisible();
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(panel).not.toBeInTheDocument();
+  });
+  expect(
+    row.getByLabelText("3 resets left", { selector: "button" }),
+  ).toBeEnabled();
+});
+
+test("Models distinguishes an older quota with unknown resets from an account with no resets", async () => {
+  mockNow(new Date(march), context.signal);
+  const unknown = personalAccount("ChatGPT", 1, {
+    subscriptionUsage: { fiveHour: usageWindow(40, 18_000), weekly: null },
+    subscriptionUsageCachedAt: "2026-03-19T12:00:00Z",
+    subscriptionResetCredits: null,
+  });
+  const empty = personalAccount("ChatGPT", 2, {
+    subscriptionResetCredits: 0,
+    subscriptionUsage: null,
+  });
+  context.mocks.data.personalModelProviders([unknown, empty]);
+  await models();
+  const group = await providerGroup("ChatGPT (Codex)");
+  const row = within(await group.findByTestId("oauth-account-" + unknown.id));
+  expect(row.getByText(/^Updated at .*Mar/u)).toBeVisible();
+  expect(row.getByText("Resets —")).toBeVisible();
+  const other = within(group.getByTestId("oauth-account-" + empty.id));
+  expect(other.queryByText(/^Updated at /u)).toBeNull();
+  expect(other.queryByText(/resets/iu)).toBeNull();
+
+  click(row.getByLabelText(/5h remaining/u, { selector: "button" }));
+  const details = within(
+    await screen.findByRole("dialog", { name: /5h remaining/u }),
+  );
+  expect(row.getByText("40%")).toBeVisible();
+  expect(details.queryByText(/^Credits expire:/u)).toBeNull();
 });
 
 test("ChatGPT fallback usage in Models omits rings for hourly and daily resets while preserving five-hour and weekly resets", async () => {
@@ -746,7 +834,7 @@ test("ChatGPT fallback usage in Models omits rings for hourly and daily resets w
   ).toBeNull();
 });
 
-test("Claude model-scoped weekly ring renders compact initial and tooltip details in Models settings", async () => {
+test("Claude model-scoped weekly ring renders compact initial and keyboard-accessible details in Models settings", async () => {
   mockNow(new Date(march), context.signal);
   const resetAt = "2026-03-26T09:00:00Z";
   const claude = personalAccount("Claude", 1, {
@@ -782,9 +870,10 @@ test("Claude model-scoped weekly ring renders compact initial and tooltip detail
   expect(fableRing).toHaveAttribute("aria-valuenow", "35");
   expect(fableRing).toHaveTextContent("F");
 
-  fableRing.focus();
+  row.getByLabelText(/Fable weekly remaining/u, { selector: "button" }).focus();
+  await userEvent.setup().keyboard("{Enter}");
   await expect(screen.findByText("Fable weekly")).resolves.toBeInTheDocument();
-  await expect(screen.findByText("35% left")).resolves.toBeInTheDocument();
+  expect(row.getByText("35%")).toBeVisible();
 });
 
 test("Exhausted overall Claude weekly quota clamps both 5h and model-scoped rings to zero in Models settings", async () => {
@@ -819,9 +908,9 @@ test("Exhausted overall Claude weekly quota clamps both 5h and model-scoped ring
   expect(weekRing).toHaveAttribute("aria-valuenow", "0");
   expect(fableRing).toHaveAttribute("aria-valuenow", "0");
 
-  fableRing.focus();
+  await userEvent.setup().hover(fableRing);
   await expect(screen.findByText("Fable weekly")).resolves.toBeInTheDocument();
-  await expect(screen.findByText("0% left")).resolves.toBeInTheDocument();
+  expect(row.getAllByText("0%")).toHaveLength(3);
 });
 
 test("Hidden subscription accounts omit the account name line while preserving status, plan, usage rings, and actions", async () => {

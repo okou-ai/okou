@@ -12,6 +12,7 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.chat.isAutoDefaultModel
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults

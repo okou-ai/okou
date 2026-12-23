@@ -4,7 +4,6 @@ import { getStartedContract } from "@okouai/api-contracts/contracts/get-started"
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import type { ExecutionContext } from "@okouai/api-contracts/contracts/runners";
 import { workflowsDetailContract } from "@okouai/api-contracts/contracts/workflows";
-import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -14,8 +13,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
-import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { workflowsRoutes } from "../workflows";
 import { getStartedRoutes } from "../get-started";
@@ -103,7 +100,6 @@ function registerRunCleanup(
   runnerGroup: () => string,
 ) {
   onTestFinished(async () => {
-    await flushWaitUntilForTest();
     const cleanedRunIds = new Set<string>();
     for (let round = 0; round < 5; round++) {
       const dispatches = runsApi.receivedDispatches(runnerGroup());
@@ -128,7 +124,6 @@ function registerRunCleanup(
               { authorization: `Bearer ${sandboxToken}` },
               [200],
             );
-            await flushWaitUntilForTest();
             cleanedAny = true;
           }
           cleanedRunIds.add(runId);
@@ -150,11 +145,6 @@ describe("workflow execution public run", () => {
       const { actor: admin } = await workflowsBdd.setupWorkflowOrg({
         tier: "pro",
       });
-      server.use(
-        http.get("https://chatgpt.com/backend-api/wham/usage", () => {
-          return HttpResponse.json({ plan_type: "pro" });
-        }),
-      );
       await accept(
         personalProvidersApi.upsert({
           headers: asUser(admin),
@@ -205,7 +195,6 @@ describe("workflow execution public run", () => {
         chatThreadId: threadId,
         runId: null,
       });
-      await flushWaitUntilForTest();
 
       const secondRun = await accept(
         workflowDetailApi.run({
@@ -219,7 +208,6 @@ describe("workflow execution public run", () => {
         chatThreadId: threadId,
         runId: null,
       });
-      await flushWaitUntilForTest();
 
       const events = await workflowsBdd.readThreadEvents(threadId);
       const launchedRuns = events.filter((event) => {
@@ -279,7 +267,6 @@ describe("workflow execution public run", () => {
         sandboxHeaders,
         [200],
       );
-      await flushWaitUntilForTest();
       const after = await accept(
         getStartedApi.status({ headers: asUser(admin) }),
         [200],
@@ -382,7 +369,6 @@ describe("workflow execution public run", () => {
         sandboxHeaders,
         [200],
       );
-      await flushWaitUntilForTest();
 
       const events = await workflowsBdd.readThreadEvents(firstRun.threadId);
       const secondRunId = events.find((event) => {

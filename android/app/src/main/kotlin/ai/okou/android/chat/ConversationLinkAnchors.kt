@@ -33,6 +33,9 @@ internal fun ChatResourceOrigin.External.displayName(): String? =
         else -> null
     }
 
+internal fun ChatResourceOrigin.Forwarded.link() =
+    ConversationLink.Chat(threadId, MessageLinkAnchor(eventId ?: runId, isRun = eventId == null))
+
 internal fun ChatResourceOrigin.External.isWhatsApp(): Boolean =
     href?.matches(whatsappMessage) == true
 

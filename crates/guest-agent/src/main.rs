@@ -131,7 +131,7 @@ fn helper_exit_code_from_args() -> Option<i32> {
                     println!("{report}");
                     0
                 }
-                Err(_) => 1,
+                Err(exit_code) => exit_code,
             })
         }
         "prepare-for-reuse" | "prepare-for-cache" => {
@@ -215,9 +215,10 @@ async fn run(runtime: GuestRuntime) -> i32 {
         runtime.config.run_id.clone(),
         shutdown.clone(),
         http.clone(),
-        heartbeat::HeartbeatOptions {
-            integration_heartbeat: runtime.config.integration_heartbeat.clone(),
-        },
+        heartbeat::HeartbeatOptions::new(
+            runtime.config.framework,
+            runtime.config.integration_heartbeat.clone(),
+        ),
         heartbeat_status_tx,
     );
     log_info!(LOG_TAG, "Heartbeat started");

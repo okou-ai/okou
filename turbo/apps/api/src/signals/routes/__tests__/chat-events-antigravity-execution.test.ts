@@ -33,7 +33,6 @@ import { env, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise } from "../../utils";
 import { antigravityDeviceAuthRoutes } from "../model-provider-device-auth";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
@@ -67,10 +66,6 @@ const fixture = createChatEventsFixture(context);
 const firewall = createFirewallApi(context);
 const integrations = createBddIntegrationApi(context);
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
-const LOAD_CODE_ASSIST_URL =
-  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
-const RETRIEVE_USER_QUOTA_SUMMARY_URL =
-  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:retrieveUserQuotaSummary$/;
 
 const antigravityDeviceAuthApi = setupApp({
   context,
@@ -105,30 +100,6 @@ function mockGoogle() {
     }),
     http.get("https://www.googleapis.com/oauth2/v1/userinfo", () => {
       return HttpResponse.json({ id: "4242", email: "pilot@gmail.com" });
-    }),
-    http.post(LOAD_CODE_ASSIST_URL, () => {
-      return HttpResponse.json({
-        cloudaicompanionProject: "agy-project-1",
-        currentTier: { id: "standard-tier", name: "Standard" },
-        paidTier: { id: "g1-pro-tier", name: "Google AI Pro" },
-      });
-    }),
-    http.post(RETRIEVE_USER_QUOTA_SUMMARY_URL, () => {
-      return HttpResponse.json({
-        groups: [
-          {
-            displayName: "Gemini",
-            buckets: [
-              {
-                bucketId: "gemini-5h-primary",
-                window: "5h",
-                remainingFraction: 0.8,
-                resetTime: "2026-12-08T00:00:00Z",
-              },
-            ],
-          },
-        ],
-      });
     }),
   );
   return refreshes;
@@ -1087,7 +1058,6 @@ describe("Antigravity execution", () => {
 
         // Revoking retained account A surfaces reconnect_required (not upstream_provider)
         // and does not broadcast Settings invalidation for a retired disconnected account.
-        await flushWaitUntilForTest();
         const realtimeCountBeforeRetainedReject = channelsPublishedTo(
           context.mocks,
           "runModelsChanged",
@@ -1098,7 +1068,6 @@ describe("Antigravity execution", () => {
           { ...firewallBody, forceRefresh: true },
           [502],
         );
-        await flushWaitUntilForTest();
         expect(retainedInvalidGrant.body).toMatchObject({
           error: {
             code: "TOKEN_REFRESH_FAILED",
@@ -1633,7 +1602,6 @@ describe("Antigravity execution", () => {
             }),
             [200],
           );
-          await flushWaitUntilForTest();
         };
         await mention("Summarize the quarterly plan", `${timestamp}.000001`);
 
@@ -1653,7 +1621,6 @@ describe("Antigravity execution", () => {
           { authorization: `Bearer ${first.sandboxToken}` },
           [200],
         );
-        await flushWaitUntilForTest();
         const reconnectReplies = slackRepliesSince(beforeReconnectFailure);
         expect(reconnectReplies).toContain(
           GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE,
@@ -1664,7 +1631,6 @@ describe("Antigravity execution", () => {
           mode: "reconnect",
           modelProviderId: connectedId,
         });
-        await flushWaitUntilForTest();
         expect(reconnectedId).toBe(connectedId);
 
         await mention("Draft the launch notes", `${timestamp}.000002`);
@@ -1683,7 +1649,6 @@ describe("Antigravity execution", () => {
           { authorization: `Bearer ${second.sandboxToken}` },
           [200],
         );
-        await flushWaitUntilForTest();
         const usageLimitReplies = slackRepliesSince(beforeUsageLimitFailure);
         expect(usageLimitReplies).toContain(
           "Your Google AI subscription has reached its usage limit.",
@@ -1737,7 +1702,6 @@ describe("Antigravity execution", () => {
           }),
           [200],
         );
-        await flushWaitUntilForTest();
         const modalJson = JSON.stringify(
           context.mocks.slack.views.update.mock.lastCall?.[0],
         );
@@ -1804,7 +1768,6 @@ describe("Antigravity execution", () => {
           firstSandboxHeaders,
           [200],
         );
-        await flushWaitUntilForTest();
 
         await setPaidToolDisabled(context, actor, "web-search", false);
         const secondRun = await fixture.sendChatRun(actor, {
@@ -1840,7 +1803,6 @@ describe("Antigravity execution", () => {
           secondSandboxHeaders,
           [200],
         );
-        await flushWaitUntilForTest();
 
         await setPaidToolDisabled(context, actor, "image-generation", false);
         const thirdRun = await fixture.sendChatRun(actor, {
@@ -1873,7 +1835,6 @@ describe("Antigravity execution", () => {
           thirdSandboxHeaders,
           [200],
         );
-        await flushWaitUntilForTest();
       });
     },
   );
@@ -1906,7 +1867,6 @@ describe("Antigravity execution", () => {
           [201],
         );
         expect(queuedSend.status).toBe(201);
-        await flushWaitUntilForTest();
 
         createRouteMocks(context).clerk.session(actor.userId, orgId);
         await accept(
@@ -1928,7 +1888,6 @@ describe("Antigravity execution", () => {
           sandboxHeaders,
           [200],
         );
-        await flushWaitUntilForTest();
 
         const [metadataAfterQueued, historyAfterQueued] = await Promise.all([
           fixture.chat.readThreadMetadata(actor, initial.threadId),
@@ -1962,7 +1921,6 @@ describe("Antigravity execution", () => {
           [201],
         );
         expect(afterDisconnectSend.status).toBe(201);
-        await flushWaitUntilForTest();
 
         const [metadataAfterDirect, historyAfterDirect] = await Promise.all([
           fixture.chat.readThreadMetadata(actor, initial.threadId),

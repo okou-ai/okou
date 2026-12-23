@@ -1,3 +1,5 @@
+import { useGoogleRemediation } from "./google-approval.tsx";
+import { selectGmailEnable$ } from "../../signals/workflows-page/gmail-trigger.ts";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { WorkflowAutomationSummary } from "@okouai/api-contracts/contracts/workflows";
@@ -446,7 +448,19 @@ export function WorkflowAutomationEnabledSwitch({
     },
     { title },
   );
+  const google = useGoogleRemediation();
+  const choose = useSet(selectGmailEnable$);
   const onCheckedChange = (enabled: boolean) => {
+    if (
+      enabled &&
+      google &&
+      automation.kind === "event" &&
+      (automation.eventType === "gmail-new-message" ||
+        automation.eventType === "gmail-label-applied")
+    ) {
+      choose(automation.id);
+      return;
+    }
     detach(
       setEnabled({ automationId: automation.id, enabled }, pageSignal),
       Reason.DomCallback,

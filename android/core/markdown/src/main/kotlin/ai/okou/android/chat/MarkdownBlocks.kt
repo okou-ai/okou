@@ -110,14 +110,45 @@ typealias MarkdownActionSlot =
         inlineText: @Composable () -> Unit,
     ) -> Unit
 
+/** A detached, read-only image has no document path for navigation or Find. */
+typealias MarkdownImageSlot = @Composable (image: MarkdownInsert.Image, path: String?) -> Unit
+
+/**
+ * Render-only spans retain the original Markdown offsets for copying, search and navigation. A
+ * continuation in the next paragraph is already represented by the preceding gallery.
+ */
+data class MarkdownMediaSpan(
+    val first: MarkdownInsert,
+    val end: Int,
+    val items: List<MarkdownMediaItem>,
+)
+
+data class MarkdownMediaItem(val source: String, val label: String, val focusKey: String)
+
 class MarkdownEmbedSlots(
+    val media: Map<String, List<MarkdownMediaSpan>> = emptyMap(),
+    val renderMedia: (@Composable (List<MarkdownMediaItem>) -> Unit)? = null,
     val mermaidPreview: MermaidPreviewActions? = null,
     val htmlImages: HtmlPreviewImageResolver? = null,
     val renderCard: (@Composable (MarkdownInsert.Card, path: String) -> Unit)? = null,
     val renderAction: MarkdownActionSlot? = null,
-    val renderImage: (@Composable (MarkdownInsert.Image, path: String) -> Unit)? = null,
+    val renderImage: MarkdownImageSlot? = null,
     val copyTable: (suspend (MarkdownSource, path: String) -> String?)? = null,
 )
+
+fun optionsPreviewBlocks(
+    source: String,
+    interactiveLinks: Boolean,
+    parseHooks: MarkdownParseHooks? = null,
+): List<MarkdownBlock> =
+    markdownBlocks(
+        source = source,
+        interactiveLinks = interactiveLinks,
+        parseHooks = parseHooks,
+        showCode = true,
+        disableRawHtml = true,
+        templateVariables = true,
+    )
 
 @Composable
 fun OptionsPreviewMarkdown(
@@ -129,16 +160,7 @@ fun OptionsPreviewMarkdown(
     val interactiveLinks = links != null
     val blocks =
         remember(source, interactiveLinks) {
-            markdownBlocks(
-                source = source,
-                artifactCards = false,
-                interactiveLinks = interactiveLinks,
-                inlineImages = false,
-                showCode = true,
-                htmlPreview = false,
-                disableRawHtml = true,
-                templateVariables = true,
-            )
+            optionsPreviewBlocks(source, interactiveLinks)
         }
     MarkdownBlocks(
         blocks = blocks,
@@ -160,10 +182,43 @@ fun MarkdownBlocks(
     highlights: MarkdownHighlightSlots = MarkdownHighlightSlots(),
     links: ConversationLinkActions? = null,
     compactReply: Boolean = false,
-    path: String = "",
     code: ConversationCodeBody? = null,
     parentHighlighted: Boolean = false,
     htmlBlockScope: String = focusPrefix,
+) {
+    val notes = (blocks.lastOrNull() as? MarkdownBlock.ListItems)?.items
+    MarkdownFootnoteHost(notes, htmlBlockScope, links != null, embeds.renderImage) {
+        MarkdownBlockColumn(
+            blocks,
+            style,
+            focusPrefix,
+            modifier,
+            embeds,
+            highlights,
+            links,
+            compactReply,
+            path = "",
+            code,
+            parentHighlighted,
+            htmlBlockScope,
+        )
+    }
+}
+
+@Composable
+private fun MarkdownBlockColumn(
+    blocks: List<MarkdownBlock>,
+    style: TextStyle,
+    focusPrefix: String,
+    modifier: Modifier = Modifier,
+    embeds: MarkdownEmbedSlots,
+    highlights: MarkdownHighlightSlots,
+    links: ConversationLinkActions?,
+    compactReply: Boolean,
+    path: String,
+    code: ConversationCodeBody?,
+    parentHighlighted: Boolean,
+    htmlBlockScope: String,
 ) {
     val showCards = embeds.renderCard != null && !compactReply
     val showInlineImages = embeds.renderImage != null
@@ -236,7 +291,7 @@ fun MarkdownBlocks(
                     }
                 is MarkdownBlock.Quote ->
                     if (block.isStandaloneCardOnly(showCards, showInlineImages)) {
-                        MarkdownBlocks(
+                        MarkdownBlockColumn(
                             block.blocks,
                             contentStyle,
                             "$focusPrefix/$index",
@@ -275,7 +330,7 @@ fun MarkdownBlocks(
                                     }
                                     .padding(start = OkouSpace.three + OkouSpace.ten),
                             ) {
-                                MarkdownBlocks(
+                                MarkdownBlockColumn(
                                     block.blocks,
                                     quoteStyle,
                                     "$focusPrefix/$index",
@@ -365,8 +420,8 @@ fun MarkdownBlocks(
                                         Icon(
                                             painter =
                                                 painterResource(
-                                                    if (taskChecked) R.drawable.ic_check_box
-                                                    else R.drawable.ic_check_box_outline_blank,
+                                                    if (taskChecked) R.drawable.okou_ic_check_box
+                                                    else R.drawable.okou_ic_check_box_outline_blank,
                                                 ),
                                             contentDescription =
                                                 stringResource(
@@ -381,7 +436,7 @@ fun MarkdownBlocks(
                                         )
                                     }
                                 }
-                                MarkdownBlocks(
+                                MarkdownBlockColumn(
                                     item.blocks,
                                     contentStyle,
                                     "$focusPrefix/$index/$itemIndex",
@@ -396,6 +451,7 @@ fun MarkdownBlocks(
                                     htmlBlockScope = htmlBlockScope,
                                 )
                             }
+                            item.footnote?.let { FootnoteReturnActions(it) }
                         }
                     }
                 is MarkdownBlock.Paragraph -> {
@@ -457,12 +513,20 @@ private fun MarkdownContentView(
     val text = content.text
     val showImages = embeds.renderImage != null
     val showActions = embeds.renderAction != null
+    val spans = embeds.media[path].orEmpty()
     val inserts =
-        remember(content, showCards, showImages, showActions) {
+        remember(content, showCards, showImages, showActions, spans) {
             val images = content.images.takeIf { showImages }.orEmpty()
             val cards = content.cards.takeIf { showCards }.orEmpty()
             val actions = content.actions.takeIf { showActions }.orEmpty()
-            (images + cards + actions).sortedWith(
+            val original = images + cards + actions
+            val visible =
+                if (spans.isEmpty()) original
+                else
+                    original.filterNot { insert ->
+                        spans.any { insert.start >= it.first.start && insert.end <= it.end }
+                    } + spans.map { it.first }
+            visible.sortedWith(
                 compareBy<MarkdownInsert>({ it.start }, { it.end }),
             )
         }
@@ -481,6 +545,11 @@ private fun MarkdownContentView(
         var start = 0
         var previous: MarkdownInsert? = null
         for (insert in inserts) {
+            val span = spans.firstOrNull { it.first == insert }
+            if (span != null && span.items.isEmpty()) {
+                start = span.end
+                continue
+            }
             val beforeEnd =
                 if (
                     !omitStandaloneWrappers &&
@@ -511,21 +580,24 @@ private fun MarkdownContentView(
                     ),
                 )
             }
-            when (insert) {
-                is MarkdownInsert.Card -> embeds.renderCard?.invoke(insert, path)
-                is MarkdownInsert.Action ->
-                    embeds.renderAction?.invoke(insert, focusPrefix) {
-                        ConversationLinkText(
-                            text.subSequence(insert.start, insert.end),
-                            style,
-                            focusPrefix,
-                            links,
-                            alignment = alignment,
-                        )
-                    }
-                is MarkdownInsert.Image -> embeds.renderImage?.invoke(insert, path)
-            }
-            start = insert.end
+            if (span != null) {
+                embeds.renderMedia?.invoke(span.items)
+            } else
+                when (insert) {
+                    is MarkdownInsert.Card -> embeds.renderCard?.invoke(insert, path)
+                    is MarkdownInsert.Action ->
+                        embeds.renderAction?.invoke(insert, focusPrefix) {
+                            ConversationLinkText(
+                                text.subSequence(insert.start, insert.end),
+                                style,
+                                focusPrefix,
+                                links,
+                                alignment = alignment,
+                            )
+                        }
+                    is MarkdownInsert.Image -> embeds.renderImage?.invoke(insert, path)
+                }
+            start = span?.end ?: insert.end
             previous = insert
         }
         val after =

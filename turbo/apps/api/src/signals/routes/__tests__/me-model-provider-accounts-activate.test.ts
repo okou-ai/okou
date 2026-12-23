@@ -78,15 +78,6 @@ function providers() {
         }),
       });
     }),
-    http.get("https://chatgpt.com/backend-api/wham/usage", () => {
-      return HttpResponse.json({ plan_type: "plus" });
-    }),
-    http.get(
-      "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
-      () => {
-        return HttpResponse.json({ credits: [] });
-      },
-    ),
     http.post("https://platform.claude.com/v1/oauth/token", () => {
       const accessToken = `sk-ant-oat01-${randomUUID()}`;
       claudeTokens.set(accessToken, randomUUID());

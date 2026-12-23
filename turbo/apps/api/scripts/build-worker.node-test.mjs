@@ -9,11 +9,13 @@ import process from "node:process";
 import { test } from "node:test";
 
 import { build } from "esbuild";
+import { createSHA256 } from "hash-wasm";
 import { SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { getResponse, http, HttpResponse } from "msw";
 import { workerBuildOptions } from "./worker-build-options.mjs";
 import { bundleApnsTransport, bundleWorker } from "./worker-modules.mjs";
+import { workerModules } from "./worker-test-runtime.mjs";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
 import { lowerSchemas, workerSchemas } from "./worker-schemas.mjs";
 
@@ -174,6 +176,210 @@ test("Worker SDK imports load each real module on first synchronous use", async 
   assert.deepEqual(await response.json(), ["function", "function", true]);
 });
 
+async function startTestWorker(t, contents, options) {
+  const { outputFiles } = await build({
+    ...workerBuildOptions(apiRoot),
+    outfile: resolve(apiRoot, "dist-worker/worker.js"),
+    write: false,
+    stdin: { resolveDir: apiRoot, contents },
+  });
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      name: "user-export",
+      compatibilityDate: "2026-09-02",
+      compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
+      cf: false,
+      telemetry: { enabled: false },
+      modulesRoot: resolve(apiRoot, "dist-worker"),
+      modules: workerModules(outputFiles),
+      ...options,
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  return runtime;
+}
+
+test("Worker preserves bundle file modes and the seed instruction digest", async (t) => {
+  const runtime = await startTestWorker(
+    t,
+    `
+      import { Buffer } from "node:buffer";
+      import { entriesSync } from "tar";
+      import { prepareContentBundle } from "@okouai/core/content-bundle";
+      import {
+        SINGLE_AGENT_SEED_INSTRUCTIONS,
+        SINGLE_AGENT_SEED_INSTRUCTIONS_BUNDLE,
+      } from "@okouai/core/seed-instructions";
+      import { prepareWorkflowAttachmentBundle } from "@okouai/core/workflow-attachment-bundle";
+
+      function modes(archive) {
+        const result = {};
+        for (const entry of entriesSync(archive, { strict: true })) {
+          result[entry.path] = entry.mode;
+        }
+        return result;
+      }
+
+      export default {
+        async fetch() {
+          const instructions = {
+            path: "instructions.md",
+            content: Buffer.from(SINGLE_AGENT_SEED_INSTRUCTIONS),
+          };
+          const script = { path: "scripts/run.sh", content: Buffer.from("#!/bin/sh\\n"), mode: 0o755 };
+          const seed = await prepareContentBundle([instructions]);
+          const bundle = await prepareContentBundle([
+            instructions,
+            script,
+            { path: "notes.txt", content: Buffer.from("private"), mode: 0o600 },
+            { path: "SKILL.md", content: Buffer.from("skill"), mode: 0o644 },
+          ]);
+          const attachments = await prepareWorkflowAttachmentBundle(
+            "org_test", crypto.randomUUID(),
+            [{ path: "README.md", content: Buffer.from("readme") }, script],
+          );
+          return Response.json({
+            seed: seed.descriptor,
+            expectedSeed: SINGLE_AGENT_SEED_INSTRUCTIONS_BUNDLE,
+            content: modes(bundle.archive),
+            attachments: modes(attachments.archive),
+          });
+        },
+      };
+    `,
+    { name: "bundle-modes" },
+  );
+  const response = await runtime.dispatchFetch("https://worker.test/");
+  assert.equal(response.status, 200);
+  const { seed, expectedSeed, content, attachments } = await response.json();
+  assert.deepEqual(content, {
+    "instructions.md": 0o600,
+    "notes.txt": 0o600,
+    "SKILL.md": 0o644,
+    "scripts/run.sh": 0o755,
+  });
+  assert.deepEqual(attachments, {
+    "README.md": 0o644,
+    "scripts/run.sh": 0o755,
+  });
+  assert.deepEqual(seed, expectedSeed);
+});
+
+test("Worker resumes user export SHA-256 checkpoints across runtimes", async (t) => {
+  const runtime = await startTestWorker(
+    t,
+    `
+      import { createSHA256 } from "hash-wasm";
+      import { Buffer } from "node:buffer";
+      export default {
+        async fetch(request) {
+          const hash = await createSHA256();
+          hash.load(Buffer.from(request.headers.get("checkpoint"), "base64"));
+          hash.update(new Uint8Array(await request.arrayBuffer()));
+          return Response.json({
+            checkpoint: Buffer.from(hash.save()).toString("base64"),
+            digest: hash.digest("hex"),
+          });
+        },
+      };
+    `,
+  );
+  const prefix = "first inventory page\n";
+  const original = (await createSHA256()).update(prefix);
+  const expected = createHash("sha256").update(prefix);
+  let checkpoint = Buffer.from(original.save()).toString("base64");
+  for (const body of [
+    Buffer.alloc(4 * 1024 * 1024, 0xab),
+    Buffer.from("end"),
+  ]) {
+    const response = await runtime.dispatchFetch("https://worker.test/", {
+      method: "POST",
+      headers: { checkpoint },
+      body,
+    });
+    assert.equal(
+      response.status,
+      200,
+      response.ok ? undefined : await response.text(),
+    );
+    const result = await response.json();
+    assert.equal(result.digest, expected.update(body).copy().digest("hex"));
+    checkpoint = result.checkpoint;
+  }
+  const restored = (await createSHA256()).load(
+    Buffer.from(checkpoint, "base64"),
+  );
+  assert.equal(restored.digest("hex"), expected.digest("hex"));
+});
+
+test(
+  "Worker returns the R2 ETag for a 2 MiB export part",
+  { timeout: 10_000 },
+  async (t) => {
+    // The S3 SDK starts requesting 100 Continue at exactly 2 MiB.
+    const bytes = Buffer.alloc(2 * 1024 * 1024, 0xab);
+    const runtime = await startTestWorker(
+      t,
+      `
+        import { createStore } from "ccstate";
+        import { withRequestRuntime } from "./src/lib/request-runtime";
+        import { uploadMultipartS3Part } from "./src/signals/external/s3";
+        export default {
+          async fetch(request, storage) {
+            const { signal } = request;
+            const body = new Uint8Array(await request.arrayBuffer());
+            return withRequestRuntime({ signal, storage }, async () => {
+              const part = await createStore().get(uploadMultipartS3Part({
+                bucket: "user", key: "exports/result.zip",
+                uploadId: "export", partNumber: 1, body,
+              }, signal));
+              return Response.json(part);
+            });
+          },
+        };
+      `,
+      {
+        bindings: {
+          API_VALIDATED_ENV: JSON.stringify({
+            ENV: "preview",
+            GIT_COMMIT_SHA: "worker-test",
+            R2_ACCOUNT_ID: "account",
+            R2_USER_STORAGES_BUCKET_NAME: "user",
+            R2_ACCESS_KEY_ID: "writer",
+            R2_SECRET_ACCESS_KEY: "writer-secret",
+          }),
+        },
+        async outboundService(request) {
+          const url = new globalThis.URL(request.url);
+          assert.equal(request.method, "PUT");
+          assert.equal(
+            url.origin,
+            "https://user.account.r2.cloudflarestorage.com",
+          );
+          assert.equal(url.pathname, "/exports/result.zip");
+          assert.equal(url.searchParams.get("uploadId"), "export");
+          assert.equal(url.searchParams.get("partNumber"), "1");
+          assert.deepEqual(Buffer.from(await request.arrayBuffer()), bytes);
+          return new globalThis.Response(null, {
+            headers: { ETag: '"part-1"' },
+          });
+        },
+      },
+    );
+    const response = await runtime.dispatchFetch("https://api.test/upload", {
+      method: "POST",
+      body: bytes,
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      partNumber: 1,
+      etag: '"part-1"',
+    });
+  },
+);
+
 test("Worker authenticates Google Pub/Sub pushes with the configured audience", async (t) => {
   const { outputFiles } = await bundleWorker(apiRoot, [workerSchemas]);
   const { privateKey, publicKey } = generateKeyPairSync("rsa", {
@@ -197,17 +403,7 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
       cf: false,
       telemetry: { enabled: false },
       modulesRoot: resolve(apiRoot, "dist-worker"),
-      modules: outputFiles
-        .filter((file) => {
-          return file.path.endsWith(".js");
-        })
-        .map((file) => {
-          return {
-            type: "ESModule",
-            path: file.path,
-            contents: file.text,
-          };
-        }),
+      modules: workerModules(outputFiles),
       bindings: {
         API_ENV_JSON_PARTS: "1",
         API_ENV_JSON_0: JSON.stringify({
@@ -266,6 +462,146 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
   const rejected = await push("gmail", forms);
   assert.equal(rejected.status, 401);
   assert.deepEqual(await rejected.json(), { error: "Unauthorized" });
+});
+
+test("Worker decrypts a WeChat attachment from the provider stream", async (t) => {
+  const { createCipheriv } = await import("node:crypto");
+  const key = Buffer.alloc(16, 7);
+  const text = "Verify the full WeChat attachment, including its last block.";
+  const cipher = createCipheriv("aes-128-ecb", key, null);
+  const encrypted = Buffer.concat([cipher.update(text), cipher.final()]);
+  const { outputFiles } = await build({
+    ...workerBuildOptions(apiRoot),
+    write: false,
+    stdin: {
+      resolveDir: apiRoot,
+      contents: `
+        import { downloadWechatInputMedia } from "./src/signals/external/wechat-input-media";
+        export default {
+          async fetch({ signal }) {
+            return await downloadWechatInputMedia({
+              type: 4,
+              file_item: {
+                media: { encrypt_query_param: "fixture", aes_key: "${key.toString("base64")}", encrypt_type: 1 },
+                file_name: "notes.txt", len: "${Buffer.byteLength(text)}",
+              },
+            }, signal);
+          },
+        };
+      `,
+    },
+  });
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      name: "wechat-inbound",
+      compatibilityDate: "2026-09-02",
+      compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
+      cf: false,
+      telemetry: { enabled: false },
+      modules: true,
+      script: outputFiles[0].text,
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ENV: "preview",
+          GIT_COMMIT_SHA: "worker-test",
+        }),
+      },
+      outboundService(request) {
+        assert.equal(
+          new globalThis.URL(request.url).hostname,
+          "novac2c.cdn.weixin.qq.com",
+        );
+        return new globalThis.Response(encrypted);
+      },
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  const response = await runtime.dispatchFetch("https://api.test/wechat-input");
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), text);
+});
+
+test("Worker sends a WeChat file that the recipient can decrypt", async (t) => {
+  const { createDecipheriv } = await import("node:crypto");
+  const file = Buffer.from("WeChat attachment with a partial final block.");
+  const bot = "https://ilinkai.weixin.qq.com/ilink/bot";
+  let encrypted;
+  let media;
+  const provider = [
+    http.post(`${bot}/getuploadurl`, () => {
+      return HttpResponse.json({ ret: 0, upload_param: "upload" });
+    }),
+    http.post(
+      "https://novac2c.cdn.weixin.qq.com/c2c/upload",
+      async ({ request }) => {
+        encrypted = Buffer.from(await request.arrayBuffer());
+        return new HttpResponse(null, {
+          headers: { "x-encrypted-param": "download" },
+        });
+      },
+    ),
+    http.post(`${bot}/sendmessage`, async ({ request }) => {
+      const { msg } = await request.json();
+      media = msg.item_list[0].file_item.media;
+      return HttpResponse.json({ ret: 0, message_id: "123" });
+    }),
+  ];
+  const runtime = await startTestWorker(
+    t,
+    `
+      import { WECHAT_ORIGIN } from "@okouai/core/wechat-client";
+      import { uploadWechatMedia, sendWechatMedia } from "./src/signals/external/wechat-media";
+      export default {
+        async fetch(request) {
+          const { signal } = request;
+          const chat = { baseUrl: WECHAT_ORIGIN, token: "fixture", senderId: "recipient@im.wechat" };
+          const item = await uploadWechatMedia({
+            ...chat, filename: "notes.txt", contentType: "text/plain",
+            bytes: new Uint8Array(await request.arrayBuffer()),
+          }, signal);
+          return Response.json(await sendWechatMedia({
+            ...chat, item, contextToken: "context", clientId: "client",
+          }, signal));
+        },
+      };
+    `,
+    {
+      name: "wechat-outbound",
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ENV: "preview",
+          GIT_COMMIT_SHA: "worker-test",
+        }),
+      },
+      async outboundService(request) {
+        const response = await getResponse(provider, request);
+        assert.ok(response, "Unexpected outbound WeChat request");
+        return response;
+      },
+    },
+  );
+  const response = await runtime.dispatchFetch(
+    "https://api.test/wechat-output",
+    {
+      method: "POST",
+      body: file,
+    },
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { message_id: "123" });
+  assert.equal(media.encrypt_query_param, "download");
+  const hex = Buffer.from(media.aes_key, "base64").toString("ascii");
+  const decipher = createDecipheriv(
+    "aes-128-ecb",
+    Buffer.from(hex, "hex"),
+    null,
+  );
+  assert.deepEqual(
+    Buffer.concat([decipher.update(encrypted), decipher.final()]),
+    file,
+  );
 });
 
 test("Worker sends the signed content length on streamed prefill PUTs", async (t) => {
@@ -353,6 +689,112 @@ test("Worker sends the signed content length on streamed prefill PUTs", async (t
   assert.equal(headers.get("x-amz-checksum-sha256"), digest.toString("base64"));
   assert.equal(headers.get("if-none-match"), "*");
   assert.deepEqual(body, bytes);
+});
+
+test("Worker forwards the exact slice of a multi-block R2 file to Slack", async (t) => {
+  const received = [];
+  const runtime = await startTestWorker(
+    t,
+    `
+      import { createStore } from "ccstate";
+      import { withRequestRuntime } from "./src/lib/request-runtime";
+      import { downloadS3BufferWithMaxBytes$ } from "./src/signals/external/s3";
+      import { uploadSlackFileBytes } from "./src/signals/external/slack-file-upload";
+      export default {
+        fetch({ signal }, storage) {
+          return withRequestRuntime({ signal, storage }, async () => {
+            const store = createStore();
+            const read = (key, maxBytes) => store.set(downloadS3BufferWithMaxBytes$, {
+              bucket: "private", key, maxBytes,
+            }, signal);
+            const file = await read("file", 512 * 1024 + 3);
+            await uploadSlackFileBytes(
+              "https://files.slack.com/upload/v1/file", file.subarray(1, -1), signal,
+            );
+            const empty = await read("empty", 0);
+            return Response.json([file.byteLength, empty.byteLength]);
+          });
+        },
+      };
+    `,
+    {
+      name: "worker-file-transfer",
+      r2Buckets: ["PRIVATE_ARTIFACTS_BUCKET"],
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ENV: "preview",
+          GIT_COMMIT_SHA: "worker-test",
+          R2_PRIVATE_ARTIFACTS_BUCKET_NAME: "private",
+        }),
+      },
+      async outboundService(request) {
+        assert.equal(request.url, "https://files.slack.com/upload/v1/file");
+        received.push(Buffer.from(await request.arrayBuffer()));
+        return new globalThis.Response("ok");
+      },
+    },
+  );
+  const bucket = await runtime.getR2Bucket("PRIVATE_ARTIFACTS_BUCKET");
+  const file = Buffer.alloc(512 * 1024 + 3, "abcde");
+  await bucket.put("file", file);
+  await bucket.put("empty", "");
+  const response = await runtime.dispatchFetch("https://api.test/transfer");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), [file.length, 0]);
+  assert.deepEqual(received, [file.subarray(1, -1)]);
+});
+
+test("Worker cancels a pending R2 read when the caller aborts", async (t) => {
+  const runtime = await startTestWorker(
+    t,
+    `
+      import { createStore } from "ccstate";
+      import { withRequestRuntime } from "./src/lib/request-runtime";
+      import { downloadS3Buffer } from "./src/signals/external/s3";
+      export default {
+        async fetch() {
+          const abort = new AbortController();
+          let cancelled = false;
+          const body = new ReadableStream({
+            type: "bytes",
+            pull() {
+              // No more bytes will arrive to wake the reader.
+              abort.abort();
+            },
+            cancel() { cancelled = true; },
+          });
+          const storage = {
+            USER_STORAGES_BUCKET: { get: async () => ({ body, size: 4096 }) },
+          };
+          const signal = abort.signal;
+          try {
+            await withRequestRuntime({ signal, storage }, () =>
+              createStore().get(downloadS3Buffer("user", "file", signal))
+            );
+            return new Response("Unexpected completed download", { status: 500 });
+          } catch (error) {
+            return Response.json({ error: error.name, cancelled, locked: body.locked });
+          }
+        },
+      };
+    `,
+    {
+      name: "worker-file-cancellation",
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ENV: "preview",
+          GIT_COMMIT_SHA: "worker-test",
+          R2_USER_STORAGES_BUCKET_NAME: "user",
+        }),
+      },
+    },
+  );
+  const response = await runtime.dispatchFetch("https://api.test/cancel");
+  assert.deepEqual(await response.json(), {
+    error: "AbortError",
+    cancelled: true,
+    locked: false,
+  });
 });
 
 test("Worker keeps same-key objects isolated in all four R2 buckets", async (t) => {

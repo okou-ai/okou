@@ -34,7 +34,7 @@ export const customConnectorsRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "connector:read",
+        agentAccess: true,
       },
       listCustomConnectorsInner$,
     ),

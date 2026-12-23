@@ -581,22 +581,6 @@ test("existing E2E consumers wait for the complete API job", () => {
   }
 });
 
-test("production and non-production API Workers use separate managed OTLP destinations", () => {
-  const release = jobs(read("release-please.yml"))["promote-api-production"];
-  const production = steps(release).find((step) =>
-    step.includes("        id: api-worker-deploy\n"),
-  );
-  for (const kind of ["LOGS", "TRACES"]) {
-    const name = `CF_API_${kind}_DESTINATION`;
-    const vars = { [name]: "dev", [`${name}_PRODUCTION`]: "prod" };
-    assert.equal(
-      render(field(stepNamed(workerName), name, 10), { vars }),
-      "dev",
-    );
-    assert.equal(render(field(production, name, 10), { vars }), "prod");
-  }
-});
-
 test("PR and staging Workers select their configured Google identities", () => {
   const worker = stepNamed(workerName);
   for (const name of [

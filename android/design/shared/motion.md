@@ -16,7 +16,8 @@ without motion.
 | `composer`   | `220ms` ease-in-out                                       | The composer opening and folding                                                      |
 | `send`       | `200ms`, `(0.2, 0.4, 0.4, 1)`                             | A sent message traveling to its bubble                                                |
 | `dock`       | Spring, `0.38s` response, `86%` damped                    | The For you deck docking                                                              |
-| Page chrome  | `250ms`, titles and panel levels `200ms`; standard easing | Page slide-over, previews, in-place header search, title crossfade, sheet levels      |
+| `page`       | `360ms`, `(0.35, 0, 0.1, 1)`                              | A page sliding in or out                                                              |
+| Page chrome  | `250ms`, titles and panel levels `200ms`; standard easing | Previews, in-place header search, title crossfade, sheet levels      |
 | `holdReveal` | `400ms`                                                   | The hold-to-talk panel opening from its button                                        |
 
 Page chrome is Android's own: standard easing is `(0.2, 0, 0, 1)`, decelerating
@@ -49,7 +50,7 @@ parallel animations with the same duration still drift apart.
 
 ## Page transitions and predictive Back
 
-Primary page pushes/pops and secondary drill-downs use a symmetric **`250ms`
+Primary page pushes/pops and secondary drill-downs use a symmetric **`360ms`
 full-width opaque horizontal slide-over with `25%` underlay parallax**:
 
 - **Push:** Slide the opaque entering page across `100%` of the viewport width
@@ -68,16 +69,24 @@ full-width opaque horizontal slide-over with `25%` underlay parallax**:
   without fading.
 - **Input isolation:** Keep departing content visible through its exit while
   giving touch, keyboard focus, accessibility, and Back exclusively to the
-  active destination.
+  active destination. Block input at the layer boundary. Buttons use the same
+  availability and styling rules throughout a slide, swipe, or crossfade.
+  Back alone must never dim an action. Continue showing real state changes
+  such as playback stopping or transcription finishing. Check an intermediate
+  frame as well as both endpoints, including a cancelled swipe.
 - **Predictive Back (physical edge swipe):** Track the opaque top page `1:1`
   linearly away from the swipe edge while parallaxing the live underlying page
   `25%` in the same direction as the `12%` scrim lifts. Skip drawing the
   underlay and scrim until drag progress is non-zero. On release, finish from
   current progress; on cancel, rewind smoothly to rest. Edge-free Back presses
   (such as 3-button navigation) and Back started during a settling transition
-  skip predictive drag and run the standard `250ms` slide-over pop.
+  skip predictive drag and run the standard `360ms` slide-over pop. The slide
+  starts once the entering page has drawn two frames and then advances by at
+  most `24ms` per drawn frame, so a heavy page arrives a little later instead of
+  skipping its motion.
 
-See [Back and restoration](layout-and-navigation.md#back-stack-and-live-predictive-previews)
+See [Back and
+restoration](layout-and-navigation.md#back-stack-and-live-predictive-previews)
 for live-underlay side-effect deferral and guarded Back routes.
 
 ## Sending a message
@@ -120,7 +129,7 @@ without its own animation.
   easing, leaves the same way, and can be pulled down to dismiss; the system
   back swipe still moves it sideways. Levels inside a preview (an archive
   entry, a database table, the full code) use the page slide-over. Details are
-  in [Artifacts and viewers](../features/artifacts-and-viewers.md). Wide search
+  in [Artifacts and viewers](../features/artifacts.md). Wide search
   detail selection and wide-pane expand/collapse update directly in place.
 - **Live same-chat title updates:** In the conversation app bar and mounted
   chat rows, use a `200ms` vertical shared-axis crossfade (outgoing fades out

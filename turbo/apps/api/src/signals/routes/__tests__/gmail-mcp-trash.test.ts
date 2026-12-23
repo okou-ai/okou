@@ -119,6 +119,41 @@ test.each([true, false])(
   },
 );
 
+test("switches Gmail tool accounts with the same Run token", async () => {
+  const { actor, threadId, connectionId } = await mailbox(true);
+  await runs.withThreadRun(actor, threadId, async ({ headers, api }) => {
+    const trash = (id: string) => {
+      return mcp.tools({
+        headers,
+        body: {
+          action: "call",
+          slug,
+          connectionId: id,
+          toolName: "trash_thread",
+          arguments: { threadId: "t1" },
+        },
+      });
+    };
+    expect((await accept(trash(connectionId), [200])).body.kind).toBe("ready");
+    const second = await connectGmail(actor, {
+      connectorSlug: slug,
+      subject: "second-gmail",
+      email: "second@example.com",
+    });
+    await accept(
+      api.select({
+        headers,
+        body: { target, connectionId: second.connectionId },
+      }),
+      [200],
+    );
+    await accept(trash(connectionId), [404]);
+    expect((await accept(trash(second.connectionId), [200])).body.kind).toBe(
+      "ready",
+    );
+  });
+});
+
 test.each(["ALLOW_ONCE", "DENY_ONCE"])(
   "binds a Google trash decision of %s to one call",
   async (choice) => {

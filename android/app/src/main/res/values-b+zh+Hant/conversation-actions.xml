@@ -15,5 +15,13 @@
     <string name="options_action_write_failed">無法提交你的選擇，請重試。</string>
     <string name="gmail_attachment_title">新增 Gmail 附件</string>
     <string name="gmail_attachment_hint">選擇已儲存的檔案，在聊天框確認後傳送。</string>
-    <string name="gmail_attachment_choose_file">選擇檔案</string>
+    <string name="gmail_run_attachment_approve">允許一次並繼續</string>
+    <string name="gmail_run_attachment_closed">此請求已關閉。</string>
+    <string name="gmail_run_attachment_connect">請連接 %1$s 的 Gmail。帳號會保持連接，僅下一次執行可讀取這些附件，最長 24 小時。</string>
+    <string name="gmail_run_attachment_failed">無法確認是否已提交。請先查看對話再重試。</string>
+    <string name="gmail_run_attachment_review">Okou 將從 Gmail 下載這些附件，在目前的對話中繼續處理。私人副本僅供下一輪任務讀取，最長 24 小時。</string>
+    <string name="gmail_run_attachment_submitted">已提交檔案，僅本輪可用。</string>
+    <string name="gmail_run_attachment_title">允許讀取 Gmail 附件嗎？</string>
+    <string name="gmail_run_attachment_unavailable">無法取得附件。請核對 Gmail 帳戶、寄件者與檔名，附件總大小不得超過 25 MB。</string>
+    <string name="gmail_run_attachment_from">寄件人：%1$s</string>
 </resources>

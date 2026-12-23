@@ -139,6 +139,26 @@ object CanonicalInteger1Serializer : KSerializer<CanonicalInteger1> {
     }
 }
 
+@Serializable(with = CanonicalFalseSerializer::class) data object CanonicalFalse
+
+object CanonicalFalseSerializer : KSerializer<CanonicalFalse> {
+    override val descriptor = JsonPrimitive.serializer().descriptor
+
+    override fun deserialize(decoder: Decoder): CanonicalFalse {
+        val input =
+            decoder as? JsonDecoder ?: throw SerializationException("Expected JSON boolean literal")
+        if (input.decodeJsonElement() != JsonPrimitive(false))
+            throw SerializationException("Unexpected boolean literal")
+        return CanonicalFalse
+    }
+
+    override fun serialize(encoder: Encoder, value: CanonicalFalse) {
+        val output =
+            encoder as? JsonEncoder ?: throw SerializationException("Expected JSON boolean literal")
+        output.encodeJsonElement(JsonPrimitive(false))
+    }
+}
+
 @Serializable(with = CanonicalTrueSerializer::class) data object CanonicalTrue
 
 object CanonicalTrueSerializer : KSerializer<CanonicalTrue> {

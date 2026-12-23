@@ -135,6 +135,8 @@ internal class ConversationFindVisit(
         )
     private var resultImageNames: Map<String, String>? = null
     private var resultTimeFormat: MarkdownTimeFormat? = null
+    private var resultOptions: OptionsText? = null
+    private var resultHtmlPreviewEnabled = false
     private val queryInput = CommittedSearchInput(initialQuery, initialSelection)
 
     val needsSnapshot: Boolean
@@ -213,10 +215,12 @@ internal class ConversationFindVisit(
         dispatcher: CoroutineDispatcher =
             if (cacheDirectory == null) Dispatchers.Default else Dispatchers.IO,
         timeFormats: Flow<MarkdownTimeFormat?> = flowOf(null),
+        htmlPreviewEnabled: Boolean = false,
+        readOptions: () -> OptionsText? = { null },
     ) {
         val textCache = ConversationFindTextCache(cacheDirectory)
         try {
-            collectResults(dispatcher, textCache, timeFormats)
+            collectResults(dispatcher, textCache, timeFormats, htmlPreviewEnabled, readOptions)
         } finally {
             withContext(NonCancellable + dispatcher) { textCache.close() }
         }
@@ -226,8 +230,13 @@ internal class ConversationFindVisit(
         dispatcher: CoroutineDispatcher,
         textCache: ConversationFindTextCache,
         timeFormats: Flow<MarkdownTimeFormat?>,
+        htmlPreviewEnabled: Boolean,
+        readOptions: () -> OptionsText?,
     ) {
         val loaded = snapshotFlow { snapshot }.filterNotNull().first()
+        val actionContext = loaded.actionContext?.copy(htmlPreviewEnabled = htmlPreviewEnabled)
+        // A restored visit needs the transcript receipts before picking the visible previews.
+        val optionsText = readOptions()
         combine(
                 snapshotFlow { query },
                 loaded.imageNames ?: flowOf(emptyMap()),
@@ -237,7 +246,9 @@ internal class ConversationFindVisit(
             .collectLatest { (request, names, timeFormat) ->
                 if (request !== query) return@collectLatest
                 if (
-                    resultTimeFormat != timeFormat ||
+                    resultOptions != optionsText ||
+                        resultHtmlPreviewEnabled != htmlPreviewEnabled ||
+                        resultTimeFormat != timeFormat ||
                         resultImageNames.orEmpty().any { (source, name) -> names[source] != name }
                 ) {
                     results = null
@@ -254,8 +265,9 @@ internal class ConversationFindVisit(
                             names,
                             request.keyword,
                             textCache,
-                            loaded.actionContext,
+                            actionContext,
                             timeFormat,
+                            optionsText,
                         )
                     }
                 if (input.composition != null) {
@@ -268,6 +280,8 @@ internal class ConversationFindVisit(
                 if (request === query) {
                     resultImageNames = names
                     resultTimeFormat = timeFormat
+                    resultOptions = optionsText
+                    resultHtmlPreviewEnabled = htmlPreviewEnabled
                     results = matches
                 }
             }
@@ -451,6 +465,7 @@ internal suspend fun conversationFindResults(
     cache: ConversationFindTextCache = ConversationFindTextCache(),
     actionContext: ConversationActionContext? = null,
     timeFormat: MarkdownTimeFormat? = null,
+    optionsText: OptionsText? = null,
 ): List<FindResult> {
     val context = currentCoroutineContext()
     cache.forRenderInputs(imageNames, timeFormat)
@@ -482,6 +497,7 @@ internal suspend fun conversationFindResults(
                             context = context,
                             actionContext = actionContext,
                             timeFormat = timeFormat,
+                            optionsText = optionsText,
                         )
                     }
                 }
@@ -547,6 +563,7 @@ private fun HistoryMessage.findText(
     context: CoroutineContext,
     actionContext: ConversationActionContext? = null,
     timeFormat: MarkdownTimeFormat? = null,
+    optionsText: OptionsText? = null,
 ): FindText {
     if (isWorkflowRecap) return FindText(normalizeFindText(blocks.single().text), emptyList())
     val buffer = StringBuilder()
@@ -563,6 +580,8 @@ private fun HistoryMessage.findText(
                         requireUrlTerminator = streaming,
                         actionContext = actionContext,
                         timeFormat = timeFormat?.takeIf { block.text.mayContainMarkdownTime() },
+                        messageKey = optionsText?.let { "$id/$bodyIndex" },
+                        optionsText = optionsText,
                     )
                 for (part in parts) {
                     val normalized = normalizeFindText(part.text)
@@ -683,6 +702,8 @@ private fun HistoryMessage.excerpt(
 internal fun ConversationFind(
     visit: ConversationFindVisit,
     history: ConversationUiState? = null,
+    chatFormsEnabled: Boolean = false,
+    htmlPreviewEnabled: Boolean = false,
     onClose: () -> Unit,
 ) {
     val cacheDirectory = LocalContext.current.cacheDir
@@ -691,8 +712,14 @@ internal fun ConversationFind(
     val inputFocus = remember { FocusRequester() }
     val resultFocus = remember { FocusRequester() }
     val timeFormat by rememberUpdatedState(rememberMarkdownTimeFormat())
-    LaunchedWhileInteractive(visit, cacheDirectory) {
-        visit.search(cacheDirectory, timeFormats = snapshotFlow { timeFormat })
+    val options = LocalConversationActionCards.current?.optionsActions
+    LaunchedWhileInteractive(visit, cacheDirectory, chatFormsEnabled, htmlPreviewEnabled, options) {
+        visit.search(
+            cacheDirectory,
+            timeFormats = snapshotFlow { timeFormat },
+            htmlPreviewEnabled = htmlPreviewEnabled,
+            readOptions = { options.textFor(visit.threadId, chatFormsEnabled) },
+        )
     }
     ObserveCommittedSearchInput(visit.input, visit::onComposingChange, visit::commitQuery)
     LaunchedWhenInteractive(visit) {

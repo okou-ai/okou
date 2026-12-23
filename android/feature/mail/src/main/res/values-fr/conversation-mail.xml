@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="mail_review_draft">Brouillon d’e-mail</string>
+    <string name="mail_review_allow_any_recipient">Toujours autoriser pour tous les destinataires</string>
+    <string name="mail_review_allow_once">Autoriser une fois</string>
+    <string name="mail_review_always_allow">Toujours autoriser</string>
+    <string name="mail_review_allow_recipient">Toujours autoriser pour ce destinataire uniquement</string>
+    <string name="mail_review_allow_recipients">Toujours autoriser pour ces destinataires uniquement</string>
+    <string name="mail_review_deny_send">Ne pas autoriser</string>
+    <string name="mail_review_send_email">Autoriser Okou à envoyer cet e-mail via Gmail ?</string>
+    <string name="mail_review_read_draft">Lire un brouillon d’e-mail</string>
+    <string name="mail_review_allow_draft">Toujours autoriser Okou à lire les brouillons d’e-mails</string>
+    <string name="mail_review_allow_owner">Toujours autoriser l’accès aux éléments appartenant à cette personne</string>
+    <string name="mail_review_allow_owners">Toujours autoriser l’accès aux éléments appartenant à ces personnes</string>
     <string name="mail_review_batch">Lot d’e-mails</string>
     <string name="mail_review_no_subject">(Sans objet)</string>
     <string name="mail_review_loading">Chargement du brouillon…</string>
@@ -32,6 +43,12 @@
         <item quantity="many">%d autres adresses non remises</item>
         <item quantity="other">%d autres adresses non remises</item>
     </plurals>
+    <string name="mail_review_gmail_read">Vérifier l’accès</string>
+    <string name="mail_review_gmail_read_required">Google a besoin de votre accord pour afficher cet e-mail.</string>
+    <string name="mail_review_gmail_trash">Mettre à la corbeille</string>
+    <string name="mail_review_gmail_trash_description">Google demandera confirmation avant de mettre chaque brouillon Gmail à la corbeille. Les autres brouillons sélectionnés seront supprimés.</string>
+    <string name="mail_review_gmail_trash_unknown">Vérifiez dans Gmail si le brouillon est dans la corbeille. Ne réessayez pas.</string>
+    <string name="mail_review_gmail_trashed">Mis à la corbeille</string>
     <string name="mail_review_deleted">Ignoré</string>
     <string name="mail_review_unavailable">Brouillon indisponible</string>
     <string name="mail_review_read_failed">Impossible de charger ce brouillon.</string>

@@ -1,4 +1,4 @@
-import { fetchResource } from "../lib/resource-fetch.ts";
+import { fetchStartupResource } from "../lib/resource-fetch.ts";
 import { enUS } from "@clerk/localizations/en-US";
 import { command, computed, state } from "ccstate";
 import deDEUrl from "./clerk-localizations/de-DE.json?url";
@@ -106,9 +106,9 @@ async function fetchClerkLocalization(
   locale: NonDefaultLocale,
   signal?: AbortSignal,
 ): Promise<ClerkLocalization> {
-  const response = await fetchResource(
+  const response = await fetchStartupResource(
     new URL(clerkLocalizationUrl(locale), location.href),
-    {},
+    { resource: "locale", operation: "clerk" },
     signal,
   );
   if (!response.ok) {

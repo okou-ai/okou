@@ -313,6 +313,23 @@
         }
       }
     },
+    "Arrow keys": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方向键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方向鍵"
+          }
+        }
+      }
+    },
     "Ask every time": {
       "extractionState": "manual",
       "localizations": {
@@ -411,6 +428,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "回到手機檢查連線"
+          }
+        }
+      }
+    },
+    "Checking connection…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查连接…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在檢查連線…"
+          }
+        }
+      }
+    },
+    "Checking…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在檢查…"
           }
         }
       }
@@ -567,6 +618,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "電腦詳情"
+          }
+        }
+      }
+    },
+    "Computer: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電腦：%@"
           }
         }
       }
@@ -883,6 +951,23 @@
         }
       }
     },
+    "Couldn’t load computers. Retry": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载电脑，点击重试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法載入電腦，點一下重試"
+          }
+        }
+      }
+    },
     "Couldn’t rotate the display.": {
       "extractionState": "manual",
       "localizations": {
@@ -947,6 +1032,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "這臺電腦暫不支援桌面或終端。"
+          }
+        }
+      }
+    },
+    "Direct touch": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接触控"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接觸控"
           }
         }
       }
@@ -1155,6 +1257,23 @@
         }
       }
     },
+    "Inserts this computer into your message": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将这台电脑插入消息"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將這部電腦插入訊息"
+          }
+        }
+      }
+    },
     "Install Okou Node": {
       "extractionState": "manual",
       "localizations": {
@@ -1274,6 +1393,74 @@
         }
       }
     },
+    "Letter keys": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字母键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字母鍵"
+          }
+        }
+      }
+    },
+    "Loading computers…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加载电脑…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在載入電腦…"
+          }
+        }
+      }
+    },
+    "Lock modifier": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "锁定修饰键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鎖定輔助鍵"
+          }
+        }
+      }
+    },
+    "Locked": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已锁定"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已鎖定"
+          }
+        }
+      }
+    },
     "Manage computer": {
       "extractionState": "manual",
       "localizations": {
@@ -1342,6 +1529,23 @@
         }
       }
     },
+    "Next key": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下次生效"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下次生效"
+          }
+        }
+      }
+    },
     "No connection": {
       "extractionState": "manual",
       "localizations": {
@@ -1355,6 +1559,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "未連線"
+          }
+        }
+      }
+    },
+    "Folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "資料夾"
           }
         }
       }
@@ -1637,6 +1858,23 @@
         }
       }
     },
+    "Release all modifiers": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松开全部修饰键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放開所有輔助鍵"
+          }
+        }
+      }
+    },
     "Remove a computer before connecting another.": {
       "extractionState": "manual",
       "localizations": {
@@ -1756,23 +1994,6 @@
         }
       }
     },
-    "Slide to move, tap to click, hold for right-click.": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "滑动移动指针，轻点单击，长按右键。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "滑動移動指標，輕點單擊，長按右鍵。"
-          }
-        }
-      }
-    },
     "Start Picture in Picture": {
       "extractionState": "manual",
       "localizations": {
@@ -1837,6 +2058,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "停止網路存取"
+          }
+        }
+      }
+    },
+    "Switch to direct touch": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换到直接触控"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切換至直接觸控"
+          }
+        }
+      }
+    },
+    "Switch to trackpad": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换到触控板"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切換至觸控板"
           }
         }
       }

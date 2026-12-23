@@ -1,9 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ComposerApiFixture
-import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
@@ -12,6 +10,7 @@ import ai.okou.android.settings.ModelAccountFramework
 import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.ModelAccountType
 import ai.okou.android.settings.SubscriptionResetResult
+import ai.okou.android.testConfirmedChat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -36,17 +35,7 @@ internal fun historyWithInput(
     outcome: FollowupDelivery = FollowupDelivery.Sent,
 ) =
     ConversationUiState(
-        thread =
-            ConfirmedChat(
-                threadId,
-                title = "Chat",
-                sortAt = CHAT_DATE,
-                createdAt = CHAT_DATE,
-                updatedAt = CHAT_DATE,
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
-            ),
+        thread = testConfirmedChat(threadId),
         transcript =
             HistoryTranscript(
                 listOf(
@@ -246,47 +235,25 @@ class ChatActionContinuationTest {
         )
     private val fieldless = elicitationFixtureRequest()
 
-    private inner class ElicitationStatusEnv(
-        private val scope: TestScope,
-        val api: RecordingChatComposerService,
-        val model: ElicitationActionModel,
-        val history: MutableStateFlow<ConversationUiState>,
-        val sessionFailures: List<ApiFailure>,
-    ) {
-        fun runCurrent() = scope.runCurrent()
+    private suspend fun ActionCardModelEnv<ElicitationActionModel>.card(
+        r: ElicitationActionRequest = questionForm,
+    ) = model.observe(r).first()
 
-        suspend fun card(r: ElicitationActionRequest = questionForm) = model.observe(r).first()
-    }
-
-    private fun runWithElicitationModel(block: suspend ElicitationStatusEnv.() -> Unit) {
-        val api = RecordingChatComposerService()
-        val history = MutableStateFlow(ConversationUiState())
-        val sessionFailures = mutableListOf<ApiFailure>()
-        runActionCardModelTest(
+    private fun runWithElicitationModel(
+        block: suspend ActionCardModelEnv<ElicitationActionModel>.() -> Unit,
+    ) =
+        runComposerActionCardModel(
             key = "elicitation-status",
-            build = { scope ->
+            onSessionFailure = null,
+            buildStores = { api, history, onAccepted, fail, scope ->
                 ConversationActionCardStores(
                     elicitationActions =
-                        ElicitationActionModel(
-                            composer = api,
-                            history = history,
-                            onAccepted = {},
-                            onSessionFailure = { sessionFailures += it },
-                            scope = scope,
-                        ),
+                        ElicitationActionModel(api, history, onAccepted, fail, scope),
                 )
             },
-        ) { cards ->
-            ElicitationStatusEnv(
-                    this,
-                    api,
-                    checkNotNull(cards.elicitationActions),
-                    history,
-                    sessionFailures,
-                )
-                .block()
-        }
-    }
+            selectModel = { it.elicitationActions },
+            block = block,
+        )
 
     @Test
     fun nonMemberCardChecksInputStatusOnActivateAndUnlocksWhenPending() = runWithElicitationModel {
@@ -481,21 +448,16 @@ class ChatActionContinuationTest {
         val holdRead = CompletableDeferred<ModelAccountSubscription>()
         var cancelled = false
         val blockingService =
-            object : CodexResetService {
-                override suspend fun subscription(accountId: String): ModelAccountSubscription {
+            fakeCodexResetService(
+                onSubscription = {
                     readStarted.complete(Unit)
-                    return try {
+                    try {
                         holdRead.await()
                     } finally {
                         cancelled = true
                     }
-                }
-
-                override suspend fun resetSubscription(
-                    accountId: String,
-                    idempotencyKey: String,
-                ): SubscriptionResetResult = error("unused")
-            }
+                },
+            )
         withCodexResetModel(blockingService) { model ->
             model.activate(loading)
             runCurrent()
@@ -509,15 +471,12 @@ class ChatActionContinuationTest {
 
         val uncertain = ConversationWorkspaceRequest.Reset("subscription", "operation")
         val service =
-            object : CodexResetService {
-                override suspend fun subscription(accountId: String) =
+            fakeCodexResetService(
+                onSubscription = { accountId ->
                     codexSubscription(accountId, "$accountId@example.test")
-
-                override suspend fun resetSubscription(
-                    accountId: String,
-                    idempotencyKey: String,
-                ): Nothing = throw ApiFailure.Http(503, null, null, null)
-            }
+                },
+                onReset = { _, _ -> throw ApiFailure.Http(503, null, null, null) },
+            )
         withCodexResetModel(service) { model ->
             model.activate(uncertain)
             runCurrent()
@@ -539,8 +498,8 @@ class ChatActionContinuationTest {
         val secondStarted = CompletableDeferred<Unit>()
         val releaseSecond = CompletableDeferred<Unit>()
         val service =
-            object : CodexResetService {
-                override suspend fun subscription(accountId: String): ModelAccountSubscription {
+            fakeCodexResetService(
+                onSubscription = { accountId ->
                     if (++calls == 1) {
                         firstStarted.complete(Unit)
                         withContext(NonCancellable) {
@@ -550,15 +509,10 @@ class ChatActionContinuationTest {
                     } else {
                         secondStarted.complete(Unit)
                         releaseSecond.await()
-                        return codexSubscription(accountId, "fresh@example.com")
+                        codexSubscription(accountId, "fresh@example.com")
                     }
-                }
-
-                override suspend fun resetSubscription(
-                    accountId: String,
-                    idempotencyKey: String,
-                ): SubscriptionResetResult = error("unused")
-            }
+                },
+            )
         withCodexResetModel(service) { model ->
             try {
                 model.activate(request)
@@ -588,6 +542,17 @@ class ChatActionContinuationTest {
             }
         }
     }
+
+    private fun fakeCodexResetService(
+        onSubscription: suspend (String) -> ModelAccountSubscription,
+        onReset: suspend (String, String) -> SubscriptionResetResult = { _, _ -> error("unused") },
+    ): CodexResetService =
+        object : CodexResetService {
+            override suspend fun subscription(accountId: String) = onSubscription(accountId)
+
+            override suspend fun resetSubscription(accountId: String, idempotencyKey: String) =
+                onReset(accountId, idempotencyKey)
+        }
 
     private fun codexSubscription(accountId: String, email: String) =
         ModelAccountSubscription(

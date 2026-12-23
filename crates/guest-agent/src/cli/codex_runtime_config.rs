@@ -15,21 +15,6 @@ use crate::error::AgentError;
 const MODEL_CATALOG_FILENAME: &str = "models.json";
 const MODEL_CATALOG_PREPARE_ACTION: &str = "codex_model_catalog_prepare";
 
-/// Per-model default for Codex app-server's turn reasoning effort.
-pub(super) fn default_reasoning_effort_for_model(model: &str) -> Option<&'static str> {
-    let bare = model.strip_prefix("openai/").unwrap_or(model);
-    match bare {
-        "gpt-6-astra" => Some("max"),
-        "gpt-6.1-sol" => Some("medium"),
-        "gpt-6-sol" => Some("max"),
-        "gpt-6-luna" => Some("max"),
-        "gpt-5.6-sol" => Some("max"),
-        "gpt-5.6-luna" => Some("max"),
-        "gpt-5.5" => Some("xhigh"),
-        _ => None,
-    }
-}
-
 pub(super) fn parse_raw(raw: &str) -> Result<Option<CodexRuntimeConfig>, AgentError> {
     if raw.is_empty() {
         return Ok(None);

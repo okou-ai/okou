@@ -31,6 +31,7 @@ final class GmailReviewedSend {
   }
 
   let batchID: String?
+  let action: ChatGmailAction
   private var waiter: CheckedContinuation<Decision, Never>?
   private var needsRead = false
   private var pendingAnswer: ChatGmailAnswer?
@@ -38,7 +39,8 @@ final class GmailReviewedSend {
   // A tap can be queued behind a realtime GET. Only dispatch ends the 202 pause.
   private(set) var awaitingApproval = false
 
-  init(batchID: String?) {
+  init(batchID: String?, action: ChatGmailAction) {
+    self.action = action
     self.batchID = batchID
   }
 
@@ -92,7 +94,7 @@ final class GmailReviewedSend {
     case declined
   }
 
-  func send(
+  func perform(
     id: String, draft: ChatMailDraft, client: APIClient,
     admitted: @MainActor () -> Bool, present: @MainActor (GmailSendReview) -> Void
   ) async throws -> Result {
@@ -100,7 +102,7 @@ final class GmailReviewedSend {
     while !dismissed && admitted() {
       try Task.checkCancellation()
       awaitingApproval = false
-      let response = try await client.sendReviewedMailDraft(id: id, draft: draft, answer: answer)
+      let response = try await client.reviewGmailDraft(action, id: id, draft: draft, answer: answer)
       try Task.checkCancellation()
       switch response {
       case .updated(let result): return .updated(result)
@@ -120,7 +122,10 @@ final class GmailReviewedSend {
             // A send on another device can settle a prompt. Only read, never replay the write.
             let latest = try await client.mailDraft(id: id)
             try Task.checkCancellation()
-            if let latest, latest.status == .sent {
+            if let latest, action == .trash, latest.gmailReview == .trashed {
+              return .updated(latest)
+            }
+            if let latest, action == .send, latest.status == .sent {
               return .updated(latest.withStatus(.sent, parts: draft))
             }
             if latest != draft { return .changed(latest) }

@@ -2,6 +2,7 @@ import { array } from "zod";
 import { feedContract } from "../contracts/feed";
 import { composerDraftContract } from "../contracts/composer-draft";
 import { artifactCatalogContract } from "../contracts/artifact-catalog";
+import { artifactMentionCandidatesContract } from "../contracts/artifact-mention-candidates";
 import { artifactReferencesContract } from "../contracts/artifact-references";
 import { bankingWorkspaceContract } from "../contracts/banking";
 import {
@@ -71,6 +72,8 @@ import {
 } from "../contracts/custom-connectors";
 import { desktopShellAuthorizationContract } from "../contracts/desktop-shell-authorization";
 import { mailContract } from "../contracts/mail";
+import { mcpConnectorsContract } from "../contracts/mcp-connectors";
+import { mcpElicitationConsumedSchema } from "../contracts/mcp-elicitation-schemas";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import { sshAuthorizationContract } from "../contracts/ssh-authorization";
 import { featureSwitchesContract } from "../contracts/feature-switches";
@@ -145,6 +148,10 @@ export const iosClientContracts: readonly {
   {
     id: "ios.artifactCatalogContract.list",
     route: artifactCatalogContract.list,
+  },
+  {
+    id: "ios.artifactMentionCandidatesContract.list",
+    route: artifactMentionCandidatesContract.list,
   },
   {
     id: "ios.artifactReferencesContract.byUrl",
@@ -449,6 +456,20 @@ export const iosClientContracts: readonly {
     route: connectorPermissionsContract.apply,
   },
   {
+    id: "ios.mcpConnectorsContract.toolForm",
+    route: mcpConnectorsContract.toolForm,
+  },
+  {
+    id: "ios.mcpConnectorsContract.answerToolForm",
+    route: {
+      ...mcpConnectorsContract.answerToolForm,
+      // Native fields submit only validated scalars and string lists.
+      body: mcpConnectorsContract.answerToolForm.body.extend({
+        answer: mcpElicitationConsumedSchema.shape.answer,
+      }),
+    },
+  },
+  {
     id: "ios.connectorCatalogContract.discovery",
     route: connectorCatalogContract.discovery,
   },
@@ -683,6 +704,14 @@ export const iosClientContracts: readonly {
   },
   { id: "ios.userPreferencesContract.get", route: userPreferencesContract.get },
   { id: "ios.vncConnectionsContract.list", route: vncConnectionsContract.list },
+  {
+    id: "ios.webFilesContract.gmailAttachmentAccess",
+    route: webFilesContract.gmailAttachmentAccess,
+  },
+  {
+    id: "ios.webFilesContract.continueWithGmailAttachments",
+    route: webFilesContract.continueWithGmailAttachments,
+  },
   { id: "ios.webFilesContract.fileUrl", route: webFilesContract.fileUrl },
   { id: "ios.voiceIoQuotaContract.get", route: voiceIoQuotaContract.get },
   {
@@ -749,6 +778,14 @@ export const iosClientContracts: readonly {
   {
     id: "ios.mailContract.sendReviewedDraft",
     route: mailContract.sendReviewedDraft,
+  },
+  {
+    id: "ios.mailContract.trashReviewedDraft",
+    route: mailContract.trashReviewedDraft,
+  },
+  {
+    id: "ios.mailContract.readReviewedDraft",
+    route: mailContract.readReviewedDraft,
   },
   { id: "ios.mailContract.sendDrafts", route: mailContract.sendDrafts },
   { id: "ios.mailContract.deleteDraft", route: mailContract.deleteDraft },

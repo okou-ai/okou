@@ -1,0 +1,1 @@
+ALTER TABLE "api_tasks" ADD COLUMN "encrypted_input" text;

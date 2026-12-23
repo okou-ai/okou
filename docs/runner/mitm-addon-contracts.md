@@ -68,6 +68,38 @@ dispatch and closes idle sockets without aborting active exchanges. Connection
 retirement does not replay requests: OAuth refresh and Data Router registration
 keep their existing execution and uncertain-delivery contracts.
 
+## Data Router receipts
+
+The App adds `X-Okou-Data-Usage: v1` to the trusted Data Router authorization
+template on new Runs. A supporting proxy advertises `dataRouterReceipts: true`
+only for that billable template. The first firewall authorization pins the
+protocol for the Run. The App saves an opaque billing reference with its owner
+before returning a scoped `Okou-Data-v1` authorization header. The service
+credential stays in the proxy. A legacy claim or proxy keeps the bearer flow
+and `/api/webhooks/run/data-request` until that Run ends. A legacy proxy
+cannot downgrade an already scoped Run.
+
+For scoped requests, strip caller-supplied accounting headers. Forward the
+signed `X-Okou-Data-Receipt` verbatim in `{ runId, dataRouterReceipt }` to
+`POST /api/webhooks/run/usage-event` with the sandbox credential. Run this once
+before releasing the response or error hook. A status read may carry the
+original purchase ID even though the HTTP request ID is new. Never parse
+vendor results for billing or resubmit a paid call on delivery failure.
+
+The Router also delivers `{ dataRouterReceipt }` directly after final pricing,
+including when the Run has ended or MITM missed the response. Both paths use the
+[same signed receipt](https://github.com/okou-ai/okou-data-router/blob/main/docs/api/router.md).
+The App verifies its signature, destination and original attribution. Pending
+has no amount. Explicit zero is final. The first positive final amount and its
+usage event commit atomically. The request row survives event compaction.
+The local sum limits further authorizations. Normal usage processing handles
+wallet deductions, including late arrivals.
+
+Deploy the Router migration and Worker first, then the App migration and API,
+then receipt-capable Runner hosts. Preserve the receipt endpoint and the Router
+schedule while draining or rolling back hosts. Do not replay historical Run
+aggregates as individual charges.
+
 ## Cooperative response inspection
 
 Model HTTP JSON inspectors, SSE scanners and all connector response parsers use
@@ -950,13 +982,55 @@ Runner/addon ship together; older artifacts keep their embedded behavior until
 replaced, and normal artifact rollback restores it. No alternate buffered path,
 transparent retry, replay or body worker pool is provided.
 
+## Antigravity authentication
+
+Only the API refreshes the Google grant. The Guest has placeholders and the
+Google token endpoint stays blocked, so AGY cannot repair a 401 itself. A 401 on
+a background Cloud Code request ends the Run too. On the `listExperiments` poll
+that AGY sends every minute, for example, it signs AGY out and the next inference
+fails. The addon therefore keeps a repairable 401 away from AGY. For every
+provider request with a host-injected credential, a provider HTTP 401 at response
+headers can trigger one recovery per active Run, API and auth identity. The addon
+invalidates the consumed entry if it is still current and requests a forced
+refresh on the next auth fetch. An expiry renewal already in flight satisfies
+that request if it returns a different credential.
+
+AGY sends the request again itself. An empty 503 makes it start a new inference
+attempt with its own deadline. It does not retry other requests: without
+`loadCodeAssist` it has no model, and until `listExperiments` succeeds it ignores
+`.agents/hooks.json`, the Guest's tool policy. Those requests get an empty 307 to
+their own path instead. AGY's HTTP client resends them within the original
+deadline, so AGY sees only the final answer. The addon never retains a request
+for replay or interprets an error inside an already-started stream as a retry
+signal.
+
+Concurrent rejections of the same entry share that decision and the existing
+auth fetch. They cannot invalidate its replacement. Switching a connector
+account can change the auth identity of the whole Run. A late rejection from the
+previous identity is still hidden and does not consume the new identity's
+retry. A rejected replacement passes through even after the refresh cooldown.
+The next auth fetch can then refresh it again, but AGY gets no second retry.
+
+For inference, a confirmed reconnect from the auth API reaches AGY as 424
+because AGY retries 502.
+The network log preserves the provider 401 with `antigravity_oauth_retry` or
+the resolver 502 with `antigravity_oauth_reconnect_required` for host diagnosis.
+The proxy error log also records the translated `client_status`, and the
+subscription usage record keeps the provider 401. Opt-in network capture shows
+the empty 503 or 307, not the provider's headers or body. An interruption after
+translation preserves the original status alongside the connection error.
+The Runner treats a marked retry as an intermediate event, so a late log row
+cannot erase the next attempt's reconnect diagnosis. An ordinary 401 remains
+a terminal outcome. Verify these client behaviors with the pinned CLI parity
+job on every AGY upgrade.
+
 ## Header-phase credential-resolution failures
 
 If credential resolution fails while preparing a request for authenticated
-streaming, the addon preserves the existing local HTTP status and JSON error.
+streaming, the addon delivers the local HTTP status and JSON error.
 The exact-version compatibility owner completes that response from the native
 request-header hook before `100 Continue`, body buffering or upstream forwarding.
-It invokes the normal response hooks and serialization, records the actual local
+It invokes the normal response hooks and serialization, records the original
 status and releases the HTTP flow and its parser/inspection state once. No
 credential resolution retry or unauthorized upstream request is introduced.
 

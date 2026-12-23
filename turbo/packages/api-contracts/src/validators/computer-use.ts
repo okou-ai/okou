@@ -1,4 +1,11 @@
-import { enum as zEnum, object, string, uuid } from "zod";
+import { enum as zEnum, object, string, uuid, type infer as zInfer } from "zod";
+
+export const computerUseHostKindSchema = zEnum([
+  "desktop",
+  "standalone",
+  "android",
+]);
+export type ComputerUseHostKind = zInfer<typeof computerUseHostKindSchema>;
 
 export const computerUseHostStatusSchema = zEnum(["online", "offline"]);
 

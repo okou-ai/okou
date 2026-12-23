@@ -4,7 +4,6 @@ import * as workspaceSchema from "./schema/workspace";
 import * as voiceTranscriptionSchema from "./schema/voice-transcription";
 import * as hostedSiteShareRateLimitSchema from "./schema/hosted-site-share-rate-limit";
 import * as larkOfficialAppTicketSchema from "./schema/lark-official-app-ticket";
-import * as marketingContentGrantSchema from "./schema/marketing-content-grant";
 import * as projectSchema from "./schema/project";
 import * as projectEventSchema from "./schema/project-event";
 import * as projectSnapshotSchema from "./schema/project-snapshot";
@@ -107,7 +106,10 @@ import * as orgCacheSchema from "./schema/org-cache";
 import * as orgMembersSchema from "./runtime/org-members-metadata";
 import * as orgMembersCacheSchema from "./schema/org-members-cache";
 import * as userCacheSchema from "./schema/user-cache";
+import * as providerResponseCacheSchema from "./schema/provider-response-cache";
+import * as workflowOwnerProfileCacheSchema from "./schema/workflow-owner-profile-cache";
 import * as exportJobSchema from "./schema/export-job";
+import * as apiTaskSchema from "./schema/api-task";
 import * as backgroundJobSchema from "./schema/background-job";
 import * as userExportEntrySchema from "./schema/user-export-entry";
 import * as emailSuppressionSchema from "./schema/email-suppression";
@@ -170,7 +172,6 @@ import * as userTemplateSchema from "./schema/user-template";
 export const schema = {
   ...auditEventSchema,
   ...larkOfficialAppTicketSchema,
-  ...marketingContentGrantSchema,
   ...projectSchema,
   ...projectEventSchema,
   ...projectSnapshotSchema,
@@ -274,7 +275,10 @@ export const schema = {
   ...orgMembersSchema,
   ...orgMembersCacheSchema,
   ...userCacheSchema,
+  ...providerResponseCacheSchema,
+  ...workflowOwnerProfileCacheSchema,
   ...exportJobSchema,
+  ...apiTaskSchema,
   ...backgroundJobSchema,
   ...userExportEntrySchema,
   ...emailSuppressionSchema,

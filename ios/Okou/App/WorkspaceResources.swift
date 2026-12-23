@@ -29,14 +29,11 @@ final class WorkspaceResources {
   private let projectBootstrap: WorkspaceReadBootstrap?
   let projectList: Computed<Task<[ChatProject], Error>>
   let reloadProjects: Command<Void, Void>
-  let sidebarDraftThreadIDs: Computed<Task<Set<String>, Error>>
-  let reloadSidebarDrafts: Command<Void, Void>
   private let userModels: WorkspaceRead<UserModelsResponse>
   let featureSnapshot: WorkspaceFeatureSwitches
   let remoteDevices: RemoteDeviceResources
   private let features: WorkspaceRead<SidebarFeatureSwitches>
   private let projects: WorkspaceRead<[ChatProject]>
-  private let sidebarDrafts: WorkspaceRead<Set<String>>
   private let feedSummary: WorkspaceRead<Bool>
   private let feedItems: WorkspaceRead<[ForYouCard]>
   var forYouSummary: Computed<Task<Bool, Error>> { feedSummary.value }
@@ -98,12 +95,6 @@ final class WorkspaceResources {
     self.projects = projects
     projectList = projects.value
     reloadProjects = projects.reload
-    let sidebarDrafts = WorkspaceRead(
-      "sidebar drafts", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
-      read: ChatDraftRepository(client: client).threadIDs)
-    self.sidebarDrafts = sidebarDrafts
-    sidebarDraftThreadIDs = sidebarDrafts.value
-    reloadSidebarDrafts = sidebarDrafts.reload
     let userModelsValue = userModels.value
     invalidateReads = Self.makeInvalidation(
       lifetime: lifetime, modelBootstrap: modelBootstrap, userModels: userModels,
@@ -165,10 +156,6 @@ final class WorkspaceResources {
     try store.set(invalidateReads, changes)
   }
 
-  func retrySidebarDrafts() throws {
-    try sidebarDrafts.retryFailed(in: store)
-  }
-
   func retryProjects() throws {
     try projects.retryFailed(in: store)
   }
@@ -187,7 +174,6 @@ final class WorkspaceResources {
     remoteDevices.close()
     featureSnapshot.close()
     projects.close()
-    sidebarDrafts.close()
     do { try store.set(lifetime, false) } catch {
       Logger(subsystem: "ai.okou.ios", category: "WorkspaceResources")
         .error(
@@ -212,7 +198,10 @@ final class RemoteDeviceResources {
   }
 
   let viewer = ComputerViewer()
-  let computers: Computed<Task<ChatComputerDirectory, Error>>
+  private(set) lazy var computers = makeComputers()
+  let computerLimit: Computed<Task<Int, Error>>
+  private let allowance: WorkspaceRead<Int>
+  private var checks = LifecycleTasks()
   let directory: Computed<Task<[ChatRemoteDevice], Error>>
   let writeState: Computed<WriteState>
   private let write = CCState.State(WriteState())
@@ -240,24 +229,42 @@ final class RemoteDeviceResources {
     self.read = read
     let directory = read.value
     self.directory = directory
-    computers = Computed { get, options in
+    let allowance = WorkspaceRead(
+      "computer limit", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
+      read: service.computerLimit)
+    self.allowance = allowance
+    computerLimit = allowance.value
+    let write = write
+    writeState = Computed { try $0(write) }
+  }
+
+  private func makeComputers() -> Computed<Task<ComputerDirectoryRead, Error>> {
+    Computed { [weak self] get, options in
+      guard let self, !closed else { throw CancellationError() }
       let devices = try get(directory)
       let signal = options.signal
-      let task = Task {
+      let task = Task { @MainActor [checks, service] in
         let value = try await devices.value
+        try Task.checkCancellation()
         try signal.checkCancellation()
-        return try await service.computers(for: value)
+        return ComputerDirectoryRead(devices: value, service: service, tasks: checks)
       }
       signal.onCancel { task.cancel() }
       lifecycleTasks.track(task)
       return task
     }
-    let write = write
-    writeState = Computed { try $0(write) }
   }
 
   func refresh() {
-    try? graph.set(read.reload)
+    try? reloadDirectory()
+  }
+
+  private func reloadDirectory() throws {
+    guard !closed else { throw CancellationError() }
+    lifecycleTasks.track(checks.close())
+    checks = LifecycleTasks()
+    try graph.set(read.reload)
+    try graph.set(allowance.reload)
   }
 
   func reload() async {
@@ -266,8 +273,38 @@ final class RemoteDeviceResources {
   }
 
   func checkComputers() async throws -> ChatComputerDirectory {
-    try graph.set(read.reload)
-    return try await graph.get(computers).value
+    try reloadDirectory()
+    let devices = try await graph.get(directory).value
+    try Task.checkCancellation()
+    return ChatComputerDirectory(devices: devices)
+  }
+
+  func retry(_ entry: ComputerRead) {
+    guard !closed else { return }
+    try? graph.set(entry.retry)
+  }
+
+  /// The row can be retained during a refresh. Resolve both identities and
+  /// the requested capability against the current directory before using it.
+  func readyComputer(id: UUID, connectionID: UUID, mode: ChatComputer.Mode) async throws
+    -> ChatComputer
+  {
+    guard !closed else { throw CancellationError() }
+    let source = try graph.get(computers)
+    let list = try await source.value
+    try Task.checkCancellation()
+    guard !closed, try graph.get(computers) == source,
+      let entry = list.entry(id), entry.computer.connection?.id == connectionID,
+      entry.computer.supports(mode)
+    else { throw CancellationError() }
+    let check = try graph.get(entry.value)
+    entry.prioritize()
+    let result = try await check.value
+    try Task.checkCancellation()
+    guard !closed, try graph.get(computers) == source, try graph.get(entry.value) == check,
+      result.session(mode)?.connectionID == connectionID
+    else { throw CancellationError() }
+    return result
   }
 
   enum Authorization: Sendable {
@@ -276,12 +313,9 @@ final class RemoteDeviceResources {
   }
 
   func authorize(_ session: ChatComputer.Session, request: Authorization) async throws -> Data {
-    guard !closed else { throw CancellationError() }
-    let snapshot = try await graph.get(computers).value
+    _ = try await readyComputer(
+      id: session.deviceID, connectionID: session.connectionID, mode: session.mode)
     try Task.checkCancellation()
-    guard !closed,
-      snapshot.computers.contains(where: { $0.session(session.mode) == session })
-    else { throw CancellationError() }
     switch request {
     case .connect: return try await service.open(session)
     case .stream(let sessionID):
@@ -307,7 +341,7 @@ final class RemoteDeviceResources {
       if case .delete(let id) = mutation, viewer.current?.selection.id == id {
         viewer.close()
       }
-      try graph.set(read.reload)
+      try reloadDirectory()
       try graph.set(write, WriteState())
       return true
     } catch {
@@ -344,6 +378,8 @@ final class RemoteDeviceResources {
   func close() {
     closed = true
     viewer.close()
+    lifecycleTasks.track(checks.close())
+    allowance.close()
     read.close()
   }
 }

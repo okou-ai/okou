@@ -269,28 +269,19 @@ function xmlReader(parts: ReadonlyMap<string, ZipPart>) {
     requireContent(part && part.size <= MAX_XML_BYTES);
     total += part.size;
     requireContent(total <= MAX_TOTAL_XML_BYTES);
+    // workerd can reject a valid part when its next inflate buffer would
+    // exceed the declared length. Bound the decode by the XML budget and
+    // verify the exact length and CRC before parsing any content.
     const expanded = safeSync(() => {
       return part.compression === 0
         ? part.data
-        : inflateRawSync(part.data, {
-            maxOutputLength: Math.max(1, part.size),
-          });
+        : inflateRawSync(part.data, { maxOutputLength: MAX_XML_BYTES });
     });
-    if (!("ok" in expanded)) {
-      const error = expanded.error;
-      if (
-        error instanceof Error &&
-        "code" in error &&
-        ["Z_DATA_ERROR", "Z_BUF_ERROR", "ERR_BUFFER_TOO_LARGE"].includes(
-          String(error.code),
-        )
-      ) {
-        throw new UninspectablePresentation();
-      }
-      throw error;
-    }
+    // Malformed DEFLATE data can throw without a zlib error code in Workers.
     requireContent(
-      expanded.ok.length === part.size && crc32(expanded.ok) === part.checksum,
+      "ok" in expanded &&
+        expanded.ok.length === part.size &&
+        crc32(expanded.ok) === part.checksum,
     );
     return readXml(expanded.ok);
   };

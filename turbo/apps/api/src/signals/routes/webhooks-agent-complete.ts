@@ -1,5 +1,3 @@
-import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
-import { workflowTaskSourceEventId } from "../services/workflow-task-events";
 import { authRoute } from "../auth/auth-route";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { updateActivity$ } from "../services/activity-panel.service";
@@ -8,53 +6,24 @@ import {
   webhookCompleteContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { command, computed } from "ccstate";
-import { logger } from "../../lib/log";
 import { apiStartTime$, authorization$, setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import type { RouteEntry } from "../route-entry";
-import { dispatchRunCallbacks$ } from "../services/agent-run-callback.service";
+import { handleChatTerminalRun$ } from "../services/internal-chat-run-callback.service";
 import { dispatchCompleteSideEffects$ } from "../services/agent-run-lifecycle.service";
 import { scheduleReleasedSlotPicks$ } from "../services/pick-chat-run.service";
 import {
   createAgentRunCompletion,
-  type CompleteSideEffectsInput,
   type CompletionSuccessResponse,
 } from "../services/agent-webhook-complete.service";
 import { createRunPhaseCallback } from "../services/run-phase-callback.service";
 import { warmCommittedMemoryPeers$ } from "../services/runner-memory-warm.service";
-import { settle, settleIncludingAbort, tapError } from "../utils";
+import { settleIncludingAbort } from "../utils";
 import {
   getSandboxAuthForRun,
   unauthorizedRunMismatch,
 } from "./agent-webhook-auth";
-
-const scheduleWorkflowProgress$ = command(
-  (
-    { set },
-    completedId: string | null | undefined,
-    transition: CompleteSideEffectsInput | undefined,
-    signal: AbortSignal,
-  ) => {
-    if (completedId) {
-      waitUntil(set(refreshGetStartedTask$, completedId, signal));
-    } else if (
-      transition?.kind === "terminal" &&
-      transition.firstTerminalTransition &&
-      transition.status !== "completed"
-    ) {
-      waitUntil(
-        set(
-          refreshGetStartedTask$,
-          workflowTaskSourceEventId("run", transition.runId),
-          signal,
-        ),
-      );
-    }
-  },
-);
-
-const L = logger("webhook:complete");
 
 function createAuthorizedCompletion(runId: string) {
   return computed((get) => {
@@ -100,21 +69,15 @@ const completeAgentRunRoute$ = command(
       return unauthorizedRunMismatch;
     }
 
-    // Releasing the active slot can cause the Runner to stop the Guest before
-    // the terminal chat event is written. Keep both steps alive on disconnect.
-    const work = (async () => {
-      const result = await set(
-        authorized.completion.complete$,
-        { auth: authorized.auth, body: bodyResult.data },
-        signal,
-      );
-      if (result.status === 200) {
-        await set(dispatchCompletion$, result, signal);
-      }
-      return { status: result.status, body: result.body };
-    })();
-    waitUntil(settleIncludingAbort(work));
-    return work;
+    const result = await set(
+      authorized.completion.complete$,
+      { auth: authorized.auth, body: bodyResult.data },
+      signal,
+    );
+    if (result.status === 200) {
+      await set(dispatchCompletion$, result, signal);
+    }
+    return { status: result.status, body: result.body };
   },
 );
 
@@ -128,98 +91,58 @@ const dispatchCompletion$ = command(
       const firstSuccessfulCompletion =
         result.sideEffects.firstTerminalTransition &&
         result.sideEffects.status === "completed";
+      // Resolve the timing switch alongside delivery. A failed mark cannot
+      // prevent the terminal event or hold up the released slots.
       if (firstSuccessfulCompletion) {
-        const receivedAt = new Date(get(apiStartTime$));
-        const telemetrySignal = AbortSignal.any([
-          signal,
-          AbortSignal.timeout(5000),
-        ]);
-        waitUntil(
-          settleIncludingAbort(
-            set(phaseCallback.record$, receivedAt, telemetrySignal),
+        requestIO().telemetry(
+          set(
+            phaseCallback.record$,
+            new Date(get(apiStartTime$)),
+            AbortSignal.any([signal, AbortSignal.timeout(5000)]),
           ),
         );
       }
 
-      // Delivery failures are logged, never retried: the completion is still
-      // acknowledged so the runner does not resend it.
-      const chatCallback = await settle(
+      const { runId, status, runSnapshot } = result.sideEffects;
+      // Publish the terminal event before starting the next queued turn.
+      // Even a failed delivery must allow the independent settlement to run.
+      const delivery = await settleIncludingAbort(
         set(
-          dispatchRunCallbacks$,
+          handleChatTerminalRun$,
           {
-            runId: result.sideEffects.runId,
-            status: result.sideEffects.status,
-            settleWorkflowAutomation: false,
-            ...(result.sideEffects.runSnapshot
-              ? { runSnapshot: result.sideEffects.runSnapshot }
-              : {}),
+            runId,
+            status,
+            runSnapshot,
           },
           signal,
         ),
       );
       signal.throwIfAborted();
-      if (!chatCallback.ok) {
-        L.error("Terminal chat callback dispatch threw", {
-          runId: result.sideEffects.runId,
-          error: chatCallback.error,
-        });
-      }
-
-      // Schedule released-slot picks after the terminal chat event lands so a
-      // queued follow-up in the same thread observes run.completed / run.failed.
       set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
-      set(
-        scheduleWorkflowProgress$,
-        result.workflowCompletionEventId,
-        result.sideEffects,
+      await set(
+        dispatchCompleteSideEffects$,
+        {
+          ...result.sideEffects,
+          skipChatCallback: true,
+        },
         signal,
       );
-
-      const backgroundSignal = new AbortController().signal;
-      waitUntil(
-        tapError(
-          set(
-            dispatchCompleteSideEffects$,
-            { ...result.sideEffects, skipChatCallback: true },
-            backgroundSignal,
-          ),
-          (error) => {
-            L.error("dispatchCompleteSideEffects failed", {
-              runId: result.sideEffects?.runId,
-              error,
-            });
-          },
-        ),
-      );
-
-      // The archive query starts as soon as we call set(). Give the terminal
-      // chat callback and released-slot picks first access to the pool.
       if (firstSuccessfulCompletion && result.memoryWarmSource) {
-        waitUntil(
+        // An interrupted peer warm must not cancel an unfinished delivery.
+        await requestIO().finishRequired();
+        signal.throwIfAborted();
+        requestIO().hint(
           set(warmCommittedMemoryPeers$, result.memoryWarmSource, signal),
         );
       }
-    } else {
-      set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
-      set(
-        scheduleWorkflowProgress$,
-        result.workflowCompletionEventId,
-        result.sideEffects,
-        signal,
-      );
-      if (result.sideEffects) {
-        waitUntil(
-          tapError(
-            set(dispatchCompleteSideEffects$, result.sideEffects, signal),
-            (error) => {
-              L.error("dispatchCompleteSideEffects failed", {
-                runId: result.sideEffects?.runId,
-                error,
-              });
-            },
-          ),
-        );
+      if (!delivery.ok) {
+        throw delivery.error;
       }
+      return;
+    }
+    set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
+    if (result.sideEffects) {
+      await set(dispatchCompleteSideEffects$, result.sideEffects, signal);
     }
   },
 );
@@ -244,7 +167,7 @@ const activityRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const terminal = auth.tokenType === "sandbox";
   const timeout = AbortSignal.timeout(8000);
-  const work = settleIncludingAbort(
+  const result = await settleIncludingAbort(
     set(
       updateActivity$,
       {
@@ -259,11 +182,6 @@ const activityRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
       terminal ? timeout : AbortSignal.any([signal, timeout]),
     ),
   );
-  // Keep the terminal submission alive even if the Guest disconnects.
-  if (terminal) {
-    waitUntil(work);
-  }
-  const result = await work;
   signal.throwIfAborted();
   return {
     status: 200 as const,

@@ -2,6 +2,7 @@
 <resources>
     <string name="voice_record">音声を録音</string>
     <string name="voice_message">音声メッセージ</string>
+    <string name="voice_loading">音声を読み込み中</string>
     <string name="voice_recording">録音中</string>
     <string name="voice_time">%1$02d / %2$d 秒</string>
     <string name="voice_text">文字起こし</string>
@@ -30,6 +31,5 @@
     <string name="voice_send_recording">録音を送信</string>
     <string name="voice_transcribe">録音を文字にする</string>
     <string name="voice_uploading">録音をアップロード中…</string>
-    <string name="voice_loading">音声を読み込み中</string>
     <string name="voice_retry">音声を再試行</string>
 </resources>

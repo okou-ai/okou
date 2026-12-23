@@ -189,6 +189,7 @@
     "unist-util-visit-parents": 1,
     "unlimited-timeout": 1,
     "use-sync-external-store": 2,
+    "uuid": 1,
     "vfile": 1,
     "vfile-location": 1,
     "vfile-message": 1,

@@ -1,3 +1,4 @@
+import { deliverIngress$ } from "./canonical-ingress.service";
 import { rootSignal$ } from "../context/root";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
@@ -30,7 +31,7 @@ import {
 import type { SlackFile } from "../../lib/slack-webhook-context";
 import { nowDate } from "../../lib/time";
 import { request$ } from "../context/hono";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { db$, writeDb$, type Db } from "../external/db";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
@@ -41,16 +42,22 @@ import {
   replaceSlackEphemeral,
   type SlackClient,
 } from "../external/slack-message-client";
-import { onRejection, safeJsonParse, settle, tapError } from "../utils";
+import {
+  bestEffort,
+  onRejection,
+  safeJsonParse,
+  settle,
+  tapError,
+} from "../utils";
 import { deliverChannelSharingInvitations$ } from "./artifact-channel-grants.service";
 import {
-  promptSlackArtifactChannelSharing$,
   slackArtifactShareInteraction,
   applySlackArtifactChannelSharing$,
+  promptSlackArtifactChannelSharing$,
   refreshSlackArtifactChannelPreview$,
   type SlackArtifactShareInteraction,
 } from "./slack-artifact-channel-sharing.service";
-import { processCanonicalSlackIngress$ } from "./canonical-slack-ingress-processor.service";
+
 import { decryptPersistentSecretValue } from "./crypto.utils";
 import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
 import { handleSlackModelRecovery$ } from "./slack-model-recovery.service";
@@ -63,8 +70,8 @@ import {
 import { publishOrgAdminSignal$ } from "./integration-oauth-callback";
 import {
   slackLinkSharedEventSchema,
-  unfurlSlackArtifactLinks$,
   type SlackLinkSharedEvent,
+  unfurlSlackArtifactLinks$,
 } from "./slack-link-unfurl.service";
 import {
   slackSessionStoppedEventSchema,
@@ -606,7 +613,7 @@ const resolveSlackAgentRouteAdmission$ = command(
     }
     if (!connection) {
       if (!args.isRetry) {
-        waitUntil(
+        await bestEffort(
           tapError(
             set(postSlackConnectionNotice$, {
               installation,
@@ -769,7 +776,7 @@ export const handleSlackCommands$ = command(
       }
       await deleteSlackConnection(db, connection.id);
       signal.throwIfAborted();
-      waitUntil(
+      await bestEffort(
         tapError(
           set(refreshOrgAppHome$, installation, payload.user_id),
           (error) => {
@@ -777,6 +784,7 @@ export const handleSlackCommands$ = command(
           },
         ),
       );
+      signal.throwIfAborted();
       return ephemeral(
         buildSuccessMessage(
           "You have been disconnected and your agent access has been revoked.",
@@ -928,11 +936,15 @@ const handleAppHomeOpened$ = command(
 );
 
 const handleEventCallback$ = command(
-  ({ set }, payload: SlackEventCallback, signal: AbortSignal): void => {
+  async (
+    { set },
+    payload: SlackEventCallback,
+    signal: AbortSignal,
+  ): Promise<void> => {
     const event = payload.event;
     if (event.type === "app_home_opened") {
       if (event.tab === "home") {
-        waitUntil(
+        await bestEffort(
           tapError(
             set(handleAppHomeOpened$, payload.team_id, event.user),
             (error) => {
@@ -941,7 +953,7 @@ const handleEventCallback$ = command(
           ),
         );
       } else {
-        waitUntil(
+        await bestEffort(
           tapError(
             set(handleMessagesTabOpened$, {
               workspaceId: payload.team_id,
@@ -961,7 +973,7 @@ const handleEventCallback$ = command(
       event.type === "app_uninstalled" ||
       (event.type === "tokens_revoked" && event.tokens.bot?.length)
     ) {
-      waitUntil(
+      await bestEffort(
         tapError(
           set(cleanupWorkspaceInstallation$, payload.team_id, signal),
           (error) => {
@@ -995,7 +1007,11 @@ const handleSlackSessionStoppedEvent$ = command(
 );
 
 const scheduleSlackLinkUnfurl$ = command(
-  ({ get, set }, payload: SlackEventCallback): Response => {
+  (
+    { get, set },
+    payload: SlackEventCallback,
+    signal: AbortSignal,
+  ): Response => {
     const shared = slackLinkSharedEventSchema.safeParse(payload.event);
     if (
       !shared.success ||
@@ -1004,18 +1020,15 @@ const scheduleSlackLinkUnfurl$ = command(
     ) {
       return jsonResponse({ error: "Invalid Slack link event" }, 400);
     }
-    // chat.unfurl updates the same message/URL on redelivery. Acknowledge
-    // before loading previews; waitUntil owns completion beyond the response.
-    waitUntil(
-      tapError(
-        set(
-          unfurlSlackArtifactLinks$,
-          { workspaceId: payload.team_id, event: shared.data },
-          get(rootSignal$),
-        ),
-        (error) => {
-          L.error("Error unfurling Slack artifact links", { error });
+    // A retry can refresh an unfurl, but must never repeat the sharing prompt.
+    requestIO().join(
+      set(
+        unfurlSlackArtifactLinks$,
+        {
+          workspaceId: payload.team_id,
+          event: shared.data,
         },
+        signal,
       ),
     );
     const event = shared.data;
@@ -1027,25 +1040,20 @@ const scheduleSlackLinkUnfurl$ = command(
       !event.is_unfurl_refresh &&
       !get(request$).header("x-slack-retry-num")
     ) {
-      waitUntil(
-        tapError(
-          set(
-            promptSlackArtifactChannelSharing$,
-            {
-              workspaceId: payload.team_id,
-              slackUserId: event.user,
-              channelId: event.channel,
-              messageTs: event.message_ts,
-              threadTs: event.thread_ts,
-              urls: event.links.map((link) => {
-                return link.url;
-              }),
-            },
-            get(rootSignal$),
-          ),
-          (error) => {
-            L.error("Error checking Slack artifact sharing", { error });
+      requestIO().join(
+        set(
+          promptSlackArtifactChannelSharing$,
+          {
+            workspaceId: payload.team_id,
+            slackUserId: event.user,
+            channelId: event.channel,
+            messageTs: event.message_ts,
+            threadTs: event.thread_ts,
+            urls: event.links.map((link) => {
+              return link.url;
+            }),
           },
+          signal,
         ),
       );
     }
@@ -1121,7 +1129,7 @@ export const handleSlackEvents$ = command(
       const retryNum = request.header("x-slack-retry-num");
       if (payload.event.type === "link_shared") {
         // Unfurl retries are safe and must precede the generic retry guard.
-        return set(scheduleSlackLinkUnfurl$, payload);
+        return set(scheduleSlackLinkUnfurl$, payload, signal);
       }
       if (payload.event.type === "agent_session_stopped") {
         // Stop retries repeat the same time-bounded mutation; do not discard them
@@ -1197,25 +1205,10 @@ export const handleSlackEvents$ = command(
             status: ingress.status,
           });
           if (ingress.status !== "processed") {
-            // Admission is durable and already acknowledged to Slack. Keep the
-            // processor alive if the request signal is cancelled afterward.
-            waitUntil(
-              tapError(
-                set(
-                  processCanonicalSlackIngress$,
-                  { ingressId: ingress.id },
-                  new AbortController().signal,
-                ),
-                (error) => {
-                  L.error(
-                    "Canonical Slack ingress background processing failed",
-                    {
-                      ingressId: ingress.id,
-                      error,
-                    },
-                  );
-                },
-              ),
+            await set(
+              deliverIngress$,
+              { kind: "slack-ingress", ingressId: ingress.id },
+              signal,
             );
           }
           return okResponse();
@@ -1227,7 +1220,7 @@ export const handleSlackEvents$ = command(
       if (retryNum) {
         return okResponse();
       }
-      set(handleEventCallback$, payload, signal);
+      await set(handleEventCallback$, payload, signal);
       return okResponse();
     }
 
@@ -1286,7 +1279,7 @@ export const handleSlackInteractive$ = command(
       });
     }
     if (artifactSharing?.kind === "action") {
-      waitUntil(
+      await bestEffort(
         tapError(
           set(
             processSlackArtifactSharingAction$,
@@ -1298,6 +1291,7 @@ export const handleSlackInteractive$ = command(
           },
         ),
       );
+      signal.throwIfAborted();
       return emptyResponse();
     }
 

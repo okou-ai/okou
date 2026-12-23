@@ -9,7 +9,6 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadRoutes } from "../chat-threads";
 import { iosNotificationsRoutes } from "../ios-notifications";
 import { createBddApi, type ApiTestUserOptions } from "./helpers/api-bdd";
@@ -99,7 +98,6 @@ async function readState() {
             { authorization: `Bearer ${execution.sandboxToken}` },
             [200],
           );
-          await flushWaitUntilForTest();
         });
       }
       return { runId: sent.runId, threadId: sent.threadId, finish };
@@ -233,7 +231,6 @@ test(
       unreadCount: 1,
       removeIdentifiers: [],
     });
-    await flushWaitUntilForTest();
     const beforeArchive = apns.requests.length;
     await chat.requestSetThreadArchived(
       owned.actor,
@@ -247,7 +244,6 @@ test(
       true,
       [204],
     );
-    await flushWaitUntilForTest();
     expect(apns.requests.slice(beforeArchive)).toContainEqual(
       expect.objectContaining({
         payload: expect.objectContaining({
@@ -280,7 +276,6 @@ test(
       false,
       [204],
     );
-    await flushWaitUntilForTest();
     expect(apns.requests.slice(beforeRestore)).toContainEqual(
       expect.objectContaining({
         payload: expect.objectContaining({
@@ -487,6 +482,36 @@ test(
   },
 );
 
+test("ios-notifications-008 expires unread and badge counts after seven days without dismissing the reminder", async () => {
+  const apns = createApnsFixture(context);
+  const { member, advance } = await readState();
+  const owner = await member();
+  const phone = await registerIosPush(context, owner.actor);
+  advance();
+  await reconcile(owner, phone, [], 1);
+  const unread = await owner.completed("Review the weekly report");
+  const delivered = [receipt("weekly", unread)];
+  const boundary = now() + 7 * 24 * 60 * 60 * 1000;
+  mockNow(boundary);
+  await expect(reconcile(owner, phone, delivered, 1)).resolves.toStrictEqual({
+    unreadCount: 1,
+    badgeCount: 1,
+    removeIdentifiers: [],
+  });
+
+  mockNow(boundary + 1);
+  await expect(reconcile(owner, phone, delivered, 1)).resolves.toStrictEqual({
+    unreadCount: 0,
+    badgeCount: 0,
+    removeIdentifiers: [],
+  });
+  const beforeUnread = apns.requests.length;
+  await chat.markThreadUnread(owner.actor, unread.threadId);
+  expect(apns.requests.slice(beforeUnread).at(-1)?.payload).toMatchObject({
+    aps: { badge: 0 },
+  });
+});
+
 test(
   "chat-callbacks.bdd-076 gives each iOS device a badge from its own acknowledged notification set",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -530,7 +555,6 @@ test(
     }
     const beforeUnread = apns.requests.length;
     await chat.markThreadUnread(owner.actor, original.threadId);
-    await flushWaitUntilForTest();
     expectBadge(beforeUnread, phone.deviceToken, 0);
     expectBadge(beforeUnread, tablet.deviceToken, 1);
 
@@ -541,7 +565,6 @@ test(
 
     const beforeRead = apns.requests.length;
     await chat.markThreadRead(owner.actor, another.threadId);
-    await flushWaitUntilForTest();
     expectBadge(beforeRead, phone.deviceToken, 0);
     expectBadge(beforeRead, tablet.deviceToken, 1);
     await expect(

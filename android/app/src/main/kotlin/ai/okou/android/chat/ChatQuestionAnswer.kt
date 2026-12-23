@@ -14,9 +14,9 @@ import kotlinx.serialization.json.JsonPrimitive
 
 internal const val QuestionAnswerContextPrefix = "Okou question answer v1:\n"
 
-private val workspaceElicitationSource =
+internal val workspaceElicitationSource =
     Regex(
-        "^(?:gmail|google-(?:workspace|drive|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$",
+        "^(?:gmail|google-(?:gmail-mcp|workspace|drive|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$",
     )
 
 data class HistoryQuestionAnswerItem(
@@ -34,6 +34,8 @@ internal data class ChatQuestionAnswerLabels(
     val yes: String = "Yes",
     val no: String = "No",
     val skipped: String = "Skipped",
+    val approved: String = "I approved this request.",
+    val declined: String = "I declined this request.",
 )
 
 internal val McpElicitationPayload.isChatQuestion: Boolean
@@ -164,20 +166,11 @@ private fun formatFieldAnswers(
 ): List<String> {
     if (value == null) return emptyList()
     val entries = if (value is JsonArray) value.toList() else listOf(value)
-    val options =
-        when (kind) {
-            is ElicitationFieldKind.SingleChoice -> kind.options
-            is ElicitationFieldKind.MultipleChoice -> kind.options
-            else -> null
-        }
     return entries.map { entry ->
         when {
             entry == JsonPrimitive(true) -> labels.yes
             entry == JsonPrimitive(false) -> labels.no
-            entry is JsonPrimitive -> {
-                val raw = entry.content
-                options?.firstOrNull { it.value == raw }?.label ?: raw
-            }
+            entry is JsonPrimitive -> kind.answerLabel(entry.content)
             else -> entry.toString()
         }
     }

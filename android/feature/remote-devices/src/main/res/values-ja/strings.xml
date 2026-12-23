@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_action_allow_hour">1 時間許可する</string>
     <string name="chat_remote_access">リモートデバイスへのアクセス</string>
     <string name="chat_remote_approval_failed">アクセスを許可できませんでした。</string>
     <string name="chat_remote_allowed">アクセスを許可しました</string>
@@ -62,7 +61,6 @@
     <string name="computers_cloud_busy_notice">すべてのクラウドコンピュータが使用中です。空きができるまで新しいメッセージは待機します。</string>
     <string name="computers_cloud_active_chats">実行中のチャット</string>
     <string name="computers_cloud_no_active_chats">現在実行中のチャットはありません。</string>
-    <string name="computers_cloud_scope_hint">一部の実行はバックグラウンドタスクまたはアーカイブ済みチャットに属している場合があります。</string>
     <string name="computers_cloud_load_failed">クラウドコンピュータの状態を読み込めませんでした</string>
     <string name="computers_cloud_refresh_failed">クラウドコンピュータの状態を更新できませんでした。前回読み込んだ状態を表示しています。</string>
     <string name="computers_cloud_loading">クラウドコンピュータの状態を読み込んでいます</string>
@@ -82,11 +80,7 @@
     <string name="computers_update_manual_desktop">このコンピュータ上の Okou Desktop アプリから直接アップデートしてください。</string>
     <string name="computers_update_manual_node">このコンピュータ上で直接 Okou Node をアップデートしてください。</string>
     <string name="computers_agent_access">エージェントアクセス</string>
-    <string name="computers_policy_ask">毎回確認する</string>
     <string name="computers_policy_stop_and_ask">アクセスを停止して毎回確認する</string>
-    <string name="computers_policy_allow_always">常に許可する</string>
-    <string name="computers_policy_allow_24h">24 時間許可する</string>
-    <string name="computers_policy_allow_7d">7 日間許可する</string>
     <string name="computers_policy_allow_14d">14 日間許可する</string>
     <string name="computers_policy_allow_30d">30 日間許可する</string>
     <string name="computers_policy_active">一部のアクセスを許可</string>
@@ -94,7 +88,6 @@
     <string name="computers_policy_block">アクセスをブロック</string>
     <string name="computers_policy_stop_network">ネットワークアクセスを停止</string>
     <string name="computers_sharing">共有</string>
-    <string name="computers_sharing_only_me">自分のみ</string>
     <string name="computers_sharing_organization">ワークスペース</string>
     <string name="computers_sharing_specific_members">選択したメンバー</string>
     <string name="computers_sharing_choose_members">メンバーを選択</string>
@@ -103,13 +96,10 @@
     <string name="computers_sharing_loading_members">メンバーを読み込んでいます</string>
     <string name="computers_rename">コンピュータ名を変更</string>
     <string name="computers_rename_label">コンピュータ名</string>
-    <string name="computers_rename_required">名前を入力してください。</string>
     <string name="computers_rename_too_long">名前が長すぎます。</string>
     <string name="computers_delete">コンピュータを削除</string>
     <string name="computers_delete_title">%1$s を削除しますか？</string>
     <string name="computers_delete_body">コンピュータとそのすべての接続が完全に削除されます。</string>
-    <string name="computers_delete_confirm">削除</string>
-    <string name="computers_deleting">削除中…</string>
     <string name="computers_feedback_access_limit">より短いアクセス期間を選択してください。</string>
     <string name="computers_feedback_revocation_pending">以前のアクセスを終了中です。しばらくしてからお試しください。</string>
     <string name="computers_feedback_policy_failed">アクセスポリシーの変更を保存できませんでした。</string>
@@ -148,6 +138,7 @@
     <string name="computer_viewer_keyboard">キーボード</string>
     <string name="computer_viewer_touchpad">トラックパッド</string>
     <string name="computer_viewer_touchpad_help">スライドで移動、タップでクリック、長押しで右クリックします。</string>
+    <string name="computer_viewer_mac_touchpad_help">長押しでドラッグ、2 本指でタップして右クリック、3 本指で左右にスワイプしてデスクトップを切り替えます。</string>
     <string name="computers_empty_detail">デスクトップの表示やターミナルの利用、エージェントによるコンピュータの操作ができます。</string>
     <string name="computers_no_connection">接続なし</string>
     <string name="computers_status_unavailable">状態を取得できません</string>

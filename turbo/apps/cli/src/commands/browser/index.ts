@@ -35,6 +35,7 @@ import {
   internalChromeCommand,
   type ChromeOptions,
 } from "./chrome";
+import { chromePluginCommand } from "./chrome-plugin";
 import { launchBrowserBridge } from "./bridge";
 import { captureBrowserInputTargets } from "./browser-user-action-capture";
 import { BrowserInputRequestError } from "./browser-input-request-error";
@@ -430,13 +431,17 @@ const useCommand = new Command()
     "--new-tab",
     "Open a background tab in the selected profile (default on Mac)",
   )
+  .option(
+    "--title <title>",
+    "Short, non-sensitive task name for a new Chrome tab group. Omit the Okou prefix.",
+  )
   .option("--json", "Print machine-readable output without connection secrets")
   .addHelpText(
     "after",
     `\nNotes:
   - Default to Cloud Browser. Only for an explicitly selected computer, use browser profiles --connection-id <id> --json, then --connection-id and --profile-id together. Never fall back on failure.
   - For multiple profiles, attach each independently and use its returned agentBrowserSession. Never use an alias alone to verify an account. To operate an existing tab, choose a unique target with browser tabs or ask the user to pick it in the extension.
-  - On Mac, keep secrets out of commands. Leave private input to the user. Release the session on takeover or completion. The following lease and shared window instructions apply only to Cloud Browser.
+  - On Mac, use agent-browser --session <returned session> for page operations, including screenshot. Start with snapshot -i and verify effects. Never replay an uncertain write. Keep secrets out of commands. Leave private input to the user. Release the session on takeover or completion. The following lease and shared window instructions apply only to Cloud Browser.
   - The browser outlives this run; the user can keep working in it from the viewer link
   - Okou reclaims it after ${BROWSER_IDLE_LEASE_MINUTES} idle minutes
   - \`okou browser use\` restores a reclaimed browser's login profile and reopens saved tab URLs when possible
@@ -457,6 +462,7 @@ const useCommand = new Command()
         options.connectionId !== undefined ||
         options.profileId !== undefined ||
         options.tab !== undefined ||
+        options.title !== undefined ||
         options.newTab
       ) {
         await attachChrome(options, connectAgentBrowser);
@@ -721,6 +727,7 @@ export const browserCommand = new Command()
   .addCommand(useCommand)
   .addCommand(profilesCommand)
   .addCommand(chromeTabsCommand)
+  .addCommand(chromePluginCommand, { hidden: true })
   .addCommand(internalChromeCommand, { hidden: true })
   .addCommand(restartCommand)
   .addCommand(leaseCommand)
@@ -734,12 +741,15 @@ export const browserCommand = new Command()
     "after",
     `
 Examples:
+  Manage Mac Chrome profile: agent-browser plugin run okou help
+  Attach a Mac Chrome tab:   okou browser use --help
   Attach or resume:          okou browser use
   Inspect existing tabs:     okou browser tab list
   Select an existing tab:    okou browser tab select t2
   Operate the selected tab:  agent-browser --session ${DEFAULT_AGENT_BROWSER_SESSION} snapshot -i
 
 Notes:
+  - Chrome profile operations use the selected Mac's Desktop Computer Control grant. Start with agent-browser plugin run okou help.
   - Chats use a shared Browser profile: cookies and localStorage span chats, but windows are separate. Prefer an existing suitable tab. Keep tabs with unsaved work.
   - Before attaching read okou browser use --help. Tab IDs expire. Confirm the intended page from non-sensitive evidence before acting.
   - For user-held values read okou browser input-request --help before requesting input. Keep credentials and codes out of chat and commands. Use agent-browser for ordinary values.

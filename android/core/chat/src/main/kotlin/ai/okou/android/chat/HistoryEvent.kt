@@ -1,12 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.OkouJson
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.nio.charset.CodingErrorAction
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -15,12 +15,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-
-private val historyJson = Json {
-    ignoreUnknownKeys = true
-    explicitNulls = true
-    encodeDefaults = false
-}
 
 @Serializable
 private enum class HistoryEventType {
@@ -119,7 +113,7 @@ private constructor(
 
     companion object {
         fun decode(wire: JsonObject): HistoryEvent {
-            val facts = historyJson.decodeFromJsonElement<HistoryEventFacts>(wire)
+            val facts = OkouJson.decodeFromJsonElement<HistoryEventFacts>(wire)
             val payload =
                 when (facts.eventType) {
                     HistoryEventType.InputPrompt,
@@ -138,7 +132,7 @@ private constructor(
                     HistoryEventType.OutputError,
                     HistoryEventType.RunCompleted ->
                         payload?.let {
-                            historyJson.decodeFromJsonElement<HistoryContent>(it).content
+                            OkouJson.decodeFromJsonElement<HistoryContent>(it).content
                         }
                     else -> null
                 }
@@ -152,7 +146,7 @@ private constructor(
                 }
             val outputError =
                 if (facts.eventType == HistoryEventType.OutputError)
-                    payload?.let { historyJson.decodeFromJsonElement<HistoryError>(it).error }
+                    payload?.let { OkouJson.decodeFromJsonElement<HistoryError>(it).error }
                 else null
             return HistoryEvent(
                 wire,
@@ -161,13 +155,13 @@ private constructor(
                 userMessage,
                 outputError,
                 if (facts.eventType == HistoryEventType.RunFailed)
-                    historyJson.decodeFromJsonElement<HistoryRunFailure>(wire).failureReason
+                    OkouJson.decodeFromJsonElement<HistoryRunFailure>(wire).failureReason
                 else null,
             )
         }
 
         fun decode(text: String): HistoryEvent =
-            decode(historyJson.parseToJsonElement(text).jsonObject)
+            decode(OkouJson.parseToJsonElement(text).jsonObject)
     }
 }
 

@@ -1,10 +1,14 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.advance
 import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.runWithManualClock
+import ai.okou.android.tag
+import ai.okou.android.testConfirmedChat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -46,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -61,8 +66,11 @@ import org.robolectric.annotation.GraphicsMode
  * edge and 184 dp from the end edge.
  */
 private const val START_OPEN = 64f
+
 private const val END_OPEN = 128f
+
 private const val START_FULL = 150f
+
 private const val END_FULL = 184f
 
 @RunWith(RobolectricTestRunner::class)
@@ -71,8 +79,8 @@ private const val END_FULL = 184f
     qualifiers = "en-rUS-w400dp-h800dp-mdpi",
     application = TestOkouApplication::class,
 )
-class ChatRowSwipeTest {
-    @get:Rule val compose = createComposeRule()
+internal class ChatRowSwipeTest : ComposeRuleFixture {
+    @get:Rule override val compose = createComposeRule()
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -423,40 +431,23 @@ class ChatRowSwipeTest {
         assertEquals(resting, second.getUnclippedBoundsInRoot().left)
     }
 
+    @Test
     fun chatSwipeTransitionSlidesStartActionOutInLogicalEndDirection() {
         val direction = mutableStateOf(LayoutDirection.Ltr)
         val transition = mutableStateOf<ChatSwipeTransition?>(null)
-        compose.setContent {
+        setSwipeRow(
+            themed = false,
+            foregroundTag = "swipe_foreground",
+            activeSwipe = { transition.value },
+        ) { content ->
             CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
                 val active = transition.value
                 LaunchedEffect(active) { active?.settle(exit = true, keepAction = false) {} }
-                Box(Modifier.width(300.dp).testTag("swipe")) {
-                    ChatRowSwipe(
-                        readAction = ChatRowAction.MarkRead,
-                        archiveAction = ChatRowAction.Archive,
-                        performAction = {},
-                        activeSwipe = active,
-                    ) { modifier ->
-                        Box(modifier.fillMaxWidth().height(56.dp).testTag("swipe_foreground"))
-                    }
-                }
+                content()
             }
         }
-        val foreground = compose.onNodeWithTag("swipe_foreground")
-        val thread =
-            ConfirmedChat(
-                id = "chat-1",
-                projectId = null,
-                title = "Chat",
-                createdAt = "2026-12-06T00:00:00.000Z",
-                updatedAt = "2026-12-06T00:00:00.000Z",
-                sortAt = "2026-12-06T00:00:00.000Z",
-                pinnedAt = null,
-                archived = false,
-                muted = false,
-                renamedAt = null,
-                pinOrder = null,
-            )
+        val foreground = tag("swipe_foreground")
+        val thread = testConfirmedChat(id = "chat-1", sortAt = "2026-12-06T00:00:00.000Z")
         for (layout in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle {
                 transition.value = null
@@ -476,9 +467,9 @@ class ChatRowSwipeTest {
                         )
                 }
                 compose.waitForIdle()
-                compose.mainClock.advanceTimeBy(32)
+                advance(32)
                 val releaseLeft = foreground.getUnclippedBoundsInRoot().left
-                compose.mainClock.advanceTimeBy(80)
+                advance(80)
                 val midLeft = foreground.getUnclippedBoundsInRoot().left
                 if (layout == LayoutDirection.Ltr) {
                     assertTrue(
@@ -566,6 +557,7 @@ class ChatRowSwipeTest {
         foregroundTag: String? = null,
         onAction: (ChatRowAction) -> Unit = {},
         onClick: (() -> Unit)? = null,
+        activeSwipe: () -> ChatSwipeTransition? = { null },
         wrap: @Composable (@Composable () -> Unit) -> Unit = { it() },
     ): SemanticsNodeInteraction {
         compose.setContent {
@@ -577,7 +569,13 @@ class ChatRowSwipeTest {
                         .let { if (surfaceBackground) it.background(bg) else it }
                         .testTag("swipe"),
                 ) {
-                    ChatRowSwipe(start, end, onAction, deleteAction = delete) { modifier ->
+                    ChatRowSwipe(
+                        start,
+                        end,
+                        onAction,
+                        activeSwipe = activeSwipe(),
+                        deleteAction = delete,
+                    ) { modifier ->
                         Box(
                             modifier
                                 .fillMaxWidth()

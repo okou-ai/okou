@@ -6,15 +6,15 @@ Choose one data pattern per operation and scope requests, results, and timers
 to the signed-in account, workspace, and target object or query. Apply results
 only while that scope remains current and authorized.
 
-| Pattern                                        | Scope and examples                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Persistent cache, sync, and optimistic changes | Chat list and history, conversation resources, composer workflow candidates, preferences, accounts, subscriptions, credits, and quotas. Confirmed content and confirmed empty states survive process restart.                                                                                                                                                                                                                                                                                                                              |
-| Ten-minute memory cache and confirmed updates  | [Catalog and settings memory cache](#catalog-memory-cache): [Personal instructions](../features/settings.md#personal-instructions), [Model usage](../features/models-and-usage.md#model-usage), [Credit usage](../features/models-and-usage.md#credit-usage), administrator workspace member directories and member balances, workspace artifacts, workflows, automations, connectors, connector firewall rules, [Computers](../features/computers.md) directory and cloud concurrency, Data tools categories, and debug Feature switches. |
-| Process-memory cache by event or run           | [Conversation follow-ups](../features/conversation.md#completion-and-follow-ups) (latest eligible result per chat) and settled [Credit usage](../features/conversation.md#credit-usage) (bounded per chat and run, refreshed on usage updates/resync and cleared on access loss).                                                                                                                                                                                                                                                          |
-| Bundled offline asset in process memory        | [Open source licenses](../features/settings.md#open-source-licenses) loaded from the installed app on first entry and kept in memory independent of workspace or network state.                                                                                                                                                                                                                                                                                                                                                            |
-| On-demand query                                | [Workspace search](../features/workspace-search.md) and [Find messages](../features/conversation.md#find-messages). Retain usable results for the same query and report partial source failures.                                                                                                                                                                                                                                                                                                                                           |
-| One operation with bounded retry               | Previews, link/access reads and changes, export preparation, and mounted [conversation action cards](../features/conversation-cards.md#conversation-action-cards), [Cloud Browser previews](../features/conversation-cards.md#cloud-browser-session-preview), and [Mail draft review](../features/mail-review.md).                                                                                                                                                                                                                         |
-| Local view state                               | Filters, expanded Projects, scroll and reading positions (scoped by account/workspace). Read markers are synchronized server business data.                                                                                                                                                                                                                                                                                                                                                                                                |
+| Pattern                                        | Criteria and representative surfaces                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Persistent cache, sync, and optimistic changes | Primary workspace navigation, messages, and member configuration whose confirmed content and confirmed empty states must survive process restart (chats, Projects, history, resources, preferences, accounts, balances, quotas).                                                                         |
+| Ten-minute memory cache and confirmed updates  | [Catalog and settings memory cache](#catalog-memory-cache) for workspace catalogs, analytics, permissions, automations, and secondary panels that refresh silently while fresh and reload cold after expiry (declared per feature chapter).                                                              |
+| Process-memory cache by event or run           | Derived per-turn conversation metadata such as [follow-ups](../features/conversation.md#completion-and-follow-ups) and settled [Credit usage](../features/conversation.md#credit-usage), refreshed on resync and cleared on access loss.                                                                 |
+| Bundled offline asset in process memory        | Static app-bundled data such as [Open source licenses](../features/settings.md#open-source-licenses), loaded on first entry independent of workspace or network state.                                                                                                                                   |
+| On-demand query                                | Interactive search queries ([Workspace search](../features/workspace-search.md), [Find messages](../features/conversation.md#find-messages)) retaining usable results for the same query and reporting partial failures.                                                                                 |
+| One operation with bounded retry               | Single-item previews, link/access checks, exports, and mounted [conversation action cards](../features/conversation-cards.md#conversation-action-cards), [Cloud Browser previews](../features/conversation-cards.md#cloud-browser-session-preview), and [Mail draft review](../features/mail-review.md). |
+| Local view state                               | Filters, expanded Projects, scroll and reading positions (scoped by account/workspace). Read markers are synchronized server business data.                                                                                                                                                              |
 
 - **Cache-first display and revocation:** Display matching persisted data
   immediately once account and workspace are identified; confirmed empty states
@@ -35,12 +35,9 @@ only while that scope remains current and authorized.
 
 ## Catalog memory cache
 
-Scope each ten-minute memory cache (Personal instructions, Model usage, Credit
-usage, administrator workspace member directories and member balances,
-workspace artifacts, workflows, workflow detail, automations, connectors,
-connector account detail, firewall permission catalogs and grants, Computers
-directory and cloud concurrency, Data tools categories, and debug Feature switches) by account, workspace, and read range.
-Measure its ten-minute lifetime from the last successful read or confirmed
+Feature chapters that opt into the ten-minute memory cache scope each snapshot
+by account, workspace, and read range (such as query, tab, or time zone), and
+measure its ten-minute lifetime from the last successful read or confirmed
 write:
 
 - On entry with a valid snapshot, display it immediately and refresh silently
@@ -70,24 +67,41 @@ the operation remains valid, the failure is recoverable, and replay is safe:
   to sign-in (expired session), access recovery (workspace/chat/resource
   denial), or account reauthorization.
 
-Standard reads recover through automatic business triggers and show **no manual
-retry button**. Manual retry actions are explicitly limited to:
+Standard app, catalog, list, detail, and conversation action-card reads recover
+through automatic business triggers (entry, foreground return, realtime resync)
+and show **no manual retry button**. Manual retry exceptions for standard app
+operations are explicitly limited to:
 
 1. Eligible [attachment uploads](../features/composer.md#attachments),
 2. [Rejected sends in an existing chat](../features/composer.md#send-and-queue),
-3. [App update checks and downloads](../features/app-updates.md#check-and-download-states),
+3. [App update checks and
+   downloads](../features/app-updates.md#check-and-download-states),
 4. [Gmail draft read timeouts](../features/mail-review.md#gmail-read-timeouts).
+
+This restriction does not apply to **interactive external sessions and explicit
+user-initiated restarts** that intentionally do not reconnect or poll in the
+background: live remote-host tunnels and streams ([Remote
+sessions](../features/remote-sessions.md#recovery-and-back), [System
+usage](../features/computers.md#new-chat-and-system-usage)), [authenticated
+in-app
+WebView](layout-and-navigation.md#authenticated-first-party-in-app-webview) page
+reloads, expired provider sign-in restarts ([Model
+accounts](../features/models.md#subscriptions-and-limits)), and explicit setup
+checks ([Connect a computer](../features/computers.md#connect-a-computer)).
 
 Forms reuse `Save` whenever edits are submittable. A bounded manual **status
 check** (`Check status` / `Check original reset`) is allowed only where a
 feature reconciles an irreversible, credit-consuming, or server-in-progress
-write while keeping new submissions locked: [Mail draft review](../features/mail-review.md),
-server-reported `Applying` [Cloud Browser input requests](../features/conversation-cards.md#cloud-browser-input-requests),
-and Codex usage resets ([failed-reply recovery](../features/conversation.md#failed-replies-and-recovery)
-or [inline reset cards](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets)).
+write while keeping new submissions locked: [Mail draft
+review](../features/mail-review.md), server-reported `Applying` [Cloud Browser
+input requests](../features/conversation-cards.md#cloud-browser-input-requests),
+and Codex usage resets ([failed-reply
+recovery](../features/conversation.md#failed-replies-and-recovery) or [inline
+reset
+cards](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets)).
 [For You custom directions](../features/for-you.md#directions-and-send-outcomes)
-use shared ongoing backoff while unresolved and restore editing + `Send` with
-an actionless Snackbar on definitive failure.
+use shared ongoing backoff while unresolved and restore editing + `Send` with an
+actionless Snackbar on definitive failure.
 
 ## Content reads
 
@@ -101,13 +115,13 @@ an actionless Snackbar on definitive failure.
 
 ### Full-screen media skeletons
 
-The [image](../features/artifacts-and-viewers.md#image-viewer),
-[video](../features/artifacts-and-viewers.md#video-and-audio-playback),
-[PDF](../features/artifacts-and-viewers.md#pdf-viewer), and
-[presentation](../features/artifacts-and-viewers.md#presentation-viewer)
-viewers shimmer with the rest of the app: the active page's placeholder carries
-the shared shimmer below, with no visible text. With animations off, it also
-centers `Loading image…`, `Loading video…`, `Loading PDF…`, or `Loading preview…`
+The [image](../features/media-viewers.md#image-viewer),
+[video](../features/media-viewers.md#video-and-audio-playback),
+[PDF](../features/media-viewers.md#pdf-viewer), and
+[presentation](../features/media-viewers.md#presentation-viewer) viewers shimmer
+with the rest of the app: the active page's placeholder carries the shared
+shimmer below, with no visible text. With animations off, it also centers
+`Loading image…`, `Loading video…`, `Loading PDF…`, or `Loading preview…`
 (`bodyMedium` `OnSurface`, `8dp` padding, expanding up to `260dp` width if
 needed). Announce the active label politely once at `250ms` on entry or pager
 settle. Adjacent pager placeholders stay static and silent.
@@ -164,15 +178,15 @@ Both are drawn as iOS `OkouEmptyState`, as quiet as the Web's load error:
 | ------- | --------------------------------------------------------------------------------------------- | ----------------------------------- |
 | Mark    | A `24dp` muted glyph (`search` by default) on a `52dp` `FillHover` circle; decorative         | The same mark with `update`         |
 | Text    | `17sp` Medium `OnSurface` title, optional `15sp` `OnSurfaceVariant` description, `16dp` apart | `Couldn’t load` title; never red    |
-| Actions | At most one or two compact outline buttons, `16dp` below the text                             | `Try again`, `16dp` below the title |
+| Actions | At most one or two compact tonal buttons, `16dp` below the text                             | `Try again`, `16dp` below the title |
 | Width   | At most `300dp` wide inside `24dp` of padding                                                 | Same                                |
 
-Where the region has no room for the mark, the text stands alone at the
-leading edge, as iOS's empty list rows. Use full empty states for chat
-filters, completed search/Find, tool directories, empty existing chats, wholly
-empty resources, and wholly unconnected model accounts; use local text states for empty Projects, single
-resource sections, workflow detail tabs, candidate lists, queues, or a single
-connector's accounts.
+Where the region has no room for the mark, the text stands alone at the leading
+edge, as iOS's empty list rows. Use full empty states for chat filters,
+completed search/Find, tool directories, empty existing chats, wholly empty
+resources, and wholly unconnected model accounts; use local text states for
+empty Projects, single resource sections, workflow detail tabs, candidate lists,
+queues, or a single connector's accounts.
 
 ## Editing and saving
 
@@ -192,7 +206,8 @@ connector's accounts.
   Failure keeps edits and restores `Save` eligibility.
 - Use the field's supporting-text slot for single-field errors, or a
   `bodyMedium` status row `8dp` above actions for multi-field/fieldless actions
-  (`OnSurfaceVariant` for reconciliation, `Error` for confirmed failure).
+  (`OnSurfaceVariant` for reconciliation and temporary read/check failures,
+  `Error` for confirmed write failures).
 
 ## Write results and reconciliation
 
@@ -207,33 +222,32 @@ Bounded write retries require a recoverable failure, authorized target,
 remaining budget, and either known non-execution or one of these documented
 safe-reconciliation exceptions:
 
-| Exception                                                                                                                                                                                                                                                    | Reconciliation contract                                                                                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| [Send in an existing chat](../features/composer.md#send-and-queue)                                                                                                                                                                                           | Original message receipt/deduplication or confirmed non-execution.                                                                 |
-| [Project creation and Create and move](../features/inbox.md#project-management)                                                                                                                                                                              | Original Project identity to confirm creation without duplicates.                                                                  |
-| [First send in a new chat](../features/composer.md#first-send-confirmation)                                                                                                                                                                                  | Original chat, message, and optional new Project submission while preserving newer follow-up drafts.                               |
-| [Conversation sharing](../features/sharing.md#conversation-sharing)                                                                                                                                                                                          | Original share identity, message selection, and visibility scope.                                                                  |
-| Codex usage reset ([recovery](../features/conversation.md#failed-replies-and-recovery), [inline card](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets), [accounts](../features/models-and-usage.md#subscriptions-and-limits)) | Original idempotency key for the same account so retries consume at most one reset allowance.                                      |
-| [Connector authorization](../features/connectors.md#authorization)                                                                                                                                                                                           | Original OAuth or device-code attempt and confirmed account receipt.                                                               |
-| [Cloud Browser input requests](../features/conversation-cards.md#cloud-browser-input-requests)                                                                                                                                                               | Keep `Check status` while server-reported `Applying` continues.                                                                    |
-| [Mail draft send and delete](../features/mail-review.md)                                                                                                                                                                                                     | Reconcile with `Check status` while Send/Delete remain locked; confirm Outlook deletes via post-delete readback.                   |
-| [For You custom directions](../features/for-you.md#directions-and-send-outcomes)                                                                                                                                                                             | Reconcile original destination/message under ongoing backoff while locked; resend only while identifiers still prevent duplicates. |
+| Exception                                                                                                                                                                                                                                          | Reconciliation contract                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| [Send in an existing chat](../features/composer.md#send-and-queue)                                                                                                                                                                                 | Original message receipt/deduplication or confirmed non-execution.                                                                 |
+| [Project creation and Create and move](../features/inbox.md#project-management)                                                                                                                                                                    | Original Project identity to confirm creation without duplicates.                                                                  |
+| [First send in a new chat](../features/composer.md#first-send-confirmation)                                                                                                                                                                        | Original chat, message, and optional new Project submission while preserving newer follow-up drafts.                               |
+| [Conversation sharing](../features/sharing.md#conversation-sharing)                                                                                                                                                                                | Original share identity, message selection, and visibility scope.                                                                  |
+| Codex usage reset ([recovery](../features/conversation.md#failed-replies-and-recovery), [inline card](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets), [accounts](../features/models.md#subscriptions-and-limits)) | Original idempotency key for the same account so retries consume at most one reset allowance.                                      |
+| [Connector authorization](../features/connectors.md#authorization)                                                                                                                                                                                 | Original OAuth or device-code attempt and confirmed account receipt.                                                               |
+| [Cloud Browser input requests](../features/conversation-cards.md#cloud-browser-input-requests)                                                                                                                                                     | Keep `Check status` while server-reported `Applying` continues.                                                                    |
+| [Mail draft send and delete](../features/mail-review.md)                                                                                                                                                                                           | Reconcile with `Check status` while Send/Delete remain locked; confirm Outlook deletes via post-delete readback.                   |
+| [For You custom directions](../features/for-you.md#directions-and-send-outcomes)                                                                                                                                                                   | Reconcile original destination/message under ongoing backoff while locked; resend only while identifiers still prevent duplicates. |
 
-Ordinary [conversation action cards](../features/conversation-cards.md#conversation-action-cards)
-use deterministic event IDs for safe user-initiated retry without background
-polling or automatic post-failure follow-up retries.
+Ordinary [conversation action
+cards](../features/conversation-cards.md#conversation-action-cards) use
+deterministic event IDs for safe user-initiated retry without background polling
+or automatic post-failure follow-up retries.
 
 ## Snackbar and Undo
 
-Use a Material 3 Snackbar host restyled as the iOS feedback card: a
-page-colored `SurfaceContainerLowest` card with `OnSurface` content, a `0.5dp`
-`OutlineVariant` hairline, and `20dp` corners, flat, its hairline alone
-separating it from the page (`5s` default
-duration extended by accessibility timeout; a Snackbar with Dismiss stays until
-dismissed). Use it only for: (1) a confirmed Undo opportunity,
-(2) an otherwise invisible result lacking system feedback, or (3) a transient
-failure specified by the feature. Leave visible outcomes, drafts, Project
-expansion, auto-read, and queue delivery silent.
+Use a Material 3 Snackbar host restyled as the iOS feedback card: a flat
+`FloatingControl` card with `OnSurface` content, `20dp` corners and no line
+(`5s` default duration extended by accessibility timeout; a Snackbar with
+Dismiss stays until dismissed). Use it only for: (1) a confirmed Undo
+opportunity, (2) an otherwise invisible result lacking system feedback, or (3) a
+transient failure specified by the feature. Leave visible outcomes, drafts,
+Project expansion, auto-read, and queue delivery silent.
 
 - **Queueing and placement:** Show one Snackbar per originating pane, queuing
   confirmed errors first, then the newest still-valid Undo (pausing and

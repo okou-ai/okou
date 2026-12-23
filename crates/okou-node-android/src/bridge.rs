@@ -12,7 +12,10 @@ use jni::{Env, JValue, errors::Result as JniResult, jni_sig, jni_str, objects::J
 use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
 
-use crate::transport::{Resource, Result, Stream, Viewer};
+use crate::{
+    host::{HostHandle, HostIdentity},
+    transport::{Resource, Result, Stream, Viewer},
+};
 
 static RUNTIME: LazyLock<std::io::Result<Runtime>> = LazyLock::new(|| {
     tokio::runtime::Builder::new_multi_thread()
@@ -46,9 +49,47 @@ pub fn stream(id: i64) -> Result<Arc<Stream>> {
     }
 }
 
+pub fn take_host_identity(id: i64) -> Result<HostIdentity> {
+    let mut state = registry();
+    if !matches!(state.resources.get(&id), Some(Resource::HostIdentity(_))) {
+        return Err("Missing host identity".into());
+    }
+    match state.resources.remove(&id) {
+        Some(Resource::HostIdentity(identity)) => Ok(*identity),
+        _ => Err("Missing host identity".into()),
+    }
+}
+
+pub fn host(id: i64) -> Result<Arc<HostHandle>> {
+    match registry().resources.get(&id) {
+        Some(Resource::Host(h)) => Ok(h.clone()),
+        _ => Err("Closed host".into()),
+    }
+}
+
+pub fn reply_host(id: i64, reply_id: i64, payload: Option<&[u8]>) {
+    if let Ok(handle) = host(id) {
+        handle.reply(reply_id, payload);
+    }
+}
+
 pub fn network_change(id: i64) {
-    if let (Ok(viewer), Ok(runtime)) = (viewer(id), RUNTIME.as_ref()) {
-        runtime.spawn(async move { viewer.endpoint.network_change().await });
+    let resource = {
+        let state = registry();
+        match state.resources.get(&id) {
+            Some(Resource::Viewer(v)) => Some(Ok(v.clone())),
+            Some(Resource::Host(h)) => Some(Err(h.clone())),
+            _ => None,
+        }
+    };
+    match resource {
+        Some(Ok(viewer)) => {
+            if let Ok(runtime) = RUNTIME.as_ref() {
+                runtime.spawn(async move { viewer.endpoint.network_change().await });
+            }
+        }
+        Some(Err(host)) => host.network_change(),
+        None => {}
     }
 }
 

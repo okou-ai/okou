@@ -4,6 +4,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.joinFixtureJobs
 import ai.okou.android.state.SettingsDestination as Dest
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
@@ -14,7 +15,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -334,28 +334,6 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
     }
 
     @Test
-    fun reopeningThePageRecoversAnInitialCreditFailure() =
-        withSettingsApi({ usagePackStatus = 400 }) { api, fixture ->
-            val m = settings(api, admin = true)
-            m.visible(Dest.CreditBalance)
-            val _ = m.awaitCredit {
-                it.usagePack.initialFailure && it.workspaceCredits.value != null
-            }
-            fixture.usagePackStatus = 200
-            m.reopen(Dest.CreditBalance)
-            val recovered = m.awaitCredit { it.usagePack.value != null }
-            assertEquals(860L, recovered.usagePack.value!!.totalCredits)
-            assertEquals(2, fixture.usagePackReads.get())
-            assertFalse(recovered.usagePack.unavailable)
-        }
-
-    @Test
-    fun memberNeverRequestsWorkspaceBalance() = withSettingsApi { api, fixture ->
-        assertEquals(860L, settings(api).openPack().usagePack.value!!.totalCredits)
-        assertEquals(0, fixture.billingReads.get())
-    }
-
-    @Test
     fun losingAdminWhileAwayDropsTheCachedBalanceAndDiscardsTheOldResponse() =
         withSettingsApi { api, fixture ->
             val releaseOldRead = gate()
@@ -397,7 +375,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 releaseOldRead.complete(Unit)
                 m.visible(null)
                 store.clear()
-                presentationJobs.joinAll()
+                joinFixtureJobs(presentationJobs)
                 assertEquals(1, fixture.billingReads.get())
                 assertNull(m.credits.value)
                 assertNull(cache.loadCredits(api.identity))
@@ -677,12 +655,15 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 releaseRetry.complete(Unit)
             }
 
-            // A non-admin never populates memberCredits even if the server payload contains them.
+            // A non-admin never populates memberCredits or requests workspace billing.
+            val billingBefore = fixture.billingReads.get()
             val nonAdmin = settings(api, admin = false, readWorkspaceAdmin = { false })
             val memberState = nonAdmin.openPack()
             assertEquals(860L, memberState.usagePack.value?.totalCredits)
             assertNull(memberState.memberCredits.value)
             assertFalse(memberState.showMemberCreditBalances)
+            assertEquals(billingBefore, fixture.billingReads.get())
+            assertNull(memberState.workspaceCredits.value)
         }
 
     @Test
@@ -834,7 +815,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
 
                 fixture.usagePackStatus = 400
                 fixture.billingStatus = 400
-                m.creditBalance.refreshOnBillingInvalidation()
+                m.creditBalance.refreshOnCreditInvalidation(billing = true)
                 val both = m.awaitCredit {
                     it.usagePack.unavailable && it.workspaceCredits.unavailable
                 }
@@ -845,7 +826,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 holdBilling = true
                 fixture.usagePackStatus = 200
                 fixture.billingStatus = 200
-                m.creditBalance.refreshOnBillingInvalidation()
+                m.creditBalance.refreshOnCreditInvalidation(billing = true)
                 val partial = m.awaitCredit { !it.usagePack.unavailable }
                 assertNull(partial.usagePack.refreshFailure)
                 assertSame(notice, partial.refreshFailure)

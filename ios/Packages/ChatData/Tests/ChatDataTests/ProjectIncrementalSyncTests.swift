@@ -8,6 +8,41 @@ import XCTest
 
 @MainActor
 final class ProjectIncrementalSyncTests: XCTestCase {
+  func testProjectFolderSurvivesRenameAndReorderBeforeFileSearch() async throws {
+    let fixture = ChatHTTPFixture.api { request in
+      switch request.url?.path {
+      case "/api/projects/snapshot" where request.httpMethod == "GET":
+        return projectBaseline()
+      case "/api/projects/events":
+        guard try listEventsCursor(request, path: "/api/projects/events") == 1 else {
+          throw URLError(.unsupportedURL)
+        }
+        return projectPage([
+          """
+          {"id":"\(projectID(2))","seqId":2,"projectId":"\(projectID(102))","kind":"created",
+          "name":"Notes","connectionId":"\(projectID(8))","path":"/work/src","createdAt":"2026-11-13T01:00:00Z"}
+          """,
+          projectEvent(3, project: 2, name: "Code"),
+          """
+          {"id":"\(projectID(4))","seqId":4,"projectId":"\(projectID(102))","kind":"sort_updated",
+          "name":null,"sortOrder":"a1","createdAt":"2026-11-13T02:00:00Z"}
+          """
+        ])
+      case "/api/node-tunnel/v3/connect" where request.httpMethod == "POST":
+        XCTAssertEqual(request.url?.query, "service=control")
+        let fields = try JSONDecoder().decode(MessageJSON.self, from: chatRequestBody(request))
+        XCTAssertEqual(fields["connectionId"]?.string, projectID(8))
+        return ChatHTTPResponse(body: #"{"ticket":"test-control"}"#)
+      default: throw URLError(.unsupportedURL)
+      }
+    }
+    let projects = try await ChatSync(client: fixture.client).projectList()
+    let project = try XCTUnwrap(projects.first { $0.name == "Code" })
+    XCTAssertEqual(project.path, "/work/src")
+    let response = try await ChatRemoteDevices(client: fixture.client).openProjectFiles(project)
+    XCTAssertEqual(response, Data(#"{"ticket":"test-control"}"#.utf8))
+  }
+
   func testSnapshotArchiveUsesCredentialFreeTransportAndChecksItsFrontier() async throws {
     let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
@@ -47,7 +82,8 @@ final class ProjectIncrementalSyncTests: XCTestCase {
         let cursor = try listEventsCursor(request, path: "/api/projects/events")
         reads.withLock { $0.append("events since \(cursor)") }
         if expired.withLock({ $0 }), cursor == 1 {
-          return ChatHTTPResponse(status: 410, body: #"{"error":{"message":"Snapshot required"}}"#)
+          return ChatHTTPResponse(
+            status: 410, errorCode: "PROJECT_EVENTS_EXPIRED", message: "Snapshot required")
         }
         return projectPage(cursor == 5 ? [projectEvent(6, name: "Recovered")] : [])
       default: throw URLError(.unsupportedURL)
@@ -87,7 +123,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
         reads.withLock { $0.append("events since \(cursor)") }
         let current = phase.withLock { $0 }
         if cursor == 2, current == 1 {
-          return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Try again"}}"#)
+          return ChatHTTPResponse(status: 409, errorCode: "CONFLICT", message: "Try again")
         }
         let events = [
           projectEvent(2, name: "Renamed"),
@@ -106,7 +142,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
     do {
       _ = try await first.projectList()
       XCTFail("A failed page must remain a failed read")
-    } catch let error as APIClientError { XCTAssertEqual(error.statusCode, 503) }
+    } catch let error as APIClientError { XCTAssertEqual(error.statusCode, 409) }
     phase.withLock { $0 = 2 }
     reads.withLock { $0.removeAll() }
     let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))

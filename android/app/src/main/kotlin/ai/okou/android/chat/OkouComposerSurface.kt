@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.designsystem.components.actions.OkouFloatingControlDefaults
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
@@ -20,10 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -63,9 +59,6 @@ internal object OkouComposerSurfaceDefaults {
     val CompactRadius: Dp
         get() = OkouControl.composerCompactHeight / 2
 
-    val EdgeWidth: Dp
-        get() = OkouFloatingControlDefaults.EdgeWidth
-
     /** The open corner radius less half a target: where the open toolbar's targets sit. */
     val openToolbarInset: Dp
         get() = OpenRadius - OkouControl.minimumTarget / 2
@@ -88,12 +81,11 @@ internal object OkouComposerSurfaceDefaults {
 }
 
 /**
- * The composer surface's fill, edge and clip, read in the draw phase so opening and folding never
+ * The composer surface's fill and clip, read in the draw phase so opening and folding never
  * recompose the editor inside it.
  */
 internal fun Modifier.okouComposerSurface(
     expansion: () -> Float,
-    edge: Color,
     fill: Color,
 ): Modifier = graphicsLayer {
     shape = OkouComposerSurfaceDefaults.shape(expansion())
@@ -103,15 +95,6 @@ internal fun Modifier.okouComposerSurface(
         val radius = OkouComposerSurfaceDefaults.radius(expansion()).toPx()
         drawRoundRect(fill, cornerRadius = CornerRadius(radius))
         drawContent()
-        val stroke = OkouComposerSurfaceDefaults.EdgeWidth.toPx()
-        val half = stroke / 2f
-        drawRoundRect(
-            edge,
-            topLeft = Offset(half, half),
-            size = Size(size.width - stroke, size.height - stroke),
-            cornerRadius = CornerRadius((radius - half).coerceAtLeast(0f)),
-            style = Stroke(stroke),
-        )
     }
 
 /**
@@ -311,7 +294,7 @@ internal fun OkouComposerSurfaceLayout(
     }
 }
 
-/** The complete surface with its own fill and edge, as the catalog and simple hosts use it. */
+/** The complete surface with its own fill, as the catalog and simple hosts use it. */
 @Composable
 internal fun OkouComposerSurface(
     expanded: Boolean,
@@ -330,8 +313,7 @@ internal fun OkouComposerSurface(
         modifier =
             modifier.okouComposerSurface(
                 expansion = { expansion.value },
-                edge = okou.floatingControlEdge,
-                fill = okou.floatingControl,
+                fill = okou.composerFill,
             ),
         leading = leading,
         trailing = trailing,

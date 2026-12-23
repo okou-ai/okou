@@ -10,7 +10,6 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,7 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 /**
  * iOS `OkouCatalogConnectorsPage`: the directory's category chips over its cards, one to add and
  * one already connected, built from the components the connector directory uses. The cards are
- * flat: `card` with a hairline edge, no shadow.
+ * flat: `cardFill` with no edge or shadow.
  */
 @Composable
 internal fun CatalogConnectors() {
@@ -68,8 +67,7 @@ private fun ConnectorCard(added: Boolean) {
     val shape = RoundedCornerShape(OkouRadius.card)
     Row(
         Modifier.fillMaxWidth()
-            .background(tokens.card, shape)
-            .border(OkouSpace.hairline, tokens.border, shape)
+            .background(LocalOkouColors.current.cardFill, shape)
             .padding(start = OkouSpace.lg, end = OkouSpace.six)
             .padding(vertical = OkouSpace.md)
             .semantics(mergeDescendants = true) {},

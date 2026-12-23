@@ -33,7 +33,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -140,7 +139,6 @@ describe("chat-thread-queue-pick", () => {
       data: { id: actor.orgId, created_by: actor.userId, created_at: now() },
     });
     await accept(webhookClerkClient.post({ body: "{}" }), [200]);
-    await flushWaitUntilForTest();
   }
 
   async function listEventsFast(
@@ -210,7 +208,6 @@ describe("chat-thread-queue-pick", () => {
       restoreRuntime?.();
       context.mocks.ably.publish.mockResolvedValue(undefined);
       const result = await settleIncludingAbort(async () => {
-        await flushWaitUntilForTest();
         for (const task of beforeRunCleanup) {
           await task();
         }
@@ -236,7 +233,6 @@ describe("chat-thread-queue-pick", () => {
         for (const [runId, sandboxToken] of trackedRuns) {
           await stopTrackedRun(runId, sandboxToken);
         }
-        await flushWaitUntilForTest();
         if (runnerGroup) {
           for (const dispatch of runsApi.unobservedDispatches(runnerGroup)) {
             const extraRunId = dispatch.executionContext.runId;
@@ -246,7 +242,6 @@ describe("chat-thread-queue-pick", () => {
               dispatch.executionContext.sandboxToken,
             );
           }
-          await flushWaitUntilForTest();
         }
       });
       restoreBaseline();
@@ -272,7 +267,6 @@ describe("chat-thread-queue-pick", () => {
         readonly clientEventId?: string;
       }): Promise<{ readonly runId: string; readonly threadId: string }> {
         const sent = await sendPromptFast(actor, body);
-        await flushWaitUntilForTest();
         const events = await listEventsFast(actor, sent.threadId);
         const runId = userMessages(events).find((message) => {
           return (
@@ -301,7 +295,6 @@ describe("chat-thread-queue-pick", () => {
         }>;
       }> {
         const sent = await sendPromptFast(actor, body);
-        await flushWaitUntilForTest();
         const events = await listEventsFast(actor, sent.threadId);
         expect(
           userMessages(events).filter((message) => {
@@ -315,7 +308,6 @@ describe("chat-thread-queue-pick", () => {
           threadId: sent.threadId,
           clientEventId: sent.clientEventId,
           launchedRun: async () => {
-            await flushWaitUntilForTest();
             const updated = await listEventsFast(actor, sent.threadId);
             const runId = userMessages(updated).find((message) => {
               return (
@@ -358,7 +350,6 @@ describe("chat-thread-queue-pick", () => {
           [200],
         );
         trackedRuns.delete(target.runId);
-        await flushWaitUntilForTest();
       },
       async failRun(
         runId: string,
@@ -373,7 +364,6 @@ describe("chat-thread-queue-pick", () => {
           [200],
         );
         trackedRuns.delete(runId);
-        await flushWaitUntilForTest();
       },
       readRunOutcome(threadId: string, runId: string) {
         return runsApi.readThreadRunOutcome(actor, threadId, runId);
@@ -386,7 +376,6 @@ describe("chat-thread-queue-pick", () => {
           }),
           [200],
         );
-        await flushWaitUntilForTest();
         return response;
       },
       listEvents(threadId: string) {
@@ -403,7 +392,6 @@ describe("chat-thread-queue-pick", () => {
           }),
           [201],
         );
-        await flushWaitUntilForTest();
         return response;
       },
       updateThreadModel(
@@ -510,7 +498,7 @@ describe("chat-thread-queue-pick", () => {
   }
 
   it(
-    "chat-thread-queue-pick-005 takes over input sent while the thread's run was running",
+    "chat-thread-queue-pick-005 hands off unsteered input once when reads overlap completion",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await createFreeActor();
@@ -529,7 +517,6 @@ describe("chat-thread-queue-pick", () => {
         prompt: followUpPrompt,
         clientEventId: followUpClientEventId,
       });
-      await flushWaitUntilForTest();
       expect(followUpSend.status).toBe(201);
 
       const beforeComplete = await envActor.listEvents(active.threadId);
@@ -542,17 +529,36 @@ describe("chat-thread-queue-pick", () => {
         }),
       ).toStrictEqual([]);
 
-      await envActor.completeRunOk(active, activeExec);
+      const readNext = () => {
+        return envActor.nextSteerableInput(
+          activeExec.execution.sandboxToken,
+          active.runId,
+        );
+      };
+      // The Runner can wake for the queued input and again on reconnect.
+      // Each read may see the pending prompt or an already retired Run.
+      const readOnWakeup = async () => {
+        const { input } = await readNext();
+        expect([
+          null,
+          { eventId: followUpClientEventId, prompt: followUpPrompt },
+        ]).toContainEqual(input);
+      };
+      await Promise.all([
+        envActor.completeRunOk(active, activeExec),
+        readOnWakeup().then(readOnWakeup),
+      ]);
+      await expect(readNext()).resolves.toStrictEqual({ input: null });
 
       const afterComplete = await envActor.listEvents(active.threadId);
-      const successor = userMessages(afterComplete).find((message) => {
+      const successors = userMessages(afterComplete).filter((message) => {
         return (
           message.revokesEventId === followUpClientEventId &&
           message.runId !== undefined
         );
       });
-      const successorRunId = successor?.runId;
-      expect(successorRunId).toBeDefined();
+      expect(successors).toHaveLength(1);
+      const successorRunId = successors[0]?.runId;
       expect(successorRunId).not.toBe(active.runId);
       if (!successorRunId) {
         throw new Error("Expected unsteered input to launch a successor run");
@@ -561,6 +567,21 @@ describe("chat-thread-queue-pick", () => {
 
       const successorExec = await envActor.runExecution(successorRunId);
       expect(successorExec.execution.prompt).toBe(followUpPrompt);
+
+      // The first Run stays readable after a newer completion, until deletion.
+      await envActor.completeRunOk(
+        { runId: successorRunId, threadId: active.threadId },
+        successorExec,
+      );
+      await expect(readNext()).resolves.toStrictEqual({ input: null });
+      await fixture.chat.deleteThread(envActor.actor, active.threadId);
+      await accept(
+        runnersSteerClient.next({
+          headers: activeExec.sandboxHeaders,
+          params: { runId: active.runId },
+        }),
+        [403],
+      );
     },
   );
 
@@ -653,7 +674,6 @@ describe("chat-thread-queue-pick", () => {
         prompt: secondPrompt,
         clientEventId: secondClientEventId,
       });
-      await flushWaitUntilForTest();
 
       await envActor.completeRunOk(blocker, blockerExec);
 
@@ -779,7 +799,6 @@ describe("chat-thread-queue-pick", () => {
         prompt: laterPrompt,
         clientEventId: laterClientEventId,
       });
-      await flushWaitUntilForTest();
       expect(laterSend.status).toBe(201);
 
       envActor.onBeforeRunCleanup(async () => {

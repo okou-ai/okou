@@ -9,6 +9,8 @@ import SwiftUI
 /// reads `presentation` through CCStateSwiftUI, and actions use the synchronous accessors.
 @MainActor
 final class ComposerDraftStore {
+  private static let liveInterval = Duration.milliseconds(150)
+  private static let saveInterval = Duration.milliseconds(500)
   private let lifecycleTasks: LifecycleTasks
   struct LocalRecord: Codable, Sendable {
     var value: ComposerDraft
@@ -47,16 +49,17 @@ final class ComposerDraftStore {
   /// The workspace session's Store, which keeps this composer's graph values.
   let store: CCState.Store
   let signals: ComposerDraftSignals
+  let mentionSearch: ComposerMentionSearch
   var presentation: Computed<ComposerDraftPresentation> { signals.presentation }
   var unsentContent: Computed<Bool> { signals.unsentContent }
   var focusRequest: EditorFocusRequest? { signals.snapshot.focusRequest }
   var editorGeneration: UUID { signals.snapshot.generation }
   var editorBlocks: [EditorBlock] { signals.editorBlocks }
 
-  private func resetEditors() {
+  private func resetEditors(with document: ChatDraftDocument) {
     editor.dismissMentions()
     editor.workflows.dismiss()
-    signals.resetEditors()
+    signals.resetEditors(with: document)
   }
 
   func requestEditorFocus(_ id: UUID) { signals.requestFocus(id) }
@@ -152,9 +155,7 @@ final class ComposerDraftStore {
       persistent: storage != nil, signals.statusSnapshot, attachments.snapshot)
   }
   func requestSync() {
-    guard !closed, isForeground, !Task.isCancelled, syncTask == nil else { return }
-    let task = Task { [weak self] in await self?.synchronize() }
-    lifecycleTasks.track(task)
+    startSync(autosave: false)
   }
 
   func setScenePhase(_ phase: ScenePhase) {
@@ -177,6 +178,7 @@ final class ComposerDraftStore {
       debounceTask = nil
       // A cancelled task can finish after the next foreground sync has started.
       syncGeneration = UUID()
+      reads = ComposerDraftReads()
       syncTask?.cancel()
       syncTask = nil
     }
@@ -186,11 +188,11 @@ final class ComposerDraftStore {
   private let repository: ChatDraftRepository?
   private let storage: ChatDraftStorage?
   private let didFail: @MainActor (Error) -> Void
-  private let didSave: @MainActor (ComposerDraft) async -> Void
   private var metadata: [ComposerDraft.DraftAttachment] = []
   private var baseline: ComposerDraft?
   private var dirty = false
-  private var refreshPending = false
+  private var reads = ComposerDraftReads()
+  private var readDuration = Duration.zero
   private var sendingDraft = false
 
   private var cleared = false
@@ -212,7 +214,6 @@ final class ComposerDraftStore {
     voiceStorage: VoiceDraftStorage? = nil,
     allowsVoiceMessages: Bool = true,
     didFail: @escaping @MainActor (Error) -> Void,
-    didSave: @escaping @MainActor (ComposerDraft) async -> Void = { _ in },
     voiceCapture: (any VoiceAudioCapture)? = nil,
     syncSleep: @escaping @Sendable (Duration) async throws -> Void = {
       try await Task.sleep(for: $0)
@@ -226,9 +227,9 @@ final class ComposerDraftStore {
     self.repository = repository
     self.storage = storage
     self.didFail = didFail
-    self.didSave = didSave
     let store = graph
     self.store = store
+    mentionSearch = ComposerMentionSearch(store: store, commands: commands)
     editor = ComposerEditor(graph: store)
     voicePlayback = VoiceClipPlayback(artifacts: commands.artifacts)
     let resolvedVoiceStorage =
@@ -247,7 +248,7 @@ final class ComposerDraftStore {
       // A successful read with no file is final, just like a decoded record or a read error.
       let restored = localDraft ?? LocalRead { try storage?.load(target.key, as: LocalRecord.self) }
       if let saved = try restored.get() {
-        document = saved.value.draftUserMessage ?? ChatDraftDocument()
+        resetEditors(with: saved.value.draftUserMessage ?? ChatDraftDocument())
         metadata = saved.value.draftAttachments ?? []
         baseline = saved.baseline
         dirty = saved.dirty
@@ -262,7 +263,6 @@ final class ComposerDraftStore {
         + error.localizedDescription
       didFail(error)
     }
-    resetEditors()
     voice?.composer = self
     attachments.didChange = { [weak self] in self?.changed() }
     attachments.didRemove = { [weak self] fileID in
@@ -308,12 +308,15 @@ final class ComposerDraftStore {
     persist()
     guard isForeground, !sendingDraft else { return }
     let live = baseline?.sync != nil
-    if live, debounceTask != nil { return }
+    if live, debounceTask != nil || syncTask != nil { return }
     debounceTask?.cancel()
     debounceTask = Task { [weak self] in
-      do { try await Task.sleep(for: .milliseconds(live ? 150 : 500)) } catch { return }
-      self?.debounceTask = nil
-      await self?.synchronize()
+      do { try await Task.sleep(for: live ? Self.liveInterval : Self.saveInterval) } catch {
+        return
+      }
+      guard let self, !Task.isCancelled else { return }
+      debounceTask = nil
+      if dirty { startSync(autosave: true) }
     }
     if let debounceTask { lifecycleTasks.track(debounceTask) }
   }
@@ -351,17 +354,15 @@ final class ComposerDraftStore {
     let merged = try (existing.draftUserMessage ?? ChatDraftDocument()).prependingSuggestion(
       incoming)
     try attachments.appendRemoteFiles(added)
-    document = merged
     metadata = files + added
-    resetEditors()
+    resetEditors(with: merged)
     changed()
   }
 
   private func apply(_ remote: ComposerDraft) {
     applying = true
-    document = remote.draftUserMessage ?? ChatDraftDocument()
     metadata = remote.draftAttachments ?? []
-    resetEditors()
+    resetEditors(with: remote.draftUserMessage ?? ChatDraftDocument())
     cleared = false
     attachments.restoreRemote(remote)
     applying = false
@@ -398,8 +399,7 @@ final class ComposerDraftStore {
     localReadFailed = false
     cleared = true
     applying = true
-    document = ChatDraftDocument()
-    resetEditors()
+    resetEditors(with: ChatDraftDocument())
     metadata = []
     attachments.reset()
     applying = false
@@ -410,9 +410,8 @@ final class ComposerDraftStore {
 
   func move(to destination: ComposerDraftStore) {
     destination.applying = true
-    destination.document = value.draftUserMessage ?? ChatDraftDocument()
     destination.metadata = value.draftAttachments ?? []
-    destination.resetEditors()
+    destination.resetEditors(with: value.draftUserMessage ?? ChatDraftDocument())
     attachments.moveReadyFiles(to: destination.attachments)
     destination.applying = false
     destination.changed()
@@ -435,6 +434,7 @@ final class ComposerDraftStore {
         lifecycleTasks.track(task)
       }
     }
+    mentionSearch.close()
     signals.close()
     debounceTask?.cancel()
     syncTask?.cancel()
@@ -476,13 +476,19 @@ extension ComposerDraftStore {
 }
 
 extension ComposerDraftStore {
-  func remoteDraftChanged() {
-    if syncTask != nil { refreshPending = true } else { requestSync() }
+  func remoteDraftChanged(_ version: DraftVersion?) {
+    reads.invalidate(version)
+    if reads.requiresRead, syncTask == nil { requestSync() }
+  }
+
+  func recoverDraftSubscription() {
+    if baseline?.sync != nil { remoteDraftChanged(nil) }
   }
 
   func beginDraftSubmission() {
     if let baseline, baseline.sync == nil { return }
     sendingDraft = true
+    reads = ComposerDraftReads()
     debounceTask?.cancel()
     debounceTask = nil
   }
@@ -506,9 +512,11 @@ extension ComposerDraftStore {
           ComposerDraft(), to: target, base: base, sent: true)
         try Task.checkCancellation()
         guard !closed else { return }
-        var empty = ComposerDraft()
-        empty.sync = result.sync
-        baseline = empty
+        if !result.refresh {
+          var empty = ComposerDraft()
+          empty.sync = result.sync
+          baseline = empty
+        }
       }
       persist()
     } catch {
@@ -517,7 +525,15 @@ extension ComposerDraftStore {
   }
   /// Reconciles a confirmed read without replacing concurrent local edits or imports.
   private func reconcileRemote(_ remote: ComposerDraft, startedRevision: Int) -> Bool {
-    if remote.sync != nil {
+    if let sync = remote.sync {
+      // A send retired our editor's merge base. Never replay its text against the next
+      // message, including edits preserved on disk while the phone was offline.
+      if dirty, let base = baseline?.sync, base.epoch != sync.epoch {
+        conflictingRemote = remote
+        syncError = "This draft changed on another device. Choose which draft to keep."
+        persist()
+        return false
+      }
       conflictingRemote = nil
       if !dirty && startedRevision == revision {
         guard editor.view?.markedTextRange == nil, attachments.importingCount == 0,
@@ -578,12 +594,18 @@ extension ComposerDraftStore {
   }
 
   func synchronize() async {
+    await startSync(autosave: false)?.value
+  }
+
+  @discardableResult
+  private func startSync(autosave: Bool) -> Task<Void, Never>? {
     guard !sendingDraft, !closed, isForeground, !Task.isCancelled, !localReadFailed,
       let repository
-    else { return }
+    else { return nil }
     if let syncTask {
-      await syncTask.value
-      return
+      // An explicit refresh during a direct write must still reach the server.
+      if !autosave, reads.canReuse(baseline?.sync) { reads.invalidate() }
+      return syncTask
     }
     let generation = syncGeneration
     let task = Task { [weak self] in
@@ -591,60 +613,91 @@ extension ComposerDraftStore {
       defer {
         if syncGeneration == generation {
           syncTask = nil
-          if refreshPending && !sendingDraft {
-            refreshPending = false
-            requestSync()
-          }
+          if reads.requiresRead && !sendingDraft { requestSync() }
         }
       }
-      var retryAttempt = 0
-      var retryPending = false
-      repeat {
-        retryPending = false
-        let startedRevision = revision
-        do {
-          let remote = try await repository.load(target)
-          try Task.checkCancellation()
-          guard !closed, !sendingDraft else { return }
-          syncWarning = nil
-          guard reconcileRemote(remote, startedRevision: startedRevision) else { return }
-          if !dirty || baseline?.sync == nil || remote.sync == nil { baseline = remote }
-          guard document.isSupported else {
-            syncError = "This draft contains content this app cannot edit. Open it on the web."
-            persist()
-            return
-          }
-          guard dirty else {
-            syncError = nil
-            persist()
-            return
-          }
-          try await saveCurrentDraft(repository)
-          try Task.checkCancellation()
-          if sendingDraft { return }
-        } catch is CancellationError { return } catch let missing as UnavailableChatThread {
-          guard !closed, !Task.isCancelled else { return }
-          didFail(missing)
-          return
-        } catch {
-          guard !closed, !Task.isCancelled else { return }
-          persist()
-          if let delay = ChatReadRecovery.retryDelay(for: error, attempt: retryAttempt) {
-            retryAttempt += 1
-            do { try await syncSleep(delay) } catch { return }
-            guard !closed, !Task.isCancelled, syncGeneration == generation else { return }
-            // Every retry reads the remote draft before writing, preserving conflict detection.
-            retryPending = true
-          } else {
-            report(error)
-            return
-          }
-        }
-      } while (dirty || retryPending) && !closed && !Task.isCancelled
+      guard !Task.isCancelled, !closed, !sendingDraft else { return }
+      await runSync(repository, autosave: autosave)
     }
     lifecycleTasks.track(task)
     syncTask = task
-    await task.value
+    return task
+  }
+
+  private var canReuseSnapshot: Bool {
+    // Keep read-before-write on links slower than the regular draft save interval.
+    reads.canReuse(baseline?.sync) && readDuration <= Self.saveInterval
+      && editor.view?.markedTextRange == nil && attachments.importingCount == 0
+      && !attachments.savedItems.contains(where: { $0.uploaded == nil })
+  }
+
+  private func readDraft(_ repository: ChatDraftRepository) async throws -> Bool {
+    let startedRevision = revision
+    reads = ComposerDraftReads()
+    let started = ContinuousClock.now
+    let remote = try await repository.load(target)
+    try Task.checkCancellation()
+    guard !closed, !sendingDraft else { return false }
+    readDuration = started.duration(to: .now)
+    syncWarning = nil
+    guard reconcileRemote(remote, startedRevision: startedRevision) else { return false }
+    // A live editor's edits must be computed against the document it actually displayed.
+    if !dirty || baseline?.sync == nil || remote.sync == nil { baseline = remote }
+    if !dirty, let snapshot = remote.sync { reads.confirm(snapshot) }
+    return true
+  }
+
+  private func runSync(_ repository: ChatDraftRepository, autosave: Bool) async {
+    var retryAttempt = 0
+    var readFirst = !autosave
+    repeat {
+      do {
+        if readFirst || !canReuseSnapshot {
+          guard try await readDraft(repository) else { return }
+          try Task.checkCancellation()
+        }
+        readFirst = false
+        guard !closed, !sendingDraft else { return }
+        guard document.isSupported else {
+          syncError = "This draft contains content this app cannot edit. Open it on the web."
+          persist()
+          return
+        }
+        guard dirty else {
+          syncError = nil
+          persist()
+          return
+        }
+        try await saveCurrentDraft(repository)
+        try Task.checkCancellation()
+        guard !closed, !sendingDraft else { return }
+        if dirty && canReuseSnapshot {
+          // Replacing the preflight GET must not turn a burst of typing into back-to-back
+          // writes. Coalesce new edits for the last read's round trip, at least one input tick.
+          try await syncSleep(max(Self.liveInterval, readDuration))
+          try Task.checkCancellation()
+          guard !closed, !sendingDraft else { return }
+        }
+      } catch is CancellationError { return } catch let missing as UnavailableChatThread {
+        guard !closed, !Task.isCancelled else { return }
+        reads.forgetConfirmation()
+        didFail(missing)
+        return
+      } catch {
+        guard !closed, !Task.isCancelled else { return }
+        reads.forgetConfirmation()
+        persist()
+        guard let delay = ChatReadRecovery.retryDelay(for: error, attempt: retryAttempt) else {
+          report(error)
+          return
+        }
+        retryAttempt += 1
+        do { try await syncSleep(delay) } catch { return }
+        guard !closed, !sendingDraft, !Task.isCancelled else { return }
+        // Every retry reads the remote draft before writing, preserving conflict detection.
+        readFirst = true
+      }
+    } while dirty || reads.requiresRead || readFirst
   }
 
   private func saveCurrentDraft(_ repository: ChatDraftRepository) async throws {
@@ -654,8 +707,15 @@ extension ComposerDraftStore {
       let result = try await repository.commit(sent, to: target, base: base, sent: false)
       try Task.checkCancellation()
       guard !closed else { return }
+      guard result.sync.epoch == base.epoch else {
+        // This PUT was rejected. Only a GET can pair the next epoch with its content.
+        reads.invalidate()
+        if sentRevision == revision { dirty = false }
+        persist()
+        return
+      }
       sent.sync = result.sync
-      if result.refresh { refreshPending = true }
+      if result.refresh { reads.invalidate() } else { reads.confirm(result.sync) }
     } else {
       try await repository.save(sent, to: target)
     }
@@ -666,6 +726,5 @@ extension ComposerDraftStore {
     conflictingRemote = nil
     syncError = nil
     persist()
-    await didSave(sent)
   }
 }

@@ -3,6 +3,7 @@ import type {
   ExecutionContext,
   Hyperdrive,
   ScheduledController,
+  Span,
 } from "@cloudflare/workers-types";
 import { trace } from "@opentelemetry/api";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -12,6 +13,8 @@ import cronSchedules from "../cron-schedules.json";
 import { instrumentPgPool } from "./lib/db-instrumentation";
 import type { ApiDb } from "./lib/db-types";
 import { env } from "./lib/env";
+import { writeWorkerTelemetry } from "./lib/log";
+import { PgDiagnostics } from "./lib/pg-diagnostics";
 import {
   currentRequestRuntime,
   withRequestRuntime,
@@ -19,7 +22,9 @@ import {
   type RequestRuntime,
   type StorageBindings,
 } from "./lib/request-runtime";
+import { nowDate } from "./lib/time";
 import { createProductionApp } from "./production-bootstrap";
+import { getDatasetName } from "./signals/external/axiom";
 import { settleIncludingAbort } from "./signals/utils";
 
 interface WorkerBindings extends StorageBindings {
@@ -57,7 +62,7 @@ function traceWorkerQuery(
 }
 
 // Share the compiled router across the isolate. Resolve the root signal only
-// when dispatching a request, including work that outlives the HTTP response.
+// for each request.
 const app = createProductionApp(() => {
   const runtime = currentRequestRuntime();
   if (!runtime) {
@@ -65,6 +70,55 @@ const app = createProductionApp(() => {
   }
   return runtime.signal;
 });
+
+function workerRuntime(
+  bindings: WorkerBindings,
+  requestSpan: Span,
+  signal: AbortSignal,
+): RequestRuntime {
+  let database: ApiDb | undefined;
+  const dbDiagnostics = new PgDiagnostics();
+  return {
+    dbDiagnostics,
+    signal,
+    apns: bindings.APNS,
+    gcpMtls: bindings.GCP_MTLS,
+    storage: bindings,
+    database() {
+      if (!database) {
+        // Hyperdrive cleans up these client connections when the invocation ends.
+        const pool = instrumentPgPool(
+          new Pool({
+            connectionString: bindings.HYPERDRIVE.connectionString,
+            min: 0,
+            max: Math.min(4, env("DB_POOL_MAX")),
+            connectionTimeoutMillis: env("DB_POOL_CONNECT_TIMEOUT_MS"),
+            idleTimeoutMillis: env("DB_POOL_IDLE_TIMEOUT_MS"),
+          }),
+          trace.getTracer("vm0-api/pg"),
+        );
+        dbDiagnostics.watch(pool, activeClientError);
+        database = drizzle(pool);
+      }
+      return database;
+    },
+    traceQuery: traceWorkerQuery,
+    observeHttp(method, route, status) {
+      requestSpan.setAttributes({
+        "http.request.method": method,
+        ...("path_template" in route
+          ? { "http.route": route.path_template }
+          : { "okou.request_kind": route.request_kind }),
+        "http.response.status_code": status,
+        "okou.runtime": "cloudflare-workers",
+        "okou.outcome": status >= 500 ? "error" : "success",
+      });
+    },
+  };
+  function activeClientError(error: Error): void {
+    requestSpan.setAttribute("okou.db.connection_error", error.name);
+  }
+}
 
 function workerFetch(
   request: Request,
@@ -76,62 +130,18 @@ function workerFetch(
       "server.address": new URL(request.url).hostname,
       "okou.api.commit_sha": env("GIT_COMMIT_SHA"),
     });
-    let database: ApiDb | undefined;
-    const runtime: RequestRuntime = {
-      signal: new AbortController().signal,
-      apns: bindings.APNS,
-      gcpMtls: bindings.GCP_MTLS,
-      storage: bindings,
-      database() {
-        if (!database) {
-          // Hyperdrive cleans up these client connections when the invocation ends.
-          const pool = instrumentPgPool(
-            new Pool({
-              connectionString: bindings.HYPERDRIVE.connectionString,
-              min: 0,
-              max: Math.min(4, env("DB_POOL_MAX")),
-              connectionTimeoutMillis: env("DB_POOL_CONNECT_TIMEOUT_MS"),
-              idleTimeoutMillis: env("DB_POOL_IDLE_TIMEOUT_MS"),
-            }),
-            trace.getTracer("vm0-api/pg"),
-          );
-          pool.on("error", activeClientError);
-          pool.on("acquire", (client) => {
-            client.on("error", activeClientError);
-          });
-          pool.on("release", (_error, client) => {
-            client.removeListener("error", activeClientError);
-          });
-          database = drizzle(pool);
-        }
-        return database;
-      },
-      waitUntil(work) {
-        context.waitUntil(work);
-      },
-      traceQuery: traceWorkerQuery,
-      observeHttp(method, route, status) {
-        requestSpan.setAttributes({
-          "http.request.method": method,
-          ...("path_template" in route
-            ? { "http.route": route.path_template }
-            : { "okou.request_kind": route.request_kind }),
-          "http.response.status_code": status,
-          "okou.runtime": "cloudflare-workers",
-          "okou.outcome": status >= 500 ? "error" : "success",
-        });
-      },
-    };
-    function activeClientError(error: Error): void {
-      requestSpan.setAttribute("okou.db.connection_error", error.name);
-    }
+    const runtime = workerRuntime(
+      bindings,
+      requestSpan,
+      new AbortController().signal,
+    );
     return withRequestRuntime(runtime, async () => {
       return await app.fetch(request, bindings, context);
     });
   });
 }
 
-interface CronContext extends Pick<ExecutionContext, "waitUntil"> {
+interface CronContext {
   readonly exports: { readonly default: Pick<typeof globalThis, "fetch"> };
 }
 
@@ -149,11 +159,11 @@ async function dispatchCron(context: CronContext, path: string): Promise<void> {
   }
 }
 
-function scheduled(
+async function scheduled(
   controller: ScheduledController,
   _bindings: WorkerBindings,
   context: CronContext,
-): void {
+): Promise<void> {
   // A failed request must not replay successful siblings in the same tick.
   controller.noRetry();
   const jobs = Object.entries(cronSchedules).filter(([, schedule]) => {
@@ -162,8 +172,27 @@ function scheduled(
   if (jobs.length === 0) {
     throw new Error(`Unknown cron schedule: ${controller.cron}`);
   }
-  for (const [path] of jobs) {
-    context.waitUntil(dispatchCron(context, path));
+  const results = await Promise.allSettled(
+    jobs.map(async ([path]) => {
+      const started = performance.now();
+      const result = await settleIncludingAbort(dispatchCron(context, path));
+      writeWorkerTelemetry(getDatasetName("web-logs"), {
+        _time: nowDate().toISOString(),
+        type: "cron_dispatch",
+        path_template: path,
+        duration_ms: performance.now() - started,
+        outcome: result.ok ? "completed" : "failed",
+      });
+      if (!result.ok) {
+        throw result.error;
+      }
+    }),
+  );
+  const failures = results.flatMap((result) => {
+    return result.status === "rejected" ? [result.reason] : [];
+  });
+  if (failures.length) {
+    throw new AggregateError(failures, "Scheduled API jobs failed");
   }
 }
 

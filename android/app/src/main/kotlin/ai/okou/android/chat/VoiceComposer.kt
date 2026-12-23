@@ -68,7 +68,7 @@ internal fun rememberVoiceControls(
     voiceKey: String,
     enabled: Boolean,
     sendAvailable: Boolean,
-    activeEditor: () -> ComposerTextController = { controller },
+    activeEditor: ComposerTextController = controller,
     send: () -> Boolean,
 ): VoiceControls? {
     val service = controller.model.voiceService ?: return null
@@ -85,14 +85,15 @@ internal fun rememberVoiceControls(
                 draftKey,
                 service,
                 playback,
-                activeEditor = { latestActiveEditor() },
+                activeEditor = { latestActiveEditor },
             ) {
                 latestSend()
             }
         }
     SideEffect { input.bind(controller, draftKey) }
-    var requestedHold by remember(input) { mutableStateOf<Boolean?>(null) }
-    var startAfterGrant by remember(input) { mutableStateOf(false) }
+    // A permission result belongs to the editor that requested it.
+    var requestedHold by remember(input, activeEditor) { mutableStateOf<Boolean?>(null) }
+    var startAfterGrant by remember(input, activeEditor) { mutableStateOf(false) }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             val hold = requestedHold
@@ -103,7 +104,7 @@ internal fun rememberVoiceControls(
             }
         }
     if (startAfterGrant && interactive) {
-        LaunchedWhenInteractive(input) {
+        LaunchedWhenInteractive(input, activeEditor) {
             startAfterGrant = false
             input.start(holding = false, sendAvailable = sendAvailable)
         }
@@ -183,7 +184,7 @@ internal fun VoiceNotice(input: VoiceInput?, overLimit: Boolean, modifier: Modif
                         OkouBannerAction(
                             stringResource(R.string.updates_open_settings),
                             onClick = {
-                                input?.error = 0
+                                if (interactive) input?.error = 0
                                 val intent =
                                     Intent(
                                         Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -215,7 +216,7 @@ internal fun VoiceDrafts(
     onConvert: () -> Unit = {},
 ) {
     if (clips.isEmpty()) return
-    val canEdit = enabled && input?.busy != true && LocalDestinationInteractive.current
+    val canEdit = enabled && input?.busy != true
     LazyRow(
         modifier.fillMaxWidth().testTag("voice-drafts"),
         contentPadding = PaddingValues(horizontal = horizontalContentPadding),
@@ -253,10 +254,6 @@ private fun VoiceDraft(
     remove: () -> Unit,
 ) {
     val file = if (clip.staged) model.attachmentFile(clip.key) else null
-    val seconds =
-        clip.size?.let {
-            ((it - VoiceHeaderBytes + VoiceBytesPerSecond - 1) / VoiceBytesPerSecond).toInt()
-        }
     val failed = clip.failure != null
     Row(
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
@@ -265,7 +262,7 @@ private fun VoiceDraft(
         VoicePlayer(
             listOfNotNull(clip.reference?.id),
             file,
-            seconds,
+            clip.voiceDurationSeconds,
             VoiceClipStyle.Compact,
             Modifier.width(VoiceClipStyle.Compact.width),
             enabled = if (failed) canEdit && clip.canRetryUpload else playable,
@@ -300,8 +297,9 @@ private fun VoiceDraft(
 
 @Composable
 private fun VoiceButton(icon: Int, label: Int, enabled: Boolean, onClick: () -> Unit) {
+    val interactive = LocalDestinationInteractive.current
     IconButton(
-        onClick = onClick,
+        onClick = { if (interactive) onClick() },
         enabled = enabled,
         colors =
             IconButtonDefaults.iconButtonColors(

@@ -16,7 +16,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { integrationsDiscordFileRoutes } from "../integrations-discord-files";
 import { integrationsDiscordMessageRoutes } from "../integrations-discord-message";
 import { integrationsDiscordReadRoutes } from "../integrations-discord-read";
@@ -83,11 +82,10 @@ async function complete(run: Awaited<ReturnType<typeof openDiscordRun>>) {
     run.headers,
     [200],
   );
-  await flushWaitUntilForTest();
 }
 
 test(
-  "integrations-discord-files-002 requires tool capabilities for Discord file upload and download",
+  "integrations-discord-files-002 rejects sandbox credentials for Discord file upload and download",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const run = await openDiscordRun();
@@ -110,7 +108,9 @@ test(
       }),
       [403],
     );
-    expect(deniedUpload.body.error.message).toContain("discord:write");
+    expect(deniedUpload.body.error.message).toContain(
+      "not available for sandbox tokens",
+    );
     const deniedDownload = await accept(
       files(integrationsDiscordDownloadFileContract).fileUrl({
         headers: run.headers,
@@ -122,13 +122,15 @@ test(
       }),
       [403],
     );
-    expect(deniedDownload.body.error.message).toContain("discord:read");
+    expect(deniedDownload.body.error.message).toContain(
+      "not available for sandbox tokens",
+    );
     await complete(run);
   },
 );
 
 test(
-  "integrations-discord-native-031 requires tool capabilities for Discord message read and write",
+  "integrations-discord-native-031 rejects sandbox credentials for Discord message read and write",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const run = await openDiscordRun();
@@ -142,7 +144,9 @@ test(
       ).history({ headers: run.headers, query: destination }),
       [403],
     );
-    expect(read.body.error.message).toContain("discord:read");
+    expect(read.body.error.message).toContain(
+      "not available for sandbox tokens",
+    );
     const write = await accept(
       setupApp({ context, routes: integrationsDiscordMessageRoutes })(
         integrationsDiscordMessageContract,
@@ -152,7 +156,9 @@ test(
       }),
       [403],
     );
-    expect(write.body.error.message).toContain("discord:write");
+    expect(write.body.error.message).toContain(
+      "not available for sandbox tokens",
+    );
     await complete(run);
   },
 );
@@ -180,7 +186,6 @@ test(
       );
       expect(receipt.body).toStrictEqual({ success: true, status: "failed" });
     }
-    await flushWaitUntilForTest();
     const chat = createChatFilesBddApi(context);
     const { events } = await chat.listThreadEvents(run.linked.actor, threadId);
     expect(

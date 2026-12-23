@@ -101,7 +101,7 @@ function telegramProfileUserId(botId: string): string | number {
 const telegramReadAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "telegram:read",
+  agentAccess: true,
 } as const;
 
 const getIntegrationTelegramListInner$ = computed(async (get) => {

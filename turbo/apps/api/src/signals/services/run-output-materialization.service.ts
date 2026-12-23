@@ -2,7 +2,6 @@ import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.serv
 import { command } from "ccstate";
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
-import { recordSandboxOperation } from "../external/sandbox-op-log";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { publicAssistantBalanceError } from "./run-balance-presentation";
@@ -131,87 +130,56 @@ function assistantEventItems(args: {
   return items;
 }
 
-interface AssistantEventInsertion {
-  readonly insertedRowCount: number;
-  readonly syncThroughSeqId: number | undefined;
-  readonly shouldAttemptFirstAssistantEventClaim: boolean;
-}
-
-interface AdmittedRunOutputArgs {
-  readonly payload: RunEventBatch;
-  readonly diagnostics: RunOutputDiagnostics;
-  readonly insertion: AssistantEventInsertion | undefined;
-}
-
 /** The metric is best effort after the event commit; failures only log. */
 async function observeFirstAssistantMetricWrite<T>(
-  args: AdmittedRunOutputArgs,
-  startedAt: number,
+  runId: string,
   write: Promise<T>,
   signal: AbortSignal,
 ): Promise<T | undefined> {
   const result = await settleIncludingAbort(write);
-  recordSandboxOperation({
-    sandboxType: "runner",
-    actionType: "run_output_first_assistant_metric",
-    durationMs: performance.now() - startedAt,
-    success: result.ok,
-    runId: args.payload.runId,
-  });
   if (result.ok) {
     return result.value;
   }
   log.warn("First assistant metric write failed after event commit", {
-    runId: args.payload.runId,
+    runId,
     errorCode: safeSqlStateCode(result.error),
   });
   signal.throwIfAborted();
   return undefined;
 }
 
-const materializeAdmittedRunOutputEvents$ = command(
+const recordFirstAssistantMetric$ = command(
   async (
     { set },
-    args: AdmittedRunOutputArgs,
+    runId: string,
+    diagnostics: RunOutputDiagnostics,
     signal: AbortSignal,
   ): Promise<void> => {
     const db = set(writeDb$);
-    const { payload } = args;
-
-    let firstAssistantAcknowledgement = null;
-    if (args.insertion?.shouldAttemptFirstAssistantEventClaim ?? false) {
-      const acknowledgedAt = nowDate();
-      args.diagnostics.enter("first_assistant_metric");
-      const acknowledgementStartedAt = performance.now();
-      const [firstAssistantClaim] =
-        (await observeFirstAssistantMetricWrite(
-          args,
-          acknowledgementStartedAt,
-          // The active row alone claims the first acknowledgement.
-          db
-            .update(activeAgentRuns)
-            .set({ firstAssistantEventAcknowledgedAt: acknowledgedAt })
-            .where(
-              and(
-                eq(activeAgentRuns.runId, payload.runId),
-                isNotNull(activeAgentRuns.apiStartedAt),
-                isNull(activeAgentRuns.firstAssistantEventAcknowledgedAt),
-              ),
-            )
-            .returning({ apiStartedAt: activeAgentRuns.apiStartedAt }),
-          signal,
-        )) ?? [];
-      firstAssistantAcknowledgement = firstAssistantClaim?.apiStartedAt
-        ? {
-            apiStartedAt: firstAssistantClaim.apiStartedAt.getTime(),
-            acknowledgedAt: acknowledgedAt.getTime(),
-          }
-        : null;
-    }
-    if (firstAssistantAcknowledgement) {
+    const acknowledgedAt = nowDate();
+    diagnostics.enter("first_assistant_metric");
+    // Concurrent deliveries can see the same snapshot. Only the update winner records the metric.
+    const [claim] =
+      (await observeFirstAssistantMetricWrite(
+        runId,
+        db
+          .update(activeAgentRuns)
+          .set({ firstAssistantEventAcknowledgedAt: acknowledgedAt })
+          .where(
+            and(
+              eq(activeAgentRuns.runId, runId),
+              isNotNull(activeAgentRuns.apiStartedAt),
+              isNull(activeAgentRuns.firstAssistantEventAcknowledgedAt),
+            ),
+          )
+          .returning({ apiStartedAt: activeAgentRuns.apiStartedAt }),
+        signal,
+      )) ?? [];
+    if (claim?.apiStartedAt) {
       recordFirstAssistantEventAcknowledgementMetric({
-        runId: payload.runId,
-        ...firstAssistantAcknowledgement,
+        runId,
+        apiStartedAt: claim.apiStartedAt.getTime(),
+        acknowledgedAt: acknowledgedAt.getTime(),
       });
     }
     signal.throwIfAborted();
@@ -276,15 +244,19 @@ const materializePreparedRunOutputEvents$ = command(
         signal,
       );
     }
-    await set(
-      materializeAdmittedRunOutputEvents$,
-      {
-        payload,
-        insertion,
+    // A replay can recover a failed metric write even when all rows already exist.
+    if (
+      insertion &&
+      items.length > 0 &&
+      preparedOwnership.shouldAttemptFirstAssistantEventClaim
+    ) {
+      await set(
+        recordFirstAssistantMetric$,
+        payload.runId,
         diagnostics,
-      },
-      signal,
-    );
+        signal,
+      );
+    }
   },
 );
 

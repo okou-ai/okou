@@ -8,7 +8,6 @@ import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { mockOptionalEnv } from "../../../../lib/env";
 import { singleton } from "../../../../lib/singleton";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { settleIncludingAbort } from "../../../utils";
 import { chatEventsRoutes } from "../../chat-events";
 import { runConnectorAccountRoutes } from "../../run-connector-accounts";
@@ -164,7 +163,6 @@ export function createRunConnectorSelectionHelper(context: TestContext) {
             }),
             [200],
           );
-          await flushWaitUntilForTest();
         })
       : ({ ok: true, value: undefined } as const);
     restoreExternal();

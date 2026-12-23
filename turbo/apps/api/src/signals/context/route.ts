@@ -1,3 +1,4 @@
+import { requestIO } from "./request-io";
 import type { ClientResponseTransform } from "@okouai/api-contracts/client-transforms/types";
 import { selectClientResponseTransforms } from "@okouai/api-contracts/client-transforms/select";
 import {
@@ -154,6 +155,7 @@ export function honoSignalHandler(
       ? store.set(handler$, signal)
       : store.get(handler$));
 
+    await requestIO().finishRequired();
     if (data instanceof Response) {
       return data;
     }
@@ -187,6 +189,7 @@ export function honoSignalHandler(
       transforms: responseTransforms,
       client: context.req.header(CLIENT_TYPE_HEADER),
       version: context.req.header(CLIENT_VERSION_HEADER),
+      headers: context.req.raw.headers,
       method: contract.method,
       path: contract.path,
       status,

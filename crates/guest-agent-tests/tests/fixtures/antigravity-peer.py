@@ -316,21 +316,22 @@ send_result(mode_req["id"], {})
 assert model_req["params"] == {
     "sessionId": session,
     "configId": "model",
-    "value": "gemini-4-carbon",
+    "value": "gemini-4-argon",
 }
 if mode == "unknown-model":
-    send_error(model_req["id"], -32602, "Unknown model ID: gemini-4-carbon")
+    send_error(model_req["id"], -32602, "Unknown model ID: gemini-4-argon")
     finish(session)
     sys.exit(0)
 send_result(model_req["id"], {})
 
-(effort_req,) = read_expected_requests("session/set_config_option")
-assert effort_req["params"] == {
-    "sessionId": session,
-    "configId": "thought_level",
-    "value": "high",
-}
-send_result(effort_req["id"], {})
+if mode != "no-effort":
+    (effort_req,) = read_expected_requests("session/set_config_option")
+    assert effort_req["params"] == {
+        "sessionId": session,
+        "configId": "thought_level",
+        "value": "high",
+    }
+    send_result(effort_req["id"], {})
 
 # 4. initial session/prompt
 (prompt_req,) = read_expected_requests("session/prompt")

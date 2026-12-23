@@ -127,27 +127,29 @@ public final class PermissionBatchHTTPFixture: Sendable {
       return try state.withLock { value in
         value.requests.append(request)
         if request.httpMethod == "GET", path == threadPath + "/metadata" {
-          return Self.response([
-            "id": value.metadataThreadID,
-            "computerUseHostId": NSNull(), "cloudBrowserEnabled": false
-          ])
+          return ChatHTTPResponse.threadMetadata(id: value.metadataThreadID)
         }
         if let (slug, label) = metadata {
           if let status = value.metadataStatus[slug], status != 200 {
-            return Self.error(status)
+            return try ChatHTTPResponse.accessFailure(status, message: "Permission request failed")
+          }
+          let permissions = items.filter { $0["connectorSlug"] == slug }.map {
+            ["name": $0["permission"]!, "description": "Use \($0["permission"]!)"]
           }
           return Self.response([
             "permissions": [
               "connectorSlug": slug, "label": label,
-              "permissions": items.filter { $0["connectorSlug"] == slug }.map {
-                ["name": $0["permission"]!, "description": "Use \($0["permission"]!)"]
-              },
+              "icon": [
+                "url": "https://icons.example.invalid/\(slug).svg", "invertInDarkMode": false
+              ],
+              "permissionCount": permissions.count, "permissions": permissions,
+              "categories": NSNull(),
               "defaultPolicy": ["permissionDefault": "ask", "unknownPolicy": "ask"]
             ]
           ])
         }
         if let permission {
-          return Self.connectorPermissions(permission, state: &value)
+          return try Self.connectorPermissions(permission, state: &value)
         }
         if request.httpMethod == "GET", path == threadPath + "/event-snapshot" {
           return ChatHTTPResponse(
@@ -173,23 +175,29 @@ public final class PermissionBatchHTTPFixture: Sendable {
           return Self.response(["lastReadAt": NSNull()])
         }
         if let continuation {
-          if try !value.events.contains(where: {
-            try fixtureEventID(in: $0) == continuation.eventID
-          }) {
-            value.events.append(
-              Self.row(
-                id: continuation.eventID, sequence: value.events.count + 2,
-                type: "input.prompt", payload: ["userMessage": continuation.message]))
-          }
-          if value.loseResumeResponseOnce {
-            value.loseResumeResponseOnce = false
-            return Self.error(503)
-          }
-          return Self.response(["threadId": Self.threadID])
+          return try Self.continueChat(continuation, state: &value)
         }
         throw URLError(.unsupportedURL)
       }
     }
+  }
+
+  private static func continueChat(
+    _ continuation: (eventID: String, message: [String: Any]), state value: inout State
+  ) throws -> ChatHTTPResponse {
+    if try !value.events.contains(where: {
+      try fixtureEventID(in: $0) == continuation.eventID
+    }) {
+      value.events.append(
+        Self.row(
+          id: continuation.eventID, sequence: value.events.count + 2,
+          type: "input.prompt", payload: ["userMessage": continuation.message]))
+    }
+    if value.loseResumeResponseOnce {
+      value.loseResumeResponseOnce = false
+      throw URLError(.networkConnectionLost)
+    }
+    return try ChatHTTPResponse(status: 201, json: ["threadId": Self.threadID])
   }
 
   private enum PermissionOperation {
@@ -236,20 +244,18 @@ public final class PermissionBatchHTTPFixture: Sendable {
 
   private static func connectorPermissions(
     _ operation: PermissionOperation, state value: inout State
-  )
-    -> ChatHTTPResponse
-  {
+  ) throws -> ChatHTTPResponse {
     switch operation {
     case .read(let slug):
-      if value.grantReadStatus != 200 { return Self.error(value.grantReadStatus) }
+      if value.grantReadStatus != 200 { throw URLError(.cannotConnectToHost) }
       return Self.memberGrants(slug, grants: value.grants)
     case .patch(let slug, let edits):
-      if value.failConnector == slug { return Self.error(503) }
+      if value.failConnector == slug { throw URLError(.cannotConnectToHost) }
       Self.apply(edits, slug: slug, state: &value)
       if value.failReadbackAfterWrite { value.grantReadStatus = 503 }
       if value.loseResponseForConnector == slug {
         value.loseResponseForConnector = nil
-        return Self.error(503)
+        throw URLError(.networkConnectionLost)
       }
       return Self.memberGrants(slug, grants: value.grants)
     }
@@ -290,11 +296,6 @@ public final class PermissionBatchHTTPFixture: Sendable {
         ]
       }
     ])
-  }
-
-  private static func error(_ status: Int) -> ChatHTTPResponse {
-    ChatHTTPResponse(
-      status: status, body: "{\"error\":{\"message\":\"Permission request failed\"}}")
   }
 
   private static func response(_ value: [String: Any]) -> ChatHTTPResponse {

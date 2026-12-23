@@ -24,7 +24,6 @@ import { escapeHtml } from "../../lib/telegram-format";
 import { now } from "../../lib/time";
 import { request$ } from "../context/hono";
 import { pathParamsOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import { db$, writeDb$ } from "../external/db";
 import {
   sendChatAction,
@@ -35,7 +34,7 @@ import {
   getOfficialTelegramBotConfig,
   isOfficialTelegramBotId,
 } from "../external/telegram-official";
-import { safeJsonParse, settle, tapError } from "../utils";
+import { bestEffort, safeJsonParse, settle, tapError } from "../utils";
 import type { CanonicalInputAsset } from "./canonical-asset.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
@@ -1118,7 +1117,6 @@ const replyTelegramChatQueueWait$ = command(
   async (
     _,
     args: {
-      readonly botToken: string;
       readonly chatId: string;
       readonly replyToMessageId: number;
     },
@@ -1126,7 +1124,15 @@ const replyTelegramChatQueueWait$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     if (notice) {
-      await postTelegramMessage({ ...args, text: notice });
+      const config = getRunnableOfficialTelegramBotConfig();
+      if (!config) {
+        return;
+      }
+      await postTelegramMessage({
+        ...args,
+        botToken: config.botToken,
+        text: notice,
+      });
       signal.throwIfAborted();
     }
   },
@@ -1157,7 +1163,7 @@ const runAgentForTelegram$ = command(
       return;
     }
 
-    set(
+    await set(
       scheduleTelegramChannelChat$,
       {
         orgId: args.source.orgId,
@@ -1166,7 +1172,6 @@ const runAgentForTelegram$ = command(
         createdAt: new Date(args.source.apiStartTime),
         eventId: persisted.chatEventId,
         waitPayload: {
-          botToken: args.source.botToken,
           chatId: args.chatId,
           replyToMessageId: args.source.message.message_id,
         },
@@ -1523,7 +1528,7 @@ export const telegramWebhook$ = command(
       if (!message || !hasTelegramMessageContextContent(message)) {
         return okText();
       }
-      waitUntil(
+      await bestEffort(
         tapError(
           set(
             processOfficialWebhookMessage$,
@@ -1535,6 +1540,7 @@ export const telegramWebhook$ = command(
           },
         ),
       );
+      signal.throwIfAborted();
       return okText();
     }
 

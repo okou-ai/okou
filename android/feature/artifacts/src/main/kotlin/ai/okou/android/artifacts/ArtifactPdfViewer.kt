@@ -739,7 +739,7 @@ fun PdfViewerPage(
                     // so it is an outline action rather than an amber commit.
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         PreviewEmptyState(
-                            icon = R.drawable.ic_lock,
+                            icon = UiR.drawable.okou_ic_lock,
                             label = stringResource(R.string.artifact_pdf_password_locked),
                             announce = announceLocked,
                         ) {

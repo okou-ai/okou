@@ -1199,8 +1199,7 @@ async function uploadDriveFile(args: {
     return badRequestMessage("Google Drive did not open an upload session");
   }
 
-  const body = new Uint8Array(args.file.byteLength);
-  body.set(args.file);
+  const body = args.file;
   const response = await driveFetch(
     location,
     {

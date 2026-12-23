@@ -29,7 +29,6 @@ import { createAppWithRoutes } from "../../../app-factory-core";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { billingStatusRoutes } from "../billing-status";
 import { builtInGenerationRoutes } from "../built-in-generation";
 import { imageIoGenerateRoutes } from "../image-io-generate";
@@ -176,7 +175,6 @@ async function grantCredits(
     }),
     [200],
   );
-  await flushWaitUntilForTest();
 }
 
 async function setImageModel(

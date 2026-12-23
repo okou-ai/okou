@@ -54,7 +54,7 @@ final class AuthenticationHTTPFixture: Sendable {
     case ("GET", "/api/realtime/token"):
       // Exercise startup without authorizing a connection to the external realtime service.
       return ChatHTTPResponse(
-        status: 403, body: "{\"error\":{\"message\":\"No live updates in this fixture\"}}")
+        status: 401, errorCode: "UNAUTHORIZED", message: "No live updates")
     default:
       throw URLError(.unsupportedURL)
     }

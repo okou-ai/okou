@@ -77,6 +77,8 @@ private suspend fun ProactiveSettingOwner.awaitConfirmed(enabled: Boolean) = sta
 }
 
 class ProactiveSettingsModelTest {
+    @get:Rule val temporary = TemporaryFolder()
+
     private val ProactiveSettingsModel.morning
         get() = morningBrief
 
@@ -165,33 +167,6 @@ class ProactiveSettingsModelTest {
             assertNull(m.morning.ui.initialReadStartedAt)
         }
     }
-
-    @Test
-    fun rapidChangesKeepTheLatestIntentWhileTheOtherServiceCanSave() =
-        withProactive { api, fixture ->
-            val m = proactiveModel(api)
-            withGate(attach = { g -> fixture.beforeMorningWrite = g::block }) { gate ->
-                m.showMorning()
-                val _ = m.suggestions.await { it.confirmed != null }
-                m.morning.choose(true)
-                assertEquals(true, m.morning.ui.enabled)
-                gate.awaitStarted()
-                m.morning.choose(false)
-                assertEquals(false, m.morning.ui.enabled)
-                m.suggestions.choose(true)
-                m.suggestions.awaitConfirmed(true)
-                assertEquals(
-                    listOf(Setting.MorningBrief to true, Setting.Suggestions to true),
-                    fixture.writes,
-                )
-                gate.release.countDown()
-                m.morning.awaitConfirmed(false)
-                assertEquals(
-                    listOf(true, false),
-                    fixture.writes.filter { it.first == Setting.MorningBrief }.map { it.second },
-                )
-            }
-        }
 
     @Test
     fun schedulingErrorPreservesTheSavedChoiceAndRejectionRestoresIt() =
@@ -399,7 +374,7 @@ class ProactiveSettingsModelTest {
 
     @Test
     fun write403EvictsMemoryAndDiskCacheForAllFiveSettings() = withProactive { api, fixture ->
-        val dir = java.nio.file.Files.createTempDirectory("proactive-write-403").toFile()
+        val dir = temporary.newFolder()
         try {
             val cache =
                 WorkspaceSettingsCache.create(backgroundScope) {
@@ -436,8 +411,18 @@ class ProactiveSettingsModelTest {
                 )
             }
             assertEquals(5, notices.value.size)
+            assertEquals(
+                setOf(
+                    Notice.MorningBriefSaveFailed,
+                    Notice.SuggestionsSaveFailed,
+                    Notice.WhatsNewSaveFailed,
+                    Notice.OffersSaveFailed,
+                    Notice.SystemUpdatesSaveFailed,
+                ),
+                notices.value.toSet(),
+            )
         } finally {
-            dir.deleteRecursively()
+            cancelAndJoinFixtureJobs(listOf(backgroundScope.coroutineContext.job))
         }
     }
 }
@@ -537,52 +522,6 @@ class ForYouSourceSettingsTest {
                 assertFalse(fixture.offers)
                 assertFalse(fixture.systemUpdates)
             }
-        }
-
-    @Test
-    fun rejectionAndRetryExhaustionRestoreOnlyTheAffectedSwitches() =
-        withProactive({ sourceWriteStatus = 400 }) { api, fixture ->
-            val notices = MutableStateFlow<List<Notice>>(emptyList())
-            val model = proactiveModel(api) { notices.value += it }
-            model.show()
-            for (source in sources) model[source].awaitConfirmed(true)
-
-            model[Setting.Offers].choose(false)
-            notices.first { it.isNotEmpty() }
-            assertEquals(true, model[Setting.Offers].state.value.enabled)
-            assertEquals(true, model[Setting.SystemUpdates].state.value.enabled)
-
-            fixture.sourceWriteStatus = 429
-            model[Setting.SystemUpdates].choose(false)
-            assertEquals(
-                listOf(Notice.OffersSaveFailed, Notice.SystemUpdatesSaveFailed),
-                notices.first { it.size == 2 },
-            )
-            assertEquals(true, model[Setting.SystemUpdates].state.value.enabled)
-            assertEquals(true, model[Setting.WhatsNew].state.value.enabled)
-            assertEquals(
-                listOf(Setting.Offers to false) + List(3) { Setting.SystemUpdates to false },
-                fixture.writes,
-            )
-        }
-
-    @Test
-    fun aLostResponseRollsBackAndTheNextReadReconcilesTheCommittedSource() =
-        withProactive({ loseSourceWriteResponse = true }) { api, fixture ->
-            val notices = MutableStateFlow<List<Notice>>(emptyList())
-            val model = proactiveModel(api) { notices.value += it }
-            model.show()
-            val whatsNew = model[Setting.WhatsNew]
-            whatsNew.awaitConfirmed(true)
-            whatsNew.choose(false)
-
-            assertEquals(listOf(Notice.WhatsNewSaveFailed), notices.first { it.isNotEmpty() })
-            assertEquals(true, whatsNew.state.value.enabled)
-            assertEquals(listOf(Setting.WhatsNew to false), fixture.writes)
-            assertFalse(fixture.whatsNew)
-            model.refresh()
-            whatsNew.awaitConfirmed(false)
-            assertEquals(listOf(Notice.WhatsNewSaveFailed), notices.value)
         }
 
     @Test

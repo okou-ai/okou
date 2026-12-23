@@ -15,7 +15,10 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
-import { computerUseHostStatusSchema } from "../validators/computer-use";
+import {
+  computerUseHostKindSchema,
+  computerUseHostStatusSchema,
+} from "../validators/computer-use";
 import { remoteServiceSchema } from "../validators/remote-device-approval";
 import { computerAccessDurationSchema } from "../validators/computer-access";
 
@@ -67,6 +70,8 @@ const connection = object({
   supportsRemoteDesktop: boolean().optional(),
   id: uuid(),
   kind: remoteDeviceConnectionKindSchema,
+  /** V3 host identity, independent of the connection category used for routing. */
+  hostKind: computerUseHostKindSchema.optional(),
   displayName: string(),
   lastSeenAt: iso.datetime().nullable(),
   sshDependencyIds: array(uuid()),
@@ -117,6 +122,16 @@ const inspection = object({
 const runWireDevice = wireDevice.extend(inspection.shape);
 export type RemoteDeviceWireItem = Infer<typeof runWireDevice>;
 const directory = object({ devices: array(wireDevice) });
+
+// Readers ship before the API switches to the host kind (#58861). Keep the
+// published route schemas unchanged until the old readers have retired.
+const readConnection = connection.omit({ sshDependencyIds: true }).extend({
+  kind: computerUseHostKindSchema,
+});
+const readDevice = wireDevice.extend({ connections: array(readConnection) });
+export const remoteDirectoryReadSchema = directory.extend({
+  devices: array(readDevice),
+});
 // Installed iOS clients decode this field. Retire the original routes once
 // those clients have aged out (see #52033).
 const legacyDirectory = object({
@@ -292,10 +307,24 @@ export const remoteDevicesContract = c.router({
 });
 
 export type RemoteDevice = Infer<typeof device>;
-export type RemoteDeviceConnection = Infer<typeof connection>;
-export type RemoteDeviceConnectionKind = Infer<
-  typeof remoteDeviceConnectionKindSchema
+export const runRemoteDirectoryReadSchema =
+  remoteDevicesContract.listForRun.responses[200].extend({
+    devices: array(readDevice.extend(inspection.shape)),
+  });
+export type RemoteDirectoryReadItem = Infer<
+  typeof runRemoteDirectoryReadSchema
+>["devices"][number];
+export type RemoteDeviceConnection = Omit<
+  Infer<typeof readConnection>,
+  "hostKind"
 >;
+export type RemoteDeviceConnectionKind = RemoteDeviceConnection["kind"];
 export type RemoteDeviceDirectoryItem = Infer<typeof directoryDevice> &
   Infer<typeof inspection>;
+export type RemoteDirectoryDevice = Omit<
+  RemoteDeviceDirectoryItem,
+  "connections"
+> & {
+  connections: RemoteDeviceConnection[];
+};
 export type RemoteDeviceAccess = Infer<typeof access>;

@@ -99,6 +99,7 @@ import {
   expandedLatestInvoice,
   invoiceLineDiscountTotal,
   resolvePurchasePromotion,
+  purchaseDiscountAmount,
   purchaseDiscounts,
   discountExpansion,
   discountSummary,
@@ -991,14 +992,6 @@ const publishUsagePackPurchasePreview$ = command(
     return Boolean(refreshed.rowCount);
   },
 );
-
-function purchaseDiscountAmount(invoice: StripeInvoice) {
-  return (
-    invoice.total_discount_amounts?.reduce((total, discount) => {
-      return total + discount.amount;
-    }, 0) ?? 0
-  );
-}
 
 async function quoteUsagePackPurchase(
   stripe: StripeClient,

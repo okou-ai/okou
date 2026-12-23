@@ -182,20 +182,17 @@ final class ChatLinkFixture: Sendable {
           let identities = [Self.homeID, Self.sourceID]
           let threads = identities.map { id in
             """
-            {"id":"\(id)","title":"Source chat","createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z"}
+            {"id":"\(id)","title":"Source chat","pinnedAt":null,"renamedAt":null,"archived":false,"createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z"}
             """
           }.joined(separator: ",")
-          return ChatHTTPResponse(
-            body: "{\"chatThreads\":[\(threads)],\"latestEventId\":null,\"latestSeqId\":null}")
+          return ChatHTTPResponse.threadSnapshot(
+            archive: "{\"chatThreads\":[\(threads)]}")
         case "/api/chat-threads/events":
           return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
         case "/api/indicators":
           return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
         case "/api/chat-threads/\(Self.sourceID)/metadata":
-          return ChatHTTPResponse(
-            body:
-              "{\"id\":\"\(Self.sourceID)\",\"selectedModel\":null,\"modelSettings\":{},\"serviceTier\":null}"
-          )
+          return ChatHTTPResponse.threadMetadata(id: Self.sourceID)
         case "/api/chat-threads/\(Self.sourceID)/event-snapshot":
           return missingHistorySnapshot()
         case "/api/chat-threads/\(Self.sourceID)":

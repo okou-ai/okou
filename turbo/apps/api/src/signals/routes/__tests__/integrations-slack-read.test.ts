@@ -9,7 +9,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { integrationsSlackReadRoutes } from "../integrations-slack-read";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
@@ -118,7 +117,6 @@ describe("Slack bot channel discovery and history", () => {
     integrations.configureSlackAppMocks();
     const orgA = await installConnectedOrg();
     const memberA = bdd.user({ orgId: orgA.orgId, orgRole: "org:member" });
-    await flushWaitUntilForTest();
     const slackCalls = mockSharedGeneralChannel();
 
     const adminAFirst = await accept(
@@ -155,7 +153,6 @@ describe("Slack bot channel discovery and history", () => {
       workspaceId: orgA.slackWorkspaceId,
       slackUserId: memberSlackUserId,
     });
-    await flushWaitUntilForTest();
     const slackCalls = mockSharedGeneralChannel();
 
     const connectedMember = await accept(
@@ -190,7 +187,6 @@ describe("Slack bot channel discovery and history", () => {
     integrations.configureSlackAppMocks();
     const orgA = await installConnectedOrg();
     const orgB = await installConnectedOrg();
-    await flushWaitUntilForTest();
     const slackCalls = mockSharedGeneralChannel();
 
     const adminAFirst = await accept(
@@ -248,7 +244,6 @@ async function slackMemberRun() {
   const org = await createPublicSlackOrgApi(context).installOrg({
     withConnection: true,
   });
-  await flushWaitUntilForTest();
   const token = await runCredentials.okouToken(org.actor);
   return { ...org, headers: { authorization: `Bearer ${token}` } };
 }
@@ -743,7 +738,6 @@ describe("Slack reads with a Run credential", () => {
       const token = await runCredentials.okouToken(foreign);
       integrations.configureSlackAppMocks();
       await installConnectedOrg();
-      await flushWaitUntilForTest();
 
       const result = await accept(
         slackRead.history({

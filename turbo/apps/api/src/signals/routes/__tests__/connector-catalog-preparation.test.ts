@@ -16,7 +16,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { runnersRoutes } from "../runners";
 import { connectorCatalogRoutes } from "../connector-catalog";
 import { builtinConnectorsRoutes } from "../connectors";
@@ -137,8 +136,6 @@ describe("connector catalog preparation", () => {
       failureCode: "source-unavailable",
     });
     expect(after.body).toStrictEqual(before.body);
-    expect(catalogStorage.snapshotUploads).toStrictEqual([]);
-    expect(catalogStorage.snapshotReads).toStrictEqual([]);
   });
 
   it("connector-catalog-preparation-010 does not expose an MCP transport as an executable HTTP permission bundle", async () => {
@@ -307,7 +304,6 @@ describe("connector catalog preparation", () => {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
       const completedRun = await owner.run(() => {
         return fixture.api.readThreadRunOutcome(
           actor,
@@ -332,8 +328,6 @@ describe("connector catalog preparation", () => {
       );
       const afterCatalog = await accept(catalog.list({ headers }), [200]);
       expect(afterCatalog.body).toStrictEqual(beforeCatalog.body);
-      expect(catalogStorage.snapshotUploads).toStrictEqual([]);
-      expect(catalogStorage.snapshotReads).toStrictEqual([]);
     },
   );
 });

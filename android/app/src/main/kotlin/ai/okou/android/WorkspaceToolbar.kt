@@ -7,8 +7,6 @@ import ai.okou.android.chat.icon
 import ai.okou.android.chat.label
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.OkouFloatingSurface
-import ai.okou.android.updates.UpdateToolbarAction
-import ai.okou.android.updates.UpdateToolbarButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -55,7 +53,7 @@ internal fun WorkspaceToolbarActions(
     listState: State<ChatListUiState>,
     selectFilter: ((ChatListFilter) -> Unit)?,
     markAllRead: (() -> Unit)?,
-    update: UpdateToolbarAction?,
+    update: UpdateToolbarContent?,
     filterFocus: FocusRequester,
     openProjectCreation: ((restoreFocus: Boolean) -> Unit)?,
 ) {
@@ -89,9 +87,7 @@ internal fun WorkspaceToolbarActions(
             restoreMenuFocus = false
         }
     }
-    if (update != null) {
-        UpdateToolbarButton(update, height = workspaceSearchControlHeight())
-    }
+    update?.invoke(workspaceSearchControlHeight())
     if (!showFilter) return
     Box {
         val named = filter != ChatListFilter.Inbox

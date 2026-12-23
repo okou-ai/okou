@@ -1,34 +1,32 @@
 # Settings and appearance
 
-Model selection, model accounts, usage analytics, and credits live in
-[Models and usage](models-and-usage.md). Notifications live in
-[Notifications](notifications.md), and debug-only diagnostics live in
-[Developer options](developer-options.md).
+Model selection, model accounts, and subscription token usage live in
+[Models](models.md). Read-only credit balance and credit usage live in
+[Credits](credits.md). Notifications live in [Notifications](notifications.md),
+and debug-only diagnostics live in [Developer options](developer-options.md).
 
 ## Settings layout
 
 Open from the account avatar at the start of the
 [Inbox bottom bar](inbox.md#bottom-bar). Back
 restores the prior scroll position and focus; leaving Settings preserves the
-active chat, draft, or list. Web account management uses
-[Authenticated first-party in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
-(falling back to Custom Tabs).
+active chat, draft, or list.
 
 Groups follow iOS Settings: the person and their workspace first, Support near
 the end, and Account with `Sign out` last.
 
-| Group          | Contents |
-| -------------- | -------- |
-| Profile        | A card with no header (`OkouAccountRow`): the `40dp` account photo, the name, and the email under it. An account without a name leads with its email. |
-| Workspace      | Workspace switcher row; [Credit balance](models-and-usage.md#credit-balance); [Credit usage](models-and-usage.md#credit-usage); `Open Okou on web`. Switching workspaces returns to the new list. |
-| Models         | [Default model](models-and-usage.md#model-panel), [Subscriptions](models-and-usage.md#subscriptions-and-limits), and [Model usage](models-and-usage.md#model-usage) (when enabled for the workspace). |
-| Tools          | Built-in tools (including image generation model). Omit this group when Built-in tools is unavailable. |
-| My Okou        | Personal instructions and Proactive services. |
-| Preferences    | Appearance, color theme, language and time zone in one card. |
-| On this device | [Notifications](notifications.md), [App updates](app-updates.md), and [Developer options](developer-options.md) (when debug access is enabled). |
-| Support        | `Contact support` (opens a mail app), `Security & privacy` (opens the browser) and the app `Version` with its build number. |
-| About          | Open source licenses (always available, including during cold start or after workspace read failure). |
-| Account        | Account and security (signed-in email and the Web account page), Email updates, and `Sign out` in `Error` behind the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs) with a destructive confirm. |
+| Group          | Contents                                                                                                                                                                                                                                                                                                        |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Profile        | A card with no header (`OkouAccountRow`): the `40dp` account photo, the name, and the email under it. An account without a name leads with its email.                                                                                                                                                           |
+| Workspace      | Workspace switcher row; [Credit balance](credits.md#credit-balance); [Credit usage](credits.md#credit-usage); `Open Okou on web`. Switching workspaces returns to the new list.                                                                                                                                 |
+| Models         | [Default model](models.md#model-panel), [Subscriptions](models.md#subscriptions-and-limits), and [Model usage](models.md#model-usage) (when enabled for the workspace).                                                                                                                                         |
+| Tools          | Built-in tools (including image generation model). Omit this group when Built-in tools is unavailable.                                                                                                                                                                                                          |
+| My Okou        | Personal instructions and Proactive services.                                                                                                                                                                                                                                                                   |
+| Preferences    | Appearance, color theme, language and time zone in one card.                                                                                                                                                                                                                                                    |
+| On this device | [Notifications](notifications.md), [App updates](app-updates.md), and [Developer options](developer-options.md) (when debug access is enabled).                                                                                                                                                                 |
+| Support        | `Contact support` (opens a mail app), `Security & privacy` (opens the browser) and the app `Version` with its build number.                                                                                                                                                                                     |
+| About          | Open source licenses (always available, including during cold start or after workspace read failure).                                                                                                                                                                                                           |
+| Account        | [Account and security](#account-and-security) with the current email, [Email updates](#email-updates), and [`Sign out`](workspace.md#sign-out-and-reauthenticate) in `Error` behind the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs) with a destructive confirm. |
 
 iOS's Connections group is not repeated here: connectors and computers live in
 [Workspace search](inbox.md).
@@ -45,7 +43,7 @@ iOS's Connections group is not repeated here: connectors and computers live in
   ground is `bodySmall` `OnSurfaceVariant`; an explanation of a control is a
   note under its card, not a second line inside the row. Every row in the
   Workspace card shares the `40dp` slot of the workspace logo, so the titles
-  start on one edge; the switcher row ends in an `expand_more` glyph and opens
+  start on one edge; the switcher row ends in an `chevron-down` glyph and opens
   its menu there. Standard rows are iOS grouped rows on Material's `ListItem`
   (`bodyLarge` title, footnote `OnSurfaceVariant` supporting text, a `20dp`
   leading icon in the `28dp` slot, `15dp` above and below), with the current
@@ -58,7 +56,7 @@ iOS's Connections group is not repeated here: connectors and computers live in
   the rows have no leading item. None above the first row or below the last.
 - **Filters on the ground:** `OkouFilterChip(grouped = true)` and
   `WorkspaceFilterRow(ground = …)`: a resting chip is `groupedRow`, the chosen
-  one `groupedSelected` with an ink hairline, and the strip's edges fade into the ground behind it.
+  one `groupedSelected`, and the strip's edges fade into the ground behind it.
 - Disabled content uses `38%` `OnSurface`.
   Overview and Developer options keep their own scroll positions; Personal
   instructions opens as a sheet over Overview.
@@ -75,7 +73,7 @@ iOS's Connections group is not repeated here: connectors and computers live in
   Spinners that report status are small and `OnSurfaceVariant`; amber stays for
   a primary commit.
 - **Proactive services:** Opens from My Okou with workspace scope above one
-  Settings group of switch rows (`20dp` icons): `Morning Brief` (`wb_twilight`),
+  Settings group of switch rows (`20dp` icons): `Morning Brief` (`sunset`),
   `Suggestions` (`lightbulb`, when eligible), `What’s new` (`newspaper` — `Get
 updates about new Okou features in For You.`), `Offers` (`sell` — `Receive
 offer cards in For You.`), and `System updates` (`notifications` — `Receive
@@ -128,22 +126,27 @@ Offers.` on failure) and refresh [For You](for-you.md) on confirmation.
 
 ## Personal instructions
 
-Opens in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
-backed by the [ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
-While the instructions load, the editor's frame is a shared skeleton block at
-the field's `8dp` corner. Uses a multiline `OutlinedTextField`
-(`>= max(112dp, 2 lines + padding)`) with
-live visual styling for Markdown headings (`titleLarge` bold H1, `titleMedium`
-bold H2–H6), emphasis, quotes, strikethrough, underlined links, and monospace
-code/task markers (`[x] `, `[ ] `) while preserving exact characters, offsets,
-and raw image syntax.
+Opens in the [shared adaptive
+panel](../shared/components.md#menus-panels-and-confirmation-dialogs) backed by
+the [ten-minute memory
+cache](../shared/state-and-feedback.md#catalog-memory-cache). While the
+instructions load, the editor's frame is a shared skeleton block at the field's
+`8dp` corner. Uses a multiline `OutlinedTextField`
+(`>= max(112dp, 2 lines + padding)`) with live visual styling for Markdown
+headings (`titleLarge` bold H1, `titleMedium` bold H2–H6), emphasis, quotes,
+strikethrough, underlined links, and monospace code/task markers (`[x] `,
+`[ ] `) while preserving exact characters, offsets, and raw image syntax.
 
-Follow [shared edit and discard rules](../shared/state-and-feedback.md#editing-and-saving):
-`Save` enables only on real difference (including clearing), shows `Saving…`
-retaining focus, restores editor focus/selection/scroll/keyboard on `Keep
-editing`, closes on success, and keeps edits with
-`Couldn’t save. Your changes are kept.` in the field supporting line on
-failure.
+While the panel is open, pick up changes saved on another device and catch
+up after reconnecting. Keep local edits and the current selection intact.
+Discarding an edit reveals the latest confirmed text.
+
+Follow [shared edit and discard
+rules](../shared/state-and-feedback.md#editing-and-saving): `Save` enables only
+on real difference (including clearing), shows `Saving…` retaining focus,
+restores editor focus/selection/scroll/keyboard on `Keep editing`, closes on
+success, and keeps edits with `Couldn’t save. Your changes are kept.` in the
+field supporting line on failure.
 
 ## Time zone
 
@@ -161,18 +164,26 @@ State workspace scope and credit usage under the title, then group in order:
 
 - **Common tools:** one card with the `Web search` and `Image generation`
   switches and the `Image generation model` row (its choice under the title,
-  disabled when image generation is off, keeping the saved choice). The two switches are explained in the note
-  under the card, one line each.
+  disabled when image generation is off, keeping the saved choice). The two
+  switches are explained in the note under the card, one line each.
 - **Data tools:** one switch per category with released tools, with its
   localized name and description (English fallback) in the row because every
   category differs. Uses the
   [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache),
   shows first-read feedback only inside Data tools when expired, and clears on
-  access denial.
+  access denial. Category icons: Web extraction `file-text`, Company and
+  contacts `contact`, Website traffic `chart-no-axes-combined`, Keywords and
+  rankings `list-ordered`, Ad creatives `megaphone`, Creators and partners
+  `handshake`, Social media `share-2`, Product research `shopping-bag`,
+  Financial data `chart-column`, Places and weather `map-pin`, Other data tools
+  `wrench`.
 
 When the catalog or the plan check cannot be read, the status line under the
 card (`Tools are temporarily unavailable.`, `Couldn’t check the workspace
 plan.`) is `bodySmall` `OnSurfaceVariant`, not `Error`.
+
+For built-in tool switches, use `Couldn’t save this change.` for a known
+failure and `Couldn’t confirm this change.` for an unknown outcome.
 
 Older GPT Image and Nano Banana choices resolve to the current
 model in the same family. Unset values default to `Nano Banana 3`. The
@@ -182,7 +193,30 @@ decorative `20dp` monochrome vendor brand marks (`OpenAI`, `Google Gemini`,
 the settings row itself on `memory`). Gate paid-plan choices with a `Pro` label
 when unconfirmed or ineligible (displaying `Nano Banana 3` while retaining the
 stored choice if the plan disallows it). Image model saves independently of
-text model settings.
+text model settings. While viewing Built-in tools, reflect changes made on
+another device and catch up after reconnecting. Keep a pending choice visible
+until its save settles.
+
+## Account and security
+
+Show the signed-in user's primary email below `Account and security` when
+available. Tapping the row or the email help action opens the same page
+immediately. During [workspace preparation](workspace.md#cold-start-entry-and-readiness),
+show the shared delayed skeleton, or the shared read failure if preparation
+fails. Keep that loading or error state through access verification and
+preference loading. Show Clerk's native profile in place once the workspace
+is ready for edits and account switching. Clerk owns its toolbar, account
+details and security controls. Use the Settings page background behind the
+toolbar, avatar, actions and footer in both light and dark mode. Separate
+profile and session actions by a small gap (16dp). Leave extra room below
+the actions on tall screens. Let Security and Manage account use the full
+available height, even when the account overview is shorter. Keep the profile
+scrollable in short windows and at large font sizes. Available actions depend
+on the account and provider configuration. Back navigates within the profile
+first. Closing the profile returns to Settings and restores focus to the
+initiating row for keyboard users.
+The Settings overview's confirmed [Sign out](workspace.md#sign-out-and-reauthenticate)
+applies only to the current account on this device.
 
 ## Email updates
 
@@ -191,11 +225,12 @@ showing recipient address and confirmed state (refreshed on open and foreground
 return). Follows the optimistic coalescing switch rules above, reporting
 `Couldn’t confirm the email subscription change.` in the panel or Settings
 Snackbar on failure, or `Email unavailable` when no verified deliverable
-address exists.
+address exists. In that case, `Check your account email` closes the panel and
+opens the same native profile. Return focus to `Email updates` on dismissal.
 
 ## Open source licenses
 
-Placed under `About` (`description` icon, `>= 56dp` row, no subtitle/count).
+Placed under `About` (`file-text` icon, `>= 56dp` row, no subtitle/count).
 Opens a `720dp`-capped list page with local search (matching library name,
 artifact coordinates, authors, copyright, and license) above alphabetically
 sorted rows of one grouped card, with no icon slot
@@ -204,7 +239,7 @@ only with exact versions in detail for multi-version libraries) with a quiet
 `16dp` `TrailingValue` chevron.
 
 Detail child page shows read-only summary cards for `License`, `Copyright`,
-`Artifacts`/`Source` (wrapping monospace), `Project website` (`open_in_new`
+`Artifacts`/`Source` (wrapping monospace), `Project website` (`arrow-up-right`
 when HTTPS), deduplicated `Notices`, and full `License` text in selectable
 `bodyMedium`. Loaded once from bundled app data into process memory; Back
 restores search, scroll, and focus (falling back to list if a recreated library
@@ -212,6 +247,17 @@ ID is absent).
 
 ## Verification
 
+- Verify profile entry and focus restoration from both account rows, including
+  Back during entry. Check that the email belongs to the current user.
+- On a tall phone, check profile colors and section spacing. Interrupt a Back
+  swipe on the account overview by pausing the app. Resume and open Security.
+  Scroll to the last active device, pause and resume again, then use system
+  Back to return to the account overview.
+  Check that both Security and Manage account extend to the bottom safe edge
+  and that returning restores the compact overview.
+- With a wrapping name and multiple accounts, reach the last action in short
+  landscape and at 320dp with 200% text. Check scrolling, the keyboard and
+  Back in nested forms.
 - Verify all 8 palettes in light/dark modes, live language switching without
   losing drafts/routes, and optimistic preference rollback Snackbars.
 - Verify Proactive services partial-Suggestions panel, independent source

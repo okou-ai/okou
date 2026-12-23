@@ -30,6 +30,7 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.showFeedbackVisuals
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -113,13 +114,7 @@ internal fun CatalogStatusAndFeedback() {
                 Modifier.width(OkouControl.mediaTileWidth)
                     .height(OkouControl.cardMediaHeight)
                     .clip(StatusTileShape)
-                    .background(MaterialTheme.colorScheme.background)
-                    .border(
-                        OkouSpace.hairline,
-                        LocalOkouColors.current.tokens.border,
-                        StatusTileShape,
-                    )
-                    .padding(OkouSpace.hairline),
+                    .background(MaterialTheme.colorScheme.background),
             ) {
                 OkouPictureLoading(icon = UiR.drawable.okou_ic_image)
             }
@@ -181,12 +176,11 @@ internal fun CatalogStatusAndFeedback() {
             }
         }
         OkouCatalogSection("Usage", source = "Okou") {
-            val shape = RoundedCornerShape(OkouRadius.card)
             val tokens = LocalOkouColors.current.tokens
+            val shape = RoundedCornerShape(OkouRadius.card)
             Column(
                 Modifier.fillMaxWidth()
-                    .background(tokens.card, shape)
-                    .border(OkouSpace.hairline, tokens.border, shape)
+                    .background(LocalOkouColors.current.cardFill, shape)
                     .padding(OkouSpace.lg),
             ) {
                 OkouUsageMeter(
@@ -255,7 +249,7 @@ private fun rememberCatalogFrame(): LongState {
 private fun CatalogFeedback(content: ChatFeedbackContent) {
     val state = remember { SnackbarHostState() }
     val visuals = remember { mutableStateOf(content) }
-    LaunchedEffect(state) { state.showSnackbar(ChatFeedbackSnackbar(visuals)) }
+    LaunchedEffect(state) { state.showFeedbackVisuals(ChatFeedbackSnackbar(visuals)) }
     Box(Modifier.fillMaxWidth().heightIn(min = OkouControl.listRow)) {
         WorkspaceFeedbackHost(state, Modifier, manageTimeout = false)
     }
@@ -290,7 +284,7 @@ internal fun CatalogChatSyncFeedback() {
         state.currentSnackbarData?.dismiss()
         // A sync failure shows only after it has lasted 300 ms.
         delay(SyncFailureDelayMillis)
-        state.showSnackbar(ChatFeedbackSnackbar(visuals))
+        state.showFeedbackVisuals(ChatFeedbackSnackbar(visuals))
     }
     OkouCatalogPage(CatalogPage.ChatSyncFeedback) {
         OkouCatalogSection("Chat refresh", source = "Material 3 · Snackbar") {

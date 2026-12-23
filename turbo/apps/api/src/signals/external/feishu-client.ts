@@ -1,12 +1,7 @@
 import { feishuHistoryMessageSchema } from "@okouai/api-contracts/validators/feishu-history";
-import { fetchOfficialLarkTenantToken$ } from "./lark-official";
-import { larkOfficialApp } from "../../lib/lark-official-app";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { readBoundedResponseText, safeJsonParse, settle } from "../utils";
-import {
-  isFeishuInstallationEnabled$,
-  isFeishuInstallationFeatureEnabled,
-} from "../services/feishu-config";
+import { isFeishuInstallationEnabled$ } from "../services/feishu-config";
 import {
   FEISHU_PLATFORMS,
   type FeishuPlatform,
@@ -438,40 +433,14 @@ export interface FeishuRequestContext {
   readonly providerName: string;
 }
 
-function requireOfficialTenantKey(
-  installation: typeof feishuOrgInstallations.$inferSelect,
-): string {
-  if (
-    !installation.feishuTenantKey ||
-    installation.appId !== larkOfficialApp()?.appId ||
-    !installation.setupCompletedAt
-  ) {
-    throw new FeishuApiError(
-      "Okou Official Lark bot is not connected to this tenant",
-      403,
-    );
-  }
-  return installation.feishuTenantKey;
-}
-
 export const resolveFeishuInstallationCredentials$ = command(
   async (
     { set },
     installation: typeof feishuOrgInstallations.$inferSelect,
     signal: AbortSignal,
-    options?: { readonly availabilityChecked?: boolean },
   ): Promise<FeishuRequestContext> => {
-    if (installation.removedAt) {
+    if (installation.removedAt || installation.installationType !== "custom") {
       throw new FeishuApiError("This bot installation has been removed", 403);
-    }
-    if (installation.installationType === "official") {
-      requireOfficialTenantKey(installation);
-      if (
-        !options?.availabilityChecked &&
-        !(await set(isFeishuInstallationEnabled$, installation, signal))
-      ) {
-        throw new FeishuApiError("Okou Official Lark bot is not enabled", 403);
-      }
     }
     const context = { orgId: installation.orgId };
     const platform = FEISHU_PLATFORMS[installation.platform];
@@ -495,21 +464,14 @@ export const resolveFeishuInstallationCredentials$ = command(
       context,
     );
     signal.throwIfAborted();
-    const token =
-      installation.installationType === "official"
-        ? await set(
-            fetchOfficialLarkTenantToken$,
-            requireOfficialTenantKey(installation),
-            signal,
-          )
-        : await fetchFeishuTenantAccessToken(
-            {
-              appId: installation.appId,
-              platform: installation.platform,
-              appSecret,
-            },
-            signal,
-          );
+    const token = await fetchFeishuTenantAccessToken(
+      {
+        appId: installation.appId,
+        platform: installation.platform,
+        appSecret,
+      },
+      signal,
+    );
     const encryptedToken = await encryptPersistentSecretValue(
       token.token,
       context,
@@ -568,33 +530,29 @@ export const loadFeishuInstallationContext$ = command(
       resolveFeishuInstallationCredentials$,
       installation,
       signal,
-      { availabilityChecked: true },
     );
     return { ...context, platform: installation.platform };
   },
 );
 
-export const downloadFeishuMessageResource$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly installationId: string;
-      readonly messageId: string;
-      readonly fileKey: string;
-      readonly resourceType: "file" | "image";
-    },
-    signal: AbortSignal,
-  ): Promise<Response> => {
+interface FeishuResource {
+  readonly installationId: string;
+  readonly messageId: string;
+  readonly fileKey: string;
+  readonly resourceType: "file" | "image";
+}
+
+export const feishuResourceCredentials$ = command(
+  async ({ get, set }, installationId: string, signal: AbortSignal) => {
     const [installation] = await get(db$)
       .select()
       .from(feishuOrgInstallations)
-      .where(eq(feishuOrgInstallations.id, args.installationId))
+      .where(eq(feishuOrgInstallations.id, installationId))
       .limit(1);
     signal.throwIfAborted();
     if (!installation) {
       throw new Error("Bot installation not found");
     }
-    let availabilityChecked = false;
     if (installation.platform === "lark") {
       if (!installation.ownerUserId) {
         throw new FeishuApiError("Lark integration is not enabled", 403);
@@ -609,49 +567,56 @@ export const downloadFeishuMessageResource$ = command(
       if (!isFeatureEnabled(FEISHU_PLATFORMS.lark.featureSwitch, context)) {
         throw new FeishuApiError("Lark integration is not enabled", 403);
       }
-      if (installation.installationType === "official") {
-        if (!isFeishuInstallationFeatureEnabled("official", context)) {
-          throw new FeishuApiError(
-            "Okou Official Lark bot is not enabled",
-            403,
-          );
-        }
-        availabilityChecked = true;
-      }
     }
-    const { token, apiOrigin, providerName } = await set(
+    return await set(
       resolveFeishuInstallationCredentials$,
       installation,
       signal,
-      { availabilityChecked },
     );
-    signal.throwIfAborted();
-    const url = new URL(
-      `${apiOrigin}/open-apis/im/v1/messages/${encodeURIComponent(args.messageId)}/resources/${encodeURIComponent(args.fileKey)}`,
-    );
-    url.searchParams.set("type", args.resourceType);
-    const result = await settle(
-      accept(
-        fetch(url, {
-          headers: { authorization: `Bearer ${token}` },
-          signal,
-        }),
-        [200],
-      ),
+  },
+);
+
+export async function fetchFeishuResource(
+  { token, apiOrigin, providerName }: FeishuRequestContext,
+  args: FeishuResource,
+  signal: AbortSignal,
+) {
+  const url = new URL(
+    `${apiOrigin}/open-apis/im/v1/messages/${encodeURIComponent(args.messageId)}/resources/${encodeURIComponent(args.fileKey)}`,
+  );
+  url.searchParams.set("type", args.resourceType);
+  const result = await settle(
+    accept(
+      fetch(url, {
+        headers: { authorization: `Bearer ${token}` },
+        signal,
+      }),
+      [200],
+    ),
+    signal,
+  );
+  signal.throwIfAborted();
+  if (!result.ok) {
+    if (result.error instanceof HttpStatusError) {
+      throw new FeishuApiError(
+        `${providerName} file download returned HTTP ${result.error.status}`,
+        result.error.status >= 500 ? 502 : 400,
+        result.error.status,
+      );
+    }
+    throw result.error;
+  }
+  return result.value;
+}
+
+export const downloadFeishuMessageResource$ = command(
+  async ({ set }, args: FeishuResource, signal: AbortSignal) => {
+    const access = await set(
+      feishuResourceCredentials$,
+      args.installationId,
       signal,
     );
-    signal.throwIfAborted();
-    if (!result.ok) {
-      if (result.error instanceof HttpStatusError) {
-        throw new FeishuApiError(
-          `${providerName} file download returned HTTP ${result.error.status}`,
-          result.error.status >= 500 ? 502 : 400,
-          result.error.status,
-        );
-      }
-      throw result.error;
-    }
-    return result.value;
+    return await fetchFeishuResource(access, args, signal);
   },
 );
 

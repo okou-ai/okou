@@ -16,7 +16,12 @@ import {
   mailDraftBatchSchema,
 } from "@okouai/core/mail-draft-batch";
 
-import { badRequestMessage, conflict, notFound } from "../../lib/error";
+import {
+  badRequestMessage,
+  conflict,
+  notFound,
+  providerUnavailable,
+} from "../../lib/error";
 import { env } from "../../lib/env";
 import { mapConcurrent } from "../../lib/map-concurrent";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -28,6 +33,7 @@ import {
   createMailDraftBatch$,
   deleteMailDraft$,
   getMailDraftAttachment$,
+  previewGmailAttachments$,
   loadOwnedMailDraftBatch$,
   mailDraftBatchSummary,
   getMailDraft$,
@@ -37,10 +43,14 @@ import {
   sendReviewedMailDraft$,
   sendMailDrafts$,
   reviewMailDraftMember$,
+  reviewGmailDraft$,
+  type MailDraftAttachmentSuccess,
   type MailDraftLinkMutationResult,
   type MailDraftMutationResult,
   type MailDraftRateLimitedResult,
 } from "../services/mail-draft.service";
+
+import { gmailReviewPolicy$ } from "../services/gmail-reviewed-send.service";
 
 const listThreadMailParams$ = pathParamsOf(mailContract.listThreadMail);
 const listThreadMailInner$ = command(
@@ -227,6 +237,10 @@ const reviewBatchInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!batch) {
     return notFound("Mail draft batch not found");
   }
+  const gmailMcp =
+    [...batch.members.values()].some((row) => {
+      return row.provider === "gmail";
+    }) && (await set(gmailReviewPolicy$, { orgId, userId }, signal)).reviewed;
   const cancelled = new AbortController();
   const owner = AbortSignal.any([
     signal,
@@ -240,7 +254,7 @@ const reviewBatchInner$ = command(async ({ get, set }, signal: AbortSignal) => {
         owner.throwIfAborted();
         const item = await set(
           reviewMailDraftMember$,
-          { orgId, userId, batch, mailDraftId },
+          { orgId, userId, batch, mailDraftId, gmailMcp },
           owner,
         );
         owner.throwIfAborted();
@@ -304,6 +318,84 @@ function attachmentResponseContentType(contentType: string): string {
   return contentType;
 }
 
+function attachmentResponse(
+  result: MailDraftAttachmentSuccess,
+  cacheControl: string,
+) {
+  const headers = new Headers();
+  headers.set(
+    "Content-Type",
+    attachmentResponseContentType(result.contentType),
+  );
+  headers.set("Content-Length", String(result.content.byteLength));
+  headers.set("Cache-Control", cacheControl);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set(
+    "Content-Disposition",
+    `attachment; filename*=UTF-8''${encodeURIComponent(result.filename)}`,
+  );
+  const body = new Uint8Array(result.content.byteLength);
+  body.set(result.content);
+  return new Response(body, { status: 200, headers });
+}
+
+function reviewedAttachment(
+  route:
+    | typeof mailContract.listReviewedGmailAttachments
+    | typeof mailContract.getReviewedGmailAttachment,
+) {
+  const params$ = pathParamsOf(route);
+  const body$ = bodyResultOf(route);
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const { orgId, userId } = get(organizationAuthContext$);
+    const body = await get(body$);
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const result = await set(
+      previewGmailAttachments$,
+      {
+        orgId,
+        userId,
+        ...get(params$),
+        ...body.data,
+      },
+      signal,
+    );
+    switch (result.kind) {
+      case "connect": {
+        const response = conflict(
+          "Connect Gmail for this mailbox to view attachments",
+        );
+        return {
+          status: response.status,
+          body: {
+            ...response.body,
+            connection: { email: result.email, account: result.account },
+          },
+        };
+      }
+      case "unavailable": {
+        return notFound("Gmail attachment unavailable");
+      }
+      case "failed": {
+        return providerUnavailable("Could not load Gmail attachments");
+      }
+      case "list": {
+        return {
+          status: 200 as const,
+          body: { attachments: result.attachments },
+        };
+      }
+      case "ok": {
+        return attachmentResponse(result, "private, no-store");
+      }
+    }
+  });
+}
+
 const getAttachmentInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -324,21 +416,7 @@ const getAttachmentInner$ = command(
         return conflict(result.message);
       }
       case "ok": {
-        const headers = new Headers();
-        headers.set(
-          "Content-Type",
-          attachmentResponseContentType(result.contentType),
-        );
-        headers.set("Content-Length", String(result.content.byteLength));
-        headers.set("Cache-Control", "private, max-age=300");
-        headers.set("X-Content-Type-Options", "nosniff");
-        headers.set(
-          "Content-Disposition",
-          `attachment; filename*=UTF-8''${encodeURIComponent(result.filename)}`,
-        );
-        const body = new Uint8Array(result.content.byteLength);
-        body.set(result.content);
-        return new Response(body, { status: 200, headers });
+        return attachmentResponse(result, "private, max-age=300");
       }
     }
   },
@@ -362,36 +440,44 @@ const deleteDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 204 as const, body: undefined };
 });
 
-const reviewedParams$ = pathParamsOf(mailContract.sendReviewedDraft);
-const reviewedBody$ = bodyResultOf(mailContract.sendReviewedDraft);
-const reviewedSend$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  const review = await get(reviewedBody$);
-  signal.throwIfAborted();
-  if (!review.ok) {
-    return review.response;
-  }
-  const result = await set(
-    sendReviewedMailDraft$,
-    {
+function reviewedAction(action: "send" | "trash" | "read") {
+  const route =
+    action === "send"
+      ? mailContract.sendReviewedDraft
+      : action === "trash"
+        ? mailContract.trashReviewedDraft
+        : mailContract.readReviewedDraft;
+  const reviewedParams$ = pathParamsOf(route);
+  const reviewedBody$ = bodyResultOf(route);
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const auth = get(organizationAuthContext$);
+    const review = await get(reviewedBody$);
+    signal.throwIfAborted();
+    if (!review.ok) {
+      return review.response;
+    }
+    const args = {
       orgId: auth.orgId,
       userId: auth.userId,
       ...get(reviewedParams$),
       review: review.data,
-    },
-    signal,
-  );
-  if (result.kind === "declined") {
-    return { status: 204 as const, body: undefined };
-  }
-  if (result.kind === "approval") {
-    return { status: 202 as const, body: result.approval };
-  }
-  if (result.kind === "blocked") {
-    return badRequestMessage(result.message);
-  }
-  return mutationResponse(result);
-});
+    };
+    const result =
+      action === "send"
+        ? await set(sendReviewedMailDraft$, args, signal)
+        : await set(reviewGmailDraft$, { ...args, action }, signal);
+    if (result.kind === "declined") {
+      return { status: 204 as const, body: undefined };
+    }
+    if (result.kind === "approval") {
+      return { status: 202 as const, body: result.approval };
+    }
+    if (result.kind === "blocked") {
+      return badRequestMessage(result.message);
+    }
+    return mutationResponse(result);
+  });
+}
 
 const sendDraftParams$ = pathParamsOf(mailContract.sendDraft);
 const sendDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -452,14 +538,13 @@ const sendDraftsInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 const mailDraftLinkAuth = Object.freeze({
   requireOrganization: true,
   missingOrganizationStatus: 401 as const,
-  requiredCapability: "connector:read" as const,
+  agentAccess: true as const,
   accept: Object.freeze(["session", "agent"] as const),
 });
 
 const mailDraftHumanAuth = Object.freeze({
   requireOrganization: true,
   missingOrganizationStatus: 401 as const,
-  requiredCapability: "connector:read" as const,
   accept: Object.freeze(["session"] as const),
 });
 
@@ -495,6 +580,20 @@ export const mailRoutes: readonly RouteEntry[] = [
     responseTransforms: mailDraftGetIosTransforms,
   },
   {
+    route: mailContract.listReviewedGmailAttachments,
+    handler: authRoute(
+      mailDraftHumanAuth,
+      reviewedAttachment(mailContract.listReviewedGmailAttachments),
+    ),
+  },
+  {
+    route: mailContract.getReviewedGmailAttachment,
+    handler: authRoute(
+      mailDraftHumanAuth,
+      reviewedAttachment(mailContract.getReviewedGmailAttachment),
+    ),
+  },
+  {
     route: mailContract.getAttachment,
     handler: authRoute(mailDraftHumanAuth, getAttachmentInner$),
   },
@@ -504,7 +603,15 @@ export const mailRoutes: readonly RouteEntry[] = [
   },
   {
     route: mailContract.sendReviewedDraft,
-    handler: authRoute(mailDraftHumanAuth, reviewedSend$),
+    handler: authRoute(mailDraftHumanAuth, reviewedAction("send")),
+  },
+  {
+    route: mailContract.readReviewedDraft,
+    handler: authRoute(mailDraftHumanAuth, reviewedAction("read")),
+  },
+  {
+    route: mailContract.trashReviewedDraft,
+    handler: authRoute(mailDraftHumanAuth, reviewedAction("trash")),
   },
   {
     route: mailContract.sendDraft,

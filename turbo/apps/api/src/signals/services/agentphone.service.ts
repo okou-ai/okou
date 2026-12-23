@@ -29,7 +29,7 @@ import {
   timingSafeTextEqual,
 } from "../../lib/signed-token";
 import { now } from "../../lib/time";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import {
   isAgentPhoneApiError,
   sendAgentPhoneMessage$,
@@ -37,8 +37,8 @@ import {
 import { db$, writeDb$ } from "../external/db";
 import { clerk$, isClerkResourceNotFound } from "../external/clerk";
 import {
-  publishPersonalRewardsChanged,
-  publishMemberSignal,
+  publishPersonalRewardsChanged$,
+  publishMemberSignal$,
 } from "../external/realtime";
 import { safeUrlParse, settle, tapError } from "../utils";
 import {
@@ -130,7 +130,19 @@ export interface AgentPhoneMessageEvent {
   readonly recentHistory: readonly AgentPhoneRecentHistoryMessage[];
 }
 
-function isAgentPhoneGroupEvent(event: AgentPhoneMessageEvent): boolean {
+type PhoneReply = Pick<
+  AgentPhoneMessageEvent,
+  | "channel"
+  | "isGroup"
+  | "messageId"
+  | "conversationId"
+  | "groupId"
+  | "agentphoneAgentId"
+  | "fromNumber"
+  | "toNumber"
+>;
+
+function isAgentPhoneGroupEvent(event: PhoneReply): boolean {
   return event.channel === "imessage" && event.isGroup;
 }
 
@@ -733,7 +745,7 @@ function appendAgentPhoneSlashCommandRiskWarning(
 export const sendAgentPhoneText$ = command(
   async (
     { get, set },
-    event: AgentPhoneMessageEvent,
+    event: PhoneReply,
     body: string,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -944,7 +956,7 @@ const disconnectAgentPhoneUserLink$ = command(
     const links = agentPhoneUserLinksForChannel(args.channel);
     await set(writeDb$).delete(links).where(eq(links.id, args.userLink.id));
     signal.throwIfAborted();
-    await publishAgentPhoneUserChanged(args.userLink);
+    await set(publishAgentPhoneUserChanged$, args.userLink);
     signal.throwIfAborted();
   },
 );
@@ -1210,7 +1222,7 @@ const persistAgentPhoneChatMessage$ = command(
 const replyAgentPhoneChatQueueWait$ = command(
   async (
     { set },
-    event: AgentPhoneMessageEvent,
+    event: PhoneReply,
     notice: string | null,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -1245,7 +1257,7 @@ const runAgentForAgentPhone$ = command(
       return;
     }
 
-    set(
+    await set(
       scheduleAgentPhoneChannelChat$,
       {
         orgId: args.userLink.orgId,
@@ -1305,7 +1317,7 @@ export const handleAgentPhoneMessage$ = command(
     ) {
       // Ingress has verified the sender and persisted/deduplicated the message.
       // Start typing before agent/context reads, without delaying run dispatch.
-      waitUntil(
+      requestIO().hint(
         tapError(
           sendAgentPhoneRunTyping(
             {
@@ -1383,18 +1395,28 @@ export const handleAgentPhoneMessage$ = command(
   },
 );
 
-export async function publishAgentPhoneUserChanged(owner: {
-  readonly userId: string;
-  readonly orgId: string;
-}): Promise<void> {
-  await publishMemberSignal(owner, "agentphone:changed");
-}
+export const publishAgentPhoneUserChanged$ = command(
+  async (
+    { set },
+    owner: {
+      readonly userId: string;
+      readonly orgId: string;
+    },
+  ): Promise<void> => {
+    await set(publishMemberSignal$, owner, "agentphone:changed");
+  },
+);
 
 /** A new link may also have completed the Get started iMessage quest. */
-export async function publishAgentPhoneUserLinked(owner: {
-  readonly userId: string;
-  readonly orgId: string;
-}): Promise<void> {
-  await publishAgentPhoneUserChanged(owner);
-  await publishPersonalRewardsChanged(owner.userId);
-}
+export const publishAgentPhoneUserLinked$ = command(
+  async (
+    { set },
+    owner: {
+      readonly userId: string;
+      readonly orgId: string;
+    },
+  ): Promise<void> => {
+    await set(publishAgentPhoneUserChanged$, owner);
+    await set(publishPersonalRewardsChanged$, owner.userId);
+  },
+);

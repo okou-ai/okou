@@ -19,18 +19,13 @@
     <string name="chat_muted">Dibisukan</string>
     <string name="chat_project_empty">Belum ada chat</string>
     <string name="chat_empty">Chat Anda akan muncul di sini.</string>
-    <string name="chat_empty_inbox">Kotak masuk Anda kosong</string>
     <string name="chat_empty_unread">Tidak ada chat yang belum dibaca</string>
     <string name="chat_empty_archived">Tidak ada chat yang diarsipkan</string>
     <string name="chat_empty_muted">Tidak ada chat yang dibisukan</string>
-    <string name="chat_show_all">Tampilkan semua chat</string>
-    <string name="chat_show_archived">Tampilkan chat yang diarsipkan</string>
-    <string name="chat_first_load_failed">Chat Anda tidak dapat dimuat. Coba perbarui lagi.</string>
-    <string name="chat_sync_failed">Tidak dapat memperbarui chat</string>
-    <string name="chat_new_message">Pesan baru</string>
     <string name="chat_pinned">Disematkan</string>
     <string name="chat_active">Aktif</string>
     <string name="chat_actions">Tindakan chat</string>
+    <string name="chat_manage">Kelola chat</string>
     <string name="chat_mark_read">Tandai sudah dibaca</string>
     <string name="chat_mark_unread">Tandai belum dibaca</string>
     <string name="chat_read_action_pending">Memperbarui status baca…</string>
@@ -80,9 +75,6 @@
     <string name="chat_project_rename_pending">Mengganti nama proyek…</string>
     <string name="chat_move_project">Pindahkan ke proyek</string>
     <string name="chat_project_outside">Di luar proyek</string>
-    <string name="chat_project_remove">Keluarkan dari proyek</string>
-    <string name="chat_project_search">Cari proyek</string>
-    <string name="chat_project_search_empty">Proyek tidak ditemukan</string>
     <string name="chat_project_archive">Arsipkan proyek</string>
     <string name="chat_project_restore">Pulihkan proyek</string>
     <string name="chat_project_move_up">Pindahkan ke atas</string>
@@ -94,7 +86,6 @@
     <string name="chat_project_delete_rejected">Proyek tidak dapat dihapus.</string>
     <string name="chat_row_action_rejected_named">Tidak dapat menyelesaikan “%1$s”.</string>
     <string name="chat_row_action_offline_named">Tidak dapat menyelesaikan “%1$s”. Periksa koneksi dan coba lagi.</string>
-    <string name="chat_rename_required">Masukkan nama.</string>
     <string name="inline_image_no_thumbnail">Thumbnail tidak tersedia</string>
     <string name="inline_image_view_original">Lihat gambar asli</string>
     <string name="inline_image_open_link">Buka tautan</string>
@@ -103,6 +94,15 @@
     <string name="workflow_creation_prompt">Bantu saya membuat alur kerja privat. Baca panduan terlebih dahulu dengan menjalankan okou workflow guide. Tanyakan tugas apa yang ingin saya ulangi dan tunjukkan petunjuknya untuk dikonfirmasi sebelum menyimpan. Buat otomatisasi hanya jika saya memintanya.</string>
     <string name="workflow_draft_unavailable">Draf chat baru tidak dapat dibuka. Draf Anda yang sudah ada tetap tersimpan.</string>
     <string name="workflow_history_scheduled">Pemicu terjadwal</string>
+    <string name="chat_empty_inbox">Kotak masuk Anda kosong</string>
+    <string name="chat_show_all">Tampilkan semua chat</string>
+    <string name="chat_show_archived">Tampilkan chat yang diarsipkan</string>
+    <string name="chat_first_load_failed">Chat Anda tidak dapat dimuat. Coba perbarui lagi.</string>
+    <string name="chat_sync_failed">Tidak dapat memperbarui chat</string>
+    <string name="chat_new_message">Pesan baru</string>
+    <string name="chat_project_remove">Keluarkan dari proyek</string>
+    <string name="chat_project_search">Cari proyek</string>
+    <string name="chat_project_search_empty">Proyek tidak ditemukan</string>
     <string name="chat_options_open">Tambahkan lampiran dan alat</string>
     <string name="chat_options_clear_draft">Hapus draf</string>
 </resources>

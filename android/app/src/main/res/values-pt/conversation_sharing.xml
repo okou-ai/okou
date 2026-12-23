@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">Compartilha um instantâneo das mensagens selecionadas, dos anexos e dos artefatos vinculados. Novas mensagens não são incluídas.</string>
-    <string name="conversation_share_incomplete">O link pode incluir conteúdo que não aparece na prévia.</string>
+    <string name="conversation_share_snapshot_hint">Compartilha um instantâneo das mensagens selecionadas com todas as opções, anexos e artefatos vinculados. Novas mensagens não são incluídas.</string>
     <string name="conversation_share_all">Selecionar tudo</string>
     <string name="conversation_share_clear">Limpar seleção</string>
     <string name="conversation_share_preview">Prévia</string>

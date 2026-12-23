@@ -1,4 +1,3 @@
-import { performance } from "node:perf_hooks";
 import {
   connectorRuntimeTargetsSchema,
   type SecretConnectorMetadata,
@@ -6,10 +5,10 @@ import {
 import type { FirewallPolicies } from "@okouai/connectors/firewall-types";
 import { computed } from "ccstate";
 import { badRequestMessage } from "../../lib/error";
-import { now } from "../../lib/time";
+
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
 import type { PermissionManifest } from "./agent-run-contracts";
-import type { ApiDispatchTimingCollector } from "./api-dispatch-timing.service";
+
 import {
   compactRecord,
   type CustomConnectorRuntimeContext,
@@ -53,32 +52,21 @@ export function createConnectorAdmissionSignals(
     if (isConnectorRuntimeError(input)) {
       return input;
     }
-    const permissions = input.timing.measureSync(
-      "api_dispatch_prepare_context_build_permission_manifest",
-      "nested",
-      () => {
-        return buildConnectorPermissionManifest({
-          storedConnectorSnapshot: input.storedConnectorSnapshot,
-          permissionPolicies: input.permissionPolicies,
-          customConnectorFirewalls: input.customConnectorContext.firewalls,
-          customConnectorPermissionPolicies:
-            input.customConnectorContext.permissionPolicies,
-          customConnectorIdByFirewallName:
-            input.customConnectorContext.customConnectorIdByFirewallName,
-          customConnectorSourceIdByFirewallName:
-            input.customConnectorContext.customConnectorSourceIdByFirewallName,
-          timing: input.timing,
-        });
-      },
-    );
-    const finalizeStartedAt = performance.now();
+    const permissions = buildConnectorPermissionManifest({
+      storedConnectorSnapshot: input.storedConnectorSnapshot,
+      permissionPolicies: input.permissionPolicies,
+      customConnectorFirewalls: input.customConnectorContext.firewalls,
+      customConnectorPermissionPolicies:
+        input.customConnectorContext.permissionPolicies,
+      customConnectorIdByFirewallName:
+        input.customConnectorContext.customConnectorIdByFirewallName,
+      customConnectorSourceIdByFirewallName:
+        input.customConnectorContext.customConnectorSourceIdByFirewallName,
+    });
     const captured = connectorEnvironmentFromSnapshot(input, permissions);
-    const projectionMs = performance.now() - finalizeStartedAt;
-    const parseStartedAt = performance.now();
     const runtimeTargets = connectorRuntimeTargetsSchema.parse(
       captured.runtimeTargets,
     );
-    const parseMs = performance.now() - parseStartedAt;
     const environment = {
       ...captured,
       runtimeTargets,
@@ -86,7 +74,6 @@ export function createConnectorAdmissionSignals(
     const builtinTargets = environment.runtimeTargets.some((target) => {
       return target.kind === "builtin";
     });
-    const networkPolicySourcesStartedAt = performance.now();
     const networkPolicyInputs = builtinTargets
       ? await (async () => {
           const [catalog, grants] = await Promise.all([
@@ -101,28 +88,16 @@ export function createConnectorAdmissionSignals(
           return { catalog: catalog.serverFirewalls, grants };
         })()
       : null;
-    const finalizedAt = performance.now();
-    input.timing.recordDuration(
-      "api_dispatch_prepare_context_finalize_connector_environment",
-      "nested",
-      finalizedAt - finalizeStartedAt,
-      now(),
-      {
-        connector_environment_projection_ms: projectionMs,
-        connector_runtime_targets_parse_ms: parseMs,
-        connector_network_policy_sources_ms:
-          finalizedAt - networkPolicySourcesStartedAt,
-      },
-    );
+
     return { environment, networkPolicyInputs };
   });
 }
 
 function createConnectorRuntimeInputSignals(
   execution: ConnectorEnvironmentSources,
-  threadContext: Pick<ThreadContext, "connectorSnapshot$" | "dispatchTiming$">,
+  threadContext: Pick<ThreadContext, "connectorSnapshot$">,
 ) {
-  const { connectorSnapshot$, dispatchTiming$ } = threadContext;
+  const { connectorSnapshot$ } = threadContext;
   const inputs$ = computed(
     async (
       get,
@@ -135,7 +110,6 @@ function createConnectorRuntimeInputSignals(
         return snapshot;
       }
       return {
-        timing: get(dispatchTiming$),
         permissionPolicies: policies ?? undefined,
         ...snapshot,
       };
@@ -202,7 +176,7 @@ function storedConnectorEnvironmentFromSnapshot(
   const environmentSecretPlaceholders = { ...declaredPlaceholders };
 
   for (const {
-    account,
+    sourceId,
     vars: accountVars,
     secretNames,
     connectorSlug,
@@ -247,7 +221,7 @@ function storedConnectorEnvironmentFromSnapshot(
         secretConnectorMap[envName] = connectorSlug;
         secretConnectorMetadataMap[envName] = {
           sourceType: "connector",
-          sourceId: account.connectorId,
+          sourceId,
         };
       } else if (source.kind === "platform-secret") {
         secretConnectorMap[envName] = connectorSlug;
@@ -269,5 +243,4 @@ interface RunPreparedConnectorInputs {
   readonly permissionPolicies: FirewallPolicies | undefined;
   readonly storedConnectorSnapshot: StoredConnectorMaterializationSnapshot | null;
   readonly customConnectorContext: CustomConnectorRuntimeContext;
-  readonly timing: ApiDispatchTimingCollector;
 }

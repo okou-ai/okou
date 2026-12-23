@@ -2,6 +2,7 @@ package ai.okou.android.designsystem.catalog
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.SettingsModal
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -14,12 +15,12 @@ import ai.okou.android.designsystem.components.navigationandsearch.OkouSearchRes
 import ai.okou.android.designsystem.components.navigationandsearch.OkouSearchResultRow
 import ai.okou.android.designsystem.components.navigationandsearch.OkouSearchResultSupporting
 import ai.okou.android.designsystem.components.navigationandsearch.OkouSearchSectionTitle
-import ai.okou.android.designsystem.components.navigationandsearch.OkouSheetDefaults
-import ai.okou.android.designsystem.components.navigationandsearch.OkouSheetDragHandle
 import ai.okou.android.designsystem.components.navigationandsearch.OkouTopAppBar
 import ai.okou.android.designsystem.components.navigationandsearch.OkouTopAppBarIconButton
 import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyState
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.state.rememberCatalogFilter
+import ai.okou.android.state.rememberCatalogFlag
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,18 +40,13 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
  */
 @Composable
 internal fun CatalogNavigationAndSearch() {
-    var showsSearchPage by rememberSaveable { mutableStateOf(false) }
+    var showsSearchPage by rememberCatalogFlag()
     OkouCatalogPage(CatalogPage.NavigationAndSearch) {
         OkouCatalogSection("Search bar", source = "Okou") {
             // The same capsule wraps the search page's native input.
@@ -205,27 +201,15 @@ private fun CatalogResultsSample() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CatalogSearchSheet(onDismiss: () -> Unit) {
     val query = rememberTextFieldState()
-    var filter by rememberSaveable { mutableStateOf("All") }
-    val sheetState =
-        rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-        )
+    var filter by rememberCatalogFilter("All")
     val close = {
         query.clearText()
         onDismiss()
     }
-    ModalBottomSheet(
-        onDismissRequest = close,
-        sheetState = sheetState,
-        shape = OkouSheetDefaults.shape,
-        containerColor = MaterialTheme.colorScheme.background,
-        dragHandle = { OkouSheetDragHandle() },
-    ) {
+    SettingsModal(onDismiss = close, containerColor = MaterialTheme.colorScheme.background) {
         val keyword = query.text.toString().lowercase()
         val matches = CatalogSampleChats.filter {
             keyword.isEmpty() || it.lowercase().contains(keyword)

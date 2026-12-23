@@ -1,10 +1,8 @@
+import { isGmailRunFile } from "@okouai/api-contracts/validators/gmail-attachments";
 import { chatEventCommandResultSchema } from "./chat-event-append.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { command } from "ccstate";
-import {
-  runStatusSchema,
-  type RunStatus,
-} from "@okouai/api-contracts/contracts/runs";
+import { runStatusSchema } from "@okouai/api-contracts/contracts/runs";
 import {
   readPresentationPreferenceContext,
   type PresentationPreferenceContext,
@@ -14,13 +12,16 @@ import {
   chatEvents,
   chatEventTerminalPredicate,
 } from "@okouai/db/schema/chat-event";
+import { lastThreadRunMeta } from "@okouai/db/schema/last-thread-run-meta";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { logger } from "../../lib/log";
-import { recordTemplateUsage } from "../../lib/template-usage-log";
-import { resolveThreadGenerationTemplates } from "../../lib/thread-generation-template";
-import { nowDate } from "../../lib/time";
+import { requestIO } from "../context/request-io";
+import {
+  captureTemplateUsage$,
+  steeredTemplates,
+} from "./template-usage-telemetry";
 import { db$, writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import { DiscordQueuedLaunchUnavailableError } from "./discord-queued-launch-context.service";
@@ -42,7 +43,6 @@ import {
   pendingChatInputsFromRows,
 } from "./chat-event-queue.service";
 import type { NextSteerableInput } from "@okouai/api-contracts/contracts/runners";
-import { projectUserMessage } from "./chat-user-message.service";
 import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
 
 /*
@@ -63,7 +63,7 @@ interface ActiveInputDeliveryScope {
   readonly chatThreadId: string;
   readonly userId: string;
   readonly orgId: string;
-  readonly status: RunStatus;
+  readonly running: boolean;
 }
 
 interface ActiveInputRunThread {
@@ -111,6 +111,7 @@ const loadActiveInputDeliveryScope$ = command(
       readonly runId: string;
       readonly userId: string;
       readonly orgId: string;
+      readonly readThreadId?: string;
     },
     signal: AbortSignal,
   ): Promise<ActiveInputDeliveryScope | null> => {
@@ -141,16 +142,11 @@ const loadActiveInputDeliveryScope$ = command(
       return {
         ...row,
         chatThreadId: row.chatThreadId,
-        status: runStatusSchema.parse(row.status ?? "pending"),
+        running: runStatusSchema.parse(row.status ?? "pending") === "running",
       };
     }
-    const [terminal] = await db
-      .select({
-        chatThreadId: chatEvents.chatThreadId,
-        userId: chatEvents.userId,
-        orgId: chatEvents.orgId,
-        eventType: chatEvents.eventType,
-      })
+    const terminalEvent = db
+      .select({ chatThreadId: chatEvents.chatThreadId })
       .from(chatEvents)
       .where(
         and(
@@ -159,8 +155,26 @@ const loadActiveInputDeliveryScope$ = command(
           eq(chatEvents.orgId, args.orgId),
           chatEventTerminalPredicate(chatEvents.eventType),
         ),
-      )
-      .limit(1);
+      );
+    // Slot release records the last Run before the callback appends its event.
+    // Only a read with the signed thread ID can use that proof of retirement.
+    const retired = args.readThreadId
+      ? terminalEvent.unionAll(
+          db
+            .select({ chatThreadId: lastThreadRunMeta.chatThreadId })
+            .from(lastThreadRunMeta)
+            .where(
+              and(
+                eq(lastThreadRunMeta.chatThreadId, args.readThreadId),
+                eq(lastThreadRunMeta.lastRunId, args.runId),
+                eq(lastThreadRunMeta.userId, args.userId),
+                eq(lastThreadRunMeta.orgId, args.orgId),
+                isNotNull(lastThreadRunMeta.completedAt),
+              ),
+            ),
+        )
+      : terminalEvent;
+    const [terminal] = await retired.limit(1);
     signal.throwIfAborted();
     if (!terminal) {
       return null;
@@ -168,14 +182,9 @@ const loadActiveInputDeliveryScope$ = command(
     return {
       runId: args.runId,
       chatThreadId: terminal.chatThreadId,
-      userId: terminal.userId,
-      orgId: terminal.orgId,
-      status:
-        terminal.eventType === "run.completed"
-          ? "completed"
-          : terminal.eventType === "run.cancelled"
-            ? "cancelled"
-            : "failed",
+      userId: args.userId,
+      orgId: args.orgId,
+      running: false,
     };
   },
 );
@@ -305,6 +314,7 @@ export const loadNextSteerableInput$ = command(
       readonly runId: string;
       readonly userId: string;
       readonly orgId: string;
+      readonly readThreadId: string | undefined;
     },
     signal: AbortSignal,
   ): Promise<NextSteerableInputResult> => {
@@ -313,7 +323,7 @@ export const loadNextSteerableInput$ = command(
     if (!scope) {
       return { outcome: "forbidden" };
     }
-    if (scope.status !== "running") {
+    if (!scope.running) {
       return { outcome: "found", input: null };
     }
     const anchor = await set(steeringAnchor$, scope);
@@ -347,6 +357,10 @@ export const loadNextSteerableInput$ = command(
     signal.throwIfAborted();
     if (!source) {
       throw new Error("Pending steerable input disappeared from its thread");
+    }
+    // These files can only be delivered with a fresh Run's initial prompt.
+    if (source.userMessage?.parts.some(isGmailRunFile)) {
+      return { outcome: "found", input: null };
     }
     const prompt = await settle(
       set(
@@ -398,7 +412,7 @@ export const declareSteeredInput$ = command(
     if (!scope) {
       return { outcome: "forbidden" };
     }
-    const running = scope.status === "running";
+    const { running } = scope;
     const sourceEventId = args.eventId;
     const append = running;
     const consumed = await (async (): Promise<ActiveInputConsumption> => {
@@ -409,6 +423,7 @@ export const declareSteeredInput$ = command(
       });
       if (
         !source?.userMessage ||
+        source.userMessage.parts.some(isGmailRunFile) ||
         (source.eventType !== "input.prompt" &&
           (source.eventType !== "input.budget" ||
             source.contextType !== "agent_run" ||
@@ -430,25 +445,25 @@ export const declareSteeredInput$ = command(
             : { ...steeredInput, eventType: "input.prompt" },
         );
         if (appended) {
-          // Record the committed winner before the caller observes cancellation.
-          if (source.eventType === "input.prompt") {
-            const projection = projectUserMessage(source.userMessage);
-            const { identities } = resolveThreadGenerationTemplates({
-              explicit: projection.primaryTemplate,
-              explicitTemplates: projection.templates,
-              includeManagedImageInstructions: false,
-            });
-            recordTemplateUsage(
-              {
-                runId: scope.runId,
-                sourceEventId: source.id,
-                orgId: scope.orgId,
-                userId: scope.userId,
-                chatThreadId: scope.chatThreadId,
-                dispatchPath: "active-input",
-                usedAt: nowDate(),
-              },
-              identities,
+          const templates =
+            source.eventType === "input.prompt"
+              ? steeredTemplates(source.userMessage)
+              : [];
+          if (templates.length > 0) {
+            requestIO().telemetry(
+              set(
+                captureTemplateUsage$,
+                {
+                  userId: scope.userId,
+                  orgId: scope.orgId,
+                  threadId: scope.chatThreadId,
+                  runId: scope.runId,
+                  sourceEventId,
+                  dispatchPath: "active-input",
+                  templates,
+                },
+                signal,
+              ),
             );
           }
           return { outcome: "appended" };

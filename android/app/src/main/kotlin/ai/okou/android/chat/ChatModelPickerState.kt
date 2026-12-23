@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
+import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.DefaultModelState
@@ -62,6 +64,18 @@ internal class ChatModelPickerState(
             }
             ?: stringResource(SettingsR.string.settings_auto_model)
 }
+
+private fun ConfirmedChat.modelSelection() =
+    DraftModelSelection(
+        selectedModel.takeUnless(::isAutoDefaultModel),
+        modelSettings
+            .orEmpty()
+            .mapNotNull { (id, settings) ->
+                settings.effort?.let { id to CreateThreadRequestReasoningEffort.valueOf(it.name) }
+            }
+            .toMap(),
+        fast = serviceTier == ChatArchiveChatThreadsItemServiceTier.PRIORITY,
+    )
 
 @Composable
 internal fun rememberDraftModelSelection(

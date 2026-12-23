@@ -5,12 +5,10 @@ import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.DraftInput
 import ai.okou.android.chat.encodeVoiceWav
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
@@ -40,6 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 
 class ReplyForkTestApplication : TestOkouApplication() {
     internal val fixture = ComposerApiFixture(simulateHistory = false)
+
     val readDrafts = CountDownLatch(1)
 
     override fun onCreate() {
@@ -55,7 +54,6 @@ class ReplyForkTestApplication : TestOkouApplication() {
     }
 }
 
-@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
@@ -73,8 +71,7 @@ internal class ReplyForkRootTest : MainActivityComposeFixture {
     fun close() {
         app.readDrafts.countDown()
         val api = app.fixture
-        compose.activityRule.scenario.close()
-        api.close()
+        runAllCleanups({ closeAndDrainReadyJobs() }, { api.close() })
     }
 
     @Test
@@ -161,13 +158,13 @@ internal class ReplyForkRootTest : MainActivityComposeFixture {
         app.readDrafts.countDown()
         waitExists(fork)
         val card = hasTestTag("chat_input_card")
-        val sourceBounds = node(card).getUnclippedBoundsInRoot()
+        val sourceBounds = node(card).bounds()
         node(fork).performClick()
         text("Fork from here").performClick()
         val sheet = hasAnyAncestor(isDialog())
         text("Fork chat").assertIsDisplayed()
         node(hasText("Forked from Personal chat") and sheet).assertIsDisplayed()
-        val forkBounds = node(card and sheet).getUnclippedBoundsInRoot()
+        val forkBounds = node(card and sheet).bounds()
         assertEquals(sourceBounds.left, forkBounds.left)
         assertEquals(sourceBounds.right, forkBounds.right)
         assertTrue(app.fixture.created.isEmpty())
@@ -267,5 +264,15 @@ internal class ReplyForkRootTest : MainActivityComposeFixture {
         waitGone(popup)
         text("Fork chat").assertIsDisplayed()
         node(editor).assertTextContains("@")
+    }
+
+    private fun openPersonalChatWithFork(openFork: Boolean = false): SemanticsMatcher {
+        app.readDrafts.countDown()
+        waitExists(hasText("Personal chat"))
+        text("Personal chat").performClick()
+        val fork = hasContentDescription("Fork from here")
+        waitExists(fork)
+        if (openFork) node(fork).performClick()
+        return fork
     }
 }

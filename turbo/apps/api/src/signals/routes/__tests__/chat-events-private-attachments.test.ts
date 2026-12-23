@@ -38,7 +38,6 @@ import { createAppWithRoutes } from "../../../app-factory-core";
 import { mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -631,7 +630,6 @@ describe("private attachments through normal chat send", () => {
       }),
       [201],
     );
-    await flushWaitUntilForTest();
     const rowsResponse = await accept(
       chatThreadEventsClient.rows({
         headers: sessionHeaders(actor),
@@ -1021,7 +1019,7 @@ describe("private attachments through normal chat send", () => {
         return entry.id === artifactEntry.id;
       }),
     ).toBeFalsy();
-    // Since #51886 the background pick can already have rejected the pending
+    // The pick can already have rejected the pending
     // input when the thread is read; its replacement revokes the original.
     const messages = userMessages(threadEvents.events);
     const revoked = new Set(

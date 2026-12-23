@@ -1,3 +1,5 @@
+import { requestIO } from "../context/request-io";
+import { publishGetStartedTaskRefresh$ } from "./get-started-task-facts.service";
 import type { RunActivitySnapshot } from "@okouai/db/jsonb-contracts/run-activity";
 import type { RunActivity } from "@okouai/api-contracts/validators/run-diagnostics";
 import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
@@ -22,13 +24,13 @@ import { and, eq } from "drizzle-orm";
 import type { infer as zInfer } from "zod";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { logger } from "../../lib/log";
-import { now, nowDate } from "../../lib/time";
+import { nowDate } from "../../lib/time";
 import type { SandboxAuth } from "../../types/auth";
 import { db$, writeDb$ } from "../external/db";
-import { publishDesktopShellAuthorizationChangedSafely } from "../external/realtime";
-import { recordSandboxOperation } from "../external/sandbox-op-log";
+import { publishDesktopShellAuthorizationChangedSafely$ } from "../external/realtime";
 import { recordRunCompletionSnapshot } from "./run-context-snapshot.service";
-import { tapError } from "../utils";
+import { settle, tapError } from "../utils";
+import { CHAT_RUN_TRANSIENT_ERROR_MESSAGE } from "@okouai/api-contracts/contracts/errors";
 import { expireRunTimeBudgetInput$ } from "./active-input-delivery.service";
 import { dispatchRunCallbacks$ } from "./agent-run-callback.service";
 import type { TerminalRunCallbackSnapshot } from "./chat-run-state-read.service";
@@ -37,12 +39,17 @@ import {
   type AgentRunFailureLogSnapshot,
 } from "./agent-run-failure-log.service";
 import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
+import {
+  isExternalDeliveryContextType,
+  publicChatFailureReason,
+} from "./run-terminal-chat";
+import { formatRunErrorForRunOwner$ } from "./run-error-format.service";
 import { completionPublicationPlan } from "./agent-run-completion-sql";
 import {
   processOrgUsageEvents$,
   publishVisibleChatUsage$,
 } from "./credit-usage.service";
-import { settleDataRouterRun$ } from "./data-router-billing.service";
+import { settleLegacyDataRouterRun$ } from "./data-router-billing.service";
 import type { MemoryWarmSource } from "./member-memory";
 import { disconnectedPersonalAccountCleanupSql } from "./model-provider-account.service";
 
@@ -111,7 +118,6 @@ export interface CompletionSuccessResponse {
   readonly releasedSlots: readonly ReleasedRunSlot[];
   readonly sideEffects?: CompleteSideEffectsInput;
   readonly memoryWarmSource?: MemoryWarmSource;
-  readonly workflowCompletionEventId?: string | null;
 }
 
 type CompletionResponse =
@@ -134,6 +140,7 @@ interface RunRecord extends AgentRunFailureLogSnapshot {
 }
 
 interface InitialCompletionRun extends RunRecord {
+  readonly contextType: typeof chatEvents.$inferSelect.contextType;
   readonly autonomyBudget: number | null;
 }
 
@@ -160,10 +167,10 @@ interface CompletionCommit {
 }
 
 type ReleasedCompletionCommit = CompletionCommit & {
+  readonly terminalEvent?: TerminalRunCallbackSnapshot["terminalEvent"];
   readonly provisionalActivity?: RunActivity;
   readonly releasedSlots: readonly ReleasedRunSlot[];
   readonly memoryWarmSource?: MemoryWarmSource;
-  readonly workflowCompletionEventId?: string | null;
 };
 
 const L = logger("webhook:complete");
@@ -191,44 +198,13 @@ function logAgentRunCompletionOutcome(
   });
 }
 
-function buildFallbackCompletionRun(params: {
-  id: string;
-  orgId: string;
-  userId: string;
-  chatThreadId: string;
-  status: RunStatus;
-  failureReason: string | null;
-  autonomyBudget: InitialCompletionRun["autonomyBudget"];
-}): InitialCompletionRun {
-  return {
-    id: params.id,
-    orgId: params.orgId,
-    userId: params.userId,
-    chatThreadId: params.chatThreadId,
-    status: params.status,
-    failureReason: params.failureReason,
-    cancellationRecoveryCompleted: null,
-    triggerSource: "web",
-    autonomyBudget: params.autonomyBudget,
-    launchSnapshot: null,
-    modelProvider: null,
-    modelProviderCredentialScope: null,
-    selectedModel: null,
-    modelRuntimeProvider: null,
-    modelRuntimeModel: null,
-    runnerHostname: null,
-    runnerId: null,
-    runnerHeartbeatGeneration: null,
-    sandboxStartupPath: null,
-  };
-}
-
 function createInitialCompletionRun(runId: string, userId: string) {
   return computed(async (get): Promise<InitialCompletionRun | null> => {
     const db = get(db$);
     const [run] = await db
       .select({
         id: activeAgentRuns.runId,
+        contextType: chatEvents.contextType,
         orgId: activeAgentRuns.orgId,
         status: activeAgentRuns.status,
         userId: activeAgentRuns.userId,
@@ -250,6 +226,13 @@ function createInitialCompletionRun(runId: string, userId: string) {
         sandboxStartupPath: activeAgentRuns.sandboxStartupPath,
       })
       .from(activeAgentRuns)
+      .leftJoin(
+        chatEvents,
+        and(
+          eq(chatEvents.id, activeAgentRuns.runId),
+          eq(chatEvents.chatThreadId, activeAgentRuns.chatThreadId),
+        ),
+      )
       .where(
         and(
           eq(activeAgentRuns.runId, runId),
@@ -264,15 +247,16 @@ function createInitialCompletionRun(runId: string, userId: string) {
         status: runStatusSchema.parse(run.status ?? "pending"),
       };
     }
-    const [terminal] = await db
-      .select({
-        orgId: chatEvents.orgId,
-        userId: chatEvents.userId,
-        chatThreadId: chatEvents.chatThreadId,
-        eventType: chatEvents.eventType,
-        failureReason: chatEvents.failureReason,
-        autonomyBudget: chatEvents.autonomyBudget,
-      })
+    return null;
+  });
+}
+
+/** Read only after the active row is absent. A caller may have read an
+ * active snapshot just before another completion committed its marker. */
+function createTerminalCompletionStatus(runId: string, userId: string) {
+  return computed(async (get): Promise<TerminalStatus | undefined> => {
+    const [terminal] = await get(db$)
+      .select({ eventType: chatEvents.eventType })
       .from(chatEvents)
       .where(
         and(
@@ -282,23 +266,10 @@ function createInitialCompletionRun(runId: string, userId: string) {
         ),
       )
       .limit(1);
-    if (terminal) {
-      return buildFallbackCompletionRun({
-        id: runId,
-        orgId: terminal.orgId,
-        userId: terminal.userId,
-        chatThreadId: terminal.chatThreadId,
-        status:
-          terminal.eventType === "run.completed"
-            ? "completed"
-            : terminal.eventType === "run.cancelled"
-              ? "cancelled"
-              : "failed",
-        failureReason: terminal.failureReason,
-        autonomyBudget: terminal.autonomyBudget,
-      });
+    if (!terminal) {
+      return undefined;
     }
-    return null;
+    return terminal.eventType === "run.completed" ? "completed" : "failed";
   });
 }
 
@@ -450,17 +421,18 @@ function completionResponse(
     },
     releasedSlots: commit.releasedSlots,
     memoryWarmSource: commit.memoryWarmSource,
-    workflowCompletionEventId: commit.workflowCompletionEventId,
     ...(sideEffects ? { sideEffects } : {}),
   };
 }
 
-function settledRunCompletionResponse(run: RunRecord): CompletionResponse {
+function settledRunCompletionResponse(
+  status: RunStatus | undefined,
+): CompletionResponse {
   return {
     status: 200,
     body: {
       success: true,
-      status: run.status === "completed" ? "completed" : "failed",
+      status: status === "completed" ? "completed" : "failed",
     },
     releasedSlots: [],
   };
@@ -482,7 +454,7 @@ export const reconcileTerminalRunBilling$ = command(
     if (args.settleDataRouter) {
       await tapError(
         set(
-          settleDataRouterRun$,
+          settleLegacyDataRouterRun$,
           {
             runId: args.runId,
             orgId: args.orgId,
@@ -586,7 +558,7 @@ export const dispatchCompleteSideEffectsCore$ = command(
           ? input
           : undefined;
     if (approvalOwner) {
-      await publishDesktopShellAuthorizationChangedSafely({
+      await set(publishDesktopShellAuthorizationChangedSafely$, {
         userId: approvalOwner.userId,
         orgId: input.orgId,
       });
@@ -675,7 +647,6 @@ function recordWebhookCompletionSnapshot(
   );
 }
 
-/** Record terminal-transition metrics. */
 function recordCompletionCommitOutcome(
   input: CompleteAgentRunInput,
   commit: ReleasedCompletionCommit,
@@ -683,14 +654,6 @@ function recordCompletionCommitOutcome(
   if (!commit.transitioned) {
     return;
   }
-  recordSandboxOperation({
-    sandboxType: "runner",
-    actionType: "run_terminal_transition_committed",
-    durationMs: 0,
-    success: true,
-    runId: input.body.runId,
-    timestamp: new Date(now()).toISOString(),
-  });
   logAgentRunCompletionOutcome(input, commit);
 }
 
@@ -712,13 +675,52 @@ function buildCompletionRunSnapshot(
     // The Runner reports the last event sequence it delivered.
     lastEventSequence: input.body.lastEventSequence ?? null,
     autonomyBudget: initialRun.autonomyBudget,
+    terminalEvent: commit.terminalEvent,
     completedAt: nowDate(),
   };
 }
 
+// Resolve public error text before taking the active-row lock. A failing
+// presentation lookup must not turn a terminal Run into a stuck active slot.
+const prepareTerminalFailure$ = command(
+  async (
+    { set },
+    input: CompleteAgentRunInput,
+    run: InitialCompletionRun,
+    signal: AbortSignal,
+  ) => {
+    const { failureReason } = prepareCompletion(input, input.body.completion);
+    if (!failureReason) {
+      return undefined;
+    }
+    const reason = publicChatFailureReason({ ...run, failureReason });
+    const formatted = await settle(
+      set(
+        formatRunErrorForRunOwner$,
+        {
+          externalSurface: isExternalDeliveryContextType(run.contextType),
+          runSnapshot: { ...run, status: "failed", failureReason },
+        },
+        signal,
+      ),
+      signal,
+    );
+    if (!formatted.ok) {
+      L.warn("Could not format the terminal Run error", { runId: run.id });
+    }
+    return {
+      reason,
+      message: formatted.ok
+        ? formatted.value
+        : CHAT_RUN_TRANSIENT_ERROR_MESSAGE,
+    };
+  },
+);
+
 /** One validated completion request owns this graph. */
 export function createAgentRunCompletion(runId: string, userId: string) {
   const initialRun$ = createInitialCompletionRun(runId, userId);
+  const terminalStatus$ = createTerminalCompletionStatus(runId, userId);
   const complete$ = command(
     async (
       { get, set },
@@ -729,16 +731,21 @@ export function createAgentRunCompletion(runId: string, userId: string) {
       const initialRun = await get(initialRun$);
       signal.throwIfAborted();
       if (!initialRun) {
-        return {
-          status: 200,
-          body: { success: true, status: "failed" },
-          releasedSlots: [],
-        };
+        const terminal = await get(terminalStatus$);
+        signal.throwIfAborted();
+        return settledRunCompletionResponse(terminal);
       }
       if (initialRun.status === "timeout") {
-        return settledRunCompletionResponse(initialRun);
+        return settledRunCompletionResponse(initialRun.status);
       }
       const { body } = input;
+      const failure = await set(
+        prepareTerminalFailure$,
+        input,
+        initialRun,
+        signal,
+      );
+      signal.throwIfAborted();
       let expectedChatThreadId = initialRun.chatThreadId;
       let commit: ReleasedCompletionCommit;
       while (true) {
@@ -747,6 +754,8 @@ export function createAgentRunCompletion(runId: string, userId: string) {
           userId: input.auth.userId,
           orgId: input.auth.orgId,
           expectedChatThreadId,
+          contextType: initialRun.contextType,
+          failure,
           at: nowDate(),
           environment: env("ENV"),
         });
@@ -755,9 +764,10 @@ export function createAgentRunCompletion(runId: string, userId: string) {
           .select(plan.fields)
           .from(plan.from);
         signal.throwIfAborted();
-        // A released slot means another completion settled this Run.
         if (!row) {
-          return settledRunCompletionResponse(initialRun);
+          const winner = await get(terminalStatus$);
+          signal.throwIfAborted();
+          return settledRunCompletionResponse(winner ?? initialRun.status);
         }
         if (row.decision === "retry") {
           expectedChatThreadId = row.run.chatThreadId;
@@ -778,6 +788,11 @@ export function createAgentRunCompletion(runId: string, userId: string) {
           releasedSlots,
         );
         recordWebhookCompletionSnapshot(input, committed, row.run.startedAt);
+        if (row.progressEventId) {
+          requestIO().join(
+            set(publishGetStartedTaskRefresh$, row.progressEventId, signal),
+          );
+        }
         // Credential collection needs a fresh post-publication snapshot.
         if (committed.transitioned) {
           for (const statement of disconnectedPersonalAccountCleanupSql([
@@ -793,6 +808,10 @@ export function createAgentRunCompletion(runId: string, userId: string) {
         }
         commit = {
           ...committed,
+          terminalEvent:
+            plan.marker && row.terminalSeqId !== null
+              ? { ...plan.marker, seqId: row.terminalSeqId }
+              : null,
           provisionalActivity: provisionalActivity(
             input.auth,
             committed,
@@ -808,7 +827,6 @@ export function createAgentRunCompletion(runId: string, userId: string) {
                   runnerHostname: row.run.runnerHostname,
                 }
               : undefined,
-          workflowCompletionEventId: row.workflowCompletionEventId,
         };
         break;
       }

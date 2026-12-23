@@ -1,73 +1,135 @@
 import ChatData
 import ChatDomain
-import SwiftUI
+import Foundation
 
-/// Workspace chat references, independent of the sidebar's current filter.
+/// Match Web's workspace-wide sources and restrict project contents to the active composer.
 struct ComposerMentionSource: Equatable {
+  struct Request: Equatable, Sendable {
+    let project: ChatProject
+    let threadID: String?
+    let query: String
+  }
+
   let threads: [ChatThread]
+  var projects: [ChatProject] = []
+  var projectID: String?
+  var threadID: String?
 
-  func suggestions(for query: String) -> [ComposerMentionSuggestion] {
-    let query = query.lowercased()
-    // The PWA reducer orders pinned chats first, then activity and ID; it does
-    // not apply the sidebar's fractional pin ranking to mention suggestions.
-    return ChatThreadReplay.replay(snapshot: threads, events: []).filter {
-      !$0.title.isEmpty && (query.isEmpty || $0.title.lowercased().contains(query))
-    }.prefix(25).map { thread in
-      ComposerMentionSuggestion(referenceID: thread.id, title: thread.title)
+  func request(for query: String) -> Request? {
+    let activeID: String?
+    if let threadID {
+      activeID = threads.first { $0.id == threadID && !$0.isHidden }?.projectId
+    } else {
+      activeID = projectID
     }
+    guard let project = projects.first(where: { $0.id == activeID }) else { return nil }
+    let anchor = threadID ?? threads.first { $0.projectId == project.id && !$0.isHidden }?.id
+    return .init(project: project, threadID: anchor, query: query)
   }
-}
 
-struct ComposerMentionSuggestion: Equatable, Identifiable {
-  let referenceID: String
-  let title: String
-  var id: String { "chat-\(referenceID)" }
-  var part: MessageJSON {
-    .object([
-      "type": .string("chat_thread"), "threadId": .string(referenceID),
-      "titleSnapshot": .string(title)
-    ])
-  }
-}
+  func suggestions(
+    for query: String, devices: [ChatRemoteDevice] = [],
+    artifacts: [ComposerMentionSuggestion] = [], files: [ComposerMentionSuggestion] = []
+  ) -> [ComposerMentionSuggestion] {
+    let needle = query.lowercased()
+    // Keep input order within each rank. Prefix matches win even across source boundaries.
+    func ranked(_ rows: some Sequence<ComposerMentionSuggestion>, limit: Int = 3)
+      -> [ComposerMentionSuggestion]
+    {
+      var prefix: [ComposerMentionSuggestion] = []
+      var other: [ComposerMentionSuggestion] = []
+      for row in rows where !row.title.isEmpty {
+        let title = row.title.lowercased()
+        if needle.isEmpty || title.hasPrefix(needle) {
+          prefix.append(row)
+          if prefix.count == limit { break }
+        } else if other.count < limit, title.contains(needle) {
+          other.append(row)
+        }
+      }
+      return prefix + other.prefix(limit - prefix.count)
+    }
 
-struct ComposerMentionMenu: View {
-  let editor: ComposerEditor
-  let source: ComposerMentionSource?
-  let availableHeight: CGFloat
-
-  var body: some View {
-    let suggestions = editor.mentionSuggestions(from: source)
-    OkouSuggestionPanel(
-      title: editor.mentionQuery == "" ? "Search chats…" : "Chats",
-      availableHeight: availableHeight,
-      dismissLabel: "Dismiss chat suggestions", dismissIdentifier: "dismiss-mentions",
-      dismiss: editor.dismissMentions
-    ) { height in
-      if suggestions.isEmpty {
-        Text("No matching chats")
-          .font(.okou(.subheadline)).foregroundStyle(OkouColor.mutedForeground)
-          .padding(OkouSpace.lg)
-      } else {
-        ComposerSuggestionTable(
-          items: suggestions.map {
-            ComposerSuggestionItem(
-              id: "mention-" + $0.id, title: $0.title,
-              accessibilityLabel: String(localized: "Chat: \($0.title)"),
-              accessibilityHint: String(localized: "Inserts this chat into your message"))
-          },
-          selectedIndex: editor.selectedMentionIndex,
-          maximumHeight: min(OkouControl.suggestionListHeight, height),
-          accessibilityIdentifier: "mention-suggestions",
-          activate: { id in
-            guard let suggestion = suggestions.first(where: { "mention-" + $0.id == id }) else {
-              return
-            }
-            editor.insertMention(suggestion)
-          }
+    let projectRows = ranked(
+      projects.lazy.map {
+        ComposerMentionSuggestion(referenceID: $0.id, title: $0.name, kind: .project)
+      })
+    let chats = ranked(
+      ChatThreadReplay.replay(snapshot: threads, events: []).lazy.map {
+        ComposerMentionSuggestion(referenceID: $0.id, title: $0.title, kind: .chat)
+      }
+    ).map { row in
+      var row = row
+      if let id = threads.first(where: { $0.id == row.referenceID })?.projectId {
+        row.detail = projects.first { $0.id == id }?.name
+      }
+      return row
+    }
+    let computers = ranked(
+      devices.lazy.filter { device in
+        !device.connections.isEmpty
+          && !device.connections.contains { $0.resolvedKind == .android }
+      }.map { device in
+        ComposerMentionSuggestion(
+          referenceID: device.id.uuidString.lowercased(), title: device.displayName, kind: .computer
         )
-        .id(editor.mentionQuery)
+      })
+    let matches = ranked(projectRows + chats + computers + ranked(artifacts), limit: 9)
+    return Array((files.prefix(8) + matches).prefix(9))
+  }
+}
+
+struct ComposerMentionSuggestion: Equatable, Identifiable, Sendable {
+  enum Kind: String, Sendable {
+    case project, chat, computer, artifact, file, directory
+
+    var icon: String {
+      switch self {
+      case .project, .directory: "folder"
+      case .chat: "message-circle"
+      case .computer: "monitor"
+      case .artifact: "package"
+      case .file: "file-text"
       }
     }
-    .accessibilityIdentifier("mention-menu")
+  }
+
+  let referenceID: String
+  let title: String
+  let kind: Kind
+  var detail: String?
+  var id: String {
+    let key = kind.rawValue + "-" + referenceID
+    return kind == .file || kind == .directory ? key + ":" + title : key
+  }
+
+  var part: MessageJSON {
+    switch kind {
+    case .project:
+      .object([
+        "type": .string("project"), "projectId": .string(referenceID),
+        "nameSnapshot": .string(title)
+      ])
+    case .chat:
+      .object([
+        "type": .string("chat_thread"), "threadId": .string(referenceID),
+        "titleSnapshot": .string(title)
+      ])
+    case .computer:
+      .object([
+        "type": .string("remote_device"), "deviceId": .string(referenceID),
+        "nameSnapshot": .string(title)
+      ])
+    case .artifact:
+      .object([
+        "type": .string("artifact"), "artifactId": .string(referenceID),
+        "titleSnapshot": .string(title)
+      ])
+    case .file, .directory:
+      .object([
+        "type": .string("workspace_file"), "workspaceId": .string(referenceID),
+        "path": .string(title), "entryKind": .string(kind.rawValue)
+      ])
+    }
   }
 }

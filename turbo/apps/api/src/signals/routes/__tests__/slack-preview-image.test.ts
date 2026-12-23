@@ -8,7 +8,6 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { artifactOgRoutes } from "../artifact-og";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
@@ -54,7 +53,6 @@ async function unfurlImages(
       return { url, domain: "app.okou.test" };
     }),
   });
-  await flushWaitUntilForTest();
   // A link whose preview omits the image block maps to null.
   const images: Record<string, string | null> = {};
   for (const call of unfurl.mock.calls) {

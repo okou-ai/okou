@@ -15,7 +15,6 @@ import { describe, expect, it } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactOgRoutes } from "../artifact-og";
@@ -973,7 +972,6 @@ describe("hosted site access", () => {
     mockNow(now() + 2 * 60_000);
     await expect(banner()).resolves.toBeUndefined();
     await accept(favorite(false), [403]);
-    await flushWaitUntilForTest();
   });
 
   it("hosted-site-access-031 collects the owner's own site in its workspace while another is open", async () => {

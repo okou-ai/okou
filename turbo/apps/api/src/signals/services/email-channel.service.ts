@@ -1,3 +1,5 @@
+import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
+import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
 import type { ApiOrgRole } from "../../types/auth";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import {
@@ -24,15 +26,12 @@ import { now, nowDate } from "../../lib/time";
 import { plainTextFromHtml } from "../../lib/email-markdown";
 import { writeDb$ } from "../external/db";
 import { clerk$, type ClerkUser } from "../external/clerk";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { completeOnboarding$ } from "./onboarding.service";
 import { createEnsureIntegrationChatThreadRoute } from "./integration-chat-thread-publication";
 import { createUserMessageDocument } from "./chat-user-message.service";
 import { resolveAndEnqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
-import {
-  pickEnqueuedChatThread$,
-  notifyRunningChatRunOfPendingInput$,
-} from "./chat-thread-queue-drain.service";
+
 import { sendEmailText$ } from "./email-channel-delivery.service";
 import {
   connectedOAuthMailConnectorCondition,
@@ -125,7 +124,7 @@ export function validEmailConnectionSignature(
 }
 
 const sendEmailConnectPrompt$ = command(
-  (
+  async (
     { set },
     message: typeof emailChannelMessages.$inferSelect,
     signal: AbortSignal,
@@ -142,7 +141,7 @@ const sendEmailConnectPrompt$ = command(
       "signature",
       emailConnectionSignature(message.id, message.sender, expires),
     );
-    set(
+    await set(
       sendEmailText$,
       {
         id: uuidv5(`connect:${message.id}`, EVENT_NAMESPACE),
@@ -422,14 +421,17 @@ export const processEmailChannelMessage$ = command(
         .set({ text: "", attachmentIds: [], attachmentNames: [] })
         .where(eq(emailChannelMessages.id, message.id));
       signal.throwIfAborted();
-      waitUntil(
+      requestIO().join(
         set(
           pickEnqueuedChatThread$,
-          { orgId: link.orgId, chatThreadId: route.chatThreadId },
+          {
+            orgId: link.orgId,
+            chatThreadId: route.chatThreadId,
+          },
           signal,
         ),
       );
-      waitUntil(
+      requestIO().join(
         set(notifyRunningChatRunOfPendingInput$, route.chatThreadId, signal),
       );
     }
@@ -598,7 +600,7 @@ const handleEmailConnectionCode$ = command(
     ) {
       return true;
     }
-    set(
+    await set(
       sendEmailText$,
       {
         id: uuidv5(`email-code:${id}`, EVENT_NAMESPACE),
@@ -643,7 +645,7 @@ const dispatchEmailChannelMessage$ = command(
         return;
       }
       if (!signup.orgId) {
-        set(sendEmailConnectPrompt$, signup.original, signal);
+        await set(sendEmailConnectPrompt$, signup.original, signal);
         return;
       }
       const signupLink = await set(
@@ -662,7 +664,7 @@ const dispatchEmailChannelMessage$ = command(
           signal,
         );
       } else {
-        set(sendEmailSignupConnectionConflict$, message, signal);
+        await set(sendEmailSignupConnectionConflict$, message, signal);
       }
     } else if (link) {
       await set(processEmailChannelMessage$, { message, link }, signal);
@@ -674,7 +676,7 @@ const dispatchEmailChannelMessage$ = command(
       if (needsSignup) {
         await set(sendEmailSignupConfirmation$, message, signal);
       } else {
-        set(sendEmailConnectPrompt$, message, signal);
+        await set(sendEmailConnectPrompt$, message, signal);
       }
       signal.throwIfAborted();
     }

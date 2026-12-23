@@ -18,6 +18,7 @@ import java.time.Instant
 import java.util.Locale
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -92,22 +93,22 @@ class LocalActivityDatesTest {
     }
 
     @Test
-    fun formatClockTimeAndShortDateTimeHonorHourCycleAndExplicitZone() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val setting = Settings.System.TIME_12_24
-        val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
-        val instant = millis("2026-02-02T18:30:00Z")
-        val utc = TimeZone.getTimeZone("UTC")
-        val pacific = TimeZone.getTimeZone("America/Los_Angeles")
-        try {
-            Settings.System.putString(context.contentResolver, setting, "24")
+    fun formatClockTimeAndShortDateTimeHonorHourCycleAndExplicitZone() =
+        withTimeSettings(hourCycle = "24") { context ->
+            val instant = millis("2026-02-02T18:30:00Z")
+            val utc = TimeZone.getTimeZone("UTC")
+            val pacific = TimeZone.getTimeZone("America/Los_Angeles")
             assertEquals("18:30", formatClockTime(context, Locale.US, instant, utc))
             assertEquals("10:30", formatClockTime(context, Locale.US, instant, pacific))
             val utc24 = formatShortDateTime(context, Locale.US, instant, utc)
             assertTrue("Expected 24h UTC time in $utc24", utc24.contains("18:30"))
             assertTrue("Expected year in $utc24", utc24.contains("2026"))
+            val completion =
+                formatShortDateTime(context, Locale.US, instant, utc, includeYear = false)
+            assertTrue(completion.contains("Feb 2") && completion.contains("18:30"))
+            assertFalse(completion.contains("2026"))
 
-            Settings.System.putString(context.contentResolver, setting, "12")
+            Settings.System.putString(context.contentResolver, Settings.System.TIME_12_24, "12")
             val utc12 = formatClockTime(context, Locale.US, instant, utc)
             assertTrue(
                 "Expected 12h UTC time in $utc12",
@@ -123,21 +124,12 @@ class LocalActivityDatesTest {
                 "Expected 12h Pacific time in $pacific12",
                 pacific12.contains("10:30") && pacific12.contains("AM"),
             )
-        } finally {
-            Settings.System.putString(context.contentResolver, setting, previousHourCycle)
         }
-    }
 
     @Test
-    fun rememberShortDateTimeRefreshesOnTimeZoneAndHourCycleChanges() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val setting = Settings.System.TIME_12_24
-        val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
-        val previousZone = TimeZone.getDefault()
-        val instant = millis("2026-02-02T18:30:00Z")
-        try {
-            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-            Settings.System.putString(context.contentResolver, setting, "24")
+    fun rememberShortDateTimeRefreshesOnTimeZoneAndHourCycleChanges() =
+        withTimeSettings(zoneId = "UTC", hourCycle = "24") { context ->
+            val instant = millis("2026-02-02T18:30:00Z")
             compose.setContent { Text(rememberShortDateTime(instant)) }
             compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
 
@@ -145,99 +137,21 @@ class LocalActivityDatesTest {
                 TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
                 context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
             }
-            compose.waitUntil(3_000) {
-                runCatching {
-                        compose.onNodeWithText("10:30", substring = true).assertExists()
-                        true
-                    }
-                    .getOrDefault(false)
-            }
-
-            compose.runOnIdle { Settings.System.putString(context.contentResolver, setting, "12") }
-            compose.waitUntil(3_000) {
-                runCatching {
-                        compose.onNodeWithText("AM", substring = true).assertExists()
-                        true
-                    }
-                    .getOrDefault(false)
-            }
-        } finally {
-            Settings.System.putString(context.contentResolver, setting, previousHourCycle)
-            TimeZone.setDefault(previousZone)
-        }
-    }
-
-    @Test
-    fun localSystemTimeFormatRevisionAvoidsPerReaderReceiversAndUpdatesAllReaders() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val setting = Settings.System.TIME_12_24
-        val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
-        val previousZone = TimeZone.getDefault()
-        val firstInstant = millis("2026-02-02T18:30:00Z")
-        val secondInstant = millis("2026-02-02T19:45:00Z")
-        val provided = mutableIntStateOf(0)
-        try {
-            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-            Settings.System.putString(context.contentResolver, setting, "24")
-            compose.setContent {
-                CompositionLocalProvider(LocalSystemTimeFormatRevision provides provided) {
-                    Column {
-                        Text(rememberShortDateTime(firstInstant))
-                        Text(rememberShortDateTime(secondInstant))
-                    }
-                }
-            }
-            compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("19:45", substring = true).assertIsDisplayed()
+            waitForSubstrings("10:30")
 
             compose.runOnIdle {
-                TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
-                context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
+                Settings.System.putString(context.contentResolver, Settings.System.TIME_12_24, "12")
             }
-            compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("19:45", substring = true).assertIsDisplayed()
-
-            compose.runOnIdle {
-                Settings.System.putString(context.contentResolver, setting, "12")
-                provided.intValue++
-            }
-            compose.waitUntil(3_000) {
-                runCatching {
-                        compose
-                            .onNode(
-                                hasText("10:30", substring = true) and
-                                    hasText("AM", substring = true),
-                            )
-                            .assertExists()
-                        compose
-                            .onNode(
-                                hasText("11:45", substring = true) and
-                                    hasText("AM", substring = true),
-                            )
-                            .assertExists()
-                        true
-                    }
-                    .getOrDefault(false)
-            }
-        } finally {
-            Settings.System.putString(context.contentResolver, setting, previousHourCycle)
-            TimeZone.setDefault(previousZone)
+            waitForSubstrings("AM")
         }
-    }
 
     @Test
-    fun provideSystemTimeFormatRevisionSharesOneProviderAndRespectsOuterOverride() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val setting = Settings.System.TIME_12_24
-        val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
-        val previousZone = TimeZone.getDefault()
-        val firstInstant = millis("2026-02-02T18:30:00Z")
-        val secondInstant = millis("2026-02-02T19:45:00Z")
-        val overrideRevision = mutableIntStateOf(0)
-        val useOverride = mutableStateOf(false)
-        try {
-            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-            Settings.System.putString(context.contentResolver, setting, "24")
+    fun provideSystemTimeFormatRevisionSharesOneProviderAndRespectsOuterOverride() =
+        withTimeSettings(zoneId = "UTC", hourCycle = "24") { context ->
+            val firstInstant = millis("2026-02-02T18:30:00Z")
+            val secondInstant = millis("2026-02-02T19:45:00Z")
+            val overrideRevision = mutableIntStateOf(0)
+            val useOverride = mutableStateOf(false)
             compose.setContent {
                 if (useOverride.value) {
                     CompositionLocalProvider(
@@ -267,48 +181,50 @@ class LocalActivityDatesTest {
                 TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
                 context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
             }
-            compose.waitUntil(3_000) {
-                runCatching {
-                        compose.onNodeWithText("10:30", substring = true).assertExists()
-                        compose.onNodeWithText("11:45", substring = true).assertExists()
-                        true
-                    }
-                    .getOrDefault(false)
-            }
+            waitForSubstrings("10:30", "11:45")
 
-            // With an outer override, nested root providers reuse it instead of registering again.
+            // With an outer override, nested providers and readers avoid registering receivers
+            // and refresh all readers together only when the provided revision advances.
             compose.runOnIdle {
                 TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
                 useOverride.value = true
             }
             compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("19:45", substring = true).assertIsDisplayed()
             compose.runOnIdle {
                 TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
                 context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
             }
             compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
-            compose.runOnIdle { overrideRevision.intValue++ }
+            compose.onNodeWithText("19:45", substring = true).assertIsDisplayed()
+            compose.runOnIdle {
+                Settings.System.putString(context.contentResolver, Settings.System.TIME_12_24, "12")
+                overrideRevision.intValue++
+            }
             compose.waitUntil(3_000) {
                 runCatching {
-                        compose.onNodeWithText("10:30", substring = true).assertExists()
+                        compose
+                            .onNode(
+                                hasText("10:30", substring = true) and
+                                    hasText("AM", substring = true),
+                            )
+                            .assertExists()
+                        compose
+                            .onNode(
+                                hasText("11:45", substring = true) and
+                                    hasText("AM", substring = true),
+                            )
+                            .assertExists()
                         true
                     }
                     .getOrDefault(false)
             }
-        } finally {
-            Settings.System.putString(context.contentResolver, setting, previousHourCycle)
-            TimeZone.setDefault(previousZone)
         }
-    }
 
     @Test
-    fun compactTimestampAndForContextMatchClockSameYearAndPriorYearRules() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val setting = Settings.System.TIME_12_24
-        val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
-        val utc = TimeZone.getTimeZone("UTC")
-        try {
-            Settings.System.putString(context.contentResolver, setting, "24")
+    fun compactTimestampAndForContextMatchClockSameYearAndPriorYearRules() =
+        withTimeSettings(hourCycle = "24") { context ->
+            val utc = TimeZone.getTimeZone("UTC")
             val now = millis("2025-12-17T12:00:00Z")
             val dates = LocalActivityDates.forContext(context, nowMillis = now, zone = utc)
 
@@ -327,8 +243,39 @@ class LocalActivityDatesTest {
                 "Expected month/day and year in $priorYear",
                 priorYear.contains("Dec") && priorYear.contains("2024"),
             )
+        }
+
+    private fun withTimeSettings(
+        zoneId: String? = null,
+        hourCycle: String? = null,
+        block: (Context) -> Unit,
+    ) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val setting = Settings.System.TIME_12_24
+        val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
+        val previousZone = if (zoneId != null) TimeZone.getDefault() else null
+        try {
+            if (zoneId != null) TimeZone.setDefault(TimeZone.getTimeZone(zoneId))
+            if (hourCycle != null) {
+                Settings.System.putString(context.contentResolver, setting, hourCycle)
+            }
+            block(context)
         } finally {
-            Settings.System.putString(context.contentResolver, setting, previousHourCycle)
+            try {
+                Settings.System.putString(context.contentResolver, setting, previousHourCycle)
+            } finally {
+                if (previousZone != null) TimeZone.setDefault(previousZone)
+            }
+        }
+    }
+
+    private fun waitForSubstrings(vararg needles: String) {
+        compose.waitUntil(3_000) {
+            runCatching {
+                    needles.forEach { compose.onNodeWithText(it, substring = true).assertExists() }
+                    true
+                }
+                .getOrDefault(false)
         }
     }
 

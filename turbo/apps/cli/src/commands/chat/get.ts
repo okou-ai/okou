@@ -32,7 +32,7 @@ Examples:
 Notes:
   - Defaults --thread-id to OKOU_CHAT_THREAD_ID from the current web chat thread
   - Prints thread metadata and a Markdown link; okou chat messages prints the messages
-  - Authenticates via OKOU_TOKEN (requires chat-thread:read capability)`,
+  - Authenticates via OKOU_TOKEN`,
   )
   .action(
     withErrorHandler(async (options: GetOptions) => {
@@ -50,7 +50,6 @@ Notes:
             title: thread.title,
             selectedModel: thread.selectedModel,
             modelSettings: thread.modelSettings,
-            reasoningEffort: thread.reasoningEffort,
             serviceTier: thread.serviceTier,
             pinnedAt: thread.pinnedAt,
             archived: thread.archived,

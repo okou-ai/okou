@@ -103,14 +103,35 @@ impl Access {
 // refresh, halfway through the existing one-minute revocation window.
 const MAX_AGE: Duration = Duration::from_secs(60);
 
+pub(crate) enum Host<'a> {
+    Device(&'a Client),
+    Run(&'a AtomicBool),
+}
+
+impl Host<'_> {
+    fn attached(&self) -> &AtomicBool {
+        match self {
+            Self::Device(client) => &client.attached,
+            Self::Run(attached) => attached,
+        }
+    }
+}
+
+impl Drop for Host<'_> {
+    fn drop(&mut self) {
+        self.attached().store(false, Ordering::Release);
+    }
+}
+
 // The subscriber owns reattachment, token renewal and re-entering with
 // current presence data. Only devices consume access and update messages.
 pub(crate) async fn listen(
     mut config: SubscribeConfig,
-    device: Option<&Client>,
+    host: Host<'_>,
     stop: impl Future<Output = ()>,
 ) -> Result<(), ably_subscriber::Error> {
     config.enter_presence = true;
+    config.report_presence_latency = matches!(host, Host::Device(_));
     tokio::pin!(stop);
     let mut subscription = tokio::select! {
         biased;
@@ -118,7 +139,7 @@ pub(crate) async fn listen(
         result = ably_subscriber::subscribe(config) => result?,
     };
     tokio::select! {
-        _ = listen_events(device, stream::unfold(&mut subscription, |sub| async move {
+        _ = listen_events(&host, stream::unfold(&mut subscription, |sub| async move {
             sub.next().await.map(|event| (event, sub))
         })) => {},
         _ = stop => {
@@ -130,7 +151,11 @@ pub(crate) async fn listen(
     Ok(())
 }
 
-async fn listen_events(device: Option<&Client>, events: impl Stream<Item = Event>) {
+pub(super) async fn listen_events(host: &Host<'_>, events: impl Stream<Item = Event>) {
+    let device = match host {
+        Host::Device(client) => Some(*client),
+        Host::Run(_) => None,
+    };
     tokio::pin!(events);
     // Device grants alone have a revocation window. Run tokens never
     // create a periodic access check.
@@ -154,15 +179,15 @@ async fn listen_events(device: Option<&Client>, events: impl Stream<Item = Event
             None | Some(Event::Error { .. }) => return,
             Some(Event::Disconnected { .. }) => {
                 tracing::info!("V3 presence disconnected");
+                host.attached().store(false, Ordering::Release);
                 if let Some(client) = device {
-                    client.attached.store(false, Ordering::Release);
                     client.notify("v3Offline");
                 }
             }
             Some(Event::Connected) => {
                 tracing::info!("V3 presence attached");
+                host.attached().store(true, Ordering::Release);
                 if let Some(client) = device {
-                    client.attached.store(true, Ordering::Release);
                     client.notify("v3Ready");
                     client.notify("accessChanged");
                     client.check_access().await;
@@ -222,9 +247,9 @@ impl Client {
             .ok()
     }
 
-    pub(crate) fn config(self: &Arc<Self>, channel: String) -> SubscribeConfig {
+    fn config(self: &Arc<Self>, channel: String) -> SubscribeConfig {
         let auth = self.clone();
-        let mut config = SubscribeConfig::new(
+        SubscribeConfig::new(
             Box::new(move || {
                 let auth = auth.clone();
                 Box::pin(async move {
@@ -236,18 +261,21 @@ impl Client {
                 })
             }),
             channel,
-        );
-        config.report_presence_latency = true;
-        config
+        )
     }
 
     async fn listen(self: Arc<Self>, channel: String) {
-        let _ = listen(self.config(channel), Some(&self), self.requests.closed()).await;
+        let _ = listen(
+            self.config(channel),
+            Host::Device(&self),
+            self.requests.closed(),
+        )
+        .await;
     }
 
     #[cfg(test)]
     async fn listen_events(&self, events: impl Stream<Item = Event>) {
-        listen_events(Some(self), events).await;
+        listen_events(&Host::Device(self), events).await;
     }
 
     async fn check_access(&self) {

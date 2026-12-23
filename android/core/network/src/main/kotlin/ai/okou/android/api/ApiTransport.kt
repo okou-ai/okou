@@ -1,5 +1,6 @@
 package ai.okou.android.api
 
+import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.updates.isAndroidVersion
 import java.io.Closeable
 import java.io.IOException
@@ -17,7 +18,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl
@@ -86,11 +86,6 @@ class ApiTransport(
 ) : Closeable {
     class Service<S : Any> internal constructor(internal val reads: S, internal val writes: S)
 
-    val json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = true
-        encodeDefaults = false
-    }
     private val sessionId = UUID.randomUUID().toString()
     private val closed = AtomicBoolean(false)
     private val required = MutableStateFlow<RequiredUpdate?>(null)
@@ -122,10 +117,10 @@ class ApiTransport(
                     chain.proceed(
                         request
                             .newBuilder()
-                            .header(TYPE_HEADER, CLIENT_TYPE)
-                            .header(VERSION_HEADER, version)
-                            .header(SESSION_HEADER, sessionId)
-                            .header(REQUEST_HEADER, UUID.randomUUID().toString())
+                            .header(ApiHeaders.TYPE_HEADER, ApiHeaders.CLIENT_TYPE)
+                            .header(ApiHeaders.VERSION_HEADER, version)
+                            .header(ApiHeaders.SESSION_HEADER, sessionId)
+                            .header(ApiHeaders.REQUEST_HEADER, UUID.randomUUID().toString())
                             .apply {
                                 if (request.header("Accept") == null) {
                                     header("Accept", "application/json")
@@ -140,8 +135,8 @@ class ApiTransport(
             Retrofit.Builder()
                 .baseUrl(origin)
                 .client(http)
-                .addConverterFactory(StreamingJsonConverterFactory(json))
-                .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+                .addConverterFactory(StreamingJsonConverterFactory(OkouJson))
+                .addConverterFactory(OkouJson.asConverterFactory("application/json".toMediaType()))
                 .build()
         readRetrofit = writeRetrofit.newBuilder().client(readHttp).build()
     }
@@ -159,6 +154,28 @@ class ApiTransport(
     ): T =
         send(200, renewOnUnauthorized = true) { service.reads.request(it) }.body()
             ?: throw ApiFailure.IncompatibleResponse()
+
+    suspend fun <S : Any, T> readPublic(
+        service: Service<S>,
+        request: suspend S.() -> Response<T>,
+    ): T =
+        withContext(dispatcher) {
+            checkAccess()
+            val response =
+                try {
+                    service.reads.request()
+                } catch (_: SerializationException) {
+                    throw ApiFailure.IncompatibleResponse()
+                } catch (error: IOException) {
+                    currentCoroutineContext().ensureActive()
+                    error.httpRejection()?.let { reject(it) }
+                    throw ApiFailure.Network(error)
+                }
+            currentCoroutineContext().ensureActive()
+            checkAccess()
+            if (response.code() != 200) throw ApiFailure.IncompatibleResponse()
+            response.body() ?: throw ApiFailure.IncompatibleResponse()
+        }
 
     suspend fun <S : Any, T> write(
         service: Service<S>,
@@ -291,7 +308,7 @@ class ApiTransport(
     private fun parseJsonObject(value: String?): JsonObject? {
         if (value == null) return null
         return try {
-            json.parseToJsonElement(value) as? JsonObject
+            OkouJson.parseToJsonElement(value) as? JsonObject
         } catch (_: SerializationException) {
             null
         }
@@ -301,11 +318,6 @@ class ApiTransport(
         (this[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     companion object {
-        const val CLIENT_TYPE = "Android"
-        const val TYPE_HEADER = "X-Client-Type"
-        const val VERSION_HEADER = "X-Client-Version"
-        const val SESSION_HEADER = "X-Client-Session-Id"
-        const val REQUEST_HEADER = "X-Client-Request-Id"
         private const val ANDROID_UPDATE_REQUIRED_CODE = "ANDROID_UPDATE_REQUIRED"
     }
 }

@@ -23,9 +23,6 @@ function mockSubscriptionProviders() {
     http.get("https://api.anthropic.com/api/oauth/profile", () => {
       return HttpResponse.json({});
     }),
-    http.get("https://chatgpt.com/backend-api/wham/usage", () => {
-      return HttpResponse.json({ plan_type: "pro" });
-    }),
   );
 }
 

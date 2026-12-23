@@ -1,9 +1,10 @@
+import { requestIO } from "../context/request-io";
 import { command } from "ccstate";
 import { logger } from "../../lib/log";
 import {
-  publishCancelToRunnerGroup,
-  publishDesktopShellAuthorizationChangedSafely,
-  publishRunQueueChangedForOrgSafely,
+  publishDesktopShellAuthorizationChangedSafely$,
+  publishRunQueueChangedForOrgSafely$,
+  publishCancelToRunnerGroup$,
 } from "../external/realtime";
 import { tapError } from "../utils";
 import { dispatchRunCallbacks$ } from "./agent-run-callback.service";
@@ -22,35 +23,6 @@ export function shouldDispatchCancelSideEffects(
   );
 }
 
-async function publishRunnerCancellation(
-  result: CancelRunResult,
-  signal: AbortSignal,
-): Promise<void> {
-  if (
-    !result.runnerCancellationChanged ||
-    (!result.alreadyCancelled && result.previousStatus !== "running") ||
-    !result.runnerGroup ||
-    result.runnerCancellationMode === null
-  ) {
-    return;
-  }
-  await tapError(
-    publishCancelToRunnerGroup(
-      result.runnerGroup,
-      result.runId,
-      result.runnerCancellationMode,
-    ),
-    (error) => {
-      L.error("Failed to publish cancel to runner group", {
-        runId: result.runId,
-        runnerGroup: result.runnerGroup,
-        error,
-      });
-    },
-  );
-  signal.throwIfAborted();
-}
-
 /**
  * Post-cancel side effects:
  *  - Notify the runner group to halt the cancelled run (if it was
@@ -62,8 +34,8 @@ async function publishRunnerCancellation(
  * Deferrals (tracked under #12290):
  *  - `triggerAutoRecharge` (Stripe top-up) — sibling follow-up.
  *
- * Fire-and-forget caller: invoke from the route handler via `waitUntil(...)`
- * with a detached background signal after `cancelRun$` commits.
+ * The route awaits this work after `cancelRun$` commits. A repeated
+ * cancellation must not resend an external callback.
  */
 export const dispatchCancelSideEffects$ = command(
   async (
@@ -74,12 +46,26 @@ export const dispatchCancelSideEffects$ = command(
     if (!shouldDispatchCancelSideEffects(result)) {
       return;
     }
+    if (
+      result.runnerCancellationChanged &&
+      (result.alreadyCancelled || result.previousStatus === "running") &&
+      result.runnerGroup &&
+      result.runnerCancellationMode
+    ) {
+      requestIO().join(
+        set(
+          publishCancelToRunnerGroup$,
+          result.runnerGroup,
+          result.runId,
+          result.runnerCancellationMode,
+        ),
+      );
+    }
     await Promise.all([
       result.chatThreadId !== null
-        ? publishDesktopShellAuthorizationChangedSafely(result)
+        ? set(publishDesktopShellAuthorizationChangedSafely$, result)
         : Promise.resolve(),
-      publishRunnerCancellation(result, signal),
-      publishRunQueueChangedForOrgSafely(result.orgId),
+      set(publishRunQueueChangedForOrgSafely$, result.orgId),
     ]);
     signal.throwIfAborted();
 

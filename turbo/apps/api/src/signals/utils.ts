@@ -3,7 +3,6 @@ import { logger } from "../lib/log";
 import { singleton } from "../lib/singleton";
 
 export enum Mechanism {
-  WaitUntil = "wait_until",
   BestEffortCleanup = "best_effort_cleanup",
   Deferred = "deferred",
 }
@@ -266,21 +265,6 @@ type Settled<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: unknown };
 
-/** Attach a best-effort synchronous observation. The caller still owns the promise. */
-export function observeFulfillment(
-  promise: Promise<unknown>,
-  observe: () => void,
-): void {
-  void promise.then(
-    () => {
-      safeSync(observe);
-    },
-    () => {
-      // The caller handles rejection on the original promise.
-    },
-  );
-}
-
 /**
  * Settle a Promise or callback to its fully awaited value without propagating
  * AbortError. Use when cancellation is an explicitly owned outcome: observing
@@ -442,18 +426,6 @@ export function detach(
   }
 }
 
-export function acknowledgeDetachedForTest(promise: Promise<unknown>): void {
-  if (!IN_VITEST) {
-    return;
-  }
-
-  // Domain-level test synchronization may acknowledge only work it has
-  // explicitly observed. Everything else remains owned by global teardown.
-  tracker().collected.delete(promise);
-  tracker().mechanisms.delete(promise);
-  tracker().descriptions.delete(promise);
-}
-
 export function createDeferredPromise<T>(signal: AbortSignal): {
   readonly promise: Promise<T>;
   readonly resolve: (value: T) => void;
@@ -556,4 +528,17 @@ export async function clearAllDetached(): Promise<void> {
   if (errors.length > 0) {
     throw errors[0];
   }
+}
+
+/** Join asynchronous cleanup even when the operation throws or is cancelled. */
+export async function withAsyncCleanup<T>(
+  operation: () => Promise<T>,
+  cleanup: () => Promise<void>,
+): Promise<T> {
+  const result = await settleIncludingAbort(operation);
+  await cleanup();
+  if (!result.ok) {
+    throw result.error;
+  }
+  return result.value;
 }

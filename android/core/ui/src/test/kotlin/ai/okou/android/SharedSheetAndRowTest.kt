@@ -11,6 +11,7 @@ import ai.okou.android.designsystem.components.listsandrows.OkouSectionNote
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouColors
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
@@ -19,6 +20,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
@@ -34,6 +36,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -134,7 +137,7 @@ class SharedSheetAndRowTest {
     }
 
     @Test
-    fun menusCarryTheFloatingEdgeInBothAppearances() {
+    fun menusStandOutByTheirFillAloneInBothAppearances() {
         val dark = mutableStateOf(false)
         lateinit var okou: OkouColors
         compose.setContent {
@@ -154,7 +157,11 @@ class SharedSheetAndRowTest {
             compose.runOnIdle { dark.value = appearance }
             val pixels = compose.onNodeWithTag("workspace_popup").captureToImage().toPixelMap()
             val edge = pixels[0, pixels.height / 2]
-            assertEquals("dark $appearance", okou.floatingControlEdge.toArgb(), edge.toArgb())
+            assertEquals("dark $appearance", pixels[4, pixels.height / 2].toArgb(), edge.toArgb())
+            if (appearance) {
+                assertNotEquals(okou.tokens.sidebar.toArgb(), edge.toArgb())
+                assertNotEquals(okou.tokens.background.toArgb(), edge.toArgb())
+            }
         }
     }
 
@@ -164,7 +171,7 @@ class SharedSheetAndRowTest {
         compose.setContent {
             OkouTheme(dark = false) {
                 okou = LocalOkouColors.current
-                Column {
+                Column(Modifier.background(okou.tokens.background)) {
                     ChatCardButton(
                         "Send",
                         onClick = {},
@@ -184,9 +191,13 @@ class SharedSheetAndRowTest {
         for ((tag, rest, pressed) in
             listOf(
                 Triple("Send", okou.primaryAction, okou.primaryActionPressed),
-                Triple("Edit", okou.tokens.background, okou.fillPressed),
+                Triple(
+                    "Edit",
+                    okou.tonalFill.compositeOver(okou.tokens.background),
+                    okou.tokens.statePressed.compositeOver(okou.fillPressed),
+                ),
             )) {
-            assertEquals(tag, rest, fill(tag))
+            assertEquals(tag, rest.toArgb(), fill(tag).toArgb())
             val button = compose.onNodeWithTag(tag)
             button.performTouchInput { down(center) }
             compose.mainClock.advanceTimeBy(600)
@@ -195,7 +206,7 @@ class SharedSheetAndRowTest {
             button.performTouchInput { up() }
             compose.mainClock.advanceTimeBy(1_000)
             compose.waitForIdle()
-            assertEquals(tag, rest, fill(tag))
+            assertEquals(tag, rest.toArgb(), fill(tag).toArgb())
         }
     }
 

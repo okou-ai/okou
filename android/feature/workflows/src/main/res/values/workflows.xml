@@ -100,6 +100,7 @@
     <string name="workflow_scope_filter">Filter by workflow scope</string>
     <string name="workflow_select">Select a workflow to see its details</string>
     <string name="workflow_shadowed">A private workflow uses this command.</string>
+    <string name="workflow_command_unavailable">Command unavailable</string>
     <string name="workflow_shared">Workspace shared</string>
     <string name="workflow_shared_manageable">Workspace shared · Can manage</string>
     <string name="workflow_shared_usable">Workspace shared · Can use</string>

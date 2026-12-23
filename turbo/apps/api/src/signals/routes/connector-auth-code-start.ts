@@ -7,6 +7,7 @@ import type { ConnectorAuthMethodRuntimeConfig } from "@okouai/connectors/connec
 import { buildConnectorAuthCodeAuthorizationUrlWithMethod } from "@okouai/connectors/auth-providers";
 import type { AuthUrlResult } from "@okouai/connectors/auth-providers/provider-flow-types";
 
+import { connectorOAuthSettings } from "../../lib/connector-oauth-settings";
 import { generateConnectorOAuthState } from "../../lib/connector-oauth-state";
 
 function normalizeAuthUrlResult(result: string | AuthUrlResult): AuthUrlResult {
@@ -59,6 +60,7 @@ export async function buildBuiltinConnectorAuthCodeAuthUrlWithMethod(args: {
 }): Promise<AuthUrlResult> {
   return normalizeAuthUrlResult(
     await buildConnectorAuthCodeAuthorizationUrlWithMethod({
+      oauthSettings: connectorOAuthSettings(),
       connectorSlug: args.connectorSlug,
       authMethodId: args.authMethodId,
       method: args.method,

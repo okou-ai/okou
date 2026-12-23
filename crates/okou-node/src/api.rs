@@ -121,6 +121,7 @@ pub struct HostRegisterBody {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostRuntimeBody {
+    pub host_id: String,
     pub installation_id: String,
     pub connection_generation: i64,
     pub host_name: String,
@@ -389,12 +390,12 @@ impl ApiClient {
         decode_json_response(resp).await
     }
 
-    async fn authed_post_bytes<B: Serialize>(
+    async fn authed_post<B: Serialize>(
         &self,
         url: &str,
         body: &B,
         timeout: Duration,
-    ) -> Result<(StatusCode, bytes::Bytes), ApiError> {
+    ) -> Result<reqwest::Response, ApiError> {
         let Some(ref tokens) = self.tokens else {
             return Err(ApiError::Unauthorized);
         };
@@ -407,6 +408,16 @@ impl ApiClient {
             .json(body)
             .send()
             .await?;
+        Ok(resp)
+    }
+
+    async fn authed_post_bytes<B: Serialize>(
+        &self,
+        url: &str,
+        body: &B,
+        timeout: Duration,
+    ) -> Result<(StatusCode, bytes::Bytes), ApiError> {
+        let resp = self.authed_post(url, body, timeout).await?;
         let status = resp.status();
         let bytes = resp.bytes().await?;
         Ok((status, bytes))
@@ -418,52 +429,53 @@ impl ApiClient {
         body: &B,
         timeout: Duration,
     ) -> Result<T, ApiError> {
-        let (status, bytes) = self.authed_post_bytes(url, body, timeout).await?;
-        if status.is_success() {
-            serde_json::from_slice(&bytes).map_err(|err| ApiError::Decode(err.to_string()))
-        } else {
-            Err(classify_error(status, &bytes))
-        }
+        decode_json_response(self.authed_post(url, body, timeout).await?).await
     }
 
     pub async fn register_host(
         &self,
         body: &HostRegisterBody,
     ) -> Result<HostRegisterResponse, ApiError> {
-        let url = format!("{}/api/computer-use/hosts/register", self.base_url);
+        let url = format!("{}/api/node-tunnel/v3/register", self.base_url);
         self.authed_post_json(&url, body, Duration::from_secs(10))
             .await
     }
 
     pub(crate) async fn publish_state(
         &self,
-        host_id: &str,
         body: &HostRuntimeBody,
     ) -> Result<HostStateResponse, ApiError> {
-        let url = format!("{}/api/computer-use/hosts/{host_id}/state", self.base_url);
+        let url = format!("{}/api/node-tunnel/v3/state", self.base_url);
         self.authed_post_json(&url, body, Duration::from_secs(10))
             .await
     }
 
-    pub(crate) async fn v3_request(
+    pub(crate) async fn realtime_token(
         &self,
         id: &str,
         generation: i64,
-        request: crate::node::v3_presence::Request,
-    ) -> Result<(), ApiError> {
-        if !matches!(request.route, "realtime-token" | "v3-access") {
-            return Ok(());
-        }
-        let url = format!(
-            "{}/api/computer-use/hosts/{id}/{}",
-            self.base_url, request.route
-        );
-        let body = serde_json::json!({"connectionGeneration":generation});
+    ) -> Result<ably_subscriber::TokenRequest, ably_subscriber::BoxError> {
+        let url = format!("{}/api/node-tunnel/v3/realtime-token", self.base_url);
+        let body = serde_json::json!({"hostId":id, "connectionGeneration":generation});
         let response = self
-            .authed_post_json(&url, &body, Duration::from_secs(10))
+            .authed_post(&url, &body, Duration::from_secs(10))
             .await?;
-        let _ = request.reply.send(response);
-        Ok(())
+        // A slow or invalid error body must not turn a 403 into a timeout.
+        if !response.status().is_success() {
+            return Err(ably_subscriber::TokenRequestStatus(response.status().as_u16()).into());
+        }
+        Ok(response.json().await?)
+    }
+
+    pub(crate) async fn v3_access(
+        &self,
+        id: &str,
+        generation: i64,
+    ) -> Result<serde_json::Value, ApiError> {
+        let url = format!("{}/api/computer-use/hosts/{id}/v3-access", self.base_url);
+        let body = serde_json::json!({"connectionGeneration":generation});
+        self.authed_post_json(&url, &body, Duration::from_secs(10))
+            .await
     }
 
     pub async fn stop_host(
@@ -471,8 +483,9 @@ impl ApiClient {
         host_id: &str,
         connection_generation: i64,
     ) -> Result<(), ApiError> {
-        let url = format!("{}/api/computer-use/hosts/{host_id}/stop", self.base_url);
+        let url = format!("{}/api/node-tunnel/v3/unregister", self.base_url);
         let payload = serde_json::json!({
+            "hostId": host_id,
             "connectionGeneration": connection_generation,
         });
         let (status, bytes) = self

@@ -44,13 +44,18 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 private const val StartupMailId = "aaaaaa00-0000-4000-8000-000000000001"
+
 private const val StartupBatchId = "aaaaaa00-0000-4000-8000-000000000002"
+
 private const val StartupMailUrl = "/mail/drafts/$StartupMailId"
+
 private const val StartupBatchUrl = "/mail/drafts/batch?batch=$StartupBatchId"
 
 open class ForYouStartupApplication : FreshWorkspaceAccessApplication() {
     internal val feed = ForYouApiFixture()
+
     internal val cardsRequested = CompletableDeferred<Unit>()
+
     internal val cardsResponse = CompletableDeferred<Unit>()
 
     override fun onCreate() {
@@ -84,6 +89,7 @@ class NetworkForYouStartupApplication : EmptyForYouStartupApplication() {
 
 class ConversationCardStartupApplication : HeldConversationStartupApplication() {
     internal val cardApi = ChatListApiFixture()
+
     internal val connectorApi = ConnectorApiFixture(includeGrantExamples = true)
 
     override val cachedHistoryReply =
@@ -455,7 +461,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         waitTag(chatTag)
         entry.assertIsDisplayed().assertIsEnabled()
         val chat = tag(chatTag).assertIsDisplayed()
-        assertTrue(entry.getUnclippedBoundsInRoot().top < chat.getUnclippedBoundsInRoot().top)
+        assertTrue(entry.bounds().top < chat.bounds().top)
     }
 
     private fun sessionOpening() = sessionState().opening

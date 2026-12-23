@@ -3,6 +3,7 @@
 // Sentry must be initialized before any other imports
 import "./instrument.js";
 import { Command } from "commander";
+import type { Capability } from "@okouai/api-contracts/contracts/capabilities";
 import { instrumentCommand } from "./sentry-command.js";
 import { configureGlobalProxyFromEnv } from "./lib/network/proxy.js";
 import {
@@ -29,78 +30,12 @@ interface CommandDefinition {
   load: (argv: string[]) => Promise<Command>;
 }
 
-/**
- * Map of command names to the capability required to see them.
- * Commands not in this map are hidden when OKOU_TOKEN is active.
- * Use an array when a top-level command has subcommands with different
- * capability gates and any one of them should make the command visible.
- * Use `null` for commands that should always be visible in sandbox.
- */
-const COMMAND_CAPABILITY_MAP: Record<
-  string,
-  string | readonly string[] | null
-> = {
-  "__agent-loop": null,
-  __subagent_loop__: null,
-  subagent: null,
-  instructions: ["instructions:read", "instructions:write"],
-  workflow: null,
-  connector: ["connector:read", "connector:write"],
-  remote: [
-    "chat-event:write",
-    "connector:read",
-    "computer-use:shell:write",
-    "sandbox-node:publish",
-  ],
-  mcp: "connector:read",
-  run: null,
-  mail: "connector:read",
-  email: "email:write",
-  notify: "notify:write",
-  doctor: null,
-  credit: ["billing:read", "billing:write"],
-  upgrade: null,
-  model: null,
-  usage: "subscription-usage:read",
-  subscription: ["subscription:read", "subscription:switch"],
-  search: null,
-  project: ["project:read", "project:write"],
-  chat: [
-    "chat-event:read",
-    "chat-event:write",
-    "chat-thread:read",
-    "chat-thread:write",
-  ],
-  resource: null,
-  template: "agent:read",
-  github: ["github:read", "github:write"],
-  slack: ["slack:read", "slack:write"],
-  discord: ["discord:read", "discord:write"],
+const COMMAND_CAPABILITIES: Partial<Record<string, readonly Capability[]>> = {
+  usage: ["subscription-usage:read"],
   wechat: ["wechat:read", "wechat:write"],
-  feishu: "feishu:write",
-  lark: "lark:write",
-  teams: "teams:write",
-  telegram: ["telegram:read", "telegram:write"],
-  phone: ["phone:read", "phone:write"],
-  imessage: ["phone:read", "phone:write"],
-  sms: "phone:write",
-  whatsapp: "whatsapp:write",
-  whoami: null,
-  browser: ["browser:read", "browser:write"],
-  intro: null,
-  generate: null,
-  web: null,
-  video: null,
-  host: ["host:read", "host:write"],
-  artifact: ["artifact:read", "artifact:write", "file:read"],
-  presentation: null,
-  "presentation-template": "user-template:write",
-  "user-template": "user-template:write",
-  data: "data-search:read",
-  banking: "banking:read",
-  feed: ["suggestion:read", "suggestion:write"],
-  proactive: ["suggestion:read", "suggestion:write"],
-  wallet: ["wallet:read", "wallet:write"],
+  lark: ["lark:write"],
+  data: ["data-search:read"],
+  banking: ["banking:read"],
 };
 
 const RUN_ONLY_COMMANDS = new Set(["mcp", "run", "feed", "proactive", "usage"]);
@@ -510,15 +445,15 @@ function shouldHideCommand(
   if (name.startsWith("__")) return true;
   if (name === "subagent") return !isPiSession();
   if (!payload) return RUN_ONLY_COMMANDS.has(name);
-  const requiredCap = COMMAND_CAPABILITY_MAP[name];
-  if (requiredCap === undefined) return true;
-  if (requiredCap === null) return false;
-  if (typeof requiredCap !== "string") {
-    return !requiredCap.some((capability) => {
+  if (!COMMAND_DEFINITION_BY_NAME.has(name) || name === "transcribe")
+    return true;
+  const required = COMMAND_CAPABILITIES[name];
+  return (
+    required !== undefined &&
+    !required.some((capability) => {
       return payload.capabilities.includes(capability);
-    });
-  }
-  return !payload.capabilities.includes(requiredCap);
+    })
+  );
 }
 
 function addCommandWithVisibility(
@@ -616,42 +551,20 @@ function commandExampleIfVisible(
 export function buildHelpText(
   payload: SandboxTokenPayload | undefined = decodeSandboxTokenPayload(),
 ): string {
-  const canReadHost = !payload || payload.capabilities.includes("host:read");
-  const canWriteHost = !payload || payload.capabilities.includes("host:write");
   const examples = [
     "  Check a connector?     okou connector check --env-name <ENV_NAME>",
-    ...(payload && !payload.capabilities.includes("billing:read")
-      ? []
-      : ["  Check credits?         okou credit"]),
-    ...(payload && !payload.capabilities.includes("billing:write")
-      ? []
-      : ["  Buy credits?           okou credit 20000"]),
-    ...commandExampleIfVisible(
-      "upgrade",
-      "  Upgrade plan?         okou upgrade pro",
-      payload,
-    ),
+    "  Check credits?         okou credit",
+    "  Buy credits?           okou credit 20000",
+    "  Upgrade plan?         okou upgrade pro",
     "  Send a Slack message?  okou slack message send --help",
-    ...commandExampleIfVisible(
-      "discord",
-      "  Use Discord?          okou discord --help",
-      payload,
-    ),
-    ...commandExampleIfVisible(
-      "feishu",
-      "  Send Feishu?          okou feishu message send --help",
-      payload,
-    ),
+    "  Use Discord?          okou discord --help",
+    "  Send Feishu?          okou feishu message send --help",
     ...commandExampleIfVisible(
       "lark",
       "  Send Lark?            okou lark message send --help",
       payload,
     ),
-    ...commandExampleIfVisible(
-      "mail",
-      "  Link Gmail draft?     okou mail link --help",
-      payload,
-    ),
+    "  Link Gmail draft?     okou mail link --help",
     "  Send Teams?           okou teams message send --help",
     "  Upload Teams?         okou teams upload-file --help",
     "  Download Teams?       okou teams download-file --help",
@@ -665,11 +578,7 @@ export function buildHelpText(
     "  Send iMessage?        okou imessage message send --help",
     "  Send SMS?             okou sms message send --help",
     "  Upload phone file?    okou phone upload-file --help",
-    ...commandExampleIfVisible(
-      "email",
-      "  Upload email file?    okou email upload-file --help",
-      payload,
-    ),
+    "  Upload email file?    okou email upload-file --help",
     "  Download phone file?  okou phone download-file --help",
     "  List models?          okou model ls",
     "  Subscriptions?        okou subscription list",
@@ -678,22 +587,14 @@ export function buildHelpText(
       "  Personal token usage? okou usage --range 7d --json",
       payload,
     ),
-    ...commandExampleIfVisible(
-      "instructions",
-      "  Personal Instructions? okou instructions view",
-      payload,
-    ),
+    "  Personal Instructions? okou instructions view",
     "  Manage workflows?     okou workflow --help",
     ...commandExampleIfVisible(
       "proactive",
       "  Proactive settings?    okou proactive --help",
       payload,
     ),
-    ...commandExampleIfVisible(
-      "chat",
-      '  Rename this chat?     okou chat rename "New title"',
-      payload,
-    ),
+    '  Rename this chat?     okou chat rename "New title"',
     ...commandExampleIfVisible(
       "run",
       "  Inspect Run usage?    okou run usage --json",
@@ -713,19 +614,9 @@ export function buildHelpText(
         ]
       : []),
     '  Generate website?      okou generate website --prompt "..."',
-    ...(canWriteHost
-      ? [
-          '  Host a static site?    okou host ./dist --site my-site --title "My site" --spa',
-        ]
-      : []),
-    ...(canReadHost
-      ? ["  Clone hosted site?     okou host clone <public-slug>"]
-      : []),
-    ...commandExampleIfVisible(
-      "artifact",
-      "  Artifact visibility?   okou artifact --help",
-      payload,
-    ),
+    '  Host a static site?    okou host ./dist --site my-site --title "My site" --spa',
+    "  Clone hosted site?     okou host clone <public-slug>",
+    "  Artifact visibility?   okou artifact --help",
     ...commandExampleIfVisible(
       "data",
       "  Discover research tools? okou data tools",
@@ -736,11 +627,7 @@ export function buildHelpText(
       "  Read bank data?       okou banking accounts --json",
       payload,
     ),
-    ...commandExampleIfVisible(
-      "wallet",
-      "  Link purchase consent? okou wallet guide",
-      payload,
-    ),
+    "  Link purchase consent? okou wallet guide",
     "  Check your identity?   okou whoami",
   ];
 
@@ -749,8 +636,6 @@ export function buildHelpText(
 
 /**
  * Apply OKOU_TOKEN visibility to top-level commands.
- * Commands not granted by the token are registered as hidden via
- * Commander's public `addCommand(cmd, { hidden: true })` API.
  * Without OKOU_TOKEN, globally available commands stay visible while
  * run-only commands remain hidden.
  *

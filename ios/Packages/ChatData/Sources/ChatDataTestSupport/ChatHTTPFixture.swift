@@ -6,6 +6,7 @@ public struct ChatHTTPResponse: Sendable {
   public var status = 200
   fileprivate var didDeliver: (@Sendable () -> Void)?
   public var body: String
+  var threadCursor: ThreadSnapshotCursor?
   public var headers = ["Content-Type": "application/json"]
 
   public init(
@@ -15,6 +16,52 @@ public struct ChatHTTPResponse: Sendable {
     self.status = status
     self.body = body
     self.headers = headers
+  }
+
+  public init(status: Int, errorCode: String, message: String) {
+    struct Failure: Encodable {
+      let error: [String: String]
+      let minimumSupportedVersion: String?
+    }
+    let failure = Failure(
+      error: ["code": errorCode, "message": message],
+      minimumSupportedVersion: status == 426 ? "5.0.0" : nil)
+    // All fields are strings, including the compatibility middleware's version.
+    try! self.init(status: status, json: failure)
+  }
+  public static func createdThread(id: String, createdAt: String) throws -> Self {
+    let thread: [String: String?] = [
+      "id": id, "createdAt": createdAt, "title": nil, "selectedModel": nil, "serviceTier": nil
+    ]
+    return try Self(status: 201, json: thread)
+  }
+
+  public static func threadMetadata(
+    id: String, title: String? = nil, selectedModel: String? = nil,
+    modelSettings: [String: [String: String]] = [:],
+    computerUseHostID: String? = nil, cloudBrowserEnabled: Bool = false
+  ) -> Self {
+    let metadata: [String: Any] = [
+      "id": id, "title": title as Any? ?? NSNull(),
+      "selectedModel": selectedModel as Any? ?? NSNull(), "modelSettings": modelSettings,
+      "serviceTier": NSNull(), "pinnedAt": NSNull(), "archived": false, "muted": false,
+      "workspace": NSNull(), "computerUseHostId": computerUseHostID as Any? ?? NSNull(),
+      "cloudBrowserEnabled": cloudBrowserEnabled
+    ]
+    // Only strings, booleans, nulls and string-keyed dictionaries are serialized.
+    return Self(body: try! JSONSerialization.string(withJSONObject: metadata))
+  }
+
+  public static func accessFailure(_ status: Int, message: String) throws -> Self {
+    let code: String
+    switch status {
+    case 401: code = "UNAUTHORIZED"
+    case 403: code = "FORBIDDEN"
+    case 404: code = "NOT_FOUND"
+    case 426: code = "IOS_UPDATE_REQUIRED"
+    default: throw URLError(.unsupportedURL)
+    }
+    return Self(status: status, errorCode: code, message: message)
   }
 
   public init<Value: Encodable>(
@@ -71,7 +118,8 @@ public final class ChatHTTPFixture: Sendable {
     baseURL = URL(string: "https://" + fixtureHost)!
     ChatFixtureURLProtocol.handlers.withLock {
       $0[fixtureHost] = ChatFixtureURLProtocol.Route(
-        handler: handler, report: onUnhandledRequest, onHandled: onHandledRequest)
+        handler: Self.servingThreadSnapshots(version: clientVersion, handler: handler),
+        report: onUnhandledRequest, onHandled: onHandledRequest)
     }
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [ChatFixtureURLProtocol.self]
@@ -324,7 +372,7 @@ public func userModelsResponse(
     #"{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null}"#,
   subscriptions: [SubscriptionRunModel] = []
 ) -> ChatHTTPResponse {
-  let auto = #"{"id":"auto","name":"Okou","provider":"built-in"}"#
+  let auto = #"{"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"}"#
   let rows = subscriptions.map { row -> String in
     let provider: String
     switch row.providerType {
@@ -337,7 +385,7 @@ public func userModelsResponse(
       row.availability == "available" ? "" : #","availability":"\#(row.availability)""#
     let tiers = row.serviceTier.map { #","tiers":["\#($0)"]"# } ?? ""
     return """
-      {"id":"\(row.model)","name":"\(row.model)","provider":"\(provider)"\(availability),\
+      {"id":"\(row.model)","name":"\(row.model)","shortName":"\(row.model)","provider":"\(provider)"\(availability),\
       "efforts":["low","medium","high"],"defaultEffort":"medium"\(tiers)}
       """
   }

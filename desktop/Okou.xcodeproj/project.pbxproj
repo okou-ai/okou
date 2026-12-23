@@ -43,8 +43,8 @@
 			"isa" = "XCRemoteSwiftPackageReference";
 			"repositoryURL" = "https://github.com/clerk/clerk-ios.git";
 			"requirement" = {
-				"kind" = "exactVersion";
-				"version" = "1.8.2";
+				"kind" = "revision";
+				"revision" = "15e0e7339ce2dd85d355197c49b7f91ba6f33358";
 			};
 		};
 		"000000000000000000000015" = {
@@ -211,7 +211,7 @@
 			"buildConfigurationList" = "000000000000000000000041";
 			"compatibilityVersion" = "Xcode 16.0";
 			"developmentRegion" = "en";
-			"knownRegions" = ("en","Base",);
+			"knownRegions" = ("en","Base","zh-Hans","zh-Hant",);
 			"mainGroup" = "000000000000000000000007";
 			"productRefGroup" = "000000000000000000000006";
 			"projectDirPath" = "";

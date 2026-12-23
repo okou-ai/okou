@@ -132,7 +132,9 @@ describe("okou connector status command", () => {
 
       const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
       expect(errorOutput).toContain("Unknown or unavailable connector: github");
-      expect(errorOutput).toContain("Available connectors:");
+      expect(errorOutput).toContain(
+        "Find connectors with: okou connector search",
+      );
     });
 
     it("shows reconnect guidance when connector needs reconnect", async () => {
@@ -184,7 +186,7 @@ describe("okou connector status command", () => {
   });
 
   it("reports unavailable account context in a Run", async () => {
-    vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     await statusCommand.parseAsync(["node", "cli", "github", "--json"]);
     expect(
       JSON.parse(mockConsoleLog.mock.calls.flat().join("\n")),
@@ -208,7 +210,7 @@ describe("okou connector status command", () => {
         ),
       );
       expect(mockConsoleError).toHaveBeenCalledWith(
-        expect.stringContaining("Available connectors:"),
+        expect.stringContaining("Find connectors with: okou connector search"),
       );
       expect(mockExit).toHaveBeenCalledWith(1);
     });

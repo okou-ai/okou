@@ -26,6 +26,7 @@ import type {
 } from "../validators/mail";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
+import { connectorAccountMutationIntentSchema } from "./connector-accounts";
 
 export {
   mailProviderSchema,
@@ -84,6 +85,16 @@ const gmailMailDraftSchema = mailDraftBaseSchema.extend({
   gmailThreadId: string(),
   gmailMessageId: string(),
   sentGmailMessageId: string().optional(),
+  // MCP metadata is descriptive only. Revalidate any selection against
+  // the Gmail REST message before returning bytes or reporting a size.
+  gmailAttachmentMetadata: array(
+    object({
+      id: string().optional(),
+      filename: string().optional(),
+      mimeType: string().optional(),
+      partId: string().optional(),
+    }),
+  ).optional(),
   version: literal(3),
   attachments: array(mailAttachmentSchema),
 });
@@ -168,7 +179,11 @@ const mailDraftAttachmentPathParamsSchema = mailDraftPathParamsSchema.extend({
 
 /** `bounced` is present only when a sent email bounced. */
 export const threadMailSummarySchema = object({
+  gmailReview: literal("trashing").optional(),
+  gmailMessageId: string().optional(),
   mailDraftId: uuid(),
+  // The manager can route a selection to Gmail review without loading every draft.
+  provider: mailProviderSchema.optional(),
   status: zEnum(["draft", "queued", "sending", "sent"]),
   subject: string(),
   from: string(),
@@ -201,6 +216,37 @@ const sendMailDraftBatchItemSchema = object({
 const sendMailDraftsResponseSchema = object({
   results: array(sendMailDraftBatchItemSchema),
 });
+
+const reviewedAttachmentRequest = object({
+  messageId: string().min(1),
+  authorizedConnectionId: uuid().optional(),
+}).strict();
+
+const reviewedAttachmentFile = object({
+  filename: string().min(1),
+  partId: string().optional(),
+}).strict();
+
+export type ReviewedAttachmentFile = zInfer<typeof reviewedAttachmentFile>;
+
+const gmailAttachmentConnection = object({
+  email: string(),
+  account: connectorAccountMutationIntentSchema,
+});
+export type GmailAttachmentConnection = zInfer<
+  typeof gmailAttachmentConnection
+>;
+
+const reviewedAttachmentErrors = {
+  400: apiErrorSchema,
+  401: apiErrorSchema,
+  403: apiErrorSchema,
+  404: apiErrorSchema,
+  409: apiErrorSchema.extend({
+    connection: gmailAttachmentConnection.optional(),
+  }),
+  503: apiErrorSchema,
+};
 
 export const mailContract = c.router({
   listThreadMail: {
@@ -244,6 +290,33 @@ export const mailContract = c.router({
       409: apiErrorSchema,
     },
     summary: "Get an email draft by ID",
+  },
+  listReviewedGmailAttachments: {
+    method: "POST",
+    path: "/api/mail/drafts/:mailDraftId/gmail-attachments",
+    headers: authHeadersSchema,
+    pathParams: mailDraftPathParamsSchema,
+    body: reviewedAttachmentRequest,
+    responses: {
+      200: object({ attachments: array(mailAttachmentSchema) }),
+      ...reviewedAttachmentErrors,
+    },
+    summary: "List attachments on request for the displayed Gmail message",
+  },
+  getReviewedGmailAttachment: {
+    method: "POST",
+    path: "/api/mail/drafts/:mailDraftId/gmail-attachments/content",
+    headers: authHeadersSchema,
+    pathParams: mailDraftPathParamsSchema,
+    body: reviewedAttachmentRequest.extend({ file: reviewedAttachmentFile }),
+    responses: {
+      200: c.otherResponse({
+        contentType: "application/octet-stream",
+        body: c.type<Blob>(),
+      }),
+      ...reviewedAttachmentErrors,
+    },
+    summary: "Read one attachment from the displayed Gmail message",
   },
   getAttachment: {
     method: "GET",
@@ -320,6 +393,42 @@ export const mailContract = c.router({
       404: apiErrorSchema,
     },
     summary: "Stream verified email headers for a stored batch",
+  },
+  readReviewedDraft: {
+    method: "POST",
+    path: "/api/mail/drafts/:mailDraftId/read-reviewed",
+    headers: authHeadersSchema,
+    pathParams: mailDraftPathParamsSchema,
+    body: reviewedSendSchema,
+    responses: {
+      200: mailDraftResponseSchema,
+      202: gmailApprovalSchema,
+      204: c.noBody(),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+      409: apiErrorSchema,
+    },
+    summary: "Request or resume a Gmail preview",
+  },
+  trashReviewedDraft: {
+    method: "POST",
+    path: "/api/mail/drafts/:mailDraftId/trash-reviewed",
+    headers: authHeadersSchema,
+    pathParams: mailDraftPathParamsSchema,
+    body: reviewedSendSchema,
+    responses: {
+      200: mailDraftResponseSchema,
+      202: gmailApprovalSchema,
+      204: c.noBody(),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+      409: apiErrorSchema,
+    },
+    summary: "Request or resume moving one Gmail draft to Trash",
   },
   sendReviewedDraft: {
     method: "POST",

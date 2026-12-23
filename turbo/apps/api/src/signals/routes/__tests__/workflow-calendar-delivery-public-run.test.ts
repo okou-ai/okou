@@ -18,7 +18,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { webhooksGoogleCalendarRoutes } from "../webhooks-google-calendar";
@@ -191,12 +190,10 @@ async function calendarWorkflow(baseline?: string, precedingRevision = 1) {
       }),
       [201],
     );
-    await flushWaitUntilForTest();
     return result.body.id;
   }
   async function push(number: number) {
     const result = await accept(provider.push(number), [200]);
-    await flushWaitUntilForTest();
     return result.body;
   }
   async function next() {
@@ -397,7 +394,6 @@ async function automationChain(maxAutonomyBudget: number) {
       automations.run({ headers: session(actor), params: { id } }),
       [201],
     );
-    await flushWaitUntilForTest();
     const execution = await runners.nextReceivedExecution(group);
     owner.rememberExecution(execution.runId, execution.sandboxToken);
     return execution;
@@ -409,7 +405,6 @@ async function automationChain(maxAutonomyBudget: number) {
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
   }
   const root = (await accept(create(session(actor)), [201])).body.id;
   const rootRun = await run(root);
@@ -501,7 +496,6 @@ test(
     ).toMatchObject({ enabled: false });
     await accept(automations.run({ headers, params: { id: root } }), [201]);
     await stop(firstRun);
-    await flushWaitUntilForTest();
     const events = await readProjectedChatEvents(context, {
       threadId: threadOf(rootRun),
       headers: session(actor),
@@ -568,7 +562,6 @@ test(
       },
       { bootstrapOrg: false, model: flow.owner.model },
     );
-    await flushWaitUntilForTest();
     expect(flow.state.stops).toStrictEqual(["Bearer calendar-access-token"]);
 
     const title = "Review the upcoming release";

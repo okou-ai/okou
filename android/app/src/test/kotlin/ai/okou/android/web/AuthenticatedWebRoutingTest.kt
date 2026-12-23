@@ -10,7 +10,6 @@ import ai.okou.android.SettingsApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.jsonResponse
-import ai.okou.android.openChatListSettings
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -42,8 +41,11 @@ import org.robolectric.annotation.Config
 
 class AuthenticatedWebRoutingApplication : TestOkouApplication() {
     internal val transport = ChatListApiFixture()
+
     internal val settings = SettingsApiFixture(transport)
+
     internal val fixtureReady = CountDownLatch(1)
+
     internal var inAppAuthWebSupported = true
 
     override val authenticatedWebSupported: Boolean
@@ -129,27 +131,7 @@ class AuthenticatedWebRoutingTest {
     }
 
     @Test
-    fun accountManageOnWebOpensAuthenticatedWebActivityAndFallsBackToCustomTabsWhenUnsupported() {
-        awaitChatList()
-        compose.openChatListSettings()
-        compose.onNodeWithText("Account and security").performScrollTo().performClick()
-        compose.waitUntilExactlyOneExists(hasText("Manage account on web"), 10_000)
-        val expectedUrl =
-            BuildConfig.WEB_ORIGIN.toHttpUrl()
-                .newBuilder()
-                .addQueryParameter("settings", "preference")
-                .build()
-
-        compose.onNodeWithText("Manage account on web").performScrollTo().performClick()
-        assertAuthenticatedWebLaunched(expectedUrl, "Manage account on web")
-
-        app.inAppAuthWebSupported = false
-        compose.onNodeWithText("Manage account on web").performScrollTo().performClick()
-        assertCustomTabLaunched(expectedUrl.toString())
-    }
-
-    @Test
-    fun computersManageLimitOpensAuthenticatedWebActivityWithCloudComputersTitle() {
+    fun computersManageLimitUsesAuthenticatedWebOrCustomTabsWhenUnsupported() {
         awaitChatList()
         compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("search_type_Computers"), 10_000)
@@ -160,6 +142,10 @@ class AuthenticatedWebRoutingTest {
         val expectedUrl =
             BuildConfig.WEB_ORIGIN.toHttpUrl().newBuilder().addPathSegment("computers").build()
         assertAuthenticatedWebLaunched(expectedUrl, "Okou Cloud Computers")
+
+        app.inAppAuthWebSupported = false
+        compose.onNodeWithTag("cloud-manage-limit").performClick()
+        assertCustomTabLaunched(expectedUrl.toString())
     }
 
     @Test

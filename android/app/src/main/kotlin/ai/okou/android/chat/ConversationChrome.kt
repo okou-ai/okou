@@ -1,10 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
-import ai.okou.android.LocalWorkspaceAccount
 import ai.okou.android.R
-import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.auth.LocalWorkspaceAccount
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
@@ -83,9 +82,7 @@ internal fun ConversationTopEdge(modifier: Modifier = Modifier) {
 internal fun ConversationToolbarActions(
     listState: State<ChatListUiState>,
     thread: ConfirmedChat?,
-    onRowAction: (String, ChatRowAction) -> Unit,
-    onMove: (String) -> Unit,
-    onRename: (WorkspaceRenameTarget.Chat, Boolean) -> Unit,
+    onManage: (WorkspaceRenameTarget.Chat, Boolean) -> Unit,
     renameFocus: WorkspaceRenameTarget.Chat?,
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
     openResources: ((restoreFocus: Boolean) -> Unit)? = null,
@@ -113,12 +110,8 @@ internal fun ConversationToolbarActions(
         return
     key(thread?.id) {
         var menu by remember { mutableStateOf(false) }
-        var delete by remember { mutableStateOf(false) }
         LaunchedEffect(dismissToken) {
-            if (dismissToken > 0) {
-                menu = false
-                delete = false
-            }
+            if (dismissToken > 0) menu = false
         }
         val focus = actionsFocus ?: remember { FocusRequester() }
         if (renameFocus != null) RestoreRenameOriginFocus(renameFocus, focus, onRenameFocusFinished)
@@ -160,7 +153,7 @@ internal fun ConversationToolbarActions(
                         openResources?.let { open ->
                             WorkspaceMenuItem(
                                 stringResource(ArtifactsR.string.chat_resources),
-                                R.drawable.ic_grid_view,
+                                UiR.drawable.okou_ic_grid_view,
                             ) {
                                 menu = false
                                 open(restoreFocus)
@@ -200,54 +193,27 @@ internal fun ConversationToolbarActions(
                             restoreFocus = false
                         }
                     }
-            val chatMenu =
-                if (!menu) null
-                else
-                    chatActionMenu(
-                        actions,
-                        thread?.title,
-                        enabled = !busy,
-                        share = share,
-                        beforeArchive = tools,
-                        rename = { editStatus ->
-                            menu = false
-                            onRename(
-                                WorkspaceRenameTarget.Chat(
-                                    checkNotNull(thread).id,
-                                    fromConversation = true,
-                                    editStatus = editStatus,
-                                ),
-                                restoreFocus,
-                            )
-                            restoreFocus = false
-                        },
-                    ) { action ->
-                        menu = false
-                        when (action) {
-                            ChatRowAction.Delete -> delete = true
-                            ChatRowAction.MoveProject -> onMove(checkNotNull(thread).id)
-                            else -> onRowAction(checkNotNull(thread).id, action)
-                        }
-                    }
-            WorkspaceMenu(
+            ChatActionMenu(
                 expanded = menu,
-                items = chatMenu?.items.orEmpty(),
+                items = if (share == null) emptyList() else listOf(share),
+                tools = tools,
+                canManage = menu && actions.isNotEmpty(),
+                enabled = !busy,
                 close = { menu = false },
-                separatorsBefore = chatMenu?.separatorsBefore.orEmpty(),
-            )
-        }
-        if (delete && thread != null)
-            DeleteChatDialog(
-                chatName = thread.title,
-                enabled = !busy && ChatRowAction.Delete in actions,
-                dismiss = { delete = false },
-                confirm = {
-                    delete = false
-                    onRowAction(thread.id, ChatRowAction.Delete)
+                manage = {
+                    onManage(
+                        WorkspaceRenameTarget.Chat(
+                            checkNotNull(thread).id,
+                            fromConversation = true,
+                        ),
+                        restoreFocus,
+                    )
+                    restoreFocus = false
                 },
             )
-        LaunchedWhenInteractive(menu, delete, restoreFocus) {
-            if (!menu && !delete && restoreFocus) {
+        }
+        LaunchedWhenInteractive(menu, restoreFocus) {
+            if (!menu && restoreFocus) {
                 restoreFocus = false
                 focus.requestFocus()
             }

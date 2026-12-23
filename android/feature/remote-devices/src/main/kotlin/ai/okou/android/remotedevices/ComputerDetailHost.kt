@@ -14,12 +14,12 @@ import ai.okou.android.OkouFieldCheckbox
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouStatusBadge
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PaneReadNotice
 import ai.okou.android.PaneReadSnackbarHost
-import ai.okou.android.RenameDraft
 import ai.okou.android.RenameFieldError
 import ai.okou.android.RenameTextField
 import ai.okou.android.SettingsDivider
@@ -48,7 +48,6 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.designsystem.foundations.okouTitle3
 import ai.okou.android.feature.remotedevices.R
-import ai.okou.android.normalizedRenameName
 import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.pageBottomInset
 import ai.okou.android.pageGround
@@ -57,6 +56,7 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPaneReadFeedback
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
@@ -98,6 +98,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -107,19 +108,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.time.TimeMark
 import kotlinx.coroutines.launch
-
-private enum class SharingAudienceMode {
-    Private,
-    Organization,
-    Members,
-}
 
 private enum class DetailFocusTarget {
     Update,
@@ -149,6 +142,7 @@ fun ComputerDetailHost(
     actionsEnabled: Boolean = true,
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
+    val inputMode = LocalInputModeManager.current
     val interactive = LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()
     SideEffect {
@@ -177,8 +171,7 @@ fun ComputerDetailHost(
         val expiries = remember(device) { device?.timedExpiries().orEmpty() }
         val now = rememberExpiryClock(expiries)
 
-        var sharingOpen by remember { mutableStateOf(false) }
-        var renameOpen by remember { mutableStateOf(false) }
+        val editor = model?.editor?.takeIf { it.availableFor(device) }
         var deleteDialogOpen by remember { mutableStateOf(false) }
         var deleteError by remember { mutableStateOf<RemoteDeviceFeedbackKind?>(null) }
         var updateDialogOpen by remember { mutableStateOf(false) }
@@ -204,22 +197,14 @@ fun ComputerDetailHost(
                 latestRelease != null &&
                 hasUpdate &&
                 !updating
-        val sharingVisible =
-            sharingOpen && device != null && device.canShare && device.sharing != null
-        val renameVisible = renameOpen && device != null && device.canManage
         val deleteVisible = deleteDialogOpen && device != null && device.canManage
         val accessVisible = accessOpen && device?.controlPolicy(now) != null
         val usageVisible =
             usageOpen && device != null && displayedState.resourceHost(device) != null
-        val modalVisible =
-            updateVisible || accessVisible || sharingVisible || renameVisible || deleteVisible
+        val modalVisible = updateVisible || accessVisible || editor != null || deleteVisible
         LaunchedEffect(
             updateDialogOpen,
             updateVisible,
-            sharingOpen,
-            sharingVisible,
-            renameOpen,
-            renameVisible,
             deleteDialogOpen,
             deleteVisible,
             accessOpen,
@@ -230,12 +215,21 @@ fun ComputerDetailHost(
             if (accessOpen && !accessVisible) accessOpen = false
             if (usageOpen && !usageVisible) usageOpen = false
             if (updateDialogOpen && !updateVisible) updateDialogOpen = false
-            if (sharingOpen && !sharingVisible) sharingOpen = false
-            if (renameOpen && !renameVisible) renameOpen = false
             if (deleteDialogOpen && !deleteVisible) {
                 deleteDialogOpen = false
                 deleteError = null
             }
+        }
+        fun closeEditor(current: ComputerEditor) {
+            model?.closeEditor(current)
+            restoreFocus =
+                when (current) {
+                    is ComputerEditor.Sharing -> DetailFocusTarget.Sharing
+                    is ComputerEditor.Rename -> DetailFocusTarget.Manage
+                }
+        }
+        if (editor != null && editor.result == RemoteDeviceMutationResult.Succeeded) {
+            LaunchedWhenInteractive(editor) { closeEditor(editor) }
         }
         val canFocusUpdate =
             device != null &&
@@ -266,7 +260,7 @@ fun ComputerDetailHost(
                 }
             if (requester != null) {
                 withFrameNanos {}
-                requester.requestFocus()
+                requester.restoreFocusIfKeyboard(inputMode)
             }
             restoreFocus = null
         }
@@ -307,21 +301,13 @@ fun ComputerDetailHost(
                 extraErrors = feedbackErrors,
             )
 
-        val sessionsOn =
-            model != null &&
-                model.sessionSwitches.collectAsStateWithLifecycle().value["computers"] == true
         val changing =
             device != null &&
                 (device.id in displayedState.pendingPolicyDeviceIds ||
                     device.id in displayedState.pendingSharingDeviceIds ||
                     device.id in displayedState.pendingRenameDeviceIds ||
                     device.id in displayedState.pendingDeleteDeviceIds)
-        val sessions = rememberComputerSessions(model, sessionsOn && actionsEnabled && !changing)
-        if (model != null) {
-            LaunchedWhenInteractive(model, selectedId, enabled = actionsEnabled) {
-                model.refreshSessionSwitches()
-            }
-        }
+        val sessions = rememberComputerSessions(model, actionsEnabled && !changing)
 
         // iOS `ComputerDetails`: white cards on the grouped ground, with the computer's management
         // in the bar's menu.
@@ -341,7 +327,7 @@ fun ComputerDetailHost(
                             focus = manageFocus,
                             onNewChat =
                                 onNewChat
-                                    ?.takeIf { sessionsOn && device.connections.isNotEmpty() }
+                                    ?.takeIf { device.connections.isNotEmpty() }
                                     ?.let { open ->
                                         {
                                             openingChat = true
@@ -358,11 +344,13 @@ fun ComputerDetailHost(
                                     },
                             onUsage =
                                 { usageOpen = true }.takeIf {
-                                    sessionsOn && displayedState.resourceHost(device) != null
+                                    displayedState.resourceHost(device) != null
                                 },
                             onRename = {
                                 restoreFocus = null
-                                renameOpen = true
+                                model.openEditor(
+                                    ComputerEditor.Rename(device.id, device.displayName),
+                                )
                             },
                             onDelete = {
                                 restoreFocus = null
@@ -440,14 +428,12 @@ fun ComputerDetailHost(
                                 verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
                             ) {
                                 ComputerIdentityHeader(device, presence, dates)
-                                if (sessionsOn) {
-                                    ComputerSessionActions(
-                                        device = device,
-                                        state = displayedState,
-                                        sessions = sessions,
-                                        enabled = actionsEnabled && !mutating && !openingChat,
-                                    )
-                                }
+                                ComputerSessionActions(
+                                    device = device,
+                                    state = displayedState,
+                                    sessions = sessions,
+                                    enabled = actionsEnabled && !mutating && !openingChat,
+                                )
                                 if (chatFailed) {
                                     Text(
                                         stringResource(R.string.computer_chat_failed),
@@ -460,9 +446,8 @@ fun ComputerDetailHost(
                             }
                         }
 
-                        val help =
-                            if (sessionsOn) computerConnectionHelp(device, presence) else null
-                        if (help != null) {
+                        val help = computerConnectionHelp(device, presence)
+                        if (help != null && !device.isAndroidHost) {
                             ComputerHelpCard(
                                 help = help,
                                 macPermissions =
@@ -532,7 +517,7 @@ fun ComputerDetailHost(
                             sharingFocus = sharingFocus,
                             onOpenSharing = {
                                 restoreFocus = null
-                                sharingOpen = true
+                                model?.openEditor(ComputerEditor.Sharing(device.id))
                             },
                         )
                     }
@@ -580,9 +565,9 @@ fun ComputerDetailHost(
                         )
                     }
 
-                    if (sharingVisible) {
+                    if (editor is ComputerEditor.Sharing && device.sharing != null) {
                         ComputerSharingSheet(
-                            deviceId = device.id,
+                            editor = editor,
                             currentAudience = device.sharing,
                             currentUserId = currentUserId,
                             members = displayedState.orgMembers,
@@ -592,43 +577,24 @@ fun ComputerDetailHost(
                             saving = sharingPending,
                             actionsEnabled = actionsEnabled,
                             feedback = detailSnackbar,
-                            onLoadMembers = { model?.loadOrgMembers(force = true) },
-                            onDismiss = {
-                                if (!sharingPending) {
-                                    sharingOpen = false
-                                    restoreFocus = DetailFocusTarget.Sharing
-                                }
-                            },
-                            onSaved = {
-                                sharingOpen = false
-                                restoreFocus = DetailFocusTarget.Sharing
-                            },
-                            onSave = { audience, onResult ->
-                                model?.saveSharing(device.id, audience, onResult)
-                                    ?: onResult(RemoteDeviceMutationResult.Cancelled)
+                            onDismiss = { if (!sharingPending) closeEditor(editor) },
+                            onSave = { audience ->
+                                model.saveSharing(device.id, audience) { editor.result = it }
                             },
                         )
                     }
 
-                    if (renameVisible) {
+                    if (editor is ComputerEditor.Rename) {
                         ComputerRenameDialog(
-                            deviceId = device.id,
+                            editor = editor,
                             confirmedName = device.displayName,
                             saving = renamePending,
                             actionsEnabled = actionsEnabled,
-                            onDismiss = {
-                                if (!renamePending) {
-                                    renameOpen = false
-                                    restoreFocus = DetailFocusTarget.Manage
+                            onDismiss = { if (!renamePending) closeEditor(editor) },
+                            onSave = { nextName ->
+                                model.renameDevice(device.id, nextName) {
+                                    editor.finish(nextName, it)
                                 }
-                            },
-                            onSaved = {
-                                renameOpen = false
-                                restoreFocus = DetailFocusTarget.Manage
-                            },
-                            onSave = { nextName, onResult ->
-                                model?.renameDevice(device.id, nextName, onResult)
-                                    ?: onResult(RemoteDeviceMutationResult.Cancelled)
                             },
                         )
                     }
@@ -637,7 +603,7 @@ fun ComputerDetailHost(
                         OkouConfirmationDialog(
                             title =
                                 stringResource(R.string.computers_delete_title, device.displayName),
-                            confirm = stringResource(R.string.computers_delete_confirm),
+                            confirm = stringResource(UiR.string.okou_action_delete),
                             onDismiss = {
                                 if (!deletePending) {
                                     deleteDialogOpen = false
@@ -664,7 +630,7 @@ fun ComputerDetailHost(
                             confirmEnabled = actionsEnabled,
                             dismissEnabled = !deletePending,
                             destructive = true,
-                            pendingConfirmLabel = stringResource(R.string.computers_deleting),
+                            pendingConfirmLabel = stringResource(UiR.string.okou_action_deleting),
                             confirmPending = deletePending,
                             actionStatus =
                                 deleteError?.let { kind ->
@@ -727,7 +693,7 @@ private fun ComputerIdentityHeader(
                 modifier = Modifier.semantics { heading() },
             )
             if (statusText != null) {
-                RemoteDeviceStatusText(
+                OkouStatusBadge(
                     text = statusText,
                     dotColor = dotColor,
                     style = MaterialTheme.typography.bodySmall.copy(textAlign = TextAlign.Center),
@@ -1021,7 +987,7 @@ private fun ComputerConnectionDetails(
                 when {
                     device.sharedWithMe -> stringResource(R.string.computers_status_shared)
                     device.sharing != null -> sharingSummary(device.sharing)
-                    else -> stringResource(R.string.computers_sharing_only_me)
+                    else -> stringResource(UiR.string.okou_access_only_me)
                 },
                 onClick = onOpenSharing.takeIf { editable },
                 enabled = !editable || sharingEnabled,
@@ -1108,7 +1074,7 @@ private fun ComputerUpdateModal(
 
 @Composable
 private fun ComputerSharingSheet(
-    deviceId: String,
+    editor: ComputerEditor.Sharing,
     currentAudience: RemoteDeviceSharingAudience,
     currentUserId: String?,
     members: List<WorkspaceMemberSummary>?,
@@ -1118,46 +1084,11 @@ private fun ComputerSharingSheet(
     saving: Boolean,
     actionsEnabled: Boolean,
     feedback: androidx.compose.material3.SnackbarHostState,
-    onLoadMembers: () -> Unit,
     onDismiss: () -> Unit,
-    onSaved: () -> Unit,
-    onSave: (RemoteDeviceSharingAudience, (RemoteDeviceMutationResult) -> Unit) -> Unit,
+    onSave: (RemoteDeviceSharingAudience) -> Unit,
 ) {
-    LaunchedEffect(deviceId) { onLoadMembers() }
-
-    var edited by remember(deviceId) { mutableStateOf(false) }
-    var saveError by remember(deviceId) { mutableStateOf<RemoteDeviceFeedbackKind?>(null) }
-    var mode by
-        remember(deviceId) {
-            mutableStateOf(
-                when (currentAudience) {
-                    RemoteDeviceSharingAudience.Private -> SharingAudienceMode.Private
-                    RemoteDeviceSharingAudience.Organization -> SharingAudienceMode.Organization
-                    is RemoteDeviceSharingAudience.Members -> SharingAudienceMode.Members
-                },
-            )
-        }
-    var selectedIds by
-        remember(deviceId) {
-            mutableStateOf(
-                (currentAudience as? RemoteDeviceSharingAudience.Members)?.userIds?.toSet()
-                    ?: emptySet(),
-            )
-        }
-    LaunchedEffect(currentAudience, edited) {
-        if (!edited) {
-            mode =
-                when (currentAudience) {
-                    RemoteDeviceSharingAudience.Private -> SharingAudienceMode.Private
-                    RemoteDeviceSharingAudience.Organization -> SharingAudienceMode.Organization
-                    is RemoteDeviceSharingAudience.Members -> SharingAudienceMode.Members
-                }
-            selectedIds =
-                (currentAudience as? RemoteDeviceSharingAudience.Members)?.userIds?.toSet()
-                    ?: emptySet()
-        }
-    }
-
+    val draft = editor.draft ?: SharingDraft(currentAudience)
+    val (mode, selectedIds) = draft
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
     val otherMembers =
@@ -1219,7 +1150,7 @@ private fun ComputerSharingSheet(
             OkouFormFooter(
                 statusLabels = sharingFooterStatusLabels,
                 status = {
-                    saveError?.let { kind ->
+                    editor.saveError?.let { kind ->
                         Text(
                             stringResource(remoteDeviceFeedbackMessageRes(kind)),
                             modifier =
@@ -1237,14 +1168,8 @@ private fun ComputerSharingSheet(
                     confirmLabel = if (saving) savingLabel else saveLabel,
                     cancel = onDismiss,
                     confirm = {
-                        saveError = null
-                        onSave(nextAudience) { result ->
-                            when (result) {
-                                RemoteDeviceMutationResult.Succeeded -> onSaved()
-                                is RemoteDeviceMutationResult.Failed -> saveError = result.kind
-                                RemoteDeviceMutationResult.Cancelled -> Unit
-                            }
-                        }
+                        editor.result = null
+                        onSave(nextAudience)
                     },
                     confirmEnabled = actionsEnabled && !saving && changed && valid,
                     cancelEnabled = !saving,
@@ -1264,7 +1189,7 @@ private fun ComputerSharingSheet(
                                 stringResource(
                                     when (audience) {
                                         SharingAudienceMode.Private ->
-                                            R.string.computers_sharing_only_me
+                                            UiR.string.okou_access_only_me
                                         SharingAudienceMode.Organization ->
                                             R.string.computers_sharing_organization
                                         SharingAudienceMode.Members ->
@@ -1274,9 +1199,7 @@ private fun ComputerSharingSheet(
                             selected = mode == audience,
                             enabled = actionsEnabled && !saving,
                             onClick = {
-                                edited = true
-                                saveError = null
-                                mode = audience
+                                editor.edit(draft.copy(mode = audience))
                             },
                         )
                     }
@@ -1331,11 +1254,10 @@ private fun ComputerSharingSheet(
                                         supportingText =
                                             member.email.takeIf { it != member.displayName },
                                     ) { isChecked ->
-                                        edited = true
-                                        saveError = null
-                                        selectedIds =
+                                        val ids =
                                             if (isChecked) selectedIds + member.userId
                                             else selectedIds - member.userId
+                                        editor.edit(draft.copy(selectedIds = ids))
                                     }
                                 }
                             }
@@ -1379,17 +1301,14 @@ private fun SharingMembersSkeleton() {
 
 @Composable
 private fun ComputerRenameDialog(
-    deviceId: String,
+    editor: ComputerEditor.Rename,
     confirmedName: String,
     saving: Boolean,
     actionsEnabled: Boolean,
     onDismiss: () -> Unit,
-    onSaved: () -> Unit,
-    onSave: (String, (RemoteDeviceMutationResult) -> Unit) -> Unit,
+    onSave: (String) -> Unit,
 ) {
-    val draft = remember(deviceId) { RenameDraft(confirmedName) }
-    var retainedSelection by remember(deviceId) { mutableStateOf(TextRange(confirmedName.length)) }
-    var saveError by remember(deviceId) { mutableStateOf<RemoteDeviceFeedbackKind?>(null) }
+    val draft = editor.draft
     LaunchedEffect(draft, confirmedName, saving) {
         draft.receive(confirmedName, readOnly = saving)
     }
@@ -1399,38 +1318,25 @@ private fun ComputerRenameDialog(
             .collect { currentText ->
                 if (currentText != lastText) {
                     lastText = currentText
-                    saveError = null
+                    if (editor.saveError != null) editor.result = null
                 }
             }
     }
     val form = draft.form(confirmedName, actionsEnabled && !saving, RemoteDeviceNameMaxLength)
-    val requiredMessage = stringResource(R.string.computers_rename_required)
+    val requiredMessage = stringResource(UiR.string.okou_name_required)
     val tooLongMessage = stringResource(R.string.computers_rename_too_long)
     val saveFailedMessage = stringResource(UiR.string.chat_rename_save_failed)
     val errorMessage =
         when (form.error) {
             RenameFieldError.Required -> requiredMessage
             RenameFieldError.TooLong -> tooLongMessage
-            null -> saveError?.let { stringResource(remoteDeviceFeedbackMessageRes(it)) }
+            null -> editor.saveError?.let { stringResource(remoteDeviceFeedbackMessageRes(it)) }
         }
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
     val submit: () -> Unit = {
-        val targetName = form.name
-        saveError = null
-        onSave(targetName) { result ->
-            when (result) {
-                RemoteDeviceMutationResult.Succeeded -> {
-                    if (normalizedRenameName(draft.input.text) == targetName) {
-                        onSaved()
-                    } else {
-                        draft.receive(targetName, readOnly = true)
-                    }
-                }
-                is RemoteDeviceMutationResult.Failed -> saveError = result.kind
-                RemoteDeviceMutationResult.Cancelled -> Unit
-            }
-        }
+        editor.result = null
+        onSave(form.name)
     }
 
     // iOS renames in an alert with one field.
@@ -1447,8 +1353,8 @@ private fun ComputerRenameDialog(
         RenameTextField(
             input = draft.input,
             label = stringResource(R.string.computers_rename_label),
-            retainedSelection = { retainedSelection },
-            retainSelection = { retainedSelection = it },
+            retainedSelection = { editor.selection },
+            retainSelection = { editor.selection = it },
             readOnly = !actionsEnabled && !saving,
             message = errorMessage,
             hasError = errorMessage != null,
@@ -1479,7 +1385,7 @@ private fun ComputerDetailSkeleton(modifier: Modifier = Modifier) {
 @Composable
 private fun sharingSummary(audience: RemoteDeviceSharingAudience): String =
     when (audience) {
-        RemoteDeviceSharingAudience.Private -> stringResource(R.string.computers_sharing_only_me)
+        RemoteDeviceSharingAudience.Private -> stringResource(UiR.string.okou_access_only_me)
         RemoteDeviceSharingAudience.Organization ->
             stringResource(R.string.computers_sharing_organization)
         is RemoteDeviceSharingAudience.Members ->

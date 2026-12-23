@@ -9,7 +9,6 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { mockOptionalEnv } from "../../../lib/env";
 import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { now, nowDate } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { webhooksWorkflowAutomationsRoutes } from "../webhooks-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -145,7 +144,6 @@ async function confirmDelivery(
 ) {
   const accepted = await accept(delivery(pair), [200]);
   expect(accepted.body).toMatchObject({ success: true, duplicate: false });
-  await flushWaitUntilForTest();
   session(actor);
   const events = await workflows.readThreadEvents(pair.threadId);
   const input = events.find((event) => {
@@ -193,7 +191,6 @@ async function sendClerkRemoval(actor: ApiTestUser) {
     },
     [200],
   );
-  await flushWaitUntilForTest();
 }
 
 test(

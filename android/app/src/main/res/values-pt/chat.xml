@@ -19,18 +19,13 @@
     <string name="chat_muted">Silenciadas</string>
     <string name="chat_project_empty">Ainda não há conversas</string>
     <string name="chat_empty">Suas conversas aparecerão aqui.</string>
-    <string name="chat_empty_inbox">Sua caixa de entrada está vazia</string>
     <string name="chat_empty_unread">Nenhuma conversa não lida</string>
     <string name="chat_empty_archived">Nenhuma conversa arquivada</string>
     <string name="chat_empty_muted">Nenhuma conversa silenciada</string>
-    <string name="chat_show_all">Mostrar todas as conversas</string>
-    <string name="chat_show_archived">Mostrar conversas arquivadas</string>
-    <string name="chat_first_load_failed">Não foi possível carregar suas conversas. Tente atualizar novamente.</string>
-    <string name="chat_sync_failed">Não foi possível atualizar as conversas</string>
-    <string name="chat_new_message">Nova mensagem</string>
     <string name="chat_pinned">Fixada</string>
     <string name="chat_active">Ativa</string>
     <string name="chat_actions">Ações da conversa</string>
+    <string name="chat_manage">Gerenciar conversa</string>
     <string name="chat_mark_read">Marcar como lida</string>
     <string name="chat_mark_unread">Marcar como não lida</string>
     <string name="chat_read_action_pending">Atualizando o status de leitura…</string>
@@ -80,9 +75,6 @@
     <string name="chat_project_rename_pending">Renomeando projeto…</string>
     <string name="chat_move_project">Mover para um projeto</string>
     <string name="chat_project_outside">Fora dos projetos</string>
-    <string name="chat_project_remove">Remover do projeto</string>
-    <string name="chat_project_search">Buscar projetos</string>
-    <string name="chat_project_search_empty">Nenhum projeto encontrado</string>
     <string name="chat_project_archive">Arquivar projeto</string>
     <string name="chat_project_restore">Restaurar projeto</string>
     <string name="chat_project_move_up">Mover para cima</string>
@@ -94,7 +86,6 @@
     <string name="chat_project_delete_rejected">Não foi possível excluir o projeto.</string>
     <string name="chat_row_action_rejected_named">Não foi possível concluir “%1$s”.</string>
     <string name="chat_row_action_offline_named">Não foi possível concluir “%1$s”. Verifique sua conexão e tente novamente.</string>
-    <string name="chat_rename_required">Insira um nome.</string>
     <string name="inline_image_no_thumbnail">Miniatura indisponível</string>
     <string name="inline_image_view_original">Ver original</string>
     <string name="inline_image_open_link">Abrir link</string>
@@ -103,6 +94,15 @@
     <string name="workflow_creation_prompt">Ajude-me a criar um fluxo de trabalho privado. Consulte primeiro o guia com okou workflow guide. Pergunte qual tarefa quero repetir e mostre as instruções para eu confirmar antes de salvar. Crie uma automação só se eu pedir.</string>
     <string name="workflow_draft_unavailable">Não foi possível abrir o rascunho do novo chat. Seu rascunho atual foi preservado.</string>
     <string name="workflow_history_scheduled">Acionamento programado</string>
+    <string name="chat_empty_inbox">Sua caixa de entrada está vazia</string>
+    <string name="chat_show_all">Mostrar todas as conversas</string>
+    <string name="chat_show_archived">Mostrar conversas arquivadas</string>
+    <string name="chat_first_load_failed">Não foi possível carregar suas conversas. Tente atualizar novamente.</string>
+    <string name="chat_sync_failed">Não foi possível atualizar as conversas</string>
+    <string name="chat_new_message">Nova mensagem</string>
+    <string name="chat_project_remove">Remover do projeto</string>
+    <string name="chat_project_search">Buscar projetos</string>
+    <string name="chat_project_search_empty">Nenhum projeto encontrado</string>
     <string name="chat_options_open">Adicionar anexos e ferramentas</string>
     <string name="chat_options_clear_draft">Limpar rascunho</string>
 </resources>

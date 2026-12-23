@@ -22,6 +22,7 @@ internal constructor(
     val pendingInputIds: Set<String>,
     val queuedAutomationIds: Set<String>,
     val skippableAutomationIds: Set<String>,
+    val resources: ChatResourceReferences,
     val readBoundary: HistoryReadBoundary?,
     val followupKey: String?,
 ) {
@@ -110,6 +111,7 @@ fun projectHistoryTimeline(checkpoint: HistoryCheckpoint): HistoryTimeline {
         pendingInputIds = controls.pendingInputIds,
         queuedAutomationIds = queue.mapTo(mutableSetOf()) { it.id },
         skippableAutomationIds = controls.skippableAutomationIds,
+        resources = checkpoint.resourceReferences(),
         readBoundary = historyReadBoundary(checkpoint.rows),
         followupKey = latestCompletedInputId(visible, rows),
     )

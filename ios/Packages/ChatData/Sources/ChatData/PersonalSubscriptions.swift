@@ -21,6 +21,7 @@ public struct PersonalSubscription: Decodable, Identifiable, Sendable {
   public let needsReconnect: Bool
   public let lastRefreshErrorCode: String?
   public let subscriptionUsage: Usage?
+  public let subscriptionUsageCachedAt: Date?
   public let subscriptionResetPeriod: String?
   public let subscriptionNextResetAt: Date?
   public let subscriptionResetSupported: Bool?

@@ -95,7 +95,7 @@ private val LocalSettingsCardWidth = compositionLocalOf<Dp?> { null }
 @Composable
 fun ProvideDetailsCardWidth(content: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        CompositionLocalProvider(LocalSettingsCardWidth provides maxWidth, content = content)
+        ProvideDetailsCardWidth(maxWidth, content)
     }
 }
 
@@ -104,6 +104,11 @@ fun ProvideDetailsCardWidth(content: @Composable () -> Unit) {
  * ground at the card radius, with no border ([OkouInsetGroup]). Separate its rows with
  * [SettingsDivider].
  */
+@Composable
+internal fun ProvideDetailsCardWidth(width: Dp, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalSettingsCardWidth provides width, content = content)
+}
+
 @Composable
 fun SettingsGroup(
     color: Color = LocalOkouColors.current.groupedRow,
@@ -532,9 +537,14 @@ fun SettingsChoiceRow(
     trailing: (@Composable (Color) -> Unit)? = null,
     selectionIndicator: (@Composable (Color) -> Unit)? = null,
     selectable: Boolean = true,
+    destructive: Boolean = false,
 ) {
     val foreground =
-        if (enabled) MaterialTheme.colorScheme.onSurface else disabledSettingsContentColor()
+        when {
+            !enabled -> disabledSettingsContentColor()
+            destructive -> MaterialTheme.colorScheme.error
+            else -> MaterialTheme.colorScheme.onSurface
+        }
     val interaction =
         if (selectable) {
             Modifier.okouRowSelectable(selected, enabled, onClick)

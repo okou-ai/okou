@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -180,7 +179,6 @@ describe("chat event source annotations", () => {
         headers,
         [200],
       );
-      await flushWaitUntilForTest();
       await expect(
         runs.readThreadRunOutcome(member, threadId, execution.runId),
       ).resolves.toMatchObject({ status: "completed" });

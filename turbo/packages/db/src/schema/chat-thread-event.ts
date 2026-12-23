@@ -72,7 +72,9 @@ export const chatThreadEvents = pgTable(
     pinOrder: text("pin_order"),
     /** Metadata-only sort_touched payload; NULL means no mute change. */
     muted: boolean("muted"),
-    /** NULL leaves visibility unchanged; sort_touched carries policy updates. */
+    /** Omitted for events that leave the owner's draft indicator unchanged. */
+    hasDraft: boolean("has_draft"),
+    /** New events carry visibility only at creation. Older events can include policy updates. */
     hidden: boolean("hidden"),
     selectedModel: varchar("selected_model", { length: 255 }),
     /** Full map for created events. */

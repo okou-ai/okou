@@ -1,0 +1,47 @@
+{
+  "manifest_version": 3,
+  "name": "Okou Chrome Extension",
+  "version": "0.3.0",
+  "description": "Use Okou Desktop to read and organize selected tabs, find visited pages and complete browser tasks on your Mac.",
+  "minimum_chrome_version": "125",
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Okou Chrome Extension"
+  },
+  "permissions": [
+    "alarms",
+    "bookmarks",
+    "debugger",
+    "declarativeNetRequestWithHostAccess",
+    "downloads",
+    "favicon",
+    "history",
+    "nativeMessaging",
+    "notifications",
+    "offscreen",
+    "scripting",
+    "sessions",
+    "sidePanel",
+    "storage",
+    "tabGroups",
+    "tabs",
+    "topSites",
+    "webNavigation"
+  ],
+  "icons": {
+    "128": "icon.png"
+  },
+  "optional_permissions": [
+    "downloads.open"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "side_panel": {
+    "default_path": "panel.html"
+  }
+}

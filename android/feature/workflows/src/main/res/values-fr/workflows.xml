@@ -100,6 +100,7 @@
     <string name="workflow_scope_filter">Filtrer par portée du workflow</string>
     <string name="workflow_select">Sélectionnez un workflow pour afficher ses détails</string>
     <string name="workflow_shadowed">Un workflow privé utilise cette commande.</string>
+    <string name="workflow_command_unavailable">Commande indisponible</string>
     <string name="workflow_shared">Partagés</string>
     <string name="workflow_shared_manageable">Partagé dans l’espace · Gestion autorisée</string>
     <string name="workflow_shared_usable">Partagé dans l’espace · Utilisation autorisée</string>

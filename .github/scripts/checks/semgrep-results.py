@@ -17,6 +17,15 @@ def reviewed_json_finding(launcher, result):
     )
 
 
+def suppressed_sarif_finding(result):
+    # Semgrep emits an inSource suppression without a status for nosemgrep.
+    return any(
+        suppression.get("status") == "accepted"
+        or ("status" not in suppression and suppression.get("kind") == "inSource")
+        for suppression in result.get("suppressions", [])
+    )
+
+
 def reviewed_sarif_finding(launcher, result):
     locations = result.get("locations", [])
     if launcher is None or len(locations) != 1:
@@ -91,26 +100,26 @@ def filter_sarif(mode, baseline_path, input_path, output_path):
 
     total_results = 0
     uploaded_results = 0
+    suppressed_results = 0
     reviewed_results = 0
     for run in sarif.get("runs", []):
         results = run.get("results", [])
         total_results += len(results)
-        unreviewed = [result for result in results if not reviewed_sarif_finding(launcher, result)]
-        reviewed_results += len(results) - len(unreviewed)
-        results = unreviewed
-
-        if mode == "diff":
-            uploaded_results += len(results)
-            run["results"] = results
-            continue
-
         filtered = []
         seen = {}
         for result in results:
-            rule_id = result.get("ruleId")
-            seen[rule_id] = seen.get(rule_id, 0) + 1
-            if seen[rule_id] > baseline.get(rule_id, 0):
-                filtered.append(result)
+            if suppressed_sarif_finding(result):
+                suppressed_results += 1
+                continue
+            if reviewed_sarif_finding(launcher, result):
+                reviewed_results += 1
+                continue
+            if mode == "full":
+                rule_id = result.get("ruleId")
+                seen[rule_id] = seen.get(rule_id, 0) + 1
+                if seen[rule_id] <= baseline.get(rule_id, 0):
+                    continue
+            filtered.append(result)
 
         uploaded_results += len(filtered)
         run["results"] = filtered
@@ -118,6 +127,7 @@ def filter_sarif(mode, baseline_path, input_path, output_path):
     with Path(output_path).open("w") as destination:
         json.dump(sarif, destination)
 
+    print(f"Suppressed Semgrep SARIF results: {suppressed_results}")
     print(f"Reviewed Android launcher audit findings: {reviewed_results}")
     if mode == "diff":
         print(

@@ -47,7 +47,7 @@ import {
 } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
-import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
+import { publishAgentSuggestionsChangedSafely$ } from "../external/realtime";
 import {
   storedSuggestion$,
   suggestionOwner,
@@ -285,7 +285,7 @@ export const createSuggestion$ = command(
       signal,
     );
     if (inserted) {
-      await publishAgentSuggestionsChangedSafely(owner);
+      await set(publishAgentSuggestionsChangedSafely$, owner);
       signal.throwIfAborted();
       return {
         status: 200 as const,
@@ -381,7 +381,7 @@ const changeSuggestion$ = command(
       return null;
     }
     const result = suggestionSchema.parse(suggestionRow(row));
-    await publishAgentSuggestionsChangedSafely(owner);
+    await set(publishAgentSuggestionsChangedSafely$, owner);
     signal.throwIfAborted();
     return result;
   },
@@ -489,7 +489,7 @@ const consumeCachedSuggestion$ = command(
         signal,
       );
     }
-    await publishAgentSuggestionsChangedSafely(owner);
+    await set(publishAgentSuggestionsChangedSafely$, owner);
     signal.throwIfAborted();
     return item;
   },
@@ -682,7 +682,7 @@ const reviseSuggestionFeedback$ = command(
     if (!row) {
       return conflict("The feedback changed. Refresh your suggestions.");
     }
-    await publishAgentSuggestionsChangedSafely(owner);
+    await set(publishAgentSuggestionsChangedSafely$, owner);
     signal.throwIfAborted();
     return {
       status: 200 as const,

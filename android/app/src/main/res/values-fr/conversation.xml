@@ -11,8 +11,6 @@
     <string name="conversation_turn_continued">Repris au tour suivant</string>
     <string name="conversation_replying">Réponse en cours…</string>
     <string name="conversation_turn_done">Terminé</string>
-    <string name="conversation_replies_expanded">Développé</string>
-    <string name="conversation_replies_collapsed">Réduit</string>
     <string name="conversation_work_elapsed">Travaille depuis %1$s</string>
     <string name="conversation_work_total">Temps de travail de %1$s</string>
     <string name="conversation_work_seconds">%1$d\u00A0s</string>
@@ -25,13 +23,6 @@
         <item quantity="other">%d étapes</item>
     </plurals>
     <string name="conversation_share_reply">Partager la réponse</string>
-    <string name="conversation_credit_usage">Utilisation du crédit</string>
-    <string name="conversation_total_credits">Total des crédits</string>
-    <string name="conversation_usage_avatar">Avatar</string>
-    <string name="conversation_usage_data_search">Recherche de données</string>
-    <string name="conversation_usage_image_recognition">Reconnaissance d\'images</string>
-    <string name="conversation_usage_translation">Traduction</string>
-    <string name="conversation_usage_unspecified">Utilisation</string>
     <string name="conversation_view_run_logs">Voir les journaux d’exécution</string>
     <string name="conversation_copy_reply">Copier la réponse</string>
     <string name="conversation_reply_copied">Réponse copiée</string>
@@ -54,7 +45,8 @@
         <item quantity="other">%d messages correspondants</item>
     </plurals>
     <string name="conversation_link_unavailable">Ce lien de conversation est indisponible</string>
-    <string name="chat_model_save_failed">Impossible de confirmer le changement de modèle pour cette discussion.</string>
+    <string name="chat_model_save_failed">Impossible d’enregistrer le changement de modèle pour cette discussion.</string>
+    <string name="chat_model_save_unconfirmed">Impossible de confirmer le changement de modèle pour cette discussion.</string>
     <string name="conversation_feedback_suggestion">Suggestion</string>
     <string name="conversation_feedback_email_draft">un brouillon d’e-mail</string>
     <string name="conversation_feedback_sent_email">un e-mail envoyé</string>

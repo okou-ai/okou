@@ -1,3 +1,4 @@
+import { deliverIngress$ } from "./canonical-ingress.service";
 import { command } from "ccstate";
 import { discordChatIngress } from "@okouai/db/schema/discord-chat-ingress";
 import { discordGatewayReceipts } from "@okouai/db/schema/discord-gateway-receipt";
@@ -26,10 +27,9 @@ import { verifyTimestampedHmacHex } from "../../lib/signed-token";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { request$ } from "../context/hono";
-import { waitUntil } from "../context/wait-until";
 import { writeDb$ } from "../external/db";
-import { safeJsonParse, tapError } from "../utils";
-import { processCanonicalDiscordIngress$ } from "./canonical-discord-ingress-processor.service";
+import { bestEffort, safeJsonParse, tapError } from "../utils";
+
 import {
   admitCanonicalDiscordChatEvent$,
   discordMessageReceiptDigest,
@@ -114,14 +114,13 @@ const handleDiscordMessage$ = command(
       if (previous) {
         return previousMessageResponse(previous, message);
       }
-      const receiptMessageId = message.id;
       const [receipt] = await db
         .select({ eventDigest: discordGatewayReceipts.eventDigest })
         .from(discordGatewayReceipts)
         .where(
           eq(
             discordGatewayReceipts.eventDigest,
-            discordMessageReceiptDigest(applicationId, receiptMessageId),
+            discordMessageReceiptDigest(applicationId, messageId),
           ),
         )
         .limit(1);
@@ -152,7 +151,7 @@ const handleDiscordMessage$ = command(
       result.kind === "connected" ? "not-connected" : result.kind;
     signal.throwIfAborted();
     if (!selection) {
-      waitUntil(
+      await bestEffort(
         tapError(
           set(
             sendDiscordAdmissionNotice$,
@@ -169,6 +168,7 @@ const handleDiscordMessage$ = command(
           },
         ),
       );
+      signal.throwIfAborted();
       return ignored("unbound-disabled-or-dm-selection-required");
     }
     if (message.author.id === selection.botUserId) {
@@ -193,23 +193,10 @@ const handleDiscordMessage$ = command(
     }
 
     if (ingress.status !== "processed" && ingress.status !== "terminal") {
-      // This bounded owner may outlive the HTTP request. The durable ingress
-      // sweep resumes any unfinished attempt after the deadline or a crash.
-      const processingSignal = AbortSignal.timeout(60_000);
-      waitUntil(
-        tapError(
-          set(
-            processCanonicalDiscordIngress$,
-            { ingressId: ingress.id, admittedBinding: selection },
-            processingSignal,
-          ),
-          (error) => {
-            L.warn("Discord ingress processing deferred to recovery", {
-              ingressId: ingress.id,
-              error,
-            });
-          },
-        ),
+      await set(
+        deliverIngress$,
+        { kind: "discord-ingress", ingressId: ingress.id },
+        signal,
       );
     }
     return Response.json({

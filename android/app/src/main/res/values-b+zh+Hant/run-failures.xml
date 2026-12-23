@@ -43,7 +43,7 @@
     <string name="run_failure_usage_limit_title">模型服務商用量已達上限</string>
     <string name="run_failure_usage_limit_description">等用量額度重置後可以繼續，也可以現在換個模型。</string>
     <string name="run_failure_unknown_title">這次執行沒能完成</string>
-    <string name="run_failure_unknown_description">在 Okou 網站開啟此聊天以查看詳細資訊。</string>
+    <string name="run_failure_unknown_description">可以在這裡傳送「繼續」，讓 Okou 接著處理。</string>
     <string name="run_failure_guest_memory_oom_killed_title">這次執行因記憶體不足而中斷</string>
     <string name="run_failure_guest_memory_oom_killed_description">已生成的內容會保留。</string>
     <string name="run_failure_provider_image_too_large_title">圖片太大</string>

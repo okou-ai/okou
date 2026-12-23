@@ -1,6 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.AndroidUpdates
+import ai.okou.android.artifacts.ArtifactRowPlaceholder
 import ai.okou.android.auth.AccountAvatar
 import ai.okou.android.auth.NativeAccount
 import ai.okou.android.auth.SessionEntryScreen
@@ -21,36 +21,46 @@ import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.designsystem.foundations.okouTypography
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.MemberColorTheme
 import ai.okou.android.preferences.PaletteSelectionSheet
 import ai.okou.android.updates.UpdateCheck
+import ai.okou.android.updates.UpdateInfo
 import ai.okou.android.updates.UpdateSheet
 import ai.okou.android.updates.UpdateTransfer
 import ai.okou.android.updates.UpdateUiState
 import ai.okou.android.updates.updateRelease
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -58,18 +68,22 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -88,6 +102,7 @@ import coil3.request.ImageRequest
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -100,8 +115,8 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class AdaptivePanelAndIconBaselineTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class AdaptivePanelAndIconBaselineTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
     fun updateSheetUsesSharedSettingsSheetChromeAndTitleLarge() {
@@ -143,7 +158,7 @@ class AdaptivePanelAndIconBaselineTest {
     fun settingsChoiceAndCheckRowsUseUnifiedMaterial3ListGeometry() {
         var expectedOnSurface = Color.Unspecified
         var expectedDisabled = Color.Unspecified
-        setOkouContent {
+        compose.setOkouContent {
             expectedOnSurface = MaterialTheme.colorScheme.onSurface
             expectedDisabled = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
             Column(Modifier.width(360.dp)) {
@@ -244,8 +259,11 @@ class AdaptivePanelAndIconBaselineTest {
         var providerFillColor = 0
         var body = TextStyle.Default
         val showChooser = mutableStateOf(false)
-        setOkouContent {
-            providerFillColor = LocalOkouColors.current.tokens.card.toArgb()
+        compose.setOkouContent {
+            providerFillColor =
+                LocalOkouColors.current.tonalFill
+                    .compositeOver(MaterialTheme.colorScheme.background)
+                    .toArgb()
             body = MaterialTheme.typography.bodyLarge
             if (!showChooser.value) {
                 SessionEntryScreen(
@@ -266,8 +284,8 @@ class AdaptivePanelAndIconBaselineTest {
             }
         }
 
-        // Sign-in lists each workspace as an iOS provider row: its own 56 dp button on the card
-        // fill, a 32 dp logo 16 dp in, the name 12 dp after it in medium Body, and a chevron.
+        // Sign-in lists each workspace as an iOS provider row: its own 56 dp button on the
+        // tonal fill, a 32 dp logo 16 dp in, the name 12 dp after it in medium Body, and a chevron.
         val entryRow = text("Acme Workspace").assertIsDisplayed().assertRole(Role.Button)
         val entryLabel = unmergedText("Acme Workspace")
         assertRowGeometry(entryRow.bounds(), entryLabel.bounds(), 56f, 60f, 44f)
@@ -304,7 +322,7 @@ class AdaptivePanelAndIconBaselineTest {
                     "Ada",
                     server.url("/photo.png").toString(),
                 )
-            setOkouContent {
+            compose.setOkouContent {
                 Column {
                     Row { WorkspaceHeaderLabel("org-a", name.value, null, 48.dp) }
                     AccountAvatar(account, 48.dp)
@@ -369,7 +387,7 @@ class AdaptivePanelAndIconBaselineTest {
                     (standard + scaled).associate { it.tag to server.url(it.path).toString() }
 
                 var neutralTile = Color.Unspecified
-                setOkouContent {
+                compose.setOkouContent {
                     neutralTile = LocalOkouColors.current.fillHover
                     Column {
                         RenderLogos(standard, urls)
@@ -424,7 +442,7 @@ class AdaptivePanelAndIconBaselineTest {
     @Test
     fun workspaceLogoWaitsOnTheNeutralTileUntilTheWorkspaceIsKnown() {
         var neutralTile = Color.Unspecified
-        setOkouContent {
+        compose.setOkouContent {
             neutralTile = LocalOkouColors.current.fillHover
             Column {
                 Box(Modifier.testTag("unknown")) { WorkspaceLogo("org-1", null, null, 40.dp) }
@@ -456,13 +474,13 @@ class AdaptivePanelAndIconBaselineTest {
         val wrappingArtifactTitle = "Quarterly release notes document with wrapping headline text"
         val artifactTitle = mutableStateOf(wrappingArtifactTitle)
         var trailingValue = Color.Unspecified
-        setOkouContent {
+        compose.setOkouContent {
             trailingValue = LocalOkouColors.current.trailingValue
             Column(Modifier.width(360.dp)) {
                 Box(Modifier.testTag("row-chevron")) { OkouRowChevron() }
                 SettingsRow(
                     "Appearance",
-                    leading = { SettingsIcon(SettingsR.drawable.ic_palette) },
+                    leading = { SettingsIcon(SettingsR.drawable.okou_ic_brightness_6) },
                     modifier = Modifier.testTag("settings-row"),
                     value = "System",
                     onClick = {},
@@ -548,7 +566,7 @@ class AdaptivePanelAndIconBaselineTest {
     @GraphicsMode(GraphicsMode.Mode.LEGACY)
     fun illustratedGroupFitsTheResultViewportOrFallsBackToText() {
         val height = mutableStateOf(360.dp)
-        setOkouContent {
+        compose.setOkouContent {
             ContentEmpty(
                 R.string.chat_empty_unread,
                 viewportHeight = height.value,
@@ -595,34 +613,301 @@ class AdaptivePanelAndIconBaselineTest {
         )
     }
 
-    private fun setOkouContent(content: @Composable () -> Unit) {
-        compose.setContent { OkouTheme(false, content = content) }
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h440dp")
+    fun narrowRowGrowsForLargeTextAndKeepsItsMediaSpace() {
+        val title = "Quarterly planning notes for workspace administrators"
+        val description = "Ready for review"
+        compose.setContent {
+            val density = Density(LocalDensity.current.density, fontScale = 2f)
+            CompositionLocalProvider(LocalDensity provides density) {
+                OkouTheme(false) {
+                    Column {
+                        ToolDirectoryRow(
+                            title = title,
+                            description = description,
+                            tag = "directory_row",
+                            selected = true,
+                        )
+                        ArtifactRowPlaceholder(SegmentedRowPosition(0, 1))
+                    }
+                }
+            }
+        }
+
+        val row =
+            tag("directory_row")
+                .assertIsDisplayed()
+                .assertHasClickAction()
+                .assertIsSelected()
+                .assertRole(Role.Button)
+                .assertTextContains(title)
+                .assertTextContains(description)
+                .bounds()
+        val headingNode = unmergedText(title)
+        val supportingNode = unmergedText(description)
+        val heading = headingNode.bounds()
+        val supporting = supportingNode.bounds()
+
+        assertTrue(row.bottom - row.top > 88.dp)
+        // The 44 dp media tile between the row's 16 dp edge and Material's 12 dp slot gap.
+        assertEquals(72.dp, heading.left - row.left)
+        assertTrue(heading.top - row.top >= 10.dp)
+        assertEquals(heading.bottom, supporting.top)
+        assertTrue(supporting.bottom + 10.dp <= row.bottom)
+        assertTextStyle(
+            headingNode,
+            OkouTypography.bodyLarge.fontSize,
+            OkouTypography.bodyLarge.lineHeight,
+        )
+        assertTextStyle(
+            supportingNode,
+            OkouTypography.bodyMedium.fontSize,
+            OkouTypography.bodyMedium.lineHeight,
+        )
+        val skeleton = tag("artifact_row_skeleton").assertIsDisplayed().bounds()
+        assertTrue(
+            "Large-font skeleton height was ${skeleton.bottom - skeleton.top}",
+            skeleton.bottom - skeleton.top > 80.dp,
+        )
     }
 
-    private fun tag(name: String, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithTag(name, useUnmergedTree = useUnmergedTree)
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h440dp")
+    fun segmentedRowsUseSurfaceContainerLowSixteenDpOuterInsetAndTwoDpGap() {
+        compose.setOkouContent {
+            Column {
+                ToolDirectoryRow(
+                    title = "First item",
+                    description = "Resting details",
+                    tag = "segmented_first",
+                    segmented = SegmentedRowPosition(0, 3),
+                )
+                ToolDirectoryRow(
+                    title = "Second item",
+                    description = "Selected details",
+                    tag = "segmented_second",
+                    selected = true,
+                    segmented = SegmentedRowPosition(1, 3),
+                )
+                ToolDirectoryRow(
+                    title = "Third item",
+                    description = "Disabled details",
+                    tag = "segmented_third",
+                    enabled = false,
+                    segmented = SegmentedRowPosition(2, 3),
+                )
+            }
+        }
 
-    private fun text(label: String) = compose.onNodeWithText(label)
+        val firstNode = tag("segmented_first").assertIsDisplayed()
+        val secondNode = tag("segmented_second").assertIsDisplayed().assertIsSelected()
+        val thirdNode = tag("segmented_third").assertIsDisplayed()
+        val first = firstNode.bounds()
+        val second = secondNode.bounds()
+        val third = thirdNode.bounds()
+        val firstHeading = unmergedText("First item").bounds()
+        assertEquals(16.dp, first.left)
+        assertEquals(320.dp - 16.dp, first.right)
+        assertEquals(16.dp, second.left)
+        assertEquals(2.dp, second.top - first.bottom)
+        assertEquals(2.dp, third.top - second.bottom)
+        assertEquals(72.dp, firstHeading.left - first.left)
 
-    private fun unmergedText(label: String) = compose.onNodeWithText(label, useUnmergedTree = true)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val restingPixels = firstNode.pixels()
+        assertEquals(
+            colors.surfaceContainerLow.toArgb(),
+            restingPixels[restingPixels.width / 2, 2].toArgb(),
+        )
+        val selectedPixels = secondNode.pixels()
+        assertEquals(
+            colors.secondaryContainer.toArgb(),
+            selectedPixels[selectedPixels.width / 2, 2].toArgb(),
+        )
+        val disabledPixels = thirdNode.pixels()
+        assertEquals(
+            colors.surfaceContainerLow.toArgb(),
+            disabledPixels[disabledPixels.width / 2, 2].toArgb(),
+        )
+    }
 
-    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h440dp")
+    fun filterRowContentPaddingAlignsFirstChipAtSixteenDpAndScrollsEdgeToEdge() {
+        val options = listOf("All", "Files", "Websites", "Images", "Presentations")
+        compose.setOkouContent {
+            WorkspaceFilterRow(
+                options = options,
+                selected = options.first(),
+                role = Role.RadioButton,
+                label = { it },
+                modifier = Modifier.fillMaxWidth().testTag("filter_strip"),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                optionModifier = { Modifier.testTag("filter_$it") },
+                onSelect = {},
+            )
+        }
+
+        val strip = tag("filter_strip").bounds()
+        val first = tag("filter_All").bounds()
+        assertEquals(0.dp, strip.left)
+        assertEquals(320.dp, strip.right)
+        assertEquals(16.dp, first.left)
+
+        tag("filter_strip").performTouchInput { swipeLeft() }
+        val last = tag("filter_Presentations").bounds()
+        assertTrue(tag("filter_All").bounds().left < 0.dp)
+        assertEquals(320.dp - 16.dp, last.right)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h440dp")
+    fun trailingPlaceholderContinuesSegmentedInnerCornersAndClearShowsKeyboardFocusOutline() {
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalInputModeManager provides WorkspaceKeyboardInputModeManager,
+            ) {
+                OkouTheme(false) {
+                    Column(Modifier.background(MaterialTheme.colorScheme.background)) {
+                        WorkspaceSearchInput(
+                            state = remember { TextFieldState("Launch") },
+                            label = "Search workspace",
+                            onClear = {},
+                            leadingAction = { WorkspaceSearchBackButton({}) },
+                            containerModifier =
+                                Modifier.padding(horizontal = 16.dp).testTag("search_bar"),
+                        )
+                        ToolDirectoryRow(
+                            title = "Loaded item",
+                            description = "Details",
+                            tag = "segmented_loaded",
+                            segmented = SegmentedRowPosition(0, 2),
+                            topOffset = 8.dp,
+                        )
+                        ArtifactRowPlaceholder(
+                            segmented = SegmentedRowPosition(1, 2),
+                            chatResources = true,
+                        )
+                    }
+                }
+            }
+        }
+
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val loadedNode = tag("segmented_loaded").assertIsDisplayed()
+        val skeletonNode = tag("artifact_row_skeleton").assertIsDisplayed()
+        assertEquals(2.dp, skeletonNode.bounds().top - loadedNode.bounds().bottom)
+
+        val loadedPixels = loadedNode.pixels()
+        val skeletonPixels = skeletonNode.pixels()
+        assertEquals(colors.background.toArgb(), loadedPixels[2, 2].toArgb())
+        assertEquals(
+            colors.surfaceContainerLow.toArgb(),
+            loadedPixels[3, loadedPixels.height - 3].toArgb(),
+        )
+        assertEquals(colors.surfaceContainerLow.toArgb(), skeletonPixels[3, 3].toArgb())
+        assertEquals(
+            colors.background.toArgb(),
+            skeletonPixels[2, skeletonPixels.height - 2].toArgb(),
+        )
+
+        val barNode = tag("search_bar").assertIsDisplayed()
+        val unfocusedBar = barNode.pixels()
+        desc("Clear search").focus(assertSuccess = false).assertIsFocused()
+        val focusedBar = barNode.pixels()
+        val clearCenterX = focusedBar.width - 28
+        val barFill = okouColors(dark = false).floatingControl.toArgb()
+        assertEquals(barFill, unfocusedBar[clearCenterX, 10].toArgb())
+        assertNotEquals(barFill, focusedBar[clearCenterX, 10].toArgb())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h440dp")
+    fun conversationResourcesKeepLeadingAndInterGroupHeadingSpacing() {
+        compose.withForwardedChatArtifactResources(
+            wide = false,
+            configureApi = { api, artifacts ->
+                artifacts.removedCatalogIds =
+                    artifacts.allItems.filterNot { it == artifacts.checklist }.map { it.id }.toSet()
+                artifacts.install()
+                val respond = api.commandResponse
+                api.commandResponse = { request ->
+                    when (request.requestUrl?.encodedPath) {
+                        "/api/chat-threads/$CHAT_PERSONAL/relations/children",
+                        "/api/chat-threads/$CHAT_PERSONAL/relations/communications" ->
+                            httpStatusResponse(400)
+                        else -> respond(request)
+                    }
+                }
+            },
+        ) { artifacts ->
+            val failureLabel = "Couldn’t load related chats"
+            waitExists(hasText(failureLabel), 8_000)
+            waitExists(hasText(artifacts.checklist.title), 8_000)
+
+            val list = tag("chat_resources_list")
+            val leadingHeading = text("Artifacts").assertIsDisplayed().bounds()
+            val artifactRow =
+                node(hasText(artifacts.checklist.title) and hasClickAction())
+                    .assertIsDisplayed()
+                    .bounds()
+            val relatedHeading = text("Related chats").assertIsDisplayed().bounds()
+            assertEquals(8.dp, leadingHeading.top - list.bounds().top)
+            assertEquals(8.dp, artifactRow.top - leadingHeading.bottom)
+            assertEquals(12.dp, relatedHeading.top - artifactRow.bottom)
+
+            list.performScrollToNode(hasText(failureLabel))
+            val forwardedBounds =
+                node(hasText("Origin chat") and hasClickAction()).assertIsDisplayed().bounds()
+            val failureBounds = text(failureLabel).assertIsDisplayed().bounds()
+            assertEquals(12.dp, failureBounds.top - forwardedBounds.bottom)
+        }
+    }
+
+    private fun unmergedText(label: String) = text(label, useUnmergedTree = true)
 
     private fun SemanticsNodeInteraction.pixels() = captureToImage().toPixelMap()
 
     private fun SemanticsNodeInteraction.assertRole(role: Role) =
         assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, role))
 
+    @Composable
+    private fun ToolDirectoryRow(
+        title: String,
+        description: String,
+        tag: String,
+        selected: Boolean = false,
+        enabled: Boolean = true,
+        segmented: SegmentedRowPosition? = null,
+        topOffset: Dp = 0.dp,
+    ) {
+        WorkspaceToolDirectoryRow(
+            title = title,
+            selected = selected,
+            onClick = {},
+            modifier = Modifier.testTag(tag),
+            enabled = enabled,
+            segmented = segmented,
+            topOffset = topOffset,
+            leading = {},
+        ) {
+            Text(description)
+        }
+    }
+
     private fun setUpdateSheetContent() {
         val state =
             UpdateUiState(
                 installedVersion = "0.12.0",
-                info = AndroidUpdates(null, updateRelease("0.13.0")),
+                info = UpdateInfo(null, updateRelease("0.13.0")),
                 check = UpdateCheck.Checked,
                 transfer = UpdateTransfer.Idle,
                 sdk = 35,
             )
-        setOkouContent { UpdateSheet(state, {}, {}, {}, installProgress = null, close = {}) }
+        compose.setOkouContent {
+            UpdateSheet(state, {}, {}, {}, installProgress = null, close = {})
+        }
     }
 
     private fun assertUpdateSheetActions(sheet: DpRect, bottomInset: Float) {
@@ -636,7 +921,7 @@ class AdaptivePanelAndIconBaselineTest {
     }
 
     private fun assertPaletteLayout(twoColumns: Boolean) {
-        setOkouContent {
+        compose.setOkouContent {
             PaletteSelectionSheet("Color theme", {}, MemberColorTheme.DEFAULT, dark = false) {}
         }
         val defaultBounds = text("Default").assertIsDisplayed().bounds()

@@ -9,7 +9,6 @@ import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.SetThreadModelRequest
 import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier
 import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
-import ai.okou.android.settings.ModelEffort
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +30,7 @@ internal class ChatModelEditOwner(
     fun save(
         threadId: String,
         model: String?,
-        effort: ModelEffort?,
+        effort: SetThreadModelRequestReasoningEffort?,
         fast: Boolean?,
         selectingModel: Boolean = false,
     ) {
@@ -45,8 +44,7 @@ internal class ChatModelEditOwner(
         val request =
             SetThreadModelRequest(
                 model = model,
-                reasoningEffort =
-                    effort?.let { SetThreadModelRequestReasoningEffort.valueOf(it.name) },
+                reasoningEffort = effort,
                 codexServiceTier =
                     if (fast == null) CanonicalOptional.Absent
                     else
@@ -89,7 +87,7 @@ internal class ChatModelEditOwner(
                     when (val outcome = sendConversationModelEdit(threadId, edit)) {
                         is CoalescedWriteAttempt.Confirmed -> {
                             hasUnresolvedWrite = false
-                            finishConversationModelWrite(threadId, write, accepted = true)
+                            finishConversationModelWrite(threadId, write, failure = null)
                         }
                         CoalescedWriteAttempt.Superseded ->
                             dropSupersededConversationModelEdit(threadId, edit, coalesceTail = true)
@@ -97,7 +95,13 @@ internal class ChatModelEditOwner(
                         is CoalescedWriteAttempt.Unresolved -> {
                             if (outcome is CoalescedWriteAttempt.Unresolved)
                                 hasUnresolvedWrite = true
-                            finishConversationModelWrite(threadId, write, accepted = false)
+                            finishConversationModelWrite(
+                                threadId,
+                                write,
+                                failure =
+                                    if (hasUnresolvedWrite) R.string.chat_model_save_unconfirmed
+                                    else R.string.chat_model_save_failed,
+                            )
                         }
                         null -> false
                     }
@@ -166,17 +170,17 @@ internal class ChatModelEditOwner(
     private fun finishConversationModelWrite(
         threadId: String,
         write: ChatListProjection.ModelWrite,
-        accepted: Boolean,
+        failure: Int?,
     ): Boolean {
         val state = mutable.value
         val edits = checkNotNull(state.conversationModelEdits[threadId])
-        val rowsChanged = accepted && write.acknowledge()
+        val rowsChanged = failure == null && write.acknowledge()
         val chat =
             projection.confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
         val remaining = chat?.let { edits.pending.drop(1).rebaseOn(it) }.orEmpty()
         val failures =
-            if (accepted || edits.failures.isNotEmpty()) edits.failures
-            else edits.failures + FeedbackReceipt(R.string.chat_model_save_failed)
+            if (failure == null || edits.failures.firstOrNull()?.value == failure) edits.failures
+            else listOf(FeedbackReceipt(failure))
         val settled = state.withModelEdits(threadId, ConversationModelEdits(remaining, failures))
         if (rowsChanged) publishRows(settled) else mutable.value = settled
         return remaining.isNotEmpty()

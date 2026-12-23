@@ -1,73 +1,73 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Choose up to 10 files of 512 MB or less each.": {
+    "Choose one web link or up to 10 files of 512 MB or less each.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wähle bis zu 10 Dateien mit je maximal 512 MB."
+            "value": "Wähle einen Weblink oder bis zu 10 Dateien mit je maximal 512 MB."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Elige hasta 10 archivos de 512 MB como máximo cada uno."
+            "value": "Elige un enlace web o hasta 10 archivos de 512 MB como máximo cada uno."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisissez jusqu’à 10 fichiers de 512 Mo maximum chacun."
+            "value": "Choisissez un lien web ou jusqu’à 10 fichiers de 512 Mo maximum chacun."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "अधिकतम 10 फ़ाइलें चुनें, हर फ़ाइल 512 MB या कम हो।"
+            "value": "एक वेब लिंक या अधिकतम 10 फ़ाइलें चुनें। हर फ़ाइल 512 MB या कम होनी चाहिए।"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pilih hingga 10 file, masing-masing maksimal 512 MB."
+            "value": "Pilih satu tautan web atau hingga 10 file, masing-masing maksimal 512 MB."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegli fino a 10 file di massimo 512 MB ciascuno."
+            "value": "Scegli un link web o fino a 10 file di massimo 512 MB ciascuno."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "各512 MB以下のファイルを10個まで選択してください。"
+            "value": "Webリンクを1件、または各512 MB以下のファイルを10個まで選択してください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "각각 512MB 이하인 파일을 최대 10개까지 선택하세요."
+            "value": "웹 링크 1개 또는 각각 512MB 이하인 파일을 최대 10개까지 선택하세요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escolha até 10 arquivos de até 512 MB cada."
+            "value": "Escolha um link da web ou até 10 arquivos de até 512 MB cada."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "最多选择 10 个文件，每个文件不超过 512 MB。"
+            "value": "请选择 1 个网页链接，或最多 10 个文件，每个文件不超过 512 MB。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "最多選取 10 個檔案，每個檔案不得超過 512 MB。"
+            "value": "請選取 1 個網頁連結，或最多 10 個檔案，每個檔案不得超過 512 MB。"
           }
         }
       }

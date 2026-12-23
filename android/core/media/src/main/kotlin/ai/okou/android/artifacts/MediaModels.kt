@@ -63,6 +63,7 @@ enum class ArtifactKind {
     Audio,
     Avatar,
     SharedConversation,
+    Unavailable,
 }
 
 enum class ArtifactPreviewMode {
@@ -92,7 +93,8 @@ fun ArtifactKind.previewMode(): ArtifactPreviewMode =
         ArtifactKind.Website,
         ArtifactKind.PresentationFile,
         ArtifactKind.Audio,
-        ArtifactKind.SharedConversation -> ArtifactPreviewMode.Standard
+        ArtifactKind.SharedConversation,
+        ArtifactKind.Unavailable -> ArtifactPreviewMode.Standard
     }
 
 val ArtifactKind.isVideoKind: Boolean

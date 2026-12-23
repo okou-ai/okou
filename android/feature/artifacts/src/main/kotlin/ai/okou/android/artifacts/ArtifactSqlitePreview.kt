@@ -72,7 +72,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
@@ -119,7 +118,7 @@ fun sqliteDatabaseSummaryText(index: SqliteDatabaseIndex): String {
     parts += Formatter.formatShortFileSize(context, index.fileSizeBytes)
     var summary = parts.first()
     for (i in 1 until parts.size) {
-        summary = stringResource(UiR.string.artifact_metadata, summary, parts[i])
+        summary = stringResource(UiR.string.okou_metadata, summary, parts[i])
     }
     return summary
 }
@@ -149,7 +148,7 @@ private fun sqliteObjectSubtitle(schemaObject: SqliteSchemaObject): String {
     if (schemaObject.kind == SqliteObjectKind.View) {
         val viewLabel = stringResource(R.string.artifact_sqlite_view_label)
         return if (columnsPart != null) {
-            stringResource(UiR.string.artifact_metadata, columnsPart, viewLabel)
+            stringResource(UiR.string.okou_metadata, columnsPart, viewLabel)
         } else {
             viewLabel
         }
@@ -172,7 +171,7 @@ private fun sqliteObjectSubtitle(schemaObject: SqliteSchemaObject): String {
         }
     return when {
         columnsPart != null && rowsPart != null ->
-            stringResource(UiR.string.artifact_metadata, columnsPart, rowsPart)
+            stringResource(UiR.string.okou_metadata, columnsPart, rowsPart)
         columnsPart != null -> columnsPart
         rowsPart != null -> rowsPart
         else -> ""
@@ -213,7 +212,7 @@ fun ArtifactSqliteOverviewBody(
                 heading = stringResource(R.string.artifact_sqlite_tables_section),
                 sectionTag = "artifact_sqlite_section_tables",
                 objects = index.tables,
-                iconRes = R.drawable.ic_table_chart,
+                iconRes = R.drawable.okou_ic_table_chart,
                 enabled = true,
                 active = active,
                 interactiveActive = interactiveActive,
@@ -267,6 +266,7 @@ private fun SqliteObjectSection(
     onOpenObject: (SqliteSchemaObject) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val input = LocalInputModeManager.current
     val latestOnReturnFocusConsumed by rememberUpdatedState(onReturnFocusConsumed)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
@@ -290,7 +290,7 @@ private fun SqliteObjectSection(
                     if (enabled && active && returnFocusKey == item.key) {
                         LaunchedWhenInteractive(item.key) {
                             bringIntoView.bringIntoView()
-                            focusRequester.requestFocus()
+                            focusRequester.restoreFocusIfKeyboard(input)
                             latestOnReturnFocusConsumed()
                         }
                     }
@@ -481,18 +481,18 @@ private fun SqliteTableDetailContent(
     val input = LocalInputModeManager.current
     var expansionFocused by remember { mutableStateOf(false) }
     LaunchedWhenInteractive(backFocus) {
-        if (input.inputMode == InputMode.Keyboard) backFocus.requestFocus()
+        backFocus.restoreFocusIfKeyboard(input)
     }
     LaunchedWhenInteractive(wide, expansionFocused) {
         if (!wide && expansionFocused) {
             expansionFocused = false
-            backFocus.requestFocus()
+            backFocus.restoreFocusIfKeyboard(input)
         }
     }
     LaunchedWhenInteractive(restoreSchemaFocus, showSchema) {
         if (restoreSchemaFocus && !showSchema) {
             restoreSchemaFocus = false
-            schemaFocus.requestFocus()
+            schemaFocus.restoreFocusIfKeyboard(input)
         }
     }
     val restoreFindFocus = find.pendingRestoreTriggerFocus && !find.isOpen
@@ -593,7 +593,7 @@ private fun SqliteTableDetailContent(
                             PreviewStatus(
                                 R.string.artifact_sqlite_table_load_failed,
                                 ratio = false,
-                                icon = R.drawable.ic_table_chart,
+                                icon = R.drawable.okou_ic_table_chart,
                             )
                         }
                     is SqliteTableLoadState.Ready ->
@@ -605,7 +605,7 @@ private fun SqliteTableDetailContent(
                                 PreviewStatus(
                                     R.string.artifact_sqlite_table_empty,
                                     ratio = false,
-                                    icon = R.drawable.ic_table_chart,
+                                    icon = R.drawable.okou_ic_table_chart,
                                 )
                             }
                         } else {
@@ -827,7 +827,7 @@ private fun SqliteSchemaSheet(
                         when {
                             column.declaredType.isNotEmpty() && column.isPrimaryKey ->
                                 stringResource(
-                                    UiR.string.artifact_metadata,
+                                    UiR.string.okou_metadata,
                                     column.declaredType,
                                     pkLabel,
                                 )
@@ -933,7 +933,7 @@ private fun sqliteTableDetailSubtitle(
                 numberFormat.format(page.rows.size),
             )
         }
-    return stringResource(UiR.string.artifact_metadata, columnsPart, rowsPart)
+    return stringResource(UiR.string.okou_metadata, columnsPart, rowsPart)
 }
 
 @Composable

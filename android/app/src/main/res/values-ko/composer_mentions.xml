@@ -6,6 +6,5 @@
     <string name="composer_mention_no_match">일치하는 채팅이나 프로젝트가 없습니다</string>
     <string name="composer_mention_chat_item">%1$s, 채팅</string>
     <string name="composer_mention_project_item">%1$s, 프로젝트</string>
-    <string name="composer_mention_computer_item">%1$s, 컴퓨터</string>
     <string name="composer_suggestions_dismiss">제안 닫기</string>
 </resources>

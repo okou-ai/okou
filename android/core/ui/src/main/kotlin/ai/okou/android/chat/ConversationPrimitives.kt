@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -69,21 +70,23 @@ fun ConversationBlockHeader(
     extraAction: @Composable () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth()
-            .heightIn(min = OkouControl.codeHeaderHeight)
-            .padding(start = OkouSpace.md),
-        horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            Modifier.weight(1f),
-            color = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-        )
-        extraAction()
-        if (onCopy != null) CodeIconButton(UiR.drawable.okou_ic_content_copy, copyLabel, onCopy)
+    DisableSelection {
+        Row(
+            Modifier.fillMaxWidth()
+                .heightIn(min = OkouControl.codeHeaderHeight)
+                .padding(start = OkouSpace.md),
+            horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label,
+                Modifier.weight(1f),
+                color = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+            )
+            extraAction()
+            if (onCopy != null) CodeIconButton(UiR.drawable.okou_ic_content_copy, copyLabel, onCopy)
+        }
     }
 }
 

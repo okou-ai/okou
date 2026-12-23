@@ -3,7 +3,6 @@ package ai.okou.android.updates
 import ai.okou.android.MainActivity
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
 import android.content.pm.PackageInstaller
@@ -47,7 +46,7 @@ class UpdateRecoveryApplication : TestOkouApplication() {
     internal val fixture =
         ControlledUpdates().apply {
             heldRecovery = CompletableDeferred()
-            response = AndroidUpdates(null, latest)
+            response = UpdateInfo(null, latest)
         }
     internal val cachedFile by lazy {
         File(cacheDir, "updates/recovered.apk").apply {
@@ -63,7 +62,7 @@ class UpdateRecoveryApplication : TestOkouApplication() {
             MemoryUpdateStore(
                 UpdateRecord(
                     installedVersion.name,
-                    AndroidUpdates(null, latest),
+                    UpdateInfo(null, latest),
                     blocked = true,
                     minimum = selected.version,
                     checkedAt = System.currentTimeMillis(),

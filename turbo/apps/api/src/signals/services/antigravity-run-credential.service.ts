@@ -11,7 +11,7 @@ import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls"
 import { nowDate } from "../../lib/time";
 import { rootSignal$ } from "../context/root";
 import { db$ } from "../external/db";
-import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
+import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import { settle, settleIncludingAbort, throwIfAbort } from "../utils";
 import {
   ANTIGRAVITY_TOKEN_URL,
@@ -20,7 +20,6 @@ import {
 import { decryptStoredSecretValue } from "./crypto.utils";
 import {
   SubscriptionCredentialDecryptionError,
-  matchingPersonalSubscriptionAccountCiphertexts,
   personalSubscriptionAccountCiphertextsFromRows,
   personalSubscriptionAccountCiphertextsReadPlan,
   type PersonalSubscriptionAccountCiphertexts,
@@ -331,7 +330,7 @@ const handleRejectedAntigravityGrant$ = command(
       );
     }
     if (marked.disconnectedAt === null) {
-      await publishPersonalModelProvidersChangedSafely(args);
+      await set(publishPersonalModelProvidersChangedSafely$, args);
       signal.throwIfAborted();
     }
     return new AntigravityAccountUnavailable(
@@ -441,23 +440,15 @@ export const refreshAntigravityAccessToken$ = command(
     args: AntigravityAccountScope & {
       readonly forceRefresh?: boolean;
       readonly featureSwitchContext: FeatureSwitchContext;
-      readonly prefetchedCiphertexts?: PersonalSubscriptionAccountCiphertexts | null;
     },
     signal: AbortSignal,
   ): Promise<AntigravityAccessGrant> => {
     const scope = antigravityAccountScope(args);
-    const ciphertexts =
-      args.prefetchedCiphertexts !== undefined && args.runId === undefined
-        ? matchingPersonalSubscriptionAccountCiphertexts(
-            args.prefetchedCiphertexts,
-            {
-              orgId: args.orgId,
-              userId: args.userId,
-              type: "antigravity",
-              sourceId: args.accountId,
-            },
-          )
-        : await set(readAntigravityAccountCiphertexts$, scope, signal);
+    const ciphertexts = await set(
+      readAntigravityAccountCiphertexts$,
+      scope,
+      signal,
+    );
     if (ciphertexts?.account.needsReconnect) {
       throw new AntigravityAccountUnavailable(
         "reconnect_required",

@@ -20,7 +20,11 @@ import type {
 import { orgContract } from "../contracts/org-routes";
 import { orgMembersContract } from "../contracts/org-member-routes";
 import { runsQueueContract } from "../contracts/run-routes";
-import { computerUseHostsContract } from "../contracts/computer-use";
+import {
+  computerUseHostsContract,
+  computerUseSessionHostsContract,
+  deviceNodeContract,
+} from "../contracts/computer-use";
 import { userPreferencesContract } from "../contracts/user-preferences";
 import { emailSubscriptionContract } from "../contracts/email-subscription";
 import { apiErrorSchema } from "../contracts/api-error";
@@ -67,7 +71,10 @@ import { chatThreadActivitySummaryContract } from "../contracts/chat-thread-acti
 import { chatThreadFollowupContract } from "../contracts/chat-thread-followup";
 import { chatResponseFeedbackContract } from "../contracts/chat-response-feedback";
 import { chatInputStatusContract } from "../contracts/chat-input-status";
-import { remoteDevicesContract } from "../contracts/remote-devices";
+import {
+  remoteDevicesContract,
+  remoteDirectoryReadSchema,
+} from "../contracts/remote-devices";
 import { nodeTunnelContract } from "../contracts/node-tunnel";
 import { onboardingStatusContract } from "../contracts/onboarding";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
@@ -96,7 +103,12 @@ import { usageRecordContract } from "../contracts/usage-record";
 import { usageMembersContract } from "../contracts/usage";
 import { artifactAccessContract } from "../contracts/artifact-access";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
-import { artifactCatalogContract } from "../contracts/artifact-catalog";
+import {
+  artifactCatalogContract,
+  artifactDetailSchema,
+  artifactSummarySchema,
+} from "../contracts/artifact-catalog";
+import { artifactFavoritesContract } from "../contracts/artifact-favorites";
 import { chatRelationsContract } from "../contracts/chat-relations";
 import { artifactDownloadsContract } from "../contracts/artifact-downloads";
 import { artifactReferencesContract } from "../contracts/artifact-references";
@@ -118,6 +130,7 @@ import {
   workflowSummarySchema,
   workflowsCollectionContract,
   workflowsDetailContract,
+  workflowVisibilityContract,
 } from "../contracts/workflows";
 import { connectorCatalogContract } from "../contracts/connector-catalog";
 import { connectorAccountsContract } from "../contracts/connector-accounts";
@@ -190,8 +203,11 @@ export interface KotlinRouteBinding {
   readonly domain?: KotlinApiDomain;
   readonly name: string;
   readonly response: string;
-  /** A distinct JSON body on HTTP 202. Decode by status before reading either DTO. */
-  readonly acceptedResponse?: string;
+  /** A distinct JSON body alongside HTTP 200. Decode by status before reading either DTO. */
+  readonly alternateResponse?: {
+    readonly status: 201 | 202;
+    readonly type: string;
+  };
   readonly request?: string;
   /** Native query projection when the canonical route accepts additional provider parameters. */
   readonly querySchema?: ZodType;
@@ -570,6 +586,20 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   {
     domain: "mail",
+    name: "gmailAttachmentAccess",
+    response: "GmailAttachmentAccess",
+    route: webFilesContract.gmailAttachmentAccess,
+  },
+  {
+    domain: "mail",
+    name: "continueWithGmailAttachments",
+    request: "GmailAttachmentApproval",
+    response: "GmailAttachmentConnect",
+    alternateResponse: { status: 201, type: "GmailAttachmentReceipt" },
+    route: webFilesContract.continueWithGmailAttachments,
+  },
+  {
+    domain: "mail",
     name: "mailDraft",
     response: "MailDraftResponse",
     route: mailContract.getDraft,
@@ -591,8 +621,24 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "sendReviewedDraft",
     request: "ReviewedSendRequest",
     response: "MailDraftResponse",
-    acceptedResponse: "GmailApproval",
+    alternateResponse: { status: 202, type: "GmailApproval" },
     route: mailContract.sendReviewedDraft,
+  },
+  {
+    domain: "mail",
+    name: "trashReviewedDraft",
+    request: "ReviewedSendRequest",
+    response: "MailDraftResponse",
+    alternateResponse: { status: 202, type: "GmailApproval" },
+    route: mailContract.trashReviewedDraft,
+  },
+  {
+    domain: "mail",
+    name: "readReviewedDraft",
+    request: "ReviewedSendRequest",
+    response: "MailDraftResponse",
+    alternateResponse: { status: 202, type: "GmailApproval" },
+    route: mailContract.readReviewedDraft,
   },
   {
     domain: "mail",
@@ -650,6 +696,49 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "artifactDetail",
     response: "ArtifactDetail",
     route: artifactCatalogContract.get,
+  },
+  {
+    domain: "artifacts",
+    name: "deleteArtifact",
+    response: "ArtifactDeleted",
+    route: artifactCatalogContract.delete,
+  },
+  {
+    domain: "artifacts",
+    name: "artifactFavorites",
+    response: "ArtifactFavorites",
+    route: artifactFavoritesContract.list,
+  },
+  {
+    domain: "artifacts",
+    name: "artifactFavoriteStatus",
+    response: "ArtifactFavoriteStatus",
+    route: artifactFavoritesContract.status,
+  },
+  {
+    domain: "artifacts",
+    name: "resolveArtifactFavorite",
+    response: "ArtifactFavoriteResolution",
+    route: artifactFavoritesContract.resolve,
+  },
+  {
+    domain: "artifacts",
+    name: "favoriteArtifact",
+    response: "ArtifactFavorited",
+    request: "ArtifactFavoriteRequest",
+    route: artifactFavoritesContract.create,
+  },
+  {
+    domain: "artifacts",
+    name: "unfavoriteArtifact",
+    response: "ArtifactUnfavorited",
+    route: artifactFavoritesContract.remove,
+  },
+  {
+    domain: "artifacts",
+    name: "favoriteArtifactDetail",
+    response: "FavoriteArtifactDetail",
+    route: artifactFavoritesContract.get,
   },
   {
     domain: "artifacts",
@@ -751,6 +840,25 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   {
     domain: "workflows",
+    name: "deleteWorkflow",
+    response: "Unit",
+    route: workflowsDetailContract.delete,
+  },
+  {
+    domain: "workflows",
+    name: "workflowAccess",
+    response: "WorkflowAccess",
+    route: workflowVisibilityContract.getAccess,
+  },
+  {
+    domain: "workflows",
+    name: "updateWorkflowAccess",
+    request: "UpdateWorkflowAccessRequest",
+    response: "WorkflowAccess",
+    route: workflowVisibilityContract.updateAccess,
+  },
+  {
+    domain: "workflows",
     name: "chatWorkflowAutomations",
     response: "ChatWorkflowAutomations",
     route: workflowAutomationsContract.listForChatThread,
@@ -786,6 +894,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "UpdateWorkflowAutomationRequest",
     response: "WorkflowAutomation",
     route: workflowAutomationsContract.update,
+  },
+  {
+    domain: "workflows",
+    name: "deleteWorkflowAutomation",
+    response: "Unit",
+    route: workflowAutomationsContract.delete,
   },
   {
     domain: "workflows",
@@ -1193,6 +1307,48 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     domain: "remote-devices",
     response: "ComputerUseHostStatus",
     route: computerUseHostsContract.get,
+  },
+  {
+    name: "nodeTunnelKeys",
+    domain: "remote-devices",
+    authenticated: false,
+    response: "NodeTunnelKeys",
+    route: nodeTunnelContract.keys,
+  },
+  {
+    name: "registerNodeHost",
+    domain: "remote-devices",
+    request: "RegisterNodeHostRequest",
+    response: "NodeHostRegistration",
+    route: deviceNodeContract.register,
+  },
+  {
+    name: "syncNodeHostState",
+    domain: "remote-devices",
+    request: "SyncNodeHostStateRequest",
+    response: "NodeHostState",
+    route: deviceNodeContract.state,
+  },
+  {
+    name: "nodeHostRealtimeToken",
+    domain: "remote-devices",
+    request: "NodeHostGenerationRequest",
+    response: "NodeHostRealtimeToken",
+    route: deviceNodeContract.realtimeToken,
+  },
+  {
+    name: "nodeHostV3Access",
+    domain: "remote-devices",
+    request: "NodeHostV3AccessRequest",
+    response: "NodeHostV3Access",
+    route: computerUseSessionHostsContract.v3Access,
+  },
+  {
+    name: "unregisterNodeHost",
+    domain: "remote-devices",
+    request: "NodeHostGenerationRequest",
+    response: "NodeHostStopResponse",
+    route: deviceNodeContract.unregister,
   },
   {
     name: "orgMembers",
@@ -1830,6 +1986,26 @@ const modelPreferenceReadSchema = v2ModelPreferenceSchema
     selectedExpandedImageModel: string().nullish(),
   });
 
+// Project the favorite detail intersection onto the three preview resource shapes.
+const [
+  fileDetail,
+  imageDetail,
+  avatarDetail,
+  siteDetail,
+  deckDetail,
+  threadDetail,
+] = artifactDetailSchema.options;
+const favoriteDetailBase = fileDetail
+  .pick({
+    id: true,
+    title: true,
+    createdAt: true,
+    updatedAt: true,
+    thumbnail: true,
+    sourceChatThreadId: true,
+  })
+  .extend({ isOwner: boolean() });
+
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   ...accountAuthTypes,
   ...customConnectorTypeBindings,
@@ -1991,6 +2167,8 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
         bounces: true,
         attachments: true,
         gmailDraftId: true,
+        gmailAttachmentMetadata: true,
+        gmailReview: true,
         gmailThreadId: true,
         gmailMessageId: true,
       })
@@ -2013,6 +2191,31 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     readSchema: mailContract.getDraft.responses[200].omit({
       mailDraftUrl: true,
     }),
+    direction: "output",
+  },
+  {
+    domain: "mail",
+    name: "GmailAttachmentAccess",
+    schema: webFilesContract.gmailAttachmentAccess.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "mail",
+    name: "GmailAttachmentApproval",
+    schema: webFilesContract.continueWithGmailAttachments.body,
+    direction: "input",
+  },
+  {
+    domain: "mail",
+    name: "GmailAttachmentConnect",
+    schema: webFilesContract.continueWithGmailAttachments.responses[200],
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    domain: "mail",
+    name: "GmailAttachmentReceipt",
+    schema: webFilesContract.continueWithGmailAttachments.responses[201],
     direction: "output",
   },
   {
@@ -2093,6 +2296,13 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   ).values(),
   {
     domain: "artifacts",
+    name: "ArtifactCatalogArtifactsItem",
+    schema: artifactSummarySchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    domain: "artifacts",
     name: "ArtifactCatalog",
     schema: artifactCatalogContract.list.responses[200],
     direction: "output",
@@ -2101,6 +2311,74 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "artifacts",
     name: "ArtifactDetail",
     schema: artifactCatalogContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactDeleted",
+    schema: artifactCatalogContract.delete.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactFavorites",
+    schema: artifactFavoritesContract.list.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactFavoriteStatus",
+    schema: artifactFavoritesContract.status.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactFavoriteResolution",
+    schema: artifactFavoritesContract.resolve.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactFavoriteRequest",
+    schema: artifactFavoritesContract.create.body,
+    direction: "input",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactFavorited",
+    schema: artifactFavoritesContract.create.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactUnfavorited",
+    schema: artifactFavoritesContract.remove.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "FavoriteArtifactDetail",
+    schema: artifactFavoritesContract.get.responses[200],
+    readSchema: union([
+      favoriteDetailBase.extend({
+        kind: zEnum([
+          fileDetail.shape.kind.value,
+          imageDetail.shape.kind.value,
+          avatarDetail.shape.kind.value,
+        ]),
+        sourceUrl: fileDetail.shape.sourceUrl,
+        file: fileDetail.shape.file,
+      }),
+      favoriteDetailBase.extend({
+        kind: zEnum([siteDetail.shape.kind.value, deckDetail.shape.kind.value]),
+        site: siteDetail.shape.site,
+      }),
+      favoriteDetailBase.extend({
+        kind: threadDetail.shape.kind,
+        sharedThreadId: threadDetail.shape.sharedThreadId,
+      }),
+    ]),
+    unionFields: ["id", "title", "createdAt", "updatedAt", "isOwner"],
     direction: "output",
   },
   {
@@ -2256,6 +2534,18 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "workflows",
     name: "UpdateWorkflowRequest",
     schema: workflowsDetailContract.update.body,
+    direction: "input",
+  },
+  {
+    domain: "workflows",
+    name: "WorkflowAccess",
+    schema: workflowVisibilityContract.getAccess.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "workflows",
+    name: "UpdateWorkflowAccessRequest",
+    schema: workflowVisibilityContract.updateAccess.body,
     direction: "input",
   },
   {
@@ -2872,6 +3162,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "RemoteDeviceDirectory",
     domain: "remote-devices",
     schema: remoteDevicesContract.list.responses[200],
+    readSchema: remoteDirectoryReadSchema,
     direction: "output",
   },
   {
@@ -2934,6 +3225,66 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
       status: true,
       lastSeenAt: true,
     }),
+    direction: "output",
+  },
+  {
+    name: "NodeTunnelKeys",
+    domain: "remote-devices",
+    schema: nodeTunnelContract.keys.responses[200],
+    direction: "output",
+  },
+  {
+    name: "RegisterNodeHostRequest",
+    domain: "remote-devices",
+    schema: deviceNodeContract.register.body,
+    direction: "input",
+  },
+  {
+    name: "NodeHostRegistration",
+    domain: "remote-devices",
+    schema: deviceNodeContract.register.responses[200],
+    direction: "output",
+  },
+  {
+    name: "SyncNodeHostStateRequest",
+    domain: "remote-devices",
+    schema: deviceNodeContract.state.body,
+    direction: "input",
+  },
+  {
+    name: "NodeHostState",
+    domain: "remote-devices",
+    schema: deviceNodeContract.state.responses[200],
+    direction: "output",
+  },
+  {
+    name: "NodeHostGenerationRequest",
+    domain: "remote-devices",
+    schema: deviceNodeContract.realtimeToken.body,
+    direction: "input",
+  },
+  {
+    name: "NodeHostRealtimeToken",
+    domain: "remote-devices",
+    schema: deviceNodeContract.realtimeToken.responses[200],
+    direction: "output",
+  },
+  {
+    name: "NodeHostV3AccessRequest",
+    domain: "remote-devices",
+    schema: computerUseSessionHostsContract.v3Access.body,
+    direction: "input",
+  },
+  {
+    name: "NodeHostV3Access",
+    domain: "remote-devices",
+    schema: computerUseSessionHostsContract.v3Access.responses[200],
+    direction: "output",
+  },
+  {
+    name: "NodeHostStopResponse",
+    domain: "remote-devices",
+    schema: deviceNodeContract.unregister.responses[200],
     direction: "output",
   },
   {

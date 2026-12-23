@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">Membagikan cuplikan pesan terpilih, lampiran, dan artefak tertaut. Pesan baru tidak disertakan.</string>
-    <string name="conversation_share_incomplete">Tautan mungkin menyertakan konten yang tidak terlihat di pratinjau.</string>
+    <string name="conversation_share_snapshot_hint">Membagikan cuplikan pesan terpilih beserta semua opsi, lampiran, dan artefak tertaut. Pesan baru tidak disertakan.</string>
     <string name="conversation_share_all">Pilih semua</string>
     <string name="conversation_share_clear">Hapus semua pilihan</string>
     <string name="conversation_share_preview">Pratinjau</string>

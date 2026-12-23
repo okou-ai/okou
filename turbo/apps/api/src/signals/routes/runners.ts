@@ -31,13 +31,13 @@ import { isOfficialRunnerAuthorization } from "../auth/runner-auth";
 import { authorization$, request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { createRunnerGroupRealtimeToken } from "../external/realtime";
+import { createRunnerGroupRealtimeToken$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
   declareSteeredInput$,
   loadNextSteerableInput$,
 } from "../services/active-input-delivery.service";
-import { notifyRunningChatRunOfPendingInput$ } from "../services/chat-thread-queue-drain.service";
+import { notifyRunningChatRunOfPendingInput$ } from "../services/pending-input-notification.service";
 import {
   connectorRunnerFirewallCatalog$,
   connectorRunnerFirewallCatalogETag$,
@@ -322,7 +322,7 @@ const connectorRuntimeSyncInner$ = command(
 );
 
 const runnerRealtimeTokenInner$ = command(
-  async ({ get }, signal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal) => {
     if (!isOfficialRunnerAuthorization(get(authorization$))) {
       return unauthorizedAuthenticationRequired;
     }
@@ -338,7 +338,7 @@ const runnerRealtimeTokenInner$ = command(
       return forbidden("Official runners can only subscribe to vm0/* groups");
     }
 
-    const tokenRequest = await createRunnerGroupRealtimeToken(group);
+    const tokenRequest = await set(createRunnerGroupRealtimeToken$, group);
     signal.throwIfAborted();
 
     return { status: 200 as const, body: tokenRequest };
@@ -409,7 +409,12 @@ const nextSteerableInputInner$ = command(
     set(writeDb$);
     const result = await set(
       loadNextSteerableInput$,
-      { runId, userId: auth.userId, orgId: auth.orgId },
+      {
+        runId,
+        userId: auth.userId,
+        orgId: auth.orgId,
+        readThreadId: auth.chatThreadId,
+      },
       signal,
     );
     if (result.outcome === "forbidden") {

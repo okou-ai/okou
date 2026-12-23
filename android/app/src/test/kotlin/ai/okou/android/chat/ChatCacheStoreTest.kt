@@ -26,9 +26,6 @@ import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.chatEventWire
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
-import androidx.room.Room
-import androidx.sqlite.SQLiteConnection
-import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
@@ -271,6 +268,10 @@ class ChatCacheStoreTest {
                 assertNull(lease.loadRelatedResources(CHAT_PERSONAL))
                 assertNull(lease.loadWorkflowResources(CHAT_PERSONAL))
                 assertEquals(empty, lease.loadArtifactCatalog(CHAT_PROJECT))
+                lease.invalidateArtifactCatalogs(setOf(second.id))
+                assertNull(lease.loadArtifactCatalog(CHAT_PERSONAL))
+                assertEquals(empty, lease.loadArtifactCatalog(CHAT_PROJECT))
+                lease.saveArtifactCatalog(CHAT_PERSONAL, prefix, appendedTo = null)
                 lease.deleteArtifactCatalog(CHAT_PERSONAL)
                 assertNull(lease.loadArtifactCatalog(CHAT_PERSONAL))
                 assertEquals(empty, lease.loadArtifactCatalog(CHAT_PROJECT))
@@ -458,11 +459,15 @@ class ChatCacheStoreTest {
         root.resolve("chats.db-shm").writeText("stale shm")
         root.resolve("chats.db-journal").writeText("stale journal")
 
-        store.withLeaseAndCloseStore {
-            assertNull(it.load())
+        store.withLeaseAndCloseStore { lease ->
+            val chats: ChatListCache = lease
+            val projects: ProjectListCache = lease
+            val before = projects.databaseEpoch
+            assertNull(chats.load())
             assertFalse(root.resolve("chats.db-journal").exists())
-            assertEquals(unread, it.loadUnread())
-            assertTrue(it.save(original, 2345))
+            assertEquals(unread, chats.loadUnread())
+            assertTrue(projects.databaseEpoch > before)
+            assertEquals(projects.databaseEpoch, chats.saveWithEpoch(original, 2345))
         }
         store.withLease {
             assertEquals(original, it.load()?.checkpoint)
@@ -573,43 +578,23 @@ class ChatCacheStoreTest {
         val entered = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)
         val holdInsert = AtomicBoolean(false)
-        val native = BundledSQLiteDriver()
-        val driver =
-            object : SQLiteDriver by native {
-                override fun open(fileName: String): SQLiteConnection {
-                    val connection = native.open(fileName)
-                    return object : SQLiteConnection by connection {
-                        override fun prepare(sql: String): SQLiteStatement {
-                            val statement = connection.prepare(sql)
-                            return object : SQLiteStatement by statement {
-                                override fun step(): Boolean {
-                                    if (
-                                        sql.contains("INSERT") &&
-                                            sql.contains("chat_thread_events") &&
-                                            holdInsert.compareAndSet(true, false)
-                                    ) {
-                                        entered.complete(Unit)
-                                        check(release.await(5, TimeUnit.SECONDS))
-                                    }
-                                    return statement.step()
-                                }
-                            }
-                        }
+        val driver = interceptingSqliteDriver { connection, sql ->
+            val statement = connection.prepare(sql)
+            object : SQLiteStatement by statement {
+                override fun step(): Boolean {
+                    if (
+                        sql.contains("INSERT") &&
+                            sql.contains("chat_thread_events") &&
+                            holdInsert.compareAndSet(true, false)
+                    ) {
+                        entered.complete(Unit)
+                        check(release.await(5, TimeUnit.SECONDS))
                     }
+                    return statement.step()
                 }
             }
-        val store =
-            ChatCacheStore(root, Dispatchers.IO) { file ->
-                    Room.databaseBuilder(
-                            ApplicationProvider.getApplicationContext(),
-                            ChatCacheDatabase::class.java,
-                            file.path,
-                        )
-                        .setDriver(driver)
-                        .setQueryCoroutineContext(Dispatchers.IO)
-                        .build()
-                }
-                .also { caches += it }
+        }
+        val store = chatCacheStoreWithDriver(root, driver).also { caches += it }
         val original = checkpoint()
         val old = store.open(identity) { true }
         try {

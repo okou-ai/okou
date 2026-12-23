@@ -1,14 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="updates_title">App updates</string>
-    <string name="updates_fact_installed">Installed</string>
-    <string name="updates_fact_available">Available</string>
-    <string name="updates_fact_size">Size</string>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="updates_current">You are up to date</string>
     <string name="updates_preparing">Preparing…</string>
     <string name="updates_installing">Installing…</string>
     <string name="updates_check">Check for updates</string>
-    <string name="updates_toolbar">Update</string>
     <string name="updates_download">Download update</string>
     <string name="updates_download_failed">Download failed</string>
     <string name="updates_check_compatible">Check versions</string>
@@ -16,8 +11,6 @@
     <string name="updates_newer_android_required">This update requires a newer version of Android.</string>
     <string name="updates_required_incompatible_description">This version of Okou is no longer supported. Update Android, then check for an available version.</string>
     <string name="updates_ready">Continue installation</string>
-    <string name="updates_required">Update Okou to continue</string>
-    <string name="updates_required_description">This version is no longer supported. Update to keep working.</string>
     <string name="updates_downloading">Downloading · %1$s</string>
     <string name="updates_needed">New version</string>
     <string name="updates_not_needed">Up to date</string>
@@ -34,4 +27,10 @@
     <string name="updates_waiting_to_install">Waiting to install</string>
     <string name="updates_retry_download">Retry download</string>
     <string name="updates_retry_check">Retry check</string>
+    <string name="updates_later" tools:ignore="UnusedResources">Later</string>
+    <string name="updates_allow_install" tools:ignore="UnusedResources">Allow update installation</string>
+    <string name="updates_permission" tools:ignore="UnusedResources">Android needs your permission to install this update. Allow Okou as an installation source in Settings, then return to install.</string>
+    <string name="updates_fact_installed">Installed</string>
+    <string name="updates_fact_available">Available</string>
+    <string name="updates_fact_size">Size</string>
 </resources>

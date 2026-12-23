@@ -29,7 +29,6 @@
     <string name="artifact_open_package_message">%1$s es un paquete de aplicación de Android y puede instalar una aplicación en tu dispositivo. Ábrelo solo si confías en su origen.</string>
     <string name="artifact_open_package_title">¿Abrir paquete de aplicación?</string>
     <string name="artifact_open_preparing">Preparando para abrir…</string>
-    <string name="artifact_open_website">Abrir en el navegador</string>
     <string name="artifact_open_with">Abrir con</string>
     <string name="artifact_pause">Pausar</string>
     <string name="artifact_pdf_loading">Cargando PDF…</string>

@@ -1,0 +1,74 @@
+package ai.okou.android.auth
+
+import ai.okou.android.chat.ChatChanges
+import ai.okou.android.chat.ChatHistoryWarming
+import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.ChatUpdatesModel
+import ai.okou.android.chat.RealtimeService
+import ai.okou.android.push.AndroidNotificationReconciler
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+
+/** Cached consumers can observe changes before the verified workspace attaches its transport. */
+internal class WorkspaceRealtime : ViewModel() {
+    private val mutableChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 16)
+    val changes = mutableChanges.asSharedFlow()
+
+    fun attach(
+        service: RealtimeService,
+        chats: ChatListModel,
+        warming: ChatHistoryWarming,
+        authorized: () -> Boolean,
+        onFailure: (Exception) -> Unit,
+        onDraftChanged: (String) -> Unit,
+        onNotificationsMayBeRead: (Long) -> Unit,
+    ): ChatUpdatesModel {
+        val history = chats.history
+        val updates =
+            ChatUpdatesModel(
+                service,
+                viewModelScope,
+                authorized,
+                onFailure,
+                history.output,
+                foregroundChanged = warming::foreground,
+            ) { change ->
+                change.draftTargets.forEach(onDraftChanged)
+                if (!mutableChanges.tryEmit(change))
+                    viewModelScope.launch { mutableChanges.emit(change) }
+
+                val refreshList = change.resync || change.list
+                val verifyCursors = change.resync || change.readCursor
+                if (refreshList) {
+                    chats.refreshList()
+                    chats.invalidateProjectMetadata()
+                }
+                if (change.indicators || verifyCursors) {
+                    chats.requestIndicators(
+                        immediate = verifyCursors,
+                        verifyReadCursors = verifyCursors,
+                    )
+                }
+                if (refreshList || change.indicators || verifyCursors) {
+                    onNotificationsMayBeRead(
+                        AndroidNotificationReconciler.ABLY_RECONCILE_DEBOUNCE_MILLIS,
+                    )
+                }
+
+                if (change.resync) {
+                    history.invalidate()
+                    history.invalidateDetail()
+                    history.invalidateUsage()
+                } else {
+                    change.messageThreads.forEach { history.invalidateLive(it) }
+                    change.detailThreads.forEach { history.invalidateDetail(it) }
+                    change.usageThreads.forEach { history.invalidateUsage(it) }
+                }
+            }
+        addCloseable(updates)
+        return updates
+    }
+}

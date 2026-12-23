@@ -1,6 +1,10 @@
 import { boolean, object, type ZodType } from "zod";
 import { authContract } from "../contracts/auth";
-import { computerUseSessionHostsContract } from "../contracts/computer-use";
+import {
+  computerUseHostsContract,
+  computerUseSessionHostsContract,
+  deviceNodeContract,
+} from "../contracts/computer-use";
 import {
   desktopUpdatesContract,
   desktopUpgradeRequiredSchema,
@@ -11,9 +15,10 @@ import {
   featureSwitchesResponseSchema,
 } from "../contracts/feature-switches";
 import { modelProviderResponseSchema } from "../contracts/model-providers";
+import { nodeTunnelContract } from "../contracts/node-tunnel";
 import { orgContract } from "../contracts/org-routes";
 import { orgResponseSchema } from "../contracts/orgs";
-import { remoteDevicesContract } from "../contracts/remote-devices";
+import { remoteDirectoryReadSchema } from "../contracts/remote-devices";
 
 export interface SwiftTypeBinding {
   readonly schema: ZodType;
@@ -26,7 +31,32 @@ export interface SwiftTypeBinding {
  */
 export const swiftTypeBindings = [
   {
-    schema: computerUseSessionHostsContract.register.responses[200].pick({
+    schema: computerUseHostsContract.get.responses[200].pick({
+      id: true,
+      osVersion: true,
+      status: true,
+      lastSeenAt: true,
+    }),
+    swiftTypeName: "ComputerPresence",
+    doc: ["Live presence for one owned computer."],
+  },
+  {
+    schema: nodeTunnelContract.connectV3.responses[200].pick({
+      service: true,
+      ticket: true,
+      target: true,
+    }),
+    swiftTypeName: "ComputerOffer",
+    doc: ["Connection ticket and authenticated target for a viewer."],
+  },
+  {
+    schema: nodeTunnelContract.authorizeStream.responses[200],
+    swiftTypeName: "ComputerStreamGrant",
+    doc: ["Single-use authorization for an interactive stream."],
+  },
+
+  {
+    schema: deviceNodeContract.register.responses[200].pick({
       connectionGeneration: true,
       hostId: true,
       v3Channel: true,
@@ -34,17 +64,17 @@ export const swiftTypeBindings = [
       irohRelayToken: true,
     }),
     swiftTypeName: "ComputerUseHostRegistration",
-    doc: ["`POST /api/computer-use/hosts/register` success body."],
+    doc: ["`POST /api/node-tunnel/v3/register` success body."],
   },
   {
-    schema: computerUseSessionHostsContract.state.responses[200].pick({
+    schema: deviceNodeContract.state.responses[200].pick({
       ok: true,
       hostId: true,
       irohRelays: true,
       irohRelayToken: true,
     }),
     swiftTypeName: "ComputerUseHostState",
-    doc: ["`POST /api/computer-use/hosts/:hostId/state` success body."],
+    doc: ["`POST /api/node-tunnel/v3/state` success body."],
   },
   {
     schema: computerUseSessionHostsContract.workspaces.responses[200],
@@ -99,7 +129,7 @@ export const swiftTypeBindings = [
     doc: ["`GET /api/feature-switches/enabled` success body."],
   },
   {
-    schema: remoteDevicesContract.list.responses[200],
+    schema: remoteDirectoryReadSchema,
     swiftTypeName: "RemoteDeviceDirectory",
     doc: ["`GET /api/remote-devices/directory` success body."],
   },

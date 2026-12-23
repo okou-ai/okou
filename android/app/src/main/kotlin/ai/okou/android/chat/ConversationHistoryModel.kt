@@ -72,9 +72,10 @@ internal constructor(
 private const val RecentTimelineBudget = 16L * 1024 * 1024
 
 /** Workspace-retained confirmed data. A visible visit owns its separate read session. */
-class ConversationHistoryModel(
+class ConversationHistoryModel
+internal constructor(
     internal val service: ConversationHistoryService,
-    private val cache: ChatCacheStore.Lease,
+    private val cache: ConversationHistoryCache,
     private val scope: CoroutineScope,
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,

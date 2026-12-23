@@ -1,6 +1,5 @@
 import {
   CLIENT_TYPE_APP,
-  CLIENT_TYPE_CLI,
   CLIENT_TYPE_HEADER,
   CLIENT_TYPE_IOS,
 } from "@okouai/api-contracts/contracts/client-headers";
@@ -116,10 +115,10 @@ const enabledFeatureSwitchesResponse$ = command(
     // Keep the shared enabled list stable until the Web and mobile floors
     // exclude builds that still gate batch reviews on this entry.
     enabled.push("remoteBatchApproval");
-    // Remove once the last Runner with the local-search CLI has drained and
-    // those builds are outside the rollback window.
-    if (clientType === CLIENT_TYPE_CLI) {
-      enabled.push("onDemandConnectorSkills");
+    // Installed iOS builds require these markers for @ mentions and Add to chat.
+    // Remove when the iOS version floors exclude builds with either composer gate.
+    if (clientType === CLIENT_TYPE_IOS) {
+      enabled.push("iosComputerMentions", "iosComposerComputers");
     }
     return {
       status: 200 as const,

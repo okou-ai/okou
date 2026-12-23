@@ -2,7 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
-import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.artifacts.ArtifactKind
@@ -419,6 +419,20 @@ internal constructor(
         clearArtifacts(SearchRead.AccessLost)
     }
 
+    internal fun artifactsUnavailable(ids: Set<String>) {
+        val current = mutable.value
+        val read = current.artifacts
+        if (read is SearchRead.Ready) {
+            mutable.value =
+                current.copy(artifacts = read.copy(rows = read.rows.filterNot { it.id in ids }))
+        }
+        if (searches[WorkspaceSearchType.Artifacts]?.isActive == true) {
+            searches.remove(WorkspaceSearchType.Artifacts)?.cancel()
+            if (visibleType.value == WorkspaceSearchType.All)
+                requestArtifacts(current.keyword, retry = false)
+        }
+    }
+
     private fun clearArtifacts(result: SearchRead<Nothing>) {
         searches.remove(WorkspaceSearchType.Artifacts)?.cancel()
         mutable.value = mutable.value.copy(artifacts = result, artifactsReadStartedAt = null)
@@ -507,7 +521,7 @@ internal constructor(
             }
         if (failure != null && authorized()) {
             publish(
-                if (failure.isWorkspaceSessionFailure() || failure.isAccessDeniedFailure()) {
+                if (failure.isAuthorizationLostFailure()) {
                     SearchRead.AccessLost
                 } else {
                     SearchRead.Failed

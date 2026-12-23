@@ -1,7 +1,13 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.OkouCategoricalPalette
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
+import ai.okou.android.resolvePalette
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import java.nio.ByteBuffer
+import java.util.Base64
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -234,6 +240,7 @@ internal class CustomConnectorEditorSessionTest {
         val connector = oauthConnector()
         val session = CustomConnectorEditorSession.forEdit(connector)
         assertTrue(session.canKeepStoredClientSecret)
+        assertFalse(session.requiresClientSecretReentry)
         assertFalse(session.isDirty)
         assertFalse(session.canSubmit)
 
@@ -264,7 +271,12 @@ internal class CustomConnectorEditorSessionTest {
         // Changing clientId invalidates stored secret retention until a new secret is entered.
         session.oauthClientId.setTextAndPlaceCursorAtEnd("client-456")
         assertFalse(session.canKeepStoredClientSecret)
+        assertTrue(session.requiresClientSecretReentry)
         assertFalse(session.canSubmit)
+        session.oauthClientSecret.setTextAndPlaceCursorAtEnd("new-secret")
+        assertFalse(session.requiresClientSecretReentry)
+        session.clearSensitiveInput()
+        assertTrue(session.requiresClientSecretReentry)
         session.oauthClientSecret.setTextAndPlaceCursorAtEnd("new-secret")
         assertTrue(session.canSubmit)
         val breaking = session.buildWriteInput()
@@ -274,6 +286,7 @@ internal class CustomConnectorEditorSessionTest {
         // Switching to public client locks PKCE to S256 and clears client secret.
         session.selectOAuthClientAuth(CustomConnectorOAuthTokenEndpointAuthMethod.None)
         assertEquals("", session.oauthClientSecret.text.toString())
+        assertFalse(session.requiresClientSecretReentry)
         assertEquals(CustomConnectorOAuthPkceMethod.S256, session.oauthPkce)
         session.selectOAuthPkce(CustomConnectorOAuthPkceMethod.None)
         assertEquals(CustomConnectorOAuthPkceMethod.S256, session.oauthPkce)
@@ -282,6 +295,11 @@ internal class CustomConnectorEditorSessionTest {
         assertNull(publicWrite.oauthConfig?.clientSecret)
         assertEquals(CustomConnectorOAuthPkceMethod.S256, publicWrite.oauthConfig?.pkceMethod)
         assertTrue(session.disconnectsOAuthConnections(publicWrite))
+
+        session.selectOAuthClientAuth(CustomConnectorOAuthTokenEndpointAuthMethod.ClientSecretPost)
+        session.oauthClientId.setTextAndPlaceCursorAtEnd("client-123")
+        assertTrue(session.canKeepStoredClientSecret)
+        assertFalse(session.requiresClientSecretReentry)
     }
 
     @Test
@@ -367,31 +385,6 @@ internal class CustomConnectorEditorSessionTest {
     }
 
     @Test
-    fun requiresClientSecretReentryTracksOAuthCredentialAndEndpointChanges() {
-        val session = CustomConnectorEditorSession.forEdit(oauthConnector())
-        assertTrue(session.canKeepStoredClientSecret)
-        assertFalse(session.requiresClientSecretReentry)
-
-        session.oauthClientId.setTextAndPlaceCursorAtEnd("client-456")
-        assertFalse(session.canKeepStoredClientSecret)
-        assertTrue(session.requiresClientSecretReentry)
-
-        session.oauthClientSecret.setTextAndPlaceCursorAtEnd("replacement-secret")
-        assertFalse(session.requiresClientSecretReentry)
-
-        session.clearSensitiveInput()
-        assertTrue(session.requiresClientSecretReentry)
-
-        session.selectOAuthClientAuth(CustomConnectorOAuthTokenEndpointAuthMethod.None)
-        assertFalse(session.requiresClientSecretReentry)
-
-        session.selectOAuthClientAuth(CustomConnectorOAuthTokenEndpointAuthMethod.ClientSecretPost)
-        session.oauthClientId.setTextAndPlaceCursorAtEnd("client-123")
-        assertTrue(session.canKeepStoredClientSecret)
-        assertFalse(session.requiresClientSecretReentry)
-    }
-
-    @Test
     fun basicAuthSecretKeysDetectsCaseInsensitiveBasicHeaderTemplatesOnly() {
         val connector =
             CustomConnectorDefinition(
@@ -426,5 +419,105 @@ internal class CustomConnectorEditorSessionTest {
         assertEquals("YWxpY2U6", encodeBasicAuthCredentials("alice", ""))
         assertNull(encodeBasicAuthCredentials("alice:bob", "pass"))
         assertNull(encodeBasicAuthCredentials("", ""))
+    }
+
+    @Test
+    fun decodeCustomConnectorIconPngAcceptsValidAndBoundaryInputs() {
+        val decoded = decodeCustomConnectorIconPng(VALID_CUSTOM_CONNECTOR_PNG_DATA_URL)
+        assertNotNull(decoded)
+        val expected =
+            Base64.getDecoder()
+                .decode(VALID_CUSTOM_CONNECTOR_PNG_DATA_URL.removePrefix("data:image/png;base64,"))
+        assertArrayEquals(expected, decoded)
+
+        assertNotNull(decodeCustomConnectorIconPng(pngDataUrl(minimalPngBytes(1, 1))))
+        assertNotNull(decodeCustomConnectorIconPng(pngDataUrl(minimalPngBytes(2048, 2048))))
+        val exactLimit = minimalPngBytes(64, 64, totalLength = MAX_CUSTOM_CONNECTOR_ICON_BYTES)
+        assertNotNull(decodeCustomConnectorIconPng(pngDataUrl(exactLimit)))
+    }
+
+    @Test
+    fun decodeCustomConnectorIconPngRejectsInvalidUrlsHeadersDimensionsAndSize() {
+        val badSignature = minimalPngBytes(16, 16).apply { this[0] = 0x00 }
+        val shortHeader = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0)
+        val invalid =
+            listOf(
+                null,
+                "",
+                "   ",
+                "https://example.test/icon.png",
+                "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAA==",
+                "data:image/svg+xml;base64,PHN2Zy8+",
+                "DATA:image/png;base64,iVBORw0KGgo=",
+                "data:image/png;base64,",
+                "data:image/png;base64,!!!not-base64!!!",
+                pngDataUrl(shortHeader),
+                pngDataUrl(badSignature),
+                pngDataUrl(minimalPngBytes(16, 16, ihdrLength = 12)),
+                pngDataUrl(minimalPngBytes(16, 16, chunkType = "tEXt")),
+                pngDataUrl(minimalPngBytes(0, 16)),
+                pngDataUrl(minimalPngBytes(16, 0)),
+                pngDataUrl(minimalPngBytes(-1, 16)),
+                pngDataUrl(minimalPngBytes(2049, 16)),
+                pngDataUrl(minimalPngBytes(16, 2049)),
+                pngDataUrl(
+                    minimalPngBytes(64, 64, totalLength = MAX_CUSTOM_CONNECTOR_ICON_BYTES + 1),
+                ),
+            )
+        for (candidate in invalid) {
+            assertNull("Expected rejection for $candidate", decodeCustomConnectorIconPng(candidate))
+        }
+    }
+
+    @Test
+    fun customConnectorMonogramMapsGoldenFnv1aBucketsAndFirstUnicodeLetter() {
+        val vectors =
+            listOf(
+                "" to 1,
+                "44444444-4444-4444-8444-444444444444" to 3,
+                "internal-crm" to 5,
+                "_example" to 0,
+                "飞书自定义连接器" to 1,
+                "a" to 0,
+            )
+        for ((id, expectedBucket) in vectors) {
+            for (dark in listOf(false, true)) {
+                val scheme = resolvePalette(OkouColorPalette.DEFAULT, dark = dark)
+                assertEquals(
+                    CustomConnectorMonogramColors(
+                        container = OkouCategoricalPalette.colorForIndex(expectedBucket, dark),
+                        content = OkouCategoricalPalette.foregroundColor(dark, scheme),
+                    ),
+                    customConnectorMonogramColors(id, dark = dark, colorScheme = scheme),
+                )
+            }
+        }
+        assertEquals("A", customConnectorMonogram("acme"))
+        assertEquals("B", customConnectorMonogram("  _123 beta"))
+        assertEquals("飞", customConnectorMonogram("飞书集成"))
+        assertEquals("O", customConnectorMonogram("🚀 okou"))
+        assertEquals("1", customConnectorMonogram("123-456"))
+        assertEquals("?", customConnectorMonogram(""))
+        assertEquals("?", customConnectorMonogram("   \t\n "))
+    }
+
+    private fun pngDataUrl(bytes: ByteArray): String =
+        "data:image/png;base64," + Base64.getEncoder().encodeToString(bytes)
+
+    private fun minimalPngBytes(
+        width: Int,
+        height: Int,
+        ihdrLength: Int = 13,
+        chunkType: String = "IHDR",
+        totalLength: Int = 33,
+    ): ByteArray {
+        val bytes = ByteArray(totalLength)
+        val buffer = ByteBuffer.wrap(bytes)
+        buffer.put(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+        buffer.putInt(ihdrLength)
+        buffer.put(chunkType.toByteArray(Charsets.US_ASCII))
+        buffer.putInt(width)
+        buffer.putInt(height)
+        return bytes
     }
 }

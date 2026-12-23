@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.38.10](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.9...runner-executor-v0.38.10) (2026-12-23)
+
+
+### Bug Fixes
+
+* **runner:** recover antigravity inference after an upstream 401 ([#58854](https://github.com/okou-ai/okou/issues/58854)) ([906a2ea](https://github.com/okou-ai/okou/commit/906a2eaa4078624d996757ac4b8013a7c83d7c3b))
+
+## [0.38.9](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.8...runner-executor-v0.38.9) (2026-12-23)
+
+## [0.38.8](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.7...runner-executor-v0.38.8) (2026-12-22)
+
+## [0.38.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.6...runner-executor-v0.38.7) (2026-12-22)
+
+## [0.38.6](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.5...runner-executor-v0.38.6) (2026-12-22)
+
+
+### Bug Fixes
+
+* **runner:** preserve sandbox dns and confirmed agent oom failure reasons ([#58423](https://github.com/okou-ai/okou/issues/58423)) ([e3850b6](https://github.com/okou-ai/okou/commit/e3850b68f289813fabbea1a7502673ca9043056f)) [#58416](https://github.com/okou-ai/okou/issues/58416)
+
 ## [0.38.5](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.4...runner-executor-v0.38.5) (2026-12-22)
 
 ## [0.38.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.3...runner-executor-v0.38.4) (2026-12-22)

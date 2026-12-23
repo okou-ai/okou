@@ -19,7 +19,9 @@ struct ComputerSessionView: View {
   @State private var stream: ComputerStream
   private var input: ComputerInput { stream.input }
   private var sessionState: ComputerFrame { stream.frame }
+  @SceneStorage("okou.computer.trackpad") private var trackpad = true
   @State private var keyboard = false
+  private var showsKeyboard: Bool { mode == .desktop && keyboard && sessionState.canType }
   private var zoom: Bool { stream.zoomed }
   @State private var sessions = false
   @State private var resume = ""
@@ -63,17 +65,18 @@ struct ComputerSessionView: View {
         screen
         if mode == .desktop && !wide && sessionState.failure == nil {
           desktopTools
-          ComputerTrackpad(input: input, controlling: sessionState.canType && stream.hasVideo)
-            .id(stream.displays?.epoch)
-            .disabled(!stream.hasVideo)
-            .frame(height: max(100, min(232, proxy.size.height * 0.28)))
-            .padding(.horizontal, OkouSpace.lg)
         }
       }
       .overlay(alignment: .topTrailing) {
         if wide {
-          HStack {
+          HStack(spacing: OkouSpace.xs) {
             displayMenu
+            if stream.hasVideo && sessionState.failure == nil {
+              pointerMode
+              icon("keyboard", computerText("Keyboard")) { keyboard.toggle() }
+                .disabled(!sessionState.canType)
+              icon(controlSymbol, controlTitle, action: toggleControl)
+            }
             pictureButton
             icon("maximize-2", computerText("Portrait")) { rotate(false) }
             icon("x", computerText("Close")) { dismiss() }
@@ -85,8 +88,8 @@ struct ComputerSessionView: View {
     // Each native surface follows its keyboard layout guide. Keep the outer stack still.
     .ignoresSafeArea(.keyboard, edges: .bottom)
     .background {
-      if mode == .desktop, keyboard, sessionState.canType {
-        ComputerKeyboard(input: input, close: hideKeyboard)
+      if showsKeyboard, let desktop = stream.desktop {
+        ComputerKeyboard(stream: stream, desktop: desktop, close: hideKeyboard)
           .id(stream.id)
           .allowsHitTesting(false)
       }
@@ -154,6 +157,7 @@ struct ComputerSessionView: View {
       }
       Spacer(minLength: 0)
       displayMenu
+      if mode == .desktop, stream.hasVideo, sessionState.failure == nil { pointerMode }
       pictureButton
       if mode == .terminal, sessionState.phase == "ready" {
         Button {
@@ -205,6 +209,25 @@ struct ComputerSessionView: View {
     }
   }
 
+  private var pointerMode: some View {
+    Button {
+      trackpad.toggle()
+    } label: {
+      Image(systemName: trackpad ? "cursorarrow" : "hand.tap")
+        .font(.system(size: OkouIconSize.toolbar))
+        .foregroundStyle(trackpad ? OkouColor.foreground : OkouColor.primary)
+        .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(trackpad ? computerText("Trackpad") : computerText("Direct touch"))
+    .accessibilityHint(
+      trackpad ? computerText("Switch to direct touch") : computerText("Switch to trackpad")
+    )
+    .accessibilityIdentifier("computer-pointer-mode")
+    .disabled(!sessionState.canType)
+  }
+
   @ViewBuilder private var pictureButton: some View {
     if mode == .desktop, stream.hasVideo, sessionState.failure == nil, stream.pip.available {
       Button {
@@ -231,7 +254,7 @@ struct ComputerSessionView: View {
     ZStack {
       OkouMediaColor.scrim
       if stream.session != nil, sessionState.failure == nil {
-        ComputerSurface(stream: stream)
+        ComputerSurface(stream: stream, keyboard: showsKeyboard, trackpad: trackpad)
           .id(stream.id)
       }
       if let error = sessionState.failure {
@@ -258,18 +281,20 @@ struct ComputerSessionView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
+  private var controlSymbol: String { sessionState.canType ? "lock" : "monitor" }
+  private var controlTitle: String {
+    sessionState.canType ? computerText("View only") : computerText("Take control")
+  }
+
   private var desktopTools: some View {
     HStack {
       tool(zoom ? "zoom-out" : "zoom-in", zoom ? computerText("Fit") : computerText("Zoom")) {
         input.send("zoom")
       }
-      tool("terminal", computerText("Keyboard")) { keyboard.toggle() }.disabled(
+      tool("keyboard", computerText("Keyboard")) { keyboard.toggle() }.disabled(
         !sessionState.canType)
       tool("maximize-2", computerText("Landscape")) { rotate(true) }
-      tool(
-        sessionState.canType ? "lock" : "monitor",
-        sessionState.canType ? computerText("View only") : computerText("Take control"),
-        action: toggleControl)
+      tool(controlSymbol, controlTitle, action: toggleControl)
     }
     .disabled(sessionState.phase == "connecting" || !stream.hasVideo)
     .padding(.horizontal, OkouSpace.md)

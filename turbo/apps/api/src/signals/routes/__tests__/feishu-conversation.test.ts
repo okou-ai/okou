@@ -19,7 +19,6 @@ import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadRoutes } from "../chat-threads";
 import { feishuBrowserConnectRoutes } from "../feishu-browser-connect";
 import { feishuConnectRoutes } from "../feishu-connect";
@@ -131,7 +130,6 @@ async function deliverEvent(bot: InstalledFeishuBot, payload: unknown) {
     },
     body,
   });
-  await flushWaitUntilForTest();
   return response;
 }
 

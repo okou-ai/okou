@@ -11,6 +11,7 @@ enum class KnownRunFailureReason(val wireValue: String) {
     GUEST_ROOT_FILESYSTEM_FULL("guest_root_filesystem_full"),
     GUEST_HOME_FILESYSTEM_FULL("guest_home_filesystem_full"),
     GUEST_MEMORY_OOM_KILLED("guest_memory_oom_killed"),
+    SANDBOX_DNS_READINESS_FAILED("sandbox_dns_readiness_failed"),
     EXECUTION_TIMEOUT("execution_timeout"),
     INSUFFICIENT_CREDITS("insufficient_credits"),
     PROVIDER_INSUFFICIENT_CREDITS("provider_insufficient_credits"),

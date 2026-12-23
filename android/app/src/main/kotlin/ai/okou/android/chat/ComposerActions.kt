@@ -18,17 +18,17 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.testTag
@@ -61,11 +62,11 @@ internal enum class ComposerPrimaryRole {
 /** iOS: `easeOut` over 0.18 s as the control changes what it does. */
 private const val PrimaryRoleMillis = 180
 
-/** Bordered controls inside the white surface: iOS `.bordered` in the label colour. */
+/** Secondary controls inside the composer (iOS `.bordered`): the tonal layer over its fill. */
 @Composable
-private fun borderedControl(): Pair<Color, Color> {
+private fun tonalControl(): Color {
     val okou = LocalOkouColors.current
-    return okou.floatingControl to okou.floatingControlEdge
+    return okou.tonalFill.compositeOver(okou.composerFill)
 }
 
 /**
@@ -84,8 +85,8 @@ internal fun ComposerPrimaryButton(
 ) {
     val okou = LocalOkouColors.current
     val tokens = okou.tokens
-    val (borderedFill, borderedEdge) = borderedControl()
-    val disabledFill = IconButtonDefaults.filledIconButtonColors().disabledContainerColor
+    val tonalFill = tonalControl()
+    val disabledFill = tonalFill
     val look = if (busy) null else role
     val transition = updateTransition(PrimaryLook(role, enabled || busy, look), "Composer action")
     val reduced = rememberReducedMotion()
@@ -110,7 +111,7 @@ internal fun ComposerPrimaryButton(
             disabledFill,
             okou.primaryAction to amber,
             tokens.interrupt to stop,
-            borderedFill to accept,
+            tonalFill to accept,
         )
     val content =
         blend(
@@ -136,19 +137,12 @@ internal fun ComposerPrimaryButton(
             else -> MaterialTheme.colorScheme.onSurface
         }
     WithButtonFocusOutline(focusEdge) {
-        OutlinedIconButton(
+        FilledIconButton(
             onClick = onClick,
             enabled = enabled,
             shape = CircleShape,
-            border =
-                if (accept == 0f) null
-                else
-                    BorderStroke(
-                        OkouSpace.one,
-                        borderedEdge.copy(alpha = borderedEdge.alpha * accept),
-                    ),
             colors =
-                IconButtonDefaults.outlinedIconButtonColors(
+                IconButtonDefaults.filledIconButtonColors(
                     containerColor = fill,
                     contentColor = content,
                     disabledContainerColor = fill,
@@ -246,6 +240,8 @@ internal data class ComposerModelMark(
     @DrawableRes val icon: Int,
     /** Company marks are solid, so they sit a little smaller than the stroked icons beside them. */
     val company: Boolean,
+    /** Okou's own mark, always in the brand yellow. */
+    val brand: Boolean = false,
 )
 
 internal fun composerModelMark(picker: ChatModelPickerState?): ComposerModelMark {
@@ -253,12 +249,17 @@ internal fun composerModelMark(picker: ChatModelPickerState?): ComposerModelMark
     return when {
         picker == null -> ComposerModelMark(UiR.drawable.okou_ic_cpu, company = false)
         picker.selectedId == null ->
-            ComposerModelMark(modelProviderIcon(ModelProvider.BUILT_IN), company = false)
+            ComposerModelMark(
+                modelProviderIcon(ModelProvider.BUILT_IN),
+                company = false,
+                brand = true,
+            )
         choice == null -> ComposerModelMark(UiR.drawable.okou_ic_cpu, company = false)
         else ->
             ComposerModelMark(
                 modelProviderIcon(choice.provider),
                 company = choice.provider != ModelProvider.BUILT_IN,
+                brand = choice.provider == ModelProvider.BUILT_IN,
             )
     }
 }
@@ -298,6 +299,7 @@ internal fun ComposerModelButton(
                     Modifier.size(
                         if (mark.company) OkouIconSize.toolbarMark else OkouIconSize.toolbar,
                     ),
+                tint = if (mark.brand && enabled) okou.primaryAction else LocalContentColor.current,
             )
             if (needsAttention)
                 Icon(
@@ -313,7 +315,7 @@ internal fun ComposerModelButton(
     }
 }
 
-/** A bordered circle inside the surface: the tray's "Transcribe recording". */
+/** A tonal circle inside the surface: the tray's "Transcribe recording". */
 @Composable
 internal fun ComposerBorderedButton(
     @DrawableRes icon: Int,
@@ -322,15 +324,13 @@ internal fun ComposerBorderedButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val (fill, edge) = borderedControl()
-    OutlinedIconButton(
+    FilledIconButton(
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
-        border = BorderStroke(OkouSpace.one, edge),
         colors =
-            IconButtonDefaults.outlinedIconButtonColors(
-                containerColor = fill,
+            IconButtonDefaults.filledIconButtonColors(
+                containerColor = tonalControl(),
                 contentColor = LocalOkouColors.current.tokens.foreground,
             ),
         modifier = modifier,

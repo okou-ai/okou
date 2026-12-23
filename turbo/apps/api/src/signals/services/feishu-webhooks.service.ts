@@ -1,3 +1,4 @@
+import { deliverIngress$ } from "./canonical-ingress.service";
 import {
   verifyFeishuEventSignature,
   decryptFeishuEventPayload,
@@ -20,7 +21,7 @@ import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installatio
 import { logger } from "../../lib/log";
 import { request$ } from "../context/hono";
 import { pathParamsOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { rootSignal$ } from "../context/root";
 import {
   prepareFeishuArtifactPreview$,
@@ -44,6 +45,7 @@ import {
 import { writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
 import {
+  bestEffort,
   safeSync,
   joinAll,
   tapError,
@@ -51,7 +53,7 @@ import {
   awaitWithSignal,
   settle,
 } from "../utils";
-import { processCanonicalFeishuIngress$ } from "./canonical-feishu-ingress-processor.service";
+
 import { admitFeishuChatEvent$ } from "./feishu-chat-ingress.service";
 import { handleFeishuModelRecovery$ } from "./feishu-model-recovery.service";
 import {
@@ -310,22 +312,10 @@ const admitInboundFeishuMessage$ = command(
     if (!ingress || ingress.status === "processed") {
       return;
     }
-    const backgroundSignal = new AbortController().signal;
-    waitUntil(
-      tapError(
-        set(
-          processCanonicalFeishuIngress$,
-          { ingressId: ingress.id },
-          backgroundSignal,
-        ),
-        (error) => {
-          L.error("Canonical Feishu ingress processing failed", {
-            ingressId: ingress.id,
-            eventId: message.eventId,
-            error,
-          });
-        },
-      ),
+    await set(
+      deliverIngress$,
+      { kind: "feishu-ingress", ingressId: ingress.id },
+      signal,
     );
   },
 );
@@ -343,9 +333,7 @@ function validatedFeishuEventEnvelope(
   }
   if (
     v2.data.header.app_id !== config.appId ||
-    v2.data.header.token !== config.verificationToken ||
-    (config.installationType === "official" &&
-      v2.data.header.tenant_key !== config.tenantKey)
+    v2.data.header.token !== config.verificationToken
   ) {
     L.warn("Rejected Feishu event with invalid app credentials", {
       installationId: config.id,
@@ -405,7 +393,7 @@ async function awaitBoundedPreviewStep<T>(
 ): Promise<
   { readonly timedOut: true } | { readonly timedOut: false; readonly value: T }
 > {
-  waitUntil(settleIncludingAbort(operation));
+  requestIO().prefetch(operation);
   const settled = await settleIncludingAbort(
     awaitWithSignal(operation, previewSignal),
   );
@@ -440,7 +428,7 @@ const handleFeishuArtifactPreview$ = command(
       return jsonResponse({});
     }
     if (prepared.value.prompt) {
-      waitUntil(
+      await bestEffort(
         tapError(
           set(
             promptFeishuArtifactSharing$,
@@ -470,7 +458,7 @@ const handleFeishuArtifactPreview$ = command(
 );
 
 const handleFeishuArtifactCard$ = command(
-  (
+  async (
     { get, set },
     args: {
       readonly config: FeishuInstallationConfig;
@@ -478,7 +466,7 @@ const handleFeishuArtifactCard$ = command(
       readonly tenantKey: string;
     },
     signal: AbortSignal,
-  ): Response | null => {
+  ): Promise<Response | null> => {
     signal.throwIfAborted();
     const sharing = feishuArtifactSharingAction(
       args.event,
@@ -497,7 +485,7 @@ const handleFeishuArtifactCard$ = command(
       });
     }
     if (sharing?.kind === "action") {
-      waitUntil(
+      await bestEffort(
         tapError(
           set(processFeishuArtifactAction$, sharing, get(rootSignal$)),
           (error) => {
@@ -505,6 +493,7 @@ const handleFeishuArtifactCard$ = command(
           },
         ),
       );
+      signal.throwIfAborted();
       return jsonResponse({
         card: {
           type: "raw",
@@ -610,7 +599,7 @@ export const handleFeishuEventsForConfig$ = command(
       );
     }
     if (validated.envelope.header.event_type === "card.action.trigger") {
-      const artifactResponse = set(
+      const artifactResponse = await set(
         handleFeishuArtifactCard$,
         {
           config,
@@ -655,7 +644,7 @@ export const handleFeishuEvents$ = command(
       signal,
       { useWriteDb: true },
     );
-    if (!config || config.installationType === "official") {
+    if (!config) {
       return jsonResponse({ error: "Feishu installation not found" }, 404);
     }
     return set(handleFeishuEventsForConfig$, config, signal);

@@ -1,5 +1,23 @@
 # App updates
 
+## Google Play
+
+- Keep the Home filter visible. Play manages normal updates. There is no
+  version polling, Home update action, or update status in Settings.
+- The `App updates` row under `On this device` opens the Okou listing in Google
+  Play. The full-screen required update uses the same destination for its
+  `Update` button. Show the current version and the reason for the block.
+- A server rejection (HTTP 426) blocks the installed version, including after
+  returning from the store or restarting. Keep the session in its startup state
+  until the saved decision is available. A live rejection takes effect
+  immediately. Open the listing only on a tap. If the Play app is unavailable,
+  open the same listing in the browser. Follow the [external link failure
+  rules](../shared/layout-and-navigation.md#external-links) when neither can
+  open. Keep the action available for another attempt.
+
+## Website APK and Debug
+
+The following checks, transfers and installation controls apply to these builds.
 Home, Settings, update detail, and required update share one check, download,
 and installation state. Started downloads continue across navigation or panel
 dismissal; verified packages are reused when eligible.
@@ -15,11 +33,11 @@ dismissal; verified packages are reused when eligible.
   due time and letting an in-flight round finish); run one overdue round on
   next visibility. Rotation, recreation, and detail navigation share the same
   active round and deadline.
-- A confirmed compatibility floor or HTTP 426 opens Required update immediately,
-  even while restoring the saved decision or verifying a cached APK. Save the
-  strongest known minimum for this installed version as soon as the record is
-  loaded. Only offer a recovered APK if it still meets that minimum and passes
-  verification.
+- A confirmed compatibility floor or server required-update response opens
+  Required update immediately, even while restoring the saved decision or
+  verifying a cached APK. Save the strongest known minimum for this installed
+  version as soon as the record is loaded. Only offer a recovered APK if it
+  still meets that minimum and passes verification.
 
 ## Entry and presentation
 
@@ -43,29 +61,31 @@ dismissal; verified packages are reused when eligible.
 
 ### Detail panel
 
-Uses the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
-titled `App updates`. One grouped card lists the facts, a row each (label
-leading, value trailing in tabular figures): `Installed`, then `Available` and
-`Size` once an update is known. The status or error line stands `8dp` below the
-card on its rows' text edge, with one line always kept for it. The pinned actions
-are the shared form actions: `Close` and the update action at their natural
-widths at the trailing edge, `8dp` apart, `>= 48dp` tall. The action takes the room
-of its longest label, so it keeps its place from one state to the next. Facts that
+Uses the [shared adaptive
+panel](../shared/components.md#menus-panels-and-confirmation-dialogs) titled
+`App updates`. One grouped card lists the facts, a row each (label leading,
+value trailing in tabular figures): `Installed`, then `Available` and `Size`
+once an update is known. The status or error line stands `8dp` below the card on
+its rows' text edge, with one line always kept for it. The pinned actions are
+the shared form actions: `Close` and the update action at their natural widths
+at the trailing edge, `8dp` apart, `>= 48dp` tall. The action takes the room of
+its longest label, so it keeps its place from one state to the next. Facts that
 arrive grow the sheet upwards from its actions. The body scrolls, with
 `PageUp`/`PageDown` in short windows.
 
 ### Action and progress appearance
 
 Download, `Retry download`, and install use a pill filled primary `Button`;
-`Check for updates`, `Retry check`, and `Check versions` are outlined (checking
-is not a commit). While it works—checking, preparing, downloading, installing, or
+`Check for updates`, `Retry check`, and `Check versions` are tonal (checking is
+not a commit). While it works—checking, preparing, downloading, installing, or
 waiting to install—the action has one look: the same frame with the
-`FloatingControl` fill and edge and `OnSurface` text
-([color exceptions](../shared/foundations.md#color-exceptions)). A download shows
+`FloatingControl` fill and `OnSurface` text ([color
+exceptions](../shared/foundations.md#color-exceptions)). A download shows
 `Preparing…` until byte progress arrives, then tabular percent plus a `2dp`
 bottom progress line (`running` sky fill, the working colour, on
-`SecondaryContainer`, `2dp` inset focus outline). Use `OnSurfaceVariant` for check/download errors and `Error`
-for Android incompatibility and install errors.
+`SecondaryContainer`, `2dp` inset focus outline). Use `OnSurfaceVariant` for
+check/download errors and `Error` for Android incompatibility and install
+errors.
 
 ## Check and download states
 
@@ -112,16 +132,14 @@ the app or rotating the device must not open the prompt again automatically.
 
 Cancellation, denial, or failure returns to the user's prior task with
 `Continue installation` available. If Android evicted the package, offer a
-download when revalidation finds it missing.
-
-After a successful in-app update, Okou tries to reopen once in the Android
-profile that started the update, just as if the user tapped the app icon.
-Other profiles and external updates stay closed. Users can open Okou manually
-if Android blocks the launch or if the previous build did not request a return.
-On first start after upgrade, clean up old APKs, show the new installed
-version, and start fresh check state.
+download when revalidation finds it missing. On first start after upgrade,
+clean up old APKs, show the new installed version, and start fresh check state.
 
 ## Verification
+
+- On Play, verify both listing actions, the absence of Home prompts, and a
+  persistent 426 block across return, rotation and restart until upgrade.
+  Verify the remaining scenarios on the website APK and Debug.
 
 - Verify 10-minute check cadence across visible/hidden windows, `Retry-After`
   handling, and manual `Retry check` / `Retry download` takeover.
@@ -131,9 +149,6 @@ version, and start fresh check state.
 - Verify automatic installation after returning to the app, both with and
   without system confirmation. Dismiss the prompt without a result, rotate,
   and explicitly continue. Only one installation session should be submitted.
-- Install Okou in personal and work profiles. Check that a successful in-app
-  update requests a single return in the initiating profile only. Verify manual
-  launch after a system block and no automatic return after an external update.
 - Verify optional vs. required incompatible flows, install-source permission
   confirmation, continuation from a verified APK, and compact `< 480dp` +
   `200%` font layout in light and dark themes.

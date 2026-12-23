@@ -14,7 +14,6 @@ import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { env, mockEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { billingCreditCheckoutRoutes } from "../../billing-credit-checkout";
 import type { ApiTestUser } from "./api-bdd";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
@@ -120,5 +119,4 @@ export async function purchaseToolCredits(
     );
   });
   await webhooks.postStripeEvent(invoicePaid, [200]);
-  await flushWaitUntilForTest();
 }

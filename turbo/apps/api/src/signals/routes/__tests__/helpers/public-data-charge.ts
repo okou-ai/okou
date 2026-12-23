@@ -7,7 +7,6 @@ import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { mockEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { chatInputStatusRoutes } from "../../chat-input-status";
 import { webhooksAgentDataRequestRoutes } from "../../webhooks-agent-data-request";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
@@ -82,7 +81,6 @@ export async function chargePublicDataUsage(
   if (sent.status !== 201) {
     throw new Error("Expected the billing Thread input to be accepted");
   }
-  await flushWaitUntilForTest();
   createRouteMocks(context).clerk.session(
     actor.userId,
     actor.orgId,
@@ -128,5 +126,4 @@ export async function chargePublicDataUsage(
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
   );
-  await flushWaitUntilForTest();
 }

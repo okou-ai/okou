@@ -176,6 +176,7 @@ function remainingArtifactCards(
 function groupEventsForRunWorkDisplay(
   events: readonly EnrichedChatEvent[],
   sections: ReadonlyMap<string, RunWorkSection>,
+  pageByEvent: ReadonlyMap<string, number> | undefined,
 ): ChatEventGroup[] {
   const groups: ChatEventGroup[] = [];
   let lastGroupHoldsAnchor = false;
@@ -191,13 +192,20 @@ function groupEventsForRunWorkDisplay(
     const forceStandalone =
       isAnchor || (event.runId === undefined && lastGroupHoldsAnchor);
 
-    if (!forceStandalone && last && last.role === role) {
+    // Hidden status events can leave adjacent prompts on different pages.
+    // A page measures the full height of every row that starts on it.
+    if (
+      !forceStandalone &&
+      last?.role === role &&
+      pageByEvent?.get(last.beginEventId) === pageByEvent?.get(event.id)
+    ) {
       last.events.push(event);
       continue;
     }
 
     groups.push({
       beginEventId: event.id,
+      runModel: event.runModel,
       role,
       events: [event],
     });
@@ -435,6 +443,7 @@ function statusRowOwner(
 
 export function buildRunWorkFolding(
   groups: readonly ChatEventGroup[],
+  pageByEvent: ReadonlyMap<string, number> | undefined,
   includesTail = true,
 ): RunWorkFolding {
   const { feedback, recaps } = indexRunMessages(groups);
@@ -489,6 +498,7 @@ export function buildRunWorkFolding(
   const visibleGroups = groupEventsForRunWorkDisplay(
     visibleEvents,
     sectionsByAnchorEventId,
+    pageByEvent,
   );
   markRunActions(visibleGroups, feedback, sectionsByAnchorEventId);
   const tailGroup = attachStatusTail(visibleGroups, tail);

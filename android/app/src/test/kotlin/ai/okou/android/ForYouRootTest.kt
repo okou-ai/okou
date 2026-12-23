@@ -66,7 +66,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.IOException
 import java.io.InputStream
@@ -108,8 +107,11 @@ import org.robolectric.shadows.ShadowSystemClock
 
 class ForYouRootApplication : TestOkouApplication() {
     internal val feed = ForYouApiFixture()
+
     internal val proactive = ProactiveSettingsApiFixture(feed.composer.chats)
+
     internal val summaryRequested = CountDownLatch(1)
+
     internal val releaseSummary = CountDownLatch(1)
     @Volatile internal var afterSourceResponse: suspend (ChatThreadMetadata?) -> Unit = {}
 
@@ -120,6 +122,7 @@ class ForYouRootApplication : TestOkouApplication() {
         }
         chatService = feed.composer.service
         composerService = feed.composer.service
+        workflows = feed.composer.service.workflowService
         proactivePreferencesService = feed.composer.service.proactivePreferences
         forYouService =
             object : ForYouService by feed.service {
@@ -137,27 +140,7 @@ class ForYouRootApplication : TestOkouApplication() {
         releaseSummary.countDown()
         feed.use {
             try {
-                val jobs =
-                    compose.activityRule.scenario.use {
-                        compose.runOnIdle {
-                            ViewModelProvider(compose.activity)[SessionModel::class.java]
-                                .uiState
-                                .value
-                                .ready
-                                ?.let { ready ->
-                                    listOfNotNull(
-                                        ready.chats.viewModelScope.coroutineContext[Job],
-                                        ready.composer.viewModelScope.coroutineContext[Job],
-                                        ready.forYou?.viewModelScope?.coroutineContext?.get(Job),
-                                    )
-                                }
-                                .orEmpty()
-                        }
-                    }
-                compose.waitUntil(10_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    jobs.all { it.isCompleted }
-                }
+                compose.closeAndDrainReadyJobs()
             } finally {
                 runBlocking { checkNotNull(journalStore).close() }
             }
@@ -172,6 +155,18 @@ internal abstract class ForYouRootFixture : MainActivityComposeFixture {
 
     internal val feed
         get() = application.feed
+
+    protected val input
+        get() = tag("message_input")
+
+    protected val send
+        get() = desc(str(UiR.string.composer_send))
+
+    protected val back
+        get() = desc(str(UiR.string.okou_back))
+
+    protected val optionsButton
+        get() = tag("chat-options-button")
 
     @After fun close() = application.close(compose)
 
@@ -194,8 +189,6 @@ internal abstract class ForYouRootFixture : MainActivityComposeFixture {
         if (!node.isDisplayed()) node.performScrollTo()
         node.assertIsDisplayed()
     }
-
-    protected fun label(id: Int, vararg args: Any) = str(id, *args)
 
     /** The dock's capsule under a suggestion, which opens the direction editor. */
     protected val dockWrite
@@ -223,25 +216,24 @@ internal abstract class ForYouRootFixture : MainActivityComposeFixture {
         dockWrite.assertIsDisplayed()
     }
 
+    protected fun openDirectionEditor(destination: String = "Personal chat") {
+        text(str(R.string.for_you_write)).performScrollTo().performClick()
+        awaitDestination(destination)
+    }
+
     protected fun awaitDestination(name: String) {
-        val editor =
-            compose.onNodeWithContentDescription(
-                label(R.string.composer_project_destination, label(R.string.for_you_note), name),
-            )
-        compose.waitUntil(10_000) { editor.fetchSemanticsNodeOrNull() != null }
-        editor.assertIsDisplayed()
-        compose
-            .onNodeWithTag("composer_destination")
+        val label = str(R.string.composer_project_destination, str(R.string.for_you_note), name)
+        waitDesc(label)
+        desc(label).assertIsDisplayed()
+        tag("composer_destination")
             .assertIsDisplayed()
             .assertHasNoClickAction()
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
     }
 
     protected fun awaitText(text: String) {
-        compose.waitUntil(10_000) {
-            compose.onNodeWithText(text).fetchSemanticsNodeOrNull() != null
-        }
-        compose.onNodeWithText(text).assertIsDisplayed()
+        waitExists(hasText(text))
+        text(text).assertIsDisplayed()
     }
 
     protected fun SemanticsNodeInteraction.fetchSemanticsNodeOrNull() =
@@ -252,24 +244,12 @@ internal abstract class ForYouRootFixture : MainActivityComposeFixture {
         }
 
     protected fun assertNoSnackbar() {
-        compose
-            .onNode(
+        node(
                 SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
                     SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion),
                 useUnmergedTree = true,
             )
             .assertDoesNotExist()
-    }
-
-    protected fun withHardwareKeyboard(run: () -> Unit) {
-        compose.withKeyboardInput(block = run)
-    }
-
-    protected fun withLargeText(check: () -> Unit) {
-        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
-            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
-            check()
-        }
     }
 
     protected fun SemanticsNodeInteraction.awaitStateDescription(description: String) {
@@ -286,11 +266,7 @@ internal abstract class ForYouRootFixture : MainActivityComposeFixture {
     protected fun forYouModel(): ForYouModel = checkNotNull(forYouModelOrNull())
 
     protected fun awaitUnavailableSource(threadId: String) {
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                threadId in forYouModelOrNull()?.state?.value?.unavailableSources.orEmpty()
-            }
-        }
+        waitIdle { threadId in forYouModelOrNull()?.state?.value?.unavailableSources.orEmpty() }
     }
 
     protected fun waitUntilMainIdle(idleMillis: Long = 0, condition: () -> Boolean) {
@@ -301,21 +277,23 @@ internal abstract class ForYouRootFixture : MainActivityComposeFixture {
             condition()
         }
     }
+
+    protected fun JsonObject.string(key: String) = getValue(key).jsonPrimitive.content
+
+    protected fun JsonObject.parts() =
+        getValue("userMessage").jsonObject.getValue("parts").jsonArray.map { it.jsonObject }
+
+    protected fun label(id: Int, vararg args: Any) = str(id, *args)
+
+    protected fun withHardwareKeyboard(run: () -> Unit) {
+        compose.withKeyboardInput(block = run)
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = ForYouRootApplication::class, sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
-    private val input
-        get() = tag("message_input")
-
-    private val send
-        get() = desc(label(UiR.string.composer_send))
-
-    private val optionsButton
-        get() = tag("chat-options-button")
-
     private val notesAttachment
         get() = desc("notes.txt")
 
@@ -416,13 +394,13 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun wideForYouStaysStillUntilBackReleases() {
         openFeed()
-        val title = compose.onNodeWithText(FIRST_SUGGESTION_TITLE)
-        val bounds = title.getUnclippedBoundsInRoot()
-        val back = PredictiveBackGesture(compose)
-        back.start()
-        assertEquals(bounds, title.getUnclippedBoundsInRoot())
-        back.commit()
-        compose.onNodeWithTag("chat_list").assertIsDisplayed()
+        val title = text(FIRST_SUGGESTION_TITLE)
+        val bounds = title.bounds()
+        val backGesture = PredictiveBackGesture(compose)
+        backGesture.start()
+        assertEquals(bounds, title.bounds())
+        backGesture.commit()
+        tag("chat_list").assertIsDisplayed()
         title.assertDoesNotExist()
     }
 
@@ -495,7 +473,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     @Test
     fun directionFailureMovesIntoOptionsAndBackWithOneSnackbar() {
         startRejectedNewDirection()
-        val failure = hasText(label(R.string.composer_first_send_rejected))
+        val failure = hasText(str(R.string.composer_first_send_rejected))
         val sheet = hasAnyAncestor(hasTestTag("connector-sheet"))
         optionsButton.performClick()
         node(failure and sheet).assertIsDisplayed()
@@ -612,7 +590,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         feed.composer.inputDisposition = "rejected"
         startDirectionDraft()
         send.performClick()
-        awaitIdlingText(label(R.string.composer_first_send_rejected))
+        awaitIdlingText(str(R.string.composer_first_send_rejected))
         assertFailureKeepsNote()
         assertEquals(1, sentRequests().size)
     }
@@ -684,7 +662,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         awaitText("Interview notes")
         assertTrue(
             "Expected For You draft preview in detail route rather than Dialog",
-            compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty(),
+            !hasAny(isDialog()),
         )
         withComposer { composer ->
             val visit = checkNotNull(composer.draftPreviewVisit)
@@ -700,19 +678,18 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     }
 
     private fun awaitForYouEntry(): DpRect {
-        val entry = tag("for_you_entry")
-        compose.waitUntil(10_000) { entry.fetchSemanticsNodeOrNull() != null }
-        return entry.assertIsDisplayed().getUnclippedBoundsInRoot()
+        waitTag("for_you_entry")
+        return tag("for_you_entry").assertIsDisplayed().bounds()
     }
 
     private fun awaitProjectBounds(): DpRect {
         awaitText("Research")
-        return text("Research").assertIsDisplayed().getUnclippedBoundsInRoot()
+        return text("Research").assertIsDisplayed().bounds()
     }
 
     private fun selectFilter(labelId: Int) {
-        desc(label(R.string.chat_filter)).performClick()
-        text(label(labelId)).performClick()
+        desc(str(R.string.chat_filter)).performClick()
+        text(str(labelId)).performClick()
     }
 
     private fun startDirectionDraft(
@@ -740,13 +717,12 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     }
 
     private fun returnAndAssertDraft(selection: TextRange, expectUnfocused: Boolean = false) {
-        desc(label(UiR.string.okou_back)).performClick()
+        back.performClick()
         awaitDestination("Personal chat")
         compose.waitForIdle()
         if (expectUnfocused) input.assertIsNotFocused()
-        input
-            .assertTextContains(SUGGESTION_NOTE)
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, selection))
+        input.assertTextContains(SUGGESTION_NOTE)
+        assertEquals(selection, input.selectionRange())
         notesAttachment.assertIsDisplayed()
         assertTrue(sentRequests().isEmpty())
     }
@@ -763,24 +739,12 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         block(checkNotNull(session.uiState.value.ready?.composer))
     }
 
-    /** A direction for an existing chat names it; one that starts a new chat says nothing. */
-    private fun openDirection(destination: String?) {
-        dockWrite.performClick()
-        if (destination != null) awaitDestination(destination)
-        else {
-            compose.waitUntil(10_000) { input.fetchSemanticsNodeOrNull() != null }
-            tag("composer_destination").assertDoesNotExist()
-        }
-    }
-
     private fun assertFailureKeepsNote() {
-        val message = label(R.string.composer_first_send_rejected)
+        val message = str(R.string.composer_first_send_rejected)
         awaitText(message)
         compose.onAllNodes(hasText(message)).assertCountEquals(1)
-        text(label(UiR.string.okou_retry)).assertDoesNotExist()
-        val notice = text(message).getUnclippedBoundsInRoot()
-        val editor = tag("chat_input_card").getUnclippedBoundsInRoot()
-        assertTrue(notice.bottom <= editor.top)
+        text(str(UiR.string.okou_retry)).assertDoesNotExist()
+        assertTrue(text(message).bounds().bottom <= tag("chat_input_card").bounds().top)
         input.assertIsEnabled().assertTextContains(SUGGESTION_NOTE)
         send.assertIsEnabled()
         optionsButton.assertIsEnabled()
@@ -788,13 +752,13 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
 
     private fun assertChecking() {
         assertNoSnackbar()
-        text(label(UiR.string.okou_retry)).assertDoesNotExist()
+        text(str(UiR.string.okou_retry)).assertDoesNotExist()
         awaitDestination("Personal chat")
         input.assertIsNotEnabled().assertTextContains(SUGGESTION_NOTE)
         send.assertIsNotEnabled()
         optionsButton.assertIsDisplayed().assertIsNotEnabled()
         notesAttachment.assertIsDisplayed()
-        desc(label(R.string.chat_attachment_remove, "notes.txt")).assertIsNotEnabled()
+        desc(str(R.string.chat_attachment_remove, "notes.txt")).assertIsNotEnabled()
     }
 
     private fun awaitIdlingText(label: String) =
@@ -804,11 +768,6 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         feed.composer.requests
             .filter { it.path == "/api/chat/events" }
             .map { it.body.clone().readUtf8() }
-
-    private fun JsonObject.string(key: String) = getValue(key).jsonPrimitive.content
-
-    private fun JsonObject.parts() =
-        getValue("userMessage").jsonObject.getValue("parts").jsonArray.map { it.jsonObject }
 
     private fun JsonObject.note() =
         parts()
@@ -845,6 +804,16 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
                 ?.getOrNull(SemanticsProperties.StateDescription) == size
         }
         notesAttachment.assertIsDisplayed()
+    }
+
+    /** A direction for an existing chat names it; one that starts a new chat says nothing. */
+    private fun openDirection(destination: String?) {
+        dockWrite.performClick()
+        if (destination != null) awaitDestination(destination)
+        else {
+            compose.waitUntil(10_000) { input.fetchSemanticsNodeOrNull() != null }
+            tag("composer_destination").assertDoesNotExist()
+        }
     }
 }
 
@@ -1007,16 +976,16 @@ internal class ForYouRootTest : ForYouRootFixture() {
             requested.countDown()
             release.await()
         }
-        val entry = compose.onNodeWithTag("for_you_entry")
-        val skeleton = compose.onNodeWithContentDescription(label(R.string.for_you_loading))
+        val entry = tag("for_you_entry")
+        val skeleton = desc(str(R.string.for_you_loading))
         releaseLatches(release) {
-            compose.waitUntil(10_000) { entry.fetchSemanticsNodeOrNull() != null }
+            waitTag("for_you_entry")
             entry.performClick()
             compose.waitUntil(10_000) { requested.count == 0L }
             val startedAt = compose.runOnIdle {
                 checkNotNull(forYouModel().state.value.initialReadStartedAt)
             }
-            compose.onNodeWithContentDescription(label(UiR.string.okou_back)).performClick()
+            back.performClick()
             entry.assertIsDisplayed()
             skeleton.assertDoesNotExist()
 
@@ -1026,7 +995,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
             compose.runWithManualClock {
                 entry.performClick()
                 // Keep the reentry window shorter than a fresh skeleton delay.
-                compose.mainClock.advanceTimeBy(128)
+                advance(128)
                 skeleton.assertIsDisplayed()
                 assertEquals(1, fixture.listVisits)
             }
@@ -1371,9 +1340,9 @@ internal class ForYouRootTest : ForYouRootFixture() {
         fixture.failConsume = true
         releaseLatches(releaseDraftWrite) {
             openFeed()
-            val option = compose.onNodeWithText("Continue in the original chat")
+            val option = text("Continue in the original chat")
             option.performScrollTo().performClick()
-            awaitText(label(R.string.for_you_action_failed))
+            awaitText(str(R.string.for_you_action_failed))
             assertEquals(1, fixture.consumes.size)
             waitUntilMainIdle(idleMillis = 500) { draftWriteStarted.count == 0L }
 
@@ -1390,9 +1359,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
             assertTrue(fixture.composer.inputs.isEmpty())
             assertTrue(fixture.composer.created.isEmpty())
             awaitText("Personal chat")
-            compose
-                .onNodeWithTag("message_input")
-                .assertTextContains("Sort the interview notes into next steps.")
+            input.assertTextContains("Sort the interview notes into next steps.")
         }
     }
 
@@ -1402,18 +1369,18 @@ internal class ForYouRootTest : ForYouRootFixture() {
         val fixture = feed
         fixture.failConsume = true
         openFeed()
-        val option = compose.onNodeWithText("Continue in the original chat")
+        val option = text("Continue in the original chat")
         option.performScrollTo().performClick()
-        awaitText(label(R.string.for_you_action_failed))
+        awaitText(str(R.string.for_you_action_failed))
         assertEquals(1, fixture.consumes.size)
 
         fixture.missingSource = true
         fixture.failConsume = false
-        compose.onNodeWithContentDescription(label(UiR.string.okou_back)).performClick()
+        back.performClick()
         openFeed()
         awaitUnavailableSource(CHAT_PERSONAL)
-        compose.onNodeWithText(label(UiR.string.okou_retry)).assertDoesNotExist()
-        compose.onNodeWithText("Continue in the original chat").performScrollTo().performClick()
+        text(str(UiR.string.okou_retry)).assertDoesNotExist()
+        option.performScrollTo().performClick()
 
         awaitText(NEXT_SUGGESTION_TITLE)
         assertEquals(2, fixture.consumes.size)
@@ -1434,10 +1401,10 @@ internal class ForYouRootTest : ForYouRootFixture() {
     fun retryingAnAcceptedPresetSettlesWhenRefreshedSourceChatIsGone() =
         assertRetryingAcceptedPresetKeepsOriginalSend { fixture ->
             fixture.missingSource = true
-            compose.onNodeWithContentDescription(label(UiR.string.okou_back)).performClick()
+            back.performClick()
             openFeed("Updated interview follow-up")
             awaitUnavailableSource(CHAT_PERSONAL)
-            compose.onNodeWithText(label(UiR.string.okou_retry)).assertDoesNotExist()
+            text(str(UiR.string.okou_retry)).assertDoesNotExist()
         }
 
     private fun assertRetryingAcceptedPresetKeepsOriginalSend(
@@ -1447,11 +1414,11 @@ internal class ForYouRootTest : ForYouRootFixture() {
         fixture.firstPresetThread = null
         fixture.failConsume = true
         openFeed()
-        val option = compose.onNodeWithText("Continue in the original chat")
+        val option = text("Continue in the original chat")
         option.performScrollTo().performClick()
-        awaitText(label(R.string.for_you_action_failed))
+        awaitText(str(R.string.for_you_action_failed))
         assertEquals(1, fixture.consumes.size)
-        val input = fixture.composer.inputs.values.single()
+        val sentInput = fixture.composer.inputs.values.single()
 
         fixture.firstPresetThread = CHAT_PERSONAL
         fixture.firstSuggestionTitle = "Updated interview follow-up"
@@ -1461,7 +1428,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
 
         awaitText(NEXT_SUGGESTION_TITLE)
         assertNoSnackbar()
-        assertEquals(listOf(input), fixture.composer.inputs.values.toList())
+        assertEquals(listOf(sentInput), fixture.composer.inputs.values.toList())
         assertEquals(1, fixture.composer.created.size)
         assertEquals(2, fixture.consumes.size)
         assertTrue(fixture.composer.drafts.isEmpty())
@@ -1473,7 +1440,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         val fixture = feed
         fixture.firstPresetThread = null
         openFeed()
-        val option = compose.onNode(hasText("Continue in the original chat") and isEnabled())
+        val option = node(hasText("Continue in the original chat") and isEnabled())
         option.performScrollTo()
         val outdatedClick =
             checkNotNull(option.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
@@ -1487,7 +1454,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
                 val card = model.state.value.current as? ForYouCard.Suggestion
                 card?.content?.title == fixture.firstSuggestionTitle
             }
-            compose.onNodeWithText(FIRST_SUGGESTION_TITLE).assertExists()
+            text(FIRST_SUGGESTION_TITLE).assertExists()
             compose.runOnIdle { assertTrue(outdatedClick()) }
         }
 
@@ -1502,9 +1469,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         assertTrue(fixture.composer.inputs.isEmpty())
         assertTrue(fixture.composer.created.isEmpty())
         awaitText("Personal chat")
-        compose
-            .onNodeWithTag("message_input")
-            .assertTextContains("Sort the interview notes into next steps.")
+        input.assertTextContains("Sort the interview notes into next steps.")
     }
 
     @Test
@@ -1583,9 +1548,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
     private fun reloadFeed() = compose.runOnIdle { forYouModel().also { it.load() } }
 
     private fun SemanticsNodeInteraction.pressEnter() =
-        performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused().performKeyInput {
-            pressKey(Key.Enter)
-        }
+        focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
 
     private fun addUnreadableDirectionAttachment(): SemanticsNodeInteraction {
         val selection = Uri.parse("content://unavailable-test-document/unavailable.txt")

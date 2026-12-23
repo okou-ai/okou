@@ -33,8 +33,17 @@ export const publishProjectSnapshot$ = command(
     (SELECT id FROM frontier) AS "latestEventId",
     COALESCE((SELECT seq_id::float8 FROM frontier),0) AS "latestSeqId"`),
     );
+    signal.throwIfAborted();
     if (!snapshot) {
       throw new Error("Project snapshot capture is missing");
+    }
+    // Deleting the last project still requires a durable cursor for compaction.
+    if (
+      snapshot.projects.length === 0 &&
+      snapshot.latestEventId === null &&
+      snapshot.latestSeqId === 0
+    ) {
+      return snapshot;
     }
     const bytes = Buffer.from(JSON.stringify(snapshot));
     const digest = createHash("sha256").update(bytes).digest("hex");

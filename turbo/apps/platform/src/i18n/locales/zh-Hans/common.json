@@ -90,8 +90,8 @@
         "blurComposer": "退出输入框",
         "changeIcon": "更换图标",
         "clearIcon": "清除图标",
-        "collapseProject": "收起 Project",
-        "expandProject": "展开 Project",
+        "collapseProject": "收起项目",
+        "expandProject": "展开项目",
         "newChat": "新建聊天",
         "nextThread": "下一个对话",
         "openFirstThread": "打开第一个对话",
@@ -222,7 +222,7 @@
     },
     "customDomain": {
       "addressHint": "选择分享此网站时使用的网址。",
-      "automaticHint": "在 DNS 服务商处确认归属 TXT 和网站 CNAME。HTTPS 将自动配置，完成后返回这里点击验证。",
+      "automaticHint": "在 DNS 服务商处确认用于验证域名所有权的 TXT 记录和指向网站的 CNAME 记录。HTTPS 会自动配置，完成后请回到这里点击「验证」。",
       "backgroundHint": "可以关闭此窗口，系统会在后台继续检查。",
       "checkFailed": "需要处理",
       "checking": "验证中…",
@@ -245,14 +245,14 @@
       "copyRecordValue": "复制 {{type}} 值 {{name}}",
       "disconnectConfirm": "此域名将与网站断开连接。",
       "dnsConfigured": "DNS 已配置",
-      "dnsHelp": "在 DNS 服务商处配置这些记录，然后点击验证",
+      "dnsHelp": "在 DNS 服务商处添加以下记录，然后点击「验证」。",
       "domain": "域名",
       "findingProvider": "正在查找 DNS 配置方式…",
       "hostnameExample": "www.example.com",
       "httpsReady": "HTTPS 已就绪",
       "keepTxtValues": "保留同名的已有 TXT 值，每个值分别添加为一条 TXT 记录。",
       "manage": "管理 {{hostname}}",
-      "manualHint": "将记录复制到 DNS 设置，完成后回来点验证。",
+      "manualHint": "将以下记录复制到 DNS 设置中，然后回到这里点击「验证」。",
       "needsSetup": "继续设置",
       "okouUrl": "Okou 网址",
       "openDns": "打开 {{provider}} DNS",
@@ -264,7 +264,7 @@
       "removeConfirm": "分享链接将恢复为 {{url}}。",
       "removeHostname": "移除 {{hostname}}",
       "removeTitle": "移除自定义域名？",
-      "removing": "此域名已断开连接。点击移除以完成配置清理。",
+      "removing": "此域名已断开连接。点击「移除」即可清除剩余配置。",
       "setUpDns": "设置 DNS 记录",
       "setupStages": "域名设置步骤",
       "timedOut": "检查超时",
@@ -603,7 +603,7 @@
       "devices": "设备"
     },
     "connectionKinds": {
-      "desktop": "Desktop",
+      "desktop": "桌面",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
@@ -1014,7 +1014,7 @@
         "name": "Team"
       },
       "upgrade": "升级",
-      "upgradeTo": "升级到{{plan}}",
+      "upgradeTo": "升级到 {{plan}}",
       "usagePacks": {
         "bonusCredits": "赠送积分",
         "bonusIncluded": "含 {{credits}} 赠送积分",
@@ -1112,7 +1112,7 @@
     },
     "sidebar": {
       "description": "更多积分和云电脑",
-      "getPlan": "获取{{plan}}",
+      "getPlan": "升级到 {{plan}}",
       "topUpFrom": "{{amount}} 起充值"
     },
     "toasts": {
@@ -1333,11 +1333,11 @@
           "title": "为你推荐的来源",
           "whatsNew": "新功能"
         },
-        "subtitle": "Okou 为你挑出的待处理事项",
+        "subtitle": "Okou 为你挑选的待办事项",
         "title": "为你推荐"
       },
       "homeCard": {
-        "completeDescription": "有值得你花时间的事时，Okou 会把下一件带到这里。",
+        "completeDescription": "有新的推荐时，Okou 会在这里告诉你。",
         "completeTitle": "全部处理完了",
         "feedback": "建议操作",
         "reflection": "看看 Okou 眼中的你"
@@ -1348,13 +1348,13 @@
       "lessLikeThis": "少推荐这类内容",
       "lessRecorded": "会少推荐类似的建议",
       "messageSent": "消息已发送",
-      "openChat": "打开聊天",
+      "openChat": "打开对话",
       "reasonLabel": "补充原因（选填）",
       "saveReason": "保存",
       "sending": "正在发送…",
       "sendNew": "发送到新对话",
-      "sent": "已发送到新聊天",
-      "sentToChat": "已发送到该聊天",
+      "sent": "已发送到新对话",
+      "sentToChat": "已发送到该对话",
       "unavailable": "这条建议已不可用，建议列表已刷新。",
       "undoFeedback": "撤销",
       "viewSource": "查看来源",
@@ -1583,39 +1583,39 @@
       "uncertainDescription": "浏览器可能已收到这些信息。请让代理检查结果。"
     },
     "capabilityHome": {
-      "back": "所有能力",
-      "capabilities": "探索 Okou 的能力",
+      "back": "返回全部功能",
+      "capabilities": "Okou 能做什么",
       "create": {
-        "description": "从一个想法，到可以分享的作品。",
+        "description": "把想法变成可分享的作品",
         "documentFormats": "文档 · PDF · 表格",
         "title": "创作"
       },
-      "explore": "探索",
-      "exploreWhatsNew": "看看有什么新功能",
+      "explore": "查看示例",
+      "exploreWhatsNew": "了解新功能",
       "research": {
-        "description": "流量、广告、产品、话题",
+        "description": "分析流量和广告，调研产品和话题",
         "items": {
-          "ads": "探索广告创意",
+          "ads": "分析广告创意",
           "products": "研究产品",
-          "searchOpportunities": "发现搜索机会",
-          "tools": "比较工具",
-          "topic": "研究一个主题",
-          "traffic": "比较网站流量"
+          "searchOpportunities": "挖掘搜索机会",
+          "tools": "对比不同工具",
+          "topic": "深入了解某个话题",
+          "traffic": "对比网站流量"
         },
-        "prompt": "{{task}}。先确认我想了解什么，再比较证据并总结关键发现，附上来源。",
+        "prompt": "{{task}}。先确认我想了解什么，再对比各方资料，归纳主要发现并注明来源。",
         "title": "研究"
       },
       "search": {
-        "description": "客户、创作者、决策者",
+        "description": "筛选潜在客户、创作者和决策者",
         "items": {
           "affiliates": "联盟营销计划",
-          "creators": "创作者合作",
+          "creators": "适合合作的创作者",
           "customers": "潜在客户",
           "decisionMakers": "决策者",
-          "podcasts": "可投稿的播客",
+          "podcasts": "适合投稿的播客",
           "speakers": "活动嘉宾"
         },
-        "prompt": "帮我寻找{{task}}。先向我确认目标、筛选条件和范围，再提供包含相关信息和来源链接的精选名单。",
+        "prompt": "帮我找{{task}}。先确认我的目标、筛选条件和范围，再列出推荐名单，附上相关资料和来源链接。",
         "title": "找人"
       },
       "workflow": {
@@ -1632,12 +1632,12 @@
             "recurring": "按计划重复执行"
           },
           "prompt": "{{task}}。先确认要做什么、执行时间和时区。",
-          "setupTitle": "安排任务",
-          "shortTitle": "定时",
+          "setupTitle": "设置定时任务",
+          "shortTitle": "定时任务",
           "title": "定时任务"
         },
         "suggestions": "从一条建议开始，按你的需要调整。",
-        "summary": "按计划或触发器自动运行",
+        "summary": "按计划运行，或由事件触发",
         "triggers": {
           "description": "事件发生时自动开始。",
           "eventPrompt": "帮我使用 {{source}} 设置「{{task}}」。流程：{{event}} → {{action}} → {{result}}。先确认具体来源、筛选条件和输出位置，准备工作流草稿，确认设置后再启用。",
@@ -1680,8 +1680,8 @@
             }
           },
           "monitorPrompt": "帮我使用 {{source}} 设置「{{task}}」。流程：{{event}} → {{action}} → {{result}}。先确认要关注的订阅源、主题或账号、检查频率和摘要保存位置。定期检查，只处理未处理过的新内容，确认设置后再启用。",
-          "shortTitle": "触发",
-          "title": "触发器"
+          "shortTitle": "事件触发",
+          "title": "事件触发"
         }
       }
     },
@@ -1702,7 +1702,7 @@
       "emptyPromptCompact": "想让我帮你做什么？",
       "followupAcceptLabel": "采用",
       "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
+      "followupTouchLabel": "使用",
       "mentionArtifactHint": "搜索聊天、项目或产物…",
       "mentionComputersHint": "搜索聊天、项目或电脑…",
       "message": "消息",
@@ -1746,7 +1746,7 @@
       },
       "temporarilySwitchTo": "临时切换到",
       "thisChatOnly": "仅本次对话",
-      "ultrafastTemporary": "Ultrafast 不能设为默认。",
+      "ultrafastTemporary": "无法将极速模式设为默认模式。",
       "useForFutureChats": "以后的对话都用这个",
       "useSuggestion": "使用这条建议",
       "workflows": {
@@ -1786,36 +1786,59 @@
     "documentTitle": "聊天",
     "elicitation": {
       "addAnswer": "还可以补充其他答案",
+      "allowAction": "始终允许「{{action}}」",
       "allowAndContinue": "允许并继续",
+      "allowFile": "始终允许访问这份文件",
+      "allowFiles": "始终允许访问这些文件",
+      "allowForwardRecipient": "始终允许仅转发给这位收件人",
+      "allowForwardRecipients": "始终允许仅转发给这些收件人",
+      "allowInviteRecipient": "始终允许仅邀请此人",
+      "allowInviteRecipients": "始终允许仅邀请这些人",
+      "allowOwner": "始终允许访问此人拥有的内容",
+      "allowOwners": "始终允许访问这些人拥有的内容",
       "cancelRequest": "取消请求",
       "clear": "清空本题",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decisionApproved": "我已允许这项请求。",
+      "decisionDeclined": "我已拒绝这项请求。",
       "decline": "拒绝",
       "declineAnswer": "拒绝回答",
       "gmail": {
         "allowAnyRecipient": "始终允许发给任意收件人",
+        "allowConversation": "始终允许 Okou 读取邮件会话",
+        "allowDraft": "始终允许 Okou 读取邮件草稿",
+        "allowEmail": "始终允许 Okou 读取单封邮件",
+        "allowForward": "始终允许转发给任意收件人",
         "allowOnce": "仅允许这一次",
         "allowRecipient": "始终允许发给这位收件人",
         "allowRecipients": "始终允许发给这些收件人",
-        "denySend": "不允许",
+        "allowSearch": "始终允许 Okou 搜索邮件",
+        "createDraft": "创建邮件草稿",
+        "createFilter": "创建过滤器",
+        "createLabel": "创建标签",
         "name": "Gmail",
         "policyReason": "根据组织的要求，Okou 读取这些邮件前需要你允许。",
         "readConversation": "阅读邮件对话",
+        "readDraft": "读取邮件草稿",
         "readEmail": "阅读邮件",
         "reviewRequest": "确认这次 Gmail 请求",
         "searchEmails": "搜索邮件",
-        "sendEmail": "允许 Okou 通过 Gmail 发送这封邮件吗？"
+        "sendEmail": "允许 Okou 通过 Gmail 发送这封邮件吗？",
+        "trashConversation": "将邮件会话移至回收站",
+        "trashEmail": "将邮件移至回收站"
       },
-      "grantScope": "适用于当前工作区中你的所有账号和聊天，包括所有使用该工具名的调用路径。",
-      "grantTitle": "允许 {{slug}} 使用 {{toolName}}？",
+      "grantAnswered": "请求已处理",
+      "grantScope": "此权限适用于你在当前工作区的所有账号和聊天，涵盖所有同名操作。",
+      "grantScopeSummary": "你的所有账号和聊天",
       "loadFailed": "无法加载此请求。",
       "loading": "正在加载请求…",
       "more": "更多操作",
       "multi": "可多选",
       "nextQuestion": "下一题",
       "no": "否",
-      "notifyApproval": "将已保存的同意决定发送到对话",
-      "notifyRefusal": "将已保存的拒绝决定发送到对话",
+      "notifyApproval": "告知 Okou 我已允许",
+      "notifyRefusal": "告知 Okou 我已拒绝",
+      "notifyRefusalFailed": "拒绝已保存，未能通知聊天。",
       "openConversation": "打开对话",
       "previous": "上一题",
       "selectPlaceholder": "请选择一项",
@@ -1933,7 +1956,7 @@
       "sourcePartsHeading_other": "从{{description}}引用了 {{count}} 段内容"
     },
     "fork": {
-      "action": "Fork",
+      "action": "新建分支",
       "description": "以选中内容创建新聊天",
       "from": "分支自「{{title}}」",
       "fromHere": "从这里分支",
@@ -1944,9 +1967,61 @@
       "title": "转发到"
     },
     "gmailAttachment": {
-      "hint": "选择已保存的文件，在聊天框确认后发送。",
-      "pick": "选择文件",
-      "title": "添加 Gmail 附件"
+      "approve": "允许一次并继续",
+      "closed": "该请求已关闭。",
+      "connect": "请连接 {{email}} 的 Gmail。账号将保持连接，仅下一轮运行可读取这些附件，最长 24 小时。",
+      "failed": "暂时无法确认是否已提交。请先查看对话，再决定是否重试。",
+      "review": "Okou 将从 Gmail 下载这些附件，在当前对话中继续处理。私有副本仅供下一轮任务读取，最长 24 小时。",
+      "submitted": "已提交文件，仅本轮可用。",
+      "title": "允许读取 Gmail 附件吗？",
+      "unavailable": "无法获取附件。请核对 Gmail 账号、发件人和文件名，附件总大小不能超过 25 MB。"
+    },
+    "gmailTrigger": {
+      "authorize": "授权并创建",
+      "create": "创建触发器",
+      "created": "已创建 Gmail 触发器",
+      "followup": "Gmail 触发器已创建，请检查是否已启用并继续。",
+      "wrongMailbox": "请用卡片上的 Gmail 邮箱授权后重试。"
+    },
+    "holidayTemplates": {
+      "aurora": {
+        "description": "转动镜子，让光线点亮所有灯笼。",
+        "sample": "做一个给小朋友玩的反射解谜游戏，每点亮一盏灯笼，就出现一只不同的小动物。",
+        "title": "极光魔镜"
+      },
+      "booth": {
+        "description": "给四连拍加上圣诞贴纸，印出复古大头贴。",
+        "sample": "做一个婚礼拍照亭，让宾客拍完照后给新人留言，再下载印有婚礼日期的照片条。",
+        "title": "圣诞拍照亭"
+      },
+      "cards": "制作贺卡",
+      "fill": "填入示例",
+      "fireworks": {
+        "description": "轻点夜空，让照片和心愿随烟花绽放。",
+        "sample": "做一个海港跨年倒计时，零点时让团队合照和大家的新年愿望随烟花一起出现。",
+        "title": "许愿烟花"
+      },
+      "hint": "想把这个网站改成什么样？",
+      "open": "打开此网站",
+      "reference": "参考《{{title}}》制作网站（{{url}}）。",
+      "request": "你的需求",
+      "title": "圣诞创作工厂",
+      "together": {
+        "description": "在雪地写下留言，和朋友一起点亮圣诞树。",
+        "sample": "做一个我和妹妹的雪地乐园。两个人一起长按时，点亮我们小时候住过的小屋。",
+        "title": "一起看雪"
+      },
+      "train": {
+        "description": "把照片和心愿印在开往 2027 的车票上。",
+        "sample": "改成送给好友的生日专列，每一站展示一年的合照，终点打开一封生日信。",
+        "title": "2026 年的末班车"
+      },
+      "tree": {
+        "description": "把照片挂上树，写一封圣诞寄语。",
+        "sample": "做一棵家庭回忆树，挂上十二个月的合照。点开每张照片，都能读到当月的一段故事。",
+        "title": "星光圣诞树"
+      },
+      "tryIt": "试玩"
     },
     "homePage": {
       "getStarted": {
@@ -1985,7 +2060,7 @@
             "notConnected": "未连接",
             "pickerFailed": "连接器加载失败。",
             "pickerLoading": "正在加载连接器…",
-            "title": "连接你常用的工具"
+            "title": "将常用工具连接到 {{assistantName}}"
           },
           "invite": {
             "confirm": "邀请同事",
@@ -1997,8 +2072,8 @@
           "slack": {
             "confirm": "添加到 Slack",
             "description": "把 {{assistantName}} 添加到团队的 Slack 工作区。",
-            "note": "同事可以直接在频道里用 @ 提问，不用先来找你。频道成员都能在同一条讨论串里看到回复。",
-            "title": "在 Slack 里协作"
+            "note": "同事可以直接在频道里提问，在同一条讨论串里查看回复。",
+            "title": "在 Slack 里和 {{assistantName}} 协作"
           },
           "workflow": {
             "description": "把常做的事保存为工作流，团队就能反复使用。比如，你可以设定每天早上自动整理邮件。",
@@ -2057,6 +2132,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "授权并继续",
+      "attachmentsFailed": "无法加载附件。请重试或在 Gmail 中打开邮件。",
       "batch": {
         "bouncedCount_other": "已退信 {{count}} 封",
         "collapseAll": "全部收起",
@@ -2100,11 +2177,22 @@
       "bounceShowLess": "收起",
       "cc": "抄送",
       "closeDetails": "关闭邮件详情",
+      "connectedAccountNotice": "授权后，{{email}} 会与 Okou 保持连接。",
+      "connectForAttachment": "我还看不到「{{filename}}」的内容。可以授权我从 Gmail 读取它吗？",
+      "connectForAttachments": "我还看不到这封邮件有哪些附件。可以授权我去 Gmail 看看吗？",
       "deleted": "这封草稿已删除。",
       "deletedEmail": "已删除的邮件：{{subject}}",
       "details": "邮件详情",
       "email": "邮件",
+      "gmailAttachments": "请在 Gmail 中查看或下载附件。",
+      "gmailRead": "查看授权请求",
+      "gmailReadRequired": "Google 需要你的授权才能显示这封邮件。",
       "gmailTimeout": "Gmail 响应超时。",
+      "gmailTrash": "移入回收站",
+      "gmailTrashDescription": "Google 会在每封 Gmail 草稿移入回收站前单独请求确认。其他选中的草稿将被删除。",
+      "gmailTrashed": "已移入回收站",
+      "gmailTrashUnknown": "请前往 Gmail 核实这封草稿是否已移入回收站。请勿重试。",
+      "loadAttachments": "加载附件",
       "loadFailed": "草稿加载失败",
       "loadingDetails": "正在加载邮件详情",
       "manager": {
@@ -2143,6 +2231,7 @@
         "title": "邮件"
       },
       "needReconnect": "需要重新连接",
+      "noAttachments": "没有附件",
       "noMessage": "（无正文）",
       "noRecipient": "无收件人",
       "noSubject": "（无主题）",
@@ -2206,6 +2295,11 @@
     "permissions": {
       "actionDescription": "{{action}}{{permissionName}}",
       "allow": "允许",
+      "allowConversation": "始终允许访问此会话",
+      "allowEmail": "始终允许访问这封邮件",
+      "allowFile": "始终允许访问此文件",
+      "allowRecipient": "始终允许发给此收件人",
+      "allowTool": "始终允许使用此工具",
       "alreadyAllowed": "已允许",
       "alreadyDenied": "已拒绝",
       "checking": "正在检查权限状态…",
@@ -2220,7 +2314,9 @@
       "expiresInHours_other": "{{count}} 小时后过期",
       "loadFailed": "无法加载权限状态",
       "memberNotFound": "工作区成员不可用。",
+      "once": "仅本次",
       "otherEndpoints": "其他接口",
+      "scope": "授权范围",
       "unknown": "未知权限",
       "updated": "权限已更新",
       "updateFailed": "无法更新权限"
@@ -2316,7 +2412,7 @@
         "minutes": "{{range}} 分钟"
       },
       "expandWorkHistory": "展开工作记录",
-      "fastModelName": "{{model}}快速模式",
+      "fastModelName": "{{model}} · 快速",
       "fastModeOff": "快速模式已关闭",
       "fastModeOn": "快速模式已开启",
       "fastModeWillBeOff": "快速模式将关闭",
@@ -2325,6 +2421,7 @@
       "keepGoing": "继续",
       "keepGoingAt": "继续 · {{timestamp}}",
       "modelChangedTo": "模型已切换为{{model}}",
+      "modelWorkedFor": "{{model}} 用时 {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} 个成果",
       "relatedArtifactCount_other": "{{formattedCount}} 个成果",
       "relatedArtifacts": "相关成果",
@@ -2333,7 +2430,7 @@
       "thinking": {
         "default": "思考中…"
       },
-      "ultrafastModelName": "{{model}} · Ultrafast",
+      "ultrafastModelName": "{{model}} · 极速",
       "viewLogs": "查看运行日志",
       "workedFor": "共工作 {{duration}}",
       "workingFor": "已工作 {{duration}}"
@@ -2397,32 +2494,32 @@
     },
     "subscriptionReset": {
       "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "此重置请求已经兑换。",
+      "alreadyRedeemed": "这次重置请求已处理。",
       "confirm_other": "{{count}} 次重置",
-      "confirmation": "重置会消耗一次重置额度。只有点击重置才会提交请求。",
+      "confirmation": "重置用量会消耗 1 次重置额度。点击按钮后才会提交请求。",
       "confirmUnknown": "— 次重置",
       "credits_other": "剩余重置次数：{{count}}",
       "creditsUnknown": "剩余重置次数：未知",
       "error": "无法确认重置结果。",
-      "expiresAt": "重置次数到期：{{time}}",
+      "expiresAt": "重置额度将于 {{time}} 到期",
       "loadFailed": "无法读取订阅用量。",
       "loading": "正在读取订阅…",
       "noCredit": "没有可用的重置次数。",
-      "nothingToReset": "没有需要重置的已耗尽用量窗口。",
+      "nothingToReset": "用量还没达到上限，暂时无需重置。",
       "reconnect": "请在「设置 > 模型」中重新连接此订阅。",
       "reset": "用量已成功重置。",
       "resetting": "正在重置…",
-      "title": "Reset card",
+      "title": "重置订阅用量",
       "unavailable": "当前工作区无法访问此订阅。",
       "unknown": "未知",
-      "unsupported": "不支持手动重置；用量将自然恢复。"
+      "unsupported": "可用额度会自动恢复，不支持手动重置。"
     },
     "taskChips": {
       "colorPlay": "随心换色",
       "inMotion": "流动光影",
       "motionBadge": "动态",
-      "presentationTemplates": "演示文稿模板",
-      "removeTask": "移除{{task}}",
+      "presentationTemplates": "演示稿模板",
+      "removeTask": "移除「{{task}}」",
       "shelf": {
         "document": "文档模板",
         "image": "图片风格",
@@ -2433,15 +2530,15 @@
       "signatureStyles": "风格精选",
       "tasks": {
         "document": "文档",
-        "image": "图片",
-        "presentation": "演示文稿",
-        "visualization": "可视化",
+        "image": "图片生成",
+        "presentation": "演示稿",
+        "visualization": "图表",
         "website": "网站",
         "workflow": "工作流"
       },
       "visualization": {
         "allCharts": "全部图表",
-        "back": "返回可视化选项",
+        "back": "返回图表选项",
         "categories": {
           "all": "全部",
           "comparison": "对比",
@@ -2522,7 +2619,7 @@
         "chooseCharts": "选择图表",
         "chooseOne": "选一项",
         "close": "关闭",
-        "description": "只有你有偏好时再选。",
+        "description": "可按需选择。",
         "done": "完成",
         "featuredCharts": {
           "bar": "柱状图",
@@ -2530,8 +2627,8 @@
           "line": "折线图",
           "scatter": "散点图"
         },
-        "libraryHint": "在你选择之前，不会使用任何图表。",
-        "libraryResult": "显示 {{visible}}/{{total}} 种图表类型 · 只是偏好，不是硬性要求",
+        "libraryHint": "默认不选中任何图表。",
+        "libraryResult": "显示 {{visible}}/{{total}} 种图表 · 所选图表仅供参考",
         "messageCharts": "图表",
         "methodHint": "至少选一项 · 可自由组合",
         "methods": {
@@ -2544,16 +2641,16 @@
         "noCharts": "没有匹配的图表",
         "outputFormat": "输出格式",
         "outputs": {
-          "presentation": "演示文稿",
+          "presentation": "演示稿",
           "report": "报告",
           "spreadsheet": "电子表格",
           "website": "网站"
         },
-        "panelLabel": "可视化选项",
-        "preferredCharts": "偏好的图表",
+        "panelLabel": "图表选项",
+        "preferredCharts": "首选图表",
         "recommendedForData": "匹配你的数据",
         "recommendedFrom": "根据 {{filename}} 推荐",
-        "searchCharts": "搜索 62 种图表类型",
+        "searchCharts": "搜索图表",
         "selectedCount_one": "已选 {{count}} 项",
         "selectedCount_other": "已选 {{count}} 项",
         "summary": "{{output}} · 方式 {{methodCount}} · 图表 {{chartCount}}",
@@ -2572,7 +2669,7 @@
             "description": "给收到的邮件分类，并准备好回复草稿供你确认。",
             "prompt": "帮我按紧急程度整理 Gmail 里收到的邮件，并为需要回复的邮件准备草稿。回复由我自己确认后发送。开启之前，帮我确定收件箱范围和分类规则。",
             "templateTitle": "整理 Gmail 并起草回复",
-            "title": "让重要邮件不卡住"
+            "title": "优先处理重要邮件"
           },
           "invoices": {
             "description": "把打了标签的发票邮件归档到 Drive，并留下清晰记录。",
@@ -2583,8 +2680,8 @@
           "meetings": {
             "description": "提前了解你要见的人、他们的背景，以及该问什么。",
             "prompt": "帮我为接下来的外部会议做准备。调研我要见的人和公司，附上来源链接，并给出有价值的交流话题。帮我选择要包含的日历和会议，以及每份简报的发送时间。",
-            "templateTitle": "调研你的日历会议",
-            "title": "带着准备走进会议"
+            "templateTitle": "为日历中的会议做准备",
+            "title": "准备外部会议"
           },
           "metrics": {
             "description": "访客、注册和激活，汇成每天一份好读的快照。",
@@ -2604,14 +2701,14 @@
           },
           "reply": {
             "description": "盯住一个对话，回复一到就告诉你要点和下一步。",
-            "prompt": "帮我盯住一个 Gmail 对话，等我在等的那个人回复。每有一封新回复就提醒我一次，总结要点和下一步，必要时准备一封跟进草稿。回复由我自己发送。帮我选择要盯的对话，以及提醒的接收位置。",
-            "title": "不错过你在等的那封回复"
+            "prompt": "请跟踪 Gmail 中的一个邮件会话。指定联系人每次发来新回复时，只提醒我一次，概括要点和下一步行动。需要跟进时，请准备一份草稿，由我自己发送。先和我确认要跟踪哪个会话，以及在哪里接收提醒。",
+            "title": "新回复到达时提醒我"
           },
           "weekly": {
             "description": "已完成的工作、待定的决定，以及下周的优先事项。",
-            "prompt": "帮我生成每周工作小结，包含完成的成果、待定的决定、跟进事项和接下来的承诺。使用我选择的工作数据源，整理成简洁的 Slack 更新。帮我选择数据源、每周发送时间和接收位置。",
+            "prompt": "请根据我选定的工作资料，整理一份简短的 Slack 周报，列出本周成果、待定事项、需要跟进的工作和接下来的安排。先和我确认资料来源、每周发送的时间和接收位置。",
             "templateTitle": "个人周报",
-            "title": "清清爽爽收尾一周"
+            "title": "回顾本周工作"
           }
         }
       }
@@ -2651,7 +2748,7 @@
         "brandGuides": "品牌指南",
         "illustration": "插画",
         "poster": "海报",
-        "presentation": "演示文稿",
+        "presentation": "演示稿",
         "productMaterial": "产品与材质",
         "social": "社媒",
         "technical": "3D 与技术",
@@ -2798,6 +2895,10 @@
       "categoryLabel": "网站用途",
       "empty": "没有找到匹配的示例",
       "items": {
+        "beauty-mistgallery": {
+          "prompt": "帮我做一个彩妆系列互动展厅，用不同主题的房间展示色号灵感和产品细节。",
+          "title": "彩妆系列展"
+        },
         "beauty-riot": {
           "prompt": "帮我做一个独立时装品牌网站，展示当季系列和品牌故事，让顾客购买限量单品。",
           "title": "独立时装品牌"
@@ -2818,9 +2919,25 @@
           "prompt": "帮我做一个气泡饮料品牌网站，展示三种口味，让顾客选择箱装规格并订阅定期配送。",
           "title": "气泡饮料商店"
         },
+        "consumer-limelight": {
+          "prompt": "为我的气泡饮品做一个新品发布页，用可旋转的 3D 罐身展示各款口味和配料。",
+          "title": "气泡饮品发布"
+        },
+        "creative-driftwall": {
+          "prompt": "给摄影经纪公司做一个网站，用错落滚动的照片墙展示签约摄影师和精选商业作品。",
+          "title": "摄影经纪公司"
+        },
         "creative-orbit": {
           "prompt": "帮我做一个创意工作室作品集网站，用可互动的项目地球展示作品，附详细案例，让客户方便地发起合作。",
           "title": "创意工作室作品集"
+        },
+        "creative-tearline": {
+          "prompt": "帮我的设计工作室做一个网站，放上能随滚动放大的作品墙、创意流程和服务套餐。",
+          "title": "品牌设计工作室"
+        },
+        "creator-posterfield": {
+          "prompt": "给我的访谈播客做个网站，听众可以拖动单集海报、查看嘉宾介绍、直接收听节目。",
+          "title": "播客档案馆"
         },
         "creator-signature": {
           "prompt": "帮我做一个领导力教练网站，介绍教练理念和一对一项目，让访客预约初次通话。",
@@ -2830,13 +2947,29 @@
           "prompt": "帮我做一个互动科学博物馆网站，介绍展览，让观众按时段预约门票。",
           "title": "博物馆门票预约"
         },
+        "culture-stillwater": {
+          "prompt": "把我的绘画作品做成可以漫步参观的 3D 展览，附上作品解读和图文索引。",
+          "title": "线上艺术展"
+        },
+        "culture-understory": {
+          "prompt": "把我们公益组织的年度报告做成滚动故事，用照片、社区访谈和关键数据呈现成果。",
+          "title": "社区影响力报告"
+        },
         "dot-matrix": {
           "prompt": "帮我做一个品牌工作室网站，介绍品牌策略和设计服务，让潜在客户预约咨询。",
           "title": "品牌工作室咨询"
         },
+        "events-bigtop": {
+          "prompt": "帮我做一个音乐节网站，包含互动舞台、演出阵容、每日时间表和票种选择。",
+          "title": "音乐节购票"
+        },
         "events-cobalt": {
           "prompt": "帮我做一个商业大会网站，介绍讲者，让参会者规划日程、比较票种并在线报名。",
           "title": "大会报名"
+        },
+        "events-frieze": {
+          "prompt": "为这次团队旅行做一张有趣的邀请函，放上当地特色插画、每日行程和行李清单。",
+          "title": "团队旅行邀请函"
         },
         "frame-stack": {
           "prompt": "帮我做一个产品网站，逐步介绍核心功能，并引导访客免费试用。",
@@ -2858,6 +2991,10 @@
           "prompt": "帮我做一个精品牙科诊所网站，讲清诊疗理念，介绍治疗项目和医生，让患者在线申请预约。",
           "title": "精品牙科诊所"
         },
+        "health-nimbus": {
+          "prompt": "给我的牙科诊所做一个网站，支持昼夜场景切换，介绍诊疗项目并提供咨询预约。",
+          "title": "牙科诊所预约"
+        },
         "hotel-cumulus": {
           "prompt": "帮我做一个湖边家庭度假屋网站，介绍房间和主人，让客人直接预订入住。",
           "title": "度假屋预订"
@@ -2866,9 +3003,17 @@
           "prompt": "帮我做一个根特的设计公寓网站，房东亲自打理六套公寓，介绍房间和房东，让客人直接申请预订。",
           "title": "设计公寓预订"
         },
+        "professional-casefile": {
+          "prompt": "帮我们的税务律所做一个官网，介绍业务领域、律师团队和精选专业文章。",
+          "title": "税务律师事务所"
+        },
         "professional-halftone": {
           "prompt": "帮我做一个战略咨询公司网站，用一篇互动长文讲观点，介绍合伙人，让客户预约首次咨询。",
           "title": "战略咨询公司"
+        },
+        "professional-tessera": {
+          "prompt": "给运营咨询公司做一个网站，用办公室动画讲解业务，提供经营自测和咨询表单。",
+          "title": "运营咨询"
         },
         "realestate-axon": {
           "prompt": "帮我做一个滨水公寓楼盘网站，让购房者逐层查看楼栋、对比在售房源并预约看房。",
@@ -2877,6 +3022,10 @@
         "restaurant-roundel": {
           "prompt": "帮我做一个社区家庭餐厅网站，展示每日特价菜，让客人订位和点外带。",
           "title": "餐厅订位"
+        },
+        "restaurant-stacker": {
+          "prompt": "给我的贝果店做个网站，用 3D 动画展示贝果的制作过程，附上招牌口味、营业时间和取餐说明。",
+          "title": "贝果店"
         },
         "saas-glassline": {
           "prompt": "帮我做一个面向小团队的 AI 会议助手网站，展示录音、转写和总结会议的过程，引导访客开始试用或预约演示。",
@@ -2980,8 +3129,7 @@
       "connected": "已连接",
       "disconnectAccount": "断开账号连接",
       "disconnectDescription": "断开后，原先使用此账号的对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
-      "disconnectDescriptionWithCount": "断开后，原先使用此账号的 {{value}} 个对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
-      "disconnectDescriptionWithCount_other": "",
+      "disconnectDescriptionWithCount_other": "断开后，原先使用此账号的 {{count}} 个对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
       "disconnectTitle": "断开{{account}}的连接？",
       "fallbackByMethod": {
         "api": "API 密钥",
@@ -3034,7 +3182,7 @@
       "uninstalling": "正在卸载…"
     },
     "authorizationWindow": {
-      "description": "身份已验证。{{connector}} 会在新窗口打开，登录并完成授权即可。",
+      "description": "{{connector}} 会在新窗口打开，登录并完成授权即可。",
       "open": "打开 {{connector}}",
       "titleConnect": "继续连接 {{connector}}",
       "titleReconnect": "继续重新连接 {{connector}}"
@@ -3700,11 +3848,7 @@
         "uninstallTitle": "卸载{{provider}}机器人？"
       },
       "lark": {
-        "guideReference": "截图以飞书后台为参考。请在 Lark 开发者后台按这些步骤操作。",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "请允许弹出窗口以连接 Lark 账号。"
-        }
+        "guideReference": "截图以飞书后台为参考。请在 Lark 开发者后台按这些步骤操作。"
       },
       "telegram": {
         "loadError": "无法加载 Telegram 设置。",
@@ -4374,12 +4518,12 @@
         "industry": "选择你的领域",
         "ready": "你的第一个任务",
         "skills": "导入你的技能",
-        "sources": "连接你的工作"
+        "sources": "连接常用工具"
       },
       "experience": {
-        "copy": "直接使用 Okou 开始，或连接你已有的 Codex、Claude Code 订阅。",
-        "no": "使用 Okou 开始",
-        "noCopy": "让 Okou 帮你开始第一个任务。",
+        "copy": "你可以直接使用 Okou，也可以连接已有的 Codex 或 Claude Code 订阅。",
+        "no": "直接使用 Okou",
+        "noCopy": "让 Okou 帮你完成第一个任务。",
         "title": "你想怎样开始使用 Okou？",
         "trust": "连接订阅后，任务会使用该订阅的额度，而非 Okou 积分。可以稍后连接，原订阅的用量限制仍然适用。"
       },
@@ -4441,7 +4585,7 @@
         }
       },
       "industry": {
-        "copy": "告诉我们你从事什么工作，Okou 会推荐一件适合你先尝试的任务。",
+        "copy": "告诉我们你平时做什么，Okou 会根据你的工作推荐第一个任务。",
         "title": "你主要做哪类工作？"
       },
       "mobile": {
@@ -4454,14 +4598,14 @@
         "industryCopy": "我们会推荐适合你的首个任务。",
         "industryTitle": "选择你的工作领域",
         "instructions": "操作说明",
-        "newCopy": "帮你开始第一个任务。",
-        "newTitle": "从 Okou 开始",
+        "newCopy": "让 Okou 帮你完成第一个任务。",
+        "newTitle": "直接使用 Okou",
         "pasteIntoProvider": "粘贴到 {{provider}} 并发送。",
         "permissionsLabel": "权限与隐私",
         "planCopy": "用现有订阅运行任务。",
         "promptTitle": "你想完成什么？",
         "readyTitle": "开始你的第一个任务",
-        "skillsCopy": "在 {{provider}} 中有保存的技能？可以从电脑导入，也可以稍后再做。",
+        "skillsCopy": "你可以从电脑导入保存在 {{provider}} 里的技能，也可以稍后再导入。",
         "skillsTitle": "导入你的技能",
         "sourcesCopy": "先连接一个工具，也可以跳过，稍后再连接。",
         "startTask": "开始任务"
@@ -4625,10 +4769,21 @@
         "title": "选择结果格式（可选）",
         "tooLong": "请缩短任务内容，以选择其他产出形式。"
       },
+      "passkey": {
+        "added": "已添加通行密钥",
+        "addedCopy": "下次需要验证身份时，就可以用通行密钥了。",
+        "copy": "管理员要求你在授予访问权限等敏感操作前验证身份。设置通行密钥后，你可以用面容 ID、指纹或设备 PIN 码完成验证。",
+        "error": "未能设置通行密钥。请重试或选择“稍后再说”。",
+        "later": "稍后再说",
+        "mobileCopy": "管理员要求你在敏感操作前验证身份。设置通行密钥后，你可以用面容 ID、指纹或 PIN 码验证。",
+        "privacy": "你的生物识别数据只保存在设备上。",
+        "setup": "设置通行密钥",
+        "title": "使用通行密钥验证身份"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} 个字符（含输出指令）",
         "connectorsDescription": "连接应用，让 Okou 更了解你的工作。",
-        "connectorsTitle": "连接你的工作工具",
+        "connectorsTitle": "连接常用工具",
         "fileTooLarge": "{{filename}} 超过 10 MB 上限。粘贴的文本仍保留在提示词中。",
         "intro": "连接应用，让结果更贴合需求，并选择输出格式。",
         "tooLong": "请缩短提示词或取消选择输出格式后继续。输出指令也计入字符数上限。",
@@ -4637,20 +4792,20 @@
       },
       "skills": {
         "copied": "已复制",
-        "copy": "如果你在 {{provider}} 中保存过技能，可以导入，让 Okou 沿用你的工作方式。也可以跳过，稍后再导入。",
+        "copy": "把保存在 {{provider}} 里的技能导入 Okou，就能沿用你熟悉的工作方式。你也可以跳过这一步，稍后再导入。",
         "copyError": "无法复制提示词。",
         "copyPrompt": "复制提示词",
         "guide": {
           "claudeCode": {
             "openApp": "打开 Claude 应用，切换到 {{control}} 标签页",
             "openAppNote": "Code 在你的电脑上运行，所以能读取你的技能文件夹。",
-            "stayLocal": "保持会话为 {{control}}",
-            "stayLocalNote": "Chat 和云端会话看不到你电脑上的文件。"
+            "stayLocal": "确认会话模式为 {{control}}",
+            "stayLocalNote": "使用 Chat 或云端会话时，Claude 无法读取你电脑上的文件。"
           },
           "codex": {
-            "keepOpen": "保持打开，直到技能出现在下方",
+            "keepOpen": "技能出现在下方之前，请不要关闭 Codex",
             "openApp": "打开 Codex 应用，点击 {{control}}",
-            "openAppNote": "请使用你电脑上的应用，这样它才能读取你的技能文件夹。"
+            "openAppNote": "请使用 Codex 桌面应用，以便读取电脑上的技能文件夹。"
           },
           "controls": {
             "codeTab": "Code",
@@ -4670,20 +4825,20 @@
           }
         },
         "hideFullPrompt": "收起完整提示词",
-        "importedCopy": "已导入为 Okou 工作流。",
-        "importedCount_other": "已导入 {{count}} 个 · 继续等待",
+        "importedCopy": "已保存为 Okou 工作流。",
+        "importedCount_other": "已导入 {{count}} 个技能 · 等待后续导入",
         "importedLabel": "已导入的技能",
-        "importedTitle": "你的工作流已就绪",
+        "importedTitle": "技能已导入 Okou",
         "loadingResults": "正在加载已导入的技能…",
-        "preparing": "正在打开导入会话…",
-        "promptCopy": "它会读取你本机上的技能，并写入 Okou。",
+        "preparing": "正在准备导入…",
+        "promptCopy": "运行后，应用会读取电脑上的技能并将其导入 Okou。",
         "promptLabel": "技能导入提示词",
-        "promptTitle": "在{{provider}}中运行",
+        "promptTitle": "在 {{provider}} 中运行这段提示词",
         "resultsError": "无法加载已导入的技能。",
         "showFullPrompt": "查看完整提示词",
-        "startError": "无法打开导入会话。",
-        "title": "把你已有的技能导入 Okou",
-        "waiting": "导入的技能会在到达后显示在这里。"
+        "startError": "无法开始导入。",
+        "title": "将已有技能导入 Okou",
+        "waiting": "导入的技能会逐一显示在这里。"
       },
       "slack": {
         "add": "添加到 Slack",
@@ -4698,16 +4853,16 @@
         "otherTelegram": "Telegram"
       },
       "sources": {
-        "copy": "连接一个日常工具，让第一个任务贴近你的实际工作；也可以跳过，稍后再连接。",
-        "permissions": "Okou 会用少量信息推荐你的第一个任务。你决定 Okou 可以访问什么，以及授权多久。",
+        "copy": "连接一个常用工具，Okou 就能根据你的日常工作推荐第一个任务。你也可以跳过这一步，稍后再连接。",
+        "permissions": "Okou 会用少量信息推荐你的第一个任务。开启建议后，同一份信息还可用于生成一张「为你推荐」卡片。你决定 Okou 能访问什么、授权多久。",
         "securityLink": "了解 Okou 如何保护你的数据",
         "skipDialog": {
-          "connect": "继续连接",
-          "description": "你现在就可以开始一个任务。需要 Okou 使用邮件、文档或数据时，再连接相应工具。",
-          "skip": "仍然跳过",
-          "title": "先不连接工具，继续开始？"
+          "connect": "返回选择工具",
+          "description": "暂时不连接工具也能开始任务。等需要 Okou 处理邮件、文档或其他数据时，再连接相应的工具。",
+          "skip": "暂时跳过",
+          "title": "先不连接工具，直接开始吗？"
         },
-        "title": "连接一个工作工具"
+        "title": "连接常用工具"
       },
       "startingPrompt": {
         "exact": {
@@ -5054,53 +5209,53 @@
   "projects": {
     "back": "返回",
     "clearLocalFolder": "清除文件夹",
-    "close": "Close",
+    "close": "关闭",
     "collapse": "收起",
     "confirmDeleteThreads": "永久删除",
-    "create": "创建 Project",
+    "create": "创建项目",
     "createAction": "创建项目",
     "delete": "删除",
-    "deleteChoiceDescription": "可以只删除 Project 并保留对话，也可以同时删除其中的对话。",
-    "deleteProjectAndThreads_other": "删除 Project 和 {{count}} 个对话",
-    "deleteProjectOnly": "仅删除 Project",
-    "deleteThreadsDescription_other": "永久删除此 Project 和 {{count}} 个对话，包括归档对话及其历史记录。正在运行的任务会停止，关联的自动化会暂停。此操作无法撤销。",
-    "deleteThreadsError": "删除已停止。部分对话可能已被永久删除，请检查 Project 和剩余对话后再继续。",
-    "deleteThreadsTitle": "删除 Project 及其中的对话？",
-    "deleteTitle": "删除 Project？",
+    "deleteChoiceDescription": "可以只删除项目并保留对话，也可以同时删除其中的对话。",
+    "deleteProjectAndThreads_other": "删除项目和 {{count}} 个对话",
+    "deleteProjectOnly": "仅删除项目",
+    "deleteThreadsDescription_other": "永久删除此项目和 {{count}} 个对话，包括归档对话及其历史记录。正在运行的任务会停止，关联的自动化会暂停。此操作无法撤销。",
+    "deleteThreadsError": "删除已停止。部分对话可能已被永久删除，请检查项目和剩余对话后再继续。",
+    "deleteThreadsTitle": "删除项目及其中的对话？",
+    "deleteTitle": "删除项目？",
     "deletingThreads": "正在删除…",
     "description": "将相关聊天归入同一项目。",
     "empty": "暂无聊天",
     "expand": "展开",
-    "fromChat": "从此聊天创建 Project",
+    "fromChat": "从当前聊天创建项目",
     "hidePath": "隐藏路径",
     "localFolder": "本地文件夹（可选）",
-    "move": "移至 Project",
+    "move": "移至项目",
     "moveError": "无法移动聊天",
     "moveTitle": "移动聊天",
     "moveTo": "移至 {{name}}",
-    "name": "Project 名称",
+    "name": "项目名称",
     "new": "新建项目",
     "noMatches": "未找到匹配的项目",
     "noProject": "不关联项目",
     "openHome": "在 {{name}} 中新建聊天",
-    "options": "Options for {{name}}",
-    "project": "Project",
-    "projects": "Projects",
-    "remove": "移出 Project",
+    "options": "「{{name}}」的选项",
+    "project": "项目",
+    "projects": "项目",
+    "remove": "移出项目",
     "rename": "重命名",
-    "renameProject": "重命名 Project",
+    "renameProject": "重命名项目",
     "save": "保存",
-    "saveError": "无法保存 Project",
+    "saveError": "无法保存项目",
     "saving": "正在保存…",
-    "search": "Search projects…",
+    "search": "搜索项目…",
     "searchLocation": "搜索项目、设备或目录",
     "selectFolder": "选择文件夹",
     "selectNamedFolder": "选择“{{name}}”",
     "selectProject": "选择项目",
     "showPath": "显示完整路径",
-    "threadsChanged": "此 Project 中的对话已发生变化，请检查更新后的列表并再次确认。",
-    "toggle": "Show or hide chats in {{name}}",
-    "unavailable": "Project 不可用",
+    "threadsChanged": "此项目中的对话已发生变化，请检查更新后的列表并再次确认。",
+    "toggle": "展开或收起「{{name}}」中的聊天",
+    "unavailable": "项目不可用",
     "untitledThread": "未命名对话"
   },
   "queue": {
@@ -5141,11 +5296,10 @@
     "bannerTitle": "如何使用远程访问"
   },
   "remoteControlSetup": {
-    "computerUse": "Computer use",
+    "computerUse": "电脑操作",
     "resourceUnavailable": "此配置已不可用，或你没有访问权限。"
   },
   "remoteDesktop": {
-    "automatic": "自动",
     "browserRelay": "浏览器主中继",
     "clipCopy": "从远端复制",
     "clipDisconnected": "剪贴板连接已断开",
@@ -5185,7 +5339,7 @@
     "resolutionFailed": "无法以所选分辨率连接桌面。",
     "resolutionHint": "切换分辨率上限会重新连接桌面。",
     "retry": "重新连接",
-    "retryAutomatic": "使用自动分辨率重新连接",
+    "retry1080p": "以 1080p 重新连接",
     "sent": "已发送",
     "stats": "连接统计",
     "title": "桌面",
@@ -5206,6 +5360,7 @@
     "agentAccess": "Agent 访问权限",
     "allowDuration": "允许 {{duration}}",
     "alwaysAllowed": "始终允许",
+    "androidPhone": "Android 手机",
     "applyProfiles": "应用选择",
     "approval": "远程设备访问",
     "approvalReason": "访问原因",
@@ -5284,7 +5439,7 @@
     "updating": "正在升级…",
     "usage": {
       "browser": "浏览器",
-      "computer": "Computer",
+      "computer": "电脑",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "direct": "直连",
@@ -5373,10 +5528,12 @@
         "lowUsage": "订阅用量：剩余额度低于 20%",
         "modelWeeklyLimit": "{{model}} 每周额度",
         "resetTimeUnavailable": "重置时间不可用",
+        "updated": "更新于 {{date}}",
         "usage": "{{provider}}用量",
         "usageRemaining": "{{provider}}{{window}}剩余用量",
         "usageUnavailable": "暂无用量数据",
-        "weeklyLimit": "每周额度"
+        "weeklyLimit": "每周额度",
+        "weeklyUsageUnavailable": "暂无周额度数据"
       },
       "switchAccount": "切换账号",
       "userFallback": "用户"
@@ -5582,6 +5739,12 @@
         "codexGroup": "你的 ChatGPT 套餐",
         "codexPlans": "Plus、Pro 或 Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "账号",
+          "plan": "套餐",
+          "remaining": "剩余额度",
+          "resets": "重置次数"
+        },
         "connect": "连接",
         "connectAccount": "连接账号",
         "creditsBalance": "{{value}} {{provider}} 积分",
@@ -5639,7 +5802,7 @@
         "pro": "Pro",
         "speed": "速度",
         "standard": "标准",
-        "ultrafast": "Ultrafast",
+        "ultrafast": "极速",
         "ultrafastUsage": "会消耗更多 Codex 额度。"
       },
       "reset": {
@@ -5677,8 +5840,14 @@
       "description": "这些工具会消耗内置积分，Okou 在执行任务时会按需自动使用。关闭后，Okou 在执行过程中就不会再使用该工具。",
       "disabledForCreation": "{{tool}}已在你的内置工具设置中关闭。",
       "imageModel": {
+        "flux": "产品摄影、材质细节与商业视觉",
+        "gptImage": "复杂构图、精细排版与指令还原",
         "label": "模型",
-        "saveError": "图片模型没有保存成功。"
+        "nanoBanana": "日常创作、多图参考与局部修改",
+        "qwen": "中文文字、海报与图文设计",
+        "recraft": "生成可编辑的 SVG 图标和矢量插画",
+        "saveError": "图片模型没有保存成功。",
+        "seedream": "写实人像、自然光影与生活摄影"
       },
       "loadError": "无法加载你的工具设置。",
       "loading": "正在加载你的工具设置…",
@@ -6046,6 +6215,9 @@
         "invitationSent": "邀请已发送至{{email}}",
         "invitationUnavailable": "此邀请已失效。",
         "left": "你已退出该工作区",
+        "logoDecodeFailed": "无法解析图片，请检查图片是否损坏。",
+        "logoRejected": "图片上传失败，请更换图片后重试。",
+        "logoUnsupportedType": "不支持该图片格式，请使用 PNG、JPEG、GIF 或 WebP。",
         "memberRemoved": "已移除{{email}}",
         "membershipRequestAccepted": "已通过加入申请",
         "membershipRequestRejected": "已拒绝加入申请",
@@ -6483,8 +6655,11 @@
         "addMessageTitle": "添加 Gmail 自动化",
         "allInboundMessages": "所有收到的邮件",
         "anyMessageRule": "当收到任意 Gmail 邮件时",
+        "authorize": "授权并继续",
         "conditionField": "条件 {{number}} 的字段",
         "conditionOperator": "条件 {{number}} 的运算符",
+        "confirmMailbox": "用这个邮箱启用",
+        "connect": "我还看不到这个邮箱里的邮件。授权后，我就能帮你留意符合条件的邮件了。邮箱会与 Okou 保持连接。",
         "editLabel": "编辑标签",
         "editMatch": "编辑匹配条件",
         "enterValue": "输入一个值",
@@ -6502,6 +6677,7 @@
         "labelNotFound": "当前绑定的 Gmail 账户中找不到该标签，请检查标签名称和账户。",
         "labelPlaceholder": "客服",
         "labelSummary": "标签{{label}}",
+        "mailbox": "你想让我留意哪个邮箱？",
         "messageMatchesRule": "当 Gmail 邮件匹配{{summary}}时",
         "newMessageDescription": "由匹配的邮件触发此工作流。",
         "newMessageTitle": "Gmail 新邮件",
@@ -6511,6 +6687,7 @@
           "doesNotContain": "不包含",
           "is": "等于"
         },
+        "reconnect": "请重新授权这个 Gmail 邮箱，我才能继续留意符合条件的邮件。",
         "removeCondition": "移除条件 {{number}}",
         "saveLabel": "保存标签",
         "saveMatch": "保存匹配条件",
@@ -6521,6 +6698,7 @@
           "doesNotContainAny": "{{field}}不包含{{value}}中的任何一项",
           "threadId": "会话 ID 为{{value}}"
         },
+        "unavailable": "我暂时无法查看这个邮箱，请检查 Gmail 连接后重试。",
         "updateLabelAria": "更新 Gmail 标签自动化",
         "updateMessageAria": "更新 Gmail 新邮件自动化"
       },
@@ -6621,11 +6799,21 @@
         "frequencyScheduleTitle": "定时运行",
         "hour": "小时",
         "last": "上次",
+        "lastTrigger": "上次触发",
         "minute": "分钟",
         "next": "下次",
         "noRunsYet": "尚未运行过",
         "noUpcomingRun": "没有计划中的运行",
         "onceOn": "仅在{{date}} {{time}}运行一次",
+        "outcome": {
+          "cancelled": "已取消",
+          "completed": "已完成",
+          "failed": "运行失败",
+          "insufficientCredits": "额度不足，未启动",
+          "queued": "排队中",
+          "rejected": "未启动",
+          "running": "运行中"
+        },
         "repeatEvery": "每{{interval}}",
         "repeats": "重复",
         "runAt": "运行时间",
@@ -6800,7 +6988,7 @@
     },
     "skillImport": {
       "action": "导入技能",
-      "description": "在你的技能所在的地方运行这段提示词。每个技能都会成为一个私有工作流。",
+      "description": "在保存技能的应用中运行这段提示词。每个技能都会在 Okou 中保存为一个私有工作流。",
       "emptyAction": "从 Claude Code 或 Codex 导入",
       "providerLabel": "导入来源",
       "source": {

@@ -15,7 +15,6 @@ import ai.okou.android.chat.sidebarRow
 import ai.okou.android.chat.sidebarRowColors
 import ai.okou.android.chat.sidebarRowLine
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.components.actions.OkouFloatingControlDefaults
 import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
 import ai.okou.android.designsystem.components.actions.OkouFloatingSurface
 import ai.okou.android.designsystem.components.identity.OkouProfileAvatar
@@ -28,7 +27,6 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,8 +36,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -93,13 +89,12 @@ internal fun CatalogSidebar() {
                 Modifier.sidebarGround(),
                 enabled = true,
                 onClick = {},
+                onLongClick = null,
                 leading = {
                     OkouProfileAvatar(
                         "T",
                         OkouControl.minimumTarget,
-                        Modifier.clip(CircleShape)
-                            .clickable(role = Role.Button) {}
-                            .border(OkouFloatingControlDefaults.edge, CircleShape),
+                        Modifier.clip(CircleShape).clickable(role = Role.Button) {},
                     )
                 },
                 trailing = {
@@ -150,33 +145,25 @@ private fun SidebarHeaderSample() {
                     OkouControl.minimumTarget,
                 )
             }
-            DropdownMenu(
+            WorkspaceMenu(
                 expanded = switcherOpen,
-                onDismissRequest = { switcherOpen = false },
-                border = OkouFloatingControlDefaults.edge,
-            ) {
-                for (choice in CatalogWorkspaces) {
-                    DropdownMenuItem(
-                        text = { Text(choice.name) },
-                        onClick = {
+                items =
+                    CatalogWorkspaces.map { choice ->
+                        WorkspaceMenuItem(
+                            choice.name,
+                            selected = choice == workspace,
+                            key = choice.id,
+                            leading = {
+                                WorkspaceLogo(choice.id, choice.name, null, OkouAvatarSize.menu)
+                            },
+                        ) {
                             workspace = choice
                             switcherOpen = false
-                        },
-                        leadingIcon = {
-                            WorkspaceLogo(choice.id, choice.name, null, OkouAvatarSize.menu)
-                        },
-                        trailingIcon = {
-                            if (choice == workspace) {
-                                Icon(
-                                    painterResource(UiR.drawable.okou_ic_check),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(OkouIconSize.standard),
-                                )
-                            }
-                        },
-                    )
-                }
-            }
+                        }
+                    },
+                close = { switcherOpen = false },
+                alignment = Alignment.Start,
+            )
         }
         Box {
             OkouFloatingSurface(

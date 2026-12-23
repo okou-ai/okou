@@ -3,7 +3,7 @@ import { command } from "ccstate";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
-import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
+import { publishAgentSuggestionsChangedSafely$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
   standalonePreference$,
@@ -44,7 +44,7 @@ const preferenceRoute$ = command(
         signal,
       );
       if (withFeed) {
-        await publishAgentSuggestionsChangedSafely(owner);
+        await set(publishAgentSuggestionsChangedSafely$, owner);
       }
     }
     return {
@@ -63,11 +63,11 @@ const update$ = command(async ({ set }, signal: AbortSignal) => {
 const readAuth = {
   accept: ["session", "agent"],
   requireOrganization: true,
-  requiredCapability: "suggestion:read",
+  agentAccess: true,
 } as const;
 const writeAuth = {
   ...readAuth,
-  requiredCapability: "suggestion:write",
+  agentAccess: true,
 } as const;
 export const proactiveSuggestionsRoutes: readonly RouteEntry[] = [
   {

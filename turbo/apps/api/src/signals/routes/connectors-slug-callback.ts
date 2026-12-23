@@ -1,10 +1,10 @@
+import { requestIO } from "../context/request-io";
 import { connectorSlugCallbackIosTransforms } from "@okouai/api-contracts/client-transforms/connector-slug-callback";
 import {
   connectorCallbackResultUrl,
   connectorNativeDirectCallbackUrl,
 } from "../services/connector-native-return";
-import { waitUntil } from "../context/wait-until";
-import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
+import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import { command } from "ccstate";
 import {
   connectorCatalog,
@@ -33,7 +33,8 @@ import { oauthFailureDiagnostics } from "@okouai/connectors/auth-providers/oauth
 import { setResHeader$ } from "../context/hono";
 import { pathParamsOf, queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
+import { connectorOAuthSettings } from "../../lib/connector-oauth-settings";
 import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import {
@@ -42,7 +43,7 @@ import {
   type StoredBuiltinOAuthState,
 } from "../services/connector-oauth-state.service";
 import { recordConnectorOAuthCompletion$ } from "../services/connector-oauth-completion.service";
-import { publishBuiltinConnectorInvalidationAfterCommit } from "../services/connector-client-invalidation.service";
+import { publishBuiltinConnectorInvalidationAfterCommit$ } from "../services/connector-client-invalidation.service";
 import {
   connectorActionResolverForSnapshot,
   type ConnectorActionResolver,
@@ -197,6 +198,7 @@ async function exchangeTokenForConnector(args: {
   }
 
   return await exchangeConnectorAuthCodeWithMethod({
+    oauthSettings: connectorOAuthSettings(),
     connectorSlug: args.resolvedMethod.connectorSlug,
     authMethodId: args.resolvedMethod.authMethodId,
     method: args.resolvedMethod.method,
@@ -357,7 +359,7 @@ const linkGithubIntegrationAfterConnectorConnect$ = command(
     signal.throwIfAborted();
 
     if (githubUserId) {
-      await publishMemberSignal(args.identity, "github:changed");
+      await set(publishMemberSignal$, args.identity, "github:changed");
       signal.throwIfAborted();
     }
   },
@@ -464,8 +466,12 @@ const persistAndFinishBuiltinCallback$ = command(
       );
     }
     if (result.getStartedTaskEventId) {
-      waitUntil(
-        set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
+      requestIO().join(
+        set(
+          publishGetStartedTaskRefresh$,
+          result.getStartedTaskEventId,
+          signal,
+        ),
       );
     }
     if (args.linkGithub) {
@@ -499,7 +505,8 @@ const persistAndFinishBuiltinCallback$ = command(
     if (args.diagnostics) {
       args.diagnostics.stage = "publish_invalidation";
     }
-    await publishBuiltinConnectorInvalidationAfterCommit(
+    await set(
+      publishBuiltinConnectorInvalidationAfterCommit$,
       {
         orgId: args.identity.orgId,
         userId: args.identity.userId,

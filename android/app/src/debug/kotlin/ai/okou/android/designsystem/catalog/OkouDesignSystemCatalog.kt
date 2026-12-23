@@ -19,7 +19,8 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.feature.workflows.R as WorkflowsR
+import ai.okou.android.state.rememberCatalogFlag
+import ai.okou.android.state.rememberCatalogPages
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
@@ -60,9 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -111,7 +110,7 @@ internal enum class CatalogPage(
         "Color",
         CatalogGroup.Foundations,
         "Semantic roles shared with the web, each with a light and a dark value.",
-        CatalogIcon.Res(SettingsR.drawable.ic_brightness_6),
+        CatalogIcon.Res(SettingsR.drawable.okou_ic_brightness_6),
     ),
     Typography(
         "Typography",
@@ -123,7 +122,7 @@ internal enum class CatalogPage(
         "Iconography",
         CatalogGroup.Foundations,
         "Lucide at native optical size, calibrated against Material's controls.",
-        CatalogIcon.Res(AppR.drawable.ic_grid_view),
+        CatalogIcon.Res(UiR.drawable.okou_ic_grid_view),
     ),
     Materials(
         "Materials & surfaces",
@@ -136,7 +135,7 @@ internal enum class CatalogPage(
         "Actions",
         CatalogGroup.Components,
         "Buttons and their states, compact pairs and swipe actions.",
-        CatalogIcon.Res(WorkflowsR.drawable.ic_bolt),
+        CatalogIcon.Res(UiR.drawable.okou_ic_bolt),
     ),
     SelectionAndInput(
         "Selection & input",
@@ -148,7 +147,7 @@ internal enum class CatalogPage(
         "Lists & rows",
         CatalogGroup.Components,
         "Grouped rows with section text, and the app's own row layouts.",
-        CatalogIcon.Res(ArtifactsR.drawable.ic_table_chart),
+        CatalogIcon.Res(ArtifactsR.drawable.okou_ic_table_chart),
     ),
     NavigationAndSearch(
         "Navigation & search",
@@ -160,7 +159,7 @@ internal enum class CatalogPage(
         "Status & feedback",
         CatalogGroup.Components,
         "Running, loading, failed reads, banners, chat feedback, empty states and usage.",
-        CatalogIcon.Res(AppR.drawable.ic_error),
+        CatalogIcon.Res(UiR.drawable.okou_ic_circle_alert),
     ),
     Content(
         "Content",
@@ -208,7 +207,7 @@ internal enum class CatalogPage(
         "Color tokens",
         null,
         "Material's scheme as Okou fills it, and every web token in both appearances.",
-        CatalogIcon.Res(SettingsR.drawable.ic_palette),
+        CatalogIcon.Res(UiR.drawable.okou_ic_palette),
     ),
     ChatSyncFeedback(
         "Chat sync feedback",
@@ -265,8 +264,8 @@ private const val CatalogIndexKey = "index"
 
 @Composable
 fun OkouDesignSystemCatalog(initialDark: Boolean) {
-    var dark by rememberSaveable { mutableStateOf(initialDark) }
-    var pages by rememberSaveable { mutableStateOf(listOf<CatalogPage>()) }
+    var dark by rememberCatalogFlag(initialDark)
+    var pages by rememberCatalogPages<CatalogPage>()
     val window = LocalActivity.current?.window
     LaunchedEffect(window, dark) {
         if (window == null) return@LaunchedEffect
@@ -332,7 +331,7 @@ private fun CatalogTopBar(
         actions = {
             IconToggleButton(checked = dark, onCheckedChange = setDark) {
                 Icon(
-                    painterResource(SettingsR.drawable.ic_brightness_6),
+                    painterResource(SettingsR.drawable.okou_ic_brightness_6),
                     contentDescription = "Dark appearance",
                     modifier = Modifier.size(OkouIconSize.toolbar),
                 )

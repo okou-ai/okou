@@ -19,6 +19,7 @@ import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
+import ai.okou.android.chat.ConversationShareVisit
 import ai.okou.android.chat.HistoryMessage
 import ai.okou.android.chat.ProjectMoveFocus
 import ai.okou.android.chat.ProvisionalChat
@@ -29,7 +30,6 @@ import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.SearchWorkflowHit
 import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.rowActions
 import ai.okou.android.chat.triggerFocusMessage
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.connectors.ConnectorPermissionSave
@@ -1123,7 +1123,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         closeFind()
         state.codeReading.close()
         chrome.confirmingProjectDelete = null
-        chrome.moveTarget = null
         models.namePresentation?.editor?.let { models.namePresentation?.dismiss(it) }
         models.namePresentation?.projectCreation?.let { editor ->
             models.namePresentation?.dismissProjectCreation(editor, models.chats)
@@ -1134,7 +1133,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         state.restoreForYouEntry = false
         chrome.restoreConversationActionsFocus = false
         chrome.restoreShareFocus = false
-        models.chats?.let { owner -> owner.shareVisit.value?.let(owner::closeConversationShare) }
+        models.sharing?.let { owner -> owner.visit.value?.let(owner::close) }
         chrome.restoreSearchFocus = false
         chrome.restoreSettingsFocus = false
         platform.focus.clearFocus()
@@ -1252,13 +1251,12 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         }
     }
 
-    fun finishShare() {
-        val visit = platform.activeShare ?: return
+    fun finishShare(visit: ConversationShareVisit?) {
+        if (visit == null || models.sharing?.close(visit) != true) return
         if (visit.replyId == null) {
             chrome.restoreConversationActionsFocus = chrome.restoreShareFocus
             chrome.restoreShareFocus = false
         }
-        models.chats?.closeConversationShare(visit)
     }
 
     fun isProjectDraftTargetActive(draft: ComposerTarget): Boolean =
@@ -1329,28 +1327,21 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         return started
     }
 
-    fun moveChat(from: ChatMoveTarget, destination: String?) {
+    fun moveChat(from: WorkspaceRenameTarget.Chat, destination: String?): Boolean {
         if (
             models.chats?.moveThreadToProject(
-                from.threadId,
+                from.id,
                 destination,
-                fromConversation = !from.fromList,
+                fromConversation = from.fromConversation,
             ) == true &&
                 state.showChatList &&
                 destination != null &&
                 platform.returnInputMode.inputMode == InputMode.Keyboard
         ) {
-            chrome.moveFocus = ProjectMoveFocus(from.threadId, destination)
+            chrome.moveFocus = ProjectMoveFocus(from.id, destination)
+            return true
         }
-    }
-
-    fun requestMove(id: String, fromList: Boolean) {
-        val list = models.listState.value
-        val chat = list.threads.firstOrNull { it.id == id && it.hidden != true } ?: return
-        if (ChatRowAction.MoveProject !in list.rowActions(chat) || id in list.pendingRowActions) {
-            return
-        }
-        chrome.moveTarget = ChatMoveTarget(id, fromList)
+        return false
     }
 
     fun openForYou() {
@@ -1516,7 +1507,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         chrome.restoreShareFocus = restoreFocus
         platform.focus.clearFocus()
         platform.keyboard?.hide()
-        models.chats?.shareConversation(threadId)
+        models.sharing?.open(threadId)
     }
 
     fun createWorkflow(focused: Boolean) {

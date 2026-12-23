@@ -2,6 +2,7 @@
 <resources>
     <string name="voice_record">录音</string>
     <string name="voice_message">语音消息</string>
+    <string name="voice_loading">正在加载录音</string>
     <string name="voice_recording">正在录音</string>
     <string name="voice_time">%1$02d / %2$d 秒</string>
     <string name="voice_text">转文字</string>
@@ -30,6 +31,5 @@
     <string name="voice_send_recording">发送录音</string>
     <string name="voice_transcribe">将录音转为文字</string>
     <string name="voice_uploading">正在上传录音…</string>
-    <string name="voice_loading">正在加载录音</string>
     <string name="voice_retry">重试录音</string>
 </resources>

@@ -177,7 +177,7 @@ describe("custom connector URL diagnostics", () => {
     directory = mkdtempSync(join(tmpdir(), "okou-custom-check-"));
     contextPath = join(directory, "accounts.json");
     vi.stubEnv("OKOU_API_BACKEND_URL", ORIGIN);
-    vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     vi.stubEnv("OKOU_CHAT_THREAD_ID", "thread-1");
     vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
     writeRunConnectorAccountContext(contextPath, [

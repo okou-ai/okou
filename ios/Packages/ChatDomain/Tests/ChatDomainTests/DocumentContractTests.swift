@@ -15,6 +15,32 @@ final class DocumentContractTests: XCTestCase {
     return try ChatEventProjection.history(rows: [prompt])
   }
 
+  func testProjectAndWorkspaceReferencesRoundTripInDraftsAndReadBackInHistory() throws {
+    let id = "30000000-0000-4000-8000-000000000001"
+    let project = #"{"type":"project","projectId":"\#(id)","nameSnapshot":"Launch"}"#
+    let file =
+      #"{"type":"workspace_file","workspaceId":"\#(id)","path":"src/App.swift","entryKind":"file"}"#
+    let folder =
+      #"{"type":"workspace_file","workspaceId":"\#(id)","path":"docs","entryKind":"directory"}"#
+    for input in [
+      project, file, folder, #"{"type":"feedback","quote":"Here","note":[\#(file),\#(folder)]}"#
+    ] {
+      let draft = try JSONDecoder().decode(ChatDraftDocument.self, from: data(input))
+      XCTAssertTrue(draft.isSupported)
+      XCTAssertTrue(draft.hasTextContent)
+      let saved = try JSONEncoder().encode(draft.trimmingWhitespace())
+      XCTAssertEqual(
+        try JSONDecoder().decode(MessageJSON.self, from: saved),
+        try JSONDecoder().decode(MessageJSON.self, from: data(input)))
+    }
+    XCTAssertEqual(
+      try transcript("\(project),\(file),\(folder)").messages.first?.text,
+      "Launch@src/App.swift@docs")
+    let future = file.replacingOccurrences(of: #""file""#, with: #""unknown""#)
+    let protected = try JSONDecoder().decode(ChatDraftDocument.self, from: data(future))
+    XCTAssertFalse(protected.isSupported)
+  }
+
   func testDraftStoragePreservesNumbersBeyondDoublePrecision() throws {
     let bytes = data(#"{"type":"future","id":9007199254740993}"#)
     let draft = try JSONDecoder().decode(ChatDraftDocument.self, from: bytes)
@@ -45,6 +71,47 @@ final class DocumentContractTests: XCTestCase {
     XCTAssertTrue(try transcript(future).messages.isEmpty)
     XCTAssertThrowsError(
       try transcript(#"{"type":"file","filenameSnapshot":"a","contentType":"text/plain"}"#))
+  }
+
+  func testTaggedComputerSpansRestoreWriteFormatInTextAndQuotesWithoutBindingPlainNames() throws {
+    let device = "10000000-0000-4000-8000-000000000111"
+    let profiles = """
+      [{"profileId":"20000000-0000-4000-8000-000000000111","name":"Work"},
+       {"profileId":"20000000-0000-4000-8000-000000000222","name":"Work"}]
+      """
+    let tagged = """
+      {"type":"text","text":"@My Mac","remoteDeviceId":"\(device)","chromeProfiles":\(profiles)}
+      """
+    let expected = """
+      {"type":"remote_device","nameSnapshot":"My Mac","deviceId":"\(device)","chromeProfiles":\(profiles)}
+      """
+    let literal = #"{"type":"text","text":"@My Mac"}"#
+    func quote(_ body: String) -> String {
+      #"{"type":"feedback","quote":"Run here","note":[\#(body)]}"#
+    }
+    for (input, output) in [
+      (tagged, expected), (quote(tagged), quote(expected)),
+      ("\(literal),\(tagged)", "\(literal),\(expected)")
+    ] {
+      let draft = try JSONDecoder().decode(ChatDraftDocument.self, from: data(input))
+      XCTAssertTrue(draft.isSupported)
+      XCTAssertTrue(draft.hasTextContent)
+      let saved = try JSONEncoder().encode(draft.trimmingWhitespace())
+      XCTAssertEqual(
+        try JSONDecoder().decode(MessageJSON.self, from: saved),
+        try JSONDecoder().decode(MessageJSON.self, from: data(output)))
+      XCTAssertEqual(try JSONDecoder().decode(ChatDraftDocument.self, from: saved), draft)
+    }
+    XCTAssertEqual(try transcript(expected).messages.first?.text, "@My Mac")
+    XCTAssertEqual(try transcript(quote(expected)).messages.first?.text, "\nRun here\n@My Mac\n")
+  }
+
+  func testIncompleteComputerSpansStayProtectedFromPlainTextEdits() throws {
+    let broken = #"{"type":"text","text":"@Mac","remoteDeviceId":"invalid"}"#
+    let draft = try JSONDecoder().decode(ChatDraftDocument.self, from: data(broken))
+    XCTAssertFalse(draft.isSupported)
+    let saved = try JSONEncoder().encode(draft)
+    XCTAssertEqual(try JSONDecoder().decode(ChatDraftDocument.self, from: saved), draft)
   }
 
   func testRichEditingAndVoiceInsertionPreserveFileAndReferenceIdentityAcrossSend() throws {
@@ -146,17 +213,45 @@ final class DocumentContractTests: XCTestCase {
       try transcript(#"{"type":"additional_info","text":"Internal brief"}"#).messages.isEmpty)
   }
 
+  func testDraftEditsKeepDistinctArtifactIdentitiesAndLeaveTypedLabelsAlone() throws {
+    let first =
+      #"{"type":"artifact","artifactId":"40000000-0000-4000-8000-000000000071","titleSnapshot":"Plan.pdf"}"#
+    let second =
+      #"{"type":"artifact","artifactId":"40000000-0000-4000-8000-000000000072","titleSnapshot":"Plan.pdf"}"#
+    let label = "[Artifact: Plan.pdf]"
+    let decoder = JSONDecoder()
+    let only = try decoder.decode(ChatDraftDocument.self, from: data(first))
+    XCTAssertTrue(only.isSupported)
+    XCTAssertTrue(only.hasTextContent)
+    XCTAssertEqual(only.contextLabels, ["Plan.pdf"])
+
+    for other in [second, #"{"type":"feedback","quote":"Compare","note":[\#(second)]}"#] {
+      let parts = #"\#(first),{"type":"text","text":"\#(label)"},\#(other)"#
+      var draft = try decoder.decode(ChatDraftDocument.self, from: data(parts))
+      XCTAssertTrue(draft.isSupported)
+      draft.replaceText(label + " edited")
+      let saved = try JSONEncoder().encode(draft.trimmingWhitespace())
+      let expected = #"\#(first),{"type":"text","text":"\#(label) edited"},\#(other)"#
+      XCTAssertEqual(
+        try decoder.decode(MessageJSON.self, from: saved),
+        try decoder.decode(MessageJSON.self, from: data(expected)))
+    }
+  }
+
   func testInvalidKnownReferencesFailInBothMessagesAndNestedNotes() throws {
     let catalog = "40000000-0000-4000-8000-000000000072"
     for invalid in [
       #"{"type":"artifact","artifactId":"bad","titleSnapshot":"Plan"}"#,
+      #"{"type":"artifact","artifactId":"40000000-0000-0000-0000-000000000072","titleSnapshot":"Plan"}"#,
       #"{"type":"artifact","artifactId":"\#(catalog)","titleSnapshot":""}"#,
       #"{"type":"artifact","artifactId":"\#(catalog)","titleSnapshot":"Plan","href":"https://example.invalid"}"#,
       #"{"type":"artifact","titleSnapshot":"Plan"}"#
     ] {
-      XCTAssertThrowsError(try transcript(invalid), invalid)
-      XCTAssertThrowsError(
-        try transcript(#"{"type":"feedback","quote":"Plan","note":[\#(invalid)]}"#), invalid)
+      for parts in [invalid, #"{"type":"feedback","quote":"Plan","note":[\#(invalid)]}"#] {
+        XCTAssertThrowsError(try transcript(parts), invalid)
+        let draft = try JSONDecoder().decode(ChatDraftDocument.self, from: data(parts))
+        XCTAssertFalse(draft.isSupported, invalid)
+      }
     }
     for source in [
       #"{"type":"artifact","filenameSnapshot":"Plan.md"}"#,

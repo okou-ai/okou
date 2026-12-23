@@ -1,31 +1,32 @@
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { SignJWT, importPKCS8 } from "jose";
+import { command } from "ccstate";
 import { v5 as uuidv5 } from "uuid";
 import {
   APNS_TIMEOUT_MS,
+  apnsFetchMs,
   postApnsNotification,
 } from "../../lib/apns-transport";
-import { env, envSingleton } from "../../lib/env";
+import { env } from "../../lib/env";
 import { currentRequestRuntime } from "../../lib/request-runtime";
-import { now } from "../../lib/time";
+import { monotonicNow, now } from "../../lib/time";
 import {
   awaitWithSignal,
   readBoundedResponseText,
   safeJsonParse,
+  safeSync,
   settleIncludingAbort,
 } from "../utils";
 
-type ApnsEnvironment = "production" | "sandbox";
-const tokens = envSingleton(() => {
-  return new Map<
-    ApnsEnvironment,
-    {
-      jwt: string;
-      expires: number;
-    }
-  >();
-});
+import {
+  deliveryToken,
+  type DeliveryTokens,
+  publishApnsToken$,
+  readProviderToken$,
+} from "./provider-response-cache";
+import { recordApiOperationTimings } from "./sandbox-op-log";
 
+type ApnsEnvironment = "production" | "sandbox";
 function configuration(environment: ApnsEnvironment) {
   // The production key is topic/environment restricted. Never use it for sandbox.
   const privateKey = env(
@@ -52,28 +53,47 @@ export function hasApnsConfiguration(environment: ApnsEnvironment): boolean {
   return configuration(environment) !== null;
 }
 
-async function providerToken(environment: ApnsEnvironment): Promise<string> {
-  const config = configuration(environment);
-  if (!config) {
-    throw new Error(`Missing APNs ${environment} configuration`);
-  }
-  const cache = tokens();
-  const cached = cache.get(environment);
-  if (cached && cached.expires > now()) {
-    return cached.jwt;
-  }
-  const key = await importPKCS8(
-    Buffer.from(config.privateKey, "base64").toString("utf8"),
-    "ES256",
-  );
-  const jwt = await new SignJWT({})
-    .setProtectedHeader({ alg: "ES256", kid: config.keyId })
-    .setIssuer(config.teamId)
-    .setIssuedAt(Math.floor(now() / 1000))
-    .sign(key);
-  cache.set(environment, { jwt, expires: now() + 50 * 60_000 });
-  return jwt;
-}
+/** Apple rejects provider tokens renewed more often than every 20 minutes. */
+const PROVIDER_TOKEN_REUSE_MS = 50 * 60_000;
+
+const providerToken$ = command(
+  async (
+    { set },
+    environment: ApnsEnvironment,
+    signal: AbortSignal,
+  ): Promise<string> => {
+    const config = configuration(environment);
+    if (!config) {
+      throw new Error(`Missing APNs ${environment} configuration`);
+    }
+    const cacheKey = `apns:${environment}:${config.teamId}:${config.keyId}`;
+    const cached = await set(readProviderToken$, cacheKey, signal);
+    signal.throwIfAborted();
+    if (cached !== undefined) {
+      return cached;
+    }
+    const key = await importPKCS8(
+      Buffer.from(config.privateKey, "base64").toString("utf8"),
+      "ES256",
+    );
+    signal.throwIfAborted();
+    const jwt = await new SignJWT({})
+      .setProtectedHeader({ alg: "ES256", kid: config.keyId })
+      .setIssuer(config.teamId)
+      .setIssuedAt(Math.floor(now() / 1000))
+      .sign(key);
+    signal.throwIfAborted();
+    return await set(
+      publishApnsToken$,
+      {
+        key: cacheKey,
+        token: jwt,
+        expiresAt: new Date(now() + PROVIDER_TOKEN_REUSE_MS),
+      },
+      signal,
+    );
+  },
+);
 
 // Never log a provider exception, URL or arbitrary response text.
 function classifyApnsError(error: unknown) {
@@ -123,78 +143,133 @@ const providerReasons = Object.freeze([
   "Forbidden",
 ]);
 
-/** One attempt per registration. A transport failure must never retire a token. */
-export async function sendApnsNotification(
-  args: {
-    readonly environment: ApnsEnvironment;
-    readonly deviceToken: string;
-    readonly notificationId: string;
-    readonly payload: string;
-  },
-  signal: AbortSignal,
-): Promise<{ readonly status: number; readonly reason?: string }> {
-  const signed = await settleIncludingAbort(providerToken(args.environment));
-  signal.throwIfAborted();
-  if (!signed.ok) {
-    throw new ApnsRequestError("sign", classifyApnsError(signed.error));
-  }
-  const runtime = currentRequestRuntime();
-  const transport = runtime?.apns;
-  if (!transport && (runtime || env("ENV") === "production")) {
-    throw new ApnsRequestError("send", "MissingBinding");
-  }
-  const id = uuidv5(args.notificationId, uuidv5.URL);
-  const deadline = AbortSignal.any([
-    signal,
-    AbortSignal.timeout(APNS_TIMEOUT_MS),
-  ]);
-  const notification = {
-    ...args,
-    jwt: signed.value,
-    id,
-    expiration: String(Math.floor(now() / 1000) + 3600),
-  };
-  const sent = await settleIncludingAbort(() => {
-    const response = transport
-      ? transport.send(notification)
-      : postApnsNotification(notification, deadline);
-    return accept(
-      awaitWithSignal(response, deadline),
-      [200, 400, 403, 404, 405, 410, 413, 429, 500, 503],
-    );
-  });
-  signal.throwIfAborted();
-  if (!sent.ok) {
-    throw new ApnsRequestError("send", classifyApnsError(sent.error));
-  }
-  const response = sent.value;
-  const body = await settleIncludingAbort(
-    readBoundedResponseText(response, 4096, deadline),
-  );
-  signal.throwIfAborted();
-  if (!body.ok) {
-    throw new ApnsRequestError("response", classifyApnsError(body.error));
-  }
-  if (
-    body.value.kind !== "text" ||
-    response.headers.get("apns-id")?.toLowerCase() !== id
-  ) {
-    throw new ApnsRequestError("response", "InvalidResponse");
-  }
-  if (response.status === 200) {
-    if (body.value.text !== "") {
-      throw new ApnsRequestError("response", "InvalidResponse");
-    }
-    return { status: 200 };
-  }
-  const parsed = safeJsonParse(body.value.text);
-  const reason =
-    parsed &&
-    typeof parsed === "object" &&
-    "reason" in parsed &&
-    typeof parsed.reason === "string" &&
-    providerReasons.includes(parsed.reason)
-      ? parsed.reason
-      : undefined;
-  return { status: response.status, reason };
+interface ApnsTiming {
+  token_ms: number;
+  send_ms?: number;
+  provider_headers_ms?: number;
+  response_ms?: number;
 }
+
+function recordAttempt(
+  started: number,
+  timing: ApnsTiming,
+  outcome: ApnsRequestError | number,
+) {
+  safeSync(() => {
+    recordApiOperationTimings([
+      {
+        actionType: "apns_delivery",
+        durationMs: monotonicNow() - started,
+        success: outcome === 200,
+        dimensions: {
+          ...timing,
+          ...(typeof outcome === "number"
+            ? { status: outcome }
+            : { phase: outcome.phase, error_type: outcome.errorType }),
+        },
+      },
+    ]);
+  });
+}
+
+/** One attempt per registration. A transport failure must never retire a token. */
+export const sendApnsNotification$ = command(
+  async (
+    { set },
+    args: {
+      readonly environment: ApnsEnvironment;
+      readonly deviceToken: string;
+      readonly notificationId: string;
+      readonly payload: string;
+      readonly tokens: DeliveryTokens;
+    },
+    signal: AbortSignal,
+  ): Promise<{ readonly status: number; readonly reason?: string }> => {
+    const { tokens, ...device } = args;
+    const started = monotonicNow();
+    const signed = await settleIncludingAbort(
+      deliveryToken(tokens, `apns:${args.environment}`, () => {
+        return set(providerToken$, args.environment, signal);
+      }),
+    );
+    signal.throwIfAborted();
+    const timing: ApnsTiming = { token_ms: monotonicNow() - started };
+    function failure(
+      phase: ApnsRequestError["phase"],
+      type: ApnsRequestError["errorType"],
+    ) {
+      const error = new ApnsRequestError(phase, type);
+      recordAttempt(started, timing, error);
+      return error;
+    }
+
+    if (!signed.ok) {
+      throw failure("sign", classifyApnsError(signed.error));
+    }
+    const runtime = currentRequestRuntime();
+    const transport = runtime?.apns;
+    if (!transport && (runtime || env("ENV") === "production")) {
+      throw failure("send", "MissingBinding");
+    }
+    const id = uuidv5(args.notificationId, uuidv5.URL);
+    const deadline = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(APNS_TIMEOUT_MS),
+    ]);
+    const notification = {
+      ...device,
+      jwt: signed.value,
+      id,
+      expiration: String(Math.floor(now() / 1000) + 3600),
+    };
+    const sending = monotonicNow();
+    const sent = await settleIncludingAbort(() => {
+      const response = transport
+        ? transport.send(notification)
+        : postApnsNotification(notification, deadline);
+      return accept(
+        awaitWithSignal(response, deadline),
+        [200, 400, 403, 404, 405, 410, 413, 429, 500, 503],
+      );
+    });
+    signal.throwIfAborted();
+    const headersAt = monotonicNow();
+    timing.send_ms = headersAt - sending;
+    if (!sent.ok) {
+      throw failure("send", classifyApnsError(sent.error));
+    }
+    const response = sent.value;
+    timing.provider_headers_ms = apnsFetchMs(response);
+    const body = await settleIncludingAbort(
+      readBoundedResponseText(response, 4096, deadline),
+    );
+    signal.throwIfAborted();
+    timing.response_ms = monotonicNow() - headersAt;
+    if (!body.ok) {
+      throw failure("response", classifyApnsError(body.error));
+    }
+    if (
+      body.value.kind !== "text" ||
+      response.headers.get("apns-id")?.toLowerCase() !== id
+    ) {
+      throw failure("response", "InvalidResponse");
+    }
+    if (response.status === 200 && body.value.text !== "") {
+      throw failure("response", "InvalidResponse");
+    }
+    recordAttempt(started, timing, response.status);
+    if (response.status === 200) {
+      return { status: 200 };
+    }
+    const parsed = safeJsonParse(body.value.text);
+    const reason =
+      parsed &&
+      typeof parsed === "object" &&
+      "reason" in parsed &&
+      typeof parsed.reason === "string" &&
+      providerReasons.includes(parsed.reason)
+        ? parsed.reason
+        : undefined;
+    return { status: response.status, reason };
+  },
+);

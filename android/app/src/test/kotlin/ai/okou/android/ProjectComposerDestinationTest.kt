@@ -33,6 +33,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
 private const val SecondProject = "44444444-4444-4444-8444-555555555555"
+
 private const val LongProjectName =
     "Research notes for the winter customer interviews and the international launch next spring"
 
@@ -119,8 +120,6 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value
     }
 
-    private fun readyWorkspace(): ReadyWorkspace = checkNotNull(sessionState().ready)
-
     private fun activeChats() =
         sessionState().let {
             checkNotNull(it.ready?.chats ?: (it.opening as? OpeningWorkspace.Authorized)?.chats)
@@ -164,7 +163,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     }
 
     private fun chatListRow(text: String) =
-        compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag("chat_list")))
+        node(hasText(text) and hasAnyAncestor(hasTestTag("chat_list")))
 
     private fun deleteProjectFromList(name: String) {
         chatListRow(name).performSemanticsAction(SemanticsActions.OnLongClick)
@@ -191,8 +190,8 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
                 listOf(name?.let { "Message. Send to $it" } ?: "Message"),
             ),
         )
-        val targetBounds = hint.assertIsDisplayed().getUnclippedBoundsInRoot()
-        val cardBounds = card.getUnclippedBoundsInRoot()
+        val targetBounds = hint.assertIsDisplayed().bounds()
+        val cardBounds = card.bounds()
         assertEquals(cardBounds.left, targetBounds.left)
         assertEquals(6f, (cardBounds.top - targetBounds.bottom).value, 1f)
         assertTrue(targetBounds.right <= cardBounds.right)
@@ -264,7 +263,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
 
         hint.performClick()
         newProject.assertIsDisplayed()
-        compose.activityRule.scenario.recreate()
+        recreate()
         newProject.assertIsDisplayed().performClick()
 
         val rawName = "a".repeat(ComposerProjectNameInputLimit)
@@ -274,16 +273,13 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val selection = TextRange(4)
         projectNameInput.performTextInputSelection(selection)
         useThisName.performClick()
-        val lengthError = app.getString(R.string.chat_project_name_too_long, ProjectNameLimit)
+        val lengthError = str(R.string.chat_project_name_too_long, ProjectNameLimit)
         text(lengthError).assertIsDisplayed()
 
         // MainActivity enforces the shared, whole-Bundle budget during recreation.
-        compose.activityRule.scenario.recreate()
+        recreate()
         projectNameInput.assertTextContains(rawName)
-        assertEquals(
-            selection,
-            projectNameInput.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        assertEquals(selection, projectNameInput.selectionRange())
         text(lengthError).assertIsDisplayed()
 
         dismissLatestDialog()
@@ -297,14 +293,14 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         useThisName.performClick()
         projectNameInput.assertDoesNotExist()
         assertDestination("Interviews")
-        compose.activityRule.scenario.recreate()
+        recreate()
         projectNameInput.assertDoesNotExist()
         assertDestination("Interviews")
 
         openNewProjectEditor()
         assertEquals("Interviews", projectNameText())
         projectNameInput.performTextReplacement("Interviews draft")
-        compose.activityRule.scenario.recreate()
+        recreate()
         projectNameInput.assertTextContains("Interviews draft")
         dismissLatestDialog()
         projectNameInput.assertDoesNotExist()
@@ -418,15 +414,15 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val prompt = "Keep my Project draft"
         input.performTextInput(prompt)
         send.assertIsEnabled().performClick()
-        val message = current.getString(R.string.composer_project_target_unavailable)
+        val message = str(R.string.composer_project_target_unavailable)
         val inFeedback = hasText(message) and hasAnyAncestor(hasTestTag("conversation_feedback"))
         waitExists(inFeedback)
-        val notice = compose.onNode(inFeedback).assertIsDisplayed()
+        val notice = node(inFeedback).assertIsDisplayed()
         assertDestination("Research")
         input.assertTextContains(prompt)
         send.assertIsNotEnabled()
 
-        compose.mainClock.advanceTimeBy(5_500)
+        advance(5_500)
         notice.assertDoesNotExist()
         send.assertIsNotEnabled()
         hint.assertIsEnabled().performTouchInput { click() }
@@ -536,7 +532,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         awaitConversation { current.fixture.created.size == 1 }
         val projectId = current.fixture.created.single().str("projectId")
         current.sendGate.countDown()
-        val workspace = readyWorkspace()
+        val workspace = readySession()
         awaitConversation {
             workspace.composer.uiState.value.journal
                 ?.awaitingProjectChildren
@@ -667,8 +663,8 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         input.performTextReplacement(next)
         input.performTextInputSelection(selection)
         val editorId = input.assertIsFocused().fetchSemanticsNode().id
-        val pendingCard = card.getUnclippedBoundsInRoot()
-        val viewport = tag("conversation").getUnclippedBoundsInRoot()
+        val pendingCard = card.bounds()
+        val viewport = tag("conversation").bounds()
 
         current.sendGate.countDown()
         waitExists(hasText("New conversation"))
@@ -678,9 +674,9 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             listOf("Message"),
             input.fetchSemanticsNode().config[SemanticsProperties.ContentDescription],
         )
-        assertEquals(pendingCard, card.getUnclippedBoundsInRoot())
-        assertEquals(viewport, tag("conversation").getUnclippedBoundsInRoot())
-        compose.waitUntilDoesNotExist(hasTestTag("composer_destination"), 10_000)
+        assertEquals(pendingCard, card.bounds())
+        assertEquals(viewport, tag("conversation").bounds())
+        waitGone(hasTestTag("composer_destination"))
         hint.assertDoesNotExist()
         text("Research").assertIsDisplayed()
     }
@@ -710,7 +706,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         startComposer(open = null)
         hint.performTouchInput { click() }
         waitExists(sheetSecondProject)
-        compose.onNode(sheetSecondProject).performClick()
+        node(sheetSecondProject).performClick()
         assertDestination(LongProjectName)
         openProjectDraft("Research")
 
@@ -740,10 +736,12 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val secondEditorId = input.fetchSemanticsNode().id
         hint.performTouchInput { click() }
         waitExists(sheetSecondProject)
-        compose.onNode(sheetSecondProject).performClick()
+        node(sheetSecondProject).performClick()
         assertDestination(LongProjectName)
         deleteProjectFromList(LongProjectName)
         assertDestination(null)
         assertEditorPreserved(draft, selection, secondEditorId)
     }
+
+    private fun readyWorkspace(): ReadyWorkspace = checkNotNull(sessionState().ready)
 }

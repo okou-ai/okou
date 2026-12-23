@@ -1,7 +1,6 @@
 import { expect, test } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { createPublicRunnerMemory } from "./helpers/public-runner-memory";
 
@@ -188,7 +187,6 @@ test(
         [200],
       );
       await memory.completePublication(original, candidate.versionId);
-      await flushWaitUntilForTest();
       const continuation = await chat.sendChatRun(memory.actor, {
         threadId: original.run.threadId,
         prompt: "Continue the project notes",

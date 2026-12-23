@@ -350,7 +350,7 @@ const replies$ = command(async ({ get, set }, signal: AbortSignal) => {
 const slackReadAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "slack:read",
+  agentAccess: true,
 } as const;
 
 export const integrationsSlackReadRoutes: readonly RouteEntry[] = [

@@ -1,23 +1,16 @@
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 
 export interface ModelProviderSubscriptionUsageCache {
-  // Short-lived claim coordinating overlapping refreshes for one account.
-  // Replacing or clearing the snapshot revokes the claim.
-  readonly pendingRead?: {
-    readonly id: string;
-    readonly startedAtMs: number;
-    readonly expiresAtMs: number;
-  };
-  // Last completed refresh attempt ID, so waiting callers stop polling when
-  // an attempt finishes without advancing subscriptionUsageCachedAt.
-  readonly lastAttemptId?: string;
-  // Timestamp of the last non-quota metadata observation (such as a
-  // credits-only Codex response) when subscriptionUsageCachedAt did not move.
+  // Time of the last Guest grant, including failed attempts.
+  readonly lastUsageRequestAtMs?: number;
+  // Capture time of the latest Codex credit summary or Google AI plan.
   readonly metadataObservedAtMs?: number;
-  // Generic automatic usage-read backoff deadline (epoch ms). Reuse this key
-  // across providers and backoff states instead of adding provider-specific
-  // retry fields.
+  // A Codex profile can be newer than both the quota and the credit count.
+  readonly profileObservedAtMs?: number;
+  // Account rate limit and credential rejection expire independently. Token
+  // rotation can resolve a 401 without lifting a concurrent Retry-After.
   readonly usageRetryAfterMs?: number;
+  readonly usageAuthRetryAfterMs?: number;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;
   readonly planType?: string | null;
@@ -27,4 +20,8 @@ export interface ModelProviderSubscriptionUsageCache {
   readonly subscriptionCredits?: ModelProviderResponse["subscriptionCredits"];
   readonly subscriptionResetCredits?: number | null;
   readonly subscriptionResetCreditsNextExpiresAt?: string | null;
+  // The two Codex responses arrive independently, in either order.
+  readonly resetCreditExpiryObservedAtMs?: number;
+  // Counts captured before a prior credit deadline cannot inherit a later expiry.
+  readonly resetCreditCountValidFromMs?: number;
 }

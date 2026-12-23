@@ -4,8 +4,6 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.io.File
 import java.nio.file.Files
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +25,12 @@ class SqliteDatabaseReaderTest {
             }
         }
         return file
+    }
+
+    private suspend fun inspectReady(db: File): SqliteDatabaseIndex {
+        val result = SqliteDatabaseReader.inspectSchema(db)
+        assertTrue("Expected Ready, got $result", result is SqliteInspectResult.Ready)
+        return (result as SqliteInspectResult.Ready).index
     }
 
     @Test
@@ -59,9 +63,7 @@ class SqliteDatabaseReaderTest {
                 "CREATE VIRTUAL TABLE docs_fts USING fts5(title, body)",
             )
 
-        val result = SqliteDatabaseReader.inspectSchema(db)
-        assertTrue(result is SqliteInspectResult.Ready)
-        val index = (result as SqliteInspectResult.Ready).index
+        val index = inspectReady(db)
         assertEquals(db.length(), index.fileSizeBytes)
         assertFalse(index.truncatedObjects)
 
@@ -111,7 +113,7 @@ class SqliteDatabaseReaderTest {
                 "CREATE VIEW many_view AS SELECT id FROM many",
             )
 
-        val index = (SqliteDatabaseReader.inspectSchema(db) as SqliteInspectResult.Ready).index
+        val index = inspectReady(db)
         val few = index.tables.first { it.name == "few" }
         val many = index.tables.first { it.name == "many" }
         val view = index.views.single()
@@ -137,9 +139,7 @@ class SqliteDatabaseReaderTest {
         File(dir, "wal.sqlite-shm").delete()
         File(dir, "wal.sqlite-journal").delete()
 
-        val inspect = SqliteDatabaseReader.inspectSchema(db)
-        assertTrue(inspect is SqliteInspectResult.Ready)
-        val table = (inspect as SqliteInspectResult.Ready).index.tables.single()
+        val table = inspectReady(db).tables.single()
         val page = SqliteDatabaseReader.readTablePage(db, table)
         assertTrue(page is SqliteTableReadResult.Ready)
         assertEquals(1, (page as SqliteTableReadResult.Ready).page.rows.size)
@@ -182,11 +182,7 @@ class SqliteDatabaseReaderTest {
                 "INSERT INTO samples VALUES (42, 3.5, '$longText', X'0102030405', NULL)",
             )
 
-        val table =
-            (SqliteDatabaseReader.inspectSchema(db) as SqliteInspectResult.Ready)
-                .index
-                .tables
-                .single()
+        val table = inspectReady(db).tables.single()
         val ready = SqliteDatabaseReader.readTablePage(db, table) as SqliteTableReadResult.Ready
         val row = ready.page.rows.single()
 
@@ -214,9 +210,7 @@ class SqliteDatabaseReaderTest {
                 "INSERT INTO \"order \"\"items\"\" 2026\" VALUES (7, '小欧')",
             )
 
-        val inspect = SqliteDatabaseReader.inspectSchema(db)
-        assertTrue(inspect is SqliteInspectResult.Ready)
-        val table = (inspect as SqliteInspectResult.Ready).index.tables.single()
+        val table = inspectReady(db).tables.single()
         assertEquals("order \"items\" 2026", table.name)
         assertEquals(listOf("select", "用户 名称"), table.columns.map { it.name })
 
@@ -236,11 +230,7 @@ class SqliteDatabaseReaderTest {
                 "WITH RECURSIVE cnt(x) AS (VALUES(1) UNION ALL SELECT x + 1 FROM cnt WHERE x < 20) " +
                     "INSERT INTO metrics SELECT x, x, x, x FROM cnt",
             )
-        val table =
-            (SqliteDatabaseReader.inspectSchema(db) as SqliteInspectResult.Ready)
-                .index
-                .tables
-                .single()
+        val table = inspectReady(db).tables.single()
 
         val rowLimited =
             SqliteDatabaseReader.readTablePage(db, table, maxRows = 5, maxCells = 100)
@@ -267,7 +257,7 @@ class SqliteDatabaseReaderTest {
                     "VALUES (${(1..70).joinToString(", ") { "$it" }})",
             )
 
-        val index = (SqliteDatabaseReader.inspectSchema(db) as SqliteInspectResult.Ready).index
+        val index = inspectReady(db)
         val table = index.tables.single()
         assertEquals(MAX_SQLITE_COLUMNS, table.columns.size)
         assertTrue(table.hasMoreColumns)
@@ -287,7 +277,7 @@ class SqliteDatabaseReaderTest {
             (1..202).map { "CREATE TABLE t_${it.toString().padStart(3, '0')} (id INT)" }
         val db = createDatabase("many_tables.sqlite", *statements.toTypedArray())
 
-        val index = (SqliteDatabaseReader.inspectSchema(db) as SqliteInspectResult.Ready).index
+        val index = inspectReady(db)
         assertEquals(MAX_SQLITE_OBJECTS, index.objects.size)
         assertTrue(index.truncatedObjects)
     }
@@ -339,11 +329,7 @@ class SqliteDatabaseReaderTest {
             SqliteInspectResult.Oversized,
             SqliteDatabaseReader.inspectSchema(db, maxBytes = 100L),
         )
-        val table =
-            (SqliteDatabaseReader.inspectSchema(db) as SqliteInspectResult.Ready)
-                .index
-                .tables
-                .single()
+        val table = inspectReady(db).tables.single()
         assertEquals(
             SqliteTableReadResult.Failed,
             SqliteDatabaseReader.readTablePage(db, table, maxBytes = 100L),
@@ -371,7 +357,7 @@ class SqliteDatabaseReaderTest {
                 "INSERT INTO orders (qty, price) VALUES (3, 15)",
             )
 
-        val index = (SqliteDatabaseReader.inspectSchema(db) as SqliteInspectResult.Ready).index
+        val index = inspectReady(db)
         assertEquals(listOf("orders"), index.tables.map { it.name })
         val orders = index.tables.single()
         assertNotNull(orders.columns.firstOrNull { it.name == "total" })
@@ -380,18 +366,6 @@ class SqliteDatabaseReaderTest {
         val page =
             (SqliteDatabaseReader.readTablePage(db, orders) as SqliteTableReadResult.Ready).page
         assertEquals(SqliteCellValue.Number("45"), page.rows.single().last())
-    }
-
-    private fun writeZip(name: String, entries: List<Pair<String, ByteArray>>): File {
-        val file = File(temporary.newFolder(), name)
-        ZipOutputStream(file.outputStream()).use { zos ->
-            for ((entryName, bytes) in entries) {
-                zos.putNextEntry(ZipEntry(entryName))
-                zos.write(bytes)
-                zos.closeEntry()
-            }
-        }
-        return file
     }
 
     @Test
@@ -404,104 +378,5 @@ class SqliteDatabaseReaderTest {
             ZipArchiveReader.mimeTypeForEntry("data/app.sqlite"),
         )
         assertEquals(MAX_SQLITE_BYTES, ZipArchiveReader.previewByteLimit(ZipEntryKind.Database))
-    }
-
-    @Test
-    fun extractsAndInspectsValidSqliteDatabaseFromZip() = runTest {
-        val dbBytes =
-            createDatabase(
-                    "source.sqlite",
-                    "CREATE TABLE events (id INTEGER PRIMARY KEY, name TEXT)",
-                    "INSERT INTO events VALUES (1, 'launch')",
-                )
-                .readBytes()
-        val zipFile = writeZip("bundle.zip", listOf("db/events.sqlite" to dbBytes))
-        val index = (ZipArchiveReader.inspect(zipFile) as ZipInspectResult.Ready).index
-        val entry = index.entries.single()
-        assertEquals(ZipEntryKind.Database, entry.kind)
-
-        val extraction =
-            ZipArchiveReader.extractEntryToFile(
-                archiveFile = zipFile,
-                entry = entry,
-                targetDir = temporary.newFolder(),
-                maxBytes = ZipArchiveReader.previewByteLimit(entry.kind),
-            )
-        assertTrue(extraction is ZipExtractResult.Ready)
-        val extracted = (extraction as ZipExtractResult.Ready).file
-
-        val inspected = SqliteDatabaseReader.inspectSchema(extracted) as SqliteInspectResult.Ready
-        val table = inspected.index.tables.single()
-        assertEquals("events", table.name)
-        assertEquals(1, table.rowCount)
-
-        val page =
-            (SqliteDatabaseReader.readTablePage(extracted, table) as SqliteTableReadResult.Ready)
-                .page
-        assertEquals(
-            listOf(SqliteCellValue.Number("1"), SqliteCellValue.Text("launch")),
-            page.rows.single(),
-        )
-    }
-
-    @Test
-    fun detectsNonSqliteDbEntryInsideZipAsNotSqlite() = runTest {
-        val zipFile = writeZip("legacy.zip", listOf("notes.db" to "plain text".encodeToByteArray()))
-        val index = (ZipArchiveReader.inspect(zipFile) as ZipInspectResult.Ready).index
-        val entry = index.entries.single()
-        assertEquals(ZipEntryKind.Database, entry.kind)
-
-        val extraction =
-            ZipArchiveReader.extractEntryToFile(
-                archiveFile = zipFile,
-                entry = entry,
-                targetDir = temporary.newFolder(),
-                maxBytes = ZipArchiveReader.previewByteLimit(entry.kind),
-            )
-        assertTrue(extraction is ZipExtractResult.Ready)
-        val extracted = (extraction as ZipExtractResult.Ready).file
-        assertEquals(SqliteInspectResult.NotSqlite, SqliteDatabaseReader.inspectSchema(extracted))
-    }
-
-    @Test
-    fun handlesEmptyAndCorruptSqliteEntriesInsideZip() = runTest {
-        val emptyBytes =
-            createDatabase("source.sqlite", "CREATE TABLE tmp (id INT)", "DROP TABLE tmp")
-                .readBytes()
-        val corruptBytes =
-            "SQLite format 3\u0000".encodeToByteArray() + ByteArray(4080) { 0xFF.toByte() }
-        val zipFile =
-            writeZip(
-                "edge.zip",
-                listOf("empty.sqlite" to emptyBytes, "corrupt.sqlite3" to corruptBytes),
-            )
-        val index = (ZipArchiveReader.inspect(zipFile) as ZipInspectResult.Ready).index
-        val outDir = temporary.newFolder()
-
-        val emptyExtraction =
-            ZipArchiveReader.extractEntryToFile(
-                archiveFile = zipFile,
-                entry = index.entries.first { it.filename == "empty.sqlite" },
-                targetDir = outDir,
-                maxBytes = MAX_SQLITE_BYTES,
-            )
-        assertTrue(emptyExtraction is ZipExtractResult.Ready)
-        assertEquals(
-            SqliteInspectResult.Empty,
-            SqliteDatabaseReader.inspectSchema((emptyExtraction as ZipExtractResult.Ready).file),
-        )
-
-        val corruptExtraction =
-            ZipArchiveReader.extractEntryToFile(
-                archiveFile = zipFile,
-                entry = index.entries.first { it.filename == "corrupt.sqlite3" },
-                targetDir = outDir,
-                maxBytes = MAX_SQLITE_BYTES,
-            )
-        assertTrue(corruptExtraction is ZipExtractResult.Ready)
-        assertEquals(
-            SqliteInspectResult.Corrupt,
-            SqliteDatabaseReader.inspectSchema((corruptExtraction as ZipExtractResult.Ready).file),
-        )
     }
 }

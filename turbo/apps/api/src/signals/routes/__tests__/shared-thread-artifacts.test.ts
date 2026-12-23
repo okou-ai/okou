@@ -47,7 +47,6 @@ import {
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { mockStripeClient } from "../../external/stripe-client";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactCatalogRoutes } from "../artifact-catalog";
@@ -467,7 +466,6 @@ async function setupProMember(options?: {
         }),
       );
     }
-    await flushWaitUntilForTest();
   });
 
   async function sendVisibleMessage(
@@ -491,7 +489,6 @@ async function setupProMember(options?: {
       }),
       [201],
     );
-    await flushWaitUntilForTest();
     const listed = await accept(
       threadEvents.rows({
         headers: signIn(actor),
@@ -548,7 +545,6 @@ async function setupProMember(options?: {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
   }
 
   return {
@@ -1388,7 +1384,6 @@ describe("shared-thread-artifacts", () => {
         data: { id: orgId },
       });
       await webhooks.requestClerkWebhook("{}", {}, [200]);
-      await flushWaitUntilForTest();
 
       const shareAfter = await accept(
         shares.get({ headers: signIn(null), params: { id: created.body.id } }),

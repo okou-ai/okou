@@ -17,12 +17,14 @@ on:
       - ".github/scripts/artifacts/fetch-okou-desktop-artifact.sh"
       - ".github/scripts/artifacts/r2-copy.sh"
       - ".github/scripts/resolve-app-preview-url.sh"
+      - ".github/scripts/checks/classify-native-changes.sh"
       - ".github/scripts/release/resolve-desktop-version-change.sh"
       - ".github/scripts/artifacts/verify-okou-desktop-artifact.sh"
       - "crates/Cargo.toml"
       - "crates/Cargo.lock"
       - "crates/okou-node/**"
       - "desktop/**"
+      - "turbo/apps/desktop-browser-extension/**"
       - "turbo/package.json"
       - "turbo/pnpm-lock.yaml"
       - "turbo/turbo.json"
@@ -42,12 +44,14 @@ on:
       - ".github/scripts/artifacts/fetch-okou-desktop-artifact.sh"
       - ".github/scripts/artifacts/r2-copy.sh"
       - ".github/scripts/resolve-app-preview-url.sh"
+      - ".github/scripts/checks/classify-native-changes.sh"
       - ".github/scripts/release/resolve-desktop-version-change.sh"
       - ".github/scripts/artifacts/verify-okou-desktop-artifact.sh"
       - "crates/Cargo.toml"
       - "crates/Cargo.lock"
       - "crates/okou-node/**"
       - "desktop/**"
+      - "turbo/apps/desktop-browser-extension/**"
       - "turbo/package.json"
       - "turbo/pnpm-lock.yaml"
       - "turbo/turbo.json"
@@ -76,11 +80,13 @@ jobs:
       changed: ${{ steps.version.outputs.changed }}
       version: ${{ steps.version.outputs.version }}
       dmg_inputs_changed: ${{ steps.version.outputs.dmg_inputs_changed }}
+      desktop-needed: ${{ steps.version.outputs.desktop-needed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           sparse-checkout: |
+            /.github/scripts/checks/classify-native-changes.sh
             /.github/scripts/release/resolve-desktop-version-change.sh
             /desktop/version.txt
           sparse-checkout-cone-mode: false
@@ -101,8 +107,10 @@ jobs:
           result="$(bash .github/scripts/release/resolve-desktop-version-change.sh \
             "$MERGE_GROUP_BASE_SHA" \
             "$GITHUB_SHA")"
+          desktop_check="$(bash .github/scripts/checks/classify-native-changes.sh \
+            "$MERGE_GROUP_BASE_SHA" "$GITHUB_SHA" | grep '^desktop-needed=')"
           dmg_inputs="$(git diff --name-only --no-renames "$MERGE_GROUP_BASE_SHA" "$GITHUB_SHA" -- \
-            desktop/ crates/Cargo.toml crates/Cargo.lock crates/okou-node/ \
+            desktop/ turbo/apps/desktop-browser-extension/ crates/Cargo.toml crates/Cargo.lock crates/okou-node/ \
             .github/workflows/desktop.yml .github/workflows/release-please.yml \
             ':(glob).github/scripts/artifacts/*desktop*' .github/scripts/release/resolve-desktop-version-change.sh)"
           dmg_inputs_changed=false
@@ -113,6 +121,7 @@ jobs:
             echo "changed=$(jq -r .changed <<<"$result")"
             echo "version=$(jq -r .version <<<"$result")"
             echo "dmg_inputs_changed=$dmg_inputs_changed"
+            echo "$desktop_check"
           } >> "$GITHUB_OUTPUT"
 
   test-native:
@@ -124,7 +133,9 @@ jobs:
         !cancelled() &&
         !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--branches--')) &&
         (github.event_name != 'merge_group' ||
-          (needs.detect-desktop-version.result == 'success' && needs.detect-desktop-version.outputs.changed != 'true'))
+          (needs.detect-desktop-version.result == 'success' &&
+           needs.detect-desktop-version.outputs.changed != 'true' &&
+           needs.detect-desktop-version.outputs.desktop-needed != 'false'))
       }}
     runs-on: macos-latest
     timeout-minutes: 30
@@ -200,7 +211,14 @@ jobs:
           key: ${{ steps.cache-keys.outputs.tests }}
 
       - name: Test the bundled Chrome extension
-        run: node --test desktop/scripts/chrome_extension_test.mjs
+        working-directory: turbo/apps/desktop-browser-extension
+        run: |
+          node --test tests/worker.mjs
+          python3 tests/package_test.py
+
+      - name: Verify background link focus in Chrome for Testing
+        if: github.event_name == 'pull_request'
+        run: node --test turbo/apps/desktop-browser-extension/tests/focus.mjs
 
       - name: Test native Desktop runtime
         run: swift test --package-path desktop --cache-path "$PWD/desktop/.swiftpm-cache" -j 4 --parallel --num-workers 2
@@ -231,7 +249,9 @@ jobs:
         !cancelled() &&
         !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--branches--')) &&
         (github.event_name != 'merge_group' ||
-          (needs.detect-desktop-version.result == 'success' && needs.detect-desktop-version.outputs.changed != 'true'))
+          (needs.detect-desktop-version.result == 'success' &&
+           needs.detect-desktop-version.outputs.changed != 'true' &&
+           needs.detect-desktop-version.outputs.desktop-needed != 'false'))
       }}
     runs-on: macos-latest
     timeout-minutes: 30
@@ -444,7 +464,9 @@ jobs:
         !cancelled() &&
         !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--branches--')) &&
         (github.event_name != 'merge_group' ||
-          needs.detect-desktop-version.result != 'success' || needs.detect-desktop-version.outputs.changed != 'true')
+          needs.detect-desktop-version.result != 'success' ||
+          (needs.detect-desktop-version.outputs.changed != 'true' &&
+           needs.detect-desktop-version.outputs.desktop-needed != 'false'))
       }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

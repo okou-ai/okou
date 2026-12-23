@@ -178,12 +178,11 @@ export const listChromeProfiles$ = command(
     if (!switches[FeatureSwitchKey.OkouChromeExtension]) {
       return [];
     }
-    const owner = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
     const session = await acquireControlV3({
       api: get(apiClient$)(nodeTunnelContract),
       connectionId,
       started: monotonicNow(),
-      owner,
+      owner: signal,
       existing: undefined,
       pureBrowserDialer: get(pureBrowserIrohDialer$),
       chromeProfiles: true,
@@ -192,7 +191,7 @@ export const listChromeProfiles$ = command(
       session.close("Chrome profile discovery cancelled");
     }
     signal.throwIfAborted();
-    return await readChromeProfiles(session, owner).finally(() => {
+    return await readChromeProfiles(session, signal).finally(() => {
       session.close("Chrome profile discovery finished");
     });
   },

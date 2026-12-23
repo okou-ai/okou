@@ -10,8 +10,8 @@ import {
   CLIENT_TYPE_IOS,
   CLIENT_TYPE_ANDROID,
   CLIENT_VERSION_HEADER,
+  SESSION_TOKEN_EXPIRED_HEADER,
 } from "@okouai/api-contracts/contracts/client-headers";
-import { serializeError } from "@okouai/core/log-utils";
 import { command } from "ccstate";
 // oxlint-disable-next-line no-restricted-imports -- app factory owns the Hono instance
 import { Hono, type Context, type Next } from "hono";
@@ -47,10 +47,9 @@ import {
 import { monotonicNow, now } from "./lib/time";
 import { isSupportedWebClientVersion } from "./lib/web-client-compatibility";
 import {
-  observeWaitUntilLifecycle,
-  waitUntil,
-  type WaitUntilLifecycleResult,
-} from "./signals/context/wait-until";
+  runInvocation,
+  type InvocationMetrics,
+} from "./signals/context/request-io";
 import { honoSignalHandler } from "./signals/context/route";
 import {
   flushAxiom,
@@ -77,20 +76,6 @@ const initializeApiServices$ = command(({ set }): void => {
 const AUTH_PATHS = ["/sign-in", "/sign-up"] as const;
 const PREVIEW_AUTOMATION_BYPASS_ERROR = "Preview automation bypass required";
 const BYPASS_FINGERPRINT_LENGTH = 12;
-const UNHANDLED_REQUEST_ERROR_TYPE = "unhandled_request_error" as const;
-const ERROR_CHAIN_MAX_DEPTH = 32;
-const ERROR_SUMMARY_MAX_LENGTH = 240;
-const ERROR_SUMMARY_SOURCE_MAX_LENGTH = 4096;
-
-interface UnhandledRequestErrorLogFields {
-  readonly type: typeof UNHANDLED_REQUEST_ERROR_TYPE;
-  readonly errorSummary: string;
-  readonly method: string;
-  readonly route?: string;
-  readonly errorCode?: string;
-  readonly error: Record<string, unknown>;
-}
-
 interface ClientHeaderLogFields {
   readonly x_client_version?: string;
   readonly x_client_type?: string;
@@ -112,8 +97,6 @@ interface AxiomRequestLogFields
   readonly user_agent?: string;
 }
 
-type ErrorWithCode = Error & { readonly code?: unknown };
-
 function redirectToApp(context: Context): Response {
   const incoming = new URL(context.req.url);
   const target = new URL(
@@ -121,171 +104,6 @@ function redirectToApp(context: Context): Response {
     env("APP_URL"),
   );
   return context.redirect(target.toString());
-}
-
-function readErrorValue(read: () => unknown): unknown {
-  const result = safeSync(read);
-  return "ok" in result ? result.ok : undefined;
-}
-
-function summarySource(value: string): string | undefined {
-  const source = value.slice(0, ERROR_SUMMARY_SOURCE_MAX_LENGTH).trim();
-  return source || undefined;
-}
-
-function readNonErrorMessage(error: unknown): string {
-  if (error !== null && typeof error === "object") {
-    const message = readErrorValue(() => {
-      return (error as { readonly message?: unknown }).message;
-    });
-    if (typeof message === "string") {
-      const source = summarySource(message);
-      if (source) {
-        return source;
-      }
-    }
-  }
-  const value = readErrorValue(() => {
-    return String(error);
-  });
-  if (typeof value === "string") {
-    const source = summarySource(value);
-    if (source) {
-      return source;
-    }
-  }
-  return "unknown error";
-}
-
-function errorCause(error: Error): Error | undefined {
-  const cause = readErrorValue(() => {
-    return error.cause;
-  });
-  return cause instanceof Error ? cause : undefined;
-}
-
-function errorMessage(error: Error): string | undefined {
-  const message = readErrorValue(() => {
-    return error.message;
-  });
-  return typeof message === "string" ? message : undefined;
-}
-
-function errorName(error: Error): string | undefined {
-  const name = readErrorValue(() => {
-    return error.name;
-  });
-  return typeof name === "string" ? name : undefined;
-}
-
-function errorCode(error: Error): unknown {
-  return readErrorValue(() => {
-    return (error as ErrorWithCode).code;
-  });
-}
-
-function errorChain(error: Error): readonly Error[] {
-  const chain: Error[] = [];
-  const seen = new Set<Error>();
-  let current: Error | undefined = error;
-  while (
-    current &&
-    !seen.has(current) &&
-    chain.length < ERROR_CHAIN_MAX_DEPTH
-  ) {
-    chain.push(current);
-    seen.add(current);
-    current = errorCause(current);
-  }
-  return chain;
-}
-
-function sourceErrorMessage(error: unknown): string {
-  if (!(error instanceof Error)) {
-    return readNonErrorMessage(error);
-  }
-  const chain = errorChain(error);
-  for (let index = chain.length - 1; index >= 0; index -= 1) {
-    const current = chain[index];
-    const message = current ? errorMessage(current) : undefined;
-    if (message) {
-      const source = summarySource(message);
-      if (source) {
-        return source;
-      }
-    }
-  }
-  const name = errorName(error);
-  return name ? (summarySource(name) ?? "unknown error") : "unknown error";
-}
-
-function truncateSummary(summary: string): string {
-  if (summary.length <= ERROR_SUMMARY_MAX_LENGTH) {
-    return summary;
-  }
-  return `${summary.slice(0, ERROR_SUMMARY_MAX_LENGTH - 3)}...`;
-}
-
-function replaceControlCharacters(value: string): string {
-  let result = "";
-  for (const char of value) {
-    const code = char.charCodeAt(0);
-    result += code <= 31 || code === 127 ? " " : char;
-  }
-  return result;
-}
-
-function sanitizeErrorSummary(error: unknown): string {
-  const source = sourceErrorMessage(error);
-  if (/^response validation failed:/i.test(source)) {
-    return "response validation failed";
-  }
-
-  const summary = replaceControlCharacters(source)
-    .replace(/\bhttps?:\/\/[^\s]+/gi, "[url]")
-    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[email]")
-    .replace(
-      /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi,
-      "[id]",
-    )
-    .replace(
-      /\b(?:user|org)_(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9][A-Za-z0-9_-]{9,}\b/g,
-      "[id]",
-    )
-    .replace(
-      /\bAuthorization\b\s*[:=]\s*["']?(?:Bearer|Basic|Digest|Token)\s+[^,\s"']+/gi,
-      "Authorization=[redacted]",
-    )
-    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [redacted]")
-    .replace(
-      /\b(api[_\s-]?key|access[_\s-]?token|refresh[_\s-]?token|id[_\s-]?token|client[_\s-]?secret|authorization|password|secret|token)\b\s*[:=]\s*["']?[^,\s"']+/gi,
-      "$1=[redacted]",
-    )
-    .replace(/\b[0-9a-f]{16,}\b/gi, "[hash]")
-    .replace(/\b\d{8,}\b/g, "[number]")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  return truncateSummary(summary || "unknown error");
-}
-
-function structuredErrorCode(error: unknown): string | undefined {
-  if (!(error instanceof Error)) {
-    return undefined;
-  }
-  for (const current of errorChain(error)) {
-    const code = errorCode(current);
-    if (typeof code === "number" && Number.isFinite(code)) {
-      return String(code);
-    }
-    if (typeof code === "string") {
-      const normalized = code.trim();
-      if (/^[A-Za-z0-9_.:-]{1,80}$/.test(normalized)) {
-        return normalized;
-      }
-    }
-  }
-  return undefined;
 }
 
 function requestRouteTemplate(context: Context): string | undefined {
@@ -535,6 +353,10 @@ function axiomRequestLogEvent(
     _time: new Date(startedAt).toISOString(),
     method: context.req.method,
     status: response.status,
+    ...(response.status === 401 &&
+      response.headers.get(SESSION_TOKEN_EXPIRED_HEADER) === "1" && {
+        session_rejection: "token-expired",
+      }),
     host: requestHost(context),
     ...requestRoute(context),
     request_time_ms: Math.max(0, now() - startedAt),
@@ -553,19 +375,12 @@ interface RequestLifecycleTiming {
   handlerFailed: boolean;
 }
 
-function recordAxiomRequest(
+function recordRequestLifecycle(
   context: Context,
   timing: RequestLifecycleTiming,
-  lifecycle?: WaitUntilLifecycleResult,
+  lifecycle: InvocationMetrics,
 ): Promise<void> | undefined {
   const ingested = safeSync(() => {
-    if (!lifecycle) {
-      return ingestToAxiom(getDatasetName("request-log"), [
-        axiomRequestLogEvent(context, timing.startedAt),
-      ]);
-    }
-    // Only the foreground event counts toward request RED.
-    const { taskCount, failureCount } = lifecycle;
     const lifecycleTimeMs = Math.max(
       0,
       monotonicNow() - timing.startedMonotonicAt,
@@ -574,16 +389,20 @@ function recordAxiomRequest(
       {
         ...axiomRequestLogEvent(context, timing.startedAt),
         type: "request_lifecycle",
-        request_time_ms: timing.requestTimeMs,
+        ...currentRequestRuntime()?.dbDiagnostics.failure,
+        ...(!timing.handlerFailed &&
+          context.res.ok &&
+          context.get("artifactUpload")),
+        request_time_ms: timing.requestTimeMs + lifecycle.joinTimeMs,
+        request_io_join_ms: lifecycle.joinTimeMs,
+        request_hint_failures: lifecycle.ioFailures.hints,
+        request_telemetry_failures: lifecycle.ioFailures.telemetry,
         lifecycle_time_ms: lifecycleTimeMs,
         background_time_ms: Math.max(
           0,
-          lifecycleTimeMs - timing.foregroundTimeMs,
+          lifecycleTimeMs - timing.foregroundTimeMs - lifecycle.joinTimeMs,
         ),
-        wait_until_task_count: taskCount,
-        wait_until_failure_count: failureCount,
-        lifecycle_error:
-          context.res.status >= 500 || timing.handlerFailed || failureCount > 0,
+        lifecycle_error: context.res.status >= 500 || timing.handlerFailed,
       },
     ]);
   });
@@ -591,23 +410,6 @@ function recordAxiomRequest(
     return flushAxiom();
   }
   return undefined;
-}
-
-function unhandledRequestErrorLogFields(
-  error: unknown,
-  context: Context,
-): UnhandledRequestErrorLogFields {
-  const route = requestRouteTemplate(context);
-  const errorCode = structuredErrorCode(error);
-  return {
-    type: UNHANDLED_REQUEST_ERROR_TYPE,
-    errorSummary: sanitizeErrorSummary(error),
-    method: context.req.method,
-    ...(route ? { route } : {}),
-    ...(errorCode ? { errorCode } : {}),
-    ...clientHeaderLogFields(context),
-    error: serializeError(error),
-  };
 }
 
 function handleError(
@@ -647,8 +449,6 @@ function handleError(
     return error.getResponse();
   }
 
-  const fields = unhandledRequestErrorLogFields(error, context);
-  L.error(`Unhandled request error: ${fields.errorSummary}`, fields);
   return context.json({ error: "Internal server error" }, 500);
 }
 
@@ -694,11 +494,10 @@ export function createAppWithRoutes({
       foregroundTimeMs: 0,
       handlerFailed: false,
     };
-    await observeWaitUntilLifecycle(
+    await runInvocation(
       async () => {
         const result = await settleIncludingAbort(next);
-        // Like existing request RED, this marks handler return, not the end
-        // of a streamed response body or its delivery to the client.
+        // Measure handler time and the final request I/O join separately.
         timing.requestTimeMs = Math.max(0, now() - timing.startedAt);
         timing.foregroundTimeMs = Math.max(
           0,
@@ -708,13 +507,9 @@ export function createAppWithRoutes({
         if (!result.ok) {
           throw result.error;
         }
-        const flush = recordAxiomRequest(c, timing);
-        if (flush) {
-          waitUntil(flush);
-        }
       },
       (result) => {
-        return recordAxiomRequest(c, timing, result);
+        return recordRequestLifecycle(c, timing, result);
       },
     );
   });
@@ -730,7 +525,7 @@ export function createAppWithRoutes({
   app.use("*", async (c, next) => {
     await next();
     if (!currentRequestRuntime()) {
-      waitUntil(flushLogs());
+      await settleIncludingAbort(flushLogs());
     }
   });
 

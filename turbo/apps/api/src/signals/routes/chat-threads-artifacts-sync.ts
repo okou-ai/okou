@@ -1,6 +1,5 @@
 import { command } from "ccstate";
 import { artifactGoogleDriveContract } from "@okouai/api-contracts/contracts/artifact-google-drive";
-import { resourceUnavailable } from "../../lib/error";
 import {
   artifactChangedTopic,
   type ArtifactChangedPayload,
@@ -9,7 +8,7 @@ import {
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import { syncArtifactToGoogleDrive$ } from "../services/google-drive-artifact-sync.service";
 import type { RouteEntry } from "../route-entry";
 
@@ -23,10 +22,6 @@ const uploadFromChatInner$ = command(
     if (!body.ok) {
       return body.response;
     }
-    const runAuth = auth.tokenType === "agent" ? auth : undefined;
-    if (runAuth && !runAuth.capabilities.includes("connector-account:switch")) {
-      return resourceUnavailable("Google Drive is unavailable for this Run");
-    }
     const result = await set(
       syncArtifactToGoogleDrive$,
       {
@@ -34,12 +29,12 @@ const uploadFromChatInner$ = command(
         userId: auth.userId,
         artifactId,
         ...body.data,
-        ...(runAuth ? { runId: runAuth.runId } : {}),
+        ...(auth.tokenType === "agent" ? { runId: auth.runId } : {}),
       },
       signal,
     );
     if (result.status === 200) {
-      await publishMemberSignal(auth, artifactChangedTopic, {
+      await set(publishMemberSignal$, auth, artifactChangedTopic, {
         artifactId,
       } satisfies ArtifactChangedPayload);
     }
@@ -54,7 +49,7 @@ export const chatThreadsArtifactsSyncRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "file:write",
+        agentAccess: true,
         accept: ["session", "pat", "agent"],
       },
       uploadFromChatInner$,

@@ -121,7 +121,7 @@ describe("Published member instructions in direct Runs", () => {
         return bdd.updatePersonalInstructions(actor, instructionsA);
       });
 
-      const firstSent = await owner.run(() => {
+      const sending = owner.run(() => {
         return fixture.chat.requestSendEvent(
           actor,
           {
@@ -131,13 +131,14 @@ describe("Published member instructions in direct Runs", () => {
           [201],
         );
       });
-      expect(firstSent.status).toBe(201);
 
       const firstRunId = await firstDispatchArrived.promise;
       await owner.run(() => {
         return bdd.updatePersonalInstructions(actor, instructionsB);
       });
       releaseFirst();
+      const firstSent = await sending;
+      expect(firstSent.status).toBe(201);
 
       const firstExecution = await owner.executionInput(firstRunId);
       const firstBundleRef =

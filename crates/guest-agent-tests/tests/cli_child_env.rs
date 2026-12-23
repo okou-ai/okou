@@ -221,6 +221,20 @@ async fn execute_cli_injects_user_env_without_runner_owned_bootstrap_env()
         cli_env.get("NODE_EXTRA_CA_CERTS").map(String::as_str),
         Some("/tmp/user-ca.pem")
     );
+    let plugins: serde_json::Value = serde_json::from_str(
+        cli_env
+            .get("AGENT_BROWSER_PLUGINS")
+            .ok_or("agent-browser plugins missing in the CLI environment")?,
+    )?;
+    assert_eq!(
+        plugins,
+        serde_json::json!([{
+            "name": "okou",
+            "command": guest_contracts::okou_cli::OKOU_CLI_LAUNCHER_PATH,
+            "args": ["browser", "__plugin"],
+            "capabilities": ["command.run"],
+        }])
+    );
     assert_eq!(
         cli_env
             .get("AGENT_BROWSER_USE_SYSTEM_CA")

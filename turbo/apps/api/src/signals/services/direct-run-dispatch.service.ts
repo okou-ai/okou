@@ -16,7 +16,7 @@ import { API_INVOCATION_MAX_DURATION_SECONDS } from "../../lib/invocation-budget
 import { monotonicNow, now, nowDate } from "../../lib/time";
 import { bindNodeAssignment } from "../auth/tokens";
 import { apiStartTime$ } from "../context/hono";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import {
   gzipRunnerDispatchBody,
   postRunnerDispatch,
@@ -295,7 +295,7 @@ function startPreCommitOffer(
         settled = encoded;
         return encoded;
       })();
-      waitUntil(wire);
+      requestIO().prefetch(wire);
       return {
         target,
         isFirstRun: args.optimisticIsFirstRun,
@@ -316,7 +316,7 @@ function startPreCommitOffer(
     });
     return outcome.ok ? outcome.value : null;
   })();
-  waitUntil(prepared);
+  requestIO().prefetch(prepared);
   return { prepared };
 }
 
@@ -566,7 +566,7 @@ function createDispatchOffer(
     return ordinaryOffer;
   }
   const sentAt = now();
-  const waitUntil = Math.floor(
+  const retryDeadline = Math.floor(
     Math.min(
       sentAt + MAX_HOME_DEFERRAL_MS,
       sentAt + remainingDelivery(window) - FINAL_HOME_DELIVERY_MARGIN_MS,
@@ -574,13 +574,13 @@ function createDispatchOffer(
       Date.parse(preference.home.homeWaitUntil),
     ),
   );
-  if (waitUntil <= sentAt) {
+  if (retryDeadline <= sentAt) {
     return ordinaryOffer;
   }
   const hint = JSON.stringify({
     preferredHomeCheckout: {
       predecessorRunId: preference.predecessorRunId,
-      waitUntil,
+      waitUntil: retryDeadline,
     },
   } satisfies Pick<DispatchEnvelope, "preferredHomeCheckout">);
   // Replace the ordinary JSON object's closing brace with the hint field.
@@ -593,7 +593,7 @@ function createDispatchOffer(
   return {
     body: ordinaryBody.body.slice(0, -1) + suffix,
     bodyBytes,
-    busyRetry: { until: waitUntil, retryAtExpiry: true },
+    busyRetry: { until: retryDeadline, retryAtExpiry: true },
   };
 }
 
@@ -833,7 +833,7 @@ function firstOwnerSnapshotScheduler({ contextSnapshot }: PreparedRunDelivery) {
       return;
     }
     pendingRecordedAt = undefined;
-    waitUntil(
+    requestIO().telemetry(
       (async () => {
         // Let the transport advance before building the diagnostic payload.
         await setImmediate();

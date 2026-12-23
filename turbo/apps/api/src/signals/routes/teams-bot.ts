@@ -15,7 +15,6 @@ import { verifyTeamsBotAuthorization } from "../../lib/teams-bot-auth";
 import { logger } from "../../lib/log";
 import { teamsBotDisplayName } from "../../lib/teams-official-app";
 import { authorization$, request$ } from "../context/hono";
-import { waitUntil } from "../context/wait-until";
 import {
   sendTeamsMessage,
   sendTeamsMessageReply,
@@ -36,7 +35,7 @@ import {
 } from "../services/teams-dispatch.service";
 import { ApiDispatchTimingCollector } from "../services/api-dispatch-timing.service";
 import { handleTeamsModelRecovery$ } from "../services/teams-model-recovery.service";
-import { safeJsonParse, tapError } from "../utils";
+import { bestEffort, safeJsonParse, tapError } from "../utils";
 
 const L = logger("TeamsBot");
 const TEAMS_SUPPORTED_COMMANDS_TEXT = "`help`, `connect`, `disconnect`";
@@ -296,14 +295,11 @@ const handleTeamsBot$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
 
-  const auth = await verifyTeamsBotAuthorization(
-    {
-      authorization: get(authorization$),
-      serviceUrl,
-      channelId: readTeamsActivityChannelId(body),
-    },
-    signal,
-  );
+  const auth = await verifyTeamsBotAuthorization({
+    authorization: get(authorization$),
+    serviceUrl,
+    channelId: readTeamsActivityChannelId(body),
+  });
   signal.throwIfAborted();
 
   if (!auth.ok) {
@@ -343,7 +339,7 @@ const handleTeamsBot$ = command(async ({ get, set }, signal: AbortSignal) => {
     activityResult.kind === "upserted" ? activityResult.installation : null;
   if (installation?.orgId && teamsInstallWelcomeActivity(normalized.activity)) {
     const { orgId, teamsTenantId: tenantId } = installation;
-    waitUntil(
+    await bestEffort(
       set(notifyPendingTeamsConnectWelcomes$, { orgId, tenantId }, signal),
     );
   }
@@ -354,7 +350,7 @@ const handleTeamsBot$ = command(async ({ get, set }, signal: AbortSignal) => {
     apiStartTime,
   );
   if (normalized.activity.kind === "message") {
-    waitUntil(
+    await bestEffort(
       tapError(
         set(
           dispatchTeamsMessageAndReply$,
@@ -377,7 +373,7 @@ const handleTeamsBot$ = command(async ({ get, set }, signal: AbortSignal) => {
     teamsInstallWelcomeActivity(normalized.activity) &&
     activityResult.kind === "upserted"
   ) {
-    waitUntil(
+    await bestEffort(
       tapError(
         set(
           sendTeamsInstallWelcome$,

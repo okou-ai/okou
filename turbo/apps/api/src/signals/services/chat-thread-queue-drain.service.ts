@@ -1,15 +1,11 @@
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import {
-  chatEvents,
-  chatEventRunlessInputPredicate,
-} from "@okouai/db/schema/chat-event";
+import { chatEvents } from "@okouai/db/schema/chat-event";
 import { command } from "ccstate";
-import { and, eq, isNotNull, notExists, or } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, eq } from "drizzle-orm";
+
 import { logger } from "../../lib/log";
 import { db$ } from "../external/db";
-import { publishActiveInputToRunnerGroup } from "../external/realtime";
-import { settle, tapError } from "../utils";
+import { settle } from "../utils";
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
 import {
@@ -27,81 +23,6 @@ import {
 } from "./queued-chat-thread.service";
 
 const L = logger("ChatThreadQueue");
-
-/**
- * Tell the thread's running run, if any, that it has a pending input to
- * steer, through its runner group. The runner also reads pending input at
- * startup and after its Ably subscription reconnects.
- */
-export const notifyRunningChatRunOfPendingInput$ = command(
-  async ({ get }, chatThreadId: string, signal: AbortSignal): Promise<void> => {
-    const database = get(db$);
-    const [run] = await database
-      .select({
-        id: activeAgentRuns.runId,
-        runnerGroup: activeAgentRuns.runnerGroup,
-      })
-      .from(activeAgentRuns)
-      .where(
-        and(
-          eq(activeAgentRuns.chatThreadId, chatThreadId),
-          eq(activeAgentRuns.status, "running"),
-          isNotNull(activeAgentRuns.triggerSource),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!run) {
-      return;
-    }
-    // Only an unrevoked runless input is pending; one statement excludes the
-    // revoked ones instead of reading every candidate's revokers.
-    const revoker = alias(chatEvents, "pending_input_revoker");
-    const pending = await database
-      .select({ id: chatEvents.id })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.chatThreadId, chatThreadId),
-          chatEventRunlessInputPredicate(
-            chatEvents.runId,
-            chatEvents.eventType,
-          ),
-          or(
-            eq(chatEvents.eventType, "input.prompt"),
-            and(
-              eq(chatEvents.eventType, "input.budget"),
-              eq(chatEvents.contextType, "agent_run"),
-              eq(chatEvents.contextId, run.id),
-            ),
-          ),
-          notExists(
-            database
-              .select({ id: revoker.id })
-              .from(revoker)
-              .where(eq(revoker.revokesEventId, chatEvents.id)),
-          ),
-        ),
-      );
-    signal.throwIfAborted();
-    if (pending.length === 0) {
-      return;
-    }
-    if (run.runnerGroup) {
-      await tapError(
-        publishActiveInputToRunnerGroup(run.runnerGroup, run.id),
-        (error) => {
-          L.warn("Failed to notify runner about active input", {
-            chatThreadId,
-            runId: run.id,
-            error,
-          });
-        },
-      );
-    }
-    signal.throwIfAborted();
-  },
-);
 
 /**
  * The integration wait reason for one enqueued input, read after that
@@ -149,7 +70,7 @@ export const enqueuedChatQueueWaitReason$ = command(
   },
 );
 
-/** Pick once. The entry owns background scheduling and all post-pick work. */
+/** Pick once. The entry owns all post-pick work. */
 export const pickEnqueuedChatThread$ = command(
   async (
     { set },
@@ -166,7 +87,7 @@ export const pickEnqueuedChatThread$ = command(
     const receipt = input.enqueueCommit;
     if (receipt) {
       set(chatInputEnqueueCommits$, (previous) => {
-        return new Map(previous).set(receipt.eventId, receipt.committedAt);
+        return new Map(previous).set(receipt.eventId, receipt);
       });
     }
     const { result } = await set(pickChatThread$, input, signal);

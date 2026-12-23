@@ -364,7 +364,7 @@ test("Add > Create lets a member preview a document, switch to Chart and keep th
     expect(editor).toHaveTextContent("Content brief");
   });
   click(await findAction("tab", "Chart", types));
-  await screen.findByRole("region", { name: "Visualization options" });
+  await screen.findByRole("region", { name: "Chart options" });
   const bar = await findAction("button", "Bar chart");
   click(bar);
   click(await findAction("button", "Line chart"));

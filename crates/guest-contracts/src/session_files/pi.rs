@@ -2,6 +2,7 @@
 
 use super::invalid;
 use super::jsonl::{Field, read_record};
+use super::sqlite::validation_error;
 use rusqlite::{Connection, OpenFlags, Statement};
 use std::io::{self, BufRead};
 use std::path::Path;
@@ -95,7 +96,7 @@ fn entries(input: &mut impl BufRead, mut insert: Option<Statement<'_>>) -> io::R
                 Some(Field::Text(id)) => Some(id),
                 _ => return Err(invalid()),
             };
-            statement.execute((id, parent)).map_err(|_| invalid())?;
+            statement.execute((id, parent)).map_err(validation_error)?;
         }
     }
     Ok(())
@@ -106,17 +107,17 @@ fn validate_tree(input: &mut impl BufRead, path: &Path) -> io::Result<()> {
         path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
     )
-    .map_err(|_| invalid())?;
+    .map_err(validation_error)?;
     db.execute_batch(
         "PRAGMA journal_mode=OFF;
          BEGIN;
          CREATE TABLE entries(id TEXT PRIMARY KEY, parent TEXT) WITHOUT ROWID;
          CREATE INDEX children ON entries(parent);",
     )
-    .map_err(|_| invalid())?;
+    .map_err(validation_error)?;
     let insert = db
         .prepare("INSERT INTO entries VALUES (?1, ?2)")
-        .map_err(|_| invalid())?;
+        .map_err(validation_error)?;
     entries(input, Some(insert))?;
 
     // A unique ID has one parent. Walking down from every null or missing
@@ -134,6 +135,6 @@ fn validate_tree(input: &mut impl BufRead, path: &Path) -> io::Result<()> {
             [],
             |row| row.get(0),
         )
-        .map_err(|_| invalid())?;
+        .map_err(validation_error)?;
     rooted.then_some(()).ok_or_else(invalid)
 }

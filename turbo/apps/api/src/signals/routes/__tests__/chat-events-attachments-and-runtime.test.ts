@@ -52,7 +52,6 @@ import {
 } from "../../../lib/secret-kms-client";
 import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadGetRoutes } from "../chat-threads-get";
@@ -219,7 +218,6 @@ function createRunTracker(actor: ApiTestUser) {
         );
       }
     }
-    await settleIncludingAbort(flushWaitUntilForTest);
   });
   return {
     track(runId: string, sandboxToken?: string): void {
@@ -255,7 +253,6 @@ async function sendAndLaunchRun(
     }),
     [201],
   );
-  await flushWaitUntilForTest();
   const events = await listProjectedEvents(actor, sent.body.threadId);
   const launched = userMessages(events).find((message) => {
     return (
@@ -272,7 +269,6 @@ async function lastAutomationRunId(
   actor: ApiTestUser,
   threadId: string,
 ): Promise<string> {
-  await flushWaitUntilForTest();
   const events = await listProjectedEvents(actor, threadId);
   const matched = [...events].reverse().find((event) => {
     return (
@@ -323,7 +319,6 @@ async function completePiRunOnce(args: {
     }),
     [200],
   );
-  await flushWaitUntilForTest();
 }
 
 async function prepareAndCompletePrivateUpload(
@@ -599,7 +594,6 @@ describe("thread-bound Pi Automation execution and effort", () => {
         [200],
       );
       tracker.markDone(firstRunId);
-      await flushWaitUntilForTest();
 
       const freshLaunch = await accept(
         workflowAutomationsApi.run({
@@ -698,7 +692,6 @@ describe("thread-bound Pi Automation execution and effort", () => {
         [200],
       );
       tracker.markDone(firstRunId);
-      await flushWaitUntilForTest();
 
       // When: switch the automation thread to Auto, post and replay a signed event.
       await fixture.chat.updateThreadModelSelection(actor, threadId, null);
@@ -873,7 +866,6 @@ describe("thread-bound Pi Automation execution and effort", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
 
       const events = await listProjectedEvents(actor, threadId);
       const terminalTypes = events
@@ -1353,7 +1345,6 @@ describe("connector failure isolation in dispatched Runs", () => {
         [200],
       );
       tracker.markDone(firstRun.runId);
-      await flushWaitUntilForTest();
       expect(
         (
           await fixture.api.readThreadRunOutcome(
@@ -1406,7 +1397,6 @@ describe("connector failure isolation in dispatched Runs", () => {
         [200],
       );
       tracker.markDone(secondRun.runId);
-      await flushWaitUntilForTest();
       expect(
         (
           await fixture.api.readThreadRunOutcome(
@@ -1654,7 +1644,6 @@ describe("connector runtime wakeups", () => {
         [204],
       );
       expect(deleted.status).toBe(204);
-      await flushWaitUntilForTest();
 
       expect(ablyRequests).toHaveLength(1);
       expect(ablyRequests[0]?.contentType).toContain("application/x-msgpack");

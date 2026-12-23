@@ -12,7 +12,6 @@ import ai.okou.android.artifacts.LocalFilePreviewScreen
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.ReadOnlyPreviewMarkdown
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.web.LocalAuthenticatedWebOpener
@@ -236,8 +235,7 @@ private fun rememberReadOnlyMarkdownActions(
             media =
                 ChatArtifactActions(
                     open = { _, _ ->
-                        if (latestInteractive)
-                            reportError(ArtifactsR.string.artifact_link_unavailable)
+                        if (latestInteractive) reportError(UiR.string.okou_link_unavailable)
                     },
                     restoreKey = null,
                     restored = {},

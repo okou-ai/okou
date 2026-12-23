@@ -42,6 +42,7 @@ import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.rememberPaneReadFeedback
+import ai.okou.android.remotedevices.iconResource
 import ai.okou.android.remotedevices.remoteDeviceSummaryText
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
@@ -281,7 +282,7 @@ internal fun WorkspaceSearchScreen(
         )
     val (
         resultList,
-        resultRemote,
+        displayedRemote,
         resultWorkflows,
         resultConnectors,
         resultComputers,
@@ -303,6 +304,20 @@ internal fun WorkspaceSearchScreen(
             computerResults == SearchRead.AccessLost,
         ) {
             retainSearchResultsWhileComposing(incomingResults, search.hasPendingInput)
+        }
+    // A revoked artifact must also disappear from the held count and preview sequence.
+    val resultRemote =
+        remember(displayedRemote, remote?.artifacts) {
+            val displayed = displayedRemote?.artifacts
+            val latest = remote?.artifacts
+            if (displayed !is SearchRead.Ready || displayed === latest) displayedRemote
+            else {
+                val ids =
+                    (latest as? SearchRead.Ready)?.rows.orEmpty().mapTo(mutableSetOf()) { it.id }
+                displayedRemote.copy(
+                    artifacts = displayed.copy(rows = displayed.rows.filter { it.id in ids }),
+                )
+            }
         }
     val keyword = search.keyword
     val untitled = stringResource(UiR.string.composer_new)
@@ -1370,13 +1385,14 @@ private fun SearchResults(
                             row.key,
                             activeRestoreResultFocus,
                             highlightedSearchText(hit.displayName, keyword),
-                            icon =
-                                if (hit.sharedWithMe) UiR.drawable.okou_ic_group
-                                else UiR.drawable.okou_ic_computer,
+                            icon = hit.device.iconResource(),
                             separator = separator,
                             badge =
-                                if (row in topMatches) R.string.chat_search_computer_match
-                                else null,
+                                when {
+                                    row !in topMatches -> null
+                                    hit.device.isAndroidHost -> R.string.chat_search_android_match
+                                    else -> R.string.chat_search_computer_match
+                                },
                             metadata = metadata,
                         ) {
                             guardResultNavigation {

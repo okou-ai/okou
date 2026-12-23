@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
@@ -43,6 +44,7 @@ function mailbox() {
     const mailDraftId = id(n);
     return {
       mailDraftId,
+      provider: "gmail" as const,
       subject: "Proposal " + n,
       from: "studio@example.invalid",
       createdAt: stamp,
@@ -92,7 +94,7 @@ function mailbox() {
   });
   return { drafts, removed, detail };
 }
-async function mount(split = false, mobile = false) {
+async function mount(split = false, mobile = false, review = false) {
   if (mobile) {
     context.mocks.browser.matchMedia(false);
   }
@@ -144,6 +146,7 @@ async function mount(split = false, mobile = false) {
   await setupPage({
     context,
     path: "/chats/" + left + (split ? "?sidebar=" + right : ""),
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: review },
   });
   return mail;
 }
@@ -264,6 +267,68 @@ test("thread-mail-004 Opening a sent proposal keeps the list scroll and search, 
     findFastControl("link", /email proposal|Proposal 1|Open.*email/i),
   ).resolves.toBeVisible();
 });
+test("a dismissed Gmail review in Manage emails can be reopened without another send", async () => {
+  await mount(false, false, true);
+  const requests: unknown[] = [];
+  context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
+    requests.push(body);
+    return body.answer
+      ? respond(204)
+      : respond(202, {
+          requestId: id(72),
+          payload: {
+            v: 1,
+            source: "gmail",
+            message: "Send to operator@example.invalid?",
+            requestedSchema: {
+              type: "object",
+              properties: {
+                approval_choice: {
+                  type: "string",
+                  title: "Send this email?",
+                  enum: ["ALLOW_ONCE", "DENY_ONCE"],
+                  enumNames: ["Allow once", "Deny"],
+                },
+              },
+              required: ["approval_choice"],
+            },
+          },
+        });
+  });
+  await manage();
+  await userEvent.setup({ delay: null }).click(
+    await within(list()).findByRole("checkbox", {
+      name: "Select email: Proposal 1",
+    }),
+  );
+  await press("Send", list());
+  const parent = await screen.findByRole("dialog", {
+    name: "Send selected drafts?",
+  });
+  await press("Send", parent);
+  const first = await screen.findByRole("dialog", {
+    name: "Review permissions",
+  });
+  await within(first).findByText("Send to operator@example.invalid?");
+  await press("Close", first);
+  expect(queryFastControl("button", "Send", parent)).toBeNull();
+  await press("Review permissions", parent);
+  const second = await screen.findByRole("dialog", {
+    name: "Review permissions",
+  });
+  await press("Deny", second);
+  await within(
+    await screen.findByRole("dialog", { name: "Emails" }),
+  ).findByText("0 selected");
+  expect(requests).toStrictEqual([
+    { messageId: "message-1" },
+    {
+      messageId: "message-1",
+      answer: { requestId: id(72), choice: "DENY_ONCE" },
+    },
+  ]);
+});
+
 test("thread-mail-013 A pending send survives navigation and retry sends only the previously rejected proposal", async () => {
   const mail = await mount();
   const gate = context.mocks.deferred<void>(),
@@ -352,6 +417,74 @@ test("thread-mail-013 A pending send survives navigation and retry sends only th
     }
   }
 });
+test("an unconfirmed Gmail trash stays visible without being selectable for a new write", async () => {
+  await mount();
+  context.mocks.api(mailContract.listThreadMail, ({ respond }) => {
+    return respond(200, {
+      mails: [1, 2].map((n) => {
+        return {
+          mailDraftId: id(n),
+          subject: "Proposal " + n,
+          from: "studio@example.invalid",
+          createdAt: stamp,
+          status: "draft" as const,
+          gmailMessageId: "message-" + n,
+          gmailReview: n === 1 ? ("trashing" as const) : undefined,
+        };
+      }),
+    });
+  });
+  await manage();
+  await within(list()).findByText("Outcome unknown");
+  expect(
+    within(list()).queryByRole("checkbox", {
+      name: "Select email: Proposal 1",
+    }),
+  ).toBeNull();
+  expect(
+    within(list()).getByRole("checkbox", { name: "Select email: Proposal 2" }),
+  ).toBeEnabled();
+});
+
+test("a Gmail trash selection cannot become a direct delete when review mode changes", async () => {
+  await mount();
+  const deleted: string[] = [];
+  context.mocks.api(mailContract.listThreadMail, ({ respond }) => {
+    return respond(200, {
+      mails: [
+        {
+          mailDraftId: id(1),
+          subject: "Proposal 1",
+          from: "studio@example.invalid",
+          createdAt: stamp,
+          status: "draft",
+          gmailMessageId: "message-1",
+        },
+      ],
+    });
+  });
+  // The detail read has the same revision, but no longer advertises MCP review.
+  context.mocks.api(mailContract.deleteDraft, ({ params, respond }) => {
+    deleted.push(params.mailDraftId);
+    return respond(204);
+  });
+  await manage();
+  const select = await within(list()).findByRole("checkbox", {
+    name: "Select email: Proposal 1",
+  });
+  click(select);
+  await press("Move to Trash", list());
+  const dialog = await screen.findByRole("dialog", { name: "Move to Trash" });
+  await press("Move to Trash", dialog);
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  await expect(
+    within(list()).findByText("Proposal 1"),
+  ).resolves.toBeInTheDocument();
+  expect(deleted).toStrictEqual([]);
+});
+
 test("Recipient-less registered drafts remain deletable in Manage emails", async () => {
   const mail = mailbox();
   const deleted: string[] = [];

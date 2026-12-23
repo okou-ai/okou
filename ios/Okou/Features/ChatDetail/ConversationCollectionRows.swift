@@ -1,3 +1,4 @@
+import ChatData
 import ChatDomain
 import SwiftUI
 import Textual
@@ -5,8 +6,12 @@ import Textual
 /// Presentation revisions include every input that can change a row's measured size.
 struct ConversationCollectionRow: Equatable, Identifiable {
   let content: Content
+  /// Only the footer carries the terminal represented by this window. It has no layout cost.
+  var readEventID: String?
   var animatesAvatar = false
   var htmlPreviewEnabled = false
+  var mediaGalleryEnabled = false
+  var separatesQuestions = false
   /// The first message owns the visible row. Reading positions can still target any member.
   var imageContinuations: [ChatMessage] = []
   /// A share group keeps one selection target even when its user messages span midnight.
@@ -16,6 +21,8 @@ struct ConversationCollectionRow: Equatable, Identifiable {
   func hasSameMeasuredLayout(as other: Self) -> Bool {
     content == other.content && interiorDates == other.interiorDates
       && htmlPreviewEnabled == other.htmlPreviewEnabled
+      && mediaGalleryEnabled == other.mediaGalleryEnabled
+      && separatesQuestions == other.separatesQuestions
       && imageContinuations == other.imageContinuations
   }
 
@@ -30,6 +37,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
     case work(ChatWorkSection, expanded: Bool, showsAvatar: Bool, topSpacing: CGFloat)
     case footer(ChatExecutionState, showsAvatar: Bool)
     case failure(ChatMessage, AssistantFailureState, showsAvatar: Bool, topSpacing: CGFloat)
+    case question(ChatElicitation)
     case finished(label: String, showsAvatar: Bool)
     case usage(runID: String, actionsFor: ChatMessage?)
   }
@@ -52,6 +60,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
     case .work(let section, _, _, _): section.id
     case .footer: "conversation-bottom"
     case .failure(let message, _, _, _): message.id
+    case .question(let form): "question:\(form.requestID)"
     case .finished: "conversation-finished"
     case .usage(let runID, _): "usage:\(runID)"
     }
@@ -67,7 +76,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
   var isMessageContent: Bool {
     switch content {
     case .message, .failure, .work, .share: true
-    case .dateDivider, .earlier, .footer, .finished, .usage: false
+    case .dateDivider, .earlier, .footer, .finished, .usage, .question: false
     }
   }
 
@@ -77,7 +86,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
       .failure(_, _, _, let spacing), .share(_, let spacing):
       spacing
     case .usage(_, let answer): answer == nil ? 0 : OkouSpace.sm
-    case .dateDivider, .earlier, .footer, .finished: nil
+    case .dateDivider, .earlier, .footer, .finished, .question: nil
     }
   }
 
@@ -104,6 +113,7 @@ struct ConversationCollectionMetrics: Equatable {
   let offset: CGFloat
   let isNearTop: Bool
   let isAwayFromBottom: Bool
+  let readEventID: String?
 }
 
 extension ConversationRowMarker {

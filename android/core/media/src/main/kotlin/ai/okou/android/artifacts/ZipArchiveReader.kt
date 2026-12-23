@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
 import androidx.compose.runtime.Immutable
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -161,7 +162,7 @@ fun detectArchiveFormat(contentType: String, filename: String): ArchiveFormat? {
             if (filenameFormat == ArchiveFormat.TarGz) ArchiveFormat.TarGz else ArchiveFormat.Tar
         mime in gzipMimeTypes ->
             if (filenameFormat == ArchiveFormat.TarGz) ArchiveFormat.TarGz else ArchiveFormat.Gzip
-        mime.isEmpty() || mime == "application/octet-stream" -> filenameFormat
+        mime.isEmpty() || mime == FALLBACK_BINARY_MIME_TYPE -> filenameFormat
         else -> null
     }
 }
@@ -326,7 +327,7 @@ object ZipArchiveReader {
         } else if (filename.lowercase(Locale.ROOT) in extensionlessDocumentNames) {
             return "text/plain"
         }
-        return "application/octet-stream"
+        return FALLBACK_BINARY_MIME_TYPE
     }
 
     fun previewByteLimit(kind: ZipEntryKind): Long =

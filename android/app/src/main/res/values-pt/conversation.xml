@@ -11,8 +11,6 @@
     <string name="conversation_turn_continued">Continuado no próximo turno</string>
     <string name="conversation_replying">Respondendo…</string>
     <string name="conversation_turn_done">Concluído</string>
-    <string name="conversation_replies_expanded">Expandido</string>
-    <string name="conversation_replies_collapsed">Recolhido</string>
     <string name="conversation_work_elapsed">Trabalhando há %1$s</string>
     <string name="conversation_work_total">Trabalhou por %1$s</string>
     <string name="conversation_work_seconds">%1$d s</string>
@@ -25,13 +23,6 @@
         <item quantity="other">%d etapas</item>
     </plurals>
     <string name="conversation_share_reply">Compartilhar resposta</string>
-    <string name="conversation_credit_usage">Uso de créditos</string>
-    <string name="conversation_total_credits">Total de créditos</string>
-    <string name="conversation_usage_avatar">Avatar</string>
-    <string name="conversation_usage_data_search">Pesquisa de dados</string>
-    <string name="conversation_usage_image_recognition">Reconhecimento de imagem</string>
-    <string name="conversation_usage_translation">Tradução</string>
-    <string name="conversation_usage_unspecified">Uso</string>
     <string name="conversation_view_run_logs">Ver logs da execução</string>
     <string name="conversation_copy_reply">Copiar resposta</string>
     <string name="conversation_reply_copied">Resposta copiada</string>
@@ -54,7 +45,8 @@
         <item quantity="other">%d mensagens correspondentes</item>
     </plurals>
     <string name="conversation_link_unavailable">Este link de conversa não está disponível</string>
-    <string name="chat_model_save_failed">Não foi possível confirmar a alteração do modelo deste chat.</string>
+    <string name="chat_model_save_failed">Não foi possível salvar a alteração do modelo deste chat.</string>
+    <string name="chat_model_save_unconfirmed">Não foi possível confirmar a alteração do modelo deste chat.</string>
     <string name="conversation_feedback_suggestion">Sugestão</string>
     <string name="conversation_feedback_email_draft">um rascunho de e-mail</string>
     <string name="conversation_feedback_sent_email">um e-mail enviado</string>

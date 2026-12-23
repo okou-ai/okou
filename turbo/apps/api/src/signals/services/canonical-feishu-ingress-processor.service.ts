@@ -777,7 +777,7 @@ export const processCanonicalFeishuIngress$ = command(
     });
 
     const persisted = result.value;
-    set(
+    await set(
       scheduleFeishuChannelChat$,
       {
         orgId: persisted.orgId,

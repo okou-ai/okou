@@ -182,7 +182,7 @@ private fun RemoteDeviceSheet(
             val allowLabel =
                 stringResource(
                     if (!showDuration && duration == RemoteDeviceDuration.HOUR_1)
-                        RemoteDevicesR.string.conversation_action_allow_hour
+                        UiR.string.okou_access_allow_hour
                     else UiR.string.access_allow,
                 )
             val approvingLabel = stringResource(RemoteDevicesR.string.chat_remote_approving)

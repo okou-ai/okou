@@ -7,7 +7,6 @@ import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSheet
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.components.actions.OkouFloatingControlDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.foundations.LocalOkouColors
@@ -86,13 +85,13 @@ internal fun ColumnScope.TerminalViewer(
         }
     topBar(stringResource(status)) {
         ViewerIcon(
-            R.drawable.ic_keyboard,
+            R.drawable.okou_ic_keyboard,
             R.string.computer_viewer_keyboard,
             { keyboard = !keyboard },
             enabled = controlling,
         )
         ViewerIcon(
-            R.drawable.ic_terminal,
+            UiR.drawable.okou_ic_terminal,
             R.string.computer_viewer_sessions,
             { panel = true },
             enabled = shells != null && !state.pending,
@@ -351,12 +350,12 @@ internal fun Shortcut(label: String, latched: Boolean = false, onClick: () -> Un
         shape = MaterialTheme.shapes.small,
         colors =
             ButtonDefaults.buttonColors(
-                containerColor = if (latched) okou.fillPressed else okou.tokens.nestedFill,
+                containerColor = if (latched) okou.fillPressed else okou.tonalFill,
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ),
+        // A latched key is a state, so it keeps a line of its own besides the deeper fill.
         border =
-            if (latched) BorderStroke(OkouSpace.one, MaterialTheme.colorScheme.outline)
-            else OkouFloatingControlDefaults.edge,
+            if (latched) BorderStroke(OkouSpace.one, MaterialTheme.colorScheme.outline) else null,
         contentPadding = PaddingValues(horizontal = OkouSpace.sm),
     ) {
         Text(

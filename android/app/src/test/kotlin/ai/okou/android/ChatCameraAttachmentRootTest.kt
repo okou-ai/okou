@@ -34,7 +34,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -42,7 +41,6 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -76,7 +74,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.junit.runners.model.MultipleFailureException
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -107,7 +104,6 @@ internal class ChatCameraAttachmentRootTest : ComposeRuleFixture {
 
     @After
     fun closeFixture() {
-        val failures = mutableListOf<Throwable>()
         val current = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         val extra: List<() -> Unit> =
             when (current) {
@@ -126,16 +122,15 @@ internal class ChatCameraAttachmentRootTest : ComposeRuleFixture {
                 }
                 else -> emptyList()
             }
-        val cleanups: List<() -> Unit> =
-            if (extra.isEmpty()) emptyList()
-            else
+        if (extra.isNotEmpty()) {
+            runAllCleanups(
                 buildList {
                     add { runBlocking { checkNotNull(current.journalStore).close() } }
                     addAll(extra)
                     add { cameraCapturesRoot(current.cacheDir).deleteRecursively() }
-                }
-        for (cleanup in cleanups) runCatching(cleanup).onFailure(failures::add)
-        MultipleFailureException.assertEmpty(failures)
+                },
+            )
+        }
     }
 
     private fun setCameraHardware(available: Boolean) {
@@ -184,16 +179,12 @@ internal class ChatCameraAttachmentRootTest : ComposeRuleFixture {
         targetApp: TestOkouApplication = app,
         afterDisplayed: (String) -> Unit = {},
     ) {
-        val shadowApp = shadowOf(targetApp)
-        shadowApp.checkActivities(true)
-        try {
+        withCheckedActivities(targetApp) {
             val unavailable = targetApp.getString(R.string.chat_attachment_camera_unavailable)
             tag("chat-options-camera").performClick()
             waitMainIdle { hasAny(hasText(unavailable)) && captureDirCount(targetApp) == 0 }
             text(unavailable).assertIsDisplayed()
             afterDisplayed(unavailable)
-        } finally {
-            shadowApp.checkActivities(false)
         }
     }
 
@@ -366,7 +357,7 @@ internal class ChatCameraAttachmentRootTest : ComposeRuleFixture {
             if (selection != null) {
                 assertEquals(
                     selection,
-                    input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+                    input.selectionRange(),
                 )
             }
             scenario.onActivity { it.assertNoNewChatAttachments() }
@@ -399,9 +390,9 @@ internal class ChatCameraAttachmentRootTest : ComposeRuleFixture {
         assertFalse(Manifest.permission.CAMERA in permissions)
         withNewChatScenario {
             tag("chat-options-button").performClick()
-            val photos = tag("chat-options-photos").assertIsDisplayed().getUnclippedBoundsInRoot()
-            val camera = tag("chat-options-camera").assertIsDisplayed().getUnclippedBoundsInRoot()
-            val files = tag("chat-options-files").assertIsDisplayed().getUnclippedBoundsInRoot()
+            val photos = tag("chat-options-photos").assertIsDisplayed().bounds()
+            val camera = tag("chat-options-camera").assertIsDisplayed().bounds()
+            val files = tag("chat-options-files").assertIsDisplayed().bounds()
             text(app.getString(R.string.chat_attachment_camera)).assertIsDisplayed()
             // iOS: the camera tile leads the strip, then the photo and file rows.
             assertTrue("Expected the camera above photos", camera.bottom <= photos.top)
@@ -799,9 +790,10 @@ internal class ChatCameraAttachmentRootTest : ComposeRuleFixture {
 internal fun ComposerRootApplication.enableAttachmentFixture(
     uploadedNames: MutableList<String>,
     uploadedTypes: MutableList<String> = mutableListOf(),
-    extension: String = "jpg",
+    extension: String? = "jpg",
 ) {
     val delegate = composerService
+    val suffix = extension?.let { ".$it" }.orEmpty()
     val uploads =
         object : ChatAttachmentService {
             override suspend fun uploadChatAttachment(
@@ -816,7 +808,7 @@ internal fun ComposerRootApplication.enableAttachmentFixture(
                     attachment.filename,
                     attachment.contentType,
                     file.length(),
-                    "/artifacts/${attachment.key.replace("-", "")}.$extension",
+                    "/artifacts/${attachment.key.replace("-", "")}$suffix",
                 )
             }
 

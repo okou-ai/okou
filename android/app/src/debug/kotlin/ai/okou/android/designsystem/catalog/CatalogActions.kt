@@ -3,6 +3,7 @@ package ai.okou.android.designsystem.catalog
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionSurface
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.OkouButtonDefaults
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
@@ -44,7 +44,7 @@ import androidx.compose.ui.semantics.semantics
 @Composable
 internal fun CatalogActions() {
     OkouCatalogPage(CatalogPage.Actions) {
-        OkouCatalogSection("Buttons", source = "Material 3 · Button, OutlinedButton") {
+        OkouCatalogSection("Buttons", source = "Material 3 · Button, FilledTonalButton") {
             FullWidthAction("Continue", OkouActionTreatment.Primary) {
                 Icon(
                     painterResource(UiR.drawable.okou_ic_open_in_new),
@@ -64,7 +64,7 @@ internal fun CatalogActions() {
                 isCompact = false,
                 isCapsule = false,
             ) {
-                CircularProgressIndicator(
+                OkouCircularProgressIndicator(
                     Modifier.size(OkouIconSize.standard),
                     color = LocalContentColor.current,
                     strokeWidth = OkouSpace.two,
@@ -125,7 +125,7 @@ internal fun CatalogActions() {
                     okou.swipeReadState,
                 )
                 SwipeActionSample("Archive", R.drawable.ic_archive, okou.swipeNeutral)
-                SwipeActionSample("Delete chat", R.drawable.ic_delete, okou.swipeDestructive)
+                SwipeActionSample("Delete chat", UiR.drawable.okou_ic_delete, okou.swipeDestructive)
             }
         }
         OkouCatalogSection("Text actions", source = "Material 3 · TextButton") {

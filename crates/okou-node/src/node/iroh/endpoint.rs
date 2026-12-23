@@ -28,13 +28,20 @@ const CONNECTION_RECEIVE_WINDOW: u32 = 64 * 1024 * 1024;
 const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(5);
 const MAX_IDLE_TIMEOUT_MS: u32 = 30_000;
 
-/// Builds the CA TLS verifier configuration for outbound relay HTTPS/WSS connections.
-///
+/// Verify Android relays with iroh's bundled WebPKI roots. The platform verifier
+/// can reject valid certificates without an OCSP responder when the app's
+/// cleartext policy blocks HTTP CRL downloads.
+#[cfg(target_os = "android")]
+pub fn relay_ca_tls_config() -> CaTlsConfig {
+    CaTlsConfig::embedded()
+}
+
 /// Uses the operating system's certificate trust store (`rustls-platform-verifier`,
 /// honoring `SSL_CERT_FILE` / `/etc/ssl/certs/ca-certificates.crt` on Linux, Keychain on
 /// macOS, and CryptoAPI on Windows) so enterprise and sandbox outbound MITM TLS proxies
 /// with installed CA roots verify cleanly. Falls back to embedded WebPKI roots only when
 /// the OS trust store cannot be initialized. Never disables certificate verification.
+#[cfg(not(target_os = "android"))]
 pub fn relay_ca_tls_config() -> CaTlsConfig {
     let system = CaTlsConfig::system();
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
@@ -327,11 +334,10 @@ pub async fn wait_relay_online(endpoint: &Endpoint, timeout: Duration) -> bool {
 
 /// Builds a hardened `iroh::Endpoint` with ZERO n0 relays, ZERO PKARR, ZERO DHT, and ZERO n0 DNS.
 ///
-/// Uses upstream `iroh`'s built-in `RelayTransport` with OS CA trust (`relay_ca_tls_config()`)
-/// so enterprise/sandbox MITM TLS CAs verify cleanly. When `config.relay_urls` is empty (and
-/// `relay_only` is false), binds with an empty `RelayMode::Custom(RelayMap::empty())` so
-/// relays delivered later by the Okou API can be activated dynamically via [`apply_relay_urls`]
-/// without restarting the QUIC endpoint.
+/// Uses upstream `iroh`'s built-in `RelayTransport` with [`relay_ca_tls_config`].
+/// When `config.relay_urls` is empty and `relay_only` is false, binds with an empty
+/// `RelayMode::Custom(RelayMap::empty())` so [`apply_relay_urls`] can activate relays
+/// delivered later by the Okou API without restarting the QUIC endpoint.
 pub async fn build_endpoint(
     identity: &IrohIdentity,
     config: &IrohEndpointConfig,

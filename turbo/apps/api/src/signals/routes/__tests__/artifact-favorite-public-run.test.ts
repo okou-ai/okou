@@ -11,7 +11,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv } from "../../../lib/env";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
@@ -190,7 +189,6 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
   },
 );
 

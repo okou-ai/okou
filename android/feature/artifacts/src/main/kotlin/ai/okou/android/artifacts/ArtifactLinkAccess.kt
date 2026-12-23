@@ -10,7 +10,9 @@ import ai.okou.android.api.generated.artifacts.ArtifactVisibilityUpdateAudienceR
 import ai.okou.android.api.generated.artifacts.ArtifactVisibilityUpdateExpectedVisibility
 import ai.okou.android.api.generated.artifacts.ArtifactVisibilityUpdateVisibility
 import ai.okou.android.api.generated.artifacts.ArtifactsApi
+import ai.okou.android.api.parseHttpsUrl
 import ai.okou.android.api.writeDidNotExecute
+import ai.okou.android.chat.isStrictUuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -27,6 +29,12 @@ sealed interface ArtifactLinkSource {
     data class File(val id: String) : ArtifactLinkSource
 
     data class LegacyDeployment(val id: String) : ArtifactLinkSource
+
+    data class SiteAlias(
+        val publicSlug: String,
+        val siteId: String,
+        val artifactId: String,
+    ) : ArtifactLinkSource
 
     data class Website(
         val address: HttpUrl,
@@ -94,14 +102,18 @@ internal constructor(
 
     private val policyLocks = mutableMapOf<String, PolicyLock>()
 
-    suspend fun read(source: ArtifactLinkSource): ArtifactLink =
+    suspend fun read(
+        source: ArtifactLinkSource,
+        onArtifactId: (String) -> Unit = {},
+    ): ArtifactLink =
         when (source) {
             is ArtifactLinkSource.File ->
                 withPolicy("file:${source.id}") {
                     transport.read(service) { artifactVisibility(it, source.id) }.fileLink()
                 }
             is ArtifactLinkSource.LegacyDeployment -> legacyDeploymentLink(source.id)
-            is ArtifactLinkSource.Website -> websiteLink(source)
+            is ArtifactLinkSource.SiteAlias -> currentSiteLink(source)
+            is ArtifactLinkSource.Website -> websiteLink(source, onArtifactId)
         }
 
     suspend fun update(
@@ -114,6 +126,7 @@ internal constructor(
                 withPolicy("file:${source.id}") {
                     writeAudience(confirmed, draft).fileLink()
                 }
+            is ArtifactLinkSource.SiteAlias,
             is ArtifactLinkSource.Website -> {
                 val siteId = checkNotNull(confirmed.siteId)
                 withPolicy("site:$siteId") {
@@ -177,42 +190,44 @@ internal constructor(
         }
     }
 
-    private suspend fun websiteLink(source: ArtifactLinkSource.Website): ArtifactLink {
+    private suspend fun currentSiteLink(
+        alias: ArtifactLinkSource.SiteAlias,
+        hostname: String? = null,
+    ): ArtifactLink = coroutineScope {
+        val visibility = async {
+            withPolicy("site:${alias.siteId}") {
+                transport.read(service) { artifactVisibility(it, alias.artifactId) }
+            }
+        }
+        val site = transport.read(service) { artifactSiteUrl(it, alias.publicSlug, hostname) }
+        if (site.siteId != alias.siteId) throw ApiFailure.IncompatibleResponse()
+        val address =
+            parseHttpsUrl(site.effectiveUrl ?: site.url) ?: throw ApiFailure.IncompatibleResponse()
+        visibility.await().siteLink(site.siteId, address, ArtifactLinkVersion.CurrentSite)
+    }
+
+    private suspend fun websiteLink(
+        source: ArtifactLinkSource.Website,
+        onArtifactId: (String) -> Unit,
+    ): ArtifactLink {
         val host = source.address.host
         val label = host.substringBefore('.')
-        val deployment = legacyDeploymentHost.matchEntire(label)?.groupValues?.get(1)
+        val deployment =
+            if (label.startsWith("dpl-")) {
+                // The site URL API and host worker reserve only UUID versions 1–5 for deployments.
+                label.removePrefix("dpl-").takeIf { isStrictUuid(it) && it[14] in '1'..'5' }
+            } else null
         val version =
             if (deployment == null) ArtifactLinkVersion.CurrentSite
             else ArtifactLinkVersion.Deployment(source.version)
-        val legacyHost = host.endsWith(".sites.vm7.io") || host.endsWith(".sites.vm0.io")
+        val legacyHost = host.endsWith(".$PreviewSiteDomain") || host.endsWith(".$LegacySiteDomain")
         val knownSiteId = source.siteId
         val knownArtifactId = source.artifactId
         if (knownSiteId != null && knownArtifactId != null && deployment == null && !legacyHost) {
-            return coroutineScope {
-                val statusDeferred = async {
-                    withPolicy("site:$knownSiteId") {
-                        transport.read(service) { artifactVisibility(it, knownArtifactId) }
-                    }
-                }
-                val site =
-                    try {
-                        transport.read(service) { artifactSiteUrl(it, label, host) }
-                    } catch (error: Exception) {
-                        statusDeferred.cancel()
-                        throw error
-                    }
-                if (site.siteId != knownSiteId) {
-                    statusDeferred.cancel()
-                    throw ApiFailure.IncompatibleResponse()
-                }
-                val address =
-                    artifactHttpsUrl(site.effectiveUrl ?: site.url)
-                        ?: run {
-                            statusDeferred.cancel()
-                            throw ApiFailure.IncompatibleResponse()
-                        }
-                statusDeferred.await().siteLink(site.siteId, address, version)
-            }
+            return currentSiteLink(
+                ArtifactLinkSource.SiteAlias(label, knownSiteId, knownArtifactId),
+                host,
+            )
         }
         val site =
             try {
@@ -226,7 +241,7 @@ internal constructor(
                 // A recipient can share the preview URL only when the server
                 // confirmed the same public site address without an expiry.
                 val preview = transport.read(service) { artifactSitePreview(it, label, host) }
-                if (preview.expiresAt != null || artifactHttpsUrl(preview.url) != source.address)
+                if (preview.expiresAt != null || parseHttpsUrl(preview.url) != source.address)
                     throw error
                 return ArtifactLink(source.address, ArtifactAudience.PUBLIC, version = version)
             }
@@ -237,16 +252,20 @@ internal constructor(
         val address =
             if (deployment != null) source.address
             else
-                artifactHttpsUrl(site.effectiveUrl ?: site.url)
+                parseHttpsUrl(site.effectiveUrl ?: site.url)
                     ?: throw ApiFailure.IncompatibleResponse()
-        if (legacyHost) {
-            // The owner lookup verifies that this is a published legacy site.
-            return ArtifactLink(address, ArtifactAudience.PUBLIC, version = version)
+        val artifactId = knownArtifactId ?: site.artifactId
+        if (legacyHost || artifactId == null) {
+            // A read-only link can still identify its preview for revocation.
+            return ArtifactLink(
+                address,
+                ArtifactAudience.PUBLIC,
+                version = version,
+                artifactId = artifactId,
+            )
         }
-        val artifactId =
-            knownArtifactId
-                ?: site.artifactId
-                ?: return ArtifactLink(address, ArtifactAudience.PUBLIC, version = version)
+        // The site lookup already identified the artifact even if the policy read fails.
+        onArtifactId(artifactId)
         return withPolicy("site:${site.siteId}") {
             transport
                 .read(service) { artifactVisibility(it, artifactId) }
@@ -257,9 +276,6 @@ internal constructor(
     private suspend fun legacyDeploymentLink(id: String): ArtifactLink =
         transport.read(service) { artifactVisibility(it, id) }.legacyDeploymentLink()
 }
-
-private val legacyDeploymentHost =
-    Regex("dpl-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})")
 
 private fun ArtifactVisibilityAudienceRole.toDomain(): ArtifactAudienceRole =
     when (this) {
@@ -276,7 +292,7 @@ private fun ArtifactAudienceRole.toWireUpdate(): ArtifactVisibilityUpdateAudienc
 private fun ArtifactVisibility.fileLink(): ArtifactLink {
     val confirmed = ArtifactAudience.valueOf(visibility.name)
     val address =
-        (if (confirmed == ArtifactAudience.PRIVATE) ownerUrl else shareUrl)?.let(::artifactHttpsUrl)
+        (if (confirmed == ArtifactAudience.PRIVATE) ownerUrl else shareUrl)?.let(::parseHttpsUrl)
             ?: throw ApiFailure.IncompatibleResponse()
     return ArtifactLink(
         address,
@@ -292,7 +308,7 @@ private fun ArtifactVisibility.fileLink(): ArtifactLink {
 private fun ArtifactVisibility.legacyDeploymentLink(): ArtifactLink {
     val confirmed = ArtifactAudience.valueOf(visibility.name)
     val address =
-        (if (confirmed == ArtifactAudience.PRIVATE) ownerUrl else shareUrl)?.let(::artifactHttpsUrl)
+        (if (confirmed == ArtifactAudience.PRIVATE) ownerUrl else shareUrl)?.let(::parseHttpsUrl)
             ?: throw ApiFailure.IncompatibleResponse()
     return ArtifactLink(
         address,
@@ -373,6 +389,7 @@ class ArtifactLinkEditor(
     private val source: ArtifactLinkSource,
     private val access: ArtifactLinkAccess,
     private val scope: CoroutineScope,
+    private val beginLinkLookup: (ArtifactLinkSource) -> (String) -> Unit = { {} },
     private val onSessionFailure: (Exception) -> Unit,
 ) {
     private val mutable = MutableStateFlow(ArtifactLinkState())
@@ -388,10 +405,16 @@ class ArtifactLinkEditor(
             if (background) current.copy(refreshing = true)
             else current.copy(phase = ArtifactLinkPhase.Loading, refreshing = false)
         val requestGeneration = ++generation
+        val confirm = beginLinkLookup(source)
         readJob = scope.launch {
             try {
-                val link = retryArtifactOperation { access.read(source) }
+                val link = retryArtifactOperation {
+                    access.read(source) { id ->
+                        if (generation == requestGeneration) confirm(id)
+                    }
+                }
                 if (generation != requestGeneration) return@launch
+                link.artifactId?.let(confirm)
                 mutable.value = refreshedState(mutable.value, link, background)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -548,6 +571,7 @@ class ArtifactLinkCache(
     private val scope: CoroutineScope,
     private val onSessionFailure: (Exception) -> Unit,
     private val maxEntries: Int = MaxCachedLinkEditors,
+    private val beginLinkLookup: (ArtifactLinkSource) -> (String) -> Unit = { {} },
 ) {
     private val editors =
         LinkedHashMap<ArtifactLinkSource, ArtifactLinkEditor>(maxEntries, 0.75f, true)
@@ -556,7 +580,7 @@ class ArtifactLinkCache(
         editors[source]?.let {
             return it
         }
-        val created = ArtifactLinkEditor(source, access, scope, onSessionFailure)
+        val created = ArtifactLinkEditor(source, access, scope, beginLinkLookup, onSessionFailure)
         editors[source] = created
         trim(keep = source)
         return created
@@ -565,6 +589,11 @@ class ArtifactLinkCache(
     fun evict(source: ArtifactLinkSource?) {
         if (source == null) return
         editors.remove(source)?.invalidate()
+    }
+
+    internal fun evictArtifacts(ids: Set<String>) {
+        val sources = editors.filterValues { it.state.value.confirmed?.artifactId in ids }.keys
+        sources.forEach(::evict)
     }
 
     fun clear() {

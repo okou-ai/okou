@@ -1,4 +1,4 @@
-"""Upload the R8 mapping under the debug UUID embedded in the release APK."""
+"""Upload the R8 mapping under the debug UUID embedded in the APK or Play bundle."""
 
 import argparse
 import os
@@ -13,7 +13,7 @@ from release_mapping import read_release_mapping
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("apk", type=Path)
+    parser.add_argument("package", type=Path)
     parser.add_argument("mapping", type=Path)
     parser.add_argument("--cli", default="sentry-cli")
     args = parser.parse_args()
@@ -21,15 +21,16 @@ def main():
         if not os.environ.get(name):
             parser.error(f"{name} is required for Android mapping upload")
 
-    mapping, _, _ = read_release_mapping(args.apk, args.mapping)
-    with zipfile.ZipFile(args.apk) as archive:
-        properties = archive.read("assets/sentry-debug-meta.properties").decode("ascii")
+    mapping, _, _ = read_release_mapping(args.package, args.mapping)
+    assets = "base/assets" if args.package.suffix == ".aab" else "assets"
+    with zipfile.ZipFile(args.package) as archive:
+        properties = archive.read(f"{assets}/sentry-debug-meta.properties").decode("ascii")
     prefix = "io.sentry.ProguardUuids="
     identifiers = [
         line.removeprefix(prefix) for line in properties.splitlines() if line.startswith(prefix)
     ]
     if len(identifiers) != 1:
-        parser.error("The APK must contain exactly one Sentry mapping UUID")
+        parser.error("The package must contain exactly one Sentry mapping UUID")
     identifier = UUID(identifiers[0])
     with tempfile.TemporaryDirectory(prefix="okou-sentry-mapping-") as directory:
         mapping_path = Path(directory) / "mapping.txt"

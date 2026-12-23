@@ -2,6 +2,7 @@
 <resources>
     <string name="voice_record">Rekam suara</string>
     <string name="voice_message">Pesan suara</string>
+    <string name="voice_loading">Memuat rekaman suara</string>
     <string name="voice_recording">Merekam</string>
     <string name="voice_time">%1$02d / %2$d dtk</string>
     <string name="voice_text">Ke teks</string>
@@ -30,6 +31,5 @@
     <string name="voice_send_recording">Kirim rekaman</string>
     <string name="voice_transcribe">Transkripsikan rekaman</string>
     <string name="voice_uploading">Mengunggah rekaman…</string>
-    <string name="voice_loading">Memuat rekaman suara</string>
     <string name="voice_retry">Coba lagi rekaman suara</string>
 </resources>

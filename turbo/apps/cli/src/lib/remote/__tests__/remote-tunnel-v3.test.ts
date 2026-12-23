@@ -383,22 +383,80 @@ describe("CLI Tunnel v3 native QUIC", () => {
     expect(dialV3).toHaveBeenCalledTimes(1);
   });
 
-  it("pins the Thread instance and renews concurrent opens on demand", async () => {
+  it.each(["runId", "endpointId"] as const)(
+    "shares a scheduled Thread renewal with concurrent opens and rejects a changed %s",
+    async (changed) => {
+      vi.stubEnv("OKOU_TOKEN", makeSandboxToken(SOURCE_RUN_ID));
+      const service = "svc:network";
+      const calls: unknown[] = [];
+      const started = deferred<void>();
+      const release = deferred<void>();
+      server.use(
+        http.post(CONNECT_V3_URL, async ({ request }) => {
+          calls.push([
+            new URL(request.url).searchParams.get("service"),
+            await request.json(),
+          ]);
+          if (calls.length === 2) {
+            started.resolve();
+            await release.promise;
+          }
+          return HttpResponse.json({
+            ticket: "ticket-" + calls.length,
+            ticketExp: Math.floor(Date.now() / 1000) + 60,
+            target: {
+              nodeId: NODE_ID,
+              runId:
+                calls.length > 2 && changed === "runId"
+                  ? randomUUID()
+                  : TARGET_RUN_ID,
+              endpointId:
+                calls.length > 2 && changed === "endpointId"
+                  ? "b".repeat(64)
+                  : ENDPOINT_ID,
+              relayUrls: [],
+              directAddrs: ["127.0.0.1:41234"],
+            },
+          });
+        }),
+      );
+      const session = makeFakeSession([service], "sandbox", 0);
+      const dial = vi.fn<IrohV3Dial>().mockResolvedValue(session);
+      tunnel = await openThreadTunnel(NODE_ID, service, dial);
+      expect(calls).toEqual([
+        ["sandbox", { threadId: NODE_ID, target: service }],
+      ]);
+      expect(dial).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ticket: "ticket-1",
+          expectedNodeId: NODE_ID,
+        }),
+      );
+      await started.promise;
+      const opens = Promise.all([tunnel.beforeOpen?.(), tunnel.beforeOpen?.()]);
+      release.resolve();
+      await opens;
+      expect(session.reauth).toHaveBeenCalledWith("ticket-2");
+      await expect(tunnel.beforeOpen?.()).rejects.toThrow(
+        "Thread node changed",
+      );
+      expect(session.reauth).toHaveBeenCalledTimes(1);
+      expect(calls).toEqual(
+        Array(3).fill(["sandbox", { threadId: NODE_ID, target: service }]),
+      );
+    },
+  );
+
+  it("rejects a device Welcome even when the Thread network scope matches", async () => {
     vi.stubEnv("OKOU_TOKEN", makeSandboxToken(SOURCE_RUN_ID));
-    const service = "tcp://127.0.0.1:8080";
-    const calls: unknown[] = [];
     server.use(
-      http.post(CONNECT_V3_URL, async ({ request }) => {
-        calls.push([
-          new URL(request.url).searchParams.get("service"),
-          await request.json(),
-        ]);
+      http.post(CONNECT_V3_URL, () => {
         return HttpResponse.json({
-          ticket: "ticket-" + calls.length,
+          ticket: "thread",
           ticketExp: Math.floor(Date.now() / 1000) + 60,
           target: {
             nodeId: NODE_ID,
-            runId: calls.length > 2 ? randomUUID() : TARGET_RUN_ID,
+            runId: TARGET_RUN_ID,
             endpointId: ENDPOINT_ID,
             relayUrls: [],
             directAddrs: ["127.0.0.1:41234"],
@@ -406,18 +464,12 @@ describe("CLI Tunnel v3 native QUIC", () => {
         });
       }),
     );
-    const session = makeFakeSession([service], "sandbox", 0);
-    const dial = vi.fn<IrohV3Dial>().mockResolvedValue(session);
-    tunnel = await openThreadTunnel(NODE_ID, service, dial);
-    expect(calls).toEqual([
-      ["sandbox", { threadId: NODE_ID, target: service }],
-    ]);
-    expect(dial).toHaveBeenCalledWith(
-      expect.objectContaining({ ticket: "ticket-1", expectedNodeId: NODE_ID }),
-    );
-    await Promise.all([tunnel.beforeOpen?.(), tunnel.beforeOpen?.()]);
-    expect(session.reauth).toHaveBeenCalledWith("ticket-2");
-    await expect(tunnel.beforeOpen?.()).rejects.toThrow("Thread node changed");
-    expect(session.reauth).toHaveBeenCalledTimes(1);
+    const device = makeFakeSession(["svc:network"], "standalone");
+    await expect(
+      openThreadTunnel(NODE_ID, "svc:network", async () => {
+        return device;
+      }),
+    ).rejects.toThrow("Unexpected tunnel service");
+    await expect(device.closed).resolves.toBe("Service negotiation failed");
   });
 });

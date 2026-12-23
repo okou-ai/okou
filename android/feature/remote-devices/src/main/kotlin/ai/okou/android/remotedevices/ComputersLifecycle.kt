@@ -4,6 +4,7 @@ import ai.okou.android.LocalActivityDates
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -31,6 +32,14 @@ fun ComputersVisibilityLifecycle(model: RemoteDeviceDirectoryModel?, open: Boole
 
 internal fun formatRemoteDeviceLastSeen(value: String?, dates: LocalActivityDates): String? =
     parseRemoteDeviceInstant(value)?.let { dates.timestamp(it.toEpochMilliseconds()) }
+
+@DrawableRes
+fun RemoteDeviceItem.iconResource(): Int =
+    when {
+        isAndroidHost -> UiR.drawable.okou_ic_smartphone
+        sharedWithMe -> UiR.drawable.okou_ic_group
+        else -> UiR.drawable.okou_ic_computer
+    }
 
 /**
  * iOS `ComputerStatus`: where the computer stands now. Null until its first check answers, when
@@ -120,18 +129,18 @@ internal fun remoteDeviceControlPolicyLabel(
         }
         RemoteDeviceControlPolicy.Partial -> stringResource(R.string.computers_policy_active)
         RemoteDeviceControlPolicy.Deny -> stringResource(R.string.computers_policy_blocked)
-        RemoteDeviceControlPolicy.Ask -> stringResource(R.string.computers_policy_ask)
+        RemoteDeviceControlPolicy.Ask -> stringResource(UiR.string.okou_access_ask_each_time)
     }
 
 @StringRes
 internal fun remoteDeviceDurationLabel(duration: RemoteDeviceDuration): Int =
     when (duration) {
-        RemoteDeviceDuration.HOUR_1 -> R.string.conversation_action_allow_hour
-        RemoteDeviceDuration.HOURS_24 -> R.string.computers_policy_allow_24h
-        RemoteDeviceDuration.DAYS_7 -> R.string.computers_policy_allow_7d
+        RemoteDeviceDuration.HOUR_1 -> UiR.string.okou_access_allow_hour
+        RemoteDeviceDuration.HOURS_24 -> UiR.string.okou_access_allow_day
+        RemoteDeviceDuration.DAYS_7 -> UiR.string.okou_access_allow_week
         RemoteDeviceDuration.DAYS_14 -> R.string.computers_policy_allow_14d
         RemoteDeviceDuration.DAYS_30 -> R.string.computers_policy_allow_30d
-        RemoteDeviceDuration.ALWAYS -> R.string.computers_policy_allow_always
+        RemoteDeviceDuration.ALWAYS -> UiR.string.okou_access_allow_always
     }
 
 @StringRes

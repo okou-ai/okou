@@ -1,15 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
 
-interface ConversationHistoryService : ConversationHistoryReader {
+interface ConversationHistoryService : ConversationHistoryReader, ChatReadWriter {
     val responseFeedback: ResponseFeedbackService?
         get() = null
 
     suspend fun threadDetail(threadId: String): ThreadDetail
-
-    suspend fun markRead(threadId: String, throughEventId: String? = null): ReadState
 
     suspend fun summarizeRunActivity(threadId: String, runId: String): String? = null
 

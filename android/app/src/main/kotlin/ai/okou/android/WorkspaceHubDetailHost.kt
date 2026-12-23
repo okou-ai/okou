@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactDetailPane
+import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.artifacts.rememberHubArtifactQuoteHandler
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.connectors.ConnectorDetailHost
@@ -39,6 +40,10 @@ internal fun WorkspaceDirectConnectorHost(
     )
 }
 
+private fun WorkspaceChromeState.disableWorkflowLink(id: String) {
+    unavailableTriggerLinks += ConversationLink.Workflow(id)
+}
+
 @Composable
 internal fun WorkspaceDirectWorkflowHost(
     route: WorkflowsRoute,
@@ -56,7 +61,7 @@ internal fun WorkspaceDirectWorkflowHost(
         LaunchedWhenInteractive(linkedWorkflowId, failure) {
             if (failure != null) {
                 if (failure == WorkflowReadFailure.Unavailable) {
-                    chrome.unavailableTriggerLinks += ConversationLink.Workflow(linkedWorkflowId)
+                    chrome.disableWorkflowLink(linkedWorkflowId)
                 }
                 val origin = state.workflowOrigin
                 val threadId =
@@ -101,6 +106,7 @@ internal fun WorkspaceDirectWorkflowHost(
                     )
                 },
                 onBack = { actions.closeWorkflows() },
+                onDeleted = chrome::disableWorkflowLink,
                 onUse = { detail, focused ->
                     actions.workflowDraft(
                         "/${detail.name} ",
@@ -162,6 +168,7 @@ internal fun WorkspaceHubDetailHost(
                         )
                     },
                     onBack = actions::closeHubWorkflowDetail,
+                    onDeleted = chrome::disableWorkflowLink,
                     onUse = { detail, focused ->
                         actions.workflowDraft(
                             "/${detail.name} ",
@@ -265,12 +272,15 @@ internal fun WorkspaceHubDetailHost(
                     openingMode = retainedOpeningMode,
                     wide = frame.listWidth != null,
                     saveLauncher = frame.artifactSaveLauncher,
-                    threads = models.threadsState.value,
+                    actions =
+                        rememberArtifactPreviewActions(
+                            threads = models.threadsState.value,
+                            onSource = actions::openArtifactSourceFromHub,
+                            chatReturn = chrome.hubChatReturn,
+                            quoteHandler = hubQuoteHandler,
+                        ),
                     onBack = actions::closeHubArtifactDetail,
-                    onSource = actions::openArtifactSourceFromHub,
                     startupRecovery = startupRecovery.takeIf { models.chats == null },
-                    chatReturn = chrome.hubChatReturn,
-                    quoteHandler = hubQuoteHandler,
                 )
             }
             if (retainedArtifactId != null) {

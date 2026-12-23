@@ -29,7 +29,6 @@ public actor ChatSync {
   private func readCachedHistory(threadID: String) async -> CachedHistory? {
     await historyIO.readCachedHistory(threadID: threadID, memory: histories[threadID])
   }
-  private let threadEventRebaseThreshold = 100
   let cache: ChatCache?
   private var indicatorState = ChatIndicatorCacheState()
   private var histories: [String: CachedHistory] = [:]
@@ -154,24 +153,20 @@ extension ChatSync {
       state = try await fetchThreadSnapshot()
     }
     let previousIDs = state.projection().ids
+    // With a long cached tail, check the snapshot first so one incremental read
+    // also covers events published while the snapshot request was in flight.
+    let checkedEarly = state.needsRebase
+    let candidate = checkedEarly ? try await snapshotForRebase(reusing: state) : nil
     state = try await catchUpThreadEvents(state)
-    // A snapshot rebase can compact events observed during this catch-up.
+    // Observe deletions from the original cursor even when a new snapshot covers them.
     var eventIDs = Set(state.events.map(\.id))
     var deletedIDs = (cached?.deletedThreadIDs ?? []).union(state.deletedThreadIDs)
-    if !state.replaced && state.events.count > threadEventRebaseThreshold {
-      let rebased: ThreadListState?
-      do {
-        rebased = try await fetchThreadSnapshot()
-      } catch let error as APIClientError where error.statusCode == 401 || error.statusCode == 426 {
-        throw error
-      } catch {
-        Logger(subsystem: "ai.okou.ios", category: "ChatCache")
-          .debug(
-            "event=chat.cache.list.rebase.failed error_domain=\((error as NSError).domain, privacy: .public) error_code=\((error as NSError).code) error=\(error.localizedDescription, privacy: .private)"
-          )
-        rebased = nil
+    if state.needsRebase {
+      // A tail that just crossed the threshold still needs a read after the check.
+      let next = checkedEarly ? candidate : try await snapshotForRebase(reusing: state)
+      if let next, next.replaced || !checkedEarly {
+        state = try await catchUpThreadEvents(next)
       }
-      if let rebased { state = try await catchUpThreadEvents(rebased) }
     }
     eventIDs.formUnion(state.events.map(\.id))
     deletedIDs.formUnion(state.deletedThreadIDs)
@@ -286,10 +281,8 @@ extension ChatSync {
 
   /// Both push entry points own and cancel the optional indicators read. It
   /// starts alongside history, but cannot extend the core prefetch deadline.
-  public func prefetchNotification(threadID: String, runID: String, tailOnly: Bool = false)
-    async throws -> PrefetchReceipt
-  {
-    try await withThrowingTaskGroup(of: PrefetchReceipt?.self) { group in
+  public func prefetchNotification(threadID: String, tailOnly: Bool = false) async throws {
+    try await withThrowingTaskGroup(of: Void.self) { group in
       group.addTask {
         do { _ = try await self.indicators() } catch {
           if !Task.isCancelled {
@@ -299,26 +292,15 @@ extension ChatSync {
               )
           }
         }
-        return nil
       }
-      group.addTask {
-        let receipt: PrefetchReceipt
-        if tailOnly {
-          receipt = try await self.prefetchHistoryTail(threadID: threadID, runID: runID)
-        } else {
-          receipt = try await self.prefetchHistory(threadID: threadID, runID: runID)
-        }
-        try Task.checkCancellation()
-        try await self.prefetchThreadList()
-        return receipt
+      defer { group.cancelAll() }
+      if tailOnly {
+        try await prefetchHistoryTail(threadID: threadID)
+      } else {
+        try await prefetchHistory(threadID: threadID)
       }
-      while let result = try await group.next() {
-        if let result {
-          group.cancelAll()
-          return result
-        }
-      }
-      throw CancellationError()
+      try Task.checkCancellation()
+      try await prefetchThreadList()
     }
   }
 
@@ -343,7 +325,9 @@ extension ChatSync {
       try ChatHistoryIO.validate(rows: rows, threadID: id, after: cursors[id]?.lastSeqId ?? 0)
       guard rawEvents[id]?.count == rows.count else { throw APIClientError.incompatibleData }
     }
-    for id in ids {
+    // Save the validated updates before a slow or failed snapshot can hold up other chats.
+    let ready = missing.isEmpty ? ids : ids.filter { !missing.contains($0) }
+    for id in ready + response.notFoundThreads {
       try Task.checkCancellation()
       let cursor = cursors[id] ?? .start
       var rebuilt: CachedHistory?
@@ -446,14 +430,9 @@ extension ChatSync {
     }
   }
 
-  public struct PrefetchReceipt: Sendable {
-    public let lastSeqID: Int
-    public let containsRun: Bool
-  }
-
   /// Extension catch-up reads only the durable cursor and one event page at a time.
   /// SQLite arbitrates overlapping app/extension writers; no UI history is retained.
-  public func prefetchHistoryTail(threadID: String, runID: String) async throws -> PrefetchReceipt {
+  public func prefetchHistoryTail(threadID: String) async throws {
     guard let cache else { throw ChatCacheError.unavailable }
     var cursor = try await cache.loadHistoryCursor(
       threadID: threadID, schemaVersion: chatEventSchemaVersion)
@@ -513,24 +492,12 @@ extension ChatSync {
         confirmFreshTail = true
       }
     }
-    guard let cursor else { throw ChatCacheError.unavailable }
-    return PrefetchReceipt(
-      lastSeqID: cursor.seqID,
-      containsRun: try await cache.containsRun(threadID: threadID, runID: runID))
+    guard cursor != nil else { throw ChatCacheError.unavailable }
   }
 
   /// Persist raw events without building UI projections or updating read cursors.
-  @discardableResult
-  public func prefetchHistory(threadID: String, runID: String? = nil) async throws
-    -> PrefetchReceipt
-  {
-    let history = try await readHistory(threadID: threadID, requirePersistence: true)
-    return PrefetchReceipt(
-      lastSeqID: history.cursor.lastSeqId,
-      containsRun: runID.map { id in
-        history.rows.contains { $0.runId == id && $0.eventType.isTerminal }
-      }
-        ?? false)
+  public func prefetchHistory(threadID: String) async throws {
+    _ = try await readHistory(threadID: threadID, requirePersistence: true)
   }
 
   private func readHistory(

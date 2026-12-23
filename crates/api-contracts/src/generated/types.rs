@@ -719,6 +719,9 @@ pub mod webhooks {
                 /// The sandbox OOM killer terminated the agent runtime.
                 #[serde(rename = "guest_memory_oom_killed")]
                 GuestMemoryOomKilled,
+                /// The sandbox failed its DNS readiness check before the agent started.
+                #[serde(rename = "sandbox_dns_readiness_failed")]
+                SandboxDnsReadinessFailed,
                 /// The run reached its execution time limit.
                 #[serde(rename = "execution_timeout")]
                 ExecutionTimeout,

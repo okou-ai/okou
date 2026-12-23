@@ -74,12 +74,17 @@ subprojects {
     }
 }
 
-// Share compilation work only. Each CI job must run its own checks and produce its own artifacts.
+// Share pure compilation, per-module lint analysis, and R8 optimization. Each CI job runs its own
+// reports, tests and packaging.
 if (providers.environmentVariable("OKOU_ANDROID_CI_BUILD_CACHE").isPresent) {
     allprojects {
         tasks.configureEach {
             if (
-                this !is KotlinCompilationTask<*> && this !is JavaCompile && !name.startsWith("ksp")
+                this !is KotlinCompilationTask<*> &&
+                    this !is JavaCompile &&
+                    !name.startsWith("ksp") &&
+                    !name.startsWith("lintAnalyze") &&
+                    !(name.startsWith("minify") && name.endsWith("WithR8"))
             ) {
                 outputs.doNotCacheIf("Run verification and packaging on each runner") { true }
             }

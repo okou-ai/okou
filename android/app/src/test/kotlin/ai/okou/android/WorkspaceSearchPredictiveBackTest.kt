@@ -1,7 +1,5 @@
 package ai.okou.android
 
-import android.graphics.Insets
-import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Transition
@@ -21,7 +19,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -65,24 +62,29 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class WorkspaceSearchPredictiveBackTest {
-    private var reduced by mutableStateOf(false)
-    private val motion =
-        object : MotionDurationScale {
-            override val scaleFactor
-                get() = if (reduced) 0f else 1f
-        }
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
+    private val motion = TestMotionDurationScale()
+    @get:Rule
+    override val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+
     private val input = DirectNavigationEventInput()
+
     private var searching by mutableStateOf(false)
+
     private var covered by mutableStateOf(false)
+
     private var viewport by mutableStateOf(IntSize(400, 320))
+
     private var closes = 0
+
     private var homePresses = 0
+
     private var otherBacks = 0
+
     private var latestTransition: Transition<Boolean>? = null
+
     private val query
-        get() = compose.onNodeWithTag("query")
+        get() = tag("query")
 
     @Test
     fun cancelKeepsSelectionFocusAndScrollWhileHomeFadesInAsPixels() {
@@ -160,7 +162,7 @@ internal class WorkspaceSearchPredictiveBackTest {
         drag(0.70f)
         assertLiveHome()
         assertTrue(queryBounds().width < expanded.width)
-        compose.onNodeWithTag("home").assertDoesNotExist()
+        tag("home").assertDoesNotExist()
         assertQueryState("restored query")
         back { backCompleted() }
         assertEquals(Color.Red, bodyPixel())
@@ -264,7 +266,7 @@ internal class WorkspaceSearchPredictiveBackTest {
 
     @Test
     fun zeroScaleClosesSearchOnlyWhenTheGestureCompletes() {
-        reduced = true
+        motion.scaleFactor = 0f
         render()
         drag(0.75f)
         assertEquals(Color.Blue, bodyPixel())
@@ -317,12 +319,11 @@ internal class WorkspaceSearchPredictiveBackTest {
     }
 
     private fun step(millis: Long? = null) {
-        if (millis == null) compose.mainClock.advanceTimeByFrame()
-        else compose.mainClock.advanceTimeBy(millis)
+        if (millis == null) advanceFrame() else advance(millis)
         compose.waitForIdle()
     }
 
-    private fun queryBounds() = query.getUnclippedBoundsInRoot()
+    private fun queryBounds() = query.bounds()
 
     private fun fieldSlotBounds() =
         compose.onNodeWithTag("workspace_search_field").getUnclippedBoundsInRoot()
@@ -356,10 +357,10 @@ internal class WorkspaceSearchPredictiveBackTest {
     }
 
     private fun dispatchImeVisibility(visible: Boolean) = compose.runOnIdle {
-        val ime = WindowInsets.Type.ime()
-        val insets = if (visible) Insets.of(0, 0, 0, 240) else Insets.NONE
-        compose.activity.window.decorView.dispatchApplyWindowInsets(
-            WindowInsets.Builder().setVisible(ime, visible).setInsets(ime, insets).build(),
+        dispatchImeInsets(
+            compose.activity.window.decorView,
+            if (visible) 240 else 0,
+            visible = visible,
         )
     }
 
@@ -449,12 +450,12 @@ internal class WorkspaceSearchPredictiveBackTest {
                 NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = progress),
             )
         }
-        if (!compose.mainClock.autoAdvance) compose.mainClock.advanceTimeBy(48)
+        if (!compose.mainClock.autoAdvance) advance(48)
         compose.waitForIdle()
     }
 
     private fun bodyPixel(): Color {
-        val frame = compose.onNodeWithTag("pane").captureToImage().toPixelMap()
+        val frame = tag("pane").captureToImage().toPixelMap()
         return frame[frame.width / 2, frame.height * 3 / 4]
     }
 

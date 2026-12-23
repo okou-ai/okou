@@ -206,13 +206,19 @@ async function disconnectDialog(label: string) {
   return screen.findByRole("dialog", { name: "Disconnect " + label + "?" });
 }
 test("connectors-accounts-003 allowing Personal persists after Work is removed", async () => {
-  githubAccounts({ Work: true, Personal: false });
+  const deletion = githubAccounts({ Work: true, Personal: false });
+  deletion.affected = 1;
   const manager = await manageAccounts();
   await findFastControl("button", "Work access, Allow, Always", manager);
   click(await findFastControl("button", "Personal access, Deny", manager));
   click(within(await screen.findByRole("menu")).getByText("Allow always"));
   await findFastControl("button", "Personal access, Allow, Always", manager);
   const confirmation = await disconnectDialog("Work");
+  expect(
+    within(confirmation).getByText(
+      "Disconnecting this account from Okou won’t delete it. 1 chat will switch to the default account if one is available.",
+    ),
+  ).toBeInTheDocument();
   click(getAction("button", "Disconnect account", confirmation));
   await waitFor(() => {
     return expect(
@@ -233,7 +239,7 @@ test("connectors-accounts-018 retrying the last account deletion preserves the i
   const confirm = await disconnectDialog("octocat");
   expect(
     within(confirm).getByText(
-      "This disconnects the account from Okou. 2 threads will return to default inheritance. The provider account will not be deleted.",
+      "Disconnecting this account from Okou won’t delete it. 2 chats will switch to the default account if one is available.",
     ),
   ).toBeInTheDocument();
   click(getAction("button", "Disconnect account", confirm));

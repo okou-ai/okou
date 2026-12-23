@@ -39,7 +39,6 @@
     <string name="browser_input_file_limits">最多 %1$d 个文件，总大小不超过 10 MiB</string>
     <string name="browser_input_no_files">未选择文件</string>
     <string name="browser_input_choose_files">选择多个文件</string>
-    <string name="browser_input_choose_file">选择文件</string>
     <string name="browser_input_keep_files">保留网站上的文件</string>
     <string name="browser_input_choose_date">选择日期</string>
     <string name="browser_input_choose_time">选择时间</string>

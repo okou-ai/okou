@@ -10,7 +10,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise } from "../../utils";
 import { chatThreadFollowupRoutes } from "../chat-threads-followup";
 import type { ApiTestUser } from "./helpers/api-bdd";
@@ -33,7 +32,7 @@ function assistantTextEvent(sequenceNumber: number, text: string) {
   };
 }
 
-describe("chat thread follow-up, negative cache, and single-flight", () => {
+describe("chat thread follow-up for the latest run", () => {
   const context = testContext();
   const webhooks = createWebhookCallbackApi(context);
   const fixture = createChatEventsFixture(context);
@@ -89,7 +88,6 @@ describe("chat thread follow-up, negative cache, and single-flight", () => {
     await fixture.completeChatRunOk(launched.runId, sandboxHeaders, {
       lastEventSequence: args.assistantReplies.length - 1,
     });
-    await flushWaitUntilForTest();
 
     const listed = await fixture.chat.listThreadEvents(
       args.actor,
@@ -239,7 +237,6 @@ describe("chat thread follow-up, negative cache, and single-flight", () => {
 
       const { actor } = await fixture.entitledNativeChatActor();
 
-      // Turn 1: model returns explicit {"kind":"none"} -> persisted to omissions table.
       const noneTurn = await completeTurnWithReply({
         actor,
         prompt: "Thanks, that answers everything!",
@@ -301,22 +298,28 @@ describe("chat thread follow-up, negative cache, and single-flight", () => {
     },
   );
 
-  it(
-    "deduplicates concurrent follow-up requests for the same turn into a single model call",
+  it.each(["suggestion", "none"])(
+    "returns the first stored %s to a concurrent caller with the opposite result and to later visits",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
+    async (winner) => {
       const gate = createDeferredPromise<void>(context.signal);
       const started = createDeferredPromise<void>(context.signal);
+      const suggestion = {
+        kind: "generate",
+        prompt: "Generate a preview image",
+        generationType: "image",
+      };
+      const none = { kind: "none" };
       const requests = mockFollowupModel(async () => {
         if (!started.settled()) {
           started.resolve(undefined);
+          await gate.promise;
+          return openRouterTextResponse(
+            JSON.stringify(winner === "none" ? suggestion : none),
+          );
         }
-        await gate.promise;
         return openRouterTextResponse(
-          JSON.stringify({
-            kind: "talk",
-            prompt: "Verify the preview build",
-          }),
+          JSON.stringify(winner === "none" ? none : suggestion),
         );
       });
 
@@ -326,29 +329,92 @@ describe("chat thread follow-up, negative cache, and single-flight", () => {
         prompt: "Update the sidebar layout",
         assistantReplies: ["Updated the sidebar spacing and alignment."],
       });
+      const suggest = () => {
+        return suggestFollowup(actor, turn.threadId, turn.userEventId);
+      };
 
-      const firstPromise = suggestFollowup(
-        actor,
-        turn.threadId,
-        turn.userEventId,
-      );
+      const delayed = suggest();
       await started.promise;
-      const secondPromise = suggestFollowup(
-        actor,
-        turn.threadId,
-        turn.userEventId,
-      );
-
+      const first = await suggest();
       gate.resolve(undefined);
-      const [first, second] = await Promise.all([firstPromise, secondPromise]);
+      const late = await delayed;
+      const replay = await suggest();
 
-      expect(requests).toHaveLength(1);
       expect(first.body).toStrictEqual({
         userEventId: turn.userEventId,
-        status: "available",
-        followup: { kind: "talk", prompt: "Verify the preview build" },
+        status: winner === "none" ? "unavailable" : "available",
+        followup: winner === "none" ? null : suggestion,
       });
-      expect(second.body).toStrictEqual(first.body);
+      expect(late.body).toStrictEqual(first.body);
+      expect(replay.body).toStrictEqual(first.body);
+      expect(requests).toHaveLength(2);
+    },
+  );
+
+  it.each(["running", "completed"])(
+    "rejects a late suggestion while the next run is %s",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async (state) => {
+      const gate = createDeferredPromise<void>(context.signal);
+      const started = createDeferredPromise<void>(context.signal);
+      const requests = mockFollowupModel(async () => {
+        if (started.settled()) {
+          return openRouterTextResponse(JSON.stringify({ kind: "none" }));
+        }
+        started.resolve(undefined);
+        await gate.promise;
+        return openRouterTextResponse(
+          JSON.stringify({ kind: "talk", prompt: "Verify the preview build" }),
+        );
+      });
+      const { actor } = await fixture.entitledNativeChatActor();
+      const turn = await completeTurnWithReply({
+        actor,
+        prompt: "Update the preview",
+        assistantReplies: ["Updated the preview."],
+      });
+      const delayed = suggestFollowup(actor, turn.threadId, turn.userEventId);
+      await started.promise;
+
+      const next = {
+        threadId: turn.threadId,
+        prompt: "Move on to the deployment",
+      };
+      const newer =
+        state === "completed"
+          ? await completeTurnWithReply({
+              actor,
+              ...next,
+              assistantReplies: ["Deployment succeeded."],
+            })
+          : null;
+      if (newer) {
+        await suggestFollowup(actor, newer.threadId, newer.userEventId);
+      } else {
+        await fixture.sendChatRun(actor, next);
+      }
+      gate.resolve(undefined);
+      const late = await delayed;
+      expect(late.body).toStrictEqual({
+        userEventId: turn.userEventId,
+        status: "ineligible",
+        followup: null,
+      });
+      if (newer) {
+        const replay = await suggestFollowup(
+          actor,
+          newer.threadId,
+          newer.userEventId,
+        );
+        expect(replay.body).toStrictEqual({
+          userEventId: newer.userEventId,
+          status: "unavailable",
+          followup: null,
+        });
+        expect(requests).toHaveLength(2);
+      } else {
+        expect(requests).toHaveLength(1);
+      }
     },
   );
 });

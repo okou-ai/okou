@@ -2,33 +2,17 @@ import { onboardingRecommendationContract } from "@okouai/api-contracts/contract
 import { command } from "ccstate";
 
 import { notFound } from "../../lib/error";
-import { logger } from "../../lib/log";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
 import {
-  executeOnboardingRecommendationWork$,
   onboardingRecommendationStatus,
   startOnboardingRecommendation$,
+  executeOnboardingRecommendationWork$,
+  ONBOARDING_RECOMMENDATION_WORK_TIMEOUT_MS,
 } from "../services/onboarding-recommendation.service";
-import { settleIncludingAbort } from "../utils";
-
-const L = logger("route:onboarding-recommendations");
-
-async function observeImmediateWork(
-  jobId: string,
-  work: Promise<unknown>,
-): Promise<void> {
-  const result = await settleIncludingAbort(work);
-  if (!result.ok) {
-    L.debug("Immediate onboarding recommendation work yielded to cron", {
-      jobId,
-    });
-  }
-}
 
 const startBody$ = bodyResultOf(onboardingRecommendationContract.start);
 const getParams$ = pathParamsOf(onboardingRecommendationContract.get);
@@ -52,16 +36,15 @@ const start$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
-  waitUntil(
-    observeImmediateWork(
-      result.jobId,
-      set(
-        executeOnboardingRecommendationWork$,
-        { jobId: result.jobId },
-        AbortSignal.timeout(48_000),
-      ),
-    ),
+  await set(
+    executeOnboardingRecommendationWork$,
+    { jobId: result.jobId },
+    AbortSignal.any([
+      signal,
+      AbortSignal.timeout(ONBOARDING_RECOMMENDATION_WORK_TIMEOUT_MS),
+    ]),
   );
+  signal.throwIfAborted();
   return { status: 202 as const, body: result };
 });
 

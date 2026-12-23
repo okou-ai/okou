@@ -40,8 +40,12 @@ fun OkouProfileAvatar(
         modifier
             .size(size)
             .clip(CircleShape)
-            .background(if (image != null) okou.fillHover else okou.tokens.muted)
-            .border(OkouSpace.hairline, okou.tokens.border, CircleShape)
+            .background(if (image != null) okou.fillHover else okou.tokens.brandSubtle)
+            // Only a photo needs an edge: a white one would melt into the page.
+            .then(
+                if (image == null) Modifier
+                else Modifier.border(OkouSpace.hairline, okou.tokens.border, CircleShape),
+            )
             .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
@@ -50,7 +54,7 @@ fun OkouProfileAvatar(
         } else if (initial != null) {
             Text(
                 initial,
-                color = okou.tokens.mutedForeground,
+                color = okou.tokens.brandText,
                 style =
                     MaterialTheme.typography.labelLarge.copy(
                         fontSize = fontSize,

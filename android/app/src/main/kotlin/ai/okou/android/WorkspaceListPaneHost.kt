@@ -1,7 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.AccountAvatar
-import ai.okou.android.auth.NativeAccount
+import ai.okou.android.auth.LocalWorkspaceAccount
 import ai.okou.android.chat.SidebarPageEdge
 import ai.okou.android.chat.WorkspaceHubSearchField
 import ai.okou.android.connectors.ConnectorPermissionSave
@@ -27,7 +27,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
@@ -88,7 +87,6 @@ internal fun WorkspaceProfileButtonHost(state: WorkspaceState) {
                 .semantics { contentDescription = label },
         shape = OkouFloatingControlDefaults.shape,
         color = Color.Transparent,
-        border = OkouFloatingControlDefaults.edge,
     ) {
         AccountAvatar(LocalWorkspaceAccount.current, OkouControl.minimumTarget)
     }
@@ -120,9 +118,6 @@ internal fun WorkspaceSearchButtonHost(state: WorkspaceState, frame: WorkspaceFr
         }
     }
 }
-
-/** The signed-in account, for the avatar that opens Settings. */
-internal val LocalWorkspaceAccount = staticCompositionLocalOf<NativeAccount?> { null }
 
 @Composable
 internal fun WorkspaceListSearchFieldHost(
@@ -375,7 +370,6 @@ internal fun WorkspaceListPaneHost(
                 onOpenChat = actions::openListChat,
                 onOpenProvisionalChat = actions::openProvisionalChat,
                 onRowAction = { id, action -> actions.rowAction(id, action) },
-                onRequestMove = { actions.requestMove(it, fromList = true) },
                 onMoveFocusFinished = { request ->
                     if (chrome.moveFocus == request) chrome.moveFocus = null
                 },

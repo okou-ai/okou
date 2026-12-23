@@ -3,7 +3,7 @@ import {
   chatEvents,
 } from "@okouai/db/schema/chat-event";
 import { command } from "ccstate";
-import { and, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte, type SQLWrapper } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { db$ } from "../external/db";
 
@@ -14,10 +14,12 @@ import { db$ } from "../external/db";
  */
 const PLATFORM_SCHEDULE_ACTIVITY_WINDOW_MS = 7 * 24 * 60 * 60_000;
 
-function platformOwnerActivityCondition(
-  owner: { readonly orgId: string; readonly userId: string },
-  since: Date,
-) {
+interface ActivityOwner {
+  readonly orgId: string | SQLWrapper;
+  readonly userId: string | SQLWrapper;
+}
+
+function platformOwnerActivityCondition(owner: ActivityOwner, since: Date) {
   return and(
     eq(chatEvents.orgId, owner.orgId),
     eq(chatEvents.userId, owner.userId),
@@ -31,51 +33,32 @@ function platformOwnerActivityCondition(
   );
 }
 
-function activityWindowStart(at: Date) {
+export function activityWindowStart(at: Date) {
   return new Date(at.getTime() - PLATFORM_SCHEDULE_ACTIVITY_WINDOW_MS);
 }
 
 export function activePlatformScheduleOwnerQuery(
-  owner: { readonly orgId: string; readonly userId: string },
+  owner: ActivityOwner,
   at: Date,
 ) {
   return new QueryBuilder()
-    .select({ id: chatEvents.id })
+    .select({ createdAt: chatEvents.createdAt })
     .from(chatEvents)
     .where(platformOwnerActivityCondition(owner, activityWindowStart(at)))
+    .orderBy(desc(chatEvents.createdAt))
     .limit(1);
 }
 
-/** Whether the owner sent a manual input in the same workspace since `since`. */
-export const platformScheduleOwnerActiveSince$ = command(
+export const platformScheduleOwnerIsActive$ = command(
   async (
     { get },
-    owner: { readonly orgId: string; readonly userId: string },
-    since: Date,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const [manualInput] = await get(db$)
-      .select({ id: chatEvents.id })
-      .from(chatEvents)
-      .where(platformOwnerActivityCondition(owner, since))
-      .limit(1);
-    signal.throwIfAborted();
-    return manualInput !== undefined;
-  },
-);
-
-export const platformScheduleOwnerIsActive$ = command(
-  (
-    { set },
     owner: { readonly orgId: string; readonly userId: string },
     at: Date,
     signal: AbortSignal,
   ): Promise<boolean> => {
-    return set(
-      platformScheduleOwnerActiveSince$,
-      owner,
-      activityWindowStart(at),
-      signal,
-    );
+    const activity = activePlatformScheduleOwnerQuery(owner, at).as("activity");
+    const [manualInput] = await get(db$).select().from(activity);
+    signal.throwIfAborted();
+    return manualInput !== undefined;
   },
 );

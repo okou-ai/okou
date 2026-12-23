@@ -104,7 +104,6 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         tag("chat-model-list").assertDoesNotExist()
         modelPickerBack().performClick()
         waitGone(hasTestTag("model-picker"))
-
         app.failModels = false
         compose.onNode(mark).performClick()
         waitExists(modelRow("GPT 5.6 Sol"))
@@ -129,7 +128,6 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             tag("composer-model").performClick()
             waitExists(picker)
             chooseModel("Okou")
-
             app.releaseDefault.countDown()
             app.modelFixture.gptFastAvailable = false
             val defaults = compose.runOnIdle {
@@ -217,7 +215,6 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             val editor = compose.onNode(input)
             editor.performClick().assertIsFocused().performTextInput("Model draft")
             editor.performTextInputSelection(TextRange(5))
-
             val mark = hasTestTag("composer-model") and isEnabled()
             waitExists(mark)
             compose.onNode(mark).performClick()
@@ -227,22 +224,19 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             val choice = hasText("GPT 5.6 Sol") and isSelectable()
             waitExists(choice)
             compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
-
             // Header Back returns from the list to the settings page in the same sheet.
             modelPickerBack().performClick()
             waitExists(hasTestTag("chat-model-list"))
             waitGone(choice)
             compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
-
             // Trigger a save failure, then dismiss Model directly to the composer.
-            val saveFailure = hasText("Couldn’t confirm the model change for this chat.")
+            val saveFailure = hasText("Couldn’t save the model change for this chat.")
             val inModelPicker = inTag("model-picker")
             tag("chat-model-list").performClick()
             waitExists(choice)
             compose.onNode(choice).performClick()
             waitExists(saveFailure and inModelPicker)
             waitExists(saveFailure and inModelPicker)
-
             compose.runWithManualClock {
                 compose
                     .onNode(
@@ -250,7 +244,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
                             SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss),
                     )
                     .performSemanticsAction(SemanticsActions.Dismiss)
-                compose.mainClock.advanceTimeBy(500)
+                advance(500)
                 tag("model-picker").assertDoesNotExist()
                 compose
                     .onNode(saveFailure and hasAnyAncestor(hasTestTag("conversation_feedback")))
@@ -271,7 +265,6 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         val editor = compose.onNode(input)
         editor.performClick().assertIsFocused().performTextInput("Wide model")
         editor.performTextInputSelection(TextRange(4))
-
         val mark = hasTestTag("composer-model") and isEnabled()
         waitExists(mark)
         compose.onNode(mark).performClick()
@@ -282,13 +275,11 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         val choice = hasText("GPT 5.6 Sol") and isSelectable()
         waitExists(choice)
         compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
-
         // System Back returns to the settings page inside the same centered Dialog.
         compose.runOnIdle { (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
         waitExists(row)
         waitGone(choice)
         compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
-
         // Outside click closes Model directly to the composer.
         compose.runOnIdle {
             val decor = checkNotNull(dialog.window).decorView
@@ -324,7 +315,6 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         tag("chat-options-clear").assertDoesNotExist()
         dismissSheet()
         waitGone(hasTestTag("connector-sheet"))
-
         val editor = tag("message_input")
         editor.performClick().performTextInput("Nothing to keep")
         tag("chat-options-button").performClick()
@@ -373,10 +363,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         range: TextRange,
     ) {
         editor.assertTextContains(text).assertIsFocused()
-        assertEquals(
-            range,
-            editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        assertEquals(range, editor.selectionRange())
     }
 
     private fun inTag(name: String) = hasAnyAncestor(hasTestTag(name))

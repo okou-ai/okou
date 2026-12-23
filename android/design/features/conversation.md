@@ -14,12 +14,12 @@ round [floating control](../shared/components.md#floating-controls) at the
 start, the title and an optional subtitle, and end actions (Queue when
 non-empty, then the round floating `⋮` overflow, `ellipsis-vertical`, in the
 order of iOS `ChatThreadMenu`: pin, `Share chat` when the chat has something to
-share, `Rename` and the shared [chat status](inbox.md#chat-status), read state,
-then the open chat's own tools—`Find messages`, `Chat resources`, `Automations`
-and `Open browser`, opening `${WEB_ORIGIN}/browsers/<threadId>` via the
+share, read state, the shared [`Manage chat` panel](inbox.md#manage-chat), then
+the open chat's own tools—`Find messages`, `Chat resources`, `Automations` and
+`Open browser`, opening the chat’s Cloud Browser session via the
 [authenticated in-app
 WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
-or Custom Tabs fallback—then `Archive`, with `Delete` apart at the end). Back
+or Custom Tabs fallback—then `Archive`). Back
 and `⋮` stand on the page's `20dp` side margin, and the title starts `12dp`
 after Back. Transcript text passing under the bar fades into the page over
 `16dp`, where iOS draws its soft scroll edge; there is no blur.
@@ -63,10 +63,10 @@ End-align the source caption above the user bubble as iOS
 `UserMessageAnnotation` does (up to `85%` column width, `16dp` icon, `6dp` gap,
 `labelMedium` `OnSurfaceVariant`). Keep source title and generated trigger
 summary on separate single lines with full TalkBack labels; navigable sources
-end in a `16dp` `chevron_right`. A message from another app leads with that
+end in a `16dp` `chevron-right`. A message from another app leads with that
 app's mark in its own colors (Discord, WeChat, Feishu, Lark, Teams, Telegram,
 iMessage); the single-color GitHub and Slack marks take the label's color.
-WhatsApp and unknown apps keep the `chat_bubble` glyph.
+WhatsApp and unknown apps keep the `message-square` glyph.
 
 | Source                    | Presentation and destination                                                                                                                                           |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -112,10 +112,24 @@ no transcript notice.
   (wrapping without ellipsis). Keep reference-only messages visible; render
   unsupported or malformed parts as `bodySmall` `OnSurfaceVariant` fallback
   placeholders.
-- **Voice message parts:** Render inline Material 3 play/pause controls
-  (`>= 48dp` target), resolving private audio only on play, advancing in
-  document order, pausing on background/departure or when voice recording
-  starts, and never displaying clip IDs or signed URLs.
+- **Voice message parts:** Make a voice-only bubble one play/pause button
+  with one ripple and TalkBack action. The row owns the bubble padding
+  (`184dp` standard width, `48dp` minimum height). Keep the user bubble shape,
+  color and width limit. In a mixed message only the voice row plays audio.
+  - Place `play` / `pause` beside a fixed voice pattern and a tabular
+    `bodyMedium` time. Mark the played portion of the current clip in
+    `Primary` with a gap to the remaining bars. The pattern represents
+    playback progress and carries no recording amplitude data.
+  - Show the known duration (`0:05`) or `Voice` until available. Keep the
+    duration of recent locally sent recordings within the workspace session.
+    Show elapsed time during playback and pause, then restore the total at
+    completion. For multiple clips, display the current clip number and count
+    instead. Let the row grow with text and shorten the pattern first.
+  - Resolve private audio only on play. Follow the [media buffering
+    delay](media-viewers.md#video-and-audio-playback) for the ring
+    around the icon. Show `Can’t play audio` in place on failure and let
+    the same action retry. Advance in document order, pause on background,
+    departure or recording, and never display clip IDs or signed URLs.
 - **Structured quote groups (feedback):** Group consecutive quoted items
   sharing a source inside the user bubble beneath a `bodySmall`
   `OnSurfaceVariant` heading:
@@ -178,7 +192,7 @@ bottom transcript fade when content extends below):
 | `View progress`  | Active run while more than `80dp` above the end        | Jump to active progress at the end      |
 | `Back to latest` | Otherwise more than `80dp` above the end               | Jump to end of transcript               |
 
-Icon-only `Back to latest` is a `48dp` circle (`20dp` `arrow_downward`);
+Icon-only `Back to latest` is a `48dp` circle (`20dp` `arrow-down`);
 labelled pills are `>= 48dp` tall (`labelMedium`, `16dp` icon). Both use the
 flat [floating surface](../shared/components.md#floating-controls) that stands
 in for iOS glass (a light fill inside a `1dp` edge, no shadow), like the chat's
@@ -238,7 +252,7 @@ During a steer while a run is active, move activity below the latest steer while
 keeping the prior turn's summary above it.
 
 - **Activity row geometry:** `>= 24dp` height (the avatar's `28dp` line when
-  they share it), `16dp` status slot (`schedule` clock for queued; when active,
+  they share it), `16dp` status slot (`clock` clock for queued; when active,
   the iOS `OkouThinkingMark`: the Okou logomark in a slowly cycling brand
   palette— amber/coral, coral/pink, blue/light blue, teal/lime, `1.44s` hold and
   `0.56s` blend—with a `1.4s` breathing brush-stroke ink and a sheen sweep every
@@ -257,25 +271,25 @@ keeping the prior turn's summary above it.
 
 Count saved workflow cards and their confirmation as one reply.
 
-| Visible replies this turn | Summary row                                                                                                                    |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Zero                      | Omit; use activity, pending, or failure feedback.                                                                              |
-| One                       | Static `>= 32dp` summary beside the avatar, above the reply (`Working` / `Completed` or elapsed duration).                     |
-| Two or more               | Expandable [inline text action](#inline-text-actions) showing duration + step count (collapsed by default, restored per turn). |
+| Visible replies this turn | Summary row                                                                                                                                           |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Zero                      | Omit; use activity, pending, or failure feedback.                                                                                                     |
+| One                       | Static `>= 32dp` summary beside the avatar, above the reply (`Working` / `Completed` or elapsed duration).                                            |
+| Two or more               | Expandable [inline text action](../shared/components.md#inline-text-actions) showing duration + step count (collapsed by default, restored per turn). |
 
-Format execution duration excluding pre-start queue wait (`Working for 1 min ·
-1 step`, `Worked for 1 min 24 sec · 2 steps`; omit step count for single
-replies; round to seconds under 1 hour, minutes above, up to two units). As on
-iOS, one `16dp` `hourglass` in `OnSurfaceVariant` leads the summary in every
-phase; the phase stays in the label and the state description. The label is
-`bodyMedium`
-`OnSurfaceVariant` like iOS `ConversationWorkHeader`; an expandable summary
-ends in one `16dp` chevron that turns `90°` to point down while open
-(`disclosure` motion, snapped at reduced motion). Expanded earlier replies
-render chronologically in `bodyMedium` `OnSurfaceVariant` (`16dp` gaps) beside a
-`1dp` rail in `divider` at `80%`, drawn under the avatar's center (`14dp` from
-the start edge) with the steps indented `28dp`. Confirmed completion clears unmatched streaming
-previews; failure or stop keeps partial text visible.
+Format execution duration excluding pre-start queue wait
+(`Working for 1 min · 1 step`, `Worked for 1 min 24 sec · 2 steps`; omit step
+count for single replies; round to seconds under 1 hour, minutes above, up to
+two units). As on iOS, one `16dp` `hourglass` in `OnSurfaceVariant` leads the
+summary in every phase; the phase stays in the label and the state description.
+The label is `bodyMedium` `OnSurfaceVariant` like iOS `ConversationWorkHeader`;
+an expandable summary ends in one `16dp` chevron that turns `90°` to point down
+while open (`disclosure` motion, snapped at reduced motion). Expanded earlier
+replies render chronologically in `bodyMedium` `OnSurfaceVariant` (`16dp` gaps)
+beside a `1dp` rail in `divider` at `80%`, drawn under the avatar's center
+(`14dp` from the start edge) with the steps indented `28dp`. Confirmed
+completion clears unmatched streaming previews; failure or stop keeps partial
+text visible.
 
 ### Completion and follow-ups
 
@@ -291,22 +305,21 @@ the transcript. Fetch it once per eligible reply and retain it in the workspace
 reopening offers it at once and its arrival never moves the conversation. Remove
 the completion footer as soon as the next send, queued trigger, or turn starts.
 
-## Inline text actions
-
-Shared compact text-action style for turn summary expansion, navigable trigger
-sources, and artifact source-conversation links: transparent at rest with
-`OnSurfaceVariant` text and `16dp` icon (`8dp` gap), `12dp` ripple/hover clip,
-`2dp` focus outline inset `3dp`, `>= 48 × 48dp` target, extending its visual
-bounds `8dp` toward the aligned edge so resting text stays flush with
-surrounding prose or bubbles.
+Keep the finish row but omit the suggested reply when the latest completed
+turn contains an [Options card](conversation-cards.md#options-preview-and-confirmation),
+including one in a collapsed earlier message. A fixed suggestion could name
+the wrong choice after the reader switches previews. Do not request or show
+one, even from cache or a late response. The card's own actions still use
+the selected choice. Examples and links that stay ordinary text or code do
+not suppress suggestions. The next eligible turn can offer one again.
 
 ## Failed replies and recovery
 
 Place one outlined failure card (`Surface`, `1dp` `OutlineVariant`, `12dp`
 corners, `16dp` horizontal / `12dp` vertical padding, `8dp` below turn content)
 at the end of a failed turn. Its heading follows iOS `ChatCardHeader`: a `16dp`
-`circle_alert` glyph in `OnSurfaceVariant` on the title's first line (`10dp` gap, no
-tile), a clock (`schedule`) when the run only ran out of time, budget or length
+`circle-alert` glyph in `OnSurfaceVariant` on the title's first line (`10dp` gap, no
+tile), a clock (`clock`) when the run only ran out of time, budget or length
 and can go on, the title in `bodyLarge` Medium and the description in `bodyMedium`
 `OnSurfaceVariant` `2dp` below. Place it at the end of
 the turn, exposing actions only on the latest recoverable turn while
@@ -322,17 +335,18 @@ details in place when returning to the chat. Every action is a neutral
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Execution timeout / Reply length limit                 | Explain limit; keep produced content and offer `Continue`.                                                                                                                                  |
 | Run storage full / Run out of memory                   | Explain interruption; keep content and offer `Retry`.                                                                                                                                       |
+| Sandbox DNS readiness failed                           | Offer `Retry` in the same chat. Keep the selected model.                                                                                                                                    |
 | Codex temporarily unavailable                          | Explain temporary issue; `Retry` in the same chat.                                                                                                                                          |
 | Model rate limit, timeout, provider error, interrupted | Explain condition; offer `Retry` or `Switch model`.                                                                                                                                         |
 | Selected model unavailable or restricted               | Offer `Switch model`; expose `Retry` once an eligible replacement saves.                                                                                                                    |
 | Usage limit on model account                           | Show affected account, known renewal times, and eligible reset count; offer `Switch model` or (Codex-eligible) `Reset usage and continue` (Google AI offers `Continue` without paid reset). |
-| Provider out of quota / Credential expired             | Explain condition; show `Open Subscriptions` (returns directly to the chat and preserved draft on Back).                                                                                   |
+| Provider out of quota / Credential expired             | Explain condition; show `Open Subscriptions` (returns directly to the chat and preserved draft on Back).                                                                                    |
 | Okou credits insufficient                              | Show known balance and offer `Open Credit balance`.                                                                                                                                         |
 | Claude terms required                                  | Offer `Open Claude` via [External links](../shared/layout-and-navigation.md#external-links).                                                                                                |
 | Conversation/context length limit                      | Explain limit and offer `New chat`.                                                                                                                                                         |
 | Oversized input or image / Safety refusal              | Explain constraint; keep composer available for revision.                                                                                                                                   |
 | Claude or Google account verification required         | Explain required provider verification (Google instructs opening Antigravity with the same account; no automatic retry).                                                                    |
-| Internal auth failure or unknown cause                 | Generic run-incomplete explanation.                                                                                                                                                         |
+| Generic failure, including internal auth errors        | `This run couldn’t finish` — `Send “continue” here to ask Okou to pick up where it left off.` No recovery button.                                                                           |
 
 `Retry` and `Continue` send one continuation through ordinary send/queue while
 preserving the user's draft. `Reset usage and continue` confirms account and
@@ -361,8 +375,8 @@ Restore keyboard focus to the initiating action when returning to the chat.
 Only conversation-wide Share selection hides the whole row for sharing.
 
 - **Compact pitch exception:** Extra-small `IconButton` controls
-  (`content_copy`, `share`, `thumb_up`, `thumb_down`, `ellipsis-vertical`—`32 ×
-  32dp` visual circles with `16dp` glyphs) and Extra-small pill `TextButton`
+  (`copy`, `share-2`, `thumbs-up`, `thumbs-down`, `ellipsis-vertical`—`32 ×
+32dp` visual circles with `16dp` glyphs) and Extra-small pill `TextButton`
   (`16dp` `paid` + tabular `labelMedium` count for Credit usage), all in the one
   `placeholder` gray of iOS `MessageActionBar`, sit at a **`32dp` horizontal
   pitch** (`0dp` horizontal gap, `4dp` vertical wrap gap, `8dp` start outset
@@ -376,11 +390,13 @@ Only conversation-wide Share selection hides the whole row for sharing.
   [External links](../shared/layout-and-navigation.md#external-links), updating
   immediately when debug visibility toggles in
   [Developer options](developer-options.md).
-- **Copy reply:** Copies full rendered reply text (including tables and image
-  descriptions/permitted links; cancels superseded copy requests across reply,
-  table, and code). Shows `Reply copied` on Android 12L and earlier (system
-  feedback on Android 13+), or `Couldn’t copy reply.` on clipboard failure.
-  After a successful copy the glyph shows a check for `1.5s`, as on iOS.
+- **Copy reply** copies the rendered reply, including tables, image
+  descriptions, permitted links and [inline Options
+  text](conversation-cards.md#options-preview-and-confirmation). A new copy
+  request supersedes any pending reply, table or code copy. Show `Reply copied`
+  on Android 12L and earlier (system feedback on Android 13+), or `Couldn’t copy
+reply.` on clipboard failure. After a successful copy the glyph shows a check
+  for `1.5s`, as on iOS.
 - **Share reply:** Opens the fixed-selection
   [Share preview](sharing.md#conversation-sharing) with the persisted reply and
   its preceding shareable prompt.
@@ -390,7 +406,7 @@ Only conversation-wide Share selection hides the whole row for sharing.
 Shown on the last persisted text reply of each display turn (hidden while local
 drafts restore, and excluded on streaming, error, or status-only turns). Opens
 the [fork composer](composer.md#reply-forks). The resulting forked chat shows
-`Forked from <chat title>` with `fork_right` above its first message, jumping
+`Forked from <chat title>` with `git-branch` above its first message, jumping
 to and highlighting the exact source output when accessible (static label if
 unavailable).
 
@@ -401,7 +417,11 @@ mode, place `Quote` (when the draft accepts quotes) and `Fork` (when forkable)
 in Android's native text-selection menu immediately after native `Copy`—ahead
 of `Select all` and third-party text-processing actions—without replacing or
 overlaying the system toolbar (leaving any platform Smart Selection primary
-assist action first when present). Strip invisible color-swatch joiners and trim
+assist action first when present). Exclude Markdown card headers (language and
+`Table` labels), Mermaid source toggles and unavailable notices, and code
+truncation footers (`Showing 12 / N lines`, `View full code`) from selected,
+copied, and quoted text while preserving body text, table cells, and code or
+expanded source selection. Strip invisible color-swatch joiners and trim
 whitespace; omit empty selections and leave Compose's default menu order
 untouched when no normalized selection exists. Pair message/range metadata only
 when the selection matches uniquely. `Quote` appends a
@@ -417,11 +437,12 @@ changing the rating or closing an open form. A status alone does not move
 them. Keep feedback private and outside shared conversations.
 
 Read ratings together once per visit when the conversation has a saved reply.
-Keep the controls in place and preserve the [toolbar colors](../shared/foundations.md#color-exceptions)
-and any confirmed selections while waiting. Disable both toggles on every reply,
-including new arrivals, and disable form submission until this visit's read
-succeeds. Reading ratings never blocks the conversation. If the read fails,
-dim the icons and show `Couldn’t load feedback.` in a Snackbar.
+Keep the controls in place and preserve the [toolbar
+colors](../shared/foundations.md#color-exceptions) and any confirmed selections
+while waiting. Disable both toggles on every reply, including new arrivals, and
+disable form submission until this visit's read succeeds. Reading ratings never
+blocks the conversation. If the read fails, dim the icons and show
+`Couldn’t load feedback.` in a Snackbar.
 
 Leaving ends the read and dismisses feedback Snackbars. Reopening the chat
 starts a fresh read after any pending save or removal for that chat settles.
@@ -442,9 +463,10 @@ Only a pending submission freezes the form.
   `Poor formatting`, `Too slow or stuck`, `Other`. Follow with the multiline
   `Additional feedback (optional)` field and a character count up to 2,000.
 - `Cancel` or dismissal leaves the existing rating unchanged. `Submit feedback`
-  accepts even an empty form. Follow [editing and saving](../shared/state-and-feedback.md#editing-and-saving)
-  while submitting. Close on confirmation. On failure show `Couldn’t save feedback.`
-  above the actions and keep the form editable with all input intact.
+  accepts even an empty form. Follow [editing and
+  saving](../shared/state-and-feedback.md#editing-and-saving) while submitting.
+  Close on confirmation. On failure show `Couldn’t save feedback.` above the
+  actions and keep the form editable with all input intact.
 
 ### Credit usage
 
@@ -461,13 +483,14 @@ grouped breakdowns (grouping default/preset model keys under `Okou`, using
 
 ## Find messages
 
-Opens via the standard [250ms slide-over](../shared/motion.md#page-transitions-and-predictive-back)
-(clipped to the detail pane on wide windows; predictive Back returns to the
-chat while keeping Workspace Search priority on wide windows when both are
-open). Uses the `56dp`-minimum integrated
-[Find search pill](../shared/components.md#search-bars-and-filters) (`720dp`
-cap) above `16dp`-inset
-[segmented list rows](../shared/components.md#list-rows-and-segmented-lists).
+Opens via the standard [250ms
+slide-over](../shared/motion.md#page-transitions-and-predictive-back) (clipped
+to the detail pane on wide windows; predictive Back returns to the chat while
+keeping Workspace Search priority on wide windows when both are open). Uses the
+`56dp`-minimum integrated [Find search
+pill](../shared/components.md#search-bars-and-filters) (`720dp` cap) above
+`16dp`-inset [segmented list
+rows](../shared/components.md#list-rows-and-segmented-lists).
 
 - Searches the loaded chat snapshot (user and Okou text, displayed quotes,
   suggestion summaries, notes, inline reference titles, earlier replies, alt
@@ -484,21 +507,25 @@ cap) above `16dp`-inset
 
 ## Conversation resources
 
-Opens from the `⋮` overflow via [250ms slide-over](../shared/motion.md#page-transitions-and-predictive-back)
-(`768dp` cap) using
-[segmented list groups](../shared/components.md#list-rows-and-segmented-lists)
-(`40dp` leading tile, `24dp` trailing icon) in section order: `Artifacts`
-(newest-first with tail pagination), `Origin`, `Previously triggered workflows`, and `Related chats`.
-Display persisted per-chat cache immediately and sync on open. Show full empty
-only when every section is confirmed empty (`No artifacts yet` if only
-Artifacts is empty); report section refresh failures on confirmed content via
-the Resources Snackbar without discarding existing rows. Returning from a
-preview restores the opening artifact's position. Keyboard navigation also
-restores focus to that artifact (or the nearest surviving row / Back button if
-removed).
+Opens from the `⋮` overflow via [250ms
+slide-over](../shared/motion.md#page-transitions-and-predictive-back) (`768dp`
+cap) using [segmented list
+groups](../shared/components.md#list-rows-and-segmented-lists) (`40dp` leading
+tile, `24dp` trailing icon) in section order: `Artifacts` (newest-first with
+tail pagination and the same [artifact
+actions](artifacts.md#favorites-and-deletion) as the directory), `Origin`,
+`Previously triggered workflows`, and `Related chats`. Display persisted
+per-chat cache immediately and sync on open. Show full empty only when every
+section is confirmed empty (`No artifacts yet` if only Artifacts is empty);
+report section refresh failures on confirmed content via the Resources Snackbar
+without discarding existing rows. Returning from a preview restores the opening
+artifact's position. Keyboard navigation also restores focus to that artifact
+(or the nearest surviving row / Back button if removed).
 
 The workflow section reflects earlier triggers in the conversation. A
-workflow can remain here after its automation is removed.
+workflow can remain here after its automation is removed. When a workflow
+is created in this chat, refresh the visible section using only those
+earlier references.
 
 ## Chat automations
 
@@ -510,21 +537,20 @@ paused rules and those that have never run. A chat watched by a trigger may
 differ from the delivery chat.
 
 Group by workflow in server order. Use the workflow name as a heading and
-the [automation row](workflows.md#automations) for each rule. Include the
-last run when available. Use the
-[ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
-per chat, loading only when the page opens. Chat, workflow detail and the
-directory show the same confirmed status for each rule. Saving or pausing
-one rule preserves changes to other rules, even when a refresh fails, and
-does not extend the lifetime of a cached list. Show newly bound
-rules even when the cached list was empty. A member's rules for one workflow
-share a delivery chat. When a save confirms a move or removal of that binding,
-remove the group from the old chat. Show only confirmed rules in the new chat
-until the full list arrives. If saving or pausing confirms a rule is gone,
-remove just that rule from all three views immediately, even if refresh fails.
-If the workflow itself is unavailable, remove its whole group. Keep system
-rules when refreshing the user workflow directory. Show the full-page empty
-state when no rules deliver here.
+the [automation row](workflows.md#automations) for each rule, including the
+last run when available. Back the per-chat list with the
+[ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache),
+loading only while the page is open. A remote rule change invalidates the
+affected chat's cached list. Reconnecting invalidates all cached chat lists.
+Keep the open list visible during refresh and read closed chats only when
+reopened. Recheck connection status for rules that depend on a connector
+when the connection or account access changes.
+
+Keep confirmed rule status, edits, binding
+moves, and deletions synchronized across Chat automations, workflow detail, and
+the workflow directory (removing deleted rules or unavailable workflow groups
+immediately while keeping system rules and unrelated rule edits intact). Show
+the full-page empty state when no rules deliver here.
 
 - `View rule` opens the workflow's Automations tab at that rule for management
   and connection recovery. Back returns to the originating row, then the
@@ -540,31 +566,30 @@ state when no rules deliver here.
 
 ## Verification
 
-- Verify rating placement through live replies and additional instructions,
-  cancellation, replacement, removal, failed saves, and share selection.
-  Reopen the same chat during a read and during a write. Check that unchanged
-  ratings keep their colors as the chat opens and only the new visit's read
-  enables feedback, including on newly arrived replies.
-  Check that reasons and actions remain reachable with the keyboard and large text.
-
-- Check that a paused, never-run rule appears in Automations without any
-  trigger in Chat resources. Verify rule targeting, Back, single submission
-  and recovery on narrow and wide screens with large text.
-
-- Verify `New chat` → confirmed chat promotion without flicker, Project
-  subtitle truncation, model-change captions, and day labels across
-  yesterday and today.
+- Check sent voice playback from the time and icon, pause, resume, delayed
+  buffering, failure, clip advancement and replay. Verify mixed text stays
+  selectable, sharing stays read-only and the row fits in both themes at `320dp`
+  with `200%` text.
+- Check that More lists the available tools followed by `Manage chat` when
+  applicable. Verify the quick actions fit or switch to rows with long labels or
+  large text. Check that dismissing management returns to the conversation and
+  that a pending chat action does not disable the tools.
+- Switch Options previews and reopen the chat. Verify the completion mark stays
+  visible without a suggestion, then check a plain reply can offer one.
+- Verify `New chat` → confirmed chat promotion without flicker, Project subtitle
+  truncation, model-change captions, and day labels across yesterday and today.
 - Compare the transcript with iOS side by side: user bubble inset and fill,
   attachments above the bubble, the avatar-only reply header, the thinking mark
   (and its still amber state at reduced motion), work summary chevron and rail,
   and the finish divider.
 - Verify saved reading positions, `New reply` / `View progress` / `Back to
-latest` jump pills, auto-read boundary races against manual mark-unread, and
-  access-loss history clearing.
-- Verify that a late-confirmed follow-up appears once above the final reply
-  with the completion mark below it, both on refresh and after reopening.
+latest` jump pills, auto-read boundary races against manual mark-unread,
+  late-confirmed follow-up ordering, and access-loss history clearing.
 - Verify turn timelines, completion mark, the cached suggestion in the composer,
-  failure recovery cards (including Codex idempotent reset and Google AI renewal
-  display), compact `32dp` reply action bar and its copy check, selection
-  `Quote`/`Fork`, Find date grouping, and Conversation Resources focus return in
-  light/dark, RTL, and `200%` font.
+  failure recovery cards (Codex idempotent reset, Google AI renewal display),
+  compact `32dp` reply action bar and its copy check, response feedback (live
+  reply movement, reopen reads, cancellation, failure), and selection
+  `Quote`/`Fork`.
+- Verify Find date grouping, Conversation Resources focus return, and Chat
+  automations (paused never-run rules, `View rule`, `Run now`, cross-view sync)
+  across narrow/wide screens, light/dark, RTL, and `200%` font scale.

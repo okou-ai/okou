@@ -9,7 +9,10 @@ import {
   getAction,
 } from "./connector-integrations-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { mockSmallTemplateCatalog } from "./template-catalog-fixtures.ts";
 import {
+  THREAD_ID,
   createTemplateGalleryHelpers,
   expectInlineTemplate,
   openCreateTab,
@@ -61,6 +64,17 @@ async function useImage(card: HTMLElement) {
     expect(dialog).not.toBeInTheDocument();
   });
 }
+
+test("Use on an image card applies the style without opening its preview", async () => {
+  await setupImagePage();
+  click(await findAction("button", "Image"));
+  const shelf = await screen.findByRole("group", { name: "Image styles" });
+  const all = await within(shelf).findByRole("tabpanel", { name: "All" });
+  await userEvent.hover(getAction("button", "Preview template In Motion", all));
+  click(getAction("button", "Use template In Motion", all));
+  await expectInlineTemplate("In Motion");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
 
 test("brand guides preview six pages and send the chosen identity with the draft", async () => {
   const chat = await setupImagePage();
@@ -454,11 +468,18 @@ async function chooseHeader() {
   return findAction("button", "Image size · X · 1500 × 500");
 }
 
+// Opening Create can select Presentation first, which would clear the size.
+async function openImageDirectly(brief = "") {
+  await fill(await findComposerEditor(), `${brief} /image`.trimStart());
+  const menu = await screen.findByTestId("slash-workflow-menu");
+  click(await findFastControl("button", /^Image\b/u, menu));
+}
+
 test("a size applies to one image without a template and the next starts on Auto", async () => {
-  const chat = await setupImagePage();
+  mockSmallTemplateCatalog(context);
+  const chat = await setupImagePage(true, `/chats/${THREAD_ID}`);
   const brief = "Introduce the new collection.";
-  await fill(await findComposerEditor(), brief);
-  await openCreateTab("Image");
+  await openImageDirectly(brief);
   await chooseHeader();
   click(await findAction("button", "Send"));
   await waitFor(() => {
@@ -472,7 +493,7 @@ test("a size applies to one image without a template and the next starts on Auto
     );
     expect(screen.queryByLabelText("Remove Image")).not.toBeInTheDocument();
   });
-  await openCreateTab("Image");
+  await openImageDirectly();
   await findAction("button", "Image size · Auto size");
 });
 

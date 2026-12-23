@@ -90,6 +90,14 @@ if [ "$release_manifest" != "$merge_group_manifest" ]; then
   fail "release PR manifest does not match merge-group head"
 fi
 
+# Desktop distributes the unpacked extension from this same release commit.
+extension_path="turbo/apps/desktop-browser-extension"
+if jq -e --argjson previous "$generation_manifest" --arg path "$extension_path" '
+  .[$path] != $previous[$path] and .desktop == $previous.desktop
+' <<<"$release_manifest" >/dev/null; then
+  fail "a Desktop browser extension release requires a Desktop release"
+fi
+
 components_json=$(jq -ce '
   .packages
   | select(type == "object")
@@ -121,6 +129,9 @@ for component in "${components[@]}"; do
   component_release_types["$component"]=$release_type
 
   pathspecs=(":(top,glob)${component}/**/src/**")
+  if [ "$component" = "$extension_path" ]; then
+    pathspecs+=(":(top)${component}/manifest.json" ":(top,glob)${component}/keys/**" ":(top,glob)${component}/scripts/**")
+  fi
   if [ "$component" = "ios" ] && [ "$release_type" = "simple" ]; then
     pathspecs=(":(top,glob)ios/Okou/**" ":(top,glob)ios/Config/**" ":(top,glob)ios/Okou.xcodeproj/**" ":(top,glob)ios/Assets/**")
   fi
@@ -134,6 +145,7 @@ for component in "${components[@]}"; do
       ":(top,glob)android/**/build.gradle.kts"
       ":(top)android/build.gradle.kts"
       ":(top)android/settings.gradle.kts"
+      ":(top)android/ndk-version.txt"
       ":(top)android/gradle.properties"
       ":(top,glob)android/**/gradle.properties"
       ":(top,glob)android/gradle/**"

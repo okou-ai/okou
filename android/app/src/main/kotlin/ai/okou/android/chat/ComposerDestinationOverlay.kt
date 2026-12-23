@@ -6,7 +6,6 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.selectionandinput.OkouChipDefaults
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouMotion
-import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
@@ -171,25 +170,15 @@ private fun DestinationChip(
             // decorative too.
             Modifier.clearAndSetSemantics { hideFromAccessibility() }
         }
-    // Branded like iOS `OkouChip`: a flat capsule in the web directory's `gray-50` with a
-    // `gray-400` hairline; the chosen destination reads in the text colour, its glyphs muted.
+    // Branded like iOS `OkouChip`: a flat capsule in the floating controls'
+    // tonal fill, with no line; the chosen destination reads in the text colour, its glyphs muted.
     val tokens = LocalOkouColors.current.tokens
     val defaults =
         InputChipDefaults.inputChipColors(
-            selectedContainerColor = tokens.gray50,
+            selectedContainerColor = LocalOkouColors.current.floatingControl,
             selectedLabelColor = tokens.foreground,
             selectedLeadingIconColor = tokens.mutedForeground,
             selectedTrailingIconColor = tokens.mutedForeground,
-        )
-    val edge = tokens.gray400
-    val border =
-        InputChipDefaults.inputChipBorder(
-            enabled = enabled,
-            selected = true,
-            selectedBorderColor = edge,
-            disabledSelectedBorderColor =
-                if (picker != null) edge.copy(alpha = DestinationDisabledAlpha) else edge,
-            selectedBorderWidth = OkouSpace.hairline,
         )
     val colors =
         if (picker != null) defaults
@@ -223,7 +212,7 @@ private fun DestinationChip(
                     } else null,
                 shape = OkouChipDefaults.Shape,
                 colors = colors,
-                border = border,
+                border = null,
             )
         }
     }

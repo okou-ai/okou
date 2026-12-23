@@ -42,7 +42,9 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestPushHostApplication::class)
-class PushChannelAndPermissionsTest {
+class OkouFirebaseMessagingServiceTest {
+    @get:Rule val temporary = TemporaryFolder()
+
     @Test
     fun chatRunsChannelIsCreatedWithHighImportanceAndLocalized() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -73,7 +75,7 @@ class PushChannelAndPermissionsTest {
         val shadowApp = shadowOf(app)
         val notificationManager = app.getSystemService(NotificationManager::class.java)
         val shadowNm = shadowOf(notificationManager)
-        val payload = samplePayload()
+        val payload = samplePushPayload()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             shadowApp.denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -102,12 +104,6 @@ class PushChannelAndPermissionsTest {
         assertFalse(PushNotificationRenderer.canPostNotifications(app))
         assertEquals(NotificationPostResult.Blocked, app.notificationTray.post(payload))
     }
-}
-
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestPushHostApplication::class)
-class OkouFirebaseMessagingServiceTest {
-    @get:Rule val temporary = TemporaryFolder()
 
     private fun setupSignedInApp(
         signedIn: Boolean = true,
@@ -123,6 +119,35 @@ class OkouFirebaseMessagingServiceTest {
         return app to nm
     }
 
+    private suspend fun TestPushHostApplication.handleRun(
+        runId: String = "run-1",
+        userId: String = "user-a",
+        workspaceId: String = "org-a",
+        threadId: String = "thread-1",
+        authReadyTimeoutMillis: Long = OkouFirebaseMessagingService.AUTH_READY_TIMEOUT_MS,
+        prefetchTimeoutMillis: Long = OkouFirebaseMessagingService.PREFETCH_TIMEOUT_MS,
+    ): Boolean =
+        OkouFirebaseMessagingService.handleRunNotification(
+            this,
+            samplePushPayload(
+                userId = userId,
+                workspaceId = workspaceId,
+                threadId = threadId,
+                runId = runId,
+            ),
+            authReadyTimeoutMillis = authReadyTimeoutMillis,
+            prefetchTimeoutMillis = prefetchTimeoutMillis,
+        )
+
+    private fun withMessagingService(block: (OkouFirebaseMessagingService) -> Unit) {
+        val service = Robolectric.buildService(OkouFirebaseMessagingService::class.java).create()
+        try {
+            block(service.get())
+        } finally {
+            service.destroy()
+        }
+    }
+
     @Test
     fun waitsForColdStartAuthAndDropsSignedOutOrMismatchedUserPayloads() = runTest {
         val (app, nm) = setupSignedInApp(signedIn = false)
@@ -134,43 +159,23 @@ class OkouFirebaseMessagingServiceTest {
             auth.state.value =
                 testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
         }
-        val postedMatching =
-            OkouFirebaseMessagingService.handleRunNotification(
-                app,
-                samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-1"),
-            )
+        val postedMatching = app.handleRun("run-1")
         job.join()
         assertTrue(postedMatching)
         assertEquals(1, shadowOf(nm).allNotifications.size)
 
         // Mismatched userId must be dropped.
-        val postedWrongUser =
-            OkouFirebaseMessagingService.handleRunNotification(
-                app,
-                samplePayload(userId = "user-b", workspaceId = "org-a", runId = "run-2"),
-            )
-        assertFalse(postedWrongUser)
+        assertFalse(app.handleRun("run-2", userId = "user-b"))
         assertEquals(1, shadowOf(nm).allNotifications.size)
 
         // Signed-out session must be dropped.
         auth.state.value = AuthenticationState(initialized = true, session = null, complete = false)
-        val postedSignedOut =
-            OkouFirebaseMessagingService.handleRunNotification(
-                app,
-                samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-3"),
-            )
-        assertFalse(postedSignedOut)
+        assertFalse(app.handleRun("run-3"))
         assertEquals(1, shadowOf(nm).allNotifications.size)
 
         // Cold-start initialization timeout and failed auth states fail closed without posting.
         auth.state.value = AuthenticationState(initialized = false)
-        assertFalse(
-            OkouFirebaseMessagingService.handleRunNotification(
-                app,
-                samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-4"),
-                authReadyTimeoutMillis = 20L,
-            ),
-        )
+        assertFalse(app.handleRun("run-4", authReadyTimeoutMillis = 20L))
         auth.state.value =
             AuthenticationState(
                 initialized = true,
@@ -178,12 +183,7 @@ class OkouFirebaseMessagingServiceTest {
                 session = NativeSession("user-a", "sess-a", "org-a", active = true),
                 complete = true,
             )
-        assertFalse(
-            OkouFirebaseMessagingService.handleRunNotification(
-                app,
-                samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-5"),
-            ),
-        )
+        assertFalse(app.handleRun("run-5"))
         assertEquals(1, shadowOf(nm).allNotifications.size)
 
         // When a prior cold-start attempt failed (initialized = false, failed = true),
@@ -200,12 +200,7 @@ class OkouFirebaseMessagingServiceTest {
                         workspace = "org-a",
                     )
             }
-            assertTrue(
-                OkouFirebaseMessagingService.handleRunNotification(
-                    app,
-                    samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-6"),
-                ),
-            )
+            assertTrue(app.handleRun("run-6"))
             reinitJob.join()
             assertEquals(2, shadowOf(nm).allNotifications.size)
         } finally {
@@ -222,12 +217,7 @@ class OkouFirebaseMessagingServiceTest {
             app.pushForeground.setActiveWorkspace(owner, "user-a", "org-a")
 
             // Foreground + same workspace -> suppressed.
-            assertFalse(
-                OkouFirebaseMessagingService.handleRunNotification(
-                    app,
-                    samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-same"),
-                ),
-            )
+            assertFalse(app.handleRun("run-same"))
             assertEquals(0, shadowOf(nm).allNotifications.size)
             assertEquals(
                 NotificationPostResult.ForegroundSuppressed,
@@ -235,12 +225,7 @@ class OkouFirebaseMessagingServiceTest {
             )
 
             // Foreground + different workspace -> posted.
-            assertTrue(
-                OkouFirebaseMessagingService.handleRunNotification(
-                    app,
-                    samplePayload(userId = "user-a", workspaceId = "org-b", runId = "run-other"),
-                ),
-            )
+            assertTrue(app.handleRun("run-other", workspaceId = "org-b"))
             assertEquals(1, shadowOf(nm).allNotifications.size)
             assertEquals(
                 NotificationPostResult.Posted,
@@ -249,12 +234,7 @@ class OkouFirebaseMessagingServiceTest {
 
             // Background + same workspace -> posted.
             app.pushForeground.setForeground(owner, false)
-            assertTrue(
-                OkouFirebaseMessagingService.handleRunNotification(
-                    app,
-                    samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-bg"),
-                ),
-            )
+            assertTrue(app.handleRun("run-bg"))
             assertEquals(2, shadowOf(nm).allNotifications.size)
             app.pushForeground.clearOwner(owner)
         }
@@ -325,14 +305,11 @@ class OkouFirebaseMessagingServiceTest {
 
     @Test
     fun deduplicatesByNotificationIdTagKeepsDistinctRunsAndAttachesMetadataExtras() {
-        val (app, nm) = setupSignedInApp()
-        val service = Robolectric.buildService(OkouFirebaseMessagingService::class.java).create()
-        try {
-            service.get().handleIntent(delivery("run-1", "first", "First body"))
-            service.get().handleIntent(delivery("run-1", "update", "Updated body"))
-            service.get().handleIntent(delivery("run-2", "second", "Second run"))
-        } finally {
-            service.destroy()
+        val (_, nm) = setupSignedInApp()
+        withMessagingService { service ->
+            service.handleIntent(delivery("run-1", "first", "First body"))
+            service.handleIntent(delivery("run-1", "update", "Updated body"))
+            service.handleIntent(delivery("run-2", "second", "Second run"))
         }
 
         val shadowNm = shadowOf(nm)
@@ -353,16 +330,12 @@ class OkouFirebaseMessagingServiceTest {
             first.extras.getString(PushNotificationRenderer.EXTRA_NOTIFICATION_ID),
         )
         assertNotNull(first.contentIntent)
-        val launchFlags = shadowOf(first.contentIntent).savedIntent.flags
-        assertEquals(
+        val expectedFlags =
             Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP,
-            launchFlags and
-                (Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        )
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+        val launchFlags = shadowOf(first.contentIntent).savedIntent.flags
+        assertEquals(expectedFlags, launchFlags and expectedFlags)
         assertNotNull(
             shadowNm.getNotification(
                 notificationTag("user-a", "run-2:completed"),
@@ -382,13 +355,7 @@ class OkouFirebaseMessagingServiceTest {
             throw IllegalStateException("transient warm failure")
         }
 
-        val posted =
-            OkouFirebaseMessagingService.handleRunNotification(
-                app,
-                samplePayload(userId = "user-a", workspaceId = "org-a", threadId = "thread-warm"),
-                prefetchTimeoutMillis = 200L,
-            )
-        assertTrue(posted)
+        assertTrue(app.handleRun(threadId = "thread-warm", prefetchTimeoutMillis = 200L))
         assertEquals(listOf("thread-warm"), warmed)
         assertEquals(1, shadowOf(nm).allNotifications.size)
 
@@ -397,18 +364,9 @@ class OkouFirebaseMessagingServiceTest {
             warmed += threadId
             delay(5_000L)
         }
-        val postedWithHangingWarm =
-            OkouFirebaseMessagingService.handleRunNotification(
-                app,
-                samplePayload(
-                    userId = "user-a",
-                    workspaceId = "org-a",
-                    threadId = "thread-hanging",
-                    runId = "run-hanging",
-                ),
-                prefetchTimeoutMillis = 50L,
-            )
-        assertTrue(postedWithHangingWarm)
+        assertTrue(
+            app.handleRun("run-hanging", threadId = "thread-hanging", prefetchTimeoutMillis = 50L),
+        )
         assertEquals(listOf("thread-warm", "thread-hanging"), warmed)
         assertEquals(2, shadowOf(nm).allNotifications.size)
         app.pushForeground.clearOwner(owner)
@@ -425,9 +383,10 @@ class OkouFirebaseMessagingServiceTest {
         val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             app.pushRegistrarOverride =
-                AndroidPushRegistrar(
+                testPushRegistrar(
                     authentication = app.authentication,
                     store = AndroidPushStore.create(ioScope, { "install-rot" }) { storeFile },
+                    scope = ioScope,
                     service =
                         object : FakeAndroidPushService() {
                             override suspend fun register(
@@ -438,24 +397,13 @@ class OkouFirebaseMessagingServiceTest {
                             }
                         },
                     tokenProvider = { PushTokenResult.Available("initial") },
-                    apiOrigin = "https://api.okou.ai",
-                    applicationId = PushApplicationId.AI_OKOU_ANDROID_DEBUG,
-                    notificationsEnabled = { true },
-                    ensureChannel = {},
-                    scope = ioScope,
                 )
 
-            val service =
-                Robolectric.buildService(OkouFirebaseMessagingService::class.java).create()
-            try {
-                service
-                    .get()
-                    .handleIntent(
-                        Intent("com.google.firebase.messaging.NEW_TOKEN")
-                            .putExtra("token", "rotated-fcm-token"),
-                    )
-            } finally {
-                service.destroy()
+            withMessagingService { service ->
+                service.handleIntent(
+                    Intent("com.google.firebase.messaging.NEW_TOKEN")
+                        .putExtra("token", "rotated-fcm-token"),
+                )
             }
             assertEquals(1, uploaded.size)
             assertEquals("rotated-fcm-token", uploaded[0].fcmToken)
@@ -474,42 +422,22 @@ class OkouFirebaseMessagingServiceTest {
             app.onRunNotificationHook = { received += it.runId }
             try {
                 // Posted -> triggers host hook.
-                assertTrue(
-                    OkouFirebaseMessagingService.handleRunNotification(
-                        app,
-                        samplePayload(runId = "run-posted"),
-                    ),
-                )
+                assertTrue(app.handleRun("run-posted"))
 
                 // Notifications blocked -> still invokes host hook for active user.
                 shadowOf(nm).setNotificationsEnabled(false)
-                assertFalse(
-                    OkouFirebaseMessagingService.handleRunNotification(
-                        app,
-                        samplePayload(runId = "run-blocked"),
-                    ),
-                )
+                assertFalse(app.handleRun("run-blocked"))
                 shadowOf(nm).setNotificationsEnabled(true)
 
                 // Session rejected (wrong user) -> does not invoke host hook.
-                assertFalse(
-                    OkouFirebaseMessagingService.handleRunNotification(
-                        app,
-                        samplePayload(userId = "user-other", runId = "run-rejected"),
-                    ),
-                )
+                assertFalse(app.handleRun("run-rejected", userId = "user-other"))
 
                 // Foreground suppressed -> does not invoke host hook.
                 val owner = Any()
                 app.pushForeground.setForeground(owner, true)
                 app.pushForeground.setActiveWorkspace(owner, "user-a", "org-a", true)
                 try {
-                    assertFalse(
-                        OkouFirebaseMessagingService.handleRunNotification(
-                            app,
-                            samplePayload(runId = "run-foreground"),
-                        ),
-                    )
+                    assertFalse(app.handleRun("run-foreground"))
                 } finally {
                     app.pushForeground.setForeground(owner, false)
                     app.pushForeground.clearOwner(owner)
@@ -546,7 +474,7 @@ class OkouFirebaseMessagingServiceTest {
         assertEquals(
             NotificationPostResult.Posted,
             app.notificationTray.post(
-                samplePayload(
+                samplePushPayload(
                     threadId = threadId,
                     runId = run1,
                     body = "First run finished",
@@ -556,7 +484,7 @@ class OkouFirebaseMessagingServiceTest {
         assertEquals(
             NotificationPostResult.Posted,
             app.notificationTray.post(
-                samplePayload(
+                samplePushPayload(
                     threadId = threadId,
                     runId = run2,
                     status = AndroidPushRunStatus.Failed,
@@ -587,23 +515,3 @@ class OkouFirebaseMessagingServiceTest {
         assertEquals(listOf("other"), manager.activeNotifications.map { it.tag })
     }
 }
-
-private fun samplePayload(
-    userId: String = "user-a",
-    workspaceId: String = "org-a",
-    threadId: String = "thread-1",
-    runId: String = "run-1",
-    status: AndroidPushRunStatus = AndroidPushRunStatus.Completed,
-    body: String = "Your run completed.",
-): AndroidPushPayload =
-    AndroidPushPayload(
-        version = 1,
-        userId = userId,
-        workspaceId = workspaceId,
-        threadId = threadId,
-        runId = runId,
-        status = status,
-        notificationId = "$runId:${status.wireValue}",
-        title = "Okou",
-        body = body,
-    )

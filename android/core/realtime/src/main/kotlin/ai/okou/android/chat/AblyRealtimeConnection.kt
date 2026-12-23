@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.OkouJson
 import ai.okou.android.api.generated.SessionOutputDelta
 import com.google.gson.JsonObject as GsonJsonObject
 import io.ably.pubsub.device.PubSubDevice
@@ -42,7 +43,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -50,7 +51,6 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-private val outputJson = Json { ignoreUnknownKeys = true }
 private val outputTime =
     Regex("\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?Z")
 
@@ -130,7 +130,7 @@ internal fun decodeRunOutput(data: Any?): SessionOutputDelta {
             is GsonJsonObject -> data.toString()
             else -> throw IllegalArgumentException("Expected session output JSON")
         }
-    val document = outputJson.parseToJsonElement(text).jsonObject
+    val document = OkouJson.parseToJsonElement(text).jsonObject
     require(
         listOf("threadId", "runId", "eventId", "runEventId", "createdAt", "delta").all {
             (document[it] as? JsonPrimitive)?.isString == true
@@ -142,7 +142,7 @@ internal fun decodeRunOutput(data: Any?): SessionOutputDelta {
     require(number in 0.0..9_007_199_254_740_991.0 && number % 1.0 == 0.0)
     // Web parses JSON numbers before validating integers, including 1.0 and 1e0.
     val value =
-        outputJson.decodeFromJsonElement<SessionOutputDelta>(
+        OkouJson.decodeFromJsonElement<SessionOutputDelta>(
             JsonObject(document + ("chunkIndex" to JsonPrimitive(number.toLong()))),
         )
     require(listOf(value.threadId, value.runId, value.eventId).all(::isStrictUuid))
@@ -213,9 +213,10 @@ internal class AblyRealtimeConnection(
     private val lock = Any()
     private var pending = ChatChanges()
     private var connection = RealtimePhase.Connecting
+    private val memberChannel = "user-org:$userId:$workspaceId:member"
     private val attachments =
         linkedMapOf(
-            "user-org:$userId:$workspaceId:member" to RealtimePhase.Connecting,
+            memberChannel to RealtimePhase.Connecting,
             "org:$workspaceId" to RealtimePhase.Connecting,
             "user-org:$userId:$workspaceId" to RealtimePhase.Connecting,
         )
@@ -267,6 +268,11 @@ internal class AblyRealtimeConnection(
                 channel.subscribe { message ->
                     val changes =
                         when (message.name) {
+                            "personalInstructionsChanged" ->
+                                if (name == memberChannel) ChatChanges(personalInstructions = true)
+                                else null
+                            "userPreferenceChanged" ->
+                                if (name == memberChannel) preferenceChange(message.data) else null
                             "wallet:changed" -> walletChange(message.data, workspaceId)
                             "connector:changed" -> connectorChange(message.data)
                             "browserSessionChanged" -> browserSessionChange(message.data)
@@ -434,17 +440,30 @@ internal fun browserSessionChange(data: Any?): ChatChanges? {
     return ChatChanges(browserSessionThreads = setOf(threadId.lowercase()))
 }
 
-private fun payloadString(data: Any?, field: String): String? {
+private fun preferenceChange(data: Any?): ChatChanges? {
+    val kinds = payloadObject(data)?.get("kinds") as? JsonArray ?: return null
+    var model = false
+    var image = false
+    for (kind in kinds) {
+        if (kind !is JsonPrimitive || !kind.isString) return null
+        when (kind.content) {
+            "defaultModel" -> model = true
+            "defaultImageModel" -> image = true
+        }
+    }
+    if (!model && !image) return null
+    return ChatChanges(defaultModel = model, defaultImageModel = image)
+}
+
+private fun payloadString(data: Any?, field: String): String? =
+    (payloadObject(data)?.get(field) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun payloadObject(data: Any?): JsonObject? {
     val json =
         when (data) {
             is GsonJsonObject -> data.toString()
             is String -> data
             else -> return null
         }
-    return runCatching {
-        (outputJson.parseToJsonElement(json).jsonObject[field] as? JsonPrimitive)
-            ?.takeIf { it.isString }
-            ?.content
-    }
-        .getOrNull()
+    return runCatching { OkouJson.parseToJsonElement(json).jsonObject }.getOrNull()
 }

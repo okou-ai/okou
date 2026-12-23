@@ -48,9 +48,11 @@ public struct DesktopSessionState: Sendable {
   public var canAuthenticateHost = false
   public var email = ""
   public var organizationName: String?
-  public var developerToolsAvailable = false
-  public var antigravityAvailable = false
-  public var chromeAvailable = false
+  fileprivate var enabledFeatures: Set<String> = []
+  public var developerToolsAvailable: Bool { enabledFeatures.contains("_debug") }
+  public var antigravityAvailable: Bool { enabledFeatures.contains("_geminiAntigravity") }
+  public var chromeAvailable: Bool { enabledFeatures.contains("okouChromeExtension") }
+  public var computersAvailable: Bool { enabledFeatures.contains("desktopComputers") }
   public var error: String?
   public var updateRequired = false
   public var minimumSupportedVersion: String?
@@ -187,7 +189,7 @@ public final class DesktopSessionCoordinator {
       let me = try await authenticatedGet(ApiRoutes.authMe, identity: identity, generation: current)
       if await reject(me, identity: identity, generation: current) { return }
       guard me.status == 200 else {
-        throw DesktopFailure("network_error", "Unable to verify Desktop account")
+        throw DesktopFailure("network_error", String(localized: "We couldn’t verify your account. Try again."))
       }
       guard let user = try? me.decode(AuthenticatedUser.self), user.userId == identity.userId,
         user.sessionId == identity.sessionId, user.orgId == identity.organizationId
@@ -219,14 +221,15 @@ public final class DesktopSessionCoordinator {
       state.organizationName = name
       state.retryingConnection = false
       state.preparing = false
-      state.developerToolsAvailable = false
-      state.antigravityAvailable = false
-      state.chromeAvailable = false
+      // A profile event can publish the current state during this request. Keep the
+      // verified workspace's switches until its new response is ready.
+      var enabled: Set<String> = []
       if identity.organizationId != nil {
         let switches = try await authenticatedGet(
           ApiRoutes.enabledFeatureSwitches, identity: identity, generation: current)
         if switches.status == 403 {
           try checkIdentity(identity, generation: current)
+          state.enabledFeatures = []
           state.error = "Desktop feature switches are unavailable."
           publish()
           return
@@ -236,12 +239,10 @@ public final class DesktopSessionCoordinator {
         guard switches.status == 200 else {
           throw DesktopFailure("network_error", "Unable to refresh Desktop feature switches")
         }
-        let enabled = Set(try switches.decode(EnabledFeatureSwitches.self).enabled)
-        state.developerToolsAvailable = enabled.contains("_debug")
-        state.chromeAvailable = enabled.contains("okouChromeExtension")
-        state.antigravityAvailable = enabled.contains("_geminiAntigravity")
+        enabled = Set(try switches.decode(EnabledFeatureSwitches.self).enabled)
       }
       try checkIdentity(identity, generation: current)
+      state.enabledFeatures = enabled
       state.error = nil
       recoveryAttempt = 0
       publish()
@@ -256,9 +257,7 @@ public final class DesktopSessionCoordinator {
       state.retryingConnection = code == "network_error" || error is URLError
       state.preparing = state.retryingConnection && !state.signedIn
       state.error = error.localizedDescription
-      state.developerToolsAvailable = false
-      state.antigravityAvailable = false
-      state.chromeAvailable = false
+      state.enabledFeatures = []
       publish()
       scheduleRetry(refreshSource: authenticationFailed)
     }
@@ -344,9 +343,7 @@ public final class DesktopSessionCoordinator {
     guard !paused, !stopped else { return }
     setOnlineIntent(false)
     if failure == .permissionDenied {
-      state.developerToolsAvailable = false
-      state.antigravityAvailable = false
-      state.chromeAvailable = false
+      state.enabledFeatures = []
       publish()
     }
     requestRefresh(refreshSource: failure == .authentication)
@@ -373,7 +370,7 @@ public final class DesktopSessionCoordinator {
       state.identity = identity
       state.email = source.snapshot.email ?? ""
       state.organizationName = source.snapshot.organizationName
-      state.error = "Computer Use permissions are unavailable for this workspace."
+      state.error = String(localized: "Computer access is unavailable here. Try another workspace.")
       publish()
       await stopHost()
       return true
@@ -417,7 +414,7 @@ public final class DesktopSessionCoordinator {
       group.addTask { try await self.source.refresh() }
       group.addTask {
         try await Task.sleep(for: .seconds(10))
-        throw DesktopFailure("network_error", "Desktop account refresh timed out")
+        throw DesktopFailure("network_error", String(localized: "Account verification timed out. Try again."))
       }
       defer { group.cancelAll() }
       try await group.next()

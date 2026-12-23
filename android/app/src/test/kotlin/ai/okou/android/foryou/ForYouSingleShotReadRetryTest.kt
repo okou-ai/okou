@@ -8,6 +8,7 @@ import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestChatService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ChatSnapshot
 import ai.okou.android.api.generated.ChatThreadMetadata
@@ -23,21 +24,31 @@ import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ServerDraftTarget
+import ai.okou.android.chat.openChatCache
 import ai.okou.android.chatEventWire
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -51,22 +62,34 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = TestOkouApplication::class)
 class ForYouSingleShotReadRetryTest {
     @get:Rule val temporary = TemporaryFolder()
-
     private val json = Json { ignoreUnknownKeys = true }
 
     private class Service : ForYouService {
+        var unreadRead: suspend () -> Long = { 0L }
         var cardsRead: suspend () -> ForYouCards = { ForYouCards(emptyList()) }
         var sourceRead: suspend (String) -> ChatThreadMetadata? = { null }
         var mark: suspend (String) -> Unit = {}
         var feedbackWrite: suspend (ForYouFeedbackRequest) -> Unit = {}
+        var unreadAttempts = 0
+        var cardAttempts = 0
+        var markAttempts = 0
         val sourceAttempts = mutableMapOf<String, Int>()
         val consumedOptions = mutableListOf<Pair<String, String?>>()
 
-        override suspend fun unreadCount(): Long = 0L
+        override suspend fun unreadCount(): Long {
+            unreadAttempts++
+            return unreadRead()
+        }
 
-        override suspend fun cards(): ForYouCards = cardsRead()
+        override suspend fun cards(): ForYouCards {
+            cardAttempts++
+            return cardsRead()
+        }
 
-        override suspend fun markRead(id: String) = mark(id)
+        override suspend fun markRead(id: String) {
+            markAttempts++
+            mark(id)
+        }
 
         override suspend fun source(id: String): ChatThreadMetadata? {
             sourceAttempts[id] = (sourceAttempts[id] ?: 0) + 1
@@ -92,33 +115,24 @@ class ForYouSingleShotReadRetryTest {
             val gone = setOf("gone-option-a", "gone-draft-a")
             service.cardsRead = { cards(suggestion("live"), suggestion("gone", "gone-")) }
             service.sourceRead = { id ->
-                if (id == "gone-draft-a") throw ApiFailure.Http(403, null, null, null)
+                if (id == "gone-draft-a") throw httpError(403)
                 ChatThreadMetadata(id, "Title for $id")
             }
-            model.foreground(true)
-            model.visible(true)
-            runCurrent()
+            seedDeck(service, model)
             (live + gone).forEach(model::checkSource)
             runCurrent()
             assertEquals(live + "gone-option-a", model.state.value.sourceTitles.keys)
             assertEquals(setOf("gone-draft-a"), model.state.value.unavailableSources)
-
             service.cardsRead = { cards(suggestion("live")) }
-            model.load()
-            runCurrent()
+            load(model)
             assertEquals(live, model.state.value.sourceTitles.keys)
             assertTrue(model.state.value.unavailableSources.isEmpty())
-
-            service.cardsRead = { throw ApiFailure.Http(403, null, null, null) }
-            model.load()
-            runCurrent()
+            service.cardsRead = { throw httpError(403) }
+            load(model)
             assertTrue(model.state.value.sourceTitles.isEmpty())
-
             service.cardsRead = { cards(suggestion("live")) }
-            model.load()
-            runCurrent()
-            model.checkSource("option-a")
-            runCurrent()
+            load(model)
+            checkSource(model, "option-a")
             assertEquals(2, service.sourceAttempts["option-a"])
         }
 
@@ -130,31 +144,132 @@ class ForYouSingleShotReadRetryTest {
         service.mark = { if (++reads == 1) readResponse.await() }
         service.feedbackWrite = {
             feedback += it.id
-            throw ApiFailure.Http(500, null, null, null)
+            throw httpError(500)
         }
-        service.cardsRead = { cards(suggestion("live")) }
-        model.foreground(true)
-        model.visible(true)
-        runCurrent()
-        model.shown("live")
-        runCurrent()
-        model.act("live", ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, "first"))
+        seedDeck(service, model, "live")
+        shown(model, "live")
+        model.act("live", laterAction("first"))
         runCurrent()
         assertEquals(listOf("first"), feedback)
-
         service.cardsRead = { cards() }
-        model.load()
-        runCurrent()
-        readResponse.complete(Unit)
-        runCurrent()
+        load(model)
+        resolve(readResponse, Unit)
         service.cardsRead = { cards(suggestion("live")) }
-        model.load()
-        runCurrent()
+        load(model)
         model.shown("live")
-        model.act("live", ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, "second"))
+        model.act("live", laterAction("second"))
         runCurrent()
         assertEquals(2, reads)
         assertEquals(listOf("first", "second"), feedback)
+    }
+
+    private fun httpError(code: Int) = ApiFailure.Http(code, null, null, null)
+
+    private fun laterAction(id: String? = null) =
+        if (id == null) ForYouAction.Respond(ForYouFeedbackRequestKind.LATER)
+        else ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, id)
+
+    private fun TestScope.load(model: ForYouModel) {
+        model.load()
+        runCurrent()
+    }
+
+    private fun TestScope.shown(model: ForYouModel, id: String) {
+        model.shown(id)
+        runCurrent()
+    }
+
+    private fun TestScope.checkSource(model: ForYouModel, id: String) {
+        model.checkSource(id)
+        runCurrent()
+    }
+
+    private fun <T> TestScope.resolve(deferred: CompletableDeferred<T>, value: T) {
+        val _ = deferred.complete(value)
+        runCurrent()
+    }
+
+    private fun TestScope.fail(deferred: CompletableDeferred<*>, error: Throwable) {
+        val _ = deferred.completeExceptionally(error)
+        runCurrent()
+    }
+
+    private fun assertEvicted(state: ForYouState) {
+        assertNull(state.cards)
+        assertTrue(state.readFailed)
+        assertEquals(0L, state.unreadCount)
+        assertFalse(state.busy)
+        assertNull(state.refreshFailure)
+        assertNull(state.notice)
+        assertNull(state.initialReadStartedAt)
+        assertTrue(state.sourceTitles.isEmpty())
+        assertTrue(state.unavailableSources.isEmpty())
+    }
+
+    private fun TestScope.seedDeck(
+        service: Service,
+        model: ForYouModel,
+        vararg ids: String,
+        unread: Long? = null,
+        reopen: Boolean = false,
+    ) {
+        if (unread != null) service.unreadRead = { unread }
+        if (ids.isNotEmpty()) {
+            service.cardsRead = { cards(*ids.map(::suggestion).toTypedArray()) }
+        }
+        if (reopen) {
+            model.foreground(false)
+            model.foreground(true)
+        } else {
+            model.foreground(true)
+            model.visible(true)
+        }
+        runCurrent()
+    }
+
+    private inline fun cancelAll(vararg jobs: Job, block: () -> Unit) {
+        try {
+            block()
+        } finally {
+            jobs.forEach(Job::cancel)
+        }
+    }
+
+    private inline fun TestScope.withHeldDeck(
+        service: Service,
+        model: ForYouModel,
+        resetAttempts: Boolean = false,
+        startLoad: Boolean = true,
+        block: (CompletableDeferred<ForYouCards>) -> Unit,
+    ) {
+        val held = CompletableDeferred<ForYouCards>()
+        if (resetAttempts) service.cardAttempts = 0
+        service.cardsRead = { held.await() }
+        cancelAll(held) {
+            if (startLoad) {
+                model.load()
+                runCurrent()
+            }
+            block(held)
+        }
+    }
+
+    private inline fun TestScope.recordTransitions(
+        model: ForYouModel,
+        block: () -> Unit,
+    ): List<ForYouState> {
+        val states = mutableListOf<ForYouState>()
+        val collector =
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                model.state.collect(states::add)
+            }
+        return try {
+            runCurrent()
+            block()
+            states.drop(1)
+        } finally {
+            collector.cancel()
+        }
     }
 
     private fun TestScope.step(ms: Long) {
@@ -190,9 +305,14 @@ class ForYouSingleShotReadRetryTest {
     private fun draftJson(sourceThreadId: String) =
         """{"draftUserMessage":{"version":1,"parts":[{"type":"chat_thread","threadId":"$sourceThreadId"}]},"draftAttachments":null}"""
 
-    private fun check(block: suspend TestScope.(Service, ForYouModel) -> Unit) = runTest {
+    private fun check(
+        authorized: () -> Boolean = { true },
+        sessionFailure: (Exception, ForYouState) -> Unit = { _, _ -> },
+        immediate: Boolean = false,
+        block: suspend TestScope.(Service, ForYouModel) -> Unit,
+    ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setMain(if (immediate) UnconfinedTestDispatcher(testScheduler) else dispatcher)
         val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         val identity =
             WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
@@ -213,8 +333,6 @@ class ForYouSingleShotReadRetryTest {
                     )
 
                 override suspend fun indicators(): Indicators = Indicators(emptyMap(), emptyMap())
-
-                override suspend fun draftThreadIds(): List<String> = emptyList()
             }
         val composerService =
             object : ChatComposerService by TestChatComposerService() {
@@ -222,10 +340,20 @@ class ForYouSingleShotReadRetryTest {
                     Unit
             }
         try {
+            val lease = store.openChatCache(cache, identity)
             val chats =
-                ChatListModel(chatService, cache, identity, { true }, {}, dispatcher).also {
-                    store.put("chats", it)
-                }
+                ChatListModel(
+                        chatService,
+                        historyService = chatService,
+                        cache = lease,
+                        projectCache = lease,
+                        historyCache = lease,
+                        identity,
+                        { true },
+                        {},
+                        dispatcher,
+                    )
+                    .also { store.put("chats", it) }
             val composer =
                 ChatComposerModel(
                         composerService,
@@ -237,10 +365,16 @@ class ForYouSingleShotReadRetryTest {
                         chatList = chats,
                     )
                     .also { store.put("composer", it) }
-            val model =
-                ForYouModel(service, chats, CompletableDeferred(composer), { true }, {}).also {
-                    store.put("for-you", it)
-                }
+            lateinit var model: ForYouModel
+            model =
+                ForYouModel(
+                        service,
+                        chats,
+                        CompletableDeferred(composer),
+                        authorized,
+                        { error -> sessionFailure(error, model.state.value) },
+                    )
+                    .also { store.put("for-you", it) }
             block(service, model)
         } finally {
             try {
@@ -278,27 +412,20 @@ class ForYouSingleShotReadRetryTest {
             }
             service.sourceRead = { id ->
                 when (id) {
-                    CHAT_IN_PROJECT -> throw ApiFailure.Http(503, null, null, null)
+                    CHAT_IN_PROJECT -> throw httpError(503)
                     CHAT_PERSONAL ->
-                        if (service.sourceAttempts[id] == 1)
-                            throw ApiFailure.Http(503, null, null, null)
+                        if (service.sourceAttempts[id] == 1) throw httpError(503)
                         else ChatThreadMetadata(id, "Design review")
                     else -> null
                 }
             }
-
-            model.foreground(true)
-            model.visible(true)
-            runCurrent()
-
+            seedDeck(service, model)
             // Passive checkSource retires when leaving For You during its retry wait.
-            model.checkSource(CHAT_IN_PROJECT)
-            runCurrent()
+            checkSource(model, CHAT_IN_PROJECT)
             assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
             model.visible(false)
             step(5_000)
             assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
-
             // Active Choose action keeps retrying source(id) even if For You hides mid-retry.
             model.visible(true)
             runCurrent()
@@ -312,4 +439,374 @@ class ForYouSingleShotReadRetryTest {
             assertEquals(listOf(FIRST_SUGGESTION to "continue"), service.consumedOptions)
             assertTrue(model.state.value.cards.orEmpty().isEmpty())
         }
+
+    @Test
+    fun authorizationLossClearsUnreadAndDirtyLoopsAndUnifiesColdAndWarm403() {
+        val sessionFailures = mutableListOf<Exception>()
+        check(sessionFailure = { error, _ -> sessionFailures += error }) { service, model ->
+            service.cardsRead = { throw httpError(403) }
+            seedDeck(service, model, unread = 3L)
+            assertEvicted(model.state.value)
+            seedDeck(service, model, "live", "other", reopen = true)
+            assertEquals(3L, model.state.value.unreadCount)
+            assertEquals(2, model.state.value.cards?.size)
+            assertFalse(model.state.value.readFailed)
+            withHeldDeck(service, model, resetAttempts = true) { heldDeck ->
+                model.load()
+                fail(heldDeck, httpError(403))
+                assertEquals(1, service.cardAttempts)
+                assertEvicted(model.state.value)
+                assertTrue(sessionFailures.isEmpty())
+            }
+            seedDeck(service, model, "live", "other", unread = 4L, reopen = true)
+            assertEquals(4L, model.state.value.unreadCount)
+            val heldSummary = CompletableDeferred<Long>()
+            service.unreadAttempts = 0
+            service.unreadRead = { heldSummary.await() }
+            cancelAll(heldSummary) {
+                shown(model, "live")
+                shown(model, "live")
+                fail(heldSummary, httpError(403))
+                assertEquals(1, service.unreadAttempts)
+                assertEquals(0L, model.state.value.unreadCount)
+            }
+            seedDeck(service, model, unread = 2L, reopen = true)
+            assertEquals(2L, model.state.value.unreadCount)
+            withHeldDeck(service, model, resetAttempts = true) { heldSession ->
+                model.load()
+                fail(heldSession, ApiFailure.UpdateRequired(RequiredUpdate("2.0.0")))
+                assertEquals(1, service.cardAttempts)
+                assertEquals(1, sessionFailures.size)
+                assertEvicted(model.state.value)
+            }
+        }
+    }
+
+    @Test
+    fun deckDirtySuppressesColdAndWarmNonTerminalFailuresUntilTrailingReadSettles() =
+        check { service, model ->
+            val firstCold = CompletableDeferred<ForYouCards>()
+            val secondCold = CompletableDeferred<ForYouCards>()
+            service.cardsRead = {
+                if (service.cardAttempts == 1) firstCold.await() else secondCold.await()
+            }
+            seedDeck(service, model)
+            val startedAt = checkNotNull(model.state.value.initialReadStartedAt)
+            model.load()
+            fail(firstCold, httpError(400))
+            assertEquals(2, service.cardAttempts)
+            assertFalse(model.state.value.readFailed)
+            assertNull(model.state.value.cards)
+            assertSame(startedAt, model.state.value.initialReadStartedAt)
+            resolve(secondCold, cards(suggestion("live")))
+            assertEquals(listOf("live"), model.state.value.cards?.map { it.id })
+            assertFalse(model.state.value.readFailed)
+            assertNull(model.state.value.initialReadStartedAt)
+            val firstWarm = CompletableDeferred<ForYouCards>()
+            val secondWarm = CompletableDeferred<ForYouCards>()
+            service.cardAttempts = 0
+            service.cardsRead = {
+                if (service.cardAttempts == 1) firstWarm.await() else secondWarm.await()
+            }
+            load(model)
+            model.load()
+            fail(firstWarm, httpError(400))
+            assertEquals(2, service.cardAttempts)
+            assertNull(model.state.value.refreshFailure)
+            assertEquals(listOf("live"), model.state.value.cards?.map { it.id })
+            resolve(secondWarm, cards(suggestion("next")))
+            assertEquals(listOf("next"), model.state.value.cards?.map { it.id })
+            assertNull(model.state.value.refreshFailure)
+            service.cardsRead = { throw httpError(400) }
+            load(model)
+            assertNotNull(model.state.value.refreshFailure)
+        }
+
+    @Test
+    fun deck403WhileHiddenEvictsWarmCardsAndCancelsPassiveSourceChecks() = check { service, model ->
+        val heldSource = CompletableDeferred<ChatThreadMetadata?>()
+        service.sourceRead = { heldSource.await() }
+        seedDeck(service, model, "live", unread = 2L)
+        checkSource(model, "option-a")
+        cancelAll(heldSource) {
+            withHeldDeck(service, model) { heldDeck ->
+                model.visible(false)
+                fail(heldDeck, httpError(403))
+                assertEvicted(model.state.value)
+                resolve(heldSource, ChatThreadMetadata("option-a", "Stale title"))
+                assertTrue(model.state.value.sourceTitles.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun authorizationLossCancelsSiblingReadsAndEvictsBeforeSessionFailureCallback() {
+        var stateAtSessionFailure: ForYouState? = null
+        check(sessionFailure = { _, state -> stateAtSessionFailure = state }) { service, model ->
+            seedDeck(service, model, "live", "other", unread = 3L)
+            assertEquals(3L, model.state.value.unreadCount)
+            assertEquals(2, model.state.value.cards?.size)
+            // readDeck 403 cancels an in-flight summary so a late unread response cannot resurrect
+            // badge.
+            val heldSummary = CompletableDeferred<Long>()
+            service.unreadRead = { heldSummary.await() }
+            cancelAll(heldSummary) {
+                shown(model, "live")
+                service.cardsRead = { throw httpError(403) }
+                load(model)
+                assertEvicted(model.state.value)
+                resolve(heldSummary, 9L)
+                assertEquals(0L, model.state.value.unreadCount)
+            }
+            // refreshSummary 403 evicts warm cards and cancels an in-flight deck without Snackbar.
+            seedDeck(service, model, "other", unread = 2L, reopen = true)
+            withHeldDeck(service, model) { heldDeck ->
+                service.unreadRead = { throw httpError(403) }
+                shown(model, "other")
+                assertEvicted(model.state.value)
+                resolve(heldDeck, cards(suggestion("stale")))
+                assertNull(model.state.value.cards)
+            }
+            // Session failure callback observes already-evicted state (cards == null, unreadCount
+            // == 0).
+            seedDeck(service, model, "live", unread = 5L, reopen = true)
+            service.cardsRead = { throw httpError(401) }
+            load(model)
+            assertEvicted(checkNotNull(stateAtSessionFailure))
+        }
+    }
+
+    @Test
+    fun cancelledDeckAndSummaryFailuresCannotEvictOrCancelReplacementReads() =
+        check { service, model ->
+            val staleDeck = CompletableDeferred<ForYouCards>()
+            val staleSummary = CompletableDeferred<Long>()
+            val liveDeck = CompletableDeferred<ForYouCards>()
+            val liveSummary = CompletableDeferred<Long>()
+            service.cardsRead = {
+                if (service.cardAttempts == 1) withContext(NonCancellable) { staleDeck.await() }
+                else liveDeck.await()
+            }
+            service.unreadRead = {
+                if (service.unreadAttempts == 1)
+                    withContext(NonCancellable) { staleSummary.await() }
+                else liveSummary.await()
+            }
+            cancelAll(staleDeck, staleSummary) {
+                seedDeck(service, model)
+                assertEquals(1, service.cardAttempts)
+                assertEquals(1, service.unreadAttempts)
+                // Cancel first deck & summary via foreground(false), then start replacement reads.
+                seedDeck(service, model, reopen = true)
+                assertEquals(2, service.cardAttempts)
+                assertEquals(2, service.unreadAttempts)
+                // Late 403 failures from the cancelled deck and summary must be ignored.
+                val _ = staleDeck.completeExceptionally(httpError(403))
+                fail(staleSummary, httpError(403))
+                assertFalse(model.state.value.readFailed)
+                val _ = liveSummary.complete(4L)
+                resolve(liveDeck, cards(suggestion("live")))
+                assertEquals(4L, model.state.value.unreadCount)
+                assertEquals(listOf("live"), model.state.value.cards?.map { it.id })
+                assertFalse(model.state.value.readFailed)
+                assertNull(model.state.value.refreshFailure)
+            }
+        }
+
+    @Test
+    fun summaryAuthorizationLossCancelsActiveActionAndClearsBusyWithoutEmptyDeckOverwrite() {
+        for (immediate in listOf(false, true)) {
+            var authorized = true
+            var stateAtSessionFailure: ForYouState? = null
+            check(
+                authorized = { authorized },
+                sessionFailure = { _, state ->
+                    stateAtSessionFailure = state
+                    authorized = false
+                },
+                immediate = immediate,
+            ) { service, model ->
+                seedDeck(service, model, "live", "other", unread = 2L)
+                // Trace A: refreshSummary 401 while act(OpenDirection) interrupted an active deck
+                // read and is suspended inside cancellable source() must cancel the action,
+                // suppress any deckDirty follow-up, and emit a single atomic evicted state before
+                // invoking sessionFailure (under both queued and Main.immediate dispatch).
+                val heldSummary401 = CompletableDeferred<Long>()
+                val heldSource = CompletableDeferred<ChatThreadMetadata?>()
+                service.unreadRead = { heldSummary401.await() }
+                service.sourceRead = { heldSource.await() }
+                cancelAll(heldSummary401, heldSource) {
+                    withHeldDeck(service, model) {
+                        shown(model, "live")
+                        model.act("live", ForYouAction.OpenDirection)
+                        runCurrent()
+                        assertTrue(model.state.value.busy)
+                        val transitions =
+                            recordTransitions(model) {
+                                service.cardAttempts = 0
+                                fail(heldSummary401, httpError(401))
+                            }
+                        assertEvicted(checkNotNull(stateAtSessionFailure))
+                        assertEvicted(model.state.value)
+                        assertEquals(0, service.cardAttempts)
+                        assertEquals(1, transitions.size)
+                        assertEvicted(transitions.single())
+                    }
+                }
+                // Trace B: refreshSummary 403 while act(Respond) interrupted an active deck read
+                // and is suspended in NonCancellable feedback() must clear busy, suppress
+                // deckDirty follow-up, and block late write completion from overwriting cards =
+                // null with emptyList.
+                authorized = true
+                seedDeck(service, model, "other", unread = 3L, reopen = true)
+                val heldSummary403 = CompletableDeferred<Long>()
+                val heldFeedback = CompletableDeferred<Unit>()
+                service.unreadRead = { heldSummary403.await() }
+                service.feedbackWrite = { withContext(NonCancellable) { heldFeedback.await() } }
+                cancelAll(heldSummary403, heldFeedback) {
+                    withHeldDeck(service, model) {
+                        shown(model, "other")
+                        model.act("other", laterAction())
+                        runCurrent()
+                        assertTrue(model.state.value.busy)
+                        val transitions =
+                            recordTransitions(model) {
+                                service.cardAttempts = 0
+                                fail(heldSummary403, httpError(403))
+                                assertEvicted(model.state.value)
+                                assertEquals(0, service.cardAttempts)
+                                resolve(heldFeedback, Unit)
+                                assertEvicted(model.state.value)
+                                assertEquals(0, service.cardAttempts)
+                            }
+                        assertEquals(1, transitions.size)
+                        assertEvicted(transitions.single())
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun authorizationLossCancelsInFlightMarkReadRetriesAndBlocksLateReloads() =
+        check { service, model ->
+            seedDeck(service, model, "live", unread = 2L)
+            // Case 1: 403 eviction cancels an in-flight markRead 503 retry backoff.
+            service.markAttempts = 0
+            service.mark = { throw httpError(503) }
+            shown(model, "live")
+            assertEquals(1, service.markAttempts)
+            service.cardsRead = { throw httpError(403) }
+            load(model)
+            assertEvicted(model.state.value)
+            step(10_000)
+            assertEquals(1, service.markAttempts)
+            // Case 2: late NonCancellable markRead 404 after 403 eviction cannot trigger load().
+            seedDeck(service, model, "live", unread = 2L, reopen = true)
+            val heldMark404 = CompletableDeferred<Unit>()
+            service.mark = { withContext(NonCancellable) { heldMark404.await() } }
+            cancelAll(heldMark404) {
+                shown(model, "live")
+                service.cardsRead = { throw httpError(403) }
+                load(model)
+                service.cardAttempts = 0
+                service.cardsRead = { cards(suggestion("resurrected")) }
+                fail(heldMark404, httpError(404))
+                assertEquals(0, service.cardAttempts)
+                assertEvicted(model.state.value)
+            }
+            // Case 3: late NonCancellable markRead 200 cannot resurrect unreadCount, and a queued
+            // checkSource registered before 403 eviction is cancelled before issuing source().
+            seedDeck(service, model, "live", unread = 2L, reopen = true)
+            val heldMark200 = CompletableDeferred<Unit>()
+            service.mark = { withContext(NonCancellable) { heldMark200.await() } }
+            cancelAll(heldMark200) {
+                withHeldDeck(service, model, startLoad = false) { heldDeck ->
+                    model.shown("live")
+                    load(model)
+                    val _ = heldDeck.completeExceptionally(httpError(403))
+                    checkSource(model, "option-a")
+                    assertNull(service.sourceAttempts["option-a"])
+                    assertEvicted(model.state.value)
+                    service.unreadAttempts = 0
+                    service.unreadRead = { 7L }
+                    resolve(heldMark200, Unit)
+                    assertEquals(0, service.unreadAttempts)
+                    assertEvicted(model.state.value)
+                }
+            }
+        }
+
+    @Test
+    fun workspaceSessionFailureInActionMarkReadAndCheckSourceEvictsBeforeCallback() {
+        for (immediate in listOf(false, true)) {
+            val failures = mutableListOf<Exception>()
+            var stateAtSessionFailure: ForYouState? = null
+            check(
+                sessionFailure = { error, state ->
+                    stateAtSessionFailure = state
+                    failures += error
+                },
+                immediate = immediate,
+            ) { service, model ->
+                // Case 1: act() 401 evicts cards/titles/busy, cancels sibling summary, suppresses
+                // deckDirty restart, and skips failure notice before invoking sessionFailure.
+                service.sourceRead = { id -> ChatThreadMetadata(id, "Title for $id") }
+                seedDeck(service, model, "live", "other", unread = 3L)
+                checkSource(model, "option-a")
+                assertEquals("Title for option-a", model.state.value.sourceTitles["option-a"])
+                val heldSummary1 = CompletableDeferred<Long>()
+                service.unreadRead = { heldSummary1.await() }
+                service.feedbackWrite = { throw httpError(401) }
+                cancelAll(heldSummary1) {
+                    withHeldDeck(service, model) {
+                        shown(model, "live")
+                        service.cardAttempts = 0
+                        model.act("live", laterAction())
+                        runCurrent()
+                        assertEquals(1, failures.size)
+                        assertEvicted(checkNotNull(stateAtSessionFailure))
+                        assertEquals(0, service.cardAttempts)
+                        assertNull(model.state.value.notice)
+                        resolve(heldSummary1, 9L)
+                        assertEquals(0L, model.state.value.unreadCount)
+                        assertNull(model.state.value.cards)
+                    }
+                }
+                // Case 2: shown() UpdateRequired evicts warm state and cancels sibling deck read.
+                stateAtSessionFailure = null
+                service.sourceRead = { id -> ChatThreadMetadata(id, "Title for $id") }
+                service.mark = {}
+                seedDeck(service, model, "live", unread = 2L, reopen = true)
+                checkSource(model, "option-a")
+                service.mark = { throw ApiFailure.UpdateRequired(RequiredUpdate("2.0.0")) }
+                withHeldDeck(service, model) { heldDeck2 ->
+                    shown(model, "live")
+                    assertEquals(2, failures.size)
+                    assertEvicted(checkNotNull(stateAtSessionFailure))
+                    resolve(heldDeck2, cards(suggestion("stale")))
+                    assertNull(model.state.value.cards)
+                }
+                // Case 3: checkSource() keeps per-chat 403 local to unavailableSources, while
+                // Unauthenticated evicts warm state and cancels sibling deck read before callback.
+                stateAtSessionFailure = null
+                service.sourceRead = { id ->
+                    if (id == "option-b") throw httpError(403)
+                    else throw ApiFailure.Unauthenticated()
+                }
+                seedDeck(service, model, "live", unread = 2L, reopen = true)
+                checkSource(model, "option-b")
+                assertEquals(2, failures.size)
+                assertEquals(listOf("live"), model.state.value.cards?.map { it.id })
+                assertTrue("option-b" in model.state.value.unavailableSources)
+                withHeldDeck(service, model) { heldDeck3 ->
+                    checkSource(model, "option-a")
+                    assertEquals(3, failures.size)
+                    assertEvicted(checkNotNull(stateAtSessionFailure))
+                    resolve(heldDeck3, cards(suggestion("stale")))
+                    assertNull(model.state.value.cards)
+                }
+            }
+        }
+    }
 }

@@ -8,12 +8,13 @@ import ai.okou.android.ContentReadFeedback
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.FeedbackReceipt
-import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalActivityDates
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionSurface
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouStatusBadge
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneReadAnnouncements
@@ -41,12 +42,12 @@ import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.ComputersDirectoryScope
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -76,15 +77,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -122,7 +121,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.time.Instant
 
 const val CloudComputersItemKey = "cloud-computers"
@@ -132,10 +130,7 @@ fun activeCloudChatRowKey(id: String): String = "cloud-active-chat-$id"
 
 fun computerRowKey(id: String): String = "computer:$id"
 
-data class ActiveCloudChat(
-    val id: String,
-    val title: String,
-)
+data class ActiveCloudChat(val id: String, val title: String)
 
 data class ComputersCatalogSections(
     val mine: List<RemoteDeviceItem>,
@@ -216,7 +211,7 @@ fun ComputersCatalogBody(
     fallbackFocus: FocusRequester,
     filterFocus: FocusRequester,
     rowStillPresent: (String) -> Boolean,
-    waitingForWorkspace: Boolean,
+    workspaceReady: Boolean,
     onClearQuery: () -> Unit,
     onScope: (ComputersDirectoryScope) -> Unit,
     onSelectDevice: (RemoteDeviceItem) -> Unit,
@@ -245,19 +240,10 @@ fun ComputersCatalogBody(
     val showCloudCard =
         scope == ComputersDirectoryScope.All && query.isEmpty() && startupRecovery == null
     val input = LocalInputModeManager.current
-    if (model != null) {
-        LaunchedWhenInteractive(model) { model.refreshSessionSwitches() }
-    }
     val showConnect =
-        query.isEmpty() &&
-            scope != ComputersDirectoryScope.SharedWithMe &&
-            model != null &&
-            model.sessionSwitches.collectAsStateWithLifecycle().value["computers"] == true
+        query.isEmpty() && scope != ComputersDirectoryScope.SharedWithMe && model != null
     val connect: () -> Unit = { model?.openComputerSetup() }
-    val sessionsOn =
-        model != null &&
-            model.sessionSwitches.collectAsStateWithLifecycle().value["computers"] == true
-    val sessions = rememberComputerSessions(model, enabled = sessionsOn)
+    val sessions = rememberComputerSessions(model, enabled = model != null)
     val visibleDevices =
         remember(sections) {
             if (sections == null) emptyList() else sections.mine + sections.shared
@@ -265,7 +251,6 @@ fun ComputersCatalogBody(
     val expiries = remember(visibleDevices) { visibleDevices.flatMap { it.timedExpiries() } }
     val now = rememberExpiryClock(expiries)
     val dates = rememberLocalActivityDates()
-
     val showDirectorySkeleton =
         sections == null &&
             (directory.directoryFailure == null || directory.directoryRefreshing) &&
@@ -273,18 +258,14 @@ fun ComputersCatalogBody(
             key(scope, query) {
                 rememberContentPresentationSkeleton(
                     directory.directoryStartedAt,
-                    preparing = waitingForWorkspace,
+                    preparing = model == null,
                 )
             }
     val showCloudSkeleton =
         showCloudCard &&
             directory.cloudUsage == null &&
             !directory.cloudFailed &&
-            rememberContentPresentationSkeleton(
-                directory.cloudStartedAt,
-                preparing = waitingForWorkspace,
-            )
-
+            rememberContentPresentationSkeleton(directory.cloudStartedAt, preparing = model == null)
     val notices =
         listOfNotNull(
             directory.directoryFailureRound
@@ -297,13 +278,9 @@ fun ComputersCatalogBody(
                 ?.takeIf { showCloudCard && directory.cloudUsage != null }
                 ?.let { PaneReadNotice(it, R.string.computers_cloud_refresh_failed) },
         )
-
     val cloudMine = directory.cloudUsage?.activeFor(currentUserId) ?: 0
     val showEmptyActiveChats = showCloudCard && activeChats.isEmpty() && cloudMine == 0
-    val showActiveChatsScopeHint =
-        showCloudCard && directory.cloudUsage != null && cloudMine != activeChats.size
     val latestActiveChats by rememberUpdatedState(activeChats)
-
     val restoreFocus = remember { FocusRequester() }
     val returnRequest = returnFocus.pending
     val restoreRow = returnRequest?.rowKey
@@ -323,7 +300,6 @@ fun ComputersCatalogBody(
         sections != null ||
             directory.directoryFailure != null ||
             (showCloudCard && returnRow != null)
-
     Column(
         modifier
             .fillMaxSize()
@@ -364,14 +340,12 @@ fun ComputersCatalogBody(
             )
             return@directoryContent
         }
-
         val bottomInset = rememberPageBottomInset()
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(bottomInset.modifier)) {
             val bottomPadding =
                 if (!showCloudCard && sections?.isEmpty == true) workspaceSearchEmptyBottomPadding
                 else workspaceHubListBottomPadding
             val bodyHeight = (maxHeight - bottomPadding - bottomInset.height).coerceAtLeast(0.dp)
-
             @Composable
             fun focusableRowModifier(rowKey: String, stillPresent: () -> Boolean): Modifier =
                 Modifier.directoryReturnRowFocus(
@@ -384,11 +358,9 @@ fun ComputersCatalogBody(
                         rowStillPresent = stillPresent,
                     )
                     .testTag(rowKey)
-
             @Composable
             fun rowModifier(device: RemoteDeviceItem): Modifier =
                 focusableRowModifier(computerRowKey(device.id)) { rowStillPresent(device.id) }
-
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag("computers-directory"),
                 state = position,
@@ -444,7 +416,7 @@ fun ComputersCatalogBody(
                                         action = R.string.computers_show_all,
                                         onAction = {
                                             onScope(ComputersDirectoryScope.All)
-                                            filterFocus.requestFocus()
+                                            filterFocus.restoreFocusIfKeyboard(input)
                                         },
                                     )
                                 else ->
@@ -457,6 +429,7 @@ fun ComputersCatalogBody(
                                         layout = emptyLayout,
                                         action =
                                             R.string.computers_setup_title.takeIf { showConnect },
+                                        actionEnabled = workspaceReady,
                                         primaryAction = true,
                                         modifier = focusableRowModifier(SetupEntryKey) { true },
                                         onAction = connect,
@@ -485,6 +458,7 @@ fun ComputersCatalogBody(
                                         if (showConnect) {
                                             {
                                                 ConnectComputerButton(
+                                                    enabled = workspaceReady,
                                                     onClick = connect,
                                                     modifier =
                                                         focusableRowModifier(SetupEntryKey) {
@@ -495,14 +469,11 @@ fun ComputersCatalogBody(
                                         } else null,
                                 )
                             }
-                            items(
-                                sections.mine,
-                                key = { computerRowKey(it.id) },
-                            ) { device ->
+                            items(sections.mine, key = { computerRowKey(it.id) }) { device ->
                                 ComputerCard(
                                     device = device,
                                     state = directory,
-                                    sessions = sessions.takeIf { sessionsOn },
+                                    sessions = sessions.takeIf { model != null },
                                     now = now,
                                     dates = dates,
                                     selected = selectedId == device.id,
@@ -525,14 +496,11 @@ fun ComputersCatalogBody(
                                     topPadding = OkouSpace.sm,
                                 )
                             }
-                            items(
-                                sections.shared,
-                                key = { computerRowKey(it.id) },
-                            ) { device ->
+                            items(sections.shared, key = { computerRowKey(it.id) }) { device ->
                                 ComputerCard(
                                     device = device,
                                     state = directory,
-                                    sessions = sessions.takeIf { sessionsOn },
+                                    sessions = sessions.takeIf { model != null },
                                     now = now,
                                     dates = dates,
                                     selected = selectedId == device.id,
@@ -549,7 +517,6 @@ fun ComputersCatalogBody(
                         }
                     }
                 }
-
                 if (showCloudCard) {
                     item(key = CloudComputersItemKey) {
                         CloudComputersCard(
@@ -587,20 +554,13 @@ fun ComputersCatalogBody(
                                         latestActiveChats.any { it.id == chat.id }
                                     },
                                 leadingContent = {
-                                    Box(
-                                        Modifier.size(24.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
+                                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                                         runningIndicator(index)
                                     }
                                 },
                                 trailingContent = { OkouRowChevron() },
                             ) {
-                                Text(
-                                    chat.title,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Text(chat.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     } else if (showEmptyActiveChats) {
@@ -613,20 +573,8 @@ fun ComputersCatalogBody(
                             )
                         }
                     }
-                    if (showActiveChatsScopeHint) {
-                        item(key = "cloud-scope-hint") {
-                            Text(
-                                stringResource(R.string.computers_cloud_scope_hint),
-                                Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                                    .testTag("cloud-scope-hint"),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
                 }
             }
-
             key(scope, query) {
                 PaneReadFeedbackHost(
                     notices = notices,
@@ -657,9 +605,7 @@ fun ComputersCatalogBody(
             }
         }
     }
-
     if (model != null) ComputerSessionHost(model, state, sessions)
-
     if (model != null && state.setup != null && showConnect) {
         ComputerSetupSheet(
             model = model,
@@ -697,17 +643,14 @@ private fun CloudComputersCard(
     val hasFiniteLimit = usage != null && usage.limit > 0
     val available = usage?.available?.takeIf { it >= 0 }
     val showManageLimit = isWorkspaceAdmin && hasFiniteLimit
-
-    // A large card on the white page: a themed Material outlined card at the iOS card radius,
-    // the page colour inside a hairline, as iOS cards stand on it.
-    OutlinedCard(
+    // A large card on the white page: a flat Material filled card at the iOS card radius.
+    Card(
         modifier =
             Modifier.fillMaxWidth()
                 .padding(start = OkouSpace.lg, end = OkouSpace.lg, top = OkouSpace.xxl)
                 .testTag("cloud-computers-section"),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
-        border = BorderStroke(OkouSpace.hairline, colors.outlineVariant),
+        colors = CardDefaults.cardColors(containerColor = LocalOkouColors.current.cardFill),
     ) {
         Column(
             Modifier.fillMaxWidth().padding(OkouSpace.lg),
@@ -728,7 +671,7 @@ private fun CloudComputersCard(
                             },
                     ) {
                         Icon(
-                            painterResource(R.drawable.ic_cloud),
+                            painterResource(R.drawable.okou_ic_cloud),
                             contentDescription = null,
                             modifier = Modifier.size(OkouIconSize.standard),
                             tint = colors.onSurfaceVariant,
@@ -740,15 +683,13 @@ private fun CloudComputersCard(
                         )
                     }
                     if (showManageLimit) {
-                        TextButton(
+                        OkouActionSurface(
+                            treatment = OkouActionTreatment.Text,
                             onClick = onManageLimit,
                             modifier =
                                 Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                     .testTag("cloud-manage-limit"),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            // A text action is ink, never the amber reserved for a commit.
-                            colors =
-                                ButtonDefaults.textButtonColors(contentColor = colors.onSurface),
                         ) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -770,14 +711,9 @@ private fun CloudComputersCard(
                     color = colors.onSurfaceVariant,
                 )
             }
-
             when {
                 usage != null -> {
-                    CloudConcurrencyKpis(
-                        mine = mine,
-                        others = others,
-                        available = available,
-                    )
+                    CloudConcurrencyKpis(mine = mine, others = others, available = available)
                     if (hasFiniteLimit) {
                         CloudConcurrencyBar(
                             mine = mine,
@@ -791,13 +727,12 @@ private fun CloudComputersCard(
                         color = colors.onSurfaceVariant,
                     )
                     if (hasFiniteLimit && usage.available == 0) {
-                        // A status line in the flow (iOS OkouBanner .status): a hairline card at
+                        // A status line in the flow (iOS OkouBanner .status): a tonal card at
                         // chat radius, a 16 dp muted glyph and one footnote sentence; no tint.
                         Surface(
                             modifier = Modifier.fillMaxWidth().testTag("cloud-busy-callout"),
                             shape = MaterialTheme.shapes.medium,
-                            color = colors.surface,
-                            border = BorderStroke(OkouSpace.hairline, colors.outlineVariant),
+                            color = LocalOkouColors.current.tonalFill,
                         ) {
                             Row(
                                 Modifier.fillMaxWidth().padding(OkouSpace.md),
@@ -841,11 +776,7 @@ private data class CloudConcurrencyMetric(
 )
 
 @Composable
-private fun CloudConcurrencyKpis(
-    mine: Int,
-    others: Int,
-    available: Int?,
-) {
+private fun CloudConcurrencyKpis(mine: Int, others: Int, available: Int?) {
     val colors = MaterialTheme.colorScheme
     val okou = LocalOkouColors.current
     val typography = MaterialTheme.typography
@@ -912,10 +843,7 @@ private fun CloudConcurrencyKpis(
                 }
             }
         } else {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 for (metric in metrics) {
                     Column(
                         Modifier.weight(1f).semantics(mergeDescendants = true) {},
@@ -949,10 +877,7 @@ private fun CloudConcurrencyKpis(
 }
 
 @Composable
-private fun CloudLegendDot(
-    color: Color,
-    borderColor: Color?,
-) {
+private fun CloudLegendDot(color: Color, borderColor: Color?) {
     Box(
         Modifier.size(OkouSpace.sm).background(color, CircleShape).let {
             if (borderColor != null) it.border(OkouSpace.hairline, borderColor, CircleShape) else it
@@ -960,10 +885,7 @@ private fun CloudLegendDot(
     )
 }
 
-internal data class CloudBarSegment(
-    val left: Float,
-    val width: Float,
-)
+internal data class CloudBarSegment(val left: Float, val width: Float)
 
 internal fun layoutCloudConcurrencySegments(
     totalWidth: Float,
@@ -990,11 +912,7 @@ internal fun layoutCloudConcurrencySegments(
 }
 
 @Composable
-private fun CloudConcurrencyBar(
-    mine: Int,
-    others: Int,
-    available: Int,
-) {
+private fun CloudConcurrencyBar(mine: Int, others: Int, available: Int) {
     // The iOS meter's capsule: working for you in the running sky, other members in the quiet
     // grey, and what is free left as the neutral track.
     val okou = LocalOkouColors.current
@@ -1036,10 +954,7 @@ private fun CloudConcurrencySkeleton() {
         Modifier.fillMaxWidth().semantics { contentDescription = label },
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             repeat(3) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OkouSkeletonBlock(Modifier.width(36.dp).height(22.dp))
@@ -1055,9 +970,10 @@ private fun CloudConcurrencySkeleton() {
 }
 
 @Composable
-private fun ConnectComputerButton(onClick: () -> Unit, modifier: Modifier) {
+private fun ConnectComputerButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
     OkouActionButton(
         label = stringResource(R.string.computers_connect),
+        enabled = enabled,
         onClick = onClick,
         treatment = OkouActionTreatment.Text,
         contentPadding = PaddingValues(horizontal = 0.dp),
@@ -1115,8 +1031,8 @@ private fun ComputersSectionHeading(
 
 /**
  * iOS's computer card: its picture, name and status open its page, the sessions it offers start
- * from here, and what the agent may do on its own stands under them. The page is white, so the card
- * carries a hairline.
+ * from here, and what the agent may do on its own stands under them. The card is `cardFill` with no
+ * line.
  */
 @Composable
 private fun ComputerCard(
@@ -1137,9 +1053,10 @@ private fun ComputerCard(
     val updating = state.isUpdating(device)
     OkouInsetGroup(
         modifier,
-        color = if (selected) LocalOkouColors.current.fillSelected else colors.surface,
+        color =
+            if (selected) LocalOkouColors.current.tokens.gray300
+            else LocalOkouColors.current.cardFill,
         shape = MaterialTheme.shapes.large,
-        border = BorderStroke(OkouSpace.hairline, colors.outlineVariant),
     ) {
         Column(
             Modifier.padding(OkouSpace.md),
@@ -1179,8 +1096,7 @@ private fun ComputerCard(
                             stringResource(
                                 if (updating) R.string.computers_updating
                                 else R.string.computers_update_available,
-                            ),
-                            // Status, not a commit: ink for news, muted while it runs.
+                            ), // Status, not a commit: ink for news, muted while it runs.
                             color = if (updating) colors.onSurfaceVariant else colors.onSurface,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -1232,7 +1148,6 @@ internal fun ComputerDirectoryRow(
     val dotColor = remoteDeviceStatusDotColor(device, presence)
     val summary = remoteDeviceSummaryText(device, presence, now, dates)
     val showUpdateBadge = !device.sharedWithMe && (updating || hasUpdate)
-
     // iOS `ComputerLabel`: the computer's own picture leads the row, without a tile.
     OkouListItem(
         modifier = modifier.fillMaxWidth().okouRowClickable(enabled = true, onClick = onClick),
@@ -1243,7 +1158,7 @@ internal fun ComputerDirectoryRow(
                 {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         if (summary.isNotEmpty()) {
-                            RemoteDeviceStatusText(
+                            OkouStatusBadge(
                                 text = summary,
                                 dotColor = dotColor,
                                 maxLines = 2,
@@ -1255,8 +1170,7 @@ internal fun ComputerDirectoryRow(
                                 stringResource(
                                     if (updating) R.string.computers_updating
                                     else R.string.computers_update_available,
-                                ),
-                                // Status, not a commit: ink for news, muted while it runs.
+                                ), // Status, not a commit: ink for news, muted while it runs.
                                 color = if (updating) colors.onSurfaceVariant else colors.onSurface,
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
@@ -1287,9 +1201,8 @@ private fun ComputersDirectorySkeleton(topOffset: Dp, visible: Boolean) {
         repeat(3) {
             OkouInsetGroup(
                 Modifier.testTag("computers-directory-skeleton-row"),
-                color = MaterialTheme.colorScheme.surface,
+                color = LocalOkouColors.current.cardFill,
                 shape = MaterialTheme.shapes.large,
-                border = BorderStroke(OkouSpace.hairline, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(
                     Modifier.padding(OkouSpace.md),
@@ -1331,16 +1244,9 @@ private fun ComputersReadFailure(
     layout: ContentIllustrationLayout,
 ) {
     if (failure == RemoteDeviceReadFailure.Unavailable) {
-        ContentReadFeedback(
-            R.string.computers_load_failed_notice,
-            modifier.padding(top = 24.dp),
-        )
+        ContentReadFeedback(R.string.computers_load_failed_notice, modifier.padding(top = 24.dp))
     } else {
-        ContentReadFailure(
-            R.string.computers_load_failed,
-            modifier,
-            failureLayout = layout,
-        )
+        ContentReadFailure(R.string.computers_load_failed, modifier, failureLayout = layout)
     }
 }
 
@@ -1354,6 +1260,7 @@ private fun ComputersDirectoryEmpty(
     @DrawableRes icon: Int = ContentEmptyIcon,
     picture: (@Composable () -> Unit)? = null,
     action: Int? = null,
+    actionEnabled: Boolean = true,
     primaryAction: Boolean = false,
     onAction: () -> Unit = {},
 ) {
@@ -1365,6 +1272,7 @@ private fun ComputersDirectoryEmpty(
             {
                 OkouActionButton(
                     label = stringResource(action),
+                    enabled = actionEnabled,
                     modifier = modifier,
                     onClick = onAction,
                     treatment =

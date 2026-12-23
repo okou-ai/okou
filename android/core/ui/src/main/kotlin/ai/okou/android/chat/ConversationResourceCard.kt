@@ -6,6 +6,7 @@ import ai.okou.android.designsystem.components.content.ChatCardSurface
 import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -39,18 +41,21 @@ val ConversationResourceCardMediaMaxWidth = 480.dp
 
 /**
  * A resource in the transcript (a workflow, a mail draft, a browser session), iOS `ChatCardSurface`
- * on Material's `OutlinedCard`: the card fill, a hairline `border` edge and 16 dp corners. The
- * whole card is the button when it opens something; focus and clicks wait until the destination is
- * interactive.
+ * on Material's `Card`: `cardFill` and 16 dp corners. The whole card is the button when it opens
+ * something; focus and clicks wait until the destination is interactive.
  */
 @Composable
 fun ConversationResourceCard(
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    headerOnly: Boolean = false,
     content: @Composable (Modifier) -> Unit,
 ) {
-    val shape = ChatCardDefaults.shape
+    // A card with more below its heading rounds only the heading's top corners.
+    val shape =
+        if (headerOnly) RoundedCornerShape(topStart = OkouRadius.chat, topEnd = OkouRadius.chat)
+        else ChatCardDefaults.shape
     val interactive = LocalDestinationInteractive.current
     val latestInteractive by rememberUpdatedState(interactive)
     ChatCardSurface(modifier) {

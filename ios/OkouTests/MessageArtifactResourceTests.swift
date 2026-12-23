@@ -11,6 +11,58 @@ import XCTest
 
 @MainActor
 final class MessageArtifactResourceTests: XCTestCase {
+  func testGallerySplitsConsecutiveRatiosWithoutChangingImageOrder() {
+    let items = (1...9).map { index in
+      MessageArtifactBody.Media(
+        resource: ChatArtifact(source: .file(String(index)), filename: "\(index).png"),
+        label: String(index))
+    }
+    var ratios = Dictionary(uniqueKeysWithValues: items.map { ($0.id, CGFloat(1)) })
+    XCTAssertEqual(MessageArtifactBody.mediaRows(items, ratios: ratios).count, 1)
+    ratios[items[0].id] = 2.5
+    let rows = MessageArtifactBody.mediaRows(items, ratios: ratios)
+    XCTAssertEqual(rows.map { $0.items.count }, [1, 8])
+    XCTAssertEqual(rows.flatMap { $0.items.map(\.id) }, items.map(\.id))
+    ratios[items[2].id] = 1.1
+    ratios[items[3].id] = 1.16
+    let mixed = MessageArtifactBody.mediaRows(items, ratios: ratios)
+    XCTAssertEqual(mixed.map { $0.items.count }, [1, 2, 1, 5])
+    XCTAssertEqual(mixed[1].ratio, 1)
+  }
+
+  func testInlineGalleryPreservesProseAndSeparatesMediaOnlyAtTextBoundaries() async throws {
+    let fixture = try await ArtifactReadFixture.make(owner: self)
+    let viewer = fixture.viewer
+    let cache = MessageMarkdownCache(baseURL: viewer.webURL)
+    let text = """
+      Before [01](/artifacts/image00001.png) · **[02](/artifacts/image00002.png)**
+
+      [Film](/artifacts/video00003.mp4) after
+
+      ![Poster](/artifacts/image00004.jpg)
+      """
+    let content = await cache.content(for: text)
+    func parts(enabled: Bool) -> [String] {
+      var result: [String] = []
+      MessageArtifactBody.forEachReplyPart(
+        in: content,
+        resolve: { ChatArtifactReference.parse($0, webURL: viewer.webURL, apiURL: viewer.apiURL) },
+        inlineMedia: enabled,
+        markdown: {
+          result.append(String($0.characters).trimmingCharacters(in: .whitespacesAndNewlines))
+        },
+        card: { card in
+          let labels = card.gallery?.map(\.label).joined(separator: ",")
+          result.append(labels ?? "card")
+        })
+      return result
+    }
+    XCTAssertEqual(parts(enabled: true), ["Before", "01,02,Film", "after", "Poster"])
+    let legacy = parts(enabled: false)
+    XCTAssertTrue(legacy.first?.contains("01") == true)
+    XCTAssertTrue(legacy.contains("card"))
+  }
+
   func testGalleryKeepsAnExtensionlessImageWhenMemoryPressureInterruptsLookup() async throws {
     let entered = expectation(description: "Reading the next image's metadata")
     let firstLookup = Mutex(true)
@@ -190,32 +242,39 @@ private struct ArtifactReadFixture {
     }
     owner.addTeardownBlock { await server.stop() }
     let origin = try await server.start()
-    let references: Set<String> = [
-      "image00001.png", "image00002.png", "image00002"
+    let targets = [
+      "image00001.png": "87000000-0000-4000-8000-000000000001",
+      "image00002.png": "87000000-0000-4000-8000-000000000002",
+      "image00002": "87000000-0000-4000-8000-000000000002"
     ]
     let http = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       if request.url?.path == "/api/artifacts/by-url",
         let link = request.url.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) })?
           .queryItems?.first(where: { $0.name == "url" })?.value,
-        references.contains(where: { link == "/artifacts/" + $0 })
+        targets.keys.contains(where: { link == "/artifacts/" + $0 })
       {
         let status = state.value.withLock { $0.detailStatus }
         await beforeDetail(link)
-        if status != 200 { return failure(status) }
+        if status != 200 {
+          return try ChatHTTPResponse.accessFailure(status, message: "Fixture rejection")
+        }
         return ChatHTTPResponse(
           body: """
-            {"filename":"\(name)","contentType":"\(contentType)","size":100,"preview":{"kind":"\(ChatArtifact(source: .reference("id", fragment: ""), filename: name, contentType: contentType).kind.rawValue)"}}
+            {"url":"\(link)","filename":"\(name)","contentType":"\(contentType)","size":\(bytes.count),
+             "preview":{"kind":"image","imageUrl":"\(origin)/image"}}
             """)
       }
-      guard let id = request.url?.lastPathComponent, references.contains(id),
+      guard let id = request.url?.lastPathComponent, let target = targets[id],
         request.url?.path == "/api/artifact-references/\(id)"
       else { throw URLError(.unsupportedURL) }
       state.value.withLock { $0.references.append(id) }
       await beforeResolve(request)
       return ChatHTTPResponse(
         body: """
-          {"url":"\(origin)/image","downloadUrl":"\(origin)/image","filename":"\(name)","contentType":"\(contentType)"}
+          {"url":"\(origin)/image","downloadUrl":"\(origin)/image","filename":"\(name)",
+           "contentType":"\(contentType)","expiresAt":"2030-10-21T00:00:00Z",
+           "target":{"kind":"file","id":"\(target)"}}
           """)
     }
     let commands = ChatCommands(client: http.client, sync: ChatSync(client: http.client))
@@ -229,10 +288,6 @@ private struct ArtifactReadFixture {
       http.session.invalidateAndCancel()
     }
     return ArtifactReadFixture(viewer: viewer, state: state)
-  }
-
-  private nonisolated static func failure(_ status: Int) -> ChatHTTPResponse {
-    ChatHTTPResponse(status: status, body: "{\"error\":{\"message\":\"Fixture rejection\"}}")
   }
 }
 

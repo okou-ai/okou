@@ -7,6 +7,7 @@ import ai.okou.android.artifacts.GatedAnimatedImageDecoderFactory
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.auth.ClerkAuthentication
+import ai.okou.android.auth.NativeAccountProfile
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.presentClerkReverification
@@ -38,13 +39,10 @@ import ai.okou.android.push.PushForegroundTracker
 import ai.okou.android.push.PushMessagingHost
 import ai.okou.android.push.PushNotificationRenderer
 import ai.okou.android.push.SystemNotificationTrayStore
+import ai.okou.android.remotedevices.AppHostVisibilityTracker
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.share.IncomingShareInbox
-import ai.okou.android.updates.AndroidUpdateClient
-import ai.okou.android.updates.AppUpdates
-import ai.okou.android.updates.FileUpdateStore
-import ai.okou.android.updates.UpdateInstaller
 import ai.okou.android.web.AuthenticatedWebPolicy
 import ai.okou.android.web.AuthenticatedWebProfileStore
 import ai.okou.android.web.AuthenticatedWebSessionTransfer
@@ -57,9 +55,9 @@ import ai.okou.android.widget.WidgetSnapshotStore
 import android.app.Application
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Process
 import android.webkit.WebView
+import androidx.compose.runtime.Composable
 import androidx.core.app.LocaleManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
@@ -81,7 +79,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.CookieJar
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 
@@ -216,26 +213,8 @@ open class OkouApplication :
         applicationScope.launch { dirs.forEach { it.deleteRecursively() } }
     }
 
-    internal val updateInstaller by lazy { UpdateInstaller(this) }
-
-    open val updates by lazy {
-        AppUpdates(
-            AndroidUpdateClient(
-                this,
-                BuildConfig.API_ORIGIN.toHttpUrl(),
-                installedVersion.name,
-                File(cacheDir, "updates"),
-                allowLoopbackCleartext = BuildConfig.DEBUG,
-            ),
-            FileUpdateStore(
-                File(noBackupFilesDir, "updates"),
-                legacyDirectory = File(filesDir, "updates"),
-            ),
-            installedVersion.name,
-            Build.VERSION.SDK_INT,
-            clock = MemorySnapshotClock,
-        )
-    }
+    internal val hostVisibility = AppHostVisibilityTracker()
+    open val updates by lazy { createAppUpdates() }
     val chatCache by lazy { ChatCacheStore(this) }
     internal val projectExpansionStore by lazy {
         ProjectExpansionStore(localPreferences("project-expansion"))
@@ -298,6 +277,11 @@ open class OkouApplication :
 
     val runControlOwners by lazy { RunControlOwners() }
     override val authentication by lazy { createAuthentication() }
+
+    internal open val accountProfile: @Composable (onDismiss: () -> Unit) -> Unit = { onDismiss ->
+        NativeAccountProfile(onDismiss)
+    }
+
     override val pushForeground = PushForegroundTracker()
     override val pushDiagnostics by lazy { PushDiagnostics(authentication, applicationScope) }
     private val pushService by lazy {
@@ -321,7 +305,7 @@ open class OkouApplication :
         createNotificationReconciler()
     }
 
-    private fun localPreferences(name: String) =
+    internal fun localPreferences(name: String) =
         PreferenceDataStoreFactory.create(
             corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
             scope = applicationScope,
@@ -384,6 +368,7 @@ open class OkouApplication :
             // language.
             locale = initialLocale(checkNotNull(LocaleManagerCompat.getSystemLocales(this)[0])),
             onUpdateRequired = updates::requireUpdate,
+            hostVisibility = hostVisibility,
         )
 
     protected open fun isIsolatedProcess(): Boolean = Process.isIsolated()

@@ -2,14 +2,12 @@ import { randomUUID } from "node:crypto";
 import { chatThreadUsageContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   runWebhookContract,
-  type webhookUsageEventContract,
+  type WebhookUsageBatch,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { expect, test } from "vitest";
-import type { infer as zInfer } from "zod";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import type { ApiTestUser } from "./helpers/api-bdd";
@@ -17,9 +15,7 @@ import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 
-type UsageEvent = zInfer<
-  (typeof webhookUsageEventContract.send)["body"]
->["events"][number];
+type UsageEvent = WebhookUsageBatch["events"][number];
 
 const context = testContext();
 const callbacks = createWebhookCallbackApi(context);
@@ -81,7 +77,6 @@ async function complete(scene: Scene) {
       [200],
     ),
   ).resolves.toMatchObject({ body: { success: true, status: "completed" } });
-  await flushWaitUntilForTest();
 }
 
 function session(actor: ApiTestUser) {

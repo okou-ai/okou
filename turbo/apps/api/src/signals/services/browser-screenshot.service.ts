@@ -11,9 +11,8 @@ import { boolean, object } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
-import { publishBrowserSessionChangedSafely } from "../external/realtime";
-import { now, nowDate } from "../../lib/time";
-import { flushAxiom, getDatasetName, ingestToAxiom } from "../external/axiom";
+import { publishBrowserSessionChangedSafely$ } from "../external/realtime";
+import { nowDate } from "../../lib/time";
 import { putImmutableS3Object } from "../external/s3";
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
 import { settleIncludingAbort } from "../utils";
@@ -80,8 +79,6 @@ export const resolveBrowserScreenshotUrl$ = command(
   },
 );
 
-type BrowserScreenshotStage = "prepare" | "capture" | "upload" | "save";
-
 interface BrowserScreenshotPublication {
   readonly browser: BrowserScreenshotOwner;
   readonly fileId: string;
@@ -92,57 +89,6 @@ interface BrowserScreenshotPublication {
   readonly objectKey: string;
   readonly url: string;
   readonly sizeBytes: number;
-}
-
-const SCREENSHOT_FAILURE_KINDS: Readonly<Record<string, string>> = {
-  "Browser Use CDP returned no page target": "no_page_target",
-  "No target with given id found": "target_disappeared",
-  "Browser Use CDP connection failed": "connection_failed",
-  "Browser Use CDP connection closed": "connection_closed",
-};
-
-function browserScreenshotFailureKind(error: unknown): string {
-  if (!(error instanceof Error)) {
-    return "other";
-  }
-  if (
-    error.name === "TimeoutError" ||
-    (error.name === "AbortError" &&
-      error.cause instanceof Error &&
-      error.cause.name === "TimeoutError")
-  ) {
-    return "timeout";
-  }
-  return (
-    SCREENSHOT_FAILURE_KINDS[error.message] ??
-    (error.name === "AbortError" ? "aborted" : "other")
-  );
-}
-
-async function recordBrowserScreenshotResult(result: {
-  readonly startedAt: number;
-  readonly outcome: "success" | "failure";
-  readonly failureStage?: BrowserScreenshotStage;
-  readonly failureKind?: string;
-}): Promise<void> {
-  const ingested = ingestToAxiom(getDatasetName("web-logs"), [
-    {
-      _time: nowDate().toISOString(),
-      type: "managed_browser_screenshot",
-      source: "api",
-      outcome: result.outcome,
-      duration_ms: Math.max(0, now() - result.startedAt),
-      ...(result.failureStage === undefined
-        ? {}
-        : { failure_stage: result.failureStage }),
-      ...(result.failureKind === undefined
-        ? {}
-        : { failure_kind: result.failureKind }),
-    },
-  ]);
-  if (ingested) {
-    await flushAxiom();
-  }
 }
 
 function browserScreenshotPublication(
@@ -286,12 +232,8 @@ export const captureAndStoreBrowserScreenshot$ = command(
       readonly window: BrowserWindowContext;
     },
   ): Promise<void> => {
-    const startedAt = now();
     const signal = get(rootSignal$);
-    let stage: BrowserScreenshotStage = "prepare";
     let allocatedKey: string | undefined;
-    // Include capture cancellation in the final outcome so every started
-    // screenshot operation has a recorded result.
     const [result] = await Promise.allSettled([
       (async () => {
         const [previous] = await get(db$)
@@ -308,7 +250,6 @@ export const captureAndStoreBrowserScreenshot$ = command(
         if (provider.status !== "active" || !provider.cdpUrl) {
           return;
         }
-        stage = "capture";
         // A delayed native reply must retain its capture-start ordering.
         const capturedAt = nowDate();
         const image = await captureBrowserUseScreenshot(
@@ -320,7 +261,6 @@ export const captureAndStoreBrowserScreenshot$ = command(
           ]),
         );
         signal.throwIfAborted();
-        stage = "upload";
         const artifact = await set(
           allocatePrivateArtifact$,
           {
@@ -345,7 +285,6 @@ export const captureAndStoreBrowserScreenshot$ = command(
         );
         signal.throwIfAborted();
 
-        stage = "save";
         const saved = await set(publishBrowserScreenshot$, {
           browser,
           fileId: artifact.id,
@@ -360,12 +299,9 @@ export const captureAndStoreBrowserScreenshot$ = command(
           return;
         }
 
-        // Persistence is the success boundary; a deadline after commit must
-        // not turn an available preview into a failed capture metric.
-        await publishBrowserSessionChangedSafely(browser, {
+        await set(publishBrowserSessionChangedSafely$, browser, {
           threadId: browser.chatThreadId,
         });
-        return true;
       })(),
     ]);
     if (result.status === "rejected" && allocatedKey) {
@@ -379,22 +315,5 @@ export const captureAndStoreBrowserScreenshot$ = command(
         allocatedKey,
       );
     }
-    if (result.status === "fulfilled" && !result.value) {
-      return;
-    }
-    // Flush after the background result exists, within the same waitUntil.
-    // Telemetry delivery must not reject the screenshot task.
-    await Promise.allSettled([
-      recordBrowserScreenshotResult({
-        startedAt,
-        ...(result.status === "fulfilled"
-          ? { outcome: "success" }
-          : {
-              outcome: "failure",
-              failureStage: stage,
-              failureKind: browserScreenshotFailureKind(result.reason),
-            }),
-      }),
-    ]);
   },
 );

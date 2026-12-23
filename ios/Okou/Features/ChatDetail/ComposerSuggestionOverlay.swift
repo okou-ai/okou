@@ -1,8 +1,9 @@
+import CCStateSwiftUI
 import SwiftUI
 
 struct ComposerSuggestionPresentation: PreferenceKey {
   enum Content {
-    case chats(ComposerEditor, ComposerMentionSource?)
+    case mentions(ComposerDraftStore, ComposerMentionSource, RemoteDeviceResources?)
     case workflows(ComposerWorkflowSuggestions)
   }
 
@@ -32,9 +33,12 @@ extension View {
           if availableHeight > 0 {
             Group {
               switch presentation.content {
-              case .chats(let editor, let source):
-                ComposerMentionMenu(
-                  editor: editor, source: source, availableHeight: availableHeight)
+              case .mentions(let draft, let source, let devices):
+                StoreProvider(draft.store) {
+                  ProjectMentionMenu(
+                    draft: draft, source: source, devices: devices, availableHeight: availableHeight
+                  )
+                }
               case .workflows(let suggestions):
                 ComposerWorkflowMenu(suggestions: suggestions, availableHeight: availableHeight)
               }

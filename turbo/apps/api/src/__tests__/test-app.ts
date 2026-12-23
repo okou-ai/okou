@@ -86,7 +86,11 @@ function cachedApp({
   const key = rethrowErrors ? "rethrowApp" : "defaultApp";
   let app = node[key];
   if (!app) {
-    app = createAppWithRoutes({ signal, routes, captureException });
+    app = createAppWithRoutes({
+      signal,
+      routes,
+      captureException,
+    });
     if (rethrowErrors) {
       app.onError((error) => {
         throw error;

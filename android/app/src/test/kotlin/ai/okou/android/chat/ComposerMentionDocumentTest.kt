@@ -20,6 +20,37 @@ internal class ComposerMentionDocumentTest {
     private val project = ComposerMentionTarget.Project(CHAT_PROJECT, "Research")
     private val mentions = listOf(ComposerInlineMention(0, 6, chat))
 
+    private fun TextFieldState.applyTransform(
+        start: Int,
+        end: Int,
+        replacement: String,
+        caret: Int,
+        current: List<ComposerInlineMention> = mentions,
+        composition: TextRange? = null,
+    ): List<ComposerInlineMention> {
+        val input = ComposerInputEdit(ComposerInlineContent(text.toString(), current), 0)
+        edit {
+            replace(start, end, replacement)
+            selection = TextRange(caret)
+            input.transform(this, composition)
+        }
+        return input.content.mentions
+    }
+
+    private fun transform(
+        initial: String,
+        selection: TextRange,
+        start: Int,
+        end: Int,
+        replacement: String,
+        caret: Int,
+        current: List<ComposerInlineMention> = mentions,
+        composition: TextRange? = null,
+    ): Pair<TextFieldState, List<ComposerInlineMention>> =
+        TextFieldState(initial, selection).let {
+            it to it.applyTransform(start, end, replacement, caret, current, composition)
+        }
+
     @Test
     fun computerDraftSpansRestoreAsStructuredReferencesForSaveSendAndHistory() {
         val device = ComposerMentionTarget.Computer(CHAT_PERSONAL, "Work Mac")
@@ -63,35 +94,26 @@ internal class ComposerMentionDocumentTest {
 
     @Test
     fun duplicateInsertionAtTheLeftBoundaryMovesTheMention() {
-        val state = TextFieldState("@Topic", TextRange(0))
-        var remaining = mentions
-        state.edit {
-            replace(0, 0, "@")
-            selection = TextRange(1)
-            remaining = applyMentionInputTransform(this, null, mentions)
-        }
+        val (state, remaining) = transform("@Topic", TextRange(0), 0, 0, "@", 1)
         assertEquals("@@Topic", state.text.toString())
         assertEquals(listOf(ComposerInlineMention(1, 7, chat)), remaining)
     }
 
     @Test
     fun editsOutsideAMentionKeepItsBinding() {
-        val state = TextFieldState("Read @Topic soon", TextRange(5))
-        var remaining = listOf(ComposerInlineMention(5, 11, chat))
-        state.edit {
-            replace(5, 5, "about ")
-            selection = TextRange(11)
-            remaining = applyMentionInputTransform(this, null, remaining)
-        }
-        assertEquals(listOf(ComposerInlineMention(11, 17, chat)), remaining)
+        val (state, first) =
+            transform(
+                "Read @Topic soon",
+                TextRange(5),
+                5,
+                5,
+                "about ",
+                11,
+                listOf(ComposerInlineMention(5, 11, chat)),
+            )
+        assertEquals(listOf(ComposerInlineMention(11, 17, chat)), first)
         state.edit { selection = TextRange(22) }
-        val beforeAppend = remaining
-        state.edit {
-            replace(22, 22, "!")
-            selection = TextRange(23)
-            remaining = applyMentionInputTransform(this, null, remaining)
-        }
-        assertEquals(beforeAppend, remaining)
+        assertEquals(first, state.applyTransform(22, 22, "!", 23, first))
     }
 
     @Test
@@ -129,40 +151,47 @@ internal class ComposerMentionDocumentTest {
     @Test
     fun boundaryBackspaceDeletesOnlyTheBoundMentionAndShiftsTheNextOne() {
         val values = mentions + ComposerInlineMention(8, 17, project)
-        val state = TextFieldState("@Topiccc@Research", TextRange(6))
-        var remaining = values
-        state.edit {
-            replace(5, 6, "")
-            selection = TextRange(5)
-            remaining = applyMentionInputTransform(this, null, values)
-        }
+        val (state, remaining) = transform("@Topiccc@Research", TextRange(6), 5, 6, "", 5, values)
         assertEquals("cc@Research", state.text.toString())
         assertEquals(TextRange(0), state.selection)
         assertEquals(listOf(ComposerInlineMention(2, 11, project)), remaining)
     }
 
     @Test
-    fun forwardDeleteDoesNotConsumeTheBoundMention() {
-        val state = TextFieldState("@Topicc", TextRange(6))
-        var remaining = mentions
-        state.edit {
-            replace(6, 7, "")
-            selection = TextRange(6)
-            remaining = applyMentionInputTransform(this, null, mentions)
+    fun backspacingTheFirstOfTwoIdenticalBindingsKeepsTheSecondAfterTheForwardedChat() {
+        val forwarded = buildJsonObject {
+            put("type", "chat_thread")
+            put("threadId", CHAT_PERSONAL)
+            put("titleSnapshot", "Original")
+            put("runId", CHAT_EVENT)
         }
+        val ref = chat.messagePart()
+        val handoff = checkNotNull(handoffDraftContent(listOf(ref, forwarded, ref), emptyList()))
+        val draft = EditableComposerDraft().refreshed(handoff, null)
+        val end = draft.mentions.first().end
+        val field = TextFieldState(draft.text, TextRange(end))
+        val input = ComposerInputEdit(draft.inlineContent, 0)
+        field.edit {
+            replace(end - 1, end, "")
+            selection = TextRange(end - 1)
+            input.transform(this, null)
+        }
+        assertEquals("@Topic", field.text.toString())
+        assertEquals(TextRange.Zero, field.selection)
+        assertEquals(listOf(forwarded, ref), draft.editedText(input.content).sendMessageParts())
+    }
+
+    @Test
+    fun forwardDeleteDoesNotConsumeTheBoundMention() {
+        val (state, remaining) = transform("@Topicc", TextRange(6), 6, 7, "", 6)
         assertEquals(mentions, remaining)
         assertEquals("@Topic", state.text.toString())
     }
 
     @Test
     fun composingInsideAMentionUnbindsItWithoutDestroyingUserInput() {
-        val state = TextFieldState("@Topic", TextRange(3))
-        var remaining = mentions
-        state.edit {
-            replace(2, 3, "友")
-            selection = TextRange(3)
-            remaining = applyMentionInputTransform(this, TextRange(2, 3), mentions)
-        }
+        val (state, remaining) =
+            transform("@Topic", TextRange(3), 2, 3, "友", 3, composition = TextRange(2, 3))
         assertEquals("@T友pic", state.text.toString())
         assertEquals(TextRange(3), state.selection)
         assertTrue(remaining.isEmpty())
@@ -174,13 +203,7 @@ internal class ComposerMentionDocumentTest {
 
     @Test
     fun composingBesideAMentionPreservesBothTheNativeCompositionAndBinding() {
-        val state = TextFieldState("@Topic ", TextRange(7))
-        var remaining = mentions
-        state.edit {
-            replace(7, 7, "日")
-            selection = TextRange(8)
-            remaining = applyMentionInputTransform(this, null, mentions)
-        }
+        val (state, remaining) = transform("@Topic ", TextRange(7), 7, 7, "日", 8)
         assertEquals("@Topic 日", state.text.toString())
         assertEquals(TextRange(8), state.selection)
         assertEquals(mentions, remaining)
@@ -188,13 +211,7 @@ internal class ComposerMentionDocumentTest {
 
     @Test
     fun replacingASelectedMentionWithPlainTextKeepsNoBinding() {
-        val state = TextFieldState("@Topic", TextRange(0, 6))
-        var remaining = mentions
-        state.edit {
-            replace(0, 6, "@Topic copied")
-            selection = TextRange(13)
-            remaining = applyMentionInputTransform(this, null, mentions)
-        }
+        val (state, remaining) = transform("@Topic", TextRange(0, 6), 0, 6, "@Topic copied", 13)
         assertEquals("@Topic copied", state.text.toString())
         assertEquals(TextRange(13), state.selection)
         assertTrue(remaining.isEmpty())

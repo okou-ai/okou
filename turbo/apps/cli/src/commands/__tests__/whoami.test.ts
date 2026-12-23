@@ -160,7 +160,7 @@ describe("okou whoami command", () => {
           orgId: "org-1",
           runId: "run-1",
           scope: "okou",
-          capabilities: ["connector-account:switch", "connector:read"],
+          capabilities: [],
         }),
       );
       const target = { kind: "builtin", connectorSlug: "gmail" } as const;
@@ -217,7 +217,7 @@ describe("okou whoami command", () => {
           orgId: "org-1",
           runId: "run-1",
           scope: "okou",
-          capabilities: ["connector-account:switch", "connector:read"],
+          capabilities: [],
         }),
       );
       const github = { kind: "builtin", connectorSlug: "github" } as const;
@@ -292,7 +292,7 @@ describe("okou whoami command", () => {
         runId: "run-abc",
         orgId: "org-xyz",
         scope: "okou",
-        capabilities: ["instructions:read", "instructions:write"],
+        capabilities: ["data-search:read"],
         iat: 1000,
         exp: 2000,
       });
@@ -333,7 +333,7 @@ describe("okou whoami command", () => {
       ).toBe(true);
       expect(
         output.some((line) => {
-          return line.includes("instructions:read");
+          return line.includes("data-search:read");
         }),
       ).toBe(true);
     });
@@ -346,7 +346,7 @@ describe("okou whoami command", () => {
           runId: "run-abc",
           orgId: "org-xyz",
           scope: "okou",
-          capabilities: ["instructions:read"],
+          capabilities: ["data-search:read"],
           iat: 1000,
           exp: 2000,
         }),
@@ -376,7 +376,7 @@ describe("okou whoami command", () => {
           runId: "run-abc",
           orgId: "org-xyz",
           scope: "okou",
-          capabilities: ["instructions:read"],
+          capabilities: ["data-search:read"],
           iat: 1000,
           exp: 2000,
         }),
@@ -461,7 +461,7 @@ describe("okou whoami command", () => {
         runId: "run-abc",
         orgId: "org-xyz",
         scope: "okou",
-        capabilities: ["instructions:read", "connector:read"],
+        capabilities: [],
         iat: 1000,
         exp: 2000,
       });
@@ -513,7 +513,7 @@ describe("okou whoami command", () => {
         runId: "run-abc",
         orgId: "org-xyz",
         scope: "okou",
-        capabilities: ["instructions:read", "connector:read"],
+        capabilities: [],
         iat: 1000,
         exp: 2000,
       });
@@ -576,7 +576,7 @@ describe("okou whoami command", () => {
           runId: "run-abc",
           orgId: "org-xyz",
           scope: "okou",
-          capabilities: ["instructions:read", "connector:read"],
+          capabilities: [],
           iat: 1000,
           exp: 2000,
         }),
@@ -629,7 +629,7 @@ describe("okou whoami command", () => {
         runId: "run-abc",
         orgId: "org-xyz",
         scope: "okou",
-        capabilities: ["instructions:read"],
+        capabilities: [],
         iat: 1000,
         exp: 2000,
       });
@@ -675,7 +675,7 @@ describe("okou whoami command", () => {
         runId: "run-abc",
         orgId: "org-xyz",
         scope: "okou",
-        capabilities: ["instructions:read", "connector:read"],
+        capabilities: [],
         iat: 1000,
         exp: 2000,
       });
@@ -700,7 +700,7 @@ describe("okou whoami command", () => {
           runId: "run-abc",
           orgId: "org-xyz",
           scope: "okou",
-          capabilities: ["instructions:read", "connector:read"],
+          capabilities: [],
           iat: 1000,
           exp: 2000,
         }),
@@ -739,7 +739,7 @@ describe("okou whoami command", () => {
           runId: "run-abc",
           orgId: "org-xyz",
           scope: "okou",
-          capabilities: ["instructions:read", "connector:read"],
+          capabilities: [],
           iat: 1000,
           exp: 2000,
         }),
@@ -771,7 +771,7 @@ describe("okou whoami command", () => {
           runId: "run-abc",
           orgId: "org-xyz",
           scope: "okou",
-          capabilities: ["instructions:read", "connector:read"],
+          capabilities: [],
           iat: 1000,
           exp: 2000,
         }),
@@ -794,7 +794,7 @@ describe("okou whoami command", () => {
           runId: "run-abc",
           orgId: "org-xyz",
           scope: "okou",
-          capabilities: ["instructions:read", "connector:read"],
+          capabilities: [],
           iat: 1000,
           exp: 2000,
         }),
@@ -814,7 +814,7 @@ describe("okou whoami command", () => {
         runId: "run-abc",
         orgId: "org-xyz",
         scope: "okou",
-        capabilities: ["instructions:read", "connector:read"],
+        capabilities: [],
         iat: 1000,
         exp: 2000,
       });
@@ -864,7 +864,7 @@ describe("okou whoami command", () => {
         runId: "run-abc",
         orgId: "org-xyz",
         scope: "okou",
-        capabilities: ["instructions:read", "connector:read"],
+        capabilities: [],
         iat: 1000,
         exp: 2000,
       });

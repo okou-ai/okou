@@ -8,6 +8,12 @@ import { apiLintPlugin, transactionSqlParser } from "@okouai/eslint-rules/api";
 import ccstatePlugin from "@okouai/eslint-rules/ccstate";
 
 const packageRoot = dirname(fileURLToPath(import.meta.url));
+const waitUntilBaseline = JSON.parse(
+  fs.readFileSync(
+    resolve(packageRoot, "../../wait-until-baseline.json"),
+    "utf8",
+  ),
+);
 
 // The gateway type-check project (tsconfig.gateways.json) is the single source
 // of truth for which modules are allowed to resolve the isolated SDKs, so read
@@ -39,6 +45,70 @@ const isolatedDependencies = [
 const gatewayBoundaryOptions = {
   modules: gatewayModules,
   isolatedDependencies,
+};
+
+// Module state that may outlive one request; see
+// docs/api/api-ccstate.md#no-cross-request-state. Entries are clients, fixed
+// configuration, immutable code-derived values and test controls. Never add
+// request, user or provider data here: store that in the database.
+const crossRequestStateOwners = {
+  "src/lib/audit-context.ts": ["context"],
+  "src/lib/connector-oauth-settings.ts": ["connectorOAuthSettings"],
+  "src/lib/db-instrumentation.ts": [
+    "scopedRuntimePoolQuerySpan",
+    "scopedPgPoolAcquisitionCapture",
+    "scopedPgQueryExecutionCapture",
+  ],
+  "src/lib/db.ts": ["pool", "nodeDb"],
+  "src/lib/email-markdown.ts": ["markdown"],
+  "src/lib/env-schema.ts": ["apiEnvSchema"],
+  "src/lib/env.ts": ["environmentScope"],
+  "src/lib/log.ts": ["loggerRegistry", "debugPatterns", "getAxiomLogger"],
+  "src/lib/request-runtime.ts": ["requestRuntime"],
+  "src/lib/s3-client.ts": ["nodeS3Transport", "nodeClient"],
+  "src/lib/secret-kms-client.ts": ["secretKmsClient", "testSecretKmsClient"],
+  "src/lib/time.ts": ["getMockedNow", "scopedMockNow", "getMockedMonotonicNow"],
+  "src/signals/auth/tokens.ts": ["getJwtKey"],
+  "src/signals/autonomy-budget-limit.ts": ["maxAutonomyBudget"],
+  "src/signals/context/request-io.ts": ["invocation"],
+  "src/signals/external/axiom.ts": ["axiomIngestClients"],
+  "src/signals/external/clerk.ts": ["clerkSdk", "clerkClient"],
+  "src/signals/external/gcp-fcm-auth.ts": [
+    "fixedBaseConfiguration",
+    "fixedFcmServiceAccount",
+    "fixedCertificateChain",
+  ],
+  "src/signals/external/hosted-domain-setup.ts": ["cloudflareHostnames"],
+  "src/signals/external/mcp-server.ts": [
+    "schemaDescriptions",
+    "listProjectThreadsSchemas",
+    "createChatThreadSchemas",
+    "prepareVoiceUploadSchemas",
+    "completeVoiceUploadSchemas",
+    "getVoicePlaybackUrlSchemas",
+  ],
+  "src/signals/external/s3.ts": ["contentBundleSigning"],
+  "src/signals/external/sandbox-op-log.ts": ["telemetryAxiomClient"],
+  "src/signals/external/stripe-client.ts": [
+    "getMockedListInvoices",
+    "getMockedStripeClient",
+  ],
+  // Reports how warm the instance itself is; no request reads its value.
+  "src/signals/services/api-dispatch-timing.service.ts": [
+    "apiProcessDispatchState",
+  ],
+  "src/signals/services/connector-catalog-compatibility.service.ts": [
+    "connectorCatalogExecutableCapabilityState",
+  ],
+  "src/signals/services/connector-catalog-runtime.service.ts": [
+    "providerRegistrations",
+  ],
+  "src/signals/services/connector-runner-firewall-catalog.service.ts": [
+    "localModelProviderFirewalls",
+  ],
+  "src/signals/services/iroh-transport.ts": ["getRelayTokenSigningKey"],
+  "src/signals/services/node-ticket.ts": ["getNodeTicketKey"],
+  "src/signals/utils.ts": ["tracker"],
 };
 
 const restrictedSyntax = [
@@ -123,9 +193,6 @@ const promiseChainAllowlist = [
   // Centralized async helpers — these implement .then/.catch so the rest of
   // the codebase doesn't have to.
   "src/signals/utils.ts",
-  // Worker background task registration. It tracks promise
-  // settlement for tests while leaving business code on domain helpers.
-  "src/signals/context/wait-until.ts",
 ];
 
 // Test-boundary exception lists name exact files (#37440). A missing path is a
@@ -215,13 +282,8 @@ const boundaryTestControls = [
     reason: "Scoped application clock control owned by one case.",
   },
   {
-    file: "src/signals/context/wait-until.ts",
-    exports: ["flushWaitUntilForTest"],
-    reason: "Drains tracked waitUntil work before observing effects.",
-  },
-  {
     file: "src/signals/utils.ts",
-    exports: ["acknowledgeDetachedForTest", "collectAllDetachedErrorsForTest"],
+    exports: ["collectAllDetachedErrorsForTest"],
     reason: "Detached-error ownership hooks for case teardown.",
   },
   {
@@ -314,6 +376,23 @@ export default [
     },
   },
   {
+    files: ["src/**/*.ts"],
+    ignores: [
+      ...apiTestModuleFiles,
+      ...exactTestPaths(
+        "crossRequestStateOwners",
+        Object.keys(crossRequestStateOwners),
+      ),
+    ],
+    rules: { "api/no-cross-request-state": "error" },
+  },
+  ...Object.entries(crossRequestStateOwners).map(([file, allowed]) => {
+    return {
+      files: [file],
+      rules: { "api/no-cross-request-state": ["error", { allowed }] },
+    };
+  }),
+  {
     files: ["scripts/**/*.ts"],
     plugins: { api: apiLintPlugin },
     rules: { "api/no-new-advisory-lock": "error" },
@@ -325,6 +404,10 @@ export default [
     rules: {
       "api/isolate-pg-setup-app-only": "error",
       "api/no-db-transaction": "error",
+      "api/no-wait-until": [
+        "error",
+        { root: packageRoot, sites: waitUntilBaseline.sites },
+      ],
       "api/db-transaction-exemptions": "error",
     },
   },
@@ -389,11 +472,11 @@ export default [
   {
     files: ["src/signals/services/codex-reset-credit-expiry.service.ts"],
     rules: {
-      // One demand-driven aggregate per minute, not per-read diagnostics.
-      // Axiom's default transport drops debug events, so retain this bounded audit.
+      // One record per provider read, which the stored expiry limits to one per
+      // account every five minutes. Axiom drops debug events, so keep it at info.
       "api/no-logger-info": [
         "error",
-        { allowedMessages: ["codex reset credit expiry outcomes"] },
+        { allowedMessages: ["codex reset credit expiry read"] },
       ],
     },
   },

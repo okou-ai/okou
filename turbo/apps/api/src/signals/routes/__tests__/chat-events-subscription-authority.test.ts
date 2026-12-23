@@ -12,8 +12,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
 import { codexRefreshHandler } from "./helpers/codex-refresh";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -54,7 +52,6 @@ describe("chat-events-subscription-authority", () => {
         mockOptionalEnv("RUNNER_DEFAULT_GROUP", runnerGroup);
       }
       context.mocks.ably.publish.mockResolvedValue(undefined);
-      await settleIncludingAbort(flushWaitUntilForTest);
       for (const [runId, sandboxToken] of activeRuns) {
         const cancelled = await fixture.api.requestCancelRun(
           actor,
@@ -69,7 +66,6 @@ describe("chat-events-subscription-authority", () => {
           );
         }
       }
-      await settleIncludingAbort(flushWaitUntilForTest);
     });
 
     return {
@@ -140,7 +136,6 @@ describe("chat-events-subscription-authority", () => {
       authorization: `Bearer ${args.sandboxToken}`,
     });
     args.tracker.finish(args.runId);
-    await flushWaitUntilForTest();
   }
 
   it(
@@ -182,7 +177,6 @@ describe("chat-events-subscription-authority", () => {
         [201],
       );
       expect(sent.status).toBe(201);
-      await flushWaitUntilForTest();
 
       await completeRun({
         runId: busy.runId,
@@ -340,7 +334,6 @@ describe("chat-events-subscription-authority", () => {
         throw new Error("Expected queued personal Luna prompt to return 201");
       }
       const queuedThreadId = queued.body.threadId;
-      await flushWaitUntilForTest();
 
       const waitingEvents = await fixture.chat.listThreadEvents(
         actor,
@@ -422,7 +415,6 @@ describe("chat-events-subscription-authority", () => {
     if (sent.status !== 201) {
       throw new Error("Expected the Luna prompt to be accepted");
     }
-    await flushWaitUntilForTest();
     const { events } = await fixture.chat.listThreadEvents(
       actor,
       sent.body.threadId,
@@ -562,7 +554,6 @@ describe("chat-events-subscription-authority", () => {
         [201],
       );
       expect(sent.status).toBe(201);
-      await flushWaitUntilForTest();
 
       await completeRun({
         runId: busy.runId,
@@ -624,7 +615,6 @@ describe("chat-events-subscription-authority", () => {
         throw new Error("Expected immediate Web Fast Luna send to return 201");
       }
       const sentThreadId = sent.body.threadId;
-      await flushWaitUntilForTest();
 
       const events = await fixture.chat.listThreadEvents(actor, sentThreadId);
       const replacement = userMessages(events.events).find((event) => {
@@ -692,7 +682,6 @@ describe("chat-events-subscription-authority", () => {
         );
       }
       const sentThreadId = sent.body.threadId;
-      await flushWaitUntilForTest();
 
       const events = await fixture.chat.listThreadEvents(actor, sentThreadId);
       const replacement = userMessages(events.events).find((event) => {

@@ -1,6 +1,6 @@
 {
   "name": "@okouai/api-contracts",
-  "version": "3.93.0",
+  "version": "3.103.1",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -48,6 +48,7 @@
   },
   "dependencies": {
     "@okouai/connectors": "workspace:*",
+    "uuid": "^14.0.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {

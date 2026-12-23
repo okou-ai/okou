@@ -2,14 +2,14 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouMonoFontFamily
-import ai.okou.android.R
+import ai.okou.android.connectors.ConnectorEntry
+import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.feature.workflows.R as WorkflowsR
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,15 +25,43 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
+
+internal val LocalWorkflowRecapCatalog =
+    staticCompositionLocalOf<StateFlow<ConnectorUiState>?> { null }
+
+@Composable
+private fun recapConnectorNames(slugs: List<String>): Map<String, String> {
+    if (slugs.isEmpty()) return emptyMap()
+    val catalog = LocalWorkflowRecapCatalog.current
+    val state = key(catalog) { catalog?.collectAsStateWithLifecycle()?.value }
+    return remember(slugs, state) {
+        val names = slugs.associateWithTo(mutableMapOf(), ::connectorLabel)
+        // Recaps identify public services by slug. A custom connector can use the same slug.
+        fun useName(entry: ConnectorEntry) {
+            if (!entry.isCustom && entry.slug in names && entry.name.isNotBlank()) {
+                names[entry.slug] = entry.name
+            }
+        }
+        state?.selectedPreview?.let(::useName)
+        state?.connected?.data?.values?.forEach { useName(it.entry) }
+        state?.browse?.data?.entries?.forEach(::useName)
+        state?.matches?.entries?.data?.entries?.forEach(::useName)
+        state?.detail?.data?.entry?.let(::useName)
+        names
+    }
+}
 
 @Composable
 internal fun WorkflowRecapCard(
@@ -51,13 +79,14 @@ internal fun WorkflowRecapCard(
     if (links?.restoreKey == key) {
         val input = LocalInputModeManager.current
         LaunchedWhenInteractive(key) {
-            if (input.inputMode == InputMode.Touch || focus.requestFocus()) links.restored()
+            if (focus.restoreFocusIfKeyboard(input)) links.restored()
         }
     }
     ConversationResourceCard(
         modifier = Modifier.fillMaxWidth().conversationFrame(),
         contentModifier = Modifier.focusRequester(focus),
         onClick = open,
+        headerOnly = true,
     ) { header ->
         Column {
             ConversationResourceCardHeader(
@@ -94,15 +123,13 @@ internal fun WorkflowRecapCard(
                 ),
                 verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
             ) {
-                if (recap.connectors.isNotEmpty()) RecapLabels(recap.connectors)
+                val names = recapConnectorNames(recap.connectors)
+                if (names.isNotEmpty()) RecapLabels(names.values.toList())
                 for ((index, step) in recap.steps.withIndex()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
                         Text(
                             "${index + 1}.",
-                            style =
-                                MaterialTheme.typography.bodyMedium.copy(
-                                    fontFeatureSettings = "tnum",
-                                ),
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Column(
@@ -116,7 +143,9 @@ internal fun WorkflowRecapCard(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             val connectors = step.connectors
-                            if (!connectors.isNullOrEmpty()) RecapLabels(connectors, compact = true)
+                            if (!connectors.isNullOrEmpty()) {
+                                RecapLabels(connectors.map(names::getValue), compact = true)
+                            }
                             step.description?.let {
                                 Text(
                                     it,
@@ -171,7 +200,7 @@ private fun RecapLabels(values: List<String>, compact: Boolean = false, outputs:
                             Modifier.size(OkouIconSize.badge),
                         )
                     Text(
-                        if (outputs) value else connectorLabel(value),
+                        value,
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
@@ -184,21 +213,21 @@ private fun RecapLabels(values: List<String>, compact: Boolean = false, outputs:
 private fun workflowIcon(icon: String?): Int =
     when (icon) {
         "bell" -> UiR.drawable.okou_ic_notifications
-        "bot" -> R.drawable.ic_smart_toy
+        "bot" -> UiR.drawable.okou_ic_smart_toy
         "calendar" -> UiR.drawable.okou_ic_event
-        "chart-column" -> SettingsR.drawable.ic_bar_chart
-        "code" -> R.drawable.ic_code
+        "chart-column" -> UiR.drawable.okou_ic_bar_chart
+        "code" -> UiR.drawable.okou_ic_code
         "database" -> UiR.drawable.okou_ic_database
         "file-text" -> UiR.drawable.okou_ic_description
         "globe" -> UiR.drawable.okou_ic_language
-        "layout-grid" -> R.drawable.ic_grid_view
+        "layout-grid" -> UiR.drawable.okou_ic_grid_view
         "mail" -> UiR.drawable.okou_ic_mail
         "message-square" -> UiR.drawable.okou_ic_chat_bubble
-        "palette" -> SettingsR.drawable.ic_palette
+        "palette" -> UiR.drawable.okou_ic_palette
         "search" -> UiR.drawable.okou_ic_search
-        "sparkles" -> R.drawable.ic_auto_awesome
+        "sparkles" -> UiR.drawable.okou_ic_auto_awesome
         "trending-up" -> UiR.drawable.okou_ic_monitoring
         "users" -> UiR.drawable.okou_ic_group
-        "zap" -> WorkflowsR.drawable.ic_bolt
+        "zap" -> UiR.drawable.okou_ic_bolt
         else -> UiR.drawable.okou_ic_account_tree
     }

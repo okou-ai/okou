@@ -6,6 +6,5 @@
     <string name="composer_mention_no_match">मेल खाने वाली कोई चैट या प्रोजेक्ट नहीं मिला</string>
     <string name="composer_mention_chat_item">%1$s, चैट</string>
     <string name="composer_mention_project_item">%1$s, प्रोजेक्ट</string>
-    <string name="composer_mention_computer_item">%1$s, कंप्यूटर</string>
     <string name="composer_suggestions_dismiss">सुझाव बंद करें</string>
 </resources>

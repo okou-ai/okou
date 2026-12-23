@@ -6,6 +6,7 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSheet
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
 import ai.okou.android.designsystem.components.listsandrows.OkouValueRow
@@ -91,7 +92,7 @@ internal fun ComputerAccessSheet(
                 OkouValueRow(
                     stringResource(
                         if (active) R.string.computers_policy_stop_and_ask
-                        else R.string.computers_policy_ask,
+                        else UiR.string.okou_access_ask_each_time,
                     ),
                     value = null,
                     onClick = { onChoose(RemoteDevicePolicyChoice.Ask) },

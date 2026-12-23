@@ -1,7 +1,9 @@
 package ai.okou.android.auth
 
 import ai.okou.android.EntryPageInset
+import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.OkouSwitch
@@ -13,15 +15,14 @@ import ai.okou.android.designsystem.components.identity.OkouWordmark
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
-import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.entryPagePadding
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.openWebLink
 import ai.okou.android.pageBottomInset
 import ai.okou.android.pageGround
+import ai.okou.android.state.rememberSettingsFlag
 import android.os.SystemClock
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -46,21 +47,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,7 +77,6 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -88,10 +84,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
-import com.clerk.api.ui.ClerkColors
-import com.clerk.api.ui.ClerkDesign
-import com.clerk.api.ui.ClerkTheme
-import com.clerk.api.ui.ClerkTypography
 import com.clerk.ui.auth.AuthView
 import kotlin.math.ceil
 import kotlin.time.Duration.Companion.seconds
@@ -104,14 +96,14 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun NativeAuthentication(model: NativeAuthModel) {
     LaunchedEffect(model) { model.shown() }
-    var showsClerkFlow by rememberSaveable { mutableStateOf(false) }
+    var showsClerkFlow by rememberSettingsFlag()
     if (showsClerkFlow) {
         ClerkAuthentication(model.email.text.toString()) { showsClerkFlow = false }
         return
     }
     val focus = LocalFocusManager.current
     LaunchedEffect(model.step) { focus.clearFocus() }
-    BackHandler(model.step != NativeAuthModel.Step.Options) { model.back() }
+    LiveDestinationBackHandler(model.step != NativeAuthModel.Step.Options) { model.back() }
     val shortWindow = isShortWindowHeight(currentWindowSizeDp().height)
     BoxWithConstraints(
         Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background),
@@ -553,21 +545,14 @@ private fun SignInTextAction(
     fill: Boolean = true,
     onClick: () -> Unit,
 ) {
-    TextButton(
-        onClick,
-        if (fill) Modifier.fillMaxWidth() else Modifier,
+    OkouActionButton(
+        label = label,
+        onClick = onClick,
+        modifier = if (fill) Modifier.fillMaxWidth() else Modifier,
         enabled = enabled,
-        colors =
-            ButtonDefaults.textButtonColors(
-                contentColor = MaterialTheme.colorScheme.onBackground,
-            ),
-        contentPadding = if (fill) ButtonDefaults.TextButtonContentPadding else PaddingValues(),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-        )
-    }
+        treatment = OkouActionTreatment.Text,
+        contentPadding = if (fill) null else PaddingValues(),
+    )
 }
 
 @Composable
@@ -634,53 +619,10 @@ private fun SignInLegal(model: NativeAuthModel, modifier: Modifier = Modifier) {
  */
 @Composable
 private fun ClerkAuthentication(email: String, close: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val type = MaterialTheme.typography
-    val okou = LocalOkouColors.current
-    val theme =
-        ClerkTheme(
-            colors =
-                ClerkColors(
-                    // Sign-in's Continue is the brand commit: amber with an ink label, as on iOS.
-                    primary = okou.primaryAction,
-                    primaryForeground = okou.onPrimaryAction,
-                    background = colors.background,
-                    foreground = colors.onBackground,
-                    input = colors.surface,
-                    inputForeground = colors.onSurface,
-                    muted = colors.surfaceVariant,
-                    mutedForeground = colors.onSurfaceVariant,
-                    // iOS outlines the field and the provider buttons in the Web's control border
-                    // (gray-400) on the card fill, and draws them flat. Clerk 1.5 draws this color
-                    // at 6 to 11% whatever its own alpha, so only the ink itself stays visible.
-                    border = colors.onSurface,
-                    ring = colors.onSurface,
-                    danger = colors.error,
-                    secondaryButtonBackground = okou.tokens.card,
-                    secondaryButtonForeground = colors.onSurface,
-                    shadow = Color.Transparent,
-                ),
-            // iOS rounds the provider buttons, field and Continue at the control radius.
-            design = ClerkDesign(borderRadius = OkouRadius.control),
-            typography =
-                ClerkTypography(
-                    displaySmall = type.displaySmall,
-                    headlineLarge = type.headlineLarge,
-                    headlineMedium = type.headlineMedium,
-                    headlineSmall = type.headlineSmall,
-                    titleMedium = type.titleMedium,
-                    titleSmall = type.titleSmall,
-                    bodyLarge = type.bodyLarge,
-                    bodyMedium = type.bodyMedium,
-                    bodySmall = type.bodySmall,
-                    labelMedium = type.labelMedium,
-                    labelSmall = type.labelSmall,
-                ),
-        )
     val shortWindow = isShortWindowHeight(currentWindowSizeDp().height)
-    BackHandler(onBack = close)
+    LiveDestinationBackHandler(onBack = close)
     Box(
-        Modifier.fillMaxSize().pageGround(colors.background).pageBottomInset(),
+        Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background).pageBottomInset(),
         contentAlignment = Alignment.TopCenter,
     ) {
         // Clerk 1.5 leaves 18dp on each side of its form; the rest of the inset is ours.
@@ -692,7 +634,7 @@ private fun ClerkAuthentication(email: String, close: () -> Unit) {
                 .padding(horizontal = EntryPageInset - 18.dp),
         ) {
             AuthView(
-                clerkTheme = theme,
+                clerkTheme = okouClerkTheme(),
                 logo = { OkouWordmark(width = 76.dp) },
                 initialIdentifier = email,
                 isDismissible = true,

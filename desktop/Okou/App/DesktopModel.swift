@@ -5,12 +5,6 @@ import Darwin
 import IOKit.pwr_mgt
 import OkouCore
 
-enum WindowMode: Int, CaseIterable {
-  case status = 0
-  case logs = 1
-  case settings = 2
-}
-
 struct DesktopConfiguration: Decodable {
   let platformUrl: URL
   let clerkPublishableKey: String
@@ -48,7 +42,7 @@ final class DesktopModel: ObservableObject {
   var connectionNotice: String? {
     guard let state = sessionCoordinator?.state, state.retryingConnection, state.error == error
     else { return nil }
-    return "Can’t reach Okou. Check your network connection. Retrying automatically…"
+    return String(localized: "Can’t reach Okou. Check your network connection. Retrying automatically…")
   }
   @Published var signedIn = false
   @Published var email = ""
@@ -56,6 +50,7 @@ final class DesktopModel: ObservableObject {
   @Published var organization: String?
   @Published var organizations: [(id: String, name: String)] = []
   @Published var showWorkspaces = false
+  @Published var signingIn = false
   @Published var permissions: JSONValue = .object([
     "accessibility": .bool(false), "screenRecording": .bool(false),
   ])
@@ -86,7 +81,9 @@ final class DesktopModel: ObservableObject {
   @Published var subscriptionSyncError: String?
   @Published var canCheckForUpdates = false
   @Published var showDiagnostics = false
-  @Published var windowMode: WindowMode = .status
+  let computers = ComputersModel()
+  @Published private(set) var computersAvailable = false
+  @Published private(set) var windowMode: WindowMode = .status
   @Published var logsSidebarWidth: CGFloat = CGFloat(LogsLayout.defaultSidebarWidth)
   @Published var logsDetailHeight: CGFloat = CGFloat(LogsLayout.defaultDetailHeight)
   @Published var logsClearedBefore: Date?
@@ -117,9 +114,22 @@ final class DesktopModel: ObservableObject {
   var permissionsReady: Bool {
     permissions["accessibility"].bool == true && permissions["screenRecording"].bool == true
   }
-  var ready: Bool {
+  private var workspaceReady: Bool {
     sessionCoordinator?.state.canAuthenticateHost == true
-      && signedIn && organization != nil && permissionsReady && !compatibility.required
+      && signedIn && organization != nil && !compatibility.required
+  }
+  var ready: Bool { workspaceReady && permissionsReady }
+  var windowModes: [WindowMode] {
+    WindowMode.visible(computersAvailable: computersAvailable)
+  }
+  func canShow(_ mode: WindowMode) -> Bool {
+    guard !preparing, workspaceReady else { return false }
+    switch mode {
+    case .status: return permissionsReady || computersAvailable
+    // Viewing another computer does not require permission to capture this Mac.
+    case .computers: return computersAvailable
+    case .logs, .settings: return permissionsReady
+    }
   }
   var online: Bool { ["online", "connecting", "stopping"].contains(runtime.status) }
   var accessState: RemoteDeviceAccessState? { online ? runtime.accessState : nil }
@@ -131,8 +141,8 @@ final class DesktopModel: ObservableObject {
   }
   var statusLabel: String {
     [
-      "offline": "Offline", "online": "Online", "connecting": "Starting...",
-      "stopping": "Stopping...", "disabled": "Disabled",
+      "offline": "Offline", "online": String(localized: "Online"), "connecting": String(localized: "Connecting…"),
+      "stopping": String(localized: "Disconnecting…"), "disabled": "Disabled",
       "error": "Error",
     ][runtime.status] ?? runtime.status
   }
@@ -162,7 +172,15 @@ final class DesktopModel: ObservableObject {
       helpersDirectory: Self.helpersDirectoryURL, apiURL: configuration.apiURL,
       appVersion: version)
     chromeNode = node
-    api = APIClient(baseURL: configuration.apiURL, version: version)
+    var previewCredential: String?
+    if Bundle.main.bundleIdentifier == "ai.okou.desktop.dev",
+      configuration.clerkPublishableKey.hasPrefix("pk_test_")
+    {
+      previewCredential = ProcessInfo.processInfo.environment["OKOU_PREVIEW_API_BYPASS"]
+      unsetenv("OKOU_PREVIEW_API_BYPASS")
+    }
+    api = APIClient(
+      baseURL: configuration.apiURL, version: version, previewCredential: previewCredential)
     let installationId = try preferences.installationId
     let remoteUpdate: (@MainActor @Sendable () -> Void)?
     if Bundle.main.object(forInfoDictionaryKey: "OkouUpdatesEnabled") as? Bool == true {
@@ -209,6 +227,12 @@ final class DesktopModel: ObservableObject {
       onChange: { [weak self] state in
         guard let self else { return }
         let identityChanged = self.lastSessionIdentity != state.identity
+        let lostComputers = self.computersAvailable && !state.computersAvailable
+        self.computersAvailable = state.computersAvailable
+        if identityChanged || lostComputers || !state.canAuthenticateHost {
+          self.computers.reset()
+          if self.windowMode == .computers { self.windowMode = .status }
+        }
         self.lastSessionIdentity = state.identity
         self.preparing = !self.startupComplete || state.preparing
         self.signedIn = state.signedIn
@@ -257,7 +281,9 @@ final class DesktopModel: ObservableObject {
     // namespace; changing it every launch would discard their own sessions.
     Clerk.configure(
       publishableKey: configuration.clerkPublishableKey,
-      options: .init(keychainConfig: .init(service: authKeychainService)))
+      options: .init(
+        keychainConfig: .init(
+          service: authKeychainService, prefersDataProtectionForDeviceToken: true)))
   }
   func start() {
     applyKeepAwake()
@@ -321,6 +347,7 @@ final class DesktopModel: ObservableObject {
   }
   private func beginRequiredUpgrade() {
     guard compatibility.required else { return }
+    computers.reset()
     if drainTask == nil { drainTask = Task { await host.stop() } }
     upgradePhase = .checking
     showWorkspaces = false
@@ -360,6 +387,23 @@ final class DesktopModel: ObservableObject {
   }
   private func sessionToken(forceRefresh: Bool) async throws -> String {
     try await sessionCoordinator.token(forceRefresh: forceRefresh)
+  }
+  var computerClient: ComputerClient? {
+    guard canShow(.computers), let identity = lastSessionIdentity else { return nil }
+    return ComputerClient(
+      api: api, version: version, helper: Self.helpersDirectoryURL.appendingPathComponent("okou-node"),
+      token: { [weak self] refresh in
+        guard let self, self.lastSessionIdentity == identity, self.canShow(.computers) else {
+          throw CancellationError()
+        }
+        let token = try await self.sessionToken(forceRefresh: refresh)
+        try Task.checkCancellation()
+        guard self.lastSessionIdentity == identity, self.canShow(.computers) else {
+          throw CancellationError()
+        }
+        return token
+      },
+      reverify: { try await ClerkSessionSource.reverifyAccess(for: identity) })
   }
   func synchronizeSession() async {
     guard sessionStarted else { return }
@@ -408,15 +452,22 @@ final class DesktopModel: ObservableObject {
   }
   func signIn() {
     perform {
+      self.signingIn = true
+      defer { self.signingIn = false }
       self.sessionCoordinator.setOnlineIntent(true)
       try await self.sessionCoordinator.transition {
         _ = try await Clerk.shared.auth.startHostedAuth()
       }
-      if self.organization == nil && self.signedIn { await self.selectWorkspace() }
-      if self.ready { Task { await self.startHostIfSupported() } }
+      if self.organizationID == nil && self.signedIn {
+        self.loadWorkspaces()
+        if self.organizations.count == 1, let only = self.organizations.first {
+          try await self.activateWorkspace(only.id)
+        } else { self.showWorkspaces = true }
+      }
     }
   }
   func signOut() {
+    computers.reset()
     perform {
       self.showWorkspaces = false
       self.organizations = []
@@ -430,30 +481,31 @@ final class DesktopModel: ObservableObject {
     }
   }
   func switchWorkspace() {
+    computers.reset()
     perform {
       self.sessionCoordinator.setOnlineIntent(false)
       await self.host.stop()
-      await self.selectWorkspace()
+      self.loadWorkspaces()
+      self.showWorkspaces = true
     }
   }
-  private func selectWorkspace() async {
+  private func loadWorkspaces() {
     organizations = (Clerk.shared.user?.organizationMemberships ?? []).map {
       ($0.organization.id, $0.organization.name)
     }
-    showWorkspaces = true
   }
   func chooseWorkspace(_ id: String) {
-    perform {
-      guard let session = Clerk.shared.session?.id else {
-        throw DesktopFailure("unauthenticated", "Sign in before selecting a workspace")
-      }
-      self.sessionCoordinator.setOnlineIntent(true)
-      try await self.sessionCoordinator.transition {
-        try await Clerk.shared.auth.setActive(sessionId: session, organizationId: id)
-      }
-      self.showWorkspaces = false
-      if self.ready { Task { await self.startHostIfSupported() } }
+    perform { try await self.activateWorkspace(id) }
+  }
+  private func activateWorkspace(_ id: String) async throws {
+    guard let session = Clerk.shared.session?.id else {
+      throw DesktopFailure("unauthenticated", "Sign in before selecting a workspace")
     }
+    sessionCoordinator.setOnlineIntent(true)
+    try await sessionCoordinator.transition {
+      try await Clerk.shared.auth.setActive(sessionId: session, organizationId: id)
+    }
+    showWorkspaces = false
   }
   func goOnline() {
     perform {
@@ -487,6 +539,8 @@ final class DesktopModel: ObservableObject {
     await host.updatePermissions(value)
     didChange?()
     if wasReady && !permissionsReady {
+      if windowMode == .logs || windowMode == .settings { setWindowMode(.status) }
+      computers.reset()
       await host.stop()
     } else if permissionsReady && !preparing && !busy {
       Task { await startHostIfSupported() }
@@ -640,7 +694,7 @@ final class DesktopModel: ObservableObject {
     }
   }
   func setWindowMode(_ mode: WindowMode) {
-    guard windowMode != mode else { return }
+    guard windowMode != mode, mode == .status || canShow(mode) else { return }
     windowMode = mode
     if mode == .logs { remoteActivityWatcher.refresh() }
     didChange?()
@@ -695,6 +749,7 @@ final class DesktopModel: ObservableObject {
     }
   }
   func shutdown() async {
+    computers.reset()
     sessionCoordinator.setOnlineIntent(false)
     compatibilityTask?.cancel()
     authTask?.cancel()

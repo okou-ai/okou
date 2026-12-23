@@ -181,6 +181,9 @@ if args[2]=='-c':
   if failure == 'reset-always' or (
    (failure == 'reset-once' or (prior_lost and host == 'metal-b')) and session_count == 1
   ):
+   if failure == 'reset-always' and session_count == 1:
+    # Model SIGTERM missing the idle wait. EOF must still free the lock for the retry.
+    command = ['env', '--block-signal=TERM', *command]
    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
     def readiness_timeout(_signum, _frame):
      touch(os.path.join(root, 'worker-ready-timeout'))

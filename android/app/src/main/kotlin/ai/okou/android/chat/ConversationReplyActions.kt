@@ -199,6 +199,7 @@ internal fun resolveTurnActions(
 @Composable
 internal fun ConversationReplyActions(
     actions: ResolvedTurnActions,
+    optionsText: () -> OptionsText? = { null },
     artifacts: ChatArtifactActions? = null,
     onCopyFeedback: (CopyFeedbackNotice) -> Unit = {},
     canInvoke: () -> Boolean = { true },
@@ -210,6 +211,7 @@ internal fun ConversationReplyActions(
     usageOpened: Boolean = false,
     active: Boolean = true,
     topGap: Dp = ReplyActionTopGap,
+    htmlPreviewEnabled: Boolean = false,
 ) {
     val debugRun = actions.activeDebugRunId
     val copy = actions.activeCopyReply
@@ -298,7 +300,23 @@ internal fun ConversationReplyActions(
                     canInvoke,
                 ) {
                     copyJob.launch(scope) {
-                        val text = copy.copyText(imageLabel, artifacts, timeFormat)
+                        val text =
+                            copy.copyText(
+                                imageLabel,
+                                artifacts,
+                                timeFormat,
+                                optionsText(),
+                                htmlPreviewEnabled,
+                            )
+                        if (text.isEmpty()) {
+                            currentOnCopyFeedback(
+                                CopyFeedbackNotice(
+                                    R.string.conversation_reply_copy_failed,
+                                    isError = true,
+                                ),
+                            )
+                            return@launch
+                        }
                         val notice =
                             clipboard.copyPlainTextWithFeedback(
                                 text,
@@ -350,7 +368,7 @@ internal fun ConversationReplyActions(
             val usageTextStyle =
                 MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
             if (credits != null) {
-                val label = stringResource(R.string.conversation_credit_usage)
+                val label = stringResource(UiR.string.okou_credit_usage)
                 val total = formatRunCredits(credits)
                 TextButton(
                     onClick = {
@@ -491,21 +509,35 @@ internal suspend fun List<HistoryMessage>.copyText(
     imageLabel: String,
     artifacts: ChatArtifactActions?,
     timeFormat: MarkdownTimeFormat?,
+    optionsText: OptionsText? = null,
+    htmlPreviewEnabled: Boolean = false,
 ): String =
     withCurrentCopyImages(artifacts) { authorized ->
-        flatMap { it.blocks }
-            .filter {
-                it.kind == HistoryBlockKind.Text || it.kind == HistoryBlockKind.WorkflowRecap
+        flatMap { message ->
+                message.blocks.mapIndexedNotNull { index, block ->
+                    when (block.kind) {
+                        HistoryBlockKind.WorkflowRecap -> block.text
+                        HistoryBlockKind.Text ->
+                            conversationMarkdownForCopy(
+                                    block.text,
+                                    imageLabel,
+                                    authorized,
+                                    timeFormat?.takeIf { block.text.mayContainMarkdownTime() },
+                                    messageKey = optionsText?.let { "${message.id}/$index" },
+                                    optionsText =
+                                        optionsText.takeIf {
+                                            message.role == HistoryRole.Assistant
+                                        },
+                                    streaming = message.streaming,
+                                    htmlPreviewEnabled =
+                                        htmlPreviewEnabled && message.role == HistoryRole.Assistant,
+                                )
+                                .takeIf { it.isNotEmpty() }
+                        else -> null
+                    }
+                }
             }
-            .joinToString("\n\n") { block ->
-                if (block.kind == HistoryBlockKind.WorkflowRecap) return@joinToString block.text
-                conversationMarkdownForCopy(
-                    block.text,
-                    imageLabel,
-                    authorized,
-                    timeFormat?.takeIf { block.text.mayContainMarkdownTime() },
-                )
-            }
+            .joinToString("\n\n")
     }
 
 internal suspend fun <T> withCurrentCopyImages(

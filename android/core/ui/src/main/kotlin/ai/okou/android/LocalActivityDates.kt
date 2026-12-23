@@ -192,9 +192,26 @@ fun formatClockTime(
     zone: TimeZone = TimeZone.getDefault(),
 ): String {
     val skeleton = if (DateFormat.is24HourFormat(context)) "Hm" else "hm"
-    return SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
+    return formatLocalDateTime(locale, epochMillis, zone, skeleton)
+}
+
+private fun formatLocalDateTime(
+    locale: Locale,
+    epochMillis: Long,
+    zone: TimeZone,
+    skeleton: String,
+): String =
+    SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
         .apply { timeZone = zone }
         .format(Date(epochMillis))
+
+@Composable
+fun rememberShortDate(epochMillis: Long): String {
+    val locale = LocalConfiguration.current.locales[0]
+    val revision = rememberSystemTimeFormatRevision()
+    return remember(locale, epochMillis, revision) {
+        formatLocalDateTime(locale, epochMillis, TimeZone.getDefault(), "yMMMd")
+    }
 }
 
 fun formatShortDateTime(
@@ -202,23 +219,30 @@ fun formatShortDateTime(
     locale: Locale,
     epochMillis: Long,
     zone: TimeZone = TimeZone.getDefault(),
+    includeYear: Boolean = true,
 ): String {
-    val skeleton = if (DateFormat.is24HourFormat(context)) "yMMMdHm" else "yMMMdhm"
-    return SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
-        .apply { timeZone = zone }
-        .format(Date(epochMillis))
+    val date = if (includeYear) "yMMMd" else "MMMd"
+    val time = if (DateFormat.is24HourFormat(context)) "Hm" else "hm"
+    return formatLocalDateTime(locale, epochMillis, zone, date + time)
 }
 
 @Composable
 fun rememberShortDateTime(
     epochMillis: Long,
     zone: TimeZone? = null,
+    includeYear: Boolean = true,
 ): String {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val revision = rememberSystemTimeFormatRevision()
-    return remember(context, locale, epochMillis, zone, revision) {
-        formatShortDateTime(context, locale, epochMillis, zone ?: TimeZone.getDefault())
+    return remember(context, locale, epochMillis, zone, revision, includeYear) {
+        formatShortDateTime(
+            context,
+            locale,
+            epochMillis,
+            zone ?: TimeZone.getDefault(),
+            includeYear,
+        )
     }
 }
 

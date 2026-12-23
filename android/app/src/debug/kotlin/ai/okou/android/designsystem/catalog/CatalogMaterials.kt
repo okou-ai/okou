@@ -20,9 +20,7 @@ import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.foryou.forYouBodyGround
 import ai.okou.android.foryou.rememberForYouScene
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,10 +32,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,14 +53,14 @@ import androidx.compose.ui.text.font.FontWeight
 
 /**
  * iOS `OkouCatalogMaterialsPage` section for section: Card surface, Floating panel, Glass and
- * Sheets. Android is flat: no shadows anywhere, so the floating panel keeps only the card's
- * hairline edge, and each iOS glass control is an opaque light surface inside a 1 dp edge.
+ * Sheets. Android is flat: no shadows anywhere, so the floating panel and each iOS glass control
+ * are opaque tonal surfaces with no edge.
  */
 @Composable
 internal fun CatalogMaterials() {
     var showsSheet by remember { mutableStateOf(false) }
     OkouCatalogPage(CatalogPage.Materials) {
-        OkouCatalogSection("Card surface", source = "Material 3 · OutlinedCard") {
+        OkouCatalogSection("Card surface", source = "Material 3 · Card") {
             CardSurface()
         }
         OkouCatalogSection("Floating panel", source = "Okou") {
@@ -84,15 +82,14 @@ internal fun CatalogMaterials() {
     }
 }
 
-/** The card every in-flow surface uses: `card` at 20 dp corners with a hairline `border`. */
+/** The card every in-flow surface uses: the tonal `cardFill` at 20 dp corners. */
 @Composable
 private fun CardSurface() {
     val tokens = LocalOkouColors.current.tokens
-    OutlinedCard(
+    Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(OkouRadius.card),
-        colors = CardDefaults.outlinedCardColors(containerColor = tokens.card),
-        border = BorderStroke(OkouSpace.hairline, tokens.border),
+        colors = CardDefaults.cardColors(containerColor = LocalOkouColors.current.cardFill),
     ) {
         Column(
             Modifier.fillMaxWidth().padding(OkouSpace.lg),
@@ -120,7 +117,7 @@ private fun CardSurface() {
 
 /**
  * The slash workflows and @mentions panel over the transcript: on iOS the card lifted by a soft
- * shadow; on Android the same card, flat, its hairline edge separating it from the text beneath.
+ * shadow; on Android the same card, flat, its tonal fill separating it from the text beneath.
  */
 @Composable
 private fun FloatingPanel() {
@@ -128,8 +125,7 @@ private fun FloatingPanel() {
     val shape = RoundedCornerShape(OkouRadius.card)
     Column(
         Modifier.fillMaxWidth()
-            .background(tokens.card, shape)
-            .border(OkouSpace.hairline, tokens.border, shape)
+            .background(LocalOkouColors.current.floatingControl, shape)
             .padding(bottom = OkouSpace.sm),
     ) {
         Text(

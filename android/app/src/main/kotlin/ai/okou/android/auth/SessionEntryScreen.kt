@@ -8,6 +8,7 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.OkouProviderButton
 import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
 import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyStateMark
@@ -15,7 +16,6 @@ import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingMark
 import ai.okou.android.designsystem.foundations.OkouAvatarSize
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.pageGround
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -87,7 +87,7 @@ internal fun SessionEntryScreen(
             choosing ->
                 if (noWorkspace) R.string.auth_no_workspace else R.string.auth_choose_workspace
             accessRemoved -> R.string.auth_access_removed
-            state.stage == SessionStage.UpdateRequired -> UpdatesR.string.updates_required
+            state.stage == SessionStage.UpdateRequired -> UiR.string.updates_required
             else -> R.string.auth_unavailable
         }
     val detail =
@@ -104,9 +104,7 @@ internal fun SessionEntryScreen(
             !state.entryReadFailed &&
             (accessRemoved || noWorkspace)
     val canSignOut =
-        !state.signingOut &&
-            state.stage != SessionStage.LoadingWorkspace &&
-            state.stage != SessionStage.UpdateRequired
+        choosing || accessRemoved || (!state.signingOut && state.stage == SessionStage.Unavailable)
     val restoredRow = activatedRow?.takeIf { target ->
         choosing &&
             target.pageGeneration == state.entryPageGeneration &&
@@ -137,7 +135,7 @@ internal fun SessionEntryScreen(
             waiting = state.signingOut || state.working,
         )
         // As iOS's workspace sign-in: one stack in which each invitation, then each workspace, is
-        // its own neutral outlined button (`OkouProviderButtonStyle`), the same shape as the
+        // its own neutral tonal button (`OkouProviderButtonStyle`), the same shape as the
         // sign-in providers. An invitation says "Join", so neither needs a group title.
         if (choosing && (hasInvitations || hasWorkspaces)) {
             Column(
@@ -170,9 +168,15 @@ internal fun SessionEntryScreen(
                 }
             }
         }
-        if (canCheckWorkspace || canSignOut || showCreateWorkspace) {
+        if (state.stage == SessionStage.InitializationFailed) {
+            SessionAction(
+                UiR.string.okou_retry,
+                retry,
+                treatment = OkouActionTreatment.Primary,
+            )
+        } else if (canCheckWorkspace || canSignOut || showCreateWorkspace) {
             // As iOS sign-in: one full-width stack, the filled amber button only for the
-            // commit (creating a workspace) and neutral outlined buttons for the rest.
+            // commit (creating a workspace) and neutral tonal buttons for the rest.
             Column(
                 Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
@@ -377,7 +381,7 @@ private fun SessionEntryProgress() {
 
 /**
  * A full-width entry action, Material's button at iOS `OkouButtonStyle`'s large height (`52 dp`):
- * neutral outlined unless it is the page's one commit.
+ * neutral tonal unless it is the page's one commit.
  */
 @Composable
 private fun SessionAction(

@@ -4,36 +4,8 @@ import {
 } from "@okouai/api-contracts/contracts/user-preferences";
 import { mockApi } from "../msw-contract.ts";
 
-let mockPreferences: UserPreferencesResponse = {
-  timezone: null,
-  locale: null,
-  supportedLocales: [
-    "en-US",
-    "pt-BR",
-    "ja-JP",
-    "ko-KR",
-    "id-ID",
-    "de-DE",
-    "es-ES",
-    "it-IT",
-    "fr-FR",
-    "hi-IN",
-    "zh-Hans",
-    "zh-Hant",
-  ],
-  sendMode: "enter",
-  cloudBrowserEnabledByDefault: true,
-  chatResourcesEnabledByDefault: false,
-  forYouCoverId: null,
-  theme: "system",
-  colorTheme: null,
-  presentationFormat: null,
-  captureNetworkBodiesRemaining: 0,
-  memoryInitialized: true,
-};
-
-export function resetMockUserPreferences(): void {
-  mockPreferences = {
+function defaultPreferences(): UserPreferencesResponse {
+  return {
     timezone: null,
     locale: null,
     supportedLocales: [
@@ -57,9 +29,16 @@ export function resetMockUserPreferences(): void {
     theme: "system",
     colorTheme: null,
     presentationFormat: null,
+    debugRunUntil: null,
     captureNetworkBodiesRemaining: 0,
     memoryInitialized: true,
   };
+}
+
+let mockPreferences = defaultPreferences();
+
+export function resetMockUserPreferences(): void {
+  mockPreferences = defaultPreferences();
 }
 
 export function setMockUserPreferences(

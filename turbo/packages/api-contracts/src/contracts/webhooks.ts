@@ -440,6 +440,7 @@ export const webhookFirewallAuthContract = c.router({
       // Set by mitm from billableFirewalls. Server uses this only to bound
       // auth cache lifetime by the current credit authorization lease.
       firewallBillable: boolean().optional(),
+      dataRouterReceipts: literal(true).optional(),
       forceRefresh: boolean().optional(),
       networkAdmission: literal(true).optional(),
       networkRequest: customConnectorNetworkRequestSchema.optional(),
@@ -555,10 +556,12 @@ export const webhookHeartbeatContract = c.router({
     headers: authHeadersSchema,
     body: object({
       runId: string().min(1, "runId is required"),
+      checkSubscriptionUsage: boolean().optional(),
     }),
     responses: {
       200: object({
         ok: boolean(),
+        fetchSubscriptionUsage: boolean().optional(),
       }),
       400: apiErrorSchema,
       401: apiErrorSchema,
@@ -696,9 +699,10 @@ export type WebhookStoragesCommitContract =
 /**
  * Webhook usage event contract for /api/webhooks/run/usage-event
  *
- * Receives billing usage records from the sandbox for persistence in the
- * `usage_event` ledger. Reporters send `{ runId, events }` batches, and the
- * API prices their quantities from the server-side pricing table.
+ * The server prices sandbox `{ runId, events }` batches from its pricing table.
+ * Only signed supplier receipts carry pre-priced credits. A sandbox forwarding
+ * a receipt also supplies its runId. Direct supplier delivery uses the stored
+ * billing reference to identify the owner.
  */
 const webhookUsageEventItemSchema = object({
   idempotencyKey: uuid(),
@@ -709,44 +713,52 @@ const webhookUsageEventItemSchema = object({
   quantity: number().int().min(0).max(Number.MAX_SAFE_INTEGER),
 }).strict();
 
+const webhookUsageBatchSchema = object({
+  runId: string().min(1, "runId is required"),
+  events: array(union([webhookUsageEventItemSchema, xResourceUsageEventSchema]))
+    .min(1)
+    .max(100),
+})
+  .strict()
+  .superRefine((body, ctx) => {
+    let resourceCount = 0;
+    let hasResourceObservation = false;
+    for (const event of body.events) {
+      if ("protocol" in event) {
+        hasResourceObservation = true;
+        resourceCount += event.resources.length;
+      }
+    }
+    if (resourceCount > X_RESOURCE_USAGE_MAX_IDS) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["events"],
+        message: "At most 1000 resource identities are allowed per batch",
+      });
+    }
+    if (hasResourceObservation && !uuid().safeParse(body.runId).success) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["runId"],
+        message: "Resource observations require a UUID run ID",
+      });
+    }
+  });
+export type WebhookUsageBatch = zInfer<typeof webhookUsageBatchSchema>;
+
 export const webhookUsageEventContract = c.router({
   send: {
     method: "POST",
     path: "/api/webhooks/run/usage-event",
     headers: authHeadersSchema,
-    body: object({
-      runId: string().min(1, "runId is required"),
-      events: array(
-        union([webhookUsageEventItemSchema, xResourceUsageEventSchema]),
-      )
-        .min(1)
-        .max(100),
-    })
-      .strict()
-      .superRefine((body, ctx) => {
-        let resourceCount = 0;
-        let hasResourceObservation = false;
-        for (const event of body.events) {
-          if ("protocol" in event) {
-            hasResourceObservation = true;
-            resourceCount += event.resources.length;
-          }
-        }
-        if (resourceCount > X_RESOURCE_USAGE_MAX_IDS) {
-          ctx.addIssue({
-            code: "custom",
-            path: ["events"],
-            message: "At most 1000 resource identities are allowed per batch",
-          });
-        }
-        if (hasResourceObservation && !uuid().safeParse(body.runId).success) {
-          ctx.addIssue({
-            code: "custom",
-            path: ["runId"],
-            message: "Resource observations require a UUID run ID",
-          });
-        }
+    body: union([
+      // Only an authenticated supplier receipt may carry a pre-priced charge.
+      strictObject({
+        dataRouterReceipt: string().min(1).max(256),
+        runId: uuid().optional(),
       }),
+      webhookUsageBatchSchema,
+    ]),
     responses: {
       200: object({
         success: boolean(),
@@ -796,6 +808,7 @@ const webhookSubscriptionUsageBodySchema = object({
   endpoint: zEnum([
     "claude_code_usage",
     "codex_usage",
+    "codex_reset_credits",
     "antigravity_load_code_assist",
     "antigravity_quota_summary",
   ]),
@@ -822,7 +835,9 @@ export const webhookSubscriptionUsageContract = c.router({
   publish: {
     method: "POST",
     path: "/api/webhooks/subscription-usage",
-    headers: authHeadersSchema,
+    headers: authHeadersSchema.extend({
+      "x-upstream-retry-after": string().max(128).optional(),
+    }),
     body: webhookSubscriptionUsageBodySchema,
     responses: {
       200: webhookSubscriptionUsageResponseSchema,

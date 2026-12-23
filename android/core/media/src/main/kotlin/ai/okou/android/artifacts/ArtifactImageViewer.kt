@@ -563,7 +563,7 @@ fun ImageViewerToolbar(
         } else if (onOpenInBrowser != null) {
             ImageViewerButton(
                 UiR.drawable.okou_ic_open_in_new,
-                R.string.artifact_open_website,
+                UiR.string.okou_action_open_in_browser,
                 onOpenInBrowser,
                 modifier = Modifier.focusRequester(barActionFocus),
                 tint = colors.onSurfaceVariant,
@@ -583,7 +583,7 @@ fun ImageViewerToolbar(
                 if (onOpenInBrowser != null && !browserInBar)
                     add(
                         WorkspaceMenuItem(
-                            stringResource(R.string.artifact_open_website),
+                            stringResource(UiR.string.okou_action_open_in_browser),
                             UiR.drawable.okou_ic_open_in_new,
                             onClick = onOpenInBrowser,
                         ),

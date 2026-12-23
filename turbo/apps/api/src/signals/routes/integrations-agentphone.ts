@@ -1,4 +1,5 @@
-import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
+import { requestIO } from "../context/request-io";
+import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   linkAgentPhoneIdentity$,
@@ -48,7 +49,6 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
 import { request$ } from "../context/hono";
-import { waitUntil } from "../context/wait-until";
 import { db$, writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -64,8 +64,8 @@ import {
   isAgentPhoneChannel,
   isValidAgentPhoneHandle,
   normalizeAgentPhoneHandle,
-  publishAgentPhoneUserChanged,
-  publishAgentPhoneUserLinked,
+  publishAgentPhoneUserChanged$,
+  publishAgentPhoneUserLinked$,
   sendAgentPhoneText$,
   storeInboundAgentPhoneMessage$,
   verifyAgentPhoneConnectSignature,
@@ -82,7 +82,7 @@ import {
   type AgentPhoneUserLink,
 } from "../services/agentphone-shared.service";
 import { isWhatsappSupportedHandle } from "../services/whatsapp-config";
-import { safeJsonParse, settle, tapError } from "../utils";
+import { bestEffort, safeJsonParse, settle, tapError } from "../utils";
 import { integrationsAgentPhoneGroupRoutes } from "./integrations-agentphone-groups";
 
 interface AgentPhoneConfig {
@@ -105,7 +105,7 @@ const agentPhoneAuthOptions = {
 } as const;
 const agentPhoneGroupHistoryAuthOptions = {
   ...agentPhoneAuthOptions,
-  requiredCapability: "phone:read",
+  agentAccess: true,
 } as const;
 
 const VERIFICATION_SEND_COOLDOWN_MS = 60_000;
@@ -623,7 +623,7 @@ const unlink$ = command(async ({ get, set }, signal: AbortSignal) => {
     return notFound("No linked phone number");
   }
 
-  await publishAgentPhoneUserChanged(auth);
+  await set(publishAgentPhoneUserChanged$, auth);
   signal.throwIfAborted();
 
   return { status: 204 as const, body: undefined };
@@ -696,11 +696,15 @@ const connectAgentPhone$ = command(
     }
 
     if (result.getStartedTaskEventId) {
-      waitUntil(
-        set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
+      requestIO().join(
+        set(
+          publishGetStartedTaskRefresh$,
+          result.getStartedTaskEventId,
+          signal,
+        ),
       );
     }
-    await publishAgentPhoneUserLinked(auth);
+    await set(publishAgentPhoneUserLinked$, auth);
     signal.throwIfAborted();
 
     await tapError(
@@ -1400,11 +1404,15 @@ const handleAgentPhoneConnectionCode$ = command(
 
     if (result.kind === "linked") {
       if (result.getStartedTaskEventId) {
-        waitUntil(
-          set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
+        requestIO().join(
+          set(
+            publishGetStartedTaskRefresh$,
+            result.getStartedTaskEventId,
+            signal,
+          ),
         );
       }
-      await publishAgentPhoneUserLinked(result);
+      await set(publishAgentPhoneUserLinked$, result);
       signal.throwIfAborted();
     }
 
@@ -1605,7 +1613,7 @@ const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
     return okText();
   }
 
-  waitUntil(
+  await bestEffort(
     tapError(
       set(handleAgentPhoneMessage$, { event, userLink, apiStartTime }, signal),
       (error) => {
@@ -1613,6 +1621,7 @@ const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
       },
     ),
   );
+  signal.throwIfAborted();
 
   return okText();
 });

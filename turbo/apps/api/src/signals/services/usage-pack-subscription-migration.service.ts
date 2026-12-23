@@ -10,6 +10,7 @@ import type {
   UsagePackMigrationStateResponse,
   UsagePackUsd,
 } from "@okouai/api-contracts/contracts/billing";
+import { requiresPaidUsagePack } from "@okouai/api-contracts/validators/billing";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import {
   usagePackAllocations,
@@ -3332,8 +3333,11 @@ const claimPreviewedMigration$ = command(
       .where(
         eq(usagePackSubscriptionMigrationSelections.migrationId, migration.id),
       );
-    // Older previews can have no paid selections. A new preview supersedes them.
-    if (selections.length === 0) {
+    // Older Pro previews can predate the paid package requirement.
+    if (
+      requiresPaidUsagePack(migration.targetTier) &&
+      selections.length === 0
+    ) {
       return { status: "paid_pack_required" };
     }
     if (!paidOwnersStillPresent(selections, ownerIds)) {

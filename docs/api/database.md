@@ -227,8 +227,10 @@ adding indexes:
 - **Avoid ad-hoc application caches and cross-surface locks.** Do not add
   in-memory or distributed caches merely to hide an unindexed or fixable query:
   cache invalidation and consistency bugs cost more than a fast indexed lookup.
-  Reserve caching for immutable hash-addressed data or explicit short-lived
-  authorization grants. Avoid complex cross-tab or distributed locking schemes
+  In-memory caches that outlive a request are not allowed at all; see
+  [No cross-request state](api-ccstate.md#no-cross-request-state). Reserve
+  database-backed copies for provider responses, immutable hash-addressed data
+  or explicit short-lived authorization grants. Avoid complex cross-tab or distributed locking schemes
   unless their benefit clearly outweighs the coordination complexity.
 
 ### Respect Serverless Connection Pools
@@ -380,14 +382,16 @@ await db.transaction(async (tx) => {
 
 Place the marker immediately above the reported method/property or SQL literal line, including on a multiline method chain. In standalone SQL, use `-- eslint-disable-next-line ...` immediately before the opening statement.
 
-The `lint-eslint` CI job runs the independent collector with inline configuration disabled. It checks:
+The `lint-db-dependencies` CI job runs the independent collector with inline configuration disabled. It checks:
 
 1. Every detected transaction has a valid, single-boundary legacy or billing exemption.
 2. A legacy ID is used once, and its file and owner match.
 3. Every retained inventory entry is still used; removing or converting a transaction requires deleting its legacy marker and inventory row.
-4. The PR inventory is a subset of the inventory read from the event's **base/main commit**, with no added IDs or modified records. Total transaction counts are not an authorization check.
+4. The PR inventory is a subset of the inventory in the tested merge's base commit, with no added IDs or modified records. Total transaction counts are not an authorization check.
 
-For initial activation only, the collector reads the supplied base/main source and verifies that registrations for each file and owner do not exceed its existing transaction boundaries. It does not trust the candidate ledger to authorize additional boundaries. Once enforcement is present on main, a missing inventory is an error; bootstrap cannot be used to restore deleted IDs. PR and merge-group checks supply their captured base SHA, and the lint checkout uses the event commit so reruns do not silently select a newer merge ref.
+For transactions, storage and `waitUntil`, CI checks out the captured event commit. A PR merge must have exactly two parents. CI verifies the second parent against the event's PR head and uses the first parent as the base because the event's PR base SHA can be stale. Merge groups use the event's merge-group base SHA.
+
+For initial activation only, the collector reads the supplied base/main source and verifies that registrations for each file and owner do not exceed its existing transaction boundaries. It does not trust the candidate ledger to authorize additional boundaries. Once enforcement is present on main, a missing inventory is an error. Bootstrap cannot be used to restore deleted IDs.
 
 After activation, the inventory is deletion-only. Do not regenerate it, add or reuse IDs, or change an entry's file or owner to make a change pass. Removing a non-billing transaction or converting a necessary billing transaction requires deleting its legacy marker and ledger row. Callback edits do not require ledger updates. Legacy entries include billing and non-billing sites: registration is not a necessity review or a declaration of correctness.
 
@@ -427,11 +431,10 @@ browser localStorage and IndexedDB are not legacy Storage entities. The shared
 signed-URL cache also serves independent artifacts and previews, and is not
 classified as a legacy entity merely because its name contains Storage.
 
-From `turbo/`, run `pnpm lint:storage <full-base-main-sha>`. The existing
-`lint-eslint` CI job runs this command against the captured PR or merge-group
-base, after fetching that exact revision. The checker reads repository source
-and Git history only; no production database or object-store credentials are
-required.
+From `turbo/`, run `pnpm lint:storage <full-base-main-sha>`. The
+`lint-db-dependencies` CI job uses the same base as the transaction check.
+The checker reads repository source and Git history only. It requires no
+production database or object-store credentials.
 
 `turbo/storage-dependency-baseline.json` records exact file/dependency reference
 counts. It covers production JavaScript/TypeScript across the repository,

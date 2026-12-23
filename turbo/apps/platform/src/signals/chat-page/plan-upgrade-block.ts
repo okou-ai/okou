@@ -5,11 +5,13 @@ import {
 import { openSettingsBillingPlansDialog$ } from "../okou-page/settings/settings-dialog.ts";
 import { PRESENTATION_PAYWALL_RUN_PARAM } from "@okouai/core/presentation-generation-instructions";
 import { uuid } from "zod";
-import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
+import {
+  parseTrustedPlatformLink,
+  type TrustedPlatformLink,
+} from "./trusted-platform-url.ts";
 
 export interface PlanUpgradeDescriptor {
   readonly href: string;
-  readonly presentationRunId?: string;
 }
 
 export interface PlanUpgradeSignals extends PlanUpgradeDescriptor {
@@ -21,9 +23,7 @@ type PlanUpgradeCardSignalsRegistry = CardSignalsRegistry<
   PlanUpgradeSignals
 >;
 
-export function parsePlanUpgradeUrl({
-  url,
-}: TrustedPlatformLink): PlanUpgradeDescriptor | null {
+function planUpgradeKind({ url }: TrustedPlatformLink) {
   if (
     url.pathname !== "/" ||
     url.searchParams.get("settings") !== "billing" ||
@@ -35,16 +35,30 @@ export function parsePlanUpgradeUrl({
   const run = uuid().safeParse(
     url.searchParams.get(PRESENTATION_PAYWALL_RUN_PARAM),
   );
-  return {
-    href: "/?settings=billing&billingView=plans",
-    ...(run.success ? { presentationRunId: run.data } : {}),
-  };
+  return run.success ? "presentation" : "general";
+}
+
+export function isPresentationUpgradeLink(href: string): boolean {
+  if (!href.includes(PRESENTATION_PAYWALL_RUN_PARAM)) {
+    return false;
+  }
+  const link = parseTrustedPlatformLink(href);
+  return link !== null && planUpgradeKind(link) === "presentation";
+}
+
+export function parsePlanUpgradeUrl(
+  link: TrustedPlatformLink,
+): PlanUpgradeDescriptor | null {
+  // Presentation limits keep the original link in the chat message.
+  return planUpgradeKind(link) === "general"
+    ? { href: "/?settings=billing&billingView=plans" }
+    : null;
 }
 
 export function createPlanUpgradeCardSignalsRegistry(): PlanUpgradeCardSignalsRegistry {
   return createCardSignalsRegistry(
     (descriptor: PlanUpgradeDescriptor) => {
-      return descriptor.presentationRunId ?? descriptor.href;
+      return descriptor.href;
     },
     (descriptor) => {
       return {

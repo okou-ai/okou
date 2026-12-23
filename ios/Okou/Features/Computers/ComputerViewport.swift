@@ -1,4 +1,5 @@
 import AVFoundation
+import SwiftUI
 import UIKit
 
 /// The display layer and hit testing use the same aspect-fit rectangle, including
@@ -7,17 +8,6 @@ struct DesktopGeometry {
   let fitted: CGRect
   let scale: CGFloat
   let anchor: CGPoint
-
-  /// Leave the picture in place if the keyboard covers only the bottom margin.
-  /// Otherwise shift it up and shrink it only when the full height no longer fits.
-  static func fit(_ size: CGSize, in bounds: CGRect, visible: CGRect) -> CGRect {
-    guard size != .zero, !bounds.isEmpty else { return .zero }
-    let full = AVMakeRect(aspectRatio: size, insideRect: bounds)
-    guard !visible.isEmpty, full.maxY > visible.maxY else { return full }
-    var fitted = AVMakeRect(aspectRatio: size, insideRect: visible)
-    fitted.origin.y = visible.maxY - fitted.height
-    return fitted
-  }
 
   var video: CGRect {
     let extra = CGSize(width: fitted.width * (scale - 1), height: fitted.height * (scale - 1))
@@ -33,61 +23,165 @@ struct DesktopGeometry {
       x: min(1, max(0, (location.x - rect.minX) / rect.width)),
       y: min(1, max(0, (location.y - rect.minY) / rect.height)))
   }
+
+  func location(of point: CGPoint) -> CGPoint {
+    let rect = video
+    return CGPoint(x: rect.minX + point.x * rect.width, y: rect.minY + point.y * rect.height)
+  }
+
+  /// A pinch or a smaller keyboard viewport can leave the old pointer offscreen.
+  /// Project it locally until the next mouse action, without sending input on zoom.
+  func visiblePointer(_ position: CGPoint, in bounds: CGRect) -> CGPoint {
+    let visible = video.intersection(bounds)
+    guard !visible.isEmpty else { return position }
+    let cursor = location(of: position)
+    func project(_ value: CGFloat, _ lower: CGFloat, _ upper: CGFloat) -> CGFloat {
+      let inset = min(OkouSpace.xxl, (upper - lower) / 2)
+      if value < lower { return lower + inset }
+      if value > upper { return upper - inset }
+      return value
+    }
+    let projected = CGPoint(
+      x: project(cursor.x, visible.minX, visible.maxX),
+      y: project(cursor.y, visible.minY, visible.maxY))
+    return projected == cursor ? position : point(projected, clamp: true) ?? position
+  }
+
+  /// Only spend the outward part of this movement on panning. A pinch close
+  /// to an edge must not make a tiny motion recenter the entire picture.
+  func following(_ position: CGPoint, delta: CGPoint, in bounds: CGRect) -> Self {
+    guard scale > 1, !bounds.isEmpty else { return self }
+    func pan(_ value: CGFloat, _ motion: CGFloat, _ lower: CGFloat, _ upper: CGFloat) -> CGFloat {
+      let inset = min(OkouSpace.xxl, (upper - lower) / 2)
+      if motion > 0 { return min(motion, max(0, value - (upper - inset))) }
+      return max(motion, min(0, value - (lower + inset)))
+    }
+    let cursor = location(of: position)
+    let dx = pan(cursor.x, delta.x, bounds.minX, bounds.maxX)
+    let dy = pan(cursor.y, delta.y, bounds.minY, bounds.maxY)
+    guard dx != 0 || dy != 0 else { return self }
+    let target = CGPoint(x: cursor.x - dx, y: cursor.y - dy)
+    return placing(position, at: target, magnification: 1)
+  }
+
+  /// Keep a picture point under the fingers, even when a second pinch starts
+  /// somewhere else on an already magnified picture. Never pan past an edge.
+  func placing(_ point: CGPoint, at location: CGPoint, magnification: CGFloat) -> Self {
+    let next = min(4, max(1, scale * magnification))
+    guard next > 1, !fitted.isEmpty else {
+      return Self(fitted: fitted, scale: 1, anchor: .zero)
+    }
+    let x = (location.x - fitted.minX) / fitted.width
+    let y = (location.y - fitted.minY) / fitted.height
+    let offset = CGPoint(
+      x: min(1, max(0, (next * point.x - x) / (next - 1))),
+      y: min(1, max(0, (next * point.y - y) / (next - 1))))
+    return Self(fitted: fitted, scale: next, anchor: offset)
+  }
 }
 
-@MainActor
-final class ComputerViewport: UIView {
-  let layerForVideo = AVSampleBufferDisplayLayer()
-  weak var input: ComputerDesktopInput?
-  private weak var stream: ComputerStream?
-  private let unobscured = UILayoutGuide()
-  private var dimensions = CGSize.zero
-  private var latest: ComputerVideoDecoder.Picture?
-  private var waiting = false
-  private var scale: CGFloat = 1
-  private var anchor = CGPoint(x: 0.5, y: 0.5)
-  private var dragging = false
-  private var scrolling = false
+/// UIKit can start a two-finger pan before the fingers spread. Keep that
+/// initial motion local until we know which gesture owns the contacts.
+enum DesktopTwoFingerGesture {
+  case idle
+  case pendingScroll(CGPoint)
+  case scrolling
+  case pinching(CGPoint)
 
-  init(stream: ComputerStream) {
-    self.stream = stream
-    super.init(frame: .zero)
+  private static let scrollThreshold: CGFloat = 20
+
+  struct Scroll {
+    let start: CGPoint?
+    let delta: CGPoint
+  }
+
+  mutating func pinch(
+    _ phase: UIGestureRecognizer.State, at location: CGPoint, scale: CGFloat,
+    in picture: DesktopGeometry
+  ) -> DesktopGeometry? {
+    if case .scrolling = self { return nil }
+    if phase == .began, let focus = picture.point(location, clamp: true) {
+      self = .pinching(focus)
+    }
+    guard case .pinching(let focus) = self else { return nil }
+    guard phase == .began || phase == .changed else {
+      self = .idle
+      return nil
+    }
+    return picture.placing(focus, at: location, magnification: scale)
+  }
+
+  mutating func scroll(
+    _ phase: UIGestureRecognizer.State, at location: CGPoint, translation: CGPoint
+  ) -> Scroll? {
+    if case .pinching = self { return nil }
+    if phase == .began {
+      self = .pendingScroll(CGPoint(x: location.x - translation.x, y: location.y - translation.y))
+    }
+    defer {
+      if phase != .began && phase != .changed { self = .idle }
+    }
+    guard phase == .began || phase == .changed || phase == .ended, translation != .zero
+    else { return nil }
+    if case .pendingScroll(let start) = self {
+      // Allow a little drift beyond UIKit's pan threshold. A short scroll
+      // still delivers its full accumulated translation on lift.
+      guard hypot(translation.x, translation.y) >= Self.scrollThreshold || phase == .ended
+      else { return nil }
+      self = .scrolling
+      return Scroll(start: start, delta: translation)
+    }
+    guard case .scrolling = self else { return nil }
+    return Scroll(start: nil, delta: translation)
+  }
+}
+
+/// Send the first click immediately. UIKit already decides whether the next
+/// contact is a double tap, even when the finger lands a few points away.
+private final class DesktopTap: UITapGestureRecognizer {
+  private(set) var repeated = false
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    repeated = touches.first?.tapCount == 2
+    super.touchesBegan(touches, with: event)
+  }
+}
+
+/// Let the keyboard resize a real view. Changing a layout guide alone can
+/// leave the video at its previous size until the next touch or rotation.
+final class DesktopCanvas: UIView {
+  let video = AVSampleBufferDisplayLayer()
+  private let ring = CALayer()
+  var pointer: CGPoint? { didSet { setNeedsLayout() } }
+  var dimensions = CGSize.zero { didSet { setNeedsLayout() } }
+  var scale: CGFloat = 1 { didSet { setNeedsLayout() } }
+  var anchor = CGPoint(x: 0.5, y: 0.5) { didSet { setNeedsLayout() } }
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    video.videoGravity = .resizeAspect
+    layer.addSublayer(video)
     clipsToBounds = true
-    // Only constrain a guide. Constraining the PiP source itself can zero
-    // its size when the original presentation is dismissed.
-    addLayoutGuide(unobscured)
-    keyboardLayoutGuide.usesBottomSafeArea = false
-    NSLayoutConstraint.activate([
-      unobscured.topAnchor.constraint(equalTo: topAnchor),
-      unobscured.leadingAnchor.constraint(equalTo: leadingAnchor),
-      unobscured.trailingAnchor.constraint(equalTo: trailingAnchor),
-      unobscured.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
-    ])
-    layerForVideo.videoGravity = .resizeAspect
-    layer.addSublayer(layerForVideo)
-    addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
-    let drag = UIPanGestureRecognizer(target: self, action: #selector(dragPointer))
-    drag.maximumNumberOfTouches = 1
-    addGestureRecognizer(drag)
-    let hold = UILongPressGestureRecognizer(target: self, action: #selector(dragPointer))
-    hold.numberOfTouchesRequired = 1
-    addGestureRecognizer(hold)
-    addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch)))
-    let wheel = UIPanGestureRecognizer(target: self, action: #selector(scroll))
-    wheel.minimumNumberOfTouches = 2
-    wheel.maximumNumberOfTouches = 2
-    addGestureRecognizer(wheel)
+    // The video already contains the host cursor. Outline the local click target.
+    ring.bounds.size = CGSize(width: OkouSpace.xxl, height: OkouSpace.xxl)
+    ring.cornerRadius = ring.bounds.width / 2
+    ring.borderWidth = OkouSpace.two
+    ring.borderColor = UIColor(OkouMediaColor.foreground).cgColor
+    ring.shadowColor = UIColor(OkouMediaColor.scrim).cgColor
+    ring.shadowOpacity = 1
+    ring.shadowRadius = OkouSpace.one
+    ring.shadowOffset = .zero
+    layer.addSublayer(ring)
   }
 
   required init?(coder: NSCoder) { nil }
 
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    if window != nil { stream?.start(self) }
-  }
-
-  private var geometry: DesktopGeometry {
-    let rect = DesktopGeometry.fit(dimensions, in: bounds, visible: unobscured.layoutFrame)
+  var geometry: DesktopGeometry {
+    // The canvas already ends at the keyboard's shortcut bar.
+    let rect: CGRect =
+      dimensions == .zero || bounds.isEmpty
+      ? .zero : AVMakeRect(aspectRatio: dimensions, insideRect: bounds)
     return DesktopGeometry(fitted: rect, scale: scale, anchor: anchor)
   }
 
@@ -97,18 +191,101 @@ final class ComputerViewport: UIView {
     guard !bounds.isEmpty else { return }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    layerForVideo.frame = geometry.video
+    let picture = geometry
+    video.frame = picture.video
+    ring.isHidden = pointer == nil || picture.video.isEmpty
+    if let pointer {
+      ring.position = picture.location(of: picture.visiblePointer(pointer, in: bounds))
+    }
     CATransaction.commit()
+  }
+}
+
+@MainActor
+final class ComputerViewport: UIView, UIGestureRecognizerDelegate {
+  private let canvas = DesktopCanvas(frame: .zero)
+  private lazy var restingEdge = canvas.bottomAnchor.constraint(equalTo: bottomAnchor)
+  var layerForVideo: AVSampleBufferDisplayLayer { canvas.video }
+  weak var input: ComputerDesktopInput? {
+    didSet { canvas.pointer = trackpad ? input?.position : nil }
+  }
+  private weak var stream: ComputerStream?
+  private var latest: ComputerVideoDecoder.Picture?
+  private var waiting = false
+  private var dragging = false
+  private var trackpad = false
+  private var lastDragLocation: CGPoint?
+  private var twoFinger = DesktopTwoFingerGesture.idle
+
+  init(stream: ComputerStream) {
+    self.stream = stream
+    super.init(frame: .zero)
+    clipsToBounds = true
+    canvas.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(canvas)
+    keyboardLayoutGuide.usesBottomSafeArea = false
+    let keyboardEdge = canvas.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
+    keyboardEdge.priority = .defaultHigh
+    NSLayoutConstraint.activate([
+      canvas.topAnchor.constraint(equalTo: topAnchor),
+      canvas.leadingAnchor.constraint(equalTo: leadingAnchor),
+      canvas.trailingAnchor.constraint(equalTo: trailingAnchor),
+      keyboardEdge, restingEdge
+    ])
+    installGestures()
+  }
+
+  func avoidKeyboard(_ active: Bool) {
+    // The guide can keep reserving the shortcut bar after the receiver is gone.
+    // Use the full viewport whenever there is no desktop keyboard.
+    restingEdge.isActive = !active
+  }
+
+  func useTrackpad(_ enabled: Bool) {
+    guard enabled != trackpad else { return }
+    cancelGestures()
+    trackpad = enabled
+    canvas.pointer = enabled ? input?.position : nil
+  }
+
+  private func installGestures() {
+    isMultipleTouchEnabled = true
+    addGestureRecognizer(DesktopTap(target: self, action: #selector(tap)))
+    let secondary = UITapGestureRecognizer(target: self, action: #selector(tap))
+    secondary.numberOfTouchesRequired = 2
+    addGestureRecognizer(secondary)
+    let drag = UIPanGestureRecognizer(target: self, action: #selector(dragPointer))
+    drag.maximumNumberOfTouches = 1
+    addGestureRecognizer(drag)
+    let hold = UILongPressGestureRecognizer(target: self, action: #selector(dragPointer))
+    addGestureRecognizer(hold)
+    let wheel = UIPanGestureRecognizer(target: self, action: #selector(scroll))
+    wheel.minimumNumberOfTouches = 2
+    wheel.maximumNumberOfTouches = 2
+    wheel.delegate = self
+    addGestureRecognizer(wheel)
+    addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch)))
+  }
+
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool {
+    otherGestureRecognizer is UIPinchGestureRecognizer && otherGestureRecognizer.view === self
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window != nil { stream?.start(self) }
   }
 
   func display(_ picture: ComputerVideoDecoder.Picture, paused: Bool) throws {
     latest = picture
     let size = CGSize(
       width: CVPixelBufferGetWidth(picture.image), height: CVPixelBufferGetHeight(picture.image))
-    if dimensions != size {
-      dimensions = size
-      setNeedsLayout()
-    }
+    if canvas.dimensions != size { canvas.dimensions = size }
     if !paused { try presentLatest() }
   }
 
@@ -157,105 +334,160 @@ final class ComputerViewport: UIView {
     stopWaiting()
     latest = nil
     input = nil
-    dimensions = .zero
+    canvas.dimensions = .zero
     fit()
+    layerForVideo.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
+  }
+
+  func cancelGestures() {
+    dragging = false
+    twoFinger = .idle
+    input?.endDrag()
+    lastDragLocation = nil
     for gesture in gestureRecognizers ?? [] {
       gesture.isEnabled = false
       gesture.isEnabled = true
     }
-    layerForVideo.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
   }
 
   func fit() {
-    dragging = false
-    scrolling = false
-    input?.endDrag()
-    scale = 1
+    cancelGestures()
+    canvas.scale = 1
     stream?.zoomed = false
-    setNeedsLayout()
   }
 
   func toggleZoom() {
-    guard scale == 1 else {
+    guard canvas.scale == 1 else {
       fit()
       return
     }
     guard let input else { return }
-    anchor = input.position
-    scale = 2
+    canvas.anchor = input.position
+    canvas.scale = 2
     stream?.zoomed = true
-    setNeedsLayout()
   }
 
-  func move(_ delta: CGSize) {
-    let rect = geometry.fitted
-    guard let input, rect.width > 0, rect.height > 0 else { return }
-    input.move(
-      to: CGPoint(
-        x: input.position.x + delta.width / rect.width,
-        y: input.position.y + delta.height / rect.height))
-    if scale > 1 {
-      anchor = input.position
-      setNeedsLayout()
+  private func alignPointer(_ input: ComputerDesktopInput) {
+    let position = canvas.geometry.visiblePointer(input.position, in: canvas.bounds)
+    if position != input.position {
+      input.move(to: position)
+      canvas.pointer = position
     }
   }
 
+  private func move(_ delta: CGPoint) {
+    let picture = canvas.geometry
+    let rect = picture.video
+    guard let input = activeInput, !rect.isEmpty, delta != .zero else { return }
+    let start = picture.visiblePointer(input.position, in: canvas.bounds)
+    input.move(
+      to: CGPoint(
+        x: start.x + delta.x / rect.width,
+        y: start.y + delta.y / rect.height))
+    canvas.pointer = input.position
+    canvas.anchor = picture.following(input.position, delta: delta, in: canvas.bounds).anchor
+  }
+
   @objc private func pinch(_ gesture: UIPinchGestureRecognizer) {
-    guard let point = geometry.point(gesture.location(in: self)) else { return }
-    if gesture.state == .began { anchor = point }
-    scale = min(2, max(1, scale * gesture.scale))
+    let phase = gesture.numberOfTouches == 2 ? gesture.state : .cancelled
+    guard stream?.acceptsInput == true,
+      let next = twoFinger.pinch(
+        phase, at: gesture.location(in: self), scale: gesture.scale, in: canvas.geometry)
+    else { return }
+    apply(next)
     gesture.scale = 1
-    stream?.zoomed = scale > 1
-    setNeedsLayout()
+  }
+
+  private func apply(_ next: DesktopGeometry) {
+    canvas.scale = next.scale
+    canvas.anchor = next.anchor
+    stream?.zoomed = next.scale > 1
   }
 
   private var activeInput: ComputerDesktopInput? {
-    guard let stream, stream.isActive(self), !stream.pip.starting, !stream.pip.retainsViewer,
-      let input, input.controlling
+    guard stream?.acceptsInput == true, let input, input.controlling
     else { return nil }
     return input
   }
 
   @objc private func tap(_ gesture: UITapGestureRecognizer) {
-    guard let input = activeInput, let point = geometry.point(gesture.location(in: self))
-    else { return }
-    input.move(to: point)
-    input.click(secondary: false)
+    guard let input = activeInput else { return }
+    let secondary = gesture.numberOfTouchesRequired == 2
+    if trackpad {
+      alignPointer(input)
+      input.click(secondary: secondary)
+    } else {
+      guard let point = canvas.geometry.point(gesture.location(in: self)) else { return }
+      input.tap(
+        at: point, secondary: secondary, repeated: (gesture as? DesktopTap)?.repeated == true)
+    }
   }
 
   @objc private func dragPointer(_ gesture: UIGestureRecognizer) {
+    if trackpad, let pan = gesture as? UIPanGestureRecognizer {
+      guard pan.state != .cancelled else { return }
+      move(pan.translation(in: self))
+      pan.setTranslation(.zero, in: self)
+      return
+    }
     let location = gesture.location(in: self)
     switch gesture.state {
     case .began:
       guard let input = activeInput else { return }
-      let translation = (gesture as? UIPanGestureRecognizer)?.translation(in: self) ?? .zero
-      let start = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
-      guard let point = geometry.point(start) else { return }
+      if trackpad {
+        // A stationary long press grabs at the cursor. Subsequent motion is relative.
+        lastDragLocation = location
+        input.beginDrag(at: canvas.geometry.visiblePointer(input.position, in: canvas.bounds))
+      } else {
+        let translation = (gesture as? UIPanGestureRecognizer)?.translation(in: self) ?? .zero
+        let start = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
+        guard let point = canvas.geometry.point(start) else { return }
+        input.beginDrag(at: point)
+      }
       dragging = true
-      input.beginDrag(at: point)
     case .changed, .ended:
-      if dragging, let point = geometry.point(location, clamp: true) {
+      guard dragging else { return }
+      if let previous = lastDragLocation {
+        move(CGPoint(x: location.x - previous.x, y: location.y - previous.y))
+        lastDragLocation = location
+      } else if let point = canvas.geometry.point(location, clamp: true) {
         activeInput?.move(to: point)
       }
     default: break
     }
     if gesture.state != .began && gesture.state != .changed {
       dragging = false
+      lastDragLocation = nil
       input?.endDrag()
     }
   }
 
   @objc private func scroll(_ gesture: UIPanGestureRecognizer) {
-    guard let input = activeInput else { return }
-    if gesture.state == .began {
-      scrolling = false
-      guard let point = geometry.point(gesture.location(in: self)) else { return }
-      scrolling = true
-      input.move(to: point)
+    guard stream?.acceptsInput == true, let input,
+      let motion = twoFinger.scroll(
+        gesture.state, at: gesture.location(in: self), translation: gesture.translation(in: self))
+    else { return }
+    if let start = motion.start {
+      if trackpad {
+        alignPointer(input)
+      } else {
+        guard let point = canvas.geometry.point(start) else {
+          twoFinger = .idle
+          return
+        }
+        if input.controlling { input.move(to: point) }
+      }
     }
-    guard scrolling else { return }
-    let delta = gesture.translation(in: self)
+    let delta = motion.delta
     gesture.setTranslation(.zero, in: self)
-    input.scroll(CGSize(width: -delta.x, height: -delta.y))
+    if input.controlling {
+      input.scroll(CGSize(width: -delta.x, height: -delta.y))
+    } else if canvas.scale > 1 {
+      let picture = canvas.geometry
+      let center = CGPoint(x: picture.fitted.midX, y: picture.fitted.midY)
+      guard let point = picture.point(center) else { return }
+      let moved = CGPoint(x: center.x + delta.x, y: center.y + delta.y)
+      apply(picture.placing(point, at: moved, magnification: 1))
+    }
   }
 }

@@ -1,5 +1,5 @@
-import { waitUntil } from "../context/wait-until";
-import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
+import { requestIO } from "../context/request-io";
+import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import {
   invalidateGetStartedInvitationClaim$,
   linkGetStartedInvitation$,
@@ -375,7 +375,9 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       signal,
     );
     if (getStartedTaskEventId) {
-      waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
+      requestIO().join(
+        set(publishGetStartedTaskRefresh$, getStartedTaskEventId, signal),
+      );
     }
     signal.throwIfAborted();
   }
@@ -408,8 +410,8 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (result.status !== "not_found" && result.getStartedTaskEventId) {
-    waitUntil(
-      set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
+    requestIO().join(
+      set(publishGetStartedTaskRefresh$, result.getStartedTaskEventId, signal),
     );
   }
   if (result.status === "accepted") {
@@ -454,7 +456,9 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (getStartedTaskEventId) {
-    waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
+    requestIO().join(
+      set(publishGetStartedTaskRefresh$, getStartedTaskEventId, signal),
+    );
   }
   return {
     status: 200 as const,
@@ -630,8 +634,12 @@ const purchaseConfirmInner$ = command(
     );
     signal.throwIfAborted();
     if (result.status === "confirmed" && result.getStartedTaskEventId) {
-      waitUntil(
-        set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
+      requestIO().join(
+        set(
+          publishGetStartedTaskRefresh$,
+          result.getStartedTaskEventId,
+          signal,
+        ),
       );
     }
     if (result.status === "not_found") {

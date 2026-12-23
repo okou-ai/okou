@@ -43,6 +43,7 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberSystemTimeFormatRevision
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
@@ -94,6 +95,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -145,18 +147,22 @@ fun WorkspaceSettingsProgress(
     }
     if (destination == SettingsDestination.ModelUsage) {
         val state by model.modelUsage.state.collectAsStateWithLifecycle()
-        ContentReadProgress(
-            R.string.settings_refreshing_model_usage,
-            visible = state.data.refreshing,
-        )
+        key(model, destination) {
+            ContentReadProgress(
+                R.string.settings_refreshing_model_usage,
+                visible = state.data.refreshing,
+            )
+        }
         return
     }
     if (destination == SettingsDestination.CreditUsage) {
         val state by model.creditUsage.state.collectAsStateWithLifecycle()
-        ContentReadProgress(
-            R.string.settings_refreshing_credit_usage,
-            visible = state.activeRefreshing,
-        )
+        key(model, destination) {
+            ContentReadProgress(
+                R.string.settings_refreshing_credit_usage,
+                visible = state.activeRefreshing,
+            )
+        }
         return
     }
     if (
@@ -402,8 +408,8 @@ private val SettingsNotice.message: Int
             SettingsNotice.FeatureSwitchSaveFailed -> R.string.settings_feature_switches_save_failed
             SettingsNotice.EmailSubscriptionFailed -> R.string.settings_email_save_failed
             SettingsNotice.ImageModelSaveFailed -> R.string.settings_tool_image_save_failed
-            SettingsNotice.ToolSaveFailed -> R.string.settings_preferences_save_failed
-            SettingsNotice.ToolSaveUnconfirmed -> R.string.settings_tool_save_failed
+            SettingsNotice.ToolSaveFailed -> R.string.settings_tool_save_failed
+            SettingsNotice.ToolSaveUnconfirmed -> R.string.settings_tool_save_unconfirmed
             SettingsNotice.MorningBriefSaveFailed -> R.string.settings_morning_brief_save_failed
             SettingsNotice.SuggestionsSaveFailed -> R.string.settings_suggestions_save_failed
             SettingsNotice.WhatsNewSaveFailed -> R.string.settings_whats_new_save_failed
@@ -531,30 +537,15 @@ fun DeveloperOptionsPage(
 
 @Composable
 fun settingsWebClick(
-    webOrigin: String,
-    section: String,
-    snackbar: SnackbarHostState,
-    title: String = "",
-): () -> Unit {
-    val url =
-        remember(webOrigin, section) {
-            webOrigin.toHttpUrl().newBuilder().addQueryParameter("settings", section).build()
-        }
-    return settingsWebClick(url, snackbar, title)
-}
-
-@Composable
-fun settingsWebClick(
     url: HttpUrl,
     snackbar: SnackbarHostState,
-    title: String = "",
 ): () -> Unit {
     val context = LocalContext.current
     val authenticatedWebOpener = LocalAuthenticatedWebOpener.current
     val scope = rememberCoroutineScope()
     val browserUnavailable = stringResource(UiR.string.browser_unavailable)
     return {
-        if (!openWebLink(context, url, authenticatedWebOpener, title)) {
+        if (!openWebLink(context, url, authenticatedWebOpener)) {
             scope.launch { snackbar.showFeedbackFailure(browserUnavailable) }
         }
     }
@@ -750,9 +741,9 @@ fun ModelAccounts(
             accountVisibleName(confirmResetAccount)
                 ?: provider?.let { stringResource(it.title) }
                 ?: stringResource(R.string.settings_model_accounts)
+        val locale = LocalLocale.current.platformLocale
         val remaining =
-            NumberFormat.getIntegerInstance(LocalLocale.current.platformLocale)
-                .format(confirmResetCredits)
+            remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(confirmResetCredits)
         val resetBusy =
             !actionsEnabled ||
                 confirmResetAccount.id in state.resetting ||
@@ -924,6 +915,7 @@ private fun ModelAccountRow(
     val showReset = resetCredits != null
     val rowFocus = remember { FocusRequester() }
     val reconnectFocus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
     val resetButtonFocus = remember { FocusRequester() }
     var resetFocused by remember { mutableStateOf(false) }
     // Capture focus before Compose detaches a hidden reset button.
@@ -939,16 +931,14 @@ private fun ModelAccountRow(
         if (restoreFocusAfterReset) {
             if (resetDialogOpen || resetting) return@LaunchedWhenInteractive
             onResetFocusRestored()
-            if (!showReset || !resetButtonFocus.requestFocus()) {
-                if (!rowFocus.requestFocus() && account.needsReconnect) {
-                    reconnectFocus.requestFocus()
-                }
+            if (showReset && resetButtonFocus.restoreFocusIfKeyboard(inputMode)) {
+                return@LaunchedWhenInteractive
             }
         } else if (restoreHiddenResetFocus) {
             resetFocused = false
-            if (!rowFocus.requestFocus() && account.needsReconnect) {
-                reconnectFocus.requestFocus()
-            }
+        } else return@LaunchedWhenInteractive
+        if (!rowFocus.restoreFocusIfKeyboard(inputMode) && account.needsReconnect) {
+            reconnectFocus.restoreFocusIfKeyboard(inputMode)
         }
     }
     val okou = LocalOkouColors.current
@@ -1088,6 +1078,18 @@ private fun ModelAccountRow(
                     )
                 }
             }
+            val observedAt = account.subscriptionUsageCachedAt?.let { Instant.parseOrNull(it) }
+            if (observedAt != null && quotas.isNotEmpty()) {
+                SettingsDetailStatus(
+                    formatRelativeDateTime(
+                        observedAt,
+                        LocalLocale.current.platformLocale,
+                        currentTime,
+                        todayRes = R.string.settings_quota_updated_today,
+                        otherRes = R.string.settings_quota_updated,
+                    ),
+                )
+            }
             val providerCredits = account.subscriptionCredits
             if (providerCredits is CanonicalOptional.Present) {
                 val credits = providerCredits.value
@@ -1144,7 +1146,7 @@ private fun ModelAccountResetSection(
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val locale = LocalLocale.current.platformLocale
-    val countText = NumberFormat.getIntegerInstance(locale).format(credits)
+    val countText = remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(credits)
     SettingsDivider(startInset = OkouListDefaults.DividerInset)
     SettingsCardBlock(verticalSpacing = OkouSpace.two) {
         SettingsValueLine(stringResource(R.string.settings_account_reset_available), countText)
@@ -1218,7 +1220,12 @@ fun modelAccountRemainingLabel(remaining: Double): String {
 
 /** One allowance: what is left and when it resets, on the shared meter. */
 @Composable
-private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier, nowMillis: Long) {
+private fun QuotaView(
+    quota: ModelAccountQuota,
+    modifier: Modifier,
+    nowMillis: Long,
+    paired: Boolean = false,
+) {
     val label = modelAccountQuotaLabel(quota)
     val reset = quota.resetAt?.let { quotaResetLabel(it, nowMillis) }
     val remaining = quota.remaining
@@ -1284,7 +1291,23 @@ private fun quotaResetLabel(resetAt: Instant, nowMillis: Long): String {
 }
 
 @Composable
-private fun expiryLabel(value: Instant, locale: Locale, nowMillis: Long): String {
+private fun expiryLabel(value: Instant, locale: Locale, nowMillis: Long): String =
+    formatRelativeDateTime(
+        value,
+        locale,
+        nowMillis,
+        todayRes = R.string.settings_account_reset_expires_today,
+        otherRes = R.string.settings_account_reset_expires,
+    )
+
+@Composable
+private fun formatRelativeDateTime(
+    value: Instant,
+    locale: Locale,
+    nowMillis: Long,
+    @StringRes todayRes: Int,
+    @StringRes otherRes: Int,
+): String {
     val context = LocalContext.current
     val revision = rememberSystemTimeFormatRevision()
     val (days, time, weekday, shortDate) =
@@ -1311,9 +1334,9 @@ private fun expiryLabel(value: Instant, locale: Locale, nowMillis: Long): String
             RelativeDateTimeParts(dayOffset, formattedTime, formattedWeekday, formattedDate)
         }
     return when {
-        days == 0 -> stringResource(R.string.settings_account_reset_expires_today, time)
-        days in 1..6 -> stringResource(R.string.settings_account_reset_expires, weekday, time)
-        else -> stringResource(R.string.settings_account_reset_expires, shortDate, time)
+        days == 0 -> stringResource(todayRes, time)
+        days in 1..6 -> stringResource(otherRes, weekday, time)
+        else -> stringResource(otherRes, shortDate, time)
     }
 }
 
@@ -1325,7 +1348,10 @@ private data class RelativeDateTimeParts(
 )
 
 @Composable
-internal fun formatBalance(value: Number): String =
-    NumberFormat.getNumberInstance(LocalLocale.current.platformLocale)
-        .apply { maximumFractionDigits = 2 }
+internal fun formatBalance(value: Number): String {
+    val locale = LocalLocale.current.platformLocale
+    return remember(locale) {
+            NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 }
+        }
         .format(value)
+}

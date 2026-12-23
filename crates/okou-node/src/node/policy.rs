@@ -65,6 +65,10 @@ pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
     }
 }
 
+fn interactive_control(claims: &TicketClaims, client: &ClientInfo) -> bool {
+    claims.service == Some(Service::Control) && claims.owner && client.kind == "web"
+}
+
 /// Checks whether `claims` and `client` are permitted to open a parsed device target.
 pub(super) fn authorize_device_target(
     target: Target<'_>,
@@ -80,9 +84,7 @@ pub(super) fn authorize_device_target(
     if !claims.allows(scope) {
         return Err(format!("Ticket scope does not allow {scope}"));
     }
-    if matches!(scope, SCOPE_SCREEN | SCOPE_TERMINAL)
-        && (claims.service != Some(Service::Control) || !claims.owner || client.kind != "web")
-    {
+    if matches!(scope, SCOPE_SCREEN | SCOPE_TERMINAL) && !interactive_control(claims, client) {
         return Err("Interactive streams require a browser Control session".into());
     }
     if client.kind == "web" && !browser_allowed {
@@ -139,6 +141,12 @@ impl SessionPolicy {
         &self.claims
     }
 
+    pub(super) fn supports_stream_grants(&self) -> bool {
+        interactive_control(&self.claims, &self.client)
+            && self.claims.access_version.is_some()
+            && (self.claims.allows(SCOPE_TERMINAL) || self.claims.allows(SCOPE_SCREEN))
+    }
+
     pub fn ticket_exp(&self) -> u64 {
         self.claims.exp
     }
@@ -154,6 +162,7 @@ impl SessionPolicy {
     /// initial grant boundary.
     pub fn apply_reauth(&mut self, next: TicketClaims) -> Result<u64, PolicyError> {
         if next.service != self.claims.service
+            || next.chrome_run != self.claims.chrome_run
             || next.scope != self.claims.scope
             || !self.claims.same_grant(&next)
         {
@@ -239,6 +248,7 @@ mod tests {
 
     fn claims(owner: bool, sub: &str, scope: &[&str]) -> TicketClaims {
         TicketClaims {
+            chrome_run: None,
             run_id: None,
             epoch: None,
             service: Some(Service::Control),
@@ -272,13 +282,45 @@ mod tests {
     }
 
     #[test]
+    fn stream_grants_are_advertised_only_to_interactive_viewers() {
+        let advertised = |ticket, kind| {
+            SessionPolicy::admit(
+                LinkKind::Iroh {
+                    endpoint_id: "host".into(),
+                    path: "direct".into(),
+                },
+                [super::super::iroh::CONTROL_VERSION; 2],
+                ticket,
+                client(kind),
+            )
+            .unwrap()
+            .supports_stream_grants()
+        };
+        let mut owner = claims(true, SUB, &[SCOPE_TERMINAL]);
+        assert!(!advertised(owner.clone(), "web"));
+        owner.access_version = Some(crate::node::ticket::AccessVersion {
+            generation: 1,
+            member_id: Some("alice".into()),
+            control: 0,
+            network: 0,
+        });
+        assert!(advertised(owner.clone(), "web"));
+        assert!(!advertised(owner.clone(), "cli"));
+        owner.scope = vec![SCOPE_SCREEN.into()];
+        assert!(advertised(owner.clone(), "web"));
+        owner.scope = vec![SCOPE_FS.into()];
+        assert!(!advertised(owner, "web"));
+    }
+
+    #[test]
     fn chrome_renewal_is_scoped_and_preserves_the_original_deadline() {
         use crate::node::ticket::{SCOPE_CHROME, SCOPE_CHROME_PROFILES};
         let link = LinkKind::Iroh {
             endpoint_id: "host".into(),
             path: "relay".into(),
         };
-        let original = claims(false, SUB, &[SCOPE_CHROME]);
+        let mut original = claims(false, SUB, &[SCOPE_CHROME]);
+        original.chrome_run = Some(uuid::Uuid::new_v4());
         assert!(
             authorize_device_target(Target::Service(SCOPE_CHROME), &original, &client("web"))
                 .is_err()
@@ -309,6 +351,9 @@ mod tests {
         .unwrap();
         let expiry = session.chrome_expiry().unwrap();
         assert!(session.apply_reauth(profiles).is_err());
+        let mut another_run = original.clone();
+        another_run.chrome_run = Some(uuid::Uuid::new_v4());
+        assert!(session.apply_reauth(another_run).is_err());
         assert_eq!(*expiry.borrow(), 2000);
         let mut renewed = original;
         renewed.exp = 2200;

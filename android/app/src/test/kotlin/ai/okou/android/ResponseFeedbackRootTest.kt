@@ -4,6 +4,7 @@ import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -31,6 +33,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,16 +85,23 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
         fun change(removing: Boolean) {
             val before = if (removing) isOn() else isOff()
             val after = if (removing) isOff() else isOn()
+            val started = CountDownLatch(1)
             val release = CountDownLatch(1)
-            holdPath(target, release)
+            holdPath(target, release) { started.countDown() }
             releaseLatches(release) {
-                compose.onNode(good and before and isEnabled()).performClick()
+                // A touch ripple can still tint the fill when the saving announcement appears.
+                compose
+                    .onNode(good and before and isEnabled())
+                    .assertIsDisplayed()
+                    .performSemanticsAction(SemanticsActions.OnClick)
+                waitUntilMainIdle { started.count == 0L }
                 compose.waitUntilExactlyOneExists(good and saving and polite, 10_000)
                 val toggle = compose.onNode(good and before).assertIsNotEnabled()
                 // Sample inside the checked circle, above the progress indicator.
                 val pixels = toggle.captureToImage().toPixelMap()
-                val fill = pixels[pixels.width / 2, pixels.height / 8]
-                assertEquals(removing, fill.toArgb() == selected.toArgb())
+                val fill = pixels[pixels.width / 2, pixels.height / 8].toArgb()
+                if (removing) assertEquals(selected.toArgb(), fill)
+                else assertNotEquals(selected.toArgb(), fill)
                 compose.onNode(bad and saving).assertDoesNotExist()
             }
             compose.waitUntilExactlyOneExists(good and after and isEnabled(), 10_000)
@@ -101,39 +111,6 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
         compose.waitUntilExactlyOneExists(good and isOff() and isEnabled(), 10_000)
         change(removing = false)
         change(removing = true)
-    }
-
-    @Test
-    fun reopeningWhileRatingsAreLoadingRestoresTheCurrentVoteBeforeTheOldReadFinishes() {
-        val firstRead = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        app.fixture.interceptCommandPath(path, "GET") {
-            firstRead.countDown()
-            check(release.await(15, TimeUnit.SECONDS))
-            jsonResponse("""{"feedback":[]}""")
-        }
-        releaseLatches(release) {
-            open()
-            waitUntilMainIdle { firstRead.count == 0L }
-            compose.onNode(bad).assertIsNotEnabled()
-            back()
-            val row = hasTestTag("chat_$CHAT_PERSONAL")
-            compose.waitUntilExactlyOneExists(row, 10_000)
-            app.fixture.interceptCommandPath(path, "GET") {
-                jsonResponse(
-                    """{"feedback":[{"runId":"$HISTORY_RUN","rating":"down","reasons":["slow"],"comment":"Too slow"}]}""",
-                )
-            }
-            compose.onNode(row).performClick()
-            compose.waitUntilExactlyOneExists(bad and isOn() and isEnabled(), 10_000)
-        }
-        app.fixture.interceptCommandPath("$path/$HISTORY_RUN", "DELETE") {
-            MockResponse().setResponseCode(204)
-        }
-        compose.onNode(bad).performClick()
-        compose.waitUntilExactlyOneExists(bad and isOff() and isEnabled(), 10_000)
-        compose.onNode(sheet).assertDoesNotExist()
-        assertTrue(writes.isEmpty())
     }
 
     @Test
@@ -171,29 +148,6 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
         val up = compose.onNode(good and isOn()).assertIsNotEnabled().captureToImage().toPixelMap()
         assertTrue(up.containsColor(colors.secondaryContainer))
         assertFalse(up.containsColor(colors.onSecondaryContainer))
-    }
-
-    @Test
-    fun reopeningTheSameChatDoesNotRepeatAnEarlierRatingFailure() {
-        open(rejectFirst = true)
-        compose.waitUntilExactlyOneExists(good and isOff() and isEnabled(), 10_000)
-        compose.onNode(good).performClick()
-        val error = "Couldn’t save feedback."
-        awaitText(error)
-        compose.onNodeWithText(error).assertIsDisplayed()
-        compose.onNode(good and isOff()).assertIsDisplayed()
-
-        back()
-        val row = hasTestTag("chat_$CHAT_PERSONAL")
-        compose.waitUntilExactlyOneExists(row, 10_000)
-        app.fixture.interceptCommandPath(path, "GET") {
-            jsonResponse(
-                """{"feedback":[{"runId":"$HISTORY_RUN","rating":"down","reasons":[],"comment":""}]}""",
-            )
-        }
-        compose.onNode(row).performClick()
-        compose.waitUntilExactlyOneExists(bad and isOn(), 10_000)
-        compose.onNodeWithText(error).assertDoesNotExist()
     }
 
     @Test

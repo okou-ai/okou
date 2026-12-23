@@ -7,6 +7,7 @@ import {
   clearTimeout as nodeClearTimeout,
   setTimeout as nodeSetTimeout,
 } from "node:timers";
+import { scheduler } from "node:timers/promises";
 import { URL } from "node:url";
 import { createContext, runInContext, runInNewContext } from "node:vm";
 
@@ -183,6 +184,167 @@ async function dispatchWorkerEvent(
   assert.ok(listener, `The built worker must listen for ${event.type}`);
   await listener(event);
 }
+
+function desktopWorkerClock() {
+  const alarms = new Map<() => void, number>();
+  let now = 0;
+  return {
+    globals: {
+      performance: {
+        now: () => {
+          return now;
+        },
+      },
+      setTimeout(callback: () => void, ms: number) {
+        alarms.set(callback, now + ms);
+        return callback;
+      },
+      clearTimeout(callback: () => void) {
+        alarms.delete(callback);
+      },
+    },
+    async advance(ms: number) {
+      now += ms;
+      for (const [callback, due] of alarms) {
+        if (due <= now) {
+          alarms.delete(callback);
+          callback();
+        }
+      }
+      // Finish the worker task and its promise continuations before the next frame.
+      await scheduler.yield();
+    },
+  };
+}
+
+await test("desktop worker recovers a rejected frame, expires stalled recovery and allows slow legacy decodes", async () => {
+  const result = await build({
+    configFile: false,
+    logLevel: "silent",
+    build: {
+      write: false,
+      rolldownOptions: {
+        input: new URL(
+          "../src/lib/desktop/desktop-video-worker.ts",
+          import.meta.url,
+        ).pathname,
+        output: { format: "iife" },
+      },
+    },
+  });
+  assert.ok("output" in result);
+  const entry = result.output.find((file) => {
+    return file.type === "chunk" && file.isEntry;
+  });
+  assert.ok(entry?.type === "chunk");
+  for (const mode of ["legacy", "rejected", "stalled"]) {
+    const feedback = mode !== "legacy";
+    const messages: string[] = [];
+    const listeners = new Map<string, WorkerListener>();
+    const clock = desktopWorkerClock();
+    const frame: { deliver?: () => void } = {};
+    let rejectKey = mode === "rejected";
+    const gl = new Proxy(
+      {
+        NO_ERROR: 0,
+        getError() {
+          return 0;
+        },
+      },
+      {
+        get(target, key) {
+          return (
+            Reflect.get(target, key) ??
+            (() => {
+              return true;
+            })
+          );
+        },
+      },
+    );
+    const surface = {
+      getContext: () => {
+        return gl;
+      },
+      addEventListener() {},
+    };
+    runInNewContext(entry.code, {
+      DOMException,
+      ...clock.globals,
+      AbortController,
+      AbortSignal,
+      addEventListener: listeners.set.bind(listeners),
+      postMessage: (status: string) => {
+        return messages.push(status);
+      },
+      requestAnimationFrame: queueMicrotask,
+      EncodedVideoChunk: class {},
+      VideoDecoder: class {
+        state = "configured";
+        constructor(
+          readonly callbacks: {
+            output(frame: { timestamp: number; close(): void }): void;
+          },
+        ) {}
+        configure() {}
+        reset() {}
+        decode() {
+          if (rejectKey) {
+            rejectKey = false;
+            throw new DOMException("Missing IDR", "DataError");
+          }
+          frame.deliver = () => {
+            this.callbacks.output({ timestamp: 1, close() {} });
+          };
+        }
+      },
+    });
+    const send = async (data: unknown) => {
+      try {
+        await dispatchWorkerEvent(
+          listeners,
+          new MessageEvent("message", { data }),
+        );
+      } catch (error) {
+        // Unhandled worker exceptions propagate to the parent unless canceled.
+        const event = Object.assign(
+          new MessageEvent("error", { cancelable: true }),
+          { error },
+        );
+        await dispatchWorkerEvent(listeners, event);
+        if (!event.defaultPrevented) {
+          throw error;
+        }
+      }
+    };
+    await send({ surface, codec: 1, feedback });
+    const key = { key: true, data: new ArrayBuffer(4) };
+    if (mode === "stalled") {
+      await send(key);
+      await clock.advance(750);
+      assert.deepEqual(messages, ["recover"]);
+      await clock.advance(10_000);
+      assert.deepEqual(messages, ["recover", "error"]);
+      continue;
+    }
+    if (feedback) {
+      await send(key);
+      assert.deepEqual(messages, ["recover"]);
+      await send({ resume: true });
+    }
+    await send(key);
+    if (!feedback) {
+      await clock.advance(850);
+    }
+    assert.ok(frame.deliver);
+    frame.deliver();
+    await clock.advance(10_000);
+    assert.deepEqual(
+      messages,
+      feedback ? ["recover", "ack", "paint"] : ["ack", "paint"],
+    );
+  }
+});
 
 await test("built PDF worker renders and reports decode failures with missing or native APIs", async () => {
   const result = await build({

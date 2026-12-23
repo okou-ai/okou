@@ -43,7 +43,6 @@ import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { authMeRoutes } from "../auth-me";
 import { chatEventsRoutes } from "../chat-events";
@@ -251,10 +250,6 @@ function createRunTracker() {
     initRuntimeMocks();
     context.mocks.ably.publish.mockResolvedValue(undefined);
     const errors: unknown[] = [];
-    const initialFlush = await settleIncludingAbort(flushWaitUntilForTest);
-    if (!initialFlush.ok) {
-      errors.push(initialFlush.error);
-    }
     const pendingCompletions: Promise<unknown>[] = [];
     for (const entry of tracked) {
       if (entry.done) {
@@ -297,10 +292,6 @@ function createRunTracker() {
       if (!completed.ok) {
         errors.push(completed.error);
       }
-    }
-    const finalFlush = await settleIncludingAbort(flushWaitUntilForTest);
-    if (!finalFlush.ok) {
-      errors.push(finalFlush.error);
     }
     if (errors.length === 1) {
       throw errors[0];
@@ -442,7 +433,6 @@ async function provisionOrg(actor: ApiTestUser): Promise<void> {
     data: { id: actor.orgId, created_by: actor.userId, created_at: now() },
   });
   await accept(webhooksClerkApi.post({ body: "{}", extraHeaders: {} }), [200]);
-  await flushWaitUntilForTest();
 }
 
 async function addPersonalClaudeProvider(actor: ApiTestUser): Promise<void> {
@@ -587,7 +577,6 @@ async function setupNativeRunMember(
       }),
       [201],
     );
-    await flushWaitUntilForTest();
     const execution = runner.nextAccepted(beforeCount);
     const trackedEntry = tracker.track(
       sender,
@@ -787,7 +776,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
 
       const execution = runner.nextAccepted(beforeCount);
       tracker.track(actor, execution.runId, execution.sandboxToken);
@@ -945,7 +933,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       ]);
 
       signIn(setup.actor);
-      await accept(
+      const sending = accept(
         chatEventsApi.send({
           headers: SESSION_HEADERS,
           body: {
@@ -974,7 +962,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         setPaidTool(setup.actor, "image-generation", false),
       ]);
       releaseFirst();
-      await flushWaitUntilForTest();
+      await sending;
 
       const firstExecution = setup.runner.executionFor(firstRunId);
       setup.tracker.track(setup.actor, firstRunId, firstExecution.sandboxToken);
@@ -1290,13 +1278,27 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       const capabilities = readOkouTokenCapabilities(
         launched.execution.platformEnvironment.OKOU_TOKEN,
       );
-      expect(capabilities).toContain("connector:read");
       expect(capabilities).toContain("computer-use:write");
+      expect(prompt).not.toContain("--new-tab");
+
+      await setFeatureSwitches(setup.actor, {
+        [FeatureSwitchKey.OkouChromeExtension]: true,
+      });
+      const chrome = await setup.launchChatRun(setup.actor, {
+        prompt: "Compare flights in Chrome on my Mac",
+        model: CLAUDE_MODEL,
+      });
+      expect(chrome.execution.appendSystemPrompt).toContain(
+        '--title "<short task name>"',
+      );
+      expect(chrome.execution.appendSystemPrompt).toContain(
+        "--tab <id> without --title",
+      );
     },
   );
 
   it(
-    "run-lifecycle-runner-context.bdd-012 new HTML over a PPTX default: startup and active-input guidance with presentation-convert capability",
+    "run-lifecycle-runner-context.bdd-012 new HTML over a PPTX default: startup and active-input guidance",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember({
@@ -1379,15 +1381,11 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou resource pull template:pptx-schoolhouse-runbook",
       );
       expect(systemPrompt).toContain("okou generate presentation --help");
-      const capabilities = readOkouTokenCapabilities(
-        launched.execution.platformEnvironment.OKOU_TOKEN,
-      );
-      expect(capabilities).toContain("presentation-convert:write");
     },
   );
 
   it(
-    "run-lifecycle-runner-context.bdd-013 new PPTX without conversion capability: startup and active-input guidance",
+    "run-lifecycle-runner-context.bdd-013 new PPTX: startup and active-input guidance",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember({
@@ -1470,10 +1468,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou resource pull template:html-ppt-schoolhouse-runbook",
       );
       expect(systemPrompt).toContain("okou generate presentation --help");
-      const capabilities = readOkouTokenCapabilities(
-        launched.execution.platformEnvironment.OKOU_TOKEN,
-      );
-      expect(capabilities).toContain("presentation-convert:write");
     },
   );
 
@@ -1604,7 +1598,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
       const cancelled = await runs.readThreadRunOutcome(
         setup.actor,
         launched.threadId,

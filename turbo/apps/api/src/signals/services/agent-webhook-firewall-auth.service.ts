@@ -17,12 +17,10 @@ import {
 } from "./feature-switch-scope";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { Buffer } from "node:buffer";
-import { performance } from "node:perf_hooks";
 import { isDeepStrictEqual } from "node:util";
 import {
   SubscriptionCredentialDecryptionError,
   isPersonalSubscriptionProviderType,
-  matchingPersonalSubscriptionAccountCiphertexts,
   personalSubscriptionAccountCiphertextsReadPlan,
   personalSubscriptionAccountCiphertextsFromRows,
   personalSubscriptionCredentialValues,
@@ -59,6 +57,7 @@ import { isGoogleOAuthConnectorSlug } from "@okouai/connectors/auth-providers/oa
 import {
   isProviderHttpError,
   isProviderResponseError,
+  ProviderConfigurationError,
 } from "@okouai/connectors/auth-providers/provider-error";
 import {
   connectorAuthMethodAccessMetadata,
@@ -104,14 +103,14 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { command } from "ccstate";
 import { pgTextDecoder } from "../../lib/db-structured-result";
+import { connectorOAuthSettings } from "../../lib/connector-oauth-settings";
 import { env, optionalEnv } from "../../lib/env";
 import { badRequestMessage, insufficientCredits } from "../../lib/error";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import type { FirewallAuth } from "../../types/auth";
 import { db$, writeDb$, type ReadonlyDb } from "../external/db";
-import { recordSandboxOperations } from "../external/sandbox-op-log";
-import { safeSync, settle, settleIncludingAbort, throwIfAbort } from "../utils";
+import { settle, settleIncludingAbort, throwIfAbort } from "../utils";
 import {
   markConnectorCredentialNeedsReconnectAfterRefreshFailure$,
   persistConnectorRefresh$,
@@ -149,7 +148,11 @@ import {
   type CurrentCustomConnectorAuthRef,
 } from "./custom-connector-firewall-credentials.service";
 
-import { readDataRouterRunCredits$ } from "./data-router-billing.service";
+import {
+  bindDataRouterBilling$,
+  dataRouterBillingTarget,
+} from "./data-router-receipt.service";
+import { readLegacyDataRouterCredits$ } from "./data-router-billing.service";
 import { resolveOrgCreditAvailability$ } from "./run-admission.service";
 
 type AccessSecretSource = SecretConnectorMetadata["sourceType"];
@@ -175,6 +178,7 @@ export interface FirewallAuthBody {
   readonly secretConnectorMetadataMap?: Record<string, SecretConnectorMetadata>;
   readonly vars?: Record<string, string>;
   readonly firewallBillable?: boolean;
+  readonly dataRouterReceipts?: true;
   readonly forceRefresh?: boolean;
   readonly matchedFirewall?: {
     readonly name: string;
@@ -415,16 +419,6 @@ type ResolveFirewallAuthErrorResult =
 
 type ResolveFirewallAuthResult = ResolveResult | ResolveFirewallAuthErrorResult;
 
-type FirewallAuthTimingActionType =
-  "firewall_auth_prepare" | "firewall_auth_resolve" | "firewall_auth_admit";
-const FIREWALL_AUTH_SANDBOX_TYPE = "runner";
-
-interface FirewallAuthTimingRecord {
-  readonly actionType: FirewallAuthTimingActionType;
-  readonly durationMs: number;
-  readonly success: boolean;
-}
-
 type PreparedFirewallAuthRequest =
   | {
       readonly ok: true;
@@ -505,6 +499,14 @@ function dataRouterRunLimitMessage(budget: number, planKey: string): string {
   return `Data Router per-run credit limit reached: up to ${budget} Data Router credits for this run. Deliver the results already gathered and do not retry.`;
 }
 
+// Both the Run claim and the host must support signed receipts.
+function negotiatedDataRouterTarget(body: FirewallAuthBody) {
+  return body.dataRouterReceipts &&
+    body.authHeaders["X-Okou-Data-Usage"] === "v1"
+    ? dataRouterBillingTarget()
+    : null;
+}
+
 function isDataRouterSecretRequest(
   body: FirewallAuthBody,
   referenced: ReferencedAuthKeys,
@@ -568,7 +570,8 @@ function mergeExpiresAt(
 }
 
 type BillableFirewallCacheExpiry =
-  { readonly expiresAt?: number } | ResolveFirewallAuthErrorResult;
+  | { readonly expiresAt?: number; readonly routerScope?: string }
+  | ResolveFirewallAuthErrorResult;
 
 function isManagedBuiltInModelFirewallRequest(body: FirewallAuthBody): boolean {
   if (body.matchedFirewall !== undefined) {
@@ -604,6 +607,7 @@ export const resolveBillableFirewallCacheExpiry$ = command(
     const db = set(writeDb$);
     const [run] = await db
       .select({
+        threadId: activeAgentRuns.chatThreadId,
         status: activeAgentRuns.status,
         triggerSource: activeAgentRuns.triggerSource,
       })
@@ -653,9 +657,27 @@ export const resolveBillableFirewallCacheExpiry$ = command(
         spendableCredits,
         availability.planKey,
       );
-      const spent = await settleIncludingAbort(
-        set(readDataRouterRunCredits$, params.auth.runId, signal),
+      const target = negotiatedDataRouterTarget(params.body);
+      const binding = await set(
+        bindDataRouterBilling$,
+        {
+          runId: params.auth.runId,
+          orgId: params.auth.orgId,
+          userId: params.auth.userId,
+          threadId: run.threadId,
+        },
+        target !== null,
+        signal,
       );
+      signal.throwIfAborted();
+      if (binding.ref && !target) {
+        return dataRouterBillingUnavailable();
+      }
+      const spent = binding.ref
+        ? { ok: true as const, value: binding.credits }
+        : await settleIncludingAbort(
+            set(readLegacyDataRouterCredits$, params.auth.runId, signal),
+          );
       signal.throwIfAborted();
       if (!spent.ok) {
         L.warn(
@@ -670,6 +692,7 @@ export const resolveBillableFirewallCacheExpiry$ = command(
         );
       }
       return {
+        ...(binding.ref ? { routerScope: `${target}.${binding.ref}` } : {}),
         expiresAt: currentSecond() + LOW_BILLABLE_FIREWALL_LEASE_SECONDS,
       };
     }
@@ -820,49 +843,6 @@ const CONNECTOR_SECRET_REF_PREFIX = "$secrets.";
 const REFRESH_BUFFER_SECS = 60;
 const DEFAULT_ACCESS_TOKEN_EXPIRES_IN_SECS = 15 * 60;
 const TEMPLATE_RE = /\$\{\{\s*(secrets|vars)\.([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g;
-
-async function measureFirewallAuthStage<T>(
-  records: FirewallAuthTimingRecord[],
-  actionType: FirewallAuthTimingActionType,
-  operation: Promise<T>,
-  isSuccess: (result: T) => boolean,
-): Promise<T> {
-  const startedAt = performance.now();
-  let success = false;
-  return await (async () => {
-    const result = await operation;
-    success = isSuccess(result);
-    return result;
-  })().finally(() => {
-    records.push({
-      actionType,
-      durationMs: Math.max(0, performance.now() - startedAt),
-      success,
-    });
-  });
-}
-
-function recordFirewallAuthTimings(
-  runId: string,
-  records: readonly FirewallAuthTimingRecord[],
-): void {
-  const result = safeSync(() => {
-    recordSandboxOperations(
-      records.map((record) => {
-        return {
-          sandboxType: FIREWALL_AUTH_SANDBOX_TYPE,
-          actionType: record.actionType,
-          durationMs: record.durationMs,
-          success: record.success,
-          runId,
-        };
-      }),
-    );
-  });
-  if ("error" in result) {
-    L.warn("Failed to record firewall auth timings", { runId });
-  }
-}
 
 function inferAccessSourceType(accessSourceKey: string): AccessSecretSource {
   return modelProviderTypeForProviderKey(accessSourceKey)
@@ -1643,6 +1623,7 @@ function refreshPreparedConnectorAccessToken(
 ) {
   return refreshConnectorAuthProviderAccessTokenWithMethod(
     {
+      oauthSettings: connectorOAuthSettings(),
       connectorSlug: args.prepared.connectorSlug,
       authMethodId: args.prepared.authMethodId,
       method: args.prepared.runtimeMethod.method,
@@ -1909,6 +1890,9 @@ const refreshPreparedStoredAccessToken$ = command(
         refreshSignal,
       );
     if (!refreshResult.ok) {
+      if (refreshResult.error instanceof ProviderConfigurationError) {
+        return { ok: false, sourceMissing: true };
+      }
       const failure = refreshFailureUpdate(refreshArgs, {
         error: refreshResult.error,
         attempted: retryAttempted,
@@ -2976,51 +2960,37 @@ export const admitPreparedFirewallAuthResponse$ = command(
       return response;
     }
     const db = set(writeDb$);
-    const timingRecords: FirewallAuthTimingRecord[] = [];
-    // The final owner/status check keeps its existing row-lock ordering. A
-    // single statement needs no larger application transaction boundary.
-    return await measureFirewallAuthStage(
-      timingRecords,
-      "firewall_auth_admit",
-      (async () => {
-        const [run] = await db
-          .select({ status: activeAgentRuns.status })
-          .from(activeAgentRuns)
-          .where(activeFirewallRunWhere(args.auth))
-          .for("update")
-          .limit(1);
-        signal.throwIfAborted();
-        if (!run || !firewallAuthRunIsActive(run.status)) {
-          return forbiddenTerminalRun();
-        }
-        const { mcpRequest, matchedFirewall } = args.body;
-        if (!mcpRequest) {
-          return response;
-        }
-        const allowed = await set(
-          admitMcpFirewallRequest$,
-          args.auth,
-          matchedFirewall,
-          mcpRequest,
-          signal,
-        );
-        if (!allowed) {
-          return firewallAuthError(403, {
-            code: "FORBIDDEN",
-            message: "MCP credential or confirmation is unavailable",
-          });
-        }
-        return {
-          status: 200 as const,
-          body: { ...response.body, mcpAdmitted: true as const },
-        };
-      })(),
-      (result) => {
-        return result.status === 200;
-      },
-    ).finally(() => {
-      recordFirewallAuthTimings(args.auth.runId, timingRecords);
-    });
+    const [run] = await db
+      .select({ status: activeAgentRuns.status })
+      .from(activeAgentRuns)
+      .where(activeFirewallRunWhere(args.auth))
+      .for("update")
+      .limit(1);
+    signal.throwIfAborted();
+    if (!run || !firewallAuthRunIsActive(run.status)) {
+      return forbiddenTerminalRun();
+    }
+    const { mcpRequest, matchedFirewall } = args.body;
+    if (!mcpRequest) {
+      return response;
+    }
+    const allowed = await set(
+      admitMcpFirewallRequest$,
+      args.auth,
+      matchedFirewall,
+      mcpRequest,
+      signal,
+    );
+    if (!allowed) {
+      return firewallAuthError(403, {
+        code: "FORBIDDEN",
+        message: "MCP credential or confirmation is unavailable",
+      });
+    }
+    return {
+      status: 200 as const,
+      body: { ...response.body, mcpAdmitted: true as const },
+    };
   },
 );
 
@@ -4673,47 +4643,37 @@ const prepareFirewallAuthRequest$ = command(
   },
 );
 
-const resolveFirewallAuthWithTimings$ = command(
+const resolveFirewallAuth$ = command(
   async (
     { set },
     args: {
       readonly auth: FirewallAuth;
       readonly body: FirewallAuthBody;
       readonly billableCacheExpiry: BillableFirewallCacheExpiry;
-      readonly timingRecords: FirewallAuthTimingRecord[];
     },
     signal: AbortSignal,
   ): Promise<ResolveFirewallAuthResult> => {
-    const { auth, body, billableCacheExpiry, timingRecords } = args;
+    const { auth, body, billableCacheExpiry } = args;
     const db = set(writeDb$);
-    const preparation = await measureFirewallAuthStage(
-      timingRecords,
-      "firewall_auth_prepare",
-      set(prepareFirewallAuthRequest$, auth, body, billableCacheExpiry),
-      (result) => {
-        return result.ok;
-      },
+    const preparation = await set(
+      prepareFirewallAuthRequest$,
+      auth,
+      body,
+      billableCacheExpiry,
     );
     signal.throwIfAborted();
     if (!preparation.ok) {
       return preparation.response;
     }
-    const resolution = await measureFirewallAuthStage(
-      timingRecords,
-      "firewall_auth_resolve",
-      set(
-        resolveFirewallAuthMaterial$,
-        {
-          auth,
-          body,
-          referenced: preparation.referenced,
-          prepared: preparation.prepared,
-        },
-        signal,
-      ),
-      (result) => {
-        return result.ok;
+    const resolution = await set(
+      resolveFirewallAuthMaterial$,
+      {
+        auth,
+        body,
+        referenced: preparation.referenced,
+        prepared: preparation.prepared,
       },
+      signal,
     );
     signal.throwIfAborted();
     if (!resolution.ok) {
@@ -4729,12 +4689,35 @@ const resolveFirewallAuthWithTimings$ = command(
         ? forbiddenTerminalRun()
         : resolution.response;
     }
-    return finalizeFirewallAuth({
+    const result = finalizeFirewallAuth({
       body,
       referenced: preparation.referenced,
       material: resolution.material,
       billableExpiresAt: preparation.billableExpiresAt,
     });
+    if (
+      result.status === 200 &&
+      !("status" in billableCacheExpiry) &&
+      billableCacheExpiry.routerScope
+    ) {
+      const token = resolution.material.secrets.OKOU_DATA_TOKEN;
+      if (!token || result.body.headers.Authorization !== `Bearer ${token}`) {
+        return connectorNotConfigured();
+      }
+      // A Router predating receipts must reject this authentication scheme
+      // before executing a paid call.
+      return {
+        ...result,
+        body: {
+          ...result.body,
+          headers: {
+            ...result.body.headers,
+            Authorization: `Okou-Data-v1 ${billableCacheExpiry.routerScope}.${token}`,
+          },
+        },
+      };
+    }
+    return result;
   },
 );
 
@@ -4748,15 +4731,8 @@ export const prepareFirewallAuthResponse$ = command(
     billableCacheExpiry: BillableFirewallCacheExpiry,
     signal: AbortSignal,
   ): Promise<ResolveFirewallAuthResult> => {
-    const timingRecords: FirewallAuthTimingRecord[] = [];
     const resolved = await settle(
-      set(
-        resolveFirewallAuthWithTimings$,
-        { auth, body, billableCacheExpiry, timingRecords },
-        signal,
-      ).finally(() => {
-        recordFirewallAuthTimings(auth.runId, timingRecords);
-      }),
+      set(resolveFirewallAuth$, { auth, body, billableCacheExpiry }, signal),
     );
     signal.throwIfAborted();
     if (resolved.ok) {
@@ -4880,16 +4856,12 @@ const syncPersonalSubscriptionRuntimeBundles$ = command(
   },
 );
 
-interface ResolveCurrentPersonalSubscriptionBundleForApiArgs extends ModelProviderRuntimeSecretForApiArgs {
-  readonly prefetchedCiphertexts?: PersonalSubscriptionAccountCiphertexts | null;
-}
-
 /** Read stored token, account ID and ancillary credentials together.
  * Scheduled cron owns Codex token refresh; callers assume stored tokens are fresh. */
 export const resolveCurrentPersonalSubscriptionBundleForApi$ = command(
   async function resolveCurrentPersonalSubscriptionBundleForApi(
     { get },
-    args: ResolveCurrentPersonalSubscriptionBundleForApiArgs,
+    args: ModelProviderRuntimeSecretForApiArgs,
     signal: AbortSignal,
   ) {
     if (!args.metadata.sourceId) {
@@ -4907,16 +4879,7 @@ export const resolveCurrentPersonalSubscriptionBundleForApi$ = command(
       runId: args.runId,
       featureSwitchContext: args.featureSwitchContext,
     };
-    const bundle =
-      args.prefetchedCiphertexts !== undefined && !args.runId
-        ? await decryptPersonalSubscriptionBundle(
-            matchingPersonalSubscriptionAccountCiphertexts(
-              args.prefetchedCiphertexts,
-              bundleArgs,
-            ),
-            bundleArgs,
-          )
-        : await readPersonalSubscriptionBundle(get(db$), bundleArgs);
+    const bundle = await readPersonalSubscriptionBundle(get(db$), bundleArgs);
     signal.throwIfAborted();
     if (
       bundle &&

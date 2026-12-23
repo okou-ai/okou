@@ -9,6 +9,8 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Icon
@@ -78,9 +80,6 @@ sealed interface ConversationLink {
 
 data class MessageLinkAnchor(val id: String, val isRun: Boolean)
 
-private val chatLinkPath =
-    Regex("/chats/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/?")
-
 fun conversationLink(value: String): ConversationLink? =
     conversationLink(
         value,
@@ -108,7 +107,8 @@ fun conversationLink(
     val url = parsed.url
     val trusted = relative || TrustedPlatformUrls.isTrustedPlatformOrigin(url, webOrigin, apiOrigin)
     if (trusted && isRetiredRemoteAuthorizationUrl(url)) return null
-    val threadId = chatLinkPath.matchEntire(parsed.rawPath)?.groupValues?.get(1)
+    val threadId =
+        chatThreadPath.matchEntire(parsed.rawPath)?.groupValues?.get(1)?.takeIf(::isChatId)
     if (
         trusted &&
             threadId != null &&
@@ -183,6 +183,13 @@ internal fun TextMeasurer.conversationTextWidth(
                     appendUntil(range.end)
                     addStyle(LinkStyle, label, length)
                 }
+                MarkdownFootnoteAnnotation ->
+                    if (actions != null) {
+                        appendUntil(range.start)
+                        val label = length
+                        appendUntil(range.end)
+                        addStyle(LinkStyle, label, length)
+                    }
             }
         }
         appendUntil(text.length)
@@ -338,6 +345,12 @@ private fun ConversationFormattedText(
     val links =
         if (actions?.canOpenNonMail == false) parsedLinks.filter { actions.canOpen(it.link) }
         else parsedLinks
+    val navigation = if (actions != null) LocalMarkdownFootnotes.current else null
+    val references =
+        remember(text, navigation) {
+            if (navigation == null) emptyList()
+            else text.getStringAnnotations(MarkdownFootnoteAnnotation, 0, text.length)
+        }
     val colors =
         remember(text) { text.getStringAnnotations(ConversationColorAnnotation, 0, text.length) }
     val templateVariables =
@@ -370,7 +383,7 @@ private fun ConversationFormattedText(
             }
         }
     val codeFill = LocalOkouColors.current.tokens.gray200
-    if (links.isEmpty() && colors.isEmpty() && math.isEmpty()) {
+    if (links.isEmpty() && references.isEmpty() && colors.isEmpty() && math.isEmpty()) {
         val match = findPath?.let { LocalMarkdownFind.current?.decorate(it, styledText) }
         val shown = match?.text ?: styledText
         var plainLayout by remember(shown) { mutableStateOf<TextLayoutResult?>(null) }
@@ -391,13 +404,23 @@ private fun ConversationFormattedText(
     val onSurface = colorScheme.onSurface
     val linkColor = colorScheme.tertiary
     val focusFill = onSurface.copy(alpha = 0.16f)
-    val focus = if (links.isNotEmpty()) remember { FocusRequester() } else null
+    val focus =
+        if (links.isNotEmpty() || references.isNotEmpty()) remember { FocusRequester() } else null
     val interactive = LocalDestinationInteractive.current
     val latestInteractive by rememberUpdatedState(interactive)
     val latestActions = rememberUpdatedState(actions)
     val mathRanges = remember(math.keys) { math.keys.sortedBy { it.start } }
     val rendered =
-        remember(styledText, links, colors, mathRanges, onSurface, linkColor, chatIcon) {
+        remember(
+            styledText,
+            links,
+            colors,
+            mathRanges,
+            onSurface,
+            navigation,
+            linkColor,
+            chatIcon,
+        ) {
             buildAnnotatedString {
                 var start = 0
                 var swatch = 0
@@ -438,18 +461,28 @@ private fun ConversationFormattedText(
                     appendSlice(start, end)
                     start = end
                 }
-                for ((range, link, focusKey) in links) {
+                fun appendLink(
+                    range: AnnotatedString.Range<String>,
+                    link: ConversationLink?,
+                    focusKey: String,
+                ) {
                     appendSegments(range.start)
                     val chat = link is ConversationLink.Chat
                     withLink(
                         LinkAnnotation.Clickable(
-                            if (chat) "chat" else "web",
+                            when {
+                                link == null -> focusKey
+                                chat -> "chat"
+                                else -> "web"
+                            },
                             TextLinkStyles(
                                 style = LinkStyle.copy(color = if (chat) onSurface else linkColor),
                                 focusedStyle = SpanStyle(background = focusFill),
                             ),
                         ) {
-                            if (latestInteractive) {
+                            if (latestInteractive && link == null) {
+                                navigation?.selected = range.item.substringBeforeLast('/')
+                            } else if (latestInteractive && link != null) {
                                 latestActions.value
                                     ?.takeIf { it.canOpen(link) }
                                     ?.open(link, focusKey)
@@ -460,6 +493,20 @@ private fun ConversationFormattedText(
                         appendSegments(range.end, insideLink = true)
                     }
                 }
+                var referenceIndex = 0
+                fun appendReferences(end: Int) {
+                    while (
+                        referenceIndex < references.size && references[referenceIndex].end <= end
+                    ) {
+                        val reference = references[referenceIndex++]
+                        appendLink(reference, null, reference.item)
+                    }
+                }
+                for ((range, link, focusKey) in links) {
+                    appendReferences(range.start)
+                    appendLink(range, link, focusKey)
+                }
+                appendReferences(styledText.length)
                 appendSegments(styledText.length)
             }
         }
@@ -515,10 +562,7 @@ private fun ConversationFormattedText(
     }
     val inputMode = LocalInputModeManager.current
     val focusManager = LocalFocusManager.current
-    LaunchedWhenInteractive(actions.restoreKey, links) {
-        val restore = actions.restoreKey ?: return@LaunchedWhenInteractive
-        val index = links.indexOfFirst { it.focusKey == restore }
-        if (index < 0) return@LaunchedWhenInteractive
+    fun focusLink(index: Int) {
         // Text owns its link nodes. After a page is recreated, enter its focus group
         // and follow native tab order to the link that opened the destination.
         if (inputMode.inputMode == InputMode.Keyboard && focus.requestFocus()) {
@@ -526,11 +570,39 @@ private fun ConversationFormattedText(
                 if (!focusManager.moveFocus(FocusDirection.Next)) break
             }
         }
+    }
+    LaunchedWhenInteractive(actions.restoreKey, links) {
+        val restore = actions.restoreKey ?: return@LaunchedWhenInteractive
+        val index = links.indexOfFirst { it.focusKey == restore }
+        if (index < 0) return@LaunchedWhenInteractive
+        focusLink(index + references.count { it.start < links[index].range.start })
         actions.restored()
     }
+    val returnModifier =
+        if (references.isNotEmpty() && navigation != null) {
+            val requester = remember { BringIntoViewRequester() }
+            val target = navigation.returnTo
+            if (target != null) {
+                // Inline icons and swatches can shift the reference in the laid-out text.
+                val measured = layout
+                LaunchedWhenInteractive(target, measured) {
+                    if (measured == null) return@LaunchedWhenInteractive
+                    val all = rendered.getLinkAnnotations(0, rendered.length)
+                    val index = all.indexOfFirst {
+                        (it.item as? LinkAnnotation.Clickable)?.tag == target
+                    }
+                    if (index < 0) return@LaunchedWhenInteractive
+                    focusLink(index)
+                    requester.bringIntoView(measured.getBoundingBox(all[index].start))
+                    navigation.returnTo = null
+                }
+            }
+            Modifier.bringIntoViewRequester(requester)
+        } else Modifier
     Text(
         shown,
         finalModifier
+            .then(returnModifier)
             .focusRequester(focus)
             .focusProperties {
                 canFocus = false

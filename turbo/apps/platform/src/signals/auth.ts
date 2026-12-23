@@ -1,5 +1,5 @@
 import type { BrowserClerk, UserResource } from "@clerk/shared/types";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import {
   derivePlatformServiceOrigin,
   isOkouProductionHostname,
@@ -30,12 +30,17 @@ const reload$ = state(0);
 const clerkVersion$ = state(0);
 const internalAuthenticatedSessionKey$ = state<string | null>(null);
 
+/** Only failed reads should subscribe to subsequent Clerk resource updates. */
+export const clerkResourceVersion$ = computed((get) => {
+  return get(clerkVersion$);
+});
+
 /** Stable ownership across token and profile refreshes for the same session. */
 export const authenticatedSessionKey$ = computed((get) => {
   return get(internalAuthenticatedSessionKey$);
 });
 
-function authenticatedSessionKey(
+export function authenticatedSessionKey(
   clerk: Pick<BrowserClerk, "user" | "organization" | "session">,
 ): string | null {
   return clerk.user && clerk.organization && clerk.session
@@ -447,17 +452,30 @@ export const ensureClerkUiLoaded$ = command(
   },
 );
 
+const publishSession$ = command(
+  ({ get, set }, key: string | null, onSessionChanged$: Command<void, []>) => {
+    if (get(internalAuthenticatedSessionKey$) !== key) {
+      set(internalAuthenticatedSessionKey$, key);
+      set(onSessionChanged$);
+    }
+  },
+);
+
 /**
  * Command to setup Clerk authentication listeners.
  * The runtime starts during bootstrap; this command waits for it and installs
  * authentication state listeners.
  */
 export const setupClerk$ = command(
-  async ({ set, get }, signal: AbortSignal) => {
+  async (
+    { set, get },
+    onSessionChanged$: Command<void, []>,
+    signal: AbortSignal,
+  ) => {
     const clerk = await get(clerk$);
     signal.throwIfAborted();
 
-    set(internalAuthenticatedSessionKey$, authenticatedSessionKey(clerk));
+    set(publishSession$, authenticatedSessionKey(clerk), onSessionChanged$);
 
     // Set initial Sentry user context
     if (clerk.user) {
@@ -485,7 +503,7 @@ export const setupClerk$ = command(
           clerk.organization !== undefined &&
           clerk.session !== undefined)
       ) {
-        set(internalAuthenticatedSessionKey$, authenticatedSessionKey(clerk));
+        set(publishSession$, authenticatedSessionKey(clerk), onSessionChanged$);
       }
       if (clerk.user === undefined) {
         // Clerk's transitive state while `setActive()` navigates: the identity
@@ -614,17 +632,31 @@ export const user$ = computed(async (get) => {
   return (await get(clerkUser$)) ?? undefined;
 });
 
-export const authenticatedIdentity$ = computed(async (get) => {
+/** Passive readers can remain mounted while the active workspace disappears. */
+export const currentWorkspaceIdentity$ = computed(async (get) => {
+  // Clerk can replace the active workspace without republishing clerkUser$.
+  const sessionKey = get(authenticatedSessionKey$);
   const user = await get(clerkUser$);
   const clerk = await get(clerk$);
   if (!user || !clerk.organization) {
-    throw new Error("Authenticated user and organization are required");
+    return null;
+  }
+  if (sessionKey && sessionKey !== authenticatedSessionKey(clerk)) {
+    throw new DOMException("Authenticated session changed", "AbortError");
   }
   return {
     userId: user.id,
     orgId: clerk.organization.id,
     email: user.primaryEmailAddress?.emailAddress,
   };
+});
+
+export const authenticatedIdentity$ = computed(async (get) => {
+  const identity = await get(currentWorkspaceIdentity$);
+  if (!identity) {
+    throw new Error("Authenticated user and organization are required");
+  }
+  return identity;
 });
 
 /**

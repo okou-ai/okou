@@ -1,3 +1,4 @@
+import { bestEffort } from "../utils";
 import { command } from "ccstate";
 import { registerLegacyArtifactFile$ } from "../services/artifact-delivery.service";
 import { completePrivateArtifact$ } from "../services/private-artifact-storage.service";
@@ -6,6 +7,7 @@ import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
+import { setArtifactUploadLog$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import {
   abortMultipartS3Upload,
@@ -76,7 +78,7 @@ const completeMultipartInner$ = command(
     }
 
     if (completed.isPrivate) {
-      await set(
+      const createdArtifactId = await set(
         completePrivateArtifact$,
         {
           id,
@@ -91,6 +93,18 @@ const completeMultipartInner$ = command(
         },
         signal,
       );
+      signal.throwIfAborted();
+      if (createdArtifactId) {
+        await bestEffort(
+          set(
+            setArtifactUploadLog$,
+            auth,
+            createdArtifactId,
+            completed,
+            signal,
+          ),
+        );
+      }
     } else {
       await set(
         registerLegacyArtifactFile$,
@@ -151,16 +165,10 @@ const abortMultipartInner$ = command(
 export const uploadsMultipartRoutes: readonly RouteEntry[] = [
   {
     route: uploadsContract.completeMultipart,
-    handler: authRoute(
-      { requiredCapability: "file:write" },
-      completeMultipartInner$,
-    ),
+    handler: authRoute({ agentAccess: true }, completeMultipartInner$),
   },
   {
     route: uploadsContract.abortMultipart,
-    handler: authRoute(
-      { requiredCapability: "file:write" },
-      abortMultipartInner$,
-    ),
+    handler: authRoute({ agentAccess: true }, abortMultipartInner$),
   },
 ];

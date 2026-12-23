@@ -54,7 +54,6 @@ import {
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
-import { waitUntil } from "../context/wait-until";
 import { publishChatThreadMessageCreated$ } from "../services/chat-event-publication.service";
 import {
   prepareRecapWrite$,
@@ -64,8 +63,7 @@ import {
 } from "../services/workflow-recap.service";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { publishMemberSignal } from "../external/realtime";
-import { publishSkillImportAfterCommit } from "../services/skill-import-telemetry";
+import { publishMemberSignal$ } from "../external/realtime";
 import { ApiDispatchTimingCollector } from "../services/api-dispatch-timing.service";
 import {
   autonomyBudgetExhausted,
@@ -126,16 +124,10 @@ import {
   OFFICIAL_WORKFLOW_READ_ONLY_MESSAGE,
 } from "../services/official-workflow-constants";
 
-const workflowReadAuth = {
+const workflowAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "agent:read",
-} as const;
-
-const workflowWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "agent:write",
+  agentAccess: true,
 } as const;
 
 function memberFromAuth(auth: {
@@ -199,19 +191,23 @@ const requireWorkflowSlugAvailable$ = command(
   },
 );
 
-async function publishCreatedWorkflow(
-  owner: { readonly userId: string; readonly orgId: string },
-  chatThreadId: string | null,
-  signal: AbortSignal,
-): Promise<void> {
-  if (chatThreadId) {
-    await publishMemberSignal(
-      owner,
-      `chatThreadWorkflowsChanged:${chatThreadId}`,
-    );
-    signal.throwIfAborted();
-  }
-}
+const publishCreatedWorkflow$ = command(
+  async (
+    { set },
+    owner: { readonly userId: string; readonly orgId: string },
+    chatThreadId: string | null,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    if (chatThreadId) {
+      await set(
+        publishMemberSignal$,
+        owner,
+        `chatThreadWorkflowsChanged:${chatThreadId}`,
+      );
+      signal.throwIfAborted();
+    }
+  },
+);
 
 const createWorkflowBody$ = bodyResultOf(workflowsCollectionContract.create);
 const updateWorkflowBody$ = bodyResultOf(workflowsDetailContract.update);
@@ -571,17 +567,6 @@ const prepareAndCreateWorkflow$ = command(
       { ...args, workflowId, ...prepared, contentBundle },
       signal,
     );
-    // Import observation follows the committed outcome even after request abort.
-    if (args.importSource) {
-      waitUntil(
-        publishSkillImportAfterCommit(pendingPublication, {
-          userId: args.member.userId,
-          orgId: args.orgId,
-          sessionId: args.importSessionId ?? null,
-          provider: args.importSource,
-        }),
-      );
-    }
     const publication = await settle(pendingPublication, signal);
     if (!publication.ok) {
       if (!isOrdinaryWorkflowNameConflict(publication.error, args.visibility)) {
@@ -591,6 +576,13 @@ const prepareAndCreateWorkflow$ = command(
         kind: "error" as const,
         response: workflowSlugConflict(args.visibility, args.body.name),
       };
+    }
+    if (args.importSource && publication.value.kind === "created") {
+      await set(
+        publishMemberSignal$,
+        { userId: args.member.userId, orgId: args.orgId },
+        "skillImportChanged",
+      );
     }
     signal.throwIfAborted();
     return publication.value;
@@ -710,7 +702,7 @@ const createWorkflowInner$ = command(
     if (recapTarget) {
       await set(publishChatThreadMessageCreated$, recapTarget, signal);
     }
-    await publishCreatedWorkflow(auth, inserted.chatThreadId, signal);
+    await set(publishCreatedWorkflow$, auth, inserted.chatThreadId, signal);
     return { status: 201 as const, body: summary };
   },
 );
@@ -759,9 +751,6 @@ const getWorkflowOwnerProfileInner$ = command(
       throw result.error;
     }
     const profile = result.value;
-    if (profile === undefined) {
-      return providerUnavailable("Workflow owner profile lookup is busy");
-    }
     return {
       status: 200 as const,
       body: profile ?? { displayName: null, imageUrl: null },
@@ -1588,67 +1577,71 @@ const updateWorkflowAccessInner$ = command(
 export const workflowsRoutes: readonly RouteEntry[] = [
   {
     route: workflowVisibilityContract.getAccess,
-    handler: authRoute(workflowReadAuth, getWorkflowAccessInner$),
+    handler: authRoute(workflowAuth, getWorkflowAccessInner$),
   },
   {
     route: workflowVisibilityContract.updateAccess,
-    handler: authRoute(workflowWriteAuth, updateWorkflowAccessInner$),
+    handler: authRoute(workflowAuth, updateWorkflowAccessInner$),
   },
   {
     route: workflowsDetailContract.ownerProfile,
-    handler: authRoute(workflowReadAuth, getWorkflowOwnerProfileInner$),
+    handler: authRoute(workflowAuth, getWorkflowOwnerProfileInner$),
   },
   {
     route: workflowsCollectionContract.list,
-    handler: authRoute(workflowReadAuth, listWorkflowsInner$),
+    handler: authRoute(workflowAuth, listWorkflowsInner$),
   },
   // Registered before the `/:workflowId` routes so the static path wins.
   ...workflowRecencyRoutes,
   {
     route: workflowsCollectionContract.ownedSummaries,
     handler: authRoute(
-      { ...workflowReadAuth, accept: ["session"] },
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        accept: ["session"],
+      },
       ownedSummaries$,
     ),
   },
   {
     route: workflowsCollectionContract.composer,
-    handler: authRoute(workflowReadAuth, listComposerWorkflowsInner$),
+    handler: authRoute(workflowAuth, listComposerWorkflowsInner$),
   },
   {
     route: workflowsCollectionContract.create,
-    handler: authRoute(workflowWriteAuth, createWorkflowInner$),
+    handler: authRoute(workflowAuth, createWorkflowInner$),
   },
   {
     route: workflowsDetailContract.get,
-    handler: authRoute(workflowReadAuth, getWorkflowDetailInner$),
+    handler: authRoute(workflowAuth, getWorkflowDetailInner$),
   },
   {
     route: workflowsDetailContract.update,
-    handler: authRoute(workflowWriteAuth, updateWorkflowInner$),
+    handler: authRoute(workflowAuth, updateWorkflowInner$),
   },
   {
     route: workflowsDetailContract.delete,
-    handler: authRoute(workflowWriteAuth, deleteWorkflowInner$),
+    handler: authRoute(workflowAuth, deleteWorkflowInner$),
   },
   {
     route: workflowsDetailContract.copy,
-    handler: authRoute(workflowWriteAuth, copyWorkflowInner$),
+    handler: authRoute(workflowAuth, copyWorkflowInner$),
   },
   {
     route: workflowsDetailContract.chatThread,
-    handler: authRoute(workflowReadAuth, prepareWorkflowChatThreadInner$),
+    handler: authRoute(workflowAuth, prepareWorkflowChatThreadInner$),
   },
   {
     route: workflowsDetailContract.run,
-    handler: authRoute(workflowWriteAuth, runWorkflowInner$),
+    handler: authRoute(workflowAuth, runWorkflowInner$),
   },
   {
     route: workflowVisibilityContract.publish,
-    handler: authRoute(workflowWriteAuth, publishInner$),
+    handler: authRoute(workflowAuth, publishInner$),
   },
   {
     route: workflowVisibilityContract.demote,
-    handler: authRoute(workflowWriteAuth, demoteInner$),
+    handler: authRoute(workflowAuth, demoteInner$),
   },
 ];

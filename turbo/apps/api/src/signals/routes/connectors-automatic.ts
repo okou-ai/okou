@@ -24,7 +24,7 @@ import {
   startBuiltinConnectorAutomatic$,
 } from "../services/builtin-connector-automatic-oauth.service";
 import { recordConnectorOAuthCompletion$ } from "../services/connector-oauth-completion.service";
-import { publishBuiltinConnectorInvalidationAfterCommit } from "../services/connector-client-invalidation.service";
+import { publishBuiltinConnectorInvalidationAfterCommit$ } from "../services/connector-client-invalidation.service";
 import {
   builtinConnectorAutomaticOAuthRedirectUri,
   okouMcpOAuthClientMetadata,
@@ -213,7 +213,8 @@ const completeBuiltinAutomatic$ = command(
     );
     // The account notification can precede this attempt's completion receipt.
     // Wake its OAuth owner again now that the receipt can be read.
-    await publishBuiltinConnectorInvalidationAfterCommit(
+    await set(
+      publishBuiltinConnectorInvalidationAfterCommit$,
       {
         orgId: completed.orgId,
         userId: completed.userId,
@@ -260,7 +261,7 @@ export const builtinConnectorsAutomaticRoutes: readonly RouteEntry[] = [
         requireOrganization: true,
         reverify: "connectorAuthorization",
         missingOrganizationStatus: 401,
-        requiredCapability: "connector:write",
+        agentAccess: true,
       },
       startBuiltinAutomaticInner$,
     ),

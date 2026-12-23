@@ -49,6 +49,7 @@ export async function validatePermanentComputerUseHostStorage(
       .values(values)
       .returning();
     assert.ok(created);
+    assert.equal(created.hostKind, "desktop");
     assert.equal(created.connectionGeneration, 0);
     assert.equal(created.status, "online");
     assert.equal(created.accessAllowed, false);
@@ -141,7 +142,29 @@ export async function validatePermanentComputerUseHostStorage(
       .returning();
     assert.ok(replacement);
     assert.equal(replacement.accessAllowed, false);
+    assert.equal(replacement.hostKind, "desktop");
     assert.equal(replacement.nodeCredentialHash, credentialHash);
+    const [standalone] = await db
+      .insert(computerUseHosts)
+      .values({
+        ...values,
+        installationId: randomUUID(),
+        hostKind: "standalone",
+        sessionId: `gateway:${randomUUID()}`,
+      })
+      .returning();
+    assert.ok(standalone);
+    assert.equal(standalone.hostKind, "standalone");
+    const [android] = await db
+      .insert(computerUseHosts)
+      .values({
+        ...values,
+        installationId: randomUUID(),
+        hostKind: "android",
+      })
+      .returning();
+    assert.ok(android);
+    assert.equal(android.hostKind, "android");
     assert.notEqual(
       replacement.id,
       created.id,

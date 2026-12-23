@@ -7,8 +7,17 @@ use std::io;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
+// Both WAL checkpoints and Pi's temporary index can exhaust the destination.
+pub(super) fn validation_error(error: rusqlite::Error) -> io::Error {
+    if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) {
+        io::ErrorKind::StorageFull.into()
+    } else {
+        invalid()
+    }
+}
+
 pub(super) fn consolidate(path: &Path, wal: Option<&SourceFile>) -> io::Result<()> {
-    let (pages, page_size, frames) = checkpoint(path).map_err(|_| invalid())?;
+    let (pages, page_size, frames) = checkpoint(path).map_err(validation_error)?;
     if let Some(wal) = wal {
         check_wal_extent(wal, page_size, frames)?;
     }

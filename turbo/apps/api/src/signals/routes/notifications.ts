@@ -4,7 +4,6 @@ import { resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
 import { sendEmail$ } from "../services/email-common.service";
 import {
@@ -32,7 +31,7 @@ const mail$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (outbound) {
-    waitUntil(set(sendEmail$, outbound, signal));
+    await set(sendEmail$, outbound, signal);
   }
   return response;
 });
@@ -50,7 +49,7 @@ export const notificationsRoutes: readonly RouteEntry[] = [
       {
         accept: ["agent"],
         requireOrganization: true,
-        requiredCapability: "notify:write",
+        agentAccess: true,
       },
       mail$,
     ),
@@ -61,7 +60,7 @@ export const notificationsRoutes: readonly RouteEntry[] = [
       {
         accept: ["agent", "session", "pat"],
         requireOrganization: true,
-        requiredCapability: "notify:write",
+        agentAccess: true,
       },
       get$,
     ),

@@ -16,6 +16,21 @@ import retrofit2.http.Path
 import retrofit2.http.Streaming
 
 interface MailApi {
+    @GET("/api/web/chats/{threadId}/gmail-attachments/{sourceEventId}")
+    suspend fun `gmailAttachmentAccess`(
+        @Header("Authorization") token: String,
+        @Path("threadId") `pathThreadId`: String,
+        @Path("sourceEventId") `pathSourceEventId`: String,
+    ): Response<GmailAttachmentAccess>
+
+    @POST("/api/web/chats/{threadId}/gmail-attachments/{sourceEventId}")
+    suspend fun `continueWithGmailAttachments`(
+        @Header("Authorization") token: String,
+        @Path("threadId") `pathThreadId`: String,
+        @Path("sourceEventId") `pathSourceEventId`: String,
+        @Body body: GmailAttachmentApproval,
+    ): Response<JsonObject>
+
     @GET("/api/mail/drafts/{mailDraftId}")
     suspend fun `mailDraft`(
         @Header("Authorization") token: String,
@@ -38,6 +53,20 @@ interface MailApi {
 
     @POST("/api/mail/drafts/{mailDraftId}/send-reviewed")
     suspend fun `sendReviewedDraft`(
+        @Header("Authorization") token: String,
+        @Path("mailDraftId") `pathMailDraftId`: String,
+        @Body body: ReviewedSendRequest,
+    ): Response<JsonObject>
+
+    @POST("/api/mail/drafts/{mailDraftId}/trash-reviewed")
+    suspend fun `trashReviewedDraft`(
+        @Header("Authorization") token: String,
+        @Path("mailDraftId") `pathMailDraftId`: String,
+        @Body body: ReviewedSendRequest,
+    ): Response<JsonObject>
+
+    @POST("/api/mail/drafts/{mailDraftId}/read-reviewed")
+    suspend fun `readReviewedDraft`(
         @Header("Authorization") token: String,
         @Path("mailDraftId") `pathMailDraftId`: String,
         @Body body: ReviewedSendRequest,

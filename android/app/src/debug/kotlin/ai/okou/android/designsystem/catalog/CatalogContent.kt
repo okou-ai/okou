@@ -30,7 +30,7 @@ import ai.okou.android.designsystem.components.content.OkouResultCard
 import ai.okou.android.designsystem.components.content.OkouResultTile
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
+import ai.okou.android.state.rememberCatalogFlag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -42,9 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,12 +56,12 @@ import androidx.compose.ui.unit.dp
 /**
  * The Content page, mirroring iOS `OkouCatalogContentPage` section for section: Markdown, the chat
  * card summary that opens the approval sheet, the transcript card, media tiles and results in the
- * transcript. Cards, tiles and results are Okou's branded surfaces on Material `OutlinedCard`; the
- * sheet, its top bar and the buttons are themed Material.
+ * transcript. Cards, tiles and results are Okou's branded surfaces on Material `Card`; the sheet,
+ * its top bar and the buttons are themed Material.
  */
 @Composable
 internal fun CatalogContent() {
-    var showsApprovalSheet by rememberSaveable { mutableStateOf(false) }
+    var showsApprovalSheet by rememberCatalogFlag()
     val open = LocalCatalogOpen.current
     OkouCatalogPage(CatalogPage.Content) {
         OkouCatalogSection("Markdown", source = "Okou") {
@@ -84,7 +82,7 @@ internal fun CatalogContent() {
         ) {
             ChatCardSummary(
                 title = "Remote access",
-                icon = RemoteDevicesR.drawable.ic_terminal,
+                icon = UiR.drawable.okou_ic_terminal,
                 subtitle = "staging Mac",
                 status = "Review access",
                 onClick = { showsApprovalSheet = true },
@@ -194,7 +192,7 @@ private fun ColumnScope.ResultStyles() {
     ResultSample("Website, cover drawn from the live page") {
         OkouResultCard(
             title = "Page not found, but here is a map",
-            detail = "Website · okou-404-options.sites.vm0.io",
+            detail = "Website · status-page.example.com",
             icon = UiR.drawable.okou_ic_language,
             cover = site,
             onClick = {},
@@ -259,7 +257,7 @@ private fun ColumnScope.ResultStyles() {
         OkouResultCard(
             title = "results.csv",
             detail = "CSV · 18 KB",
-            icon = ArtifactsR.drawable.ic_table_chart,
+            icon = ArtifactsR.drawable.okou_ic_table_chart,
             onClick = {},
         )
     }

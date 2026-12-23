@@ -32,7 +32,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -203,7 +202,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
       context.mocks.ably.publish.mockResolvedValue(undefined);
       const result = await settleIncludingAbort(() => {
         return withMockNowForTest(clockTime, async () => {
-          await flushWaitUntilForTest();
           if (activeRun && !completed) {
             const target = activeRun;
             const cancel = await accept(
@@ -225,7 +223,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
                 }),
                 [200],
               );
-              await flushWaitUntilForTest();
             }
           }
         });
@@ -327,7 +324,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
       }),
       [201],
     );
-    await flushWaitUntilForTest();
     const events = await listThreadEvents(actor, sent.body.threadId);
     const runId = userMessages(events).find((message) => {
       return message.revokesEventId === clientEventId;
@@ -512,7 +508,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
             }),
             [200],
           );
-          await flushWaitUntilForTest();
 
           expect(failedFirstPublish).toBeTruthy();
           expect(publishedTopics).toContain(messageTopic);
@@ -628,7 +623,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
             }),
             [200],
           );
-          await flushWaitUntilForTest();
 
           expect(
             eventBackedContents(
@@ -640,7 +634,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
           ).toStrictEqual(["Codex follow-up note"]);
 
           await cancelRun(actor, launched.runId);
-          await flushWaitUntilForTest();
           const cancelledRun = await runs.readThreadRunOutcome(
             actor,
             launched.threadId,
@@ -724,7 +717,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
           };
           await accept(webhookEventsClient.send(request), [200]);
           await accept(webhookEventsClient.send(request), [200]);
-          await flushWaitUntilForTest();
 
           const outputs = eventBackedContents(
             await listThreadEvents(actor, threadId),
@@ -740,7 +732,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
     );
 
     it(
-      "run-lifecycle-chat-events.bdd-006 records a Codex agent message as the first real assistant output",
+      "run-lifecycle-chat-events.bdd-006 records and publishes the first Codex message once across concurrent deliveries",
       { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = await prepareNativeCodexActor();
@@ -762,16 +754,17 @@ describe("run-lifecycle-chat-events.bdd", () => {
           expect(execution.cliAgentType).toBe("codex");
           expect(execution.apiStartTime).toBe(sendTime);
 
-          const publishedTopics: string[] = [];
+          const messageTopic = `chatThreadMessageCreated:${launched.threadId}`;
+          let messagePublications = 0;
           context.mocks.ably.publish.mockImplementation((topic: unknown) => {
-            if (typeof topic === "string") {
-              publishedTopics.push(topic);
+            if (topic === messageTopic) {
+              messagePublications++;
             }
             return Promise.resolve();
           });
 
-          await accept(
-            webhookEventsClient.send({
+          const sendBatch = () => {
+            return webhookEventsClient.send({
               headers: sandboxHeaders,
               body: {
                 runId: launched.runId,
@@ -808,10 +801,19 @@ describe("run-lifecycle-chat-events.bdd", () => {
                   },
                 ],
               },
-            }),
-            [200],
-          );
-          await flushWaitUntilForTest();
+            });
+          };
+          const deliveries = await Promise.all([
+            accept(sendBatch(), [200]),
+            accept(sendBatch(), [200]),
+          ]);
+          for (const delivery of deliveries) {
+            expect(delivery.body).toStrictEqual({
+              received: 3,
+              firstSequence: 1,
+              lastSequence: 3,
+            });
+          }
 
           const outputs = eventBackedContents(
             await listThreadEvents(actor, launched.threadId),
@@ -819,9 +821,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
           );
           expect(outputs).toHaveLength(1);
           expect(outputs[0]?.content).toBe("First real Codex output");
-          expect(publishedTopics).toContain(
-            `chatThreadMessageCreated:${launched.threadId}`,
-          );
+          expect(messagePublications).toBe(1);
         });
       },
     );
@@ -876,7 +876,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
             }),
             [200],
           );
-          await flushWaitUntilForTest();
 
           const outputsAfterComplete = eventBackedContents(
             await listThreadEvents(actor, launched.threadId),
@@ -903,7 +902,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
             }),
             [200],
           );
-          await flushWaitUntilForTest();
 
           const outputsAfterLate = eventBackedContents(
             await listThreadEvents(actor, launched.threadId),

@@ -29,7 +29,7 @@ struct ChatDetailView: View {
   @State private var usageDetails: UsageDetails?
   /// The transcript's graph value, kept in the workspace session's Store.
   @ResolvedValue private var resolvedTranscript: ConversationProjection.Value?
-  /// Send, Stop and failure state, kept in the workspace session's Store.
+  /// Send and failure state, kept in the workspace session's Store.
   @ResolvedValue private var resolvedDelivery: ConversationStore.Delivery?
   /// Whether a failure recovery is running, kept in the workspace session's Store.
   @ResolvedValue private var resolvedRecovery: ConversationFailureRecovery.Recovery?
@@ -173,6 +173,12 @@ struct ChatDetailView: View {
       .padding(.bottom, feedbackClearance + OkouSpace.sm)
     }
     .task(id: displayedMessages.last) { await scrolling.latestMessageChanged() }
+    .onChange(of: gmailAttachmentReviews) { _, enabled in
+      if !enabled { conversation.approvals.interruptGmailAttachments() }
+    }
+    .onChange(of: transcript.chatFormsEnabled, initial: true) { _, _ in
+      conversation.reconcileQuestionLayout()
+    }
     .onChange(of: window.items) { _, _ in scrolling.messagesChanged() }
     .onChange(of: navigation.readingMessageID) { previousID, id in
       scrolling.readingPositionChanged(previousID: previousID, currentID: id)
@@ -215,18 +221,20 @@ struct ChatDetailView: View {
     }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active {
+        scrolling.confirmLatest()
         localDay = .now
         Task { await conversation.connectorActions.refreshKnown() }
       }
     }
     .safeAreaInset(edge: .bottom, spacing: 0) {
       VStack(alignment: .leading, spacing: 0) {
-        if let issue = delivery.stopIssue {
+        if let issue = transcript.stopIssue {
           OkouBanner(Text(issue), icon: "circle-stop") {
             Button("Check status") { Task { await conversation.refresh() } }
               .disabled(syncStatus.isLoading)
-            if syncStatus.historyError == nil && history.canStop {
-              Button("Stop again") { Task { await conversation.stop() } }
+            if syncStatus.historyError == nil && transcript.canRetryStop {
+              Button("Stop again") { Task { await conversation.stop(retrying: true) } }
+                .disabled(syncStatus.isLoading)
             }
           }
           .padding(.horizontal, OkouSpace.lg)
@@ -275,12 +283,25 @@ struct ChatDetailView: View {
     )
     .task(id: thread.id) { await conversation.refresh() }
   }
+}
+
+extension ChatDetailView {
+  private var gmailAttachmentReviews: Bool {
+    models?.snapshot.switches?.isEnabled("_googleOAuthRemediation") == true
+  }
 
   private func messageActionContext(_ message: ChatMessage) -> MessageActionContext {
     MessageActionContext(
       threadID: conversation.thread.id,
       isStreaming: transcript.streamed.contains { $0.eventID == message.id },
-      htmlPreviewEnabled: models?.snapshot.switches?.isEnabled("markdownHtmlPreview") == true)
+      htmlPreviewEnabled: models?.snapshot.switches?.isEnabled("markdownHtmlPreview") == true,
+      mediaGalleryEnabled: models?.snapshot.switches?.isEnabled("chatMediaGallery") == true,
+      attachmentEventID: gmailAttachmentReviews
+        && message.text.contains("#gmail-attachment?")
+        && (history.persistedEventIDs.contains(message.id)
+          || history.messages.contains { $0.id == message.id })
+        ? message.id : nil,
+      separatesQuestions: transcript.chatFormsEnabled && message.text.contains("/elicitation/"))
   }
 
   private func renderContext(_ message: ChatMessage) -> MessageRenderPlan.Context {
@@ -320,6 +341,10 @@ struct ChatDetailView: View {
         if let anchor { ConversationRowAnchor(messageID: message.id, anchor: anchor) }
       }
       .padding(EdgeInsets(top: topSpacing, leading: 20, bottom: 0, trailing: 20))
+    case .question(let form):
+      questionCard(form, loadsState: anchor != nil)
+        .padding(.horizontal, ConversationCollectionRow.messageHorizontalInset)
+        .padding(.top, OkouSpace.lg)
     case .finished(let label, let showsAvatar):
       finishedRow(label: label, avatar: showsAvatar ? motion : nil)
     case .earlier:
@@ -520,6 +545,16 @@ struct ChatDetailView: View {
 }
 
 extension ChatDetailView {
+  @ViewBuilder
+  private func questionCard(_ form: ChatElicitation, loadsState: Bool) -> some View {
+    if let store = conversation.approvals.elicitation(form) {
+      ElicitationCard(store: store, loadsState: loadsState, isQuestion: true)
+        .id(ObjectIdentifier(store))
+    } else {
+      ElicitationUnavailableCard()
+    }
+  }
+
   private func deliveryFailure(_ message: ChatMessage, isSending: Bool) -> some View {
     HStack {
       Text(conversation.deliveryFailureText(message.id))

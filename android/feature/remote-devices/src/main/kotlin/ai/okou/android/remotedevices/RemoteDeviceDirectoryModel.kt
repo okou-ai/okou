@@ -7,14 +7,15 @@ import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.api.targetUnavailable
-import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.normalizedRenameName
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.coroutines.coroutineContext
@@ -115,7 +116,9 @@ data class RemoteDeviceDirectoryUiState(
         get() {
             val initial = setup?.initialHostIds ?: return emptyList()
             return devices.orEmpty().filter { device ->
-                !device.sharedWithMe && device.connections.any { it.id !in initial }
+                !device.sharedWithMe &&
+                    !device.isAndroidHost &&
+                    device.connections.any { it.id !in initial }
             }
         }
 
@@ -181,7 +184,6 @@ data class RemoteDeviceDirectoryUiState(
 
 class RemoteDeviceDirectoryModel(
     private val service: RemoteDeviceDirectoryService,
-    private val featureSwitches: WorkspaceFeatureSwitches,
     private val authorized: () -> Boolean,
     private val snapshotClock: TimeSource = MemorySnapshotClock,
     realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
@@ -190,6 +192,8 @@ class RemoteDeviceDirectoryModel(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(RemoteDeviceDirectoryUiState())
     val uiState = mutableState.asStateFlow()
+    internal var editor by mutableStateOf<ComputerEditor?>(null)
+        private set
 
     private var open = false
     private var catalogOpen = false
@@ -286,13 +290,6 @@ class RemoteDeviceDirectoryModel(
 
     init {
         viewModelScope.launch {
-            featureSwitches.snapshot.collect { switches ->
-                if (switches["computers"] != true && mutableState.value.setup != null) {
-                    dismissComputerSetup()
-                }
-            }
-        }
-        viewModelScope.launch {
             realtimeInvalidations.collect { invalidation ->
                 handleRealtimeInvalidation(invalidation)
             }
@@ -300,19 +297,6 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun canLoad(): Boolean = authorized() && open && foreground
-
-    internal val sessionSwitches
-        get() = featureSwitches.snapshot
-
-    internal suspend fun refreshSessionSwitches() {
-        try {
-            readWithBoundedRetry(authorized) { featureSwitches.read() }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            reportIfSessionFailure(error)
-        }
-    }
 
     internal suspend fun withSession(
         deviceId: String,
@@ -345,12 +329,7 @@ class RemoteDeviceDirectoryModel(
         fun currentHost(): String {
             val state = uiState.value
             val device = state.deviceById(deviceId)
-            if (
-                !canLoad() ||
-                    selectedDeviceId != deviceId ||
-                    device == null ||
-                    sessionSwitches.value["computers"] != true
-            ) {
+            if (!canLoad() || selectedDeviceId != deviceId || device == null) {
                 throw SessionException(ViewerFailure.Access)
             }
             return state.resolve(device) ?: throw SessionException(ViewerFailure.Offline)
@@ -386,14 +365,18 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
+    internal fun openEditor(next: ComputerEditor) {
+        if (!next.availableFor(mutableState.value.deviceById(selectedDeviceId))) return
+        editor = next
+        if (next is ComputerEditor.Sharing) loadOrgMembers(force = true)
+    }
+
+    internal fun closeEditor(current: ComputerEditor) {
+        if (editor === current) editor = null
+    }
+
     fun openComputerSetup() {
-        if (
-            !canLoad() ||
-                !catalogOpen ||
-                sessionSwitches.value["computers"] != true ||
-                mutableState.value.setup != null
-        )
-            return
+        if (!canLoad() || !catalogOpen || mutableState.value.setup != null) return
         mutableState.update { it.copy(setup = ComputerSetupState()) }
         // A cached directory can predate registration on another client.
         directoryRead.join()
@@ -406,13 +389,7 @@ class RemoteDeviceDirectoryModel(
     fun checkComputerConnection() {
         val state = mutableState.value
         val setup = state.setup ?: return
-        if (
-            !canLoad() ||
-                sessionSwitches.value["computers"] != true ||
-                state.directoryRefreshing ||
-                directoryRead.running
-        )
-            return
+        if (!canLoad() || state.directoryRefreshing || directoryRead.running) return
         if (setup.initialHostIds != null) {
             mutableState.update { it.copy(setup = setup.copy(checked = true)) }
         }
@@ -435,6 +412,7 @@ class RemoteDeviceDirectoryModel(
         this.catalogOpen = open && catalogOpen
         if (!this.catalogOpen && mutableState.value.setup != null) dismissComputerSetup()
         if (!open) {
+            editor = null
             cancelOrgMembersRead()
             cancelActiveReads()
             mutableState.update { it.copy(detailFeedback = emptyList()) }
@@ -487,6 +465,7 @@ class RemoteDeviceDirectoryModel(
         val changed = selectedDeviceId != deviceId
         selectedDeviceId = deviceId
         if (changed) {
+            editor = null
             mutableState.update { state ->
                 if (state.detailFeedback.isEmpty()) state
                 else state.copy(detailFeedback = emptyList())
@@ -905,6 +884,7 @@ class RemoteDeviceDirectoryModel(
         val failure =
             if (denied) RemoteDeviceReadFailure.Unavailable else RemoteDeviceReadFailure.Transient
         if (denied) {
+            editor = null
             orgMembersRead.cancel()
             releasesRead.cancel()
             clearPresenceProbes()
@@ -942,6 +922,7 @@ class RemoteDeviceDirectoryModel(
                 .mapTo(mutableSetOf()) { it.id }
         probedHostsThisVisit.retainAll(ownedHostIds)
         val byId = devices.associateBy { it.id }
+        editor = editor?.takeIf { it.availableFor(byId[it.deviceId]) }
         mutableState.update { current ->
             val retainedUpdating =
                 current.updatingDeviceVersions.filter { (id, requestedVersion) ->
@@ -1178,6 +1159,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun evictSnapshotsOnUnauthenticated() {
+        editor = null
         directoryRead.cancel()
         cloudRead.cancel()
         releasesRead.cancel()

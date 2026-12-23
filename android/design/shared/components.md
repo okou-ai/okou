@@ -25,12 +25,13 @@ in the
   (touch targets may extend beyond the visible shape). Use one ripple for a
   row-owned control. Inline text links use native text-link interaction without
   a ripple.
-- **Input mode:** Follow [Android touch mode](https://developer.android.com/develop/ui/views/touch-and-input/input-events#TouchMode).
+- **Input mode:** Follow [Android touch
+  mode](https://developer.android.com/develop/ui/views/touch-and-input/input-events#TouchMode).
   Tapping an action gives press feedback without giving it navigation focus.
   Keyboard and D-pad navigation show a visible focus indicator. Switching to
   touch removes navigation outlines and transient keyboard candidate highlights.
-  Preserve selection, search matches, pointer hover, editor focus and independent
-  accessibility focus.
+  Preserve selection, search matches, pointer hover, editor focus and
+  independent accessibility focus.
 - **Returning to a control:** Restore the reading position in either mode.
   References to restoring button or row focus throughout this specification
   apply to keyboard and D-pad navigation. In touch mode leave the original and
@@ -102,10 +103,10 @@ in the
 
 ## Search bars and filters
 
-- **Search bar:** Use Material 3 `SearchBar` styling on the
-  [floating control](#floating-controls) surface and edge (`OnSurface`,
-  `OnSurfaceVariant`, `Primary` cursor, `40%` `Primary` selection, full-pill
-  radius) with a stable start edge and height across focus changes:
+- **Search bar:** Use Material 3 `SearchBar` styling on the [floating
+  control](#floating-controls) surface (`OnSurface`, `OnSurfaceVariant`,
+  `Primary` cursor, `40%` `Primary` selection, full-pill radius) with a stable
+  start edge and height across focus changes:
   - _Workspace Search and reference panels:_ minimum height is the larger of
     `48dp` and scaled `24sp` line height + `16dp`, `12dp` inner horizontal
     padding, `20dp` leading `search` icon (`8dp` gap to `bodyLarge` text). Home
@@ -120,10 +121,10 @@ in the
     clearing keeps scope, restores default results, and retains input focus.
     Update results once IME composition commits.
 - **Filter chips and strips:** Use Material 3 `FilterChip` drawn as the iOS
-  chip: a capsule at least `36dp` tall inside a `48 × 48dp` target, `labelLarge`,
-  `gray-50` container, `0.5dp` `gray-400` hairline in both states, and
-  `MutedForeground` label; selected chips take `FillSelected` with an
-  `OnSurface` label at the same weight:
+  chip: a capsule at least `36dp` tall inside a `48 × 48dp` target,
+  `labelLarge`, `CardFill` container with no line, and `MutedForeground` label;
+  selected chips step to `gray-300` with an `OnSurface` label at the same
+  weight:
   - _Single-select chips_ (omnibox categories, maintainer/range filters) omit
     the leading check icon so chip widths stay stable.
   - _Multi-select chips_ (such as workflow `Run days`) reserve the `18dp`
@@ -141,16 +142,16 @@ in the
 ## Floating controls
 
 Controls that float over content, where iOS draws glass, are one opaque, flat
-surface: a `48dp` circle (a capsule when it carries a label) in the
-`FloatingControl` fill (`card`: white in light, a step above the page in dark)
-inside a `1dp` `FloatingControlEdge`, with no shadow, even over scrolling
-content; a `20dp` `OnSurface` glyph; and circular ripple and focus state layers.
-There is no blur or veiled variant: an opaque surface reads over a photo too.
+surface: a `48dp` circle (a capsule when it carries a label) in the tonal
+`FloatingControl` fill (between `gray-200` and `gray-300` in light, `gray-300`
+in dark), with no edge and no shadow, even over scrolling content; a `20dp`
+`OnSurface` glyph; and circular ripple and focus state layers. There is no blur
+or veiled variant: an opaque surface reads over a photo too.
 
-The edge is what shows the shape, so the same recipe holds on every ground, and
-a control never takes a grey fill alone. It keeps at least `1.35:1` against the
-page, the Inbox's `sidebar` ground, the grouped ground, every palette's surface,
-and the fill inside it.
+The step in tone shows the shape, never a line: outlined controls read as a
+wireframe. One fill holds on every ground, at least `1.09:1` against the page,
+the Inbox's `sidebar` ground, the grouped ground and every palette's surface,
+while the glyph or label that identifies the control keeps `4.5:1`.
 
 | Appearance | Fill             | Edge                       | Edge on page | On `sidebar` | On grouped ground |
 | ---------- | ---------------- | -------------------------- | ------------ | ------------ | ----------------- |
@@ -158,7 +159,8 @@ and the fill inside it.
 | Dark       | `card` `#2C2B2A` | `border` `#494847`         | `1.72:1`     | `1.38:1`     | `2.30:1`          |
 
 - **Pressed:** The fill takes the `state-pressed` layer over `150ms` under
-  Material's ripple; the edge stays.
+  Material's ripple, and the control gives to `95%` until it is let go (never
+  under reduced motion).
 
 - **Icon button:** One glyph with a localized accessible name (search, the
   conversation's Back and its `⋮` overflow).
@@ -169,16 +171,16 @@ and the fill inside it.
   holds a non-default choice (`16dp` side padding, `6dp` gap); the glyph alone
   otherwise (the Inbox list menu).
 - **Logo circle:** The `28dp` workspace logo, concentric in the same `48dp`
-  circle. The account's avatar fills its own `48dp` target with no
-  circle behind it, as on iOS, inside the same edge.
-- **Search bar:** The search capsule is the same surface and edge, as iOS draws
-  it as one of its glass controls.
+  circle. The account's avatar fills its own `48dp` target with no circle behind
+  it, as on iOS.
+- **Search bar:** The search capsule is the same surface, as iOS draws it as one
+  of its glass controls.
 - **Over media:** The desktop viewer's fullscreen capsule, a video's Play badge,
   the image and video viewers' status notes, the pager's edge loader, a remove
   button on an attachment, and the hold-to-record targets use it as well.
-- Disabled floating controls keep their fill and edge and draw their content at
-  `38%`. Bars of floating controls keep `8–12dp` gaps and never add a divider or
-  bar background.
+- Disabled floating controls keep their fill and draw their content at `38%`.
+  Bars of floating controls keep `8–12dp` gaps and never add a divider or bar
+  background.
 - In a top app bar, use a plain `IconButton` with no container; only the
   conversation's bar draws floating controls.
 
@@ -193,7 +195,7 @@ and the fill inside it.
   Center empty-detail guidance in `bodyMedium` `OnSurfaceVariant` with `16dp`
   padding.
 - **Directory cards:** Workflow and connector directories draw each entry as a
-  card on the page canvas (`44dp` tile, hairline edge, `20dp` corners, `8dp`
+  card on the page canvas (`CardFill`, `44dp` tile, `20dp` corners, `8dp`
   apart). It ends in the shared `16dp` chevron once added and in a plus while
   not. Their footers have no rule above them, and end-aligned buttons at their
   natural width.
@@ -201,16 +203,15 @@ and the fill inside it.
   fields in a small window or with large text.
 - **Buttons and chips:** Use the shared button treatments on Material 3 button
   mechanics, as iOS draws them: primary fills `PrimaryAction` amber with an
-  `OnPrimaryAction` ink label; secondary is an ink label inside a `1dp`
-  `gray-400` edge; tertiary is an ink text button (a bare Material filled
-  `Button` would draw ink, not amber). Pressed, the fill deepens over `150ms`
-  under Material's ripple, in cards and forms alike. Keep library geometry
-  except where a feature records a deliberate typography override such as the
-  chat-list `Back to Inbox` filter-header action.
-  Trailing `View all` and `New` header `TextButton` controls align their label
-  with the `16dp` outer edge. Conversation follow-up chips use outlined
-  `SuggestionChip` with `4dp` vertical inner padding to fit one- and two-line
-  labels.
+  `OnPrimaryAction` ink label; secondary is an ink label on `TonalFill` with no
+  line; tertiary is an ink text button (a bare Material filled `Button` would
+  draw ink, not amber). Pressed, the fill deepens over `150ms` under Material's
+  ripple, in cards and forms alike. Keep library geometry except for the
+  registered overrides in
+  [Foundations](foundations.md#registered-typography-exceptions). Trailing `View
+  all` and `New` header `TextButton` controls align their label with the `16dp`
+  outer edge. Conversation follow-up chips use outlined `SuggestionChip` with
+  `4dp` vertical inner padding to fit one- and two-line labels.
 - **Detail layout and tabs:** Detail titles use `headlineSmall`; section
   headings and prose use `bodyLarge`. Anchor bottom action bars to the page
   surface with a `1dp` `OutlineVariant` divider (full content width in one
@@ -219,6 +220,15 @@ and the fill inside it.
   for paused/completed, `Error` for actionable account errors. Use Material 3
   `PrimaryTabRow` for equal-width primary tabs with `Primary` indicator and
   default arrow-key navigation.
+
+### Inline text actions
+
+Shared compact text-action style for secondary inline navigation and expansion
+triggers (such as turn-summary expansion, navigable trigger sources, and
+artifact source-conversation links): transparent at rest with `OnSurfaceVariant`
+text and `16dp` icon (`8dp` gap), `12dp` ripple/hover clip, `2dp` focus outline
+inset `3dp`, `>= 48 × 48dp` target, extending its visual bounds `8dp` toward
+the aligned edge so resting text stays flush with surrounding prose or bubbles.
 
 ## Switches and single choices
 
@@ -238,15 +248,15 @@ and the fill inside it.
 
 ## Menus, panels, and confirmation dialogs
 
-- **Anchored action menu:** Material 3 `DropdownMenu` (`SurfaceContainer`,
-  the theme's `14dp` menu corners, Material's menu elevation as a floating
-  layer, the floating controls' `1dp` edge, `8dp` vertical padding) with a
-  `244dp` Okou
-  width cap (shrinking on narrow windows while keeping `>= 12dp` screen margin
-  and `4dp` from anchor). Menu items use `>= 48dp` height, `labelLarge`, `12dp`
-  horizontal padding, `24dp` leading icon (`12dp` gap), and internal scroll
-  when constrained. Arrow keys skip disabled entries; Tab or Escape dismisses
-  and restores origin focus.
+- **Anchored action menu:** Material 3 `DropdownMenu` (`SurfaceContainer`, the
+  theme's `14dp` menu corners, Material's menu elevation as a floating layer, no
+  edge, `8dp` vertical padding) with a `244dp` Okou width cap (shrinking on
+  narrow windows while keeping `>= 12dp` screen margin and `4dp` from anchor).
+  Menu items use `>= 48dp` height, `labelLarge`, `12dp` horizontal padding,
+  `24dp` leading icon (`12dp` gap), and internal scroll when constrained. Arrow
+  keys skip disabled entries. Back or Escape returns from a submenu to its
+  parent and dismisses the menu at the first level. Tab dismisses the entire
+  menu. Restore origin focus on dismissal.
 - **Shared adaptive panel:** Adapts automatically by window size before IME:
   - _Regular-height phones (`>= 480dp`):_ Material 3 `ModalBottomSheet` on
     the `GroupedBackground` ground (so grouped rows read on it), `28dp` top
@@ -267,15 +277,14 @@ and the fill inside it.
     title follows it. The compact-height app bar keeps Material's title inset.
   - _Content rules:_ `titleMedium` title (iOS's inline sheet title); action and
     option rows are inset grouped rows on a white card, never bare on the
-    grouped ground; explanations are section notes. Keep reading footers pinned whenever at least one body
-    line fits above them (tightening vertical gaps first); otherwise scroll
-    body and footer together, keeping the app bar fixed while at least one
-    `48dp` target fits below it. Reply fork composers supply their own outer
-    side insets across all three panel layouts.
-- **Shared confirmation dialog:** Centered Material 3 dialog for delete,
-  discard, disconnect, sign-out, usage reset, skipping unuploaded attachments,
-  opening Android app packages, install-source explanation, and bulk mail
-  confirmation: `SurfaceContainerHigh`,
+    grouped ground; explanations are section notes. Keep reading footers pinned
+    whenever at least one body line fits above them (tightening vertical gaps
+    first); otherwise scroll body and footer together, keeping the app bar fixed
+    while at least one `48dp` target fits below it. Reply fork composers supply
+    their own outer side insets across all three panel layouts.
+- **Shared confirmation dialog:** Centered Material 3 dialog used whenever an
+  action is destructive, irreversible, credit-consuming, discards unsaved work,
+  or hands off an unverified package or permission prompt: `SurfaceContainerHigh`,
   `28dp` corners, `360dp` max width, `>= 24dp` outer margin, `24dp` padding,
   `headlineSmall` title (`16dp` to scrollable `bodyMedium` `OnSurfaceVariant`
   body stating object and impact, `24dp` to `TextButton` actions with `8dp`
@@ -290,17 +299,19 @@ and the fill inside it.
   with an above-field `bodySmall` label (`4dp` horizontal inset, `4dp` above
   outline; a sole-field dialog title may substitute visually while retaining
   accessibility name). Minimum height is `56dp` single-line and `112dp`
-  multiline (`14dp` corners, iOS's control radius; `Outline` frame; `16dp`
-  between field groups). Use the field's error
-  state for field errors (keeping input text readable in `OnSurface`). Reserve
-  one `bodySmall` supporting-text line (`4dp` below frame, `16dp` inset;
-  invisible and skipped by TalkBack when blank) so inline validation does not
-  jump nearby controls. Outlined selectors share the same frame with a trailing
-  `chevron-down` (or `clock` for the native time picker).
+  multiline (`14dp` corners, iOS's control radius; a `FieldFill` surface with no
+  line at rest, a `2dp` ink frame on focus and an `Error` one on error; `16dp`
+  between field groups). Use the field's error state for field errors (keeping
+  input text readable in `OnSurface`). Reserve one `bodySmall` supporting-text
+  line (`4dp` below frame, `16dp` inset; invisible and skipped by TalkBack when
+  blank) so inline validation does not jump nearby controls. Outlined selectors
+  share the same frame with a trailing `chevron-down` (or `clock` for the native
+  time picker).
 - **Form actions:** Leave `16dp` before the form action group and `8dp` between
   actions. Measure the primary action slot from the longest localized label
   across resting, pending, and verification states so buttons stay fixed in
-  place.
+  place. In single-field rename panels, keyboard `Done` submits the same
+  change as `Save` and is subject to the same validation and pending state.
 
 ### Mixed form sheets
 
@@ -315,10 +326,10 @@ keep entered input on failure.
 
 ## Read-only detail cards
 
-Key-value detail cards (shared across Settings device checks, provider quotas,
-reset-credit summaries, credit breakdowns, model usage KPIs, and conversation
-recovery facts) use `16dp` inner padding, `8dp` row gaps, and `bodyMedium`
-labels and values in `OnSurface` with end-aligned tabular digits. Whenever the
-card is narrower than `312dp` or font scale exceeds `1.3×`, stack each value
-start-aligned directly beneath its label. Do not repeat decorative icons on
-individual technical rows.
+Key-value detail cards (used for read-only technical diagnostics, quotas,
+balances, usage summaries, image details, and recovery facts) use `16dp` inner
+padding, `8dp` row gaps, and `bodyMedium` labels and values in `OnSurface` with
+end-aligned tabular digits. Whenever the card is narrower than `312dp` or font
+scale exceeds `1.3×`, stack each value start-aligned directly beneath its
+label. In a panel, use the available width inside the panel's side insets.
+Do not repeat decorative icons on individual technical rows.

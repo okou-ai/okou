@@ -9,6 +9,8 @@ import XCTest
 @testable import Okou
 
 final class DraftServer: Sendable {
+  typealias Commit = @Sendable (ComposerDraft, Bool) async throws -> ChatHTTPResponse
+
   struct State: Sendable {
     var remote = ComposerDraft()
     var networkError: URLError.Code?
@@ -21,7 +23,7 @@ final class DraftServer: Sendable {
   let directory: URL
   init(
     remote: ComposerDraft = ComposerDraft(), onRead: @escaping @Sendable () async -> Void = {},
-    onWrite: @escaping @Sendable (Int) async -> Void = { _ in }
+    onWrite: @escaping @Sendable (Int) async -> Void = { _ in }, onCommit: Commit? = nil
   ) {
     let state = DraftServerState(remote: remote)
     self.state = state
@@ -32,6 +34,14 @@ final class DraftServer: Sendable {
       let draftPaths = [
         "/api/chat-drafts/composer", "/api/chat-threads/\(draftThreadID)/composer-draft"
       ]
+      if request.httpMethod == "PUT", draftPaths.contains(path), let onCommit {
+        struct Fields: Decodable { let sent: Bool }
+        let body = chatRequestBody(request)
+        let change = try JSONDecoder().decode(ComposerDraft.self, from: body)
+        let fields = try JSONDecoder().decode(Fields.self, from: body)
+        state.value.withLock { $0.paths.append("PUT " + path) }
+        return try await onCommit(change, fields.sent)
+      }
       let draft: ComposerDraft?
       if request.httpMethod == "PATCH", draftPaths.contains(path) {
         draft = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))
@@ -58,7 +68,8 @@ final class DraftServer: Sendable {
       }
       if path == "/api/uploads/prepare" {
         return ChatHTTPResponse(
-          status: 503, body: #"{"error":{"message":"Upload unavailable for the interrupted file"}}"#
+          status: 500, errorCode: "INTERNAL_SERVER_ERROR",
+          message: "Upload unavailable for the interrupted file"
         )
       }
       if let draft {
@@ -92,6 +103,29 @@ final class DraftServer: Sendable {
       repository: ChatDraftRepository(client: http.client), storage: storage, didFail: { _ in },
       syncSleep: { _ in })
   }
+}
+
+func liveDraft(_ text: String, revision: Int, epoch: Int = 0, marker: String = "a") throws
+  -> ComposerDraft
+{
+  var document = ChatDraftDocument()
+  document.replaceText(text)
+  var draft = ComposerDraft(document: text.isEmpty ? nil : document)
+  let signature = String(repeating: marker, count: 64)
+  draft.sync = try JSONDecoder().decode(
+    DraftSnapshot.self,
+    from: Data(
+      #"{"epoch":\#(epoch),"revision":\#(revision),"ydoc":"AAA=","signature":"\#(signature)"}"#.utf8
+    ))
+  return draft
+}
+
+func draftReceipt(_ draft: ComposerDraft, refresh: Bool = false) throws -> ChatHTTPResponse {
+  struct Receipt: Encodable {
+    let sync: DraftSnapshot
+    let refresh: Bool
+  }
+  return try ChatHTTPResponse(json: Receipt(sync: XCTUnwrap(draft.sync), refresh: refresh))
 }
 
 final class DraftServerState: Sendable {

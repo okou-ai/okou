@@ -1650,3 +1650,109 @@ async fn presence_republishes_the_latest_data_after_reconnect() {
         .unwrap();
     sub.close_and_wait().await.unwrap();
 }
+
+#[tokio::test]
+async fn token_provider_recovers_after_repeated_suspended_retries() {
+    let http = MockServer::start();
+    let ws = MockAblyServer::start().await.unwrap();
+    mock_token_endpoint(&http, "testKey.testId");
+    let mut timing = TimingConfig::default();
+    timing.suspended_retry_timeout = Duration::from_millis(10);
+    let mut config = test_config_with_timing(ws.port, http.port(), "ch", timing);
+    let calls = AtomicU32::new(0);
+    let get_token = config.get_token;
+    config.get_token = Box::new(move || match calls.fetch_add(1, Ordering::Relaxed) {
+        1..=4 => Box::pin(async { Err(ably_subscriber::TokenRequestStatus(503).into()) }),
+        _ => get_token(),
+    });
+    let (sub, first) = tokio::join!(
+        subscribe(config),
+        ws.accept_and_handshake_with_opts(
+            "ch",
+            "conn-1",
+            HandshakeOptions {
+                connection_state_ttl_ms: 100,
+                ..Default::default()
+            }
+        )
+    );
+    let mut sub = sub.unwrap();
+    let mut first = first.unwrap();
+    expect_connected(&mut sub, "initial connection")
+        .await
+        .unwrap();
+    disconnect_with_token_error(&mut first, 40142, "Token expired")
+        .await
+        .unwrap();
+    assert!(matches!(
+        expect_event(&mut sub, "expired token").await.unwrap(),
+        Event::Disconnected { .. }
+    ));
+    assert!(
+        matches!(expect_event(&mut sub, "session expiry").await.unwrap(),
+        Event::Disconnected { reason: Some(reason) } if reason.contains("connection state expired"))
+    );
+    let mut fresh = tokio::time::timeout(
+        RECONNECT_EVENT_TIMEOUT,
+        ws.accept_and_handshake("ch", "conn-2"),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    expect_connected(&mut sub, "fresh connection")
+        .await
+        .unwrap();
+    send_message(&mut fresh, "ch", "recovered", serde_json::json!("ok"))
+        .await
+        .unwrap();
+    assert!(
+        matches!(expect_event(&mut sub, "delivery after suspension").await.unwrap(),
+        Event::Message(message) if message.name.as_deref() == Some("recovered"))
+    );
+}
+
+#[tokio::test]
+async fn forbidden_token_exchange_stops_reconnect() {
+    let http = MockServer::start();
+    let ws = MockAblyServer::start().await.unwrap();
+    mock_token_endpoint(&http, "testKey.testId");
+    let rejected = http.mock(|when, then| {
+        when.method(POST).path("/keys/forbidden/requestToken");
+        then.status(403);
+    });
+    let mut config = test_config(ws.port, http.port(), "ch");
+    let initial = std::sync::atomic::AtomicBool::new(true);
+    let get_token = config.get_token;
+    config.get_token = Box::new(move || {
+        let first = initial.swap(false, Ordering::Relaxed);
+        let token = get_token();
+        Box::pin(async move {
+            let mut request = token.await?;
+            if !first {
+                request.key_name = "forbidden".into();
+            }
+            Ok(request)
+        })
+    });
+    let (sub, conn) = tokio::join!(subscribe(config), ws.accept_and_handshake("ch", "conn-1"));
+    let mut sub = sub.unwrap();
+    let mut conn = conn.unwrap();
+    expect_connected(&mut sub, "initial connection")
+        .await
+        .unwrap();
+    disconnect_with_token_error(&mut conn, 40142, "Token expired")
+        .await
+        .unwrap();
+    assert!(matches!(
+        expect_event(&mut sub, "expired token").await.unwrap(),
+        Event::Disconnected { .. }
+    ));
+    assert!(
+        matches!(expect_event(&mut sub, "forbidden exchange").await.unwrap(),
+        Event::Error {code: 80019, message} if message.contains("403"))
+    );
+    expect_subscription_closed(&mut sub, "forbidden exchange")
+        .await
+        .unwrap();
+    rejected.assert_calls(1);
+}

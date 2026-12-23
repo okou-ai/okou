@@ -14,7 +14,10 @@ import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import kotlin.time.Instant
+import kotlin.time.TestTimeSource
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -25,6 +28,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -480,6 +484,51 @@ class ConnectorServiceTest {
                 assertTrue(failure is ApiFailure.IncompatibleResponse)
             }
         }
+    }
+
+    @Test
+    fun connectorUnavailableAndFailureMappingDistinguish403_404_NetworkAndSustained() {
+        val clock = TestTimeSource()
+        val forbidden = ApiFailure.Http(403, null, null, 8)
+        val missing = ApiFailure.Http(404, null, null, 8)
+        val offline = ApiFailure.Network(ConnectException())
+        val timeout = ApiFailure.Network(SocketTimeoutException())
+        val unauthenticated = ApiFailure.Http(401, null, null, 8)
+        val incompatible = ApiFailure.IncompatibleResponse()
+
+        assertTrue(forbidden.isConnectorUnavailable())
+        assertTrue(missing.isConnectorUnavailable())
+        assertFalse(unauthenticated.isConnectorUnavailable())
+        assertFalse(offline.isConnectorUnavailable())
+
+        assertEquals(ConnectorReadFailure.Unavailable, forbidden.toConnectorReadFailure())
+        assertEquals(ConnectorReadFailure.Unavailable, missing.toConnectorReadFailure())
+        assertEquals(ConnectorReadFailure.Network, offline.toConnectorReadFailure())
+        assertEquals(ConnectorReadFailure.Sustained, timeout.toConnectorReadFailure())
+        assertEquals(ConnectorReadFailure.Sustained, unauthenticated.toConnectorReadFailure())
+        assertEquals(ConnectorReadFailure.Sustained, incompatible.toConnectorReadFailure())
+
+        val deniedRead = forbidden.toConnectorRead<List<String>>(clock)
+        assertEquals(ConnectorReadFailure.Unavailable, deniedRead.failure)
+        assertNotNull(deniedRead.confirmedAt)
+        assertNull(deniedRead.failureRound)
+        assertTrue(deniedRead.isConfirmed)
+
+        val previousEmpty = ConnectorRead(emptyList<String>(), confirmedAt = clock.markNow())
+        val transientRead = timeout.toConnectorRead<List<String>>(clock).retaining(previousEmpty)
+        assertEquals(emptyList<String>(), transientRead.data)
+        assertEquals(ConnectorReadFailure.Sustained, transientRead.failure)
+        assertEquals(previousEmpty.confirmedAt, transientRead.confirmedAt)
+        assertNotNull(transientRead.failureRound)
+
+        val evictedByDenied = deniedRead.retaining(previousEmpty)
+        assertNull(evictedByDenied.data)
+        assertEquals(ConnectorReadFailure.Unavailable, evictedByDenied.failure)
+
+        assertTrue(timeout.hasUncertainResponse())
+        assertFalse(IllegalStateException("local").hasUncertainResponse())
+        assertTrue(incompatible.isDefinitiveAuthorizationFailure())
+        assertTrue(ApiFailure.Http(409, null, null, null).isDefinitiveAuthorizationFailure())
     }
 
     private fun withConversation(

@@ -155,7 +155,7 @@ private class WindowPagePull(
     }
 
     private suspend fun slideTo(place: Float) {
-        val left = (OkouMotion.transitionMillis * abs(place - position.value)).roundToInt()
-        position.animateTo(place, tween(left, easing = OkouMotion.standard))
+        val left = (OkouMotion.pageMillis * abs(place - position.value)).roundToInt()
+        position.animateTo(place, tween(left, easing = OkouMotion.pageEasing))
     }
 }

@@ -81,7 +81,7 @@ const bootstrapCreditAutoRechargeOrg$ = command(
 );
 
 const creditRouteOptions = {
-  requiredCapability: "billing:write",
+  agentAccess: true,
   adminMessage: "Only org admins can buy credits",
 } as const;
 
@@ -96,6 +96,7 @@ export const billingCreditCheckoutRoutes: readonly RouteEntry[] = [
         autoRecharge,
         previewExistingBilling,
         supportsInAppPreview,
+        promotionCode,
       } = body;
 
       const capabilities = await get(creditPurchaseCapabilities$);
@@ -115,6 +116,12 @@ export const billingCreditCheckoutRoutes: readonly RouteEntry[] = [
       }
       if (!activeCustomCreditUnitPriceId()) {
         return badRequestMessage("Custom credit price not configured");
+      }
+
+      const allowPromotionCodes =
+        supportsInAppPreview === true && !autoRecharge;
+      if (promotionCode && !allowPromotionCodes) {
+        return badRequestMessage("Promotion codes are unavailable");
       }
 
       if (autoRecharge?.enabled === true) {
@@ -143,11 +150,23 @@ export const billingCreditCheckoutRoutes: readonly RouteEntry[] = [
       if (supportsInAppPreview === true || previewExistingBilling === true) {
         const preview = await set(
           previewExistingBillingCreditPurchase$,
-          { orgId: auth.orgId, credits, successUrl, cancelUrl },
+          {
+            orgId: auth.orgId,
+            credits,
+            successUrl,
+            cancelUrl,
+            promotionCode,
+            allowPromotionCodes,
+          },
           signal,
         );
         if (preview) {
           return { status: 200 as const, body: preview };
+        }
+        if (promotionCode) {
+          return badRequestMessage(
+            "Promotion code does not apply to this credit purchase",
+          );
         }
       }
 

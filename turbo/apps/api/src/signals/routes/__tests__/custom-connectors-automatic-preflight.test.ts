@@ -1,4 +1,3 @@
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { randomUUID } from "node:crypto";
@@ -227,7 +226,6 @@ async function reconnectOnlyExactAccount(registration: Registration) {
     registration,
   );
   expect(reconnectedId).toBe(accountId);
-  await flushWaitUntilForTest();
   const notice = {
     channel: `user-org:${admin.userId}:${admin.orgId}:member`,
     payload: { customConnectorId: connector.id },

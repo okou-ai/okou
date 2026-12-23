@@ -5,7 +5,7 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,31 +17,46 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture() {
     @Test
+    fun changingComputerOrLosingManagementAccessRetiresTheOpenEditor() = runHarness { h ->
+        val first = ownedDevice(id = "first")
+        val second = ownedDevice(id = "second")
+        openWith(h, first, second)
+        h.model.select(first.id)
+        val initial = ComputerEditor.Rename(first.id, first.displayName)
+        h.model.openEditor(initial)
+        assertEquals(initial, h.model.editor)
+        h.model.select(second.id)
+        assertNull(h.model.editor)
+        val current = ComputerEditor.Rename(second.id, second.displayName)
+        h.model.openEditor(current)
+        h.model.closeEditor(initial)
+        assertEquals(current, h.model.editor)
+        h.service.listDevicesHandler = { listOf(first, sharedDevice(id = second.id)) }
+        h.model.onExternalChange()
+        runCurrent()
+        assertNull(h.model.editor)
+    }
+
+    @Test
     fun renameDeviceTrimsValidatesUpdatesOptimisticallyAndRefreshes() = runHarness { h ->
         val device = ownedDevice(displayName = "Old Mac")
-        h.service.listDevicesHandler = { listOf(device) }
         h.service.renameHandler = { _, name ->
             h.service.listDevicesHandler = { listOf(device.copy(displayName = name)) }
             name
         }
-        h.model.setOpen(open = true, catalogOpen = true)
-        runCurrent()
+        openWith(h, device)
 
-        var blankResult: RemoteDeviceMutationResult? = null
-        h.model.renameDevice(device.id, "   ") { blankResult = it }
-        var tooLongResult: RemoteDeviceMutationResult? = null
-        h.model.renameDevice(device.id, "a".repeat(RemoteDeviceNameMaxLength + 1)) {
-            tooLongResult = it
-        }
-        assertEquals(RemoteDeviceMutationResult.Cancelled, blankResult)
-        assertEquals(RemoteDeviceMutationResult.Cancelled, tooLongResult)
+        assertEquals(RemoteDeviceMutationResult.Cancelled, renameAndRun(h, device.id, "   "))
+        assertEquals(
+            RemoteDeviceMutationResult.Cancelled,
+            renameAndRun(h, device.id, "a".repeat(RemoteDeviceNameMaxLength + 1)),
+        )
         assertTrue(h.service.renameCalls.isEmpty())
 
-        var okResult: RemoteDeviceMutationResult? = null
-        h.model.renameDevice(device.id, "  Studio Pro  ") { okResult = it }
-        runCurrent()
-
-        assertEquals(RemoteDeviceMutationResult.Succeeded, okResult)
+        assertEquals(
+            RemoteDeviceMutationResult.Succeeded,
+            renameAndRun(h, device.id, "  Studio Pro  "),
+        )
         assertEquals(listOf(device.id to "Studio Pro"), h.service.renameCalls)
         assertEquals("Studio Pro", h.model.uiState.value.deviceById(device.id)?.displayName)
         assertEquals(1, h.mutations)
@@ -52,22 +67,18 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         runHarness { h ->
             val mine = ownedDevice(id = "dev-mine")
             val shared = sharedDevice(id = "dev-shared")
-            h.service.listDevicesHandler = { listOf(mine, shared) }
             h.service.renameHandler = { _, _ -> throw ApiFailure.Http(500, null, "boom", null) }
-            h.model.setOpen(open = true, catalogOpen = true)
-            runCurrent()
+            openWith(h, mine, shared)
 
-            var sharedResult: RemoteDeviceMutationResult? = null
-            h.model.renameDevice(shared.id, "New Name") { sharedResult = it }
-            assertEquals(RemoteDeviceMutationResult.Cancelled, sharedResult)
+            assertEquals(
+                RemoteDeviceMutationResult.Cancelled,
+                renameAndRun(h, shared.id, "New Name"),
+            )
             assertTrue(h.service.renameCalls.isEmpty())
 
-            var mineResult: RemoteDeviceMutationResult? = null
-            h.model.renameDevice(mine.id, "Renamed") { mineResult = it }
-            runCurrent()
             assertEquals(
                 RemoteDeviceMutationResult.Failed(RemoteDeviceFeedbackKind.RenameFailed),
-                mineResult,
+                renameAndRun(h, mine.id, "Renamed"),
             )
             assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
         }
@@ -75,9 +86,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
     @Test
     fun deleteDeviceRemovesItemClearsPresenceAndCancelsStaleInFlightRefresh() = runHarness { h ->
         val device = ownedDevice(id = "dev-1", hostIds = listOf("host-1"))
-        h.service.listDevicesHandler = { listOf(device) }
-        h.model.setOpen(open = true, catalogOpen = true)
-        runCurrent()
+        openWith(h, device)
         assertTrue(h.model.uiState.value.presenceByHostId.containsKey("host-1"))
 
         val staleRead = CompletableDeferred<List<RemoteDeviceItem>>()
@@ -86,9 +95,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         runCurrent()
         assertTrue(h.model.uiState.value.directoryRefreshing)
 
-        var deleteResult: RemoteDeviceMutationResult? = null
-        h.model.deleteDevice(device.id) { deleteResult = it }
-        runCurrent()
+        val deleteResult = deleteAndRun(h, device.id)
 
         // Complete the stale pre-delete read after deletion finishes; it must not resurrect dev-1.
         staleRead.complete(listOf(device))
@@ -105,20 +112,14 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
     @Test
     fun deleteDeviceHandles409RevocationPendingInlineWithoutRemovingDevice() = runHarness { h ->
         val device = ownedDevice()
-        h.service.listDevicesHandler = { listOf(device) }
         h.service.deleteHandler = {
             throw ApiFailure.Http(409, "REVOCATION_PENDING", "Revocation pending", null)
         }
-        h.model.setOpen(open = true, catalogOpen = true)
-        runCurrent()
-
-        var deleteResult: RemoteDeviceMutationResult? = null
-        h.model.deleteDevice(device.id) { deleteResult = it }
-        runCurrent()
+        openWith(h, device)
 
         assertEquals(
             RemoteDeviceMutationResult.Failed(RemoteDeviceFeedbackKind.RevocationPending),
-            deleteResult,
+            deleteAndRun(h, device.id),
         )
         assertEquals(device, h.model.uiState.value.deviceById(device.id))
         assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
@@ -135,10 +136,8 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
                         supportsRemoteUpdate = true,
                     ),
             )
-        h.service.listDevicesHandler = { listOf(v1) }
         h.service.releasesHandler = { RemoteDeviceReleasesInfo(desktop = "1.3.0") }
-        h.model.setOpen(open = true, catalogOpen = true)
-        runCurrent()
+        openWith(h, v1)
         assertTrue(h.model.uiState.value.hasAvailableUpdate(v1))
         assertFalse(h.model.uiState.value.isUpdating(v1))
 
@@ -159,9 +158,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
     @Test
     fun requestRemoteUpdateMaps409OfflineAnd503UnconfirmedErrors() = runHarness { h ->
         val device = ownedDevice()
-        h.service.listDevicesHandler = { listOf(device) }
-        h.model.setOpen(open = true, catalogOpen = true)
-        runCurrent()
+        openWith(h, device)
 
         h.service.updateHandler = { _, _ -> throw ApiFailure.Http(409, null, "Offline", null) }
         h.model.requestRemoteUpdate(device.id)
@@ -244,11 +241,9 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
     @Test
     fun confirmedRenameAfterCloseKeepsFreshSnapshotWithoutBackgroundListRead() = runHarness { h ->
         val device = ownedDevice(displayName = "Old Mac")
-        h.service.listDevicesHandler = { listOf(device) }
         val renameGate = CompletableDeferred<String>()
         h.service.renameHandler = { _, _ -> renameGate.await() }
-        h.model.setOpen(open = true, catalogOpen = true)
-        runCurrent()
+        openWith(h, device)
         val callsBeforeMutation = h.service.listCalls
 
         var renameResult: RemoteDeviceMutationResult? = null
@@ -271,9 +266,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         runHarness { h ->
             val devA = ownedDevice(id = "dev-a", displayName = "Mac A")
             val devB = ownedDevice(id = "dev-b", displayName = "Mac B")
-            h.service.listDevicesHandler = { listOf(devA, devB) }
-            h.model.setOpen(open = true, catalogOpen = true)
-            runCurrent()
+            openWith(h, devA, devB)
 
             // Failure while devA is selected emits feedback for devA, then switching to devB clears
             // it.
@@ -289,47 +282,52 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
 
             // In-flight failure for devA completing after switching selection to devB is dropped.
-            val gateB = CompletableDeferred<Unit>()
-            h.model.select(devA.id)
-            h.service.updateHandler = { _, _ -> gateB.await() }
-            h.model.requestRemoteUpdate(devA.id)
-            runCurrent()
-            h.model.select(devB.id)
-            gateB.completeExceptionally(ApiFailure.Http(409, null, "Offline", null))
-            runCurrent()
-            assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
-
+            assertDetailFeedbackDropsOn(h, devA.id, ApiFailure.Http(409, null, "Offline", null)) {
+                h.model.select(devB.id)
+            }
             // In-flight failure completing after leaving detail to catalog clears when opening a
             // detail screen again.
-            val gateCatalog = CompletableDeferred<Unit>()
-            h.model.select(devA.id)
-            h.service.updateHandler = { _, _ -> gateCatalog.await() }
-            h.model.requestRemoteUpdate(devA.id)
-            runCurrent()
-            h.model.select(null)
-            gateCatalog.completeExceptionally(ApiFailure.Http(409, null, "Offline", null))
-            runCurrent()
-            h.model.select(devB.id)
-            assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
-
+            assertDetailFeedbackDropsOn(
+                h,
+                devA.id,
+                ApiFailure.Http(409, null, "Offline", null),
+                afterComplete = { h.model.select(devB.id) },
+            ) {
+                h.model.select(null)
+            }
             // In-flight failure completing after closing Computers emits no zombie feedback.
-            val gateClosed = CompletableDeferred<Unit>()
-            h.model.select(devA.id)
-            h.service.updateHandler = { _, _ -> gateClosed.await() }
-            h.model.requestRemoteUpdate(devA.id)
-            runCurrent()
-            h.model.setOpen(open = false)
-            gateClosed.completeExceptionally(ApiFailure.Http(503, null, "Unconfirmed", null))
-            runCurrent()
-            assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
+            assertDetailFeedbackDropsOn(
+                h,
+                devA.id,
+                ApiFailure.Http(503, null, "Unconfirmed", null),
+            ) {
+                h.model.setOpen(open = false)
+            }
         }
+
+    private fun TestScope.assertDetailFeedbackDropsOn(
+        h: Harness,
+        deviceId: String,
+        failure: ApiFailure,
+        afterComplete: () -> Unit = {},
+        transition: () -> Unit,
+    ) {
+        val gate = CompletableDeferred<Unit>()
+        h.model.select(deviceId)
+        h.service.updateHandler = { _, _ -> gate.await() }
+        h.model.requestRemoteUpdate(deviceId)
+        runCurrent()
+        transition()
+        gate.completeExceptionally(failure)
+        runCurrent()
+        afterComplete()
+        assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
+    }
 
     @Test
     fun unexecutedManagementWritesRetryOnceOn429AndConnectionFailure() = runHarness { h ->
         val device = ownedDevice(displayName = "Old Mac")
-        h.service.listDevicesHandler = { listOf(device) }
-        h.model.setOpen(open = true, catalogOpen = true)
-        runCurrent()
+        openWith(h, device)
 
         var renameAttempts = 0
         h.service.renameHandler = { _, name ->
@@ -337,24 +335,16 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             name
         }
         var renameResult: RemoteDeviceMutationResult? = null
-        h.model.renameDevice(device.id, "Retried Mac") { renameResult = it }
-        runCurrent()
-        assertEquals(1, renameAttempts)
-        advanceTimeBy(1_000)
-        runCurrent()
-        assertEquals(2, renameAttempts)
+        assert429RetriesOnce({ renameAttempts }) {
+            h.model.renameDevice(device.id, "Retried Mac") { renameResult = it }
+        }
         assertEquals(RemoteDeviceMutationResult.Succeeded, renameResult)
 
         var updateAttempts = 0
         h.service.updateHandler = { _, _ ->
             if (++updateAttempts == 1) throw ApiFailure.Http(429, null, "Rate limited", 1L)
         }
-        h.model.requestRemoteUpdate(device.id)
-        runCurrent()
-        assertEquals(1, updateAttempts)
-        advanceTimeBy(1_000)
-        runCurrent()
-        assertEquals(2, updateAttempts)
+        assert429RetriesOnce({ updateAttempts }) { h.model.requestRemoteUpdate(device.id) }
         assertTrue(h.model.uiState.value.isUpdating(device))
 
         var deleteAttempts = 0
@@ -362,40 +352,29 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             if (++deleteAttempts == 1) throw ApiFailure.Http(429, null, "Rate limited", 1L)
         }
         var deleteResult: RemoteDeviceMutationResult? = null
-        h.model.deleteDevice(device.id) { deleteResult = it }
-        runCurrent()
-        assertEquals(1, deleteAttempts)
-        advanceTimeBy(1_000)
-        runCurrent()
-        assertEquals(2, deleteAttempts)
+        assert429RetriesOnce({ deleteAttempts }) {
+            h.model.deleteDevice(device.id) { deleteResult = it }
+        }
         assertEquals(RemoteDeviceMutationResult.Succeeded, deleteResult)
     }
 
     @Test
     fun notFoundManagementMutationsRefreshDirectoryForConvergence() = runHarness { h ->
         val device = ownedDevice()
-        h.service.listDevicesHandler = { listOf(device) }
-        h.model.setOpen(open = true, catalogOpen = true)
-        runCurrent()
+        openWith(h, device)
         assertEquals(1, h.service.listCalls)
 
         h.service.renameHandler = { _, _ -> throw ApiFailure.Http(404, null, "Not found", null) }
-        var renameResult: RemoteDeviceMutationResult? = null
-        h.model.renameDevice(device.id, "Missing Mac") { renameResult = it }
-        runCurrent()
         assertEquals(
             RemoteDeviceMutationResult.Failed(RemoteDeviceFeedbackKind.RenameFailed),
-            renameResult,
+            renameAndRun(h, device.id, "Missing Mac"),
         )
         assertEquals(2, h.service.listCalls)
 
         h.service.deleteHandler = { throw ApiFailure.Http(404, null, "Not found", null) }
-        var deleteResult: RemoteDeviceMutationResult? = null
-        h.model.deleteDevice(device.id) { deleteResult = it }
-        runCurrent()
         assertEquals(
             RemoteDeviceMutationResult.Failed(RemoteDeviceFeedbackKind.DeleteFailed),
-            deleteResult,
+            deleteAndRun(h, device.id),
         )
         assertEquals(3, h.service.listCalls)
 
@@ -408,16 +387,13 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
     @Test
     fun cancelledManagementMutationReturnsCancelledWithoutEmittingError() = runHarness { h ->
         val device = ownedDevice()
-        h.service.listDevicesHandler = { listOf(device) }
         h.service.renameHandler = { _, _ -> throw CancellationException("reverify cancelled") }
-        h.model.setOpen(open = true, catalogOpen = true)
-        runCurrent()
+        openWith(h, device)
 
-        var result: RemoteDeviceMutationResult? = null
-        h.model.renameDevice(device.id, "Cancelled Mac") { result = it }
-        runCurrent()
-
-        assertEquals(RemoteDeviceMutationResult.Cancelled, result)
+        assertEquals(
+            RemoteDeviceMutationResult.Cancelled,
+            renameAndRun(h, device.id, "Cancelled Mac"),
+        )
         assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
     }
 }

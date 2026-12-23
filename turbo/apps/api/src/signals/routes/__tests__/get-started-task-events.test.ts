@@ -1,3 +1,5 @@
+import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
+import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { randomUUID } from "node:crypto";
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { describe, expect, it } from "vitest";
@@ -5,7 +7,6 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { customConnectorOAuth2Routes } from "../custom-connectors-oauth2";
 import {
   createAgentPhoneBddApi,
@@ -40,7 +41,6 @@ async function connectSlackUser(
   slackUserId: string,
 ) {
   await integrations.connectSlackUser(admin, { workspaceId, slackUserId });
-  await flushWaitUntilForTest();
 }
 
 describe("Get Started task events", () => {
@@ -68,6 +68,11 @@ describe("Get Started task events", () => {
     await integrations.requestConnectAgentPhone(member, switchBody, [200]);
     await integrations.requestUnlinkAgentPhone(member, [204]);
     const link = await integrations.getAgentPhoneLinkStatus(member);
+    // Four eligibility changes and one progress refresh per new source fact.
+    const channel = `user:${member.userId}`;
+    expect(
+      channelsPublishedTo(context.mocks, GET_STARTED_REWARDS_CHANGED_EVENT),
+    ).toStrictEqual([channel, channel, channel, channel, channel, channel]);
     const afterUnlink = await taskProgress(context, member, "imessage");
 
     expect(afterFirstConnects).toMatchObject({
@@ -145,8 +150,10 @@ describe("Get Started task events", () => {
         code: `code-${randomUUID()}`,
       });
     expect(callback.body.status).toBe("success");
-    await flushWaitUntilForTest();
 
+    expect(
+      channelsPublishedTo(context.mocks, GET_STARTED_REWARDS_CHANGED_EVENT),
+    ).toStrictEqual([`user:${member.userId}`]);
     await expect(
       taskProgress(context, member, "connector"),
     ).resolves.toMatchObject({
@@ -180,8 +187,14 @@ describe("Get Started task events", () => {
       admin,
       [200],
     );
-    await flushWaitUntilForTest();
 
+    expect(
+      channelsPublishedTo(context.mocks, GET_STARTED_REWARDS_CHANGED_EVENT),
+    ).toStrictEqual([
+      `user:${admin.userId}`,
+      `org:${admin.orgId}`,
+      `user:${admin.userId}`,
+    ]);
     expect(status.body).toMatchObject({ isInstalled: true });
     await expect(taskProgress(context, admin, "slack")).resolves.toMatchObject({
       completedCount: 1,
@@ -197,7 +210,6 @@ describe("Get Started task events", () => {
     const { teamId } = await integrations.installSlackWorkspace(admin, {
       installerSlackUserId: slackUserId,
     });
-    await flushWaitUntilForTest();
     const afterAuthorization = await taskProgress(context, admin, "slack");
 
     await connectSlackUser(admin, teamId, slackUserId);

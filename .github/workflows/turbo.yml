@@ -222,6 +222,7 @@ jobs:
     outputs:
       turbo-ts-checks-needed: ${{ steps.detect.outputs.turbo-ts-checks-needed }}
       ios-only: ${{ steps.detect.outputs.ios-only }}
+      browser-contract: ${{ steps.detect.outputs.browser-contract }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -237,6 +238,13 @@ jobs:
         run: |
           selection=$(bash .github/scripts/checks/detect-native-only.sh)
           printf '%s\n' "$selection" | tee -a "$GITHUB_OUTPUT"
+          # A runner-only CLI upgrade must also exercise the real Chrome bridge.
+          if [[ "$EVENT_NAME" != push ]]; then
+            base=$(bash .github/scripts/checks/changed-base-ref.sh)
+            if ! git diff --quiet "$base" HEAD -- crates/runner/scripts/build-template.sh; then
+              echo 'browser-contract=true' >> "$GITHUB_OUTPUT"
+            fi
+          fi
 
   # Prepare: detect changes and set job-ref identifier
   prepare:
@@ -561,19 +569,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 1
+          fetch-depth: 2
       - uses: ./.github/actions/toolchain-init
-      - name: Check reduction-only database dependency inventories
+      - name: Check reduction-only database and API inventories
         working-directory: turbo
         shell: bash
         env:
-          POLICY_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          EXPECTED_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
-          [[ "$POLICY_BASE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo 'Missing base/main SHA' >&2; exit 1; }
-          git fetch --no-tags --depth=1 origin "$POLICY_BASE_SHA"
-          pnpm lint:transactions "$POLICY_BASE_SHA"
-          pnpm lint:storage "$POLICY_BASE_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # The payload base can predate the merge captured by github.sha.
+            parents=$(git show -s --format=%P HEAD)
+            read -r base pr_head extra <<< "$parents"
+            if [[ -z "$pr_head" || -n "$extra" ]]; then
+              echo 'Expected a PR merge with exactly two available parents' >&2
+              exit 1
+            fi
+            if [[ "$pr_head" != "$EXPECTED_PR_HEAD_SHA" ]]; then
+              echo "PR merge second parent $pr_head does not match expected head $EXPECTED_PR_HEAD_SHA" >&2
+              exit 1
+            fi
+          else
+            base=$MERGE_GROUP_BASE_SHA
+            [[ "$base" =~ ^[a-f0-9]{40}$ ]] || { echo 'Missing merge group base SHA' >&2; exit 1; }
+            git fetch --no-tags --depth=1 origin "$base"
+          fi
+          pnpm lint:transactions "$base"
+          pnpm lint:storage "$base"
+          pnpm lint:wait-until "$base"
 
   lint-style:
     needs: [detect-turbo-ts-checks]
@@ -1223,7 +1248,10 @@ jobs:
 
   test-browser-extension:
     needs: [detect-turbo-ts-checks]
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    if: >-
+      github.event_name != 'push' &&
+      (needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true' ||
+       needs.detect-turbo-ts-checks.outputs.browser-contract == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container:
@@ -1239,6 +1267,9 @@ jobs:
       - uses: ./.github/actions/toolchain-init
       - name: Test native extension behavior
         run: pnpm --dir turbo --filter @okouai/browser-extension test
+
+      - name: Verify the runner's pinned agent-browser against the desktop Chrome bridge
+        run: pnpm --dir turbo --filter @okouai/desktop-browser-extension test:agent-browser
 
   test-other:
     needs: [detect-turbo-ts-checks]
@@ -1281,6 +1312,9 @@ jobs:
       - name: Test database transaction policy
         working-directory: turbo
         run: pnpm -F @okouai/eslint-rules exec vitest run src/api/__tests__/no-db-transaction.test.ts src/api/__tests__/db-transaction-policy.test.ts --maxWorkers=1
+      - name: Test API waitUntil policy
+        working-directory: turbo
+        run: pnpm -F @okouai/eslint-rules exec vitest run src/api/__tests__/no-wait-until.test.ts src/api/__tests__/wait-until-policy.test.ts --maxWorkers=1
       - name: Upload coverage to Codecov
         if: success() || failure()
         continue-on-error: true
@@ -1513,10 +1547,6 @@ jobs:
           GCP_MTLS_CERTIFICATE_ID: ${{ vars[format('CF_API_GCP_MTLS_CERTIFICATE_ID_{0}', needs.prepare.outputs.job-ref == 'staging' && 'STAGING' || 'PREVIEW')] }}
           GCP_MTLS_CERTIFICATE_CHAIN: ${{ vars[format('CF_API_GCP_MTLS_CERTIFICATE_CHAIN_{0}', needs.prepare.outputs.job-ref == 'staging' && 'STAGING' || 'PREVIEW')] }}
           GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: ${{ vars[format('CF_API_GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER_{0}', needs.prepare.outputs.job-ref == 'staging' && 'STAGING' || 'PREVIEW')] }}
-          # Shared dev OTLP destinations are provisioned outside deployment CI.
-          # Set these variables to their slugs; CI only attaches the exports.
-          CF_API_TRACES_DESTINATION: ${{ vars.CF_API_TRACES_DESTINATION }}
-          CF_API_LOGS_DESTINATION: ${{ vars.CF_API_LOGS_DESTINATION }}
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/api-worker-preview.cjs deploy
 
@@ -3239,7 +3269,11 @@ jobs:
           check_result "test-subscription-usage-cli-parity" "${{ needs.test-subscription-usage-cli-parity.result }}" "$SUBSCRIPTION_USAGE_CLI_PARITY_SKIP_ALLOWED"
           check_result "test-other" "${{ needs.test-other.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-browser-extension-package" "${{ needs.test-browser-extension-package.result }}" "$TS_CHECK_SKIP_ALLOWED"
-          check_result "test-browser-extension" "${{ needs.test-browser-extension.result }}" "$TS_CHECK_SKIP_ALLOWED"
+          BROWSER_SKIP_ALLOWED="$TS_CHECK_SKIP_ALLOWED"
+          if [ "${{ needs.detect-turbo-ts-checks.outputs.browser-contract }}" = "true" ]; then
+            BROWSER_SKIP_ALLOWED=""
+          fi
+          check_result "test-browser-extension" "${{ needs.test-browser-extension.result }}" "$BROWSER_SKIP_ALLOWED"
           check_result "test-discord-gateway" "${{ needs.test-discord-gateway.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-link-approval" "${{ needs.test-link-approval.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-dev-stack" "${{ needs.test-dev-stack.result }}" "$TS_CHECK_SKIP_ALLOWED"

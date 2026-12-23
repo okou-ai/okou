@@ -178,7 +178,13 @@ async fn released_predecessor_selects_fresh_capacity_without_double_ownership() 
 }
 
 #[tokio::test]
-async fn expired_pre_finalization_deadline_uses_fallback_without_releasing_predecessor() {
+async fn pending_handoff_falls_back_at_the_earlier_of_intake_and_grace() {
+    assert_pending_fallback(Duration::from_secs(30), Duration::from_millis(600)).await;
+    assert_pending_fallback(Duration::from_millis(80), Duration::from_millis(80)).await;
+    assert_pending_fallback(Duration::ZERO, Duration::ZERO).await;
+}
+
+async fn assert_pending_fallback(intake: Duration, expected: Duration) {
     let active_runs = ActiveRuns::new(Arc::new(Notify::new()));
     let predecessor_run_id = RunId::new_v4();
     let guard = active_runs.register(
@@ -189,12 +195,6 @@ async fn expired_pre_finalization_deadline_uses_fallback_without_releasing_prede
     let predecessor = active_runs
         .finalizing_predecessor(predecessor_run_id, "thread:finalizing-owner", "vm0/default")
         .unwrap();
-    let mut handoff_context = FinalizingHandoffContext {
-        predecessor,
-        deadline: Instant::now() - Duration::from_secs(1),
-        reuse_key: "thread:finalizing-owner".into(),
-        source_run_id: predecessor_run_id,
-    };
     let idle_pool = Arc::new(tokio::sync::Mutex::new(IdlePool::new(
         IdlePoolConfig::default(),
     )));
@@ -212,6 +212,14 @@ async fn expired_pre_finalization_deadline_uses_fallback_without_releasing_prede
     let mut timing =
         RunnerPreSpawnTiming::start_at(Instant::now(), &RunnerPreSpawnConcurrency::default());
     let mut reserved_exact = None;
+    tokio::time::pause();
+    let start = tokio::time::Instant::now();
+    let mut handoff_context = FinalizingHandoffContext {
+        predecessor,
+        deadline: (start + intake).into_std(),
+        reuse_key: "thread:finalizing-owner".into(),
+        source_run_id: predecessor_run_id,
+    };
     let selected = select_finalizing_resource(
         FinalizingSelectionRequest {
             run_id,
@@ -234,6 +242,13 @@ async fn expired_pre_finalization_deadline_uses_fallback_without_releasing_prede
     )
     .await
     .unwrap();
+    let elapsed = start.elapsed();
+    tokio::time::resume();
+    // Tokio rounds timer deadlines up to the next millisecond.
+    assert!(
+        (expected..=expected + Duration::from_millis(1)).contains(&elapsed),
+        "{elapsed:?}"
+    );
     let FinalizingResource::Fresh(lease) = selected else {
         panic!("expired pending wait should use fallback capacity");
     };

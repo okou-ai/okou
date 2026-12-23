@@ -9,7 +9,6 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadRoutes } from "../chat-threads";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -51,7 +50,6 @@ async function active(owner: Owner, prompt: string, actor = owner.actor) {
 
 async function finish(run: Awaited<ReturnType<typeof active>>) {
   await fixture.completeChatRunOk(run.runId, run.sandboxHeaders);
-  await flushWaitUntilForTest();
   return run.threadId;
 }
 
@@ -228,7 +226,6 @@ async function failedInConversation(
     [200],
   );
   expect(receipt.body).toStrictEqual({ success: true, status: "failed" });
-  await flushWaitUntilForTest();
   const page = await accept(
     events.rows({
       headers: session(actor),
@@ -356,7 +353,6 @@ test(
       status: "cancelled",
       message: "Run cancelled successfully",
     });
-    await flushWaitUntilForTest();
     await expect(
       runs.readThreadRunOutcome(actor, run.threadId, run.runId),
     ).resolves.toMatchObject({

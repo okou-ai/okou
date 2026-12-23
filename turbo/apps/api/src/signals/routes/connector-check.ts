@@ -5,28 +5,13 @@ import {
 } from "@okouai/api-contracts/contracts/connector-check";
 import { command } from "ccstate";
 
-import {
-  organizationAuthContext$,
-  type AuthErrorResponse,
-} from "../auth/auth-context";
+import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
 import { resolveConnectorCheck$ } from "../services/connector-check.service";
 import { notFound } from "../../lib/error";
-
-function missingAgentRunReadCapability(): AuthErrorResponse {
-  return {
-    status: 403,
-    body: {
-      error: {
-        message: "Missing required capability: agent-run:read",
-        code: "FORBIDDEN",
-      },
-    },
-  };
-}
 
 const checkInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
@@ -35,12 +20,6 @@ const checkInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!bodyResult.ok) {
     return bodyResult.response;
   }
-  if (
-    auth.tokenType === "agent" &&
-    !auth.capabilities.includes("agent-run:read")
-  ) {
-    return missingAgentRunReadCapability();
-  }
 
   const result = await set(
     resolveConnectorCheck$,
@@ -48,7 +27,6 @@ const checkInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       request: bodyResult.data,
       includeRunAccount:
         auth.tokenType === "agent" &&
-        auth.capabilities.includes("connector-account:switch") &&
         get(queryOf(connectorCheckContract.check)).includeRunAccount === "true",
       orgId: auth.orgId,
       userId: auth.userId,
@@ -80,7 +58,7 @@ export const connectorCheckRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "connector:read",
+        agentAccess: true,
       },
       checkInner$,
     ),

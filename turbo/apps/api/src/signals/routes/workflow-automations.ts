@@ -1,3 +1,8 @@
+import { pinGmailAutomations$ } from "../services/gmail-automation-account.service";
+import { GMAIL_MAILBOX_REQUIRED } from "@okouai/api-contracts/validators/gmail-trigger";
+import { gmailTriggerInput, loadGmailTriggerCard$ } from "./gmail-trigger-card";
+import { gmailTriggerAccounts$ } from "../services/gmail-trigger-mailbox.service";
+import { setResHeader$ } from "../context/hono";
 import { command } from "ccstate";
 import {
   GMAIL_LABEL_NOT_FOUND_ERROR_CODE,
@@ -9,7 +14,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { bodyResultOf, pathParamsOf } from "../context/request";
+import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import {
   autonomyBudgetExhausted,
@@ -31,6 +36,7 @@ import {
   listThreadBoundWorkflowAutomations$,
   listWorkspaceWorkflowAutomations$,
   loadWorkflowAutomations$,
+  publishThreadBoundWorkflowAutomationChanged$,
   revealWorkflowWebhookSecret$,
   updateWorkflowAutomation$,
   type AutomationResult,
@@ -38,16 +44,10 @@ import {
 import { runOwnedWorkflowAutomationNow$ } from "../services/workflow-automation-manual-run.service";
 import type { RouteEntry, SignalRouteHandler } from "../route-entry";
 
-const workflowAutomationReadAuth = {
+const workflowAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "agent:read",
-} as const;
-
-const workflowWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "agent:write",
+  agentAccess: true,
 } as const;
 
 function memberFromAuth(auth: {
@@ -83,6 +83,14 @@ function automationErrorResponse(
     }
     case "bad-request": {
       return badRequestMessage(result.message);
+    }
+    case "gmail-mailbox-required": {
+      return {
+        status: 400 as const,
+        body: {
+          error: { code: GMAIL_MAILBOX_REQUIRED, message: result.message },
+        },
+      };
     }
     case "gmail-label-not-found": {
       return {
@@ -180,16 +188,43 @@ const listAutomationsInner$ = command(
   },
 );
 
-const createAutomationInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+const gmailMailboxes$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const auth = get(organizationAuthContext$);
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const accounts = await set(gmailTriggerAccounts$, auth, signal);
+  if (!accounts) {
+    return notFound("Gmail trigger mailboxes unavailable");
+  }
+  if (!accounts.mailboxes.length && accounts.rows.length) {
+    return forbidden("No available Gmail trigger account");
+  }
+  return { status: 200 as const, body: { mailboxes: accounts.mailboxes } };
+});
+
+const createForMailboxBody$ = bodyResultOf(
+  workflowAutomationsContract.createForMailbox,
+);
+function automationCreation(explicitMailbox: boolean) {
+  return command(async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
-    const params = get(pathParamsOf(workflowAutomationsContract.create));
-    const bodyResult = await get(createAutomationBody$);
+    const params = get(
+      pathParamsOf(
+        explicitMailbox
+          ? workflowAutomationsContract.createForMailbox
+          : workflowAutomationsContract.create,
+      ),
+    );
+    const bodyResult = explicitMailbox
+      ? await get(createForMailboxBody$)
+      : await get(createAutomationBody$);
     signal.throwIfAborted();
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
 
+    if (explicitMailbox && !(await set(pinGmailAutomations$, auth, signal))) {
+      return notFound("Mailbox-specific Gmail triggers unavailable");
+    }
     // A user-created Automation roots a delegation chain at the current limit.
     let autonomyBudget = get(maxAutonomyBudget$);
     const db = get(db$);
@@ -218,16 +253,28 @@ const createAutomationInner$ = command(
       autonomyBudget = derived.autonomyBudget;
     }
 
+    const input =
+      "mailbox" in bodyResult.data
+        ? {
+            ...gmailTriggerInput(bodyResult.data.eventConfig),
+            requestedEmail: bodyResult.data.mailbox,
+            enabled: true,
+          }
+        : bodyResult.data;
     const automationInputBase = {
       orgId: auth.orgId,
       member: memberFromAuth(auth),
+      gmailChoice:
+        !explicitMailbox && auth.tokenType === "session"
+          ? get(queryOf(workflowAutomationsContract.create))
+          : undefined,
       workflowId: params.workflowId,
-      enabled: bodyResult.data.enabled ?? true,
+      enabled: input.enabled ?? true,
       autonomyBudget,
     };
     const result = await set(
       createWorkflowAutomation$,
-      { ...bodyResult.data, ...automationInputBase },
+      { ...input, ...automationInputBase },
       signal,
     );
     signal.throwIfAborted();
@@ -238,6 +285,77 @@ const createAutomationInner$ = command(
       result,
       `Workflow not found: ${params.workflowId}`,
     );
+  });
+}
+
+const reviewGmailTrigger$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const params = get(
+      pathParamsOf(workflowAutomationsContract.reviewGmailTrigger),
+    );
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const card = await set(loadGmailTriggerCard$, params, signal);
+    if (!card) {
+      return notFound("Gmail trigger unavailable");
+    }
+    return { status: 200 as const, body: card.preview };
+  },
+);
+
+const confirmGmailTriggerBody$ = bodyResultOf(
+  workflowAutomationsContract.confirmGmailTrigger,
+);
+const confirmGmailTrigger$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const auth = get(organizationAuthContext$);
+    const params = get(
+      pathParamsOf(workflowAutomationsContract.confirmGmailTrigger),
+    );
+    const choice = await get(confirmGmailTriggerBody$);
+    signal.throwIfAborted();
+    if (!choice.ok) {
+      return choice.response;
+    }
+    const card = await set(loadGmailTriggerCard$, params, signal);
+    if (!card || card.preview.sourceUrl !== choice.data.sourceUrl) {
+      return notFound("Gmail trigger unavailable");
+    }
+    if (card.preview.created) {
+      return { status: 201 as const, body: { id: card.id } };
+    }
+    const { gmailConnectionId, gmailSourceId } = choice.data;
+    const { mailboxes, mailbox, eventConfig } = card.preview;
+    if (
+      mailboxes.length &&
+      !mailboxes.some((item) => {
+        return (
+          item.id === (gmailSourceId ?? gmailConnectionId) ||
+          item.id === gmailConnectionId
+        );
+      })
+    ) {
+      return conflict("Choose an available Gmail mailbox");
+    }
+    const result = await set(
+      createWorkflowAutomation$,
+      {
+        ...gmailTriggerInput(eventConfig),
+        orgId: auth.orgId,
+        member: memberFromAuth(auth),
+        workflowId: card.workflowId,
+        enabled: true,
+        autonomyBudget: get(maxAutonomyBudget$),
+        gmailChoice: { gmailConnectionId, gmailSourceId },
+        requestedEmail: mailbox,
+        reviewedTriggerId: card.id,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (result.kind !== "ok") {
+      return automationErrorResponse(result);
+    }
+    return { status: 201 as const, body: { id: result.summary.id } };
   },
 );
 
@@ -316,6 +434,12 @@ const updateAutomationInner$ = command(
     );
     signal.throwIfAborted();
     if (result.kind === "ok") {
+      await set(
+        publishThreadBoundWorkflowAutomationChanged$,
+        { userId: result.summary.ownerUserId, orgId: auth.orgId },
+        result.summary.chatThreadId,
+      );
+      signal.throwIfAborted();
       return { status: 200 as const, body: result.summary };
     }
     return automationErrorResponse(result);
@@ -378,6 +502,10 @@ const enableAutomationInner$ = command(
       {
         orgId: auth.orgId,
         member: memberFromAuth(auth),
+        gmailChoice:
+          auth.tokenType === "session"
+            ? get(queryOf(workflowAutomationsContract.enable))
+            : undefined,
         automationId: params.id,
         ...(inheritedAutonomyBudget === undefined
           ? {}
@@ -440,29 +568,49 @@ const runAutomationInner$ = command(
   },
 );
 
+const gmailSessionAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  accept: ["session"],
+} as const;
+
 const workflowAutomationRouteHandlers: Readonly<
   Record<keyof typeof workflowAutomationsContract, SignalRouteHandler<unknown>>
 > = {
-  listWorkspace: authRoute(
-    workflowAutomationReadAuth,
-    listWorkspaceAutomationsInner$,
-  ),
-  listForChatThread: authRoute(
-    workflowAutomationReadAuth,
-    listChatThreadAutomationsInner$,
-  ),
-  list: authRoute(workflowAutomationReadAuth, listAutomationsInner$),
-  create: authRoute(workflowWriteAuth, createAutomationInner$),
-  get: authRoute(workflowAutomationReadAuth, getAutomationInner$),
-  update: authRoute(workflowWriteAuth, updateAutomationInner$),
-  delete: authRoute(workflowWriteAuth, deleteAutomationInner$),
-  enable: authRoute(workflowWriteAuth, enableAutomationInner$),
-  disable: authRoute(workflowWriteAuth, disableAutomationInner$),
-  run: authRoute(workflowWriteAuth, runAutomationInner$),
-  revealWebhookSecret: authRoute(workflowWriteAuth, revealWebhookSecretInner$),
+  gmailMailboxes: authRoute(gmailSessionAuth, gmailMailboxes$),
+  reviewGmailTrigger: authRoute(gmailSessionAuth, reviewGmailTrigger$),
+  confirmGmailTrigger: authRoute(gmailSessionAuth, confirmGmailTrigger$),
+  createForMailbox: authRoute(workflowAuth, automationCreation(true)),
+  listWorkspace: authRoute(workflowAuth, listWorkspaceAutomationsInner$),
+  listForChatThread: authRoute(workflowAuth, listChatThreadAutomationsInner$),
+  list: authRoute(workflowAuth, listAutomationsInner$),
+  create: authRoute(workflowAuth, automationCreation(false)),
+  get: authRoute(workflowAuth, getAutomationInner$),
+  update: authRoute(workflowAuth, updateAutomationInner$),
+  delete: authRoute(workflowAuth, deleteAutomationInner$),
+  enable: authRoute(workflowAuth, enableAutomationInner$),
+  disable: authRoute(workflowAuth, disableAutomationInner$),
+  run: authRoute(workflowAuth, runAutomationInner$),
+  revealWebhookSecret: authRoute(workflowAuth, revealWebhookSecretInner$),
 };
 
 export const workflowAutomationsRoutes: readonly RouteEntry[] = [
+  {
+    route: workflowAutomationsContract.reviewGmailTrigger,
+    handler: workflowAutomationRouteHandlers.reviewGmailTrigger,
+  },
+  {
+    route: workflowAutomationsContract.confirmGmailTrigger,
+    handler: workflowAutomationRouteHandlers.confirmGmailTrigger,
+  },
+  {
+    route: workflowAutomationsContract.createForMailbox,
+    handler: workflowAutomationRouteHandlers.createForMailbox,
+  },
+  {
+    route: workflowAutomationsContract.gmailMailboxes,
+    handler: workflowAutomationRouteHandlers.gmailMailboxes,
+  },
   {
     route: workflowAutomationsContract.listWorkspace,
     handler: workflowAutomationRouteHandlers.listWorkspace,

@@ -11,7 +11,6 @@ import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,7 +96,7 @@ internal fun OptionsActionCard(
             }
         }
         // The preview sits on iOS's inset content surface (`OkouCodeBlockStyle`): the neutral
-        // `state-hover` fill with a hairline edge at the small corner, 12 dp inside.
+        // neutral `fieldFill` at the small corner, 12 dp inside.
         val okou = LocalOkouColors.current
         Surface(
             modifier =
@@ -105,8 +104,7 @@ internal fun OptionsActionCard(
                     .padding(top = OkouSpace.md)
                     .testTag("options-action-preview"),
             shape = RoundedCornerShape(OkouRadius.small),
-            color = okou.fillHover,
-            border = BorderStroke(OkouSpace.hairline, okou.tokens.border),
+            color = okou.fieldFill,
         ) {
             Column(Modifier.fillMaxWidth().padding(OkouSpace.md)) {
                 key(state.selectedOption.id) {

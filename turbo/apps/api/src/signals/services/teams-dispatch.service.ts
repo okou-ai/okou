@@ -1171,7 +1171,10 @@ const persistTeamsChatMessage$ = command(
 const replyTeamsChatQueueWait$ = command(
   async (
     _,
-    activity: TeamsMessageActivity,
+    activity: Pick<
+      TeamsMessageActivity,
+      "serviceUrl" | "conversationId" | "activityId" | "tenantId"
+    >,
     notice: string | null,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -1237,7 +1240,7 @@ const runAgentForTeams$ = command(
       return { kind: "ignored" };
     }
 
-    set(
+    await set(
       scheduleTeamsChannelChat$,
       {
         orgId: args.installation.executionOrgId,
@@ -1245,7 +1248,12 @@ const runAgentForTeams$ = command(
         chatThreadId: persisted.chatThreadId,
         createdAt: new Date(args.apiStartTime),
         eventId: persisted.chatEventId,
-        waitPayload: args.activity,
+        waitPayload: {
+          serviceUrl: args.activity.serviceUrl,
+          conversationId: args.activity.conversationId,
+          activityId: args.activity.activityId,
+          tenantId: args.activity.tenantId,
+        },
       },
       signal,
     );

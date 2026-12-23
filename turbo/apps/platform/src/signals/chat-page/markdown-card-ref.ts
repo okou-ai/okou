@@ -25,8 +25,12 @@ import type { WalletActionSignals } from "./wallet-action-block.ts";
  */
 export type MarkdownCardRef =
   | {
+      readonly kind: "gmail-trigger";
+      readonly signals: import("./gmail-trigger.ts").GmailTriggerSignals;
+    }
+  | {
       readonly kind: "gmail-attachment";
-      readonly signals: import("ccstate").Computed<HTMLInputElement | null>;
+      readonly signals: import("./gmail-attachment.ts").GmailAttachmentSignals;
     }
   | {
       readonly kind: "artifact";

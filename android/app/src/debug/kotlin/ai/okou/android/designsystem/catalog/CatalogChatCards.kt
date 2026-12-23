@@ -17,7 +17,7 @@ import ai.okou.android.designsystem.components.content.ChatCardButtonEmphasis
 import ai.okou.android.designsystem.components.content.ChatCardSummary
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
-import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
+import ai.okou.android.state.rememberCatalogFlag
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -25,9 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -41,13 +39,13 @@ import androidx.compose.ui.res.painterResource
  */
 @Composable
 internal fun CatalogChatCards() {
-    var showsSheet by rememberSaveable { mutableStateOf(false) }
+    var showsSheet by rememberCatalogFlag()
     OkouCatalogPage(CatalogPage.ChatCards) {
         OkouCatalogSection("Action cards", source = "Okou") {
             ConversationActionCard(
                 title = null,
                 titleText = "Shell access on staging Mac",
-                icon = RemoteDevicesR.drawable.ic_terminal,
+                icon = UiR.drawable.okou_ic_terminal,
                 details = {
                     Text("Run the build")
                     Text("Check the desktop to continue")
@@ -138,7 +136,7 @@ internal fun CatalogChatCards() {
         ) {
             ChatCardSummary(
                 title = "Remote access",
-                icon = RemoteDevicesR.drawable.ic_terminal,
+                icon = UiR.drawable.okou_ic_terminal,
                 subtitle = "staging Mac",
                 status = "Review access",
                 onClick = { showsSheet = true },

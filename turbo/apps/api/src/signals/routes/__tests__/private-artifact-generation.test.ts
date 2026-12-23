@@ -15,7 +15,6 @@ import { createAppWithRoutes } from "../../../app-factory-core";
 import { mockEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { builtInGenerationRoutes } from "../built-in-generation";
 import { imageIoGenerateRoutes } from "../image-io-generate";
 import { userModelPreferenceRoutes } from "../user-model-preference";
@@ -208,7 +207,6 @@ async function createFundedMember(): Promise<
     body: JSON.stringify(stripeEvent),
   });
   expect(response.status).toBe(200);
-  await flushWaitUntilForTest();
 
   return { ...member, orgId: member.orgId };
 }
@@ -318,7 +316,6 @@ async function completePrivateImageGeneration(
     },
   );
   expect(webhookResponse.status).toBe(200);
-  await flushWaitUntilForTest();
 
   signIn(actor);
   const completed = await accept(

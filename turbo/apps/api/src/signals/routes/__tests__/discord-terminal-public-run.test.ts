@@ -5,7 +5,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { integrationsDiscordRoutes } from "../integrations-discord";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -91,7 +90,6 @@ async function heartbeat(run: DiscordRun) {
     [200],
   );
   expect(response.body).toStrictEqual({ ok: true, active: true });
-  await flushWaitUntilForTest();
 }
 
 async function reportAnswer(run: DiscordRun) {
@@ -123,7 +121,6 @@ async function complete(run: DiscordRun, hasAnswer = true) {
     [200],
   );
   expect(receipt.body).toStrictEqual({ success: true, status: "completed" });
-  await flushWaitUntilForTest();
 }
 
 test(
@@ -133,8 +130,13 @@ test(
     const run = await startDiscordRun({ topLevel: true });
     const { provider, channelId, message } = run;
     const initialChannels = provider.channels.size;
+    const typingBeforeHeartbeat = [...provider.typingChannels];
+    expect(new Set(typingBeforeHeartbeat)).toStrictEqual(new Set([channelId]));
     await heartbeat(run);
-    expect(provider.typingChannels).toStrictEqual([channelId, channelId]);
+    expect(provider.typingChannels).toStrictEqual([
+      ...typingBeforeHeartbeat,
+      channelId,
+    ]);
     expect(provider.channels.size).toBe(initialChannels);
     expect(provider.channels.get(message.id)).toBeUndefined();
     expect(provider.sentMessages).toStrictEqual([]);

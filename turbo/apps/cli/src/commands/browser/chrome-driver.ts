@@ -1,12 +1,26 @@
 import { WebSocket } from "ws";
 import {
+  array,
+  base64,
   boolean,
+  type infer as Infer,
+  literal,
   number,
   object,
   record,
+  strictObject,
   string,
   unknown as unknownValue,
+  uuid,
 } from "zod";
+
+// Protocol 2 predates virtual form commits and the upstream CLI probes.
+// Do not expose an older binding to a client that could silently save stale data.
+export const chromePageBinding = object({
+  origin: string(),
+  background: boolean(),
+  pageDriver: literal(1),
+});
 
 const command = object({
   id: number().int(),
@@ -20,6 +34,102 @@ const response = object({
   closed: boolean().optional(),
 });
 
+const blockSize = 384 * 1024;
+const snapshotChunk = strictObject({
+  snapshotId: uuid(),
+  offset: number().int().nonnegative(),
+  total: number()
+    .int()
+    .positive()
+    .max(16 * 1024 * 1024),
+  chunk: string().max(512 * 1024),
+  done: boolean(),
+});
+const snapshot = strictObject({ nodes: array(unknownValue()) });
+const screenshot = strictObject({ data: base64() });
+type Exchange = (request: unknown) => Promise<unknown>;
+
+// Protocol 2 extensions that predate chunking ignore the opt-in. The first
+// exchange still returns a normal CDP result for every small snapshot.
+async function exchangeCommand(
+  exchange: Exchange,
+  method: string,
+  params: Record<string, unknown>,
+): Promise<Infer<typeof response>> {
+  const image = method === "Page.captureScreenshot";
+  if (!image && method !== "Accessibility.getFullAXTree")
+    return response.parse(await exchange({ method, params }));
+
+  const invalid = { error: "SNAPSHOT_INVALID" };
+  let raw = await exchange({
+    method,
+    params: { ...(image ? params : {}), okouSnapshotChunks: true },
+  });
+  let transfer: { id: string; bytes: Buffer } | undefined;
+  let offset = 0;
+  for (;;) {
+    const reply = response.parse(raw);
+    if (reply.error || reply.closed) return reply;
+    if (!transfer && reply.result !== undefined) return reply;
+    const part = snapshotChunk.safeParse(raw);
+    if (!part.success) return invalid;
+    const { snapshotId, total, chunk, done } = part.data;
+    if (part.data.offset !== offset) return invalid;
+    transfer ??= { id: snapshotId, bytes: Buffer.alloc(total) };
+    if (transfer.id !== snapshotId || transfer.bytes.length !== total)
+      return invalid;
+    const block = Buffer.from(chunk, "base64");
+    if (
+      block.length !== Math.min(blockSize, total - offset) ||
+      block.toString("base64") !== chunk
+    )
+      return invalid;
+    block.copy(transfer.bytes, offset);
+    offset += block.length;
+    if (done !== (offset === total)) return invalid;
+    if (done) {
+      try {
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(
+          transfer.bytes,
+        );
+        return {
+          result: (image ? screenshot : snapshot).parse(JSON.parse(text)),
+        };
+      } catch {
+        return invalid;
+      }
+    }
+    raw = await exchange({
+      method: "Okou.readSnapshotChunk",
+      params: { snapshotId, offset },
+    });
+  }
+}
+
+// Never expose arbitrary debugger errors, which can contain private page data.
+function driverError(reason?: string) {
+  switch (reason) {
+    case "CLICK_UNCONFIRMED":
+      return "Click delivery unconfirmed. Inspect the page and do not replay the click.";
+    case "NUMBER_REQUIRES_FILL":
+      return "Cannot append to a number field. Use fill with the complete number if replacing the value is intended.";
+    case "INVALID_NUMBER":
+      return "Invalid number. Supply a complete number.";
+    case "NUMBER_CHANGED":
+      return "Number changed during input. Check the page before continuing.";
+    case "SNAPSHOT_TOO_LARGE":
+      return "SNAPSHOT_TOO_LARGE. The snapshot or screenshot exceeds 16 MiB.";
+    case "SNAPSHOT_EXPIRED":
+      return "SNAPSHOT_EXPIRED. Check the page and take a fresh snapshot.";
+    case "SNAPSHOT_INVALID":
+      return "SNAPSHOT_INVALID. Discarded an incomplete or invalid snapshot.";
+    case "Response exceeds the Chrome message limit":
+      return "The response exceeds the Chrome message limit. Check the extension version.";
+    default:
+      return "Action unavailable. Check the current page and do not replay uncertain input.";
+  }
+}
+
 const localSession = "okou-page";
 const targetId = "okou-target";
 
@@ -28,7 +138,7 @@ const targetId = "okou-target";
 export function connectChromeDriver(
   ws: WebSocket,
   origin: string,
-  exchange: (request: unknown) => Promise<unknown>,
+  exchange: Exchange,
 ) {
   let attached = false;
   let location = origin;
@@ -50,15 +160,14 @@ export function connectChromeDriver(
     const reply = (result: unknown) => {
       return ws.send(JSON.stringify({ id, sessionId, result }));
     };
-    const reject = () => {
+    const reject = (reason?: string) => {
       return ws.send(
         JSON.stringify({
           id,
           sessionId,
           error: {
             code: -32000,
-            message:
-              "Action unavailable. Check the current page and do not replay uncertain input.",
+            message: driverError(reason),
           },
         }),
       );
@@ -104,10 +213,11 @@ export function connectChromeDriver(
       ].includes(method)
     )
       return reply({});
-    if (method === "WebMCP.enable") return reject();
-    const result = response.parse(await exchange({ method, params }));
+    if (["WebMCP.enable", "Okou.readSnapshotChunk"].includes(method))
+      return reject();
+    const result = await exchangeCommand(exchange, method, params);
     if (result.error || result.closed) {
-      reject();
+      reject(result.error);
       if (result.closed) ws.close();
       return;
     }

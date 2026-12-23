@@ -10,8 +10,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
-import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runModelsRoutes } from "../run-models";
 import { userPreferencesRoutes } from "../user-preferences";
@@ -194,7 +192,6 @@ describe("personal subscription run identity", () => {
         mockOptionalEnv("RUNNER_DEFAULT_GROUP", runnerGroup);
       }
       context.mocks.ably.publish.mockResolvedValue(undefined);
-      await settleIncludingAbort(flushWaitUntilForTest);
       const runIds = new Set(tokens.keys());
       const queue = await runsApi.readRunQueue(actor);
       for (const task of queue.body.runningTasks) {
@@ -217,7 +214,6 @@ describe("personal subscription run identity", () => {
           );
         }
       }
-      await settleIncludingAbort(flushWaitUntilForTest);
     });
   }
 
@@ -289,7 +285,6 @@ describe("personal subscription run identity", () => {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
 
       const failed = await runsApi.readThreadRunOutcome(
         actor,
@@ -353,7 +348,6 @@ describe("personal subscription run identity", () => {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
 
       const failed = await runsApi.readThreadRunOutcome(
         actor,
@@ -392,7 +386,6 @@ describe("personal subscription run identity", () => {
       ]);
       expect(firstSend.status).toBe(201);
       expect(secondSend.status).toBe(201);
-      await flushWaitUntilForTest();
 
       const beforeComplete = await chat.listThreadEvents(actor, thread.id);
       const claimedPrompts = beforeComplete.events.filter((event) => {
@@ -419,7 +412,6 @@ describe("personal subscription run identity", () => {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
 
       const afterComplete = await chat.listThreadEvents(actor, thread.id);
       const finalClaimed = afterComplete.events.filter((event) => {
@@ -640,7 +632,6 @@ describe("personal subscription run identity", () => {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
 
       await authDeviceSupport.deletePersonalModelProvider(
         actor,
@@ -723,7 +714,6 @@ describe("personal subscription run identity", () => {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
 
       await authDeviceSupport.deletePersonalModelProvider(
         actor,
@@ -781,7 +771,6 @@ describe("personal subscription run identity", () => {
       if (sent.status !== 201) {
         throw new Error("Expected chat send to be accepted");
       }
-      await flushWaitUntilForTest();
 
       const { events } = await chat.listThreadEvents(actor, sent.body.threadId);
       expect(
@@ -847,7 +836,6 @@ describe("personal subscription run identity", () => {
         [201],
       );
       expect(queuedSend.status).toBe(201);
-      await flushWaitUntilForTest();
 
       const accountB = await runsApi.createPersonalModelProvider(actor, {
         type: "codex-oauth-token",
@@ -869,7 +857,6 @@ describe("personal subscription run identity", () => {
         { authorization: `Bearer ${firstExecution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
 
       const { events } = await chat.listThreadEvents(actor, first.threadId);
       const promotedEvent = events.find((event) => {

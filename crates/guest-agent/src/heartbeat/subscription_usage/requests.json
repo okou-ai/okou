@@ -1,0 +1,62 @@
+[
+  {
+    "method": "GET",
+    "url": "https://api.anthropic.com/api/oauth/usage",
+    "headers": {
+      "accept": "application/json, text/plain, */*",
+      "anthropic-beta": "oauth-2025-04-20",
+      "authorization": "Bearer parity-claude-access-token",
+      "content-type": "application/json",
+      "user-agent": "claude-cli/parity-claude-version (external, sdk-cli)"
+    },
+    "body": null
+  },
+  {
+    "method": "GET",
+    "url": "https://chatgpt.com/backend-api/wham/usage",
+    "headers": {
+      "accept": "*/*",
+      "authorization": "Bearer parity-codex-access-token",
+      "chatgpt-account-id": "parity-codex-account-id",
+      "user-agent": "vm0-guest-agent/parity-codex-version (Ubuntu 24.4.0; x86_64) unknown (vm0-guest-agent; parity-guest-version)"
+    },
+    "body": null
+  },
+  {
+    "method": "GET",
+    "url": "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+    "headers": {
+      "accept": "*/*",
+      "authorization": "Bearer parity-codex-access-token",
+      "chatgpt-account-id": "parity-codex-account-id",
+      "user-agent": "vm0-guest-agent/parity-codex-version (Ubuntu 24.4.0; x86_64) unknown (vm0-guest-agent; parity-guest-version)"
+    },
+    "body": null
+  },
+  {
+    "method": "POST",
+    "url": "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+    "headers": {
+      "authorization": "Bearer parity-agy-access-token",
+      "content-type": "application/json",
+      "user-agent": "antigravity/cli/parity-agy-version (aidev_client; os_type=linux; arch=amd64; cl=1050352594; auth_method=consumer)"
+    },
+    "body": {
+      "metadata": {
+        "ideType": "ANTIGRAVITY"
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "url": "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
+    "headers": {
+      "authorization": "Bearer parity-agy-access-token",
+      "content-type": "application/json",
+      "user-agent": "antigravity/cli/parity-agy-version (aidev_client; os_type=linux; arch=amd64; cl=1050352594; auth_method=consumer)"
+    },
+    "body": {
+      "project": "parity-project-123"
+    }
+  }
+]

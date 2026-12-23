@@ -9,7 +9,6 @@ import { createAppWithRoutes } from "../../../../app-factory-core";
 import { env, mockEnv, mockOptionalEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
 import { settleIncludingAbort } from "../../../utils";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { billingStatusRoutes } from "../../billing-status";
 import { builtInGenerationRoutes } from "../../built-in-generation";
 import { cronReconcileImageGenerationsRoutes } from "../../cron-reconcile-image-generations";
@@ -251,7 +250,6 @@ export async function createImageRun(
     beforeRuns: async () => {
       // The mock provider owns any unfinished accepted image. Settle it through
       // the exact callback URL emitted by the real submission, including on failure.
-      const pendingWork = await settleIncludingAbort(flushWaitUntilForTest);
       const terminalIds = new Set<string>();
       for (const [eventName, payload] of context.mocks.ably.publish.mock
         .calls) {
@@ -287,8 +285,7 @@ export async function createImageRun(
             });
           }),
       );
-      const flushed = await settleIncludingAbort(flushWaitUntilForTest);
-      const errors = [pendingWork, ...results, flushed].flatMap((result) => {
+      const errors = results.flatMap((result) => {
         return result.ok ? [] : [result.error];
       });
       if (errors.length === 1) {

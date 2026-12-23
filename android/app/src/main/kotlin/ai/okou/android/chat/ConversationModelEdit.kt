@@ -2,10 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort
 import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.settings.isAutoDefaultModel
 
 @ConsistentCopyVisibility
 data class ConversationModelEdits
@@ -135,15 +132,3 @@ internal fun List<ConversationModelEdit>.rebaseOn(
         applies
     }
 }
-
-internal fun ConfirmedChat.modelSelection() =
-    DraftModelSelection(
-        selectedModel.takeUnless(::isAutoDefaultModel),
-        modelSettings
-            .orEmpty()
-            .mapNotNull { (id, settings) ->
-                settings.effort?.let { id to CreateThreadRequestReasoningEffort.valueOf(it.name) }
-            }
-            .toMap(),
-        fast = serviceTier == ChatArchiveChatThreadsItemServiceTier.PRIORITY,
-    )

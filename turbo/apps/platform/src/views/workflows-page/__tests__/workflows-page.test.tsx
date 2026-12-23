@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
@@ -7,6 +9,8 @@ import {
 } from "../../../mocks/handlers/api-billing.ts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import {
+  publicStatusItem,
+  mockOAuthCompletions,
   mockPublicConnectorStatus,
   mockSavedConnectorAccounts,
 } from "../../okou-page/__tests__/connector-page-test-helpers.ts";
@@ -187,6 +191,26 @@ test("workflows-page-022 settings and instructions tabs navigate within the same
   expect(location.pathname).toBe(base + "/instructions");
 });
 
+test("a skipped schedule shows its trigger separately from the last run and next slot", async () => {
+  const { base, sales } = directory();
+  const triggeredAt = "2026-09-08T09:00:00.000Z";
+  sales.automations = [
+    {
+      ...weekday(),
+      nextRunAt: "2026-09-09T09:00:00.000Z",
+      lastOccurrence: { triggeredAt, status: "insufficient_credits" },
+    },
+  ];
+  await setupPage({ context, path: base + "/automations" });
+  await expect(
+    screen.findByText("Skipped due to insufficient credits"),
+  ).resolves.toBeVisible();
+  expect(screen.getByText("Last trigger")).toBeVisible();
+  expect(screen.getByText("Last run")).toBeVisible();
+  expect(screen.getByText("No runs yet")).toBeVisible();
+  expect(screen.getByText("Next")).toBeVisible();
+});
+
 test("workflows-page-024 an automatic-only rejection leaves the schedule runnable on its detail page", async () => {
   const { base, sales } = directory();
   const schedule = weekday();
@@ -350,6 +374,192 @@ async function chooseAutomation(category: string, choice: string) {
   click(await findAction("button", category, picker));
   click(await within(picker).findByText(choice, { exact: true }));
 }
+
+function openReviewedAutomations(base: string) {
+  return setupPage({
+    context,
+    path: base + "/automations",
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+}
+
+test("a disabled Gmail trigger asks for a specific inbox before it starts watching", async () => {
+  const { sales, base } = directory();
+  const mail: WorkflowAutomationSummary = {
+    ...weekday(),
+    kind: "event",
+    enabled: false,
+    eventType: "gmail-new-message",
+    eventConfig: { provider: "gmail", event: "new_message" },
+    schedule: null,
+    scheduleSummary: null,
+  };
+  sales.automations = [mail];
+  const first = crypto.randomUUID(),
+    second = crypto.randomUUID();
+  context.mocks.api(
+    workflowAutomationsContract.gmailMailboxes,
+    ({ respond }) => {
+      return respond(200, {
+        mailboxes: [
+          { id: first, email: "personal@example.com", action: "use" },
+          { id: second, email: "work@example.com", action: "use" },
+        ],
+      });
+    },
+  );
+  const calls: unknown[] = [];
+  context.mocks.api(
+    workflowAutomationsContract.enable,
+    ({ query, respond }) => {
+      calls.push(query);
+      mail.enabled = true;
+      return respond(200, mail);
+    },
+  );
+  await openReviewedAutomations(base);
+  click(
+    await screen.findByRole("switch", { name: "Enable Gmail new message" }),
+  );
+  const choice = await screen.findByRole("radio", { name: "work@example.com" });
+  const confirm = await findAction("button", "Enable for this inbox");
+  expect(confirm).toBeDisabled();
+  expect(calls).toStrictEqual([]);
+  click(choice);
+  click(confirm);
+  await screen.findByRole("switch", { name: "Disable Gmail new message" });
+  expect(calls).toStrictEqual([
+    { gmailSourceId: second, gmailConnectionId: second },
+  ]);
+});
+
+async function startGmailAuthorization(scenario: "add" | "reconnect") {
+  const { sales, base } = directory();
+  const connectionId = crypto.randomUUID();
+  const reconnect = scenario === "reconnect";
+  const sourceId = reconnect ? connectionId : crypto.randomUUID();
+  const popup = Object.assign(context.mocks.browser.authWindow(), {
+    location: { href: "about:blank" },
+  });
+  const opened = context.mocks.browser.open(popup);
+  const attempt = crypto.randomUUID();
+  const completions = mockOAuthCompletions(context);
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, respond }) => {
+      expect(params.connectionId).toBe(connectionId);
+      return respond(
+        200,
+        connectorAccountFixture(
+          { kind: "builtin", connectorSlug: "gmail" },
+          { id: connectionId },
+        ),
+      );
+    },
+  );
+  const authorizationUrl = "https://provider.example.org/oauth/gmail";
+  context.mocks.api(connectorCatalogContract.get, ({ params, respond }) => {
+    return respond(200, {
+      connector: publicStatusItem({
+        connectorSlug: params.connectorSlug,
+        label: "Gmail",
+        authMethods: [browserAuthMethod()],
+        singleAuthCodeAuthMethodId: "oauth",
+      }),
+    });
+  });
+  context.mocks.api(
+    workflowAutomationsContract.gmailMailboxes,
+    ({ respond }) => {
+      return respond(200, {
+        mailboxes: [
+          {
+            id: sourceId,
+            email: "work@example.com",
+            action: reconnect ? "reconnect" : "add",
+          },
+        ],
+      });
+    },
+  );
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ params, body, respond }) => {
+      expect(params.connectorSlug).toBe("gmail");
+      expect(body.account).toStrictEqual(
+        reconnect ? { intent: "reconnect", connectionId } : { intent: "add" },
+      );
+      return respond(200, { authorizationUrl, oauthAttemptId: attempt });
+    },
+  );
+  const calls: unknown[] = [];
+  context.mocks.api(
+    workflowAutomationsContract.create,
+    ({ body, query, respond }) => {
+      if (!("eventType" in body) || body.eventType !== "gmail-new-message") {
+        throw new Error("Expected a Gmail message rule");
+      }
+      calls.push({ query, match: body.eventConfig.match });
+      const rule = {
+        ...weekday(),
+        kind: "event" as const,
+        eventType: body.eventType,
+        eventConfig: body.eventConfig,
+        schedule: null,
+        scheduleSummary: null,
+      };
+      sales.automations = [rule];
+      return respond(201, rule);
+    },
+  );
+  await openReviewedAutomations(base);
+  await chooseAutomation("Email", "Gmail new message");
+  await fill(await screen.findByLabelText("From contains"), "@acme.com");
+  await screen.findByText("work@example.com");
+  const authorize = await findAction("button", "Allow and continue");
+  expect(opened.calls).toHaveLength(0);
+  click(authorize);
+  await waitFor(() => {
+    return expect(popup.location.href).toBe(authorizationUrl);
+  });
+  expect(calls).toStrictEqual([]);
+  return {
+    calls,
+    authorize,
+    popup,
+    completions,
+    attempt,
+    connectionId,
+    sourceId,
+  };
+}
+
+test("cancelling Gmail authorization keeps the rule editable without creating it", async () => {
+  const { calls, authorize, popup } = await startGmailAuthorization("add");
+  popup.close();
+  await waitFor(() => {
+    return expect(authorize).toBeEnabled();
+  });
+  expect(screen.getByLabelText("From contains")).toHaveValue("@acme.com");
+  expect(calls).toStrictEqual([]);
+});
+test.each(["add", "reconnect"] as const)(
+  "Gmail rule keeps the filter and only submits after OAuth (%s)",
+  async (scenario) => {
+    const { calls, completions, attempt, connectionId, sourceId } =
+      await startGmailAuthorization(scenario);
+    completions.set(attempt, connectionId);
+    context.mocks.ably.trigger("connector:changed", { connectorSlug: "gmail" });
+    await screen.findByRole("group", { name: "Gmail new message" });
+    expect(calls).toStrictEqual([
+      {
+        query: { gmailSourceId: sourceId, gmailConnectionId: connectionId },
+        match: { from: { contains: "@acme.com" } },
+      },
+    ]);
+  },
+);
 
 test("workflows-page-026 a Gmail message rule combines sender inclusion with subject exclusion", async () => {
   const { sales, base } = directory();

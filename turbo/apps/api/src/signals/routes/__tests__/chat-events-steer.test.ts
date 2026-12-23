@@ -31,7 +31,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -172,7 +171,6 @@ function prepareRunEnvironment() {
     }
     context.mocks.ably.publish.mockResolvedValue(undefined);
     const result = await settleIncludingAbort(async () => {
-      await flushWaitUntilForTest();
       const activeRuns = trackedRuns.filter((tracked) => {
         return !tracked.completed;
       });
@@ -190,7 +188,6 @@ function prepareRunEnvironment() {
           }),
         );
       }
-      await flushWaitUntilForTest();
     });
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", previousRunnerGroup);
     if (!result.ok) {
@@ -280,7 +277,6 @@ function prepareRunEnvironment() {
         [201],
       ),
     ]);
-    await flushWaitUntilForTest();
     const dispatches = runs.receivedDispatches(runnerGroup);
     const findForThread = (threadId: string) => {
       const execution = dispatches.find((envelope) => {
@@ -781,15 +777,29 @@ describe("CHAT-02: steering input prompts into a running run", () => {
         `[Template #1: ${invoiceItem.title} (document)]`,
       );
 
-      const ack = await accept(
-        runnersSteerApi.steered({
-          headers: sandboxHeaders,
-          params: { runId: activeRun.runId, eventId: invoiceEventId },
-          body: {},
-        }),
-        [200],
-      );
+      const declareInvoice = () => {
+        return accept(
+          runnersSteerApi.steered({
+            headers: sandboxHeaders,
+            params: { runId: activeRun.runId, eventId: invoiceEventId },
+            body: {},
+          }),
+          [200],
+        );
+      };
+      const ack = await declareInvoice();
+      const replay = await declareInvoice();
       expect(ack.body).toStrictEqual({ outcome: "steered" });
+      expect(replay.body).toStrictEqual(ack.body);
+      const events = await listThreadEvents(activeRun.threadId);
+      const replacements = events.filter((event) => {
+        return event.revokesEventId === invoiceEventId;
+      });
+      expect(replacements).toHaveLength(1);
+      expect(replacements[0]).toMatchObject({
+        eventType: "input.prompt",
+        runId: activeRun.runId,
+      });
 
       const secondPoll = await accept(
         runnersSteerApi.next({

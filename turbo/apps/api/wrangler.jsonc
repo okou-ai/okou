@@ -32,12 +32,18 @@
   "observability": {
     "enabled": true,
     "redact_query_string": true,
-    // Request and lifecycle events already carry the matched route.
     "logs": {
       "enabled": true,
       "head_sampling_rate": 1,
-      "invocation_logs": false,
+      "invocation_logs": true,
+      "persist": true,
+      "destinations": [],
     },
-    "traces": { "enabled": true, "head_sampling_rate": 0.1 },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1,
+      "persist": true,
+      "destinations": [],
+    },
   },
 }

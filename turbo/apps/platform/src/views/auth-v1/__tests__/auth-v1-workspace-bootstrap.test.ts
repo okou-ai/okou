@@ -323,6 +323,8 @@ test("A known member without an active Clerk session does not unblock chat datab
       forYouCoverId: null,
       theme: "system",
       colorTheme: null,
+      presentationFormat: null,
+      debugRunUntil: null,
       captureNetworkBodiesRemaining: 0,
       memoryInitialized: true,
     });

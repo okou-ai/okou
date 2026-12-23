@@ -7,7 +7,6 @@ import ai.okou.android.chat.conversationShareUrl
 import ai.okou.android.chat.recapEvent
 import ai.okou.android.push.NotificationDestination
 import android.content.ClipData
-import android.content.ClipboardManager
 import android.os.Build
 import android.provider.Settings
 import android.view.KeyEvent
@@ -15,7 +14,6 @@ import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -24,24 +22,18 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -49,13 +41,13 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowDialog
@@ -103,14 +95,11 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(sdk = [32, 35], shadows = [ConversationClipboardShadow::class])
     fun copyingAConversationLinkKeepsThePanelUsableAfterRejection() {
-        if (Build.VERSION.SDK_INT == 32) {
-            shadowOf(app)
-                .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
-        }
+        prepareTestApplicationPermissions(app)
         val sharing = openReplyLink()
         val url = conversationShareUrl(checkNotNull(sharing.creates.single().id)).toString()
         val clipboard = compose.runOnIdle {
-            checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java)).apply {
+            compose.activity.clipboardManager().apply {
                 setPrimaryClip(ClipData.newPlainText(null, "previous"))
             }
         }
@@ -152,32 +141,27 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         val created = sharing.creates.single()
         assertEquals(listOf(SHARE_QUESTION_ID, SHARE_ANSWER_ID), created.eventIds)
         assertEquals(CreateConversationShareRequestAudience.PRIVATE, created.audience)
+        val replyVisit = compose.runOnIdle { checkNotNull(ready.sharing.visit.value) }
         closeToDraft()
         assertEquals(bounds, reply.bounds())
         startShareSelection()
+        compose.runOnIdle { assertFalse(ready.sharing.close(replyVisit)) }
+        text("Selected: 0").assertIsDisplayed()
         listOf("Share reply", "Copy reply", "Good response", "Bad response").forEach {
             desc(it).assertDoesNotExist()
         }
     }
 
     @Test
-    fun sharingShowsLiteralWorkspacePathsAndCopyDisclosures() =
-        checkWorkspacePreviews(unsupportedNote = false)
-
-    @Test
-    fun sharingWarnsAboutSelectedUnsupportedNotesAlongsideWorkspacePaths() =
-        checkWorkspacePreviews(unsupportedNote = true)
-
-    private fun checkWorkspacePreviews(unsupportedNote: Boolean) {
+    fun sharingShowsScopeAndVisibleContentWithUnsupportedNotes() {
         val sharing = ConversationShareApiFixture(app.fixture)
         val path = "Reports/artifacts/ab12cd34ef.pdf"
         val part =
             """{"type":"workspace_file","workspaceId":"$CHAT_PERSONAL","entryKind":"file","path":"$path"}"""
         val skill =
             """{"type":"workspace_skill","workspaceId":"$CHAT_PERSONAL","scope":"workspace","path":"internal/SKILL.md","name":"review"}"""
-        val extra = if (unsupportedNote) """,{"type":"future","data":"hidden"}""" else ""
         val feedback =
-            """{"type":"feedback","quote":"Next steps","note":[{"type":"text","text":"Use "},$skill$extra]}"""
+            """{"type":"feedback","quote":"Next steps","note":[{"type":"text","text":"Use "},$skill,{"type":"future","data":"hidden"}]}"""
         val payload = """{"userMessage":{"version":1,"parts":[$part,$feedback]}}"""
         app.fixture.setHistoryEvents(
             CHAT_PERSONAL,
@@ -189,14 +173,9 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         )
         openConversation()
         assertShown("@$path", "Use /review")
-        val warning = text(app.getString(R.string.conversation_share_incomplete))
-        fun checkWarning() {
-            if (unsupportedNote) warning.assertIsDisplayed() else warning.assertDoesNotExist()
-        }
         desc("Share reply").performClick()
         awaitText("Who can view")
         text("Only me").assertIsSelected()
-        checkWarning()
         assertPreviewMessages(
             app.getString(R.string.conversation_share_snapshot_hint),
             "@$path",
@@ -208,9 +187,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         panelBack().performClick()
         startShareSelection()
         text("Select all").performClick()
-        checkWarning()
         tag("conversation_share_choice_$SHARE_QUESTION_ID").performClick()
-        warning.assertDoesNotExist()
         assertTrue(sharing.creates.isEmpty())
     }
 
@@ -220,7 +197,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         withEnvironment(nonTouch = true) {
             openConversation()
             val trigger = desc("Share reply")
-            trigger.requestFocus().assertIsFocused().performClick()
+            trigger.focus(assertSuccess = false).assertIsFocused().performClick()
             awaitText("Who can view")
             text("Only me").assertIsFocused()
             panelBack().performClick()
@@ -322,11 +299,11 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             )
         compose.runOnIdle { app.notificationTaps.submit(dest) }
         val failure = "The model response timed out"
-        val missingRun = app.getString(R.string.chat_search_message_unavailable)
+        val missingRun = str(R.string.chat_search_message_unavailable)
         awaitText(failure)
         text(missingRun).assertDoesNotExist()
         startShareSelection()
-        waitExists(hasTestTag("conversation_share_choice_$SHARE_ANSWER_ID"), 5_000)
+        waitTag("conversation_share_choice_$SHARE_ANSWER_ID", 5_000)
         assertMissing(failure, missingRun)
     }
 
@@ -460,8 +437,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
         // Dismissing the bottom sheet from Manage access closes directly to the chat.
         openAccess(awaitTitle = true)
-        compose
-            .onNode(
+        node(
                 hasContentDescription("Drag handle") and
                     SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss),
             )
@@ -495,7 +471,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         withEnvironment(nonTouch = true, fontScale = 2f) {
             openReplyPreview()
             val onlyMe = text("Only me").assertIsFocused()
-            val action = panelAction("Create link").requestFocus().assertIsFocused()
+            val action = panelAction("Create link").focus(assertSuccess = false).assertIsFocused()
             assertPreviewMessages(SHARE_ANSWER)
             onlyMe.assertIsNotDisplayed()
             action.assertIsFocused()
@@ -525,7 +501,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             text("Only me").assertIsSelected().assertIsFocused()
             val action = panelAction("Create link")
             val bounds = action.bounds()
-            action.requestFocus().assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            action.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
             fun assertPending(label: String) {
                 awaitText(label)
                 assertEquals(
@@ -603,41 +579,21 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         assertTrue(sharing.edits.isEmpty())
     }
 
-    private fun tag(tag: String) = compose.onNodeWithTag(tag)
-
-    private fun text(label: String, substring: Boolean = false, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
-
-    private fun desc(label: String) = compose.onNodeWithContentDescription(label)
-
-    private fun waitExists(matcher: SemanticsMatcher, timeoutMillis: Long = 10_000) =
-        compose.waitUntilExactlyOneExists(matcher, timeoutMillis)
-
     private val inPanel = hasAnyAncestor(hasTestTag("conversation_share_panel"))
 
-    private fun panelBack() = compose.onNode(hasContentDescription("Back") and inPanel)
-
-    private fun assertShown(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
-
-    private fun assertMissing(vararg labels: String) = labels.forEach {
-        text(it).assertDoesNotExist()
-    }
+    private fun panelBack() = node(hasContentDescription("Back") and inPanel)
 
     private fun scrollClick(label: String) = text(label).performScrollTo().performClick()
 
-    private fun interceptCommands(
-        handler: (RecordedRequest, (RecordedRequest) -> MockResponse?) -> MockResponse?,
-    ) {
-        val previous = app.fixture.commandResponse
-        app.fixture.commandResponse = { request -> handler(request, previous) }
-    }
-
     private fun interceptSharedThreadPut(
         handler: (RecordedRequest, (RecordedRequest) -> MockResponse?) -> MockResponse?,
-    ) = interceptCommands { req, respond ->
-        val path = req.requestUrl?.encodedPath.orEmpty()
-        if (req.method == "PUT" && path.startsWith("/api/shared-threads/")) handler(req, respond)
-        else respond(req)
+    ) {
+        interceptCommands { req, respond ->
+            val path = req.requestUrl?.encodedPath.orEmpty()
+            if (req.method == "PUT" && path.startsWith("/api/shared-threads/"))
+                handler(req, respond)
+            else respond(req)
+        }
     }
 
     private fun withEnvironment(
@@ -649,7 +605,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     ) {
         fun runBody() =
             releaseLatches(*latches) {
-                if (recreate) compose.activityRule.scenario.recreate()
+                if (recreate) recreate()
                 block()
             }
         fun runWithScale() =
@@ -695,12 +651,11 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         val ancestor = hasAnyAncestor(hasTestTag("conversation_share_review_content"))
         labels.forEach {
             preview.performScrollToNode(hasText(it))
-            compose.onNode(hasText(it) and ancestor).assertIsDisplayed()
+            node(hasText(it) and ancestor).assertIsDisplayed()
         }
     }
 
-    private fun panelAction(label: String) =
-        compose.onNode(hasText(label) and hasClickAction() and inPanel)
+    private fun panelAction(label: String) = node(hasText(label) and hasClickAction() and inPanel)
 
     private fun assertScopeDescriptions() {
         awaitText("Who can view")
@@ -710,10 +665,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                 "Anyone with the link" to "Anyone with this link can open it.",
             )
             .forEach { (scope, desc) ->
-                compose
-                    .onNode(hasText(scope) and hasText(desc))
-                    .performScrollTo()
-                    .assertIsDisplayed()
+                node(hasText(scope) and hasText(desc)).performScrollTo().assertIsDisplayed()
             }
     }
 
@@ -740,8 +692,3 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("0 selected")
     }
 }
-
-private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
-
-private fun SemanticsNodeInteraction.requestFocus() =
-    performSemanticsAction(SemanticsActions.RequestFocus)

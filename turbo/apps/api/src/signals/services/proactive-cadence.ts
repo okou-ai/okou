@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import type { proactiveSchedules } from "@okouai/db/schema/proactive-schedule";
+import { addCalendarDays, calendarDateInTz } from "./usage-period";
 import type { ProactiveScheduleOwner } from "./proactive-member-preferences.service";
 
 /** Stable per-member distribution across platform schedules. */
@@ -26,4 +28,41 @@ export function morningBriefCronExpression(owner: ProactiveScheduleOwner) {
 /** Suggestions is sharded by owner in UTC, including owners without a timezone. */
 export function hourlySuggestionsCron(owner: ProactiveScheduleOwner) {
   return `${proactiveScheduleOwnerHash(owner) % 60} * * * *`;
+}
+
+const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
+// Allow for cron lag without slipping a full hourly slot.
+const SLOT_MARGIN_MS = 30 * 60_000;
+
+/** Keep the original slots so a manual input can restore service at the next one. */
+export function shouldServeProactiveSlot(
+  schedule: typeof proactiveSchedules.$inferSelect,
+  lastInputAt: Date | null,
+  at: Date,
+): boolean {
+  // The activity query only returns manual inputs in the past seven days.
+  if (!lastInputAt) {
+    return false;
+  }
+  const { task, lastRunAt, timezone } = schedule;
+  if (!lastRunAt || task === "morning-brief") {
+    return true;
+  }
+  if (task === "learning") {
+    if (lastInputAt > lastRunAt) {
+      return true;
+    }
+    return (
+      timezone !== null &&
+      calendarDateInTz(at, timezone) >=
+        addCalendarDays(calendarDateInTz(lastRunAt, timezone), 3)
+    );
+  }
+  const age = at.getTime() - lastInputAt.getTime();
+  if (age < 3 * HOUR_MS) {
+    return true;
+  }
+  const interval = age < DAY_MS ? 4 * HOUR_MS : DAY_MS;
+  return at.getTime() - lastRunAt.getTime() >= interval - SLOT_MARGIN_MS;
 }

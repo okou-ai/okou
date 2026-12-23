@@ -39,9 +39,7 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     }
     diagnostics.finish(outcome: .recovered)
 
-    // SDK flush completion is not a receipt from the HTTP collector.
-    await fulfillment(of: [collector.expectation(eventCount: 2)], timeout: 5)
-    let events = try collector.events()
+    let events = try await collector.events(expectedCount: 2)
     XCTAssertEqual(events.count, 2)
     XCTAssertEqual(events.compactMap { $0["level"].string }, ["info", "info"])
     let recovered = try XCTUnwrap(
@@ -68,16 +66,15 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     diagnostics.failed(error: error, requests: unavailable, retryDelay: 2, operation: operation)
     clock.advance(.seconds(79), awake: .seconds(79))
     diagnostics.failed(error: error, requests: unavailable, retryDelay: 60)
-    await fulfillment(of: [collector.expectation(eventCount: 1)], timeout: 5)
-    XCTAssertEqual(try collector.events().compactMap { $0["level"].string }, ["info"])
+    let initial = try await collector.events(expectedCount: 1)
+    XCTAssertEqual(initial.compactMap { $0["level"].string }, ["info"])
 
     clock.advance(.seconds(1), awake: .seconds(1))
     diagnostics.failed(error: error, requests: unavailable, retryDelay: 60)
     clock.advance(.seconds(60), awake: .seconds(60))
     diagnostics.failed(error: error, requests: unavailable, retryDelay: 60)
     diagnostics.finish(outcome: .recovered)
-    await fulfillment(of: [collector.expectation(eventCount: 3)], timeout: 5)
-    let events = try collector.events()
+    let events = try await collector.events(expectedCount: 3)
     XCTAssertEqual(events.count, 3)
     let failure = try XCTUnwrap(events.first { $0["level"].string == "error" })
     XCTAssertEqual(failure["contexts"]["hostRequest"]["failedAttempts"].number, 3)
@@ -88,8 +85,7 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     diagnostics.failed(error: error, requests: unavailable, retryDelay: 2)
     clock.advance(.seconds(90), awake: .seconds(90))
     diagnostics.failed(error: error, requests: unavailable, retryDelay: 60)
-    await fulfillment(of: [collector.expectation(eventCount: 5)], timeout: 5)
-    let episodes = try collector.events()
+    let episodes = try await collector.events(expectedCount: 5)
     XCTAssertEqual(episodes.filter { $0["level"].string == "error" }.count, 2)
     XCTAssertEqual(Set(episodes.compactMap { $0["tags"]["hostRequestEpisodeId"].string }).count, 2)
   }
@@ -108,8 +104,7 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     clock.advance(.seconds(3602), awake: .seconds(2))
     diagnostics.finish(outcome: .recovered)
 
-    await fulfillment(of: [collector.expectation(eventCount: 2)], timeout: 5)
-    let events = try collector.events()
+    let events = try await collector.events(expectedCount: 2)
     XCTAssertEqual(events.compactMap { $0["level"].string }, ["info", "info"])
     let recovered = try XCTUnwrap(
       events.first { $0["tags"]["hostRequestOutcome"].string == "recovered" })
@@ -130,8 +125,7 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     clock.advance(.seconds(91), awake: .seconds(91))
     diagnostics.finish(outcome: .recovered)
 
-    await fulfillment(of: [collector.expectation(eventCount: 3)], timeout: 5)
-    let events = try collector.events()
+    let events = try await collector.events(expectedCount: 3)
     XCTAssertEqual(events.count, 3)
     let failure = try XCTUnwrap(events.first { $0["level"].string == "error" })
     XCTAssertEqual(failure["contexts"]["hostRequest"]["awakeElapsedMs"].number, 91_000)
@@ -170,8 +164,7 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     }
     diagnostics.finish(outcome: .recovered, requests: [serverResponse(200)])
 
-    await fulfillment(of: [collector.expectation(eventCount: 2)], timeout: 5)
-    let events = try collector.events()
+    let events = try await collector.events(expectedCount: 2)
     XCTAssertEqual(events.compactMap { $0["level"].string }, ["info", "info"])
     XCTAssertEqual(
       events.compactMap { $0["tags"]["hostRequestReachedServer"].string }, ["false", "false"])
@@ -189,16 +182,15 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     diagnostics.failed(error: URLError(.secureConnectionFailed), requests: [], retryDelay: 2)
     clock.advance(.seconds(120), awake: .seconds(120))
     diagnostics.failed(error: URLError(.secureConnectionFailed), requests: [], retryDelay: 60)
-    await fulfillment(of: [collector.expectation(eventCount: 1)], timeout: 5)
-    XCTAssertEqual(try collector.events().compactMap { $0["level"].string }, ["info"])
+    let initial = try await collector.events(expectedCount: 1)
+    XCTAssertEqual(initial.compactMap { $0["level"].string }, ["info"])
 
     clock.advance(.seconds(60), awake: .seconds(60))
     diagnostics.failed(
       error: DesktopFailure("network_error", "private-response"), requests: [serverResponse(503)],
       retryDelay: 60)
     diagnostics.finish(outcome: .recovered)
-    await fulfillment(of: [collector.expectation(eventCount: 3)], timeout: 5)
-    let events = try collector.events()
+    let events = try await collector.events(expectedCount: 3)
     XCTAssertEqual(events.filter { $0["level"].string == "error" }.count, 1)
     let failure = try XCTUnwrap(events.first { $0["level"].string == "error" })
     XCTAssertEqual(failure["contexts"]["hostRequest"]["failedAttempts"].number, 3)
@@ -216,8 +208,7 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     }
     diagnostics.finish(outcome: .recovered)
 
-    await fulfillment(of: [collector.expectation(eventCount: 3)], timeout: 5)
-    let events = try collector.events()
+    let events = try await collector.events(expectedCount: 3)
     XCTAssertEqual(events.count, 3)
     let first = try XCTUnwrap(events.first {
       $0["tags"]["hostRequestOutcome"].string == "failed" && $0["level"].string == "info"
@@ -238,8 +229,7 @@ final class HostRequestDiagnosticsTests: XCTestCase {
       error: DesktopFailure("invalid_response", "private-decoder-error"), requests: [], retryDelay: 2)
     diagnostics.finish(outcome: .stopped)
 
-    await fulfillment(of: [collector.expectation(eventCount: 2)], timeout: 5)
-    let events = try collector.events()
+    let events = try await collector.events(expectedCount: 2)
     XCTAssertEqual(events.count, 2)
     let failure = try XCTUnwrap(events.first { $0["tags"]["hostRequestOutcome"].string == "failed" })
     XCTAssertEqual(failure["level"].string, "error")
@@ -251,12 +241,11 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     var diagnostics = HostRequestDiagnostics()
     diagnostics.failed(error: URLError(.networkConnectionLost), requests: [], retryDelay: 2)
     diagnostics.finish(outcome: .recovered)
-    await fulfillment(of: [collector.expectation(eventCount: 2)], timeout: 5)
-    let events = try collector.events()
+    let events = try await collector.events(expectedCount: 2)
     XCTAssertEqual(events.count, 2)
     let recovered = try XCTUnwrap(events.first { $0["tags"]["hostRequestOutcome"].string == "recovered" })
     XCTAssertEqual(recovered["contexts"]["hostRequest"]["pathTemplate"].string,
-      "/api/computer-use/hosts/:hostId/state")
+      "/api/node-tunnel/v3/state")
     XCTAssertEqual(Set(events.compactMap { $0["tags"]["hostRequestEpisodeId"].string }).count, 1)
   }
 

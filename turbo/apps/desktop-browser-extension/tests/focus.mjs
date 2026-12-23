@@ -1,0 +1,543 @@
+// Run with Node 24+ and Chrome for Testing (set CHROME_BIN outside macOS).
+// Keep the extension and browser real. Substitute only the Desktop native port
+// in a temporary extension copy and serve synthetic documents on loopback.
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { prepareProfile } from "./profile.mjs";
+
+const documents = {
+  "/writer": "<textarea autofocus>unfinished draft</textarea>",
+  "/amount": `
+    <form><label>Amount<input type="number" name="amount" step="any" value="7"></label><button>Save</button></form>
+    <script>
+      document.oninput = (event) => {
+        if (event.target.value === "999") event.target.value = "42";
+      };
+      document.onsubmit = (event) => {
+        event.preventDefault();
+        document.title += new FormData(event.target).get("amount") + "|";
+      };
+    </script>`,
+  "/billing": `
+    <form>
+      <label>Bill<input name="bill" value="14" maxlength="5"></label>
+      <input type="checkbox" name="receipt" aria-label="Receipt">
+      <button>Save</button>
+    </form>
+    <script>
+      let price = "14", presses = 0, submissions = 0;
+      document.querySelector("button").onpointerdown = (e) => {
+        if (e.isTrusted && document.hidden) presses++;
+      };
+      const { bill } = document.forms[0].elements;
+      bill.oninput = () => {
+        if (bill.value === "1234") bill.value = "12";
+      };
+      bill.onchange = () => {
+        if (bill.value === "4321") bill.value = "43";
+        price = bill.value;
+      };
+      document.onsubmit = (event) => {
+        event.preventDefault();
+        submissions++;
+        document.title = [price, bill.value, event.target.elements.receipt.checked].join("|");
+        if (presses !== 1 || submissions !== 1) document.title = "unexpected activation";
+      };
+    </script>`,
+  "/search": `
+    <form><label>Order<input name="q" value="10" required></label><button>Search</button></form>
+    <script>
+      document.onsubmit = (event) => {
+        event.preventDefault();
+        document.title += event.target.elements.q.value + "|";
+      };
+    </script>`,
+  "/source": `
+    <base target="_blank">
+    <style>body{margin:0}a{display:block;height:40px}</style>
+    <a href="/result?private=1" target="_blank"><span>Result</span></a>
+    <a href="/result?private=1" target="">Inherited</a>
+    <a href="/result" class="download" download>File</a>
+    <a href="/result" class="named" target="report">Named</a>
+    <a href="/result" class="opener" rel="opener">Opener</a>
+    <button onclick="window.open('/unexpected')">Popup</button>
+    <form method="post" target="_self"><button formtarget="_blank">Submit</button></form>
+    <div id="uploads">
+      <label>Supplier A<input type="file" name="attachment"></label>
+      <label>Supplier B<input type="file" name="attachment"></label>
+    </div>
+    <script>document.onclick = () => document.title = "clicked";</script>`,
+  "/result?private=1":
+    "<button onclick=\"document.body.textContent='Continued'\">Continue</button>",
+};
+
+// This runs in the extension service worker before the production entry point.
+function connectHost(base) {
+  const replies = new Map();
+  const run = crypto.randomUUID();
+  const group = crypto.randomUUID();
+  let receive;
+  chrome.runtime.connectNative = () => ({
+    onDisconnect: { addListener() {} },
+    onMessage: {
+      addListener(listener) {
+        receive = listener;
+      },
+    },
+    postMessage(message) {
+      if (message.id) replies.get(message.id)(message.body);
+      if (message.profileId) {
+        exercise(message).catch((error) =>
+          fetch(base + "/fail", { method: "POST", body: error.stack }),
+        );
+      }
+    },
+  });
+  async function request(kind, binding, params = {}) {
+    const id = crypto.randomUUID();
+    const response = new Promise((resolve) => replies.set(id, resolve));
+    receive({ id, kind, binding, run, group, ...params });
+    const body = await response;
+    replies.delete(id);
+    if (body?.error) throw Error(kind + " " + body.error);
+    return body;
+  }
+  async function action(op, args = {}) {
+    const id = crypto.randomUUID();
+    let response = await request("action", id, { op, args });
+    while (response.next === "wait") response = await request("continue", id);
+    return response.result;
+  }
+  async function resolveNode(cdp, role) {
+    const { nodes } = await cdp("Accessibility.getFullAXTree");
+    const input = nodes.find((n) => n.role?.value === role);
+    const { object } = await cdp("DOM.resolveNode", {
+      backendNodeId: input.backendDOMNodeId,
+    });
+    return { objectId: object.objectId, backendNodeId: input.backendDOMNodeId };
+  }
+  async function focusField(cdp, role) {
+    const { objectId } = await resolveNode(cdp, role);
+    await cdp("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration: "function() { this.focus(); }",
+    });
+    return objectId;
+  }
+  async function replaceField(cdp, role, text) {
+    const objectId = await focusField(cdp, role);
+    await cdp("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration: "function() { this.select && this.select(); }",
+    });
+    await cdp("Input.insertText", { text });
+  }
+  async function rejected(operation, expected) {
+    try {
+      await operation();
+    } catch (error) {
+      if (error.message.includes(expected)) return;
+      throw error;
+    }
+    throw Error("Expected " + expected);
+  }
+  async function click(cdp, role, point) {
+    const { objectId, backendNodeId } = await resolveNode(cdp, role);
+    if (!point) {
+      const { model } = await cdp("DOM.getBoxModel", { backendNodeId });
+      const [left, top, , , right, bottom] = model.border;
+      point = { x: (left + right) / 2, y: (top + bottom) / 2 };
+    }
+    await cdp("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration:
+        "function(x, y) { let topDoc = this.ownerDocument; }",
+      arguments: [{ value: point.x }, { value: point.y }],
+    });
+    for (const type of ["mousePressed", "mouseReleased"])
+      await cdp("Input.dispatchMouseEvent", {
+        type,
+        ...point,
+        button: "left",
+        clickCount: 1,
+      });
+  }
+  async function billing(cdp) {
+    await cdp("Page.navigate", { url: base + "/billing" });
+    const fill = (value) => replaceField(cdp, "textbox", value);
+    const checked = async () => {
+      const { objectId } = await resolveNode(cdp, "checkbox");
+      const { result } = await cdp("Runtime.callFunctionOn", {
+        objectId,
+        functionDeclaration: `function() {
+          var el = this;
+          if (el.type === 'checkbox') return el.checked;
+          var input = el.querySelector('input[type=checkbox]');
+          if (input) return input.checked;
+          return false;
+        }`,
+      });
+      return result.value;
+    };
+    await fill("100");
+    await rejected(() => fill("123456"), "Action unavailable");
+    await rejected(
+      () => replaceField(cdp, "checkbox", "false"),
+      "Action unavailable",
+    );
+    if (await checked()) throw Error("Unexpected receipt selection");
+    await click(cdp, "checkbox");
+    if (!(await checked())) throw Error("Missing receipt selection");
+    await click(cdp, "button");
+    const { result } = await cdp("Runtime.evaluate", {
+      expression: "document.title",
+    });
+    if (result.value !== "100|100|true") throw Error("Stale bill submitted");
+    await rejected(() => fill("1234"), "Action unavailable");
+    await rejected(() => fill("4321"), "Action unavailable");
+  }
+  async function numbers(cdp) {
+    await cdp("Page.navigate", { url: base + "/amount" });
+    const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
+    const submit = () => action("element.click", { tab, selector: "button" });
+    const fill = (value) =>
+      action("element.fill", { tab, selector: "input", value });
+    const replace = (text) => replaceField(cdp, "spinbutton", text);
+    await replace("-12.34");
+    // Even the first digit of a multi-character append must leave no prefix.
+    await focusField(cdp, "spinbutton");
+    await rejected(
+      () => cdp("Input.insertText", { text: "1" }),
+      "NUMBER_REQUIRES_FILL",
+    );
+    await rejected(() => replace("12."), "INVALID_NUMBER");
+    await rejected(() => fill("-"), "Invalid number");
+    await submit();
+    await fill("1e3");
+    await submit();
+    if ((await action("page.read", { tab })).title !== "-12.34|1e3|")
+      throw Error("Unexpected amount submitted");
+    await rejected(() => replace("999"), "NUMBER_CHANGED");
+    await rejected(() => fill("999"), "Number changed");
+  }
+  async function search(cdp) {
+    await cdp("Page.navigate", { url: base + "/search" });
+    const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
+    const submit = () => action("element.click", { tab, selector: "button" });
+    const fill = (value) =>
+      action("element.fill", { tab, selector: "input", value });
+    const focus = () => focusField(cdp, "textbox");
+    // agent-browser type appends one character at a time. Submit without
+    // navigating, then reuse this exact field through both entry points.
+    await focus();
+    for (const text of "01") await cdp("Input.insertText", { text });
+    await submit();
+    await fill("2002");
+    await submit();
+    await focus();
+    await cdp("Input.insertText", { text: "3" });
+    await submit();
+    if ((await action("page.read", { tab })).title !== "1001|2002|20023|")
+      throw Error("Repeated form edits lost input");
+
+    // A real browser edit must take precedence even after the field blurs.
+    const [source] = await chrome.tabs.query({ url: base + "/search" });
+    const target = { tabId: source.id };
+    await chrome.scripting.executeScript({
+      target,
+      func: () => document.querySelector("input").select(),
+    });
+    await chrome.debugger.sendCommand(target, "Input.insertText", {
+      text: "draft",
+    });
+    await chrome.scripting.executeScript({
+      target,
+      func: () => document.activeElement.blur(),
+    });
+    if ((await fill("4004")).skipped !== "user-edit")
+      throw Error("User edit was not protected");
+    await submit();
+    if (!(await action("page.read", { tab })).title.endsWith("|draft|"))
+      throw Error("User draft changed");
+  }
+  async function exercise(hello) {
+    const { before } = await chrome.storage.local.get("before");
+    if (before) {
+      if (hello.version !== "0.2.10" || hello.profileId !== before.profileId)
+        throw Error("Reload did not reconnect the updated profile");
+      const [active] = await chrome.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      if (active.id !== before.editor || !(await verifyEditor(active.id)))
+        throw Error("Reload interrupted the editor");
+      return fetch(base + "/pass", { method: "POST" });
+    }
+    const editor = await chrome.tabs.create({
+      active: true,
+      url: base + "/writer",
+    });
+    while ((await chrome.tabs.get(editor.id)).status !== "complete")
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    const binding = crypto.randomUUID();
+    await request("bind", binding, { newTab: true, title: "Research" });
+    const cdp = async (method, params = {}) =>
+      (await request("cdp", binding, { method, params })).result;
+    await cdp("Runtime.enable");
+    await billing(cdp);
+    await numbers(cdp);
+    await search(cdp);
+    await cdp("Page.navigate", { url: base + "/source" });
+    const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
+    const source = (await chrome.tabs.query({ url: base + "/source" }))[0];
+    await chrome.scripting.executeScript({
+      target: { tabId: editor.id },
+      func: () => {
+        const field = document.querySelector("textarea");
+        field.focus();
+        field.value += "!";
+        field.setSelectionRange(4, 4);
+        window.addEventListener("blur", () => (document.title = "lost"), true);
+        document.addEventListener(
+          "visibilitychange",
+          () => (document.title = "lost"),
+        );
+      },
+    });
+    if (!(await verifyEditor(editor.id)))
+      throw Error("Editor did not acquire focus");
+    // Keep the panel closed throughout. A moved or relabeled field must
+    // reject the in-flight upload even when name, id and accept still match.
+    async function attach(change) {
+      const { items } = await action("uploads.choose", { tab });
+      const id = crypto.randomUUID();
+      const start = await request("action", id, {
+        op: "uploads.attach",
+        args: { field: items[0].field, file: { name: "note.txt", size: 4 } },
+      });
+      if (start.next !== "write" || start.offset !== 0)
+        throw Error("Expected an immediate upload");
+      if (change)
+        await chrome.scripting.executeScript({
+          target: { tabId: source.id },
+          func: change,
+        });
+      try {
+        let reply = await request("continue", id, {
+          offset: 0,
+          chunk: btoa("note"),
+        });
+        while (reply.next === "wait") reply = await request("continue", id);
+        if (!reply.result.attached || change)
+          throw Error("Unexpected attachment");
+      } catch (error) {
+        if (!change || !error.message.includes("Target unavailable"))
+          throw error;
+      }
+    }
+    await attach(() => {
+      const list = document.querySelector("#uploads");
+      list.append(list.firstElementChild);
+    });
+    await attach(() => {
+      document.querySelector("#uploads label").firstChild.data = "Supplier C";
+    });
+    await attach();
+    const [files] = await chrome.scripting.executeScript({
+      target: { tabId: source.id },
+      func: () =>
+        Array.from(
+          document.querySelectorAll("input"),
+          (input) => input.files[0]?.name ?? "",
+        ),
+    });
+    if (files.result.join(",") !== "note.txt,")
+      throw Error("Wrong upload field");
+    const activations = [];
+    chrome.tabs.onActivated.addListener((e) => activations.push(e.tabId));
+    const created = [];
+    chrome.tabs.onCreated.addListener((t) => created.push(t.id));
+    for (const selector of [
+      "button",
+      "form button",
+      ".download",
+      ".named",
+      ".opener",
+    ]) {
+      const r = await action("element.click", { tab, selector, index: 0 });
+      if (r.skipped !== "unsafe-navigation")
+        throw Error("Expected a blocked navigation for " + selector);
+    }
+    for (let i = 0; i < 100; i++) {
+      let result;
+      if (i % 4 === 0) {
+        await click(cdp, "link", { x: 10, y: 10 });
+        result = (await action("task.status")).opened.find(
+          (o) => o.source === tab,
+        );
+      } else if (i % 4 === 1)
+        result = await action("element.openBackground", {
+          tab,
+          selector: "span",
+        });
+      else if (i % 4 === 2)
+        result = await action("element.click", {
+          tab,
+          role: "link",
+          text: "Inherited",
+        });
+      else result = await action("input.click", { tab, x: 10, y: 10 });
+      if (
+        !result?.tab ||
+        JSON.stringify(result).includes("private") ||
+        created.length !== 1
+      )
+        throw Error("Expected one result with a private tab handle at " + i);
+      const child = await chrome.tabs.get(created.pop());
+      if (
+        child.active ||
+        child.windowId !== source.windowId ||
+        child.groupId < 0 ||
+        child.groupId !== source.groupId
+      )
+        throw Error("Expected an inactive result in the source task group");
+      const follow = crypto.randomUUID();
+      await request("bind", follow, { tab: result.tab });
+      await action("element.click", { tab: result.tab, selector: "button" });
+      if ((await action("page.read", { tab: result.tab })).text !== "Continued")
+        throw Error("Could not continue on the result");
+      await request("release", follow);
+      await chrome.tabs.remove(child.id);
+      if (
+        !(await verifyEditor(editor.id)) ||
+        activations.length ||
+        (await chrome.tabs.get(source.id)).title === "clicked"
+      )
+        throw Error("Focus changed or source received a click at " + i);
+    }
+    await action("task.finish");
+    await chrome.storage.local.set({
+      before: { editor: editor.id, profileId: hello.profileId },
+    });
+    await fetch(base + "/upgrade", { method: "POST" });
+    // Let the installed worker handle a real alarm and reload itself.
+    await chrome.alarms.create("cleanup", { when: Date.now() });
+  }
+  async function verifyEditor(tabId) {
+    const [check] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => {
+        const field = document.querySelector("textarea");
+        return (
+          !document.title &&
+          !document.hidden &&
+          document.hasFocus() &&
+          document.activeElement === field &&
+          field.selectionStart === 4 &&
+          field.selectionEnd === 4 &&
+          field.value === "unfinished draft!"
+        );
+      },
+    });
+    return check.result;
+  }
+}
+
+test(
+  "verify form submissions, protect user edits in repeated searches and keep focus across 100 background links",
+  { timeout: 90000 },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "okou-focus-"));
+    let browser;
+    let exited;
+    t.after(async () => {
+      if (browser?.pid && browser.exitCode === null) {
+        browser.kill();
+        await exited;
+      }
+      await rm(root, { recursive: true, force: true });
+    });
+    const outcome = Promise.withResolvers();
+    const server = createServer(async (request, response) => {
+      if (request.method === "POST" && request.url === "/upgrade") {
+        t.diagnostic("Task finished. Staging an unpacked extension update.");
+        await writeFile(
+          join(dir, "manifest.json"),
+          JSON.stringify({ ...manifest, version: "0.2.10" }),
+        );
+        response.end();
+        return;
+      }
+      if (
+        request.method === "POST" &&
+        ["/pass", "/fail"].includes(request.url)
+      ) {
+        let message = "";
+        for await (const part of request) message += part;
+        outcome.resolve(
+          request.url === "/pass" ? "" : message || "Browser test failed",
+        );
+        response.end();
+        return;
+      }
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end(documents[request.url] ?? "");
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => server.close());
+    const base = "http://127.0.0.1:" + server.address().port;
+    const dir = join(root, "extension");
+    execFileSync("python3", ["scripts/build.py", "--unpacked", dir], {
+      cwd: new URL("../", import.meta.url),
+    });
+    await writeFile(
+      join(dir, "test-host.js"),
+      "(" + connectHost.toString() + ")(" + JSON.stringify(base) + ");",
+    );
+    await writeFile(
+      join(dir, "entry.js"),
+      'import "./test-host.js";import "./worker.js";',
+    );
+    const manifest = JSON.parse(await readFile(join(dir, "manifest.json")));
+    manifest.background.service_worker = "entry.js";
+    manifest.version = "0.2.9";
+    await writeFile(join(dir, "manifest.json"), JSON.stringify(manifest));
+    const bin =
+      process.env.CHROME_BIN ??
+      "/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+    const flags = [
+      "--user-data-dir=" + join(root, "profile"),
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-background-networking",
+      "--no-proxy-server",
+    ];
+    await prepareProfile(bin, flags, t.signal);
+    t.diagnostic("Developer mode enabled in a temporary Chrome profile.");
+    browser = spawn(
+      bin,
+      [
+        ...flags,
+        "--disable-extensions-except=" + dir,
+        "--load-extension=" + dir,
+        "about:blank",
+      ],
+      { stdio: "ignore" },
+    );
+    exited = once(browser, "exit");
+    assert.equal(
+      await Promise.race([
+        outcome.promise,
+        exited.then(() => "Chrome quit before completing the test"),
+      ]),
+      "",
+    );
+  },
+);

@@ -14,7 +14,10 @@ import {
   connectorDiscoveryItems,
   connectorDiscoveryTarget,
 } from "../discovery";
-import { findConnectorBySelector } from "../connector-selector";
+import {
+  findConnectorBySelector,
+  parseConnectorSelector,
+} from "../connector-selector";
 import { syncRunConnectorAccount } from "./switch-rpc";
 import { isRunBoundConnectorContext } from "../run-account-context";
 
@@ -44,7 +47,9 @@ export const switchConnectorAccountCommand = new Command()
         if (!isUuid(connectionId))
           throw new Error("--connection-id must be a valid UUID");
         const [catalog, custom, inventory] = await Promise.all([
-          listConnectorCatalog(),
+          listConnectorCatalog({
+            selector: parseConnectorSelector(selector).value,
+          }),
           listCustomConnectors(),
           listRunConnectorAccounts(),
         ]);

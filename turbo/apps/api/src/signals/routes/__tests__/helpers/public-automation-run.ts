@@ -4,7 +4,6 @@ import { expect, onTestFinished } from "vitest";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { env, mockEnv, mockOptionalEnv } from "../../../../lib/env";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { workflowAutomationsRoutes } from "../../workflow-automations";
 import type { ApiTestUser } from "./api-bdd";
 import { createRunsApi } from "./api-bdd-runs";
@@ -90,7 +89,6 @@ export function createPublicAutomationRunApi(context: TestContext) {
         );
       }
       run.acknowledged = true;
-      await flushWaitUntilForTest();
     }
   }
 
@@ -145,7 +143,6 @@ export function createPublicAutomationRunApi(context: TestContext) {
       [201],
     );
     expect(response.body.runId).toBeNull();
-    await flushWaitUntilForTest();
     const events = await workflows.readThreadEvents(response.body.chatThreadId);
     const input = [...events].reverse().find((event) => {
       return event.eventType === "input.prompt" && event.runId;
@@ -198,7 +195,6 @@ export function createPublicAutomationRunApi(context: TestContext) {
       [200],
     );
     run.acknowledged = true;
-    await flushWaitUntilForTest();
     // Completed/failed runs are missing to cancellation.
     await runs.requestCancelRun(actor, runId, [404]);
   }

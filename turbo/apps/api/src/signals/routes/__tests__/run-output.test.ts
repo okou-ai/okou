@@ -12,7 +12,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
@@ -49,7 +48,6 @@ test(
       { authorization: `Bearer ${run.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
 
     expect(completed.body).toStrictEqual({ success: true, status: "failed" });
     createRouteMocks(context).clerk.session(

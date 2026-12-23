@@ -1,8 +1,12 @@
+import com.android.build.api.artifact.SingleArtifact
+import com.android.bundle.Config.BundleConfig
+import com.android.bundle.Config.SplitDimension.Value as Split
 import groovy.json.JsonOutput
 import java.io.File
 import java.net.URI
 import java.util.Base64
 import java.util.Locale
+import java.util.zip.ZipFile
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 import org.gradle.api.artifacts.ArtifactCollection
@@ -35,6 +39,7 @@ sentry {
 }
 
 val appVersion = rootProject.file("version.txt").readText().trim()
+val androidNdkVersion = rootProject.file("ndk-version.txt").readText().trim()
 val captureScenarioDir = providers.gradleProperty("okou.captureScenarioDir").orNull
 val captureScenarioAnimationsEnabled =
     providers.gradleProperty("okou.captureScenarioAnimationsEnabled").orNull == "true"
@@ -75,10 +80,16 @@ require(appVersion.length <= 64 && Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(app
     "Android version.txt must contain a stable x.y.z version"
 }
 
+require(Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(androidNdkVersion)) {
+    "Android ndk-version.txt must contain a pinned major.minor.build NDK version"
+}
+
+val ciVersionCode = providers.environmentVariable("OKOU_ANDROID_CI_VERSION_CODE")
 val appVersionCode =
     providers
         .exec {
             workingDir(rootProject.projectDir)
+            environment("OKOU_ANDROID_CI_VERSION_CODE", ciVersionCode.getOrElse(""))
             commandLine("bash", "scripts/version-code.sh")
         }
         .standardOutput
@@ -101,11 +112,12 @@ val gitCommitSha =
             sha
         }
 
-val releaseAbis = listOf("arm64-v8a", "armeabi-v7a")
+val releaseAbis = listOf("arm64-v8a")
+val allAbis = releaseAbis + listOf("armeabi-v7a", "x86_64")
 
 android {
     namespace = "ai.okou.android"
-    ndkVersion = "29.0.14206865"
+    ndkVersion = androidNdkVersion
     defaultConfig {
         applicationId = "ai.okou.android"
         targetSdk = 37
@@ -136,15 +148,35 @@ android {
                 "zh-rHK",
             )
     }
+    // A workspace can select a language that is absent from the device preferences.
+    bundle.language.enableSplit = false
     buildTypes {
-        debug { applicationIdSuffix = ".debug" }
+        debug {
+            applicationIdSuffix = ".debug"
+            ndk { abiFilters += allAbis }
+        }
         release {
             optimization { enable = true }
             ndk { abiFilters += releaseAbis }
         }
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            ndk { abiFilters += allAbis }
+        }
     }
+    sourceSets["debug"].kotlin.directories.add("src/apk/kotlin")
+    sourceSets["release"].kotlin.directories.add("src/apk/kotlin")
     testBuildType = "debug"
-    sourceSets["test"].kotlin.directories.add("src/sharedTest/kotlin")
+    // The app's Robolectric suite uses the APK-specific TestOkouApplication.
+    sourceSets["test"].kotlin.directories.remove("src/test/kotlin")
+    sourceSets["test"].resources.directories.remove("src/test/resources")
+    for (name in listOf("testDebug", "testRelease")) {
+        sourceSets.maybeCreate(name).apply {
+            kotlin.directories.addAll(listOf("src/test/kotlin", "src/sharedTest/kotlin"))
+            resources.directories.add("src/test/resources")
+        }
+    }
     sourceSets["androidTest"].kotlin.directories.add("src/sharedTest/kotlin")
     captureScenarioDir?.let { value ->
         val directory = file(value).canonicalFile
@@ -160,7 +192,7 @@ android {
         // fatal-only release lint during assembleRelease so PR and publishing builds stay fast
         // and identical.
         checkReleaseBuilds = false
-        // Direct-distribution Release APKs intentionally exclude x86/x86_64 ABIs.
+        // Only Debug and Play include x86_64. The website APK is arm64-only.
         informational += "ChromeOsAbiSupport"
     }
     testOptions {
@@ -187,12 +219,13 @@ tasks.withType<Test>().configureEach {
                 "Set okou.debugUnitTestShardIndex to a zero-based index within okou.debugUnitTestShardCount"
             }
             val shardOverrides =
-                if (shardCount == 3) {
-                    // Spread slow Compose suites that hash to shards 1 and 2 onto shard 0.
+                if (shardCount == 6) {
+                    // Spread slow Compose suites from heavy shards onto lighter shards.
                     mapOf(
-                        "ai.okou.android.ArtifactCatalogAccessRootTest" to 0,
-                        "ai.okou.android.ArtifactMarkdownRootTest" to 0,
-                        "ai.okou.android.AdaptivePanelAndIconBaselineTest" to 0,
+                        "ai.okou.android.ArtifactCatalogRootTest" to 0,
+                        "ai.okou.android.ConversationInlineImageRootTest" to 3,
+                        "ai.okou.android.ArtifactLinkRootTest" to 5,
+                        "ai.okou.android.ArtifactMarkdownRootTest" to 5,
                     )
                 } else {
                     emptyMap()
@@ -486,20 +519,50 @@ abstract class BuildAndroidNode : DefaultTask() {
     }
 }
 
+abstract class CheckPlayBundleSplits : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val bundle: RegularFileProperty
+
+    @TaskAction
+    fun verify() {
+        val config =
+            ZipFile(bundle.get().asFile).use { archive ->
+                val entry =
+                    checkNotNull(archive.getEntry("BundleConfig.pb")) { "Missing BundleConfig.pb" }
+                archive.getInputStream(entry).use { BundleConfig.parseFrom(it) }
+            }
+        val disabled =
+            config.optimizations.splitsConfig.splitDimensionList
+                .filter { it.negate }
+                .map { it.value }
+        check(
+            Split.LANGUAGE in disabled &&
+                Split.ABI !in disabled &&
+                Split.SCREEN_DENSITY !in disabled,
+        ) {
+            "Expected all languages together with ABI and density splits enabled. Disabled splits: $disabled"
+        }
+    }
+}
+
 androidComponents.onVariants { variant ->
     variant.outputs.forEach { it.versionCode.set(appVersionCode) }
+    if (variant.buildType == "play") {
+        val checkSplits = tasks.register<CheckPlayBundleSplits>("checkPlayBundleSplits")
+        variant.artifacts
+            .use(checkSplits)
+            .wiredWith(CheckPlayBundleSplits::bundle)
+            .toListenTo(SingleArtifact.BUNDLE)
+    }
     // The shared publishing builder consumes this unsigned APK filename.
     if (variant.buildType == "release") {
         variant.outputs.single().outputFileName.set("app-release.apk")
-        // Compress DEX and native libraries for direct-distribution APKs; leaves Debug
-        // uncompressed and keeps useLegacyPackagingFromBundle false for future AAB builds.
+        // Compress DEX and native libraries only for direct-distribution APKs.
         variant.packaging.dex.useLegacyPackaging.set(true)
         variant.packaging.jniLibs.useLegacyPackaging.set(true)
     }
     val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
     val jniLibs = checkNotNull(variant.sources.jniLibs)
-    val architectures =
-        if (variant.debuggable) releaseAbis + listOf("x86_64", "x86") else releaseAbis
+    val architectures = if (variant.buildType == "release") releaseAbis else allAbis
     val prepared = providers.gradleProperty("okouNodeJniDir").orNull
     if (prepared != null) {
         // The Android PR workflow builds once per ABI for all device shards.
@@ -537,7 +600,7 @@ androidComponents.onVariants { variant ->
             apiOrigin.set(appApiOrigin)
             webOrigin.set(appWebOrigin)
             clerkPublishableKey.set(appClerkPublishableKey)
-            sentryDsn.set(if (variant.buildType == "release") releaseSentryDsn else "")
+            sentryDsn.set(if (variant.debuggable) "" else releaseSentryDsn)
         }
     checkNotNull(variant.sources.kotlin).addGeneratedSourceDirectory(generateAppBuildConfig) {
         it.outputDirectory
@@ -573,22 +636,35 @@ androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(generateOpenSourceLicenses) {
         it.outputDirectory
     }
-    val manifest =
-        variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST)
+    val manifest = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
     val applicationId = variant.applicationId
+    val buildType = checkNotNull(variant.buildType)
+    runtime.afterResolve {
+        val updateModules =
+            resolutionResult.allComponents
+                .mapNotNull { (it.id as? ProjectComponentIdentifier)?.projectPath }
+                .filter { it == ":feature:updates" || it == ":feature:play-updates" }
+        val expected = if (buildType == "play") ":feature:play-updates" else ":feature:updates"
+        check(updateModules == listOf(expected)) {
+            "Expected only $expected on the $buildType runtime classpath, found $updateModules"
+        }
+    }
     val audit =
         tasks.register<Exec>("check${variantName}AuthenticationManifest") {
             val script = project.file("../scripts/check-auth-manifest.py")
             inputs.file(script)
             inputs.file(manifest)
+            inputs.property("buildType", buildType)
             commandLine("python3", script.absolutePath)
             argumentProviders.add(
                 CommandLineArgumentProvider {
-                    listOf(manifest.get().asFile.absolutePath, applicationId.get())
+                    listOf(manifest.get().asFile.absolutePath, applicationId.get(), buildType)
                 },
             )
         }
-    tasks.matching { it.name == "assemble$variantName" }.configureEach { dependsOn(audit) }
+    tasks
+        .matching { it.name == "assemble$variantName" || it.name == "bundle$variantName" }
+        .configureEach { dependsOn(audit) }
     if (variant.buildType == "debug") {
         // Keep in-process K2 UAST lint analysis out of the heap window where Zipflinger allocates
         // humongous dex buffers during debug APK packaging; leave release-smoke parallel.
@@ -612,16 +688,15 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
+    implementation(libs.media3.ui.compose)
     implementation(libs.vectordrawable.seekable)
     implementation(libs.activity.compose)
-    implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.navigation3.runtime)
     implementation(libs.navigation3.ui)
     implementation(libs.webkit)
     implementation(libs.coroutines.android)
-    implementation(libs.retrofit)
-    implementation(libs.retrofit.serialization)
     implementation(libs.okhttp)
     implementation(libs.serialization.json)
     implementation(project(":core:api"))
@@ -640,7 +715,9 @@ dependencies {
     implementation(project(":feature:mail"))
     implementation(project(":feature:remote-devices"))
     implementation(project(":feature:settings"))
-    implementation(project(":feature:updates"))
+    debugImplementation(project(":feature:updates"))
+    releaseImplementation(project(":feature:updates"))
+    add("playImplementation", project(":feature:play-updates"))
     implementation(project(":feature:workflows"))
     implementation(libs.datastore.preferences.core)
     testImplementation(testFixtures(project(":core:chat")))
@@ -648,7 +725,8 @@ dependencies {
     testImplementation(testFixtures(project(":core:ui")))
     testImplementation(testFixtures(project(":feature:artifacts")))
     testImplementation(testFixtures(project(":feature:connectors")))
-    testImplementation(testFixtures(project(":feature:updates")))
+    add("testDebugImplementation", testFixtures(project(":feature:updates")))
+    add("testReleaseImplementation", testFixtures(project(":feature:updates")))
     testImplementation(libs.androidx.pdf.document.service)
     testImplementation(libs.browser)
     testImplementation(libs.play.services.base)

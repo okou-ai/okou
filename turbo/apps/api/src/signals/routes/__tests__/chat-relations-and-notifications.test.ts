@@ -18,7 +18,6 @@ import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatRelationsRoutes } from "../chat-relations";
@@ -203,7 +202,6 @@ describe("chat relations and mail notifications", () => {
         return;
       }
       context.mocks.ably.publish.mockResolvedValue(undefined);
-      await settleIncludingAbort(flushWaitUntilForTest);
 
       // Revoke unconsumed follow-up inputs first so cancelling/completing the
       // active Runs does not promote them into fresh Runs during teardown.
@@ -285,7 +283,6 @@ describe("chat relations and mail notifications", () => {
           });
         }),
       );
-      await settleIncludingAbort(flushWaitUntilForTest);
     });
     return {
       track(
@@ -372,7 +369,6 @@ describe("chat relations and mail notifications", () => {
       clerkWebhookClient.post({ body: "{}", extraHeaders: {} }),
       [200],
     );
-    await flushWaitUntilForTest();
   }
 
   async function deliverMembershipCreated(actor: ApiTestUser): Promise<void> {
@@ -389,7 +385,6 @@ describe("chat relations and mail notifications", () => {
       clerkWebhookClient.post({ body: "{}", extraHeaders: {} }),
       [200],
     );
-    await flushWaitUntilForTest();
   }
 
   describe("chat relationships", () => {
@@ -1036,7 +1031,6 @@ describe("chat relations and mail notifications", () => {
           }),
           [200],
         );
-        await flushWaitUntilForTest();
 
         const otherUserRead = await accept(
           notificationsClient.get({
@@ -1116,7 +1110,6 @@ describe("chat relations and mail notifications", () => {
           }),
           [200],
         );
-        await flushWaitUntilForTest();
 
         const [beforeDeparture] = await Promise.all([
           accept(
@@ -1230,7 +1223,6 @@ describe("chat relations and mail notifications", () => {
           }),
           [200],
         );
-        await flushWaitUntilForTest();
 
         memberships.set(departed.userId, []);
         configureClerkDirectory([peer, departed], memberships);
@@ -1302,7 +1294,6 @@ describe("chat relations and mail notifications", () => {
           }),
           [200],
         );
-        await flushWaitUntilForTest();
 
         memberships.set(sameUserOtherOrg.userId, [otherOrgId]);
         configureClerkDirectory([sameUserOtherOrg], memberships);

@@ -22,12 +22,12 @@ import {
 import { env } from "../../lib/env";
 import { monotonicNow } from "../../lib/time";
 import { request$ } from "../context/hono";
-import { waitUntil } from "../context/wait-until";
 import {
   discordClient,
   type DiscordApiResult,
 } from "../external/discord-client";
 import {
+  bestEffort,
   safeJsonParse,
   safeSync,
   settle,
@@ -449,7 +449,7 @@ export const handleDiscordInteractions$ = command(
     if (outcome === "uncertain") {
       // Discord may still have accepted the callback. Apply no change, and
       // replace any loading state once its 3 s response window has closed.
-      waitUntil(
+      await bestEffort(
         (async () => {
           // Discord's window opened before this request arrived, so a local
           // monotonic deadline from receipt outlasts it regardless of clock skew.
@@ -471,7 +471,7 @@ export const handleDiscordInteractions$ = command(
         })(),
       );
     } else if (outcome !== "duplicate") {
-      waitUntil(
+      await bestEffort(
         set(finishDiscordInteraction$, interaction, actor, botToken, signal),
       );
     }

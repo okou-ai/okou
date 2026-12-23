@@ -1,31 +1,9 @@
+import AVFoundation
 import Foundation
+import UIKit
 import XCTest
 
 @testable import Okou
-
-/// Exact-length reads and observable bytes at the remote endpoint.
-private actor DesktopPeer {
-  private var input: Data
-  private(set) var received = Data()
-
-  init(_ input: Data = Data()) { self.input = input }
-
-  nonisolated var channel: ComputerChannel {
-    ComputerChannel(
-      read: { try await self.read($0) },
-      write: { await self.receive($0) })
-  }
-
-  private func read(_ size: Int) throws -> Data {
-    guard input.count >= size else { throw ComputerConnectionFailure.disconnected }
-    defer { input.removeFirst(size) }
-    return Data(input.prefix(size))
-  }
-
-  func receive(_ bytes: Data) {
-    received.append(bytes)
-  }
-}
 
 @MainActor
 final class ComputerDesktopTests: XCTestCase {
@@ -76,6 +54,28 @@ final class ComputerDesktopTests: XCTestCase {
       _ = try await channel.hello(offer(for: host), version: "1.0")
       XCTFail("A host without stream grants must not open a desktop")
     } catch ComputerConnectionFailure.unsupported {}
+  }
+
+  func testFolderIndexUsesOnlyTheFileStreamAndQuotesTheWholeQuery() async throws {
+    let peer = DesktopPeer(response(#"{"type":"opened"}"#))
+    let entries = try await ComputerFileSearch.search(
+      peer.channel, root: "/my work", query: "A+B&x"
+    ) {
+      let body = """
+        {"items":[{"path":"docs","kind":"directory"},{"path":"docs/A+B&x","kind":"file"}],"truncated":false}
+        """
+      return Data("HTTP/1.1 200 OK\r\ncontent-length: \(body.utf8.count)\r\n\r\n\(body)".utf8)
+    }
+    let sent = await peer.received
+    let length = sent.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+    let header = try JSONDecoder().decode(
+      [String: String].self, from: sent.dropFirst(4).prefix(length))
+    XCTAssertEqual(header, ["target": "svc:control", "operation": "fs"])
+    let request = try XCTUnwrap(String(bytes: sent.dropFirst(4 + length), encoding: .utf8))
+    XCTAssertTrue(
+      request.hasPrefix("GET /v1/fs/search?workspace=/my%20work&q=A%2BB%26x&limit=8 HTTP/1.1\r\n"))
+    XCTAssertEqual(entries.map(\.path), ["docs", "docs/A+B&x"])
+    XCTAssertEqual(entries.map(\.kind), [.directory, .file])
   }
 
   func testTerminalGrantOpensOnlyTheTerminalAndLeavesTheFirstMessageIntact() async throws {
@@ -261,26 +261,141 @@ final class ComputerDesktopTests: XCTestCase {
     }
   }
 
-  func testKeyboardPreservesTouchMappingUntilItWouldCoverTheDesktop() {
-    let display = CGSize(width: 320, height: 180)
-    let bounds = CGRect(x: 0, y: 0, width: 320, height: 460)
-    let center = CGPoint(x: 0.5, y: 0.5)
-    func desktop(visibleHeight: CGFloat) -> DesktopGeometry {
-      let visible = CGRect(x: 0, y: 0, width: bounds.width, height: visibleHeight)
-      return DesktopGeometry(
-        fitted: DesktopGeometry.fit(display, in: bounds, visible: visible),
-        scale: 1, anchor: center)
-    }
+  func testRepeatedPinchesAndPanningMapBackToTheSameDesktopPoint() throws {
+    let fitted = CGRect(x: 0, y: 50, width: 320, height: 180)
+    let zoom = DesktopGeometry(fitted: fitted, scale: 2, anchor: CGPoint(x: 0.5, y: 0.5))
+    let start = CGPoint(x: 80, y: 185)
+    let target = try XCTUnwrap(zoom.point(start))
+    let pinch = zoom.placing(target, at: start, magnification: 3)
+    XCTAssertEqual(pinch.point(start), target)
+    XCTAssertEqual(pinch.point(CGPoint(x: 240, y: 185)), CGPoint(x: 0.5, y: 0.625))
 
+    let end = CGPoint(x: 240, y: 95)
+    let pan = pinch.placing(target, at: end, magnification: 1)
+    XCTAssertEqual(pan.point(end), target)
+    let edge = pan.placing(target, at: CGPoint(x: 1000, y: 1000), magnification: 1)
+    XCTAssertEqual(edge.point(fitted.origin), .zero)
+    let fit = edge.placing(target, at: end, magnification: 0.1)
+    XCTAssertEqual(fit.point(end), CGPoint(x: 0.75, y: 0.25))
+  }
+
+  func testTrackpadPreservesThePinchFocusUntilThePointerCrossesAnEdge() throws {
+    let bounds = CGRect(x: 0, y: 0, width: 360, height: 225)
+    let fit = DesktopGeometry(fitted: bounds, scale: 1, anchor: .zero)
+    let focus = CGPoint(x: 270, y: 112)
+    let target = try XCTUnwrap(fit.point(focus))
+    let zoom = fit.placing(target, at: focus, magnification: 2)
+    let small = CGPoint(x: 3, y: 0)
+    let cursor = try XCTUnwrap(zoom.point(CGPoint(x: 93, y: 112)))
+    let still = zoom.following(cursor, delta: small, in: bounds)
+    XCTAssertEqual(still.point(focus), target)
+
+    let edge = try XCTUnwrap(still.point(CGPoint(x: 370, y: 112)))
+    let moved = still.following(edge, delta: CGPoint(x: 40, y: 0), in: bounds)
+    XCTAssertTrue(bounds.contains(moved.location(of: edge)))
+    XCTAssertEqual(try XCTUnwrap(moved.point(focus)).y, target.y, accuracy: 0.00001)
+    XCTAssertGreaterThan(try XCTUnwrap(moved.point(focus)).x, target.x)
+    XCTAssertTrue(bounds.contains(moved.location(of: moved.visiblePointer(.zero, in: bounds))))
+  }
+
+  func testDoubleTapReusesTheFirstPixelAndSecondaryTapTargetsItsOwnPoint() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    desktop.tap(at: .zero, secondary: false, repeated: false)
+    await desktop.flush()
+    let first = await peer.received
+    let click = Data([3, 0, 0, 0, 0, 0, 3, 1, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0])
+    XCTAssertEqual(first, click)
+    desktop.tap(at: CGPoint(x: 0.01, y: 0.02), secondary: false, repeated: true)
+    desktop.tap(at: CGPoint(x: 0.5, y: 0.5), secondary: true, repeated: false)
+    await desktop.flush()
+    let bytes = await peer.received
+    let middle = Data([3, 0, 3, 192, 2, 28])
+    let right = Data([3, 4, 3, 192, 2, 28])
+    XCTAssertEqual(bytes, click + click + middle + right + middle)
+  }
+
+  func testWatchSuppressesPointerEventsAndBreaksTheDoubleTapSequence() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    desktop.tap(at: .zero, secondary: false, repeated: false)
+    await desktop.flush()
+    desktop.control(false)
+    desktop.tap(at: .zero, secondary: true, repeated: false)
+    desktop.scroll(CGSize(width: 1, height: 2))
+    desktop.control(true)
+    desktop.tap(at: CGPoint(x: 0.5, y: 0.5), secondary: false, repeated: true)
+    await desktop.flush()
+    let bytes = await peer.received
+    XCTAssertEqual(
+      bytes,
+      Data([
+        3, 0, 0, 0, 0, 0, 3, 1, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0,
+        3, 0, 3, 192, 2, 28, 3, 1, 3, 192, 2, 28, 3, 0, 3, 192, 2, 28
+      ]))
+  }
+
+  func testLandscapeCanvasResizesWithTheKeyboardWithoutNeedingAnotherFrameOrTouch() {
+    let viewport = UIView(frame: CGRect(x: 0, y: 0, width: 800, height: 400))
+    let canvas = DesktopCanvas(frame: viewport.bounds)
+    viewport.addSubview(canvas)
+    canvas.dimensions = CGSize(width: 1600, height: 800)
+    canvas.layoutIfNeeded()
+    let lowerTouch = CGPoint(x: 400, y: 300)
+    let upperTouch = CGPoint(x: 400, y: 100)
+    let lowerTarget = CGPoint(x: 0.5, y: 0.75)
+    XCTAssertEqual(canvas.geometry.point(lowerTouch), lowerTarget)
+    XCTAssertNotNil(canvas.video.hitTest(lowerTouch))
+
+    canvas.frame.size.height = 200
+    canvas.layoutIfNeeded()
+    XCTAssertEqual(canvas.geometry.point(upperTouch), CGPoint(x: 0.5, y: 0.5))
+    XCTAssertNotNil(canvas.video.hitTest(upperTouch))
+    XCTAssertNil(canvas.geometry.point(lowerTouch))
+    XCTAssertNil(canvas.video.hitTest(lowerTouch))
+    let margin = CGPoint(x: 100, y: 100)
+    XCTAssertNil(canvas.geometry.point(margin))
+    XCTAssertNil(canvas.video.hitTest(margin))
+
+    canvas.frame = viewport.bounds
+    canvas.layoutIfNeeded()
+    XCTAssertEqual(canvas.geometry.point(lowerTouch), lowerTarget)
+    XCTAssertNotNil(canvas.video.hitTest(lowerTouch))
+    canvas.frame = .zero
+    canvas.layoutIfNeeded()
+    XCTAssertNotNil(canvas.video.hitTest(lowerTouch), "PiP keeps the last usable picture")
+  }
+
+  func testKeyboardMapsDirectTouchesToTheDesktopCenteredInTheVisibleCanvas() {
+    let viewport = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 460))
+    let canvas = DesktopCanvas(frame: viewport.bounds)
+    viewport.addSubview(canvas)
+    canvas.dimensions = CGSize(width: 320, height: 180)
+    let center = CGPoint(x: 0.5, y: 0.5)
     let original = CGPoint(x: 160, y: 230)
-    XCTAssertEqual(desktop(visibleHeight: 460).point(original), center)
-    XCTAssertEqual(desktop(visibleHeight: 340).point(original), center)
-    let shifted = desktop(visibleHeight: 210)
-    XCTAssertEqual(shifted.point(CGPoint(x: 160, y: 120)), center)
-    XCTAssertNil(shifted.point(original))
-    let reduced = desktop(visibleHeight: 135)
-    XCTAssertEqual(reduced.point(CGPoint(x: 160, y: 67.5)), center)
-    XCTAssertNil(reduced.point(CGPoint(x: 30, y: 60)))
+    XCTAssertEqual(canvas.geometry.point(original), center)
+
+    // Recenter even when the keyboard would not cover the original picture.
+    canvas.frame.size.height = 340
+    XCTAssertEqual(canvas.geometry.point(CGPoint(x: 160, y: 170)), center)
+    canvas.frame.size.height = 300
+    XCTAssertEqual(canvas.geometry.point(CGPoint(x: 160, y: 150)), center)
+    XCTAssertEqual(canvas.geometry.point(CGPoint(x: 0, y: 60)), .zero)
+    XCTAssertNil(canvas.geometry.point(CGPoint(x: 160, y: 59)))
+    XCTAssertNil(canvas.geometry.point(CGPoint(x: 160, y: 241)))
+
+    canvas.frame.size.height = 210
+    XCTAssertEqual(canvas.geometry.point(CGPoint(x: 160, y: 105)), center)
+    XCTAssertNil(canvas.geometry.point(CGPoint(x: 160, y: 200)))
+    XCTAssertNil(canvas.geometry.point(original))
+    canvas.frame.size.height = 135
+    XCTAssertEqual(canvas.geometry.point(CGPoint(x: 160, y: 67.5)), center)
+    XCTAssertNil(canvas.geometry.point(CGPoint(x: 30, y: 60)))
+
+    canvas.frame = viewport.bounds
+    XCTAssertEqual(canvas.geometry.point(original), center)
   }
 
   func testScrollUsesNegotiatedPixelOrWheelEvents() async {
@@ -307,13 +422,7 @@ final class ComputerDesktopTests: XCTestCase {
     let peer = DesktopPeer()
     let desktop = input(peer)
     defer { desktop.close() }
-    let keys = ComputerKeyInput { action, value in
-      switch action {
-      case "text": desktop.text(value)
-      case "key": desktop.key(value)
-      default: XCTFail("Unexpected keyboard action")
-      }
-    }
+    let keys = ComputerKeyInput(desktop: desktop, isMac: true) { true }
     let receiver = ComputerKeyboard.Receiver(keys: keys, close: {})
     receiver.insertText("a")
     keys.shortcut("ArrowLeft")
@@ -376,5 +485,304 @@ final class ComputerDesktopTests: XCTestCase {
         3, 4, 7, 127, 4, 55, 3, 0, 7, 127, 4, 55,
         2, 1, 1, 0, 78, 45, 2, 0, 1, 0, 78, 45
       ]))
+  }
+}
+
+extension ComputerDesktopTests {
+  private func down(_ code: UInt16) -> Data {
+    Data([2, 1, 0, 0, UInt8(code >> 8), UInt8(code & 255)])
+  }
+
+  private func up(_ code: UInt16) -> Data {
+    Data([2, 0, 0, 0, UInt8(code >> 8), UInt8(code & 255)])
+  }
+
+  private func stroke(_ code: UInt16) -> Data { down(code) + up(code) }
+
+  func testOneShotModifiersStackAndApplyOnlyToTheNextExplicitKey() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    desktop.tap(.command)
+    desktop.key("l")
+    desktop.key("Tab")
+    desktop.tap(.command)
+    desktop.tap(.shift)
+    desktop.key("z")
+    desktop.key("ArrowLeft")
+    await desktop.flush()
+
+    let address = down(0xffeb) + stroke(108) + up(0xffeb)
+    let redo = down(0xffeb) + down(0xffe1) + stroke(90) + up(0xffe1) + up(0xffeb)
+    let bytes = await peer.received
+    XCTAssertEqual(bytes, address + stroke(0xff09) + redo + stroke(0xff51))
+  }
+
+  func testNativeKeystrokesCompleteShortcutsAndResumePlainTyping() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    let keys = ComputerKeyInput(desktop: desktop, isMac: true) { true }
+    let receiver = ComputerKeyboard.Receiver(keys: keys, close: {})
+    keys.tap(.command)
+    receiver.insertText("L")
+    receiver.insertText("a")
+    keys.tap(.command)
+    keys.tap(.shift)
+    receiver.insertText("z")
+    keys.tap(.option)
+    receiver.deleteBackward()
+    keys.tap(.command)
+    receiver.insertText("ab")
+    // UIKit can deliver software keyboard edits through the field alone.
+    keys.tap(.control)
+    receiver.text = "c"
+    receiver.sendActions(for: .editingChanged)
+    receiver.insertText("d")
+    await desktop.flush()
+
+    let address = down(0xffeb) + stroke(108) + up(0xffeb)
+    let redo = down(0xffeb) + down(0xffe1) + stroke(90) + up(0xffe1) + up(0xffeb)
+    let erase = down(0xffe9) + stroke(0xff08) + up(0xffe9)
+    let interrupt = down(0xffe3) + stroke(99) + up(0xffe3)
+    let bytes = await peer.received
+    let typed = address + stroke(97) + redo + erase + stroke(97) + stroke(98)
+    XCTAssertEqual(bytes, typed + interrupt + stroke(100))
+  }
+
+  func testNativeSymbolsUsePhysicalKeysWithoutLeakingOrUnlockingShift() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    let keys = ComputerKeyInput(desktop: desktop, isMac: true) { true }
+    let receiver = ComputerKeyboard.Receiver(keys: keys, close: {})
+    keys.lock(.command)
+    receiver.insertText("+")
+    receiver.insertText("1")
+    keys.lock(.shift)
+    receiver.insertText("?")
+    keys.tap(.command)
+    receiver.insertText("1")
+    keys.release()
+    await desktop.flush()
+
+    let zoom = down(0xffeb) + down(0xffe1) + stroke(61) + up(0xffe1)
+    let help = down(0xffe1) + stroke(47) + up(0xffeb)
+    let bytes = await peer.received
+    XCTAssertEqual(bytes, zoom + stroke(49) + help + stroke(33) + up(0xffe1))
+  }
+
+  func testNativeCompositionAndSingleLetterPasteStayLiteralWithModifiers() async throws {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    let keys = ComputerKeyInput(desktop: desktop, isMac: true) { true }
+    let receiver = ComputerKeyboard.Receiver(keys: keys, close: {})
+    let host = UIViewController()
+    let window = try await mountNativeHost(host)
+    defer { unmount(window) }
+    host.view.addSubview(receiver)
+
+    keys.tap(.command)
+    receiver.setMarkedText("zhong", selectedRange: NSRange(location: 5, length: 0))
+    receiver.setMarkedText("中", selectedRange: NSRange(location: 1, length: 0))
+    await desktop.flush()
+    let pending = await peer.received
+    XCTAssertTrue(pending.isEmpty)
+    receiver.unmarkText()
+    keys.tap(.command)
+    receiver.setMarkedText("a", selectedRange: NSRange(location: 1, length: 0))
+    receiver.unmarkText()
+    keys.lock(.command)
+    keys.shortcut("Tab")
+    receiver.paste(itemProviders: [NSItemProvider(object: "v" as NSString)])
+    try await waitForBusinessResult { desktop.modifiers.isEmpty }
+    await desktop.flush()
+
+    let chinese = Data([2, 1, 1, 0, 78, 45, 2, 0, 1, 0, 78, 45])
+    let tab = down(0xffeb) + stroke(0xff09) + up(0xffeb)
+    let bytes = await peer.received
+    XCTAssertEqual(bytes, chinese + stroke(97) + tab + stroke(118))
+  }
+
+  func testDoubleTapHoldsCommandAcrossTabsAndReleasesOnlyShiftAfterReverseTab() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    let start = ContinuousClock.now
+    desktop.tap(.command, at: start)
+    desktop.tap(.command, at: start + .milliseconds(180))
+    desktop.key("Tab")
+    desktop.key("Tab")
+    desktop.tap(.shift)
+    desktop.key("Tab")
+    desktop.tap(.command)
+    desktop.key("Tab")
+    await desktop.flush()
+
+    let tab = stroke(0xff09)
+    let reverse = down(0xffe1) + tab + up(0xffe1)
+    let bytes = await peer.received
+    XCTAssertEqual(bytes, down(0xffeb) + tab + tab + reverse + up(0xffeb) + tab)
+  }
+
+  func testOnlyClickConsumesAOneShotModifierWhilePointingOrScrolling() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer, pixelScroll: false)
+    defer { desktop.close() }
+    desktop.tap(.command)
+    desktop.move(to: .zero)
+    desktop.scroll(CGSize(width: 0, height: -1))
+    desktop.click(secondary: false)
+    desktop.click(secondary: false)
+    await desktop.flush()
+
+    let move = Data([3, 0, 0, 0, 0, 0])
+    let scroll = Data([3, 8, 0, 0, 0, 0]) + move
+    let click = Data([3, 1, 0, 0, 0, 0]) + move
+    let bytes = await peer.received
+    XCTAssertEqual(bytes, move + scroll + down(0xffeb) + click + up(0xffeb) + click)
+  }
+
+  func testHoldingShiftWhilePointingAndClickingDoesNotArmTheNextClick() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    let keys = ComputerKeyInput(desktop: desktop, isMac: true) { true }
+    keys.press(.shift)
+    desktop.move(to: .zero)
+    desktop.click(secondary: false)
+    desktop.click(secondary: true)
+    keys.lift(.shift, inside: true)
+    desktop.click(secondary: false)
+    await desktop.flush()
+
+    let move = Data([3, 0, 0, 0, 0, 0])
+    let left = Data([3, 1, 0, 0, 0, 0]) + move
+    let right = Data([3, 4, 0, 0, 0, 0]) + move
+    let bytes = await peer.received
+    XCTAssertEqual(bytes, down(0xffe1) + move + left + right + up(0xffe1) + left)
+  }
+
+  func testOneShotShiftSpansTheDragAndLeavesLockedCommandDown() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    desktop.lock(.command)
+    desktop.tap(.shift)
+    desktop.beginDrag(at: .zero)
+    desktop.move(to: CGPoint(x: 0.5, y: 0.5))
+    desktop.endDrag()
+    desktop.click(secondary: false)
+    desktop.releaseModifiers()
+    await desktop.flush()
+
+    let start = Data([3, 0, 0, 0, 0, 0]) + down(0xffeb) + down(0xffe1)
+    let drag = Data([3, 1, 0, 0, 0, 0, 3, 1, 3, 192, 2, 28])
+    let release = Data([3, 0, 3, 192, 2, 28])
+    let click = Data([3, 1, 3, 192, 2, 28]) + release
+    let bytes = await peer.received
+    XCTAssertEqual(bytes, start + drag + release + up(0xffe1) + click + up(0xffeb))
+  }
+
+  func testLosingControlReleasesAPhysicalPressAndIgnoresItsLaterLift() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    let keys = ComputerKeyInput(desktop: desktop, isMac: true) { true }
+    keys.press(.shift)
+    desktop.move(to: .zero)
+    await desktop.flush()
+    desktop.control(false)
+    desktop.control(true)
+    keys.lift(.shift, inside: true)
+    desktop.click(secondary: false)
+    await desktop.flush()
+
+    let move = Data([3, 0, 0, 0, 0, 0])
+    let click = Data([3, 1, 0, 0, 0, 0]) + move
+    let bytes = await peer.received
+    XCTAssertEqual(bytes, down(0xffe1) + move + up(0xffe1) + click)
+  }
+
+  func testLateTapCancelsAndCommittedTextNeverBecomesAShortcut() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    let start = ContinuousClock.now
+    desktop.tap(.option, at: start)
+    desktop.tap(.option, at: start + .seconds(1))
+    desktop.key("Home")
+    desktop.tap(.command)
+    desktop.text("a")
+    desktop.lock(.control)
+    desktop.key("c")
+    desktop.text("中ab")
+    await desktop.flush()
+
+    let controlC = down(0xffe3) + stroke(99) + up(0xffe3)
+    let chinese = Data([2, 1, 1, 0, 78, 45, 2, 0, 1, 0, 78, 45])
+    let bytes = await peer.received
+    XCTAssertEqual(
+      bytes, stroke(0xff50) + stroke(97) + controlC + chinese + stroke(97) + stroke(98))
+  }
+
+  func testLosingControlDropsQueuedChordsAndReleasesOnlyDeliveredLocks() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    desktop.lock(.option)
+    desktop.key("ArrowRight")
+    await desktop.flush()
+    desktop.lock(.command)
+    desktop.key("Tab")
+    desktop.control(false)
+    desktop.tap(.control)
+    desktop.lock(.shift)
+    desktop.key("PageUp")
+    desktop.control(true)
+    desktop.key("PageDown")
+    await desktop.flush()
+
+    let bytes = await peer.received
+    XCTAssertEqual(bytes, down(0xffe9) + stroke(0xff53) + up(0xffe9) + stroke(0xff56))
+  }
+
+  func testDisplayChangeReleasesLocksBeforeSelectingTheNextDisplay() async throws {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    _ = try desktop.configure(ComputerDisplays(displays(epoch: 1, selection: 0, active: 1)))
+    XCTAssertTrue(desktop.present(control: true))
+    desktop.lock(.command)
+    desktop.key("1")
+    await desktop.flush()
+    XCTAssertTrue(desktop.select(2))
+    await desktop.flush()
+
+    let bytes = await peer.received
+    let chord = down(0xffeb) + stroke(49) + up(0xffeb)
+    XCTAssertEqual(bytes, Data([6, 0, 0, 0, 1]) + chord + Data([4, 0, 0, 0, 2]))
+  }
+
+  func testKeyboardDismissalReleasesLocksAndIgnoresStaleOrNonMacModifiers() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    let keys = ComputerKeyInput(desktop: desktop, isMac: true) { true }
+    let receiver = ComputerKeyboard.Receiver(keys: keys, close: {})
+    keys.lock(.command)
+    keys.shortcut("Tab")
+    ComputerKeyboard.dismantleUIView(receiver, coordinator: ())
+    keys.tap(.option)
+    keys.shortcut("Tab")
+    let other = ComputerKeyInput(desktop: desktop, isMac: false) { true }
+    other.lock(.command)
+    other.tap(.shift)
+    other.shortcut("ArrowDown")
+    await desktop.flush()
+
+    let bytes = await peer.received
+    XCTAssertEqual(bytes, down(0xffeb) + stroke(0xff09) + up(0xffeb) + stroke(0xff54))
   }
 }

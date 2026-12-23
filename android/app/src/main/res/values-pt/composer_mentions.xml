@@ -6,6 +6,5 @@
     <string name="composer_mention_no_match">Nenhum chat ou projeto encontrado</string>
     <string name="composer_mention_chat_item">%1$s, chat</string>
     <string name="composer_mention_project_item">%1$s, projeto</string>
-    <string name="composer_mention_computer_item">%1$s, computador</string>
     <string name="composer_suggestions_dismiss">Fechar sugestões</string>
 </resources>

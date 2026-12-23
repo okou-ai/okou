@@ -46,11 +46,11 @@ place in the deck.
   heading and actions, so the actions stay at the card's foot. The dock's room is
   held on automation and credit cards and while the first cards load, so the
   card's top never moves.
-- **Card:** white (`background-50` at night) at `28dp` sheet radius with a
-  hairline `OutlineVariant` border, no shadow, `440dp` readable width, `16dp`
-  phone / `24dp` wide page insets, `24dp` above the heading and `20dp`
-  elsewhere. A Title 3 (`okouTitle3`) title over `bodyLarge`
-  `OnSurfaceVariant` reason (`8dp` apart), then `20dp` to the directions.
+- **Card:** white (`background-50` at night) at `28dp` sheet radius, no border
+  or shadow, `440dp` readable width, `16dp` phone / `24dp` wide page insets,
+  `24dp` above the heading and `20dp` elsewhere. A Title 3 (`okouTitle3`) title
+  over `bodyLarge` `OnSurfaceVariant` reason (`8dp` apart), then `20dp` to the
+  directions.
 - **Source:** a quiet chip above the title (`message-circle` `16dp`, the source
   chat's title or `View source`, `chevron-right` in `quietMark`; `bodyMedium`
   `OnSurfaceVariant` on the `stateHover` layer, `8dp` corners, `36dp` visible /
@@ -58,24 +58,23 @@ place in the deck.
   while a direction is written.
 - **Directions:** each a raised button: label (`bodyLarge` medium) over at most
   two lines of description (`bodyMedium` `OnSurfaceVariant`, omitted when
-  blank), `16dp` padding, `14dp` corners, `background-50` fill by day (`card`
-  at night) with a hairline that firms to `Outline` while pressed, Material
-  ripple plus the iOS ease-in to `98%` (`150ms`, none under reduced motion),
-  `8dp` apart. No trailing chevron and no line saying where it lands; TalkBack
-  hears `Send to a new chat` or `Prepare a draft in the existing chat` as the
-  click label. While a choice is under way a `2dp` line runs along the chosen
-  button's foot (amber when it sends, `Outline` when it drafts; still at `60%`
-  under reduced motion) and the other directions fade to `50%`.
+  blank), `16dp` padding, `14dp` corners, `FieldFill` over the card with no
+  line, Material ripple plus the iOS ease-in to `98%` (`150ms`, none under
+  reduced motion), `8dp` apart. No trailing chevron and no line saying where it
+  lands; TalkBack hears `Send to a new chat` or `Prepare a draft in the existing
+  chat` as the click label. While a choice is under way a `2dp` line runs along
+  the chosen button's foot (amber when it sends, `Outline` when it drafts; still
+  at `60%` under reduced motion) and the other directions fade to `50%`.
 - **Dense text scrolls in place:** when the heading runs past the card's room it
   scrolls above the pinned directions, out to the card's edges, fading out
   (`32dp`) at whichever end more lies. When the directions would leave the
   heading less than a third of the card (large text), heading and directions
   scroll together.
-- **Deck:** up to two layers peek under the front card, each the card's fill and
-  hairline, `8dp` lower, `4%` narrower and `14%` fainter than the one above,
-  flat (iOS's faint stack shadow is dropped: Android keeps elevation for layers
-  that float over content); the deck runs out as the cards do and hides while a
-  direction is written.
+- **Deck:** up to two layers peek under the front card, each the card's fill,
+  `8dp` lower, `4%` narrower and `14%` fainter than the one above, flat (iOS's
+  faint stack shadow is dropped: Android keeps elevation for layers that float
+  over content); the deck runs out as the cards do and hides while a direction
+  is written.
 - **Motion:** everything moves on the page's one spring (`OkouMotion.dock()`,
   iOS response `0.38`, damping `0.86`). A handled card sinks away (fade + scale
   to `94%` from its foot, ease-out over `140ms`) in front while the next rises
@@ -104,7 +103,9 @@ gap, `8dp` above the bottom edge, readable width):
 
 - **Existing-chat preset direction:** Verify access, populate the target chat's
   draft while preserving existing text, attachments, and references, confirm
-  the direction, and let the user send explicitly.
+  the direction, and let the user send explicitly. When both drafts have a
+  source, keep the target's source (including a forwarded chat or fork) and
+  retain the preset's source as additional context.
 - **New-chat preset direction:** Submit on tap using shared same-message
   deduplication; on confirmation remove the card and advance (serving as
   success feedback).
@@ -126,10 +127,10 @@ gap, `8dp` above the bottom edge, readable width):
     confirmation (unlike unavailable
     [Project targets](composer.md#project-target), which require re-selection).
   - Supports attachments, drafts (preserved when collapsing the editor),
-    `Add to chat` (camera, photos, files and `Clear draft`), slash workflows, `@` mentions (mention-only sends
-    allowed), and **dictation-only** [voice input](composer.md#voice-input)
-    (hold shows `Release to transcribe` with no slide targets; audio is
-    temporary and never attached).
+    `Add to chat` (camera, photos, files and `Clear draft`), slash workflows,
+    `@` mentions (mention-only sends allowed), and **dictation-only** [voice
+    input](composer.md#voice-input) (hold shows `Release to transcribe` with no
+    slide targets; audio is temporary and never attached).
   - While submitting or unresolved, keep card, destination, text, and
     attachments visible with editing, `+`, `Send`, and attachment removal
     disabled while reconciling under
@@ -157,42 +158,42 @@ closes the menu and holds the card until it is saved; the card's leaving is the
 confirmation. A failure keeps the card and says so in the page's Snackbar.
 
 Automation cards, as iOS: the title `Automation paused`, the failure count
-(`bodyLarge` `OnSurfaceVariant`), the automation itself in an inset card (name in
-`bodyLarge` medium over its description in `bodyMedium`), then the recovery note
-and `Paused on …` (`bodyMedium` `OnSurfaceVariant`). Compact side-by-side
+(`bodyLarge` `OnSurfaceVariant`), the automation itself in an inset card (name
+in `bodyLarge` medium over its description in `bodyMedium`), then the recovery
+note and `Paused on …` (`bodyMedium` `OnSurfaceVariant`). Compact side-by-side
 actions: filled `Enable` (its one commitment; one success Snackbar on
-confirmation) and an outlined `Dismiss`.
+confirmation) and a tonal `Dismiss`.
 
 ## Purchased credit expiration
 
-`Purchased credits expire within 7 days` and `Purchased credits expire within
-24 hours` (`titleLarge`, iOS Title 2) format amount and expiration in the device
-locale and time zone (`bodyLarge` `OnSurfaceVariant`), with a compact outlined
+`Purchased credits expire within 7 days` and `Purchased credits expire within 24
+hours` (`titleLarge`, iOS Title 2) format amount and expiration in the device
+locale and time zone (`bodyLarge` `OnSurfaceVariant`), with a compact tonal
 button (`18dp` `circle-check` + `Got it`). Success removes the card; failure
 shows `Couldn’t acknowledge the credit expiry reminder.` in a Snackbar and
 restores `Got it`.
 
 ## Loading, empty, and access
 
-Follow [shared read rules](../shared/state-and-feedback.md#content-reads).
-While the first cards load (after the shared `250ms` delay), a skeleton stands
-in the card's exact place and height, drawn as the card it stands for: two
-title lines, four reason lines, and two direction boxes at the foot, shimmering
-as one (TalkBack `Loading suggestions`). A failed first read keeps title and Back and says `Couldn’t load For you` on the
-card with `Retry`. The confirmed empty feed is the caught-up rest on the bare
-ground: the rest picture (`104dp` tall), `All caught up`, one supporting line,
-and an outlined `Back to chats` on phones (the same step as system Back). Panels rest at `40%`
-of the room rather than its middle. Isolate cards, read state, and unread counts
-per workspace.
+Follow [shared read rules](../shared/state-and-feedback.md#content-reads). While
+the first cards load (after the shared `250ms` delay), a skeleton stands in the
+card's exact place and height, drawn as the card it stands for: two title lines,
+four reason lines, and two direction boxes at the foot, shimmering as one
+(TalkBack `Loading suggestions`). A failed first read keeps title and Back and
+says `Couldn’t load For you` on the card with `Retry`. The confirmed empty feed
+is the caught-up rest on the bare ground: the rest picture (`104dp` tall), `All
+caught up`, one supporting line, and a tonal `Back to chats` on phones (the same
+step as system Back). Panels rest at `40%` of the room rather than its middle.
+Isolate cards, read state, and unread counts per workspace.
 
 ## Verification
 
-- Verify the warm ground with its brush corners, card, deck layers, dock, and caught-up panel in
-  light/dark against iOS, the card filling the room on small and large phones,
-  the sink/rise motion and the direction opening and closing on one spring
-  (immediate with animations off).
-- Verify the Inbox entry's unread dot and count update once the front card is shown, and the
-  dock's and directions' TalkBack labels and click labels.
+- Verify the warm ground with its brush corners, card, deck layers, dock, and
+  caught-up panel in light/dark against iOS, the card filling the room on small
+  and large phones, the sink/rise motion and the direction opening and closing
+  on one spring (immediate with animations off).
+- Verify the Inbox entry's unread dot and count update once the front card is
+  shown, and the dock's and directions' TalkBack labels and click labels.
 - Verify custom direction sending, automatic deleted-source fallback to
   `New chat`, unresolved backoff lock, definitive-failure Snackbar + draft
   preservation, dictation-only voice input, and `< 144dp` low-space app-bar

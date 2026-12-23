@@ -21,7 +21,6 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { chatEventDisplayText } from "./helpers/chat-event";
@@ -115,7 +114,6 @@ describe("CHAT-02: generation templates and attachments", () => {
           });
         }
       }
-      await settleIncludingAbort(flushWaitUntilForTest);
     });
     return {
       track(runId: string, sandboxToken?: string): void {

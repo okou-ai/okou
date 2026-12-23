@@ -133,9 +133,7 @@ describe("Okou CLI lazy command loading", () => {
 
   it.each([
     ["subscription-usage:read", true],
-    ["subscription:read", false],
-    ["subscription:switch", false],
-    ["run-usage:read", false],
+    ["data-search:read", false],
   ] as const)(
     "advertises personal usage according to %s",
     (capability, visible) => {
@@ -147,66 +145,7 @@ describe("Okou CLI lazy command loading", () => {
     },
   );
 
-  it.each([[], ["suggestion:read"], ["suggestion:write"]])(
-    "advertises Feed and Proactive only with an authorized suggestion capability: %j",
-    (...capabilities) => {
-      vi.stubEnv("OKOU_TOKEN", buildOkouToken(capabilities));
-      const cli = new Command("okou");
-      registerCommands(cli);
-      expect(cli.helpInformation().includes("feed")).toBe(
-        capabilities.length > 0,
-      );
-      expect(cli.helpInformation().includes("proactive")).toBe(
-        capabilities.length > 0,
-      );
-      expect(buildHelpText().includes("okou proactive --help")).toBe(
-        capabilities.length > 0,
-      );
-    },
-  );
-
-  it.each([
-    [],
-    ["file:write"],
-    ["file:read"],
-    ["artifact:read"],
-    ["artifact:write"],
-  ])(
-    "shows artifacts with a visibility or download capability: %j",
-    (...capabilities: string[]) => {
-      vi.stubEnv("OKOU_TOKEN", buildOkouToken(capabilities));
-      const cli = new Command("okou");
-      registerCommands(cli);
-      expect(cli.helpInformation().includes("artifact")).toBe(
-        capabilities.some((capability) => {
-          return (
-            capability.startsWith("artifact:") || capability === "file:read"
-          );
-        }),
-      );
-      expect(buildHelpText().includes("okou artifact --help")).toBe(
-        capabilities.some((capability) => {
-          return (
-            capability.startsWith("artifact:") || capability === "file:read"
-          );
-        }),
-      );
-    },
-  );
-
-  it.each([[], ["phone:write"], ["whatsapp:write"]])(
-    "shows WhatsApp only with its own capability: %j",
-    (...capabilities: string[]) => {
-      vi.stubEnv("OKOU_TOKEN", buildOkouToken(capabilities));
-      const cli = new Command("okou");
-      registerCommands(cli);
-      expect(cli.helpInformation().includes("whatsapp")).toBe(
-        capabilities.includes("whatsapp:write"),
-      );
-    },
-  );
-
-  it.each([[], ["feishu:write"], ["lark:write"]])(
+  it.each([[], ["lark:write"]])(
     "shows Lark only with its own capability: %j",
     (...capabilities: string[]) => {
       vi.stubEnv("OKOU_TOKEN", buildOkouToken(capabilities));
@@ -269,15 +208,13 @@ describe("Okou CLI lazy command loading", () => {
     async ({ argv, expectedName, expectedHelpCode }) => {
       vi.stubEnv(
         "OKOU_TOKEN",
-        buildOkouToken([
-          expectedName === "feed" || expectedName === "proactive"
-            ? "suggestion:read"
-            : expectedName === "lark"
-              ? "lark:write"
-              : expectedName === "artifact"
-                ? "artifact:read"
-                : "data-search:read",
-        ]),
+        buildOkouToken(
+          expectedName === "lark"
+            ? ["lark:write"]
+            : expectedName === "data"
+              ? ["data-search:read"]
+              : [],
+        ),
       );
       let helpOutput = "";
       const prog = new Command()
@@ -314,7 +251,7 @@ describe("Okou CLI lazy command loading", () => {
     ["slack", "message history"],
     ["imessage", "group list"],
     ["feishu", "message send"],
-    ["lark", "chat list"],
+    ["lark", "message send"],
     ["teams", "message send"],
     ["telegram", "message send"],
     ["phone", "message"],
@@ -324,14 +261,7 @@ describe("Okou CLI lazy command loading", () => {
   ])("routes %s help to an available action", async (channel, action) => {
     vi.stubEnv(
       "OKOU_TOKEN",
-      buildOkouToken([
-        `${channel}:write`,
-        "phone:write",
-        "lark:read",
-        "wechat:read",
-        "discord:read",
-        "slack:read",
-      ]),
+      buildOkouToken(["lark:write", "wechat:read", "wechat:write"]),
     );
     const root = new Command("okou");
     await registerRequestedCommand(root, ["node", "okou", channel, "--help"]);

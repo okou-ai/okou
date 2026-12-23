@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.chat.BrowserAuthorizationModel.ApprovalState.*
 import ai.okou.android.chat.BrowserAuthorizationModel.Entry as AuthEntry
 import ai.okou.android.chat.FollowupState.*
@@ -91,6 +92,24 @@ class BrowserSessionModelTest {
             block(server, CanonicalBrowserSessionService(transport))
         }
 
+    private suspend fun TestScope.withBrowserOwner(
+        block: suspend (CoroutineScope, () -> Unit) -> Unit,
+    ) {
+        val mainDispatcher = StandardTestDispatcher(testScheduler)
+        val ownerJob = SupervisorJob()
+        val ownerScope = CoroutineScope(ownerJob + mainDispatcher)
+        Dispatchers.setMain(mainDispatcher)
+        try {
+            block(ownerScope, ownerJob::cancel)
+        } finally {
+            try {
+                cancelAndJoinFixtureJobs(listOf(ownerJob))
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+    }
+
     private fun withModelServer(
         dispatcher: Dispatcher? = null,
         changes: Flow<ChatChanges> = emptyFlow(),
@@ -98,34 +117,14 @@ class BrowserSessionModelTest {
         onFinally: () -> Unit = {},
         block: suspend TestScope.(MockWebServer, BrowserSessionModel, () -> Unit) -> Unit,
     ) = runTest {
-        val mainDispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(mainDispatcher)
-        val ownerJob = SupervisorJob()
-        val ownerScope = CoroutineScope(ownerJob + mainDispatcher)
-        try {
-            withService(dispatcher) { server, service ->
-                val model = BrowserSessionModel(service, onSessionFailure, ownerScope)
-                ownerScope.launch { changes.collect(model::onChatChanges) }
+        withService(dispatcher) { server, service ->
+            withBrowserOwner { ownerScope, retire ->
                 try {
-                    block(server, model, ownerJob::cancel)
+                    val model = BrowserSessionModel(service, onSessionFailure, ownerScope)
+                    ownerScope.launch { changes.collect(model::onChatChanges) }
+                    block(server, model, retire)
                 } finally {
-                    try {
-                        onFinally()
-                    } finally {
-                        ownerJob.cancel()
-                    }
-                }
-            }
-        } finally {
-            try {
-                onFinally()
-            } finally {
-                try {
-                    ownerJob.cancel()
-                    runCurrent()
-                    ownerJob.join()
-                } finally {
-                    Dispatchers.resetMain()
+                    onFinally()
                 }
             }
         }
@@ -281,16 +280,16 @@ class BrowserSessionModelTest {
         }
     }
 
-    @Test
-    fun workspaceSessionFailureClearsSummaryAndStopsPendingInvalidations() {
+    private fun assertFailureClearsSummary(
+        status: Int,
+        body: String,
+        assertFailures: (List<ApiFailure>) -> Unit,
+    ) {
         val changes = MutableSharedFlow<ChatChanges>()
         val failures = mutableListOf<ApiFailure>()
         val held =
             blockingDispatcher(holdAttempt = 2) { attempt ->
-                if (attempt == 2) {
-                    httpStatusResponse(401)
-                        .setBody("""{"error":{"code":"UNAUTHORIZED","message":"Expired"}}""")
-                } else sessionResponse()
+                if (attempt == 2) httpStatusResponse(status).setBody(body) else sessionResponse()
             }
         withModelServer(
             dispatcher = held.dispatcher,
@@ -307,13 +306,22 @@ class BrowserSessionModelTest {
             model.awaitEntry { it.failed }
             runCurrent()
             assertNull(model.state.value[BROWSER_TEST_THREAD]?.summary)
+            assertFailures(failures)
+            assertEquals(2, held.reads.get())
+        }
+    }
+
+    @Test
+    fun workspaceSessionFailureClearsSummaryAndStopsPendingInvalidations() =
+        assertFailureClearsSummary(
+            status = 401,
+            body = """{"error":{"code":"UNAUTHORIZED","message":"Expired"}}""",
+        ) { failures ->
             assertEquals(1, failures.size)
             assertTrue(
                 failures[0] is ApiFailure.Http && (failures[0] as ApiFailure.Http).status == 401,
             )
-            assertEquals(2, held.reads.get())
         }
-    }
 
     @Test
     fun observeIsolatesSiblingThreadUpdates() {
@@ -347,35 +355,13 @@ class BrowserSessionModelTest {
     }
 
     @Test
-    fun nonAuthorization403ClearsSummaryAndStopsPendingInvalidationsWithoutSessionFailure() {
-        val changes = MutableSharedFlow<ChatChanges>()
-        val failures = mutableListOf<ApiFailure>()
-        val held =
-            blockingDispatcher(holdAttempt = 2) { attempt ->
-                if (attempt == 2) {
-                    httpStatusResponse(403)
-                        .setBody("""{"error":{"code":"ACCESS_DENIED","message":"Forbidden"}}""")
-                } else sessionResponse()
-            }
-        withModelServer(
-            dispatcher = held.dispatcher,
-            changes = changes,
-            onSessionFailure = { failures.add(it) },
-            onFinally = held.release::countDown,
-        ) { _, model, _ ->
-            model.activate(BROWSER_TEST_THREAD)
-            model.awaitEntry { it.summary != null }
-            changes.emit(ChatChanges(browserSessionThreads = setOf(BROWSER_TEST_THREAD)))
-            held.entered.await()
-            changes.emit(ChatChanges(resync = true))
-            held.release.countDown()
-            model.awaitEntry { it.failed }
-            runCurrent()
-            assertNull(model.state.value[BROWSER_TEST_THREAD]?.summary)
+    fun nonAuthorization403ClearsSummaryAndStopsPendingInvalidationsWithoutSessionFailure() =
+        assertFailureClearsSummary(
+            status = 403,
+            body = """{"error":{"code":"ACCESS_DENIED","message":"Forbidden"}}""",
+        ) { failures ->
             assertTrue(failures.isEmpty())
-            assertEquals(2, held.reads.get())
         }
-    }
 
     private val targetThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     private val browserId = "11111111-1111-4111-8111-111111111111"
@@ -453,8 +439,6 @@ class BrowserSessionModelTest {
         initialReceipts: Map<Pair<String, String>, FollowupDelivery> = emptyMap(),
         block: suspend AuthEnv.() -> Unit,
     ) = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
         val invalidations = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         val service =
             object : BrowserAuthorizationService {
@@ -473,11 +457,10 @@ class BrowserSessionModelTest {
                         }
                     },
             )
-        val ownerJob = SupervisorJob()
-        val ownerScope = CoroutineScope(ownerJob + dispatcher)
-        val model = BrowserAuthorizationModel(service, continuation, {}, { throw it }, ownerScope)
-        ownerScope.launch { invalidations.collect(model::onChatChanges) }
-        try {
+        withBrowserOwner { ownerScope, _ ->
+            val model =
+                BrowserAuthorizationModel(service, continuation, {}, { throw it }, ownerScope)
+            ownerScope.launch { invalidations.collect(model::onChatChanges) }
             AuthEnv(this, model, invalidations, continuation).block()
             if (onSend == null) {
                 assertTrue(
@@ -485,11 +468,6 @@ class BrowserSessionModelTest {
                     continuation.sends.isEmpty(),
                 )
             }
-        } finally {
-            ownerJob.cancel()
-            runCurrent()
-            ownerJob.join()
-            Dispatchers.resetMain()
         }
     }
 
@@ -775,20 +753,25 @@ class BrowserSessionModelTest {
                 }
             },
         ) {
-            activate(request)
-            firstStarted.await()
-            deactivate(request)
-            assertEquals(null, entry(request))
+            try {
+                activate(request)
+                firstStarted.await()
+                deactivate(request)
+                assertEquals(null, entry(request))
 
-            activate(request)
-            secondStarted.await()
-            val reading = AuthEntry(Reading, reading = true)
-            assertEquals(reading, entry(request))
-            // Cancelled first read throws ApiFailure after second read starts; must be ignored.
-            release(releaseFirst)
-            assertEquals(reading, entry(request))
-            release(releaseSecond, settle = true)
-            assertEquals(readyEntry(), entry(request))
+                activate(request)
+                secondStarted.await()
+                val reading = AuthEntry(Reading, reading = true)
+                assertEquals(reading, entry(request))
+                // Cancelled first read throws ApiFailure after second read starts; must be ignored.
+                release(releaseFirst)
+                assertEquals(reading, entry(request))
+                release(releaseSecond, settle = true)
+                assertEquals(readyEntry(), entry(request))
+            } finally {
+                releaseFirst.complete(Unit)
+                releaseSecond.complete(Unit)
+            }
         }
     }
 }

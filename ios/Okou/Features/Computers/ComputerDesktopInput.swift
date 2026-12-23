@@ -14,13 +14,36 @@ final class ComputerDesktopInput {
     case command(Data)
     case release(Data)
     case input(Data)
+    case chord(Data, [DesktopModifier: DesktopModifier.Hold])
+    case unlock(DesktopModifier?)
     case move(Data)
     case scroll(Data, Int, Int)
 
-    var bytes: Data {
+    // Track what actually reached the writer. A control change can discard
+    // unsent chords, but must still release keys from an in-flight write.
+    func bytes(held: inout [DesktopModifier]) -> Data {
       switch self {
       case .acknowledgement: return Data([0])
       case .command(let data), .release(let data), .input(let data), .move(let data): return data
+      case .chord(let action, let modifiers):
+        var data = Data()
+        let added = DesktopModifier.allCases.filter { modifiers[$0] != nil && !held.contains($0) }
+        for key in added {
+          data.appendKey(key.rawValue, down: true)
+          if modifiers[key] == .locked { held.append(key) }
+        }
+        data.append(action)
+        for key in added.reversed() where modifiers[key] == .once {
+          data.appendKey(key.rawValue, down: false)
+        }
+        return data
+      case .unlock(let key):
+        var data = Data()
+        for pressed in held.reversed() where key == nil || key == pressed {
+          data.appendKey(pressed.rawValue, down: false)
+        }
+        held.removeAll { key == nil || key == $0 }
+        return data
       case .scroll(let position, let dx, let dy):
         var result = Data([5]) + position
         result.appendInteger(Int16(dx))
@@ -46,9 +69,20 @@ final class ComputerDesktopInput {
   @ObservationIgnored private var sending: Task<Void, Never>?
   private var closed = false
   @ObservationIgnored private var dragging = false
+  private var modifierState = ComputerModifiers()
+  private var presses: [DesktopModifier: ContinuousClock.Instant] = [:]
+  @ObservationIgnored private var usedPresses: Set<DesktopModifier> = []
+  @ObservationIgnored private var dragKeys: [DesktopModifier] = []
+  var modifiers: [DesktopModifier: DesktopModifier.Hold] {
+    var values = modifierState.values
+    for key in presses.keys where values[key] == nil { values[key] = .once }
+    return values
+  }
+  @ObservationIgnored private var held: [DesktopModifier] = []
   @ObservationIgnored private var remainder = CGSize.zero
   private(set) var controlling: Bool
   @ObservationIgnored private(set) var position = CGPoint(x: 0.5, y: 0.5)
+  @ObservationIgnored private var previousTouch: CGPoint?
 
   init(
     format: DesktopFormat, watching: Bool,
@@ -68,11 +102,13 @@ final class ComputerDesktopInput {
       // Never replay input from an earlier control period, even on a quick resume.
       queue.removeAll {
         switch $0 {
-        case .acknowledgement, .release, .command: false
+        case .acknowledgement, .release, .unlock, .command: false
         default: true
         }
       }
       endDrag()
+      previousTouch = nil
+      releaseModifiers()
       remainder = .zero
     }
   }
@@ -128,6 +164,12 @@ final class ComputerDesktopInput {
   func close() {
     closed = true
     controlling = false
+    // The host releases held input when the stream ends.
+    modifierState = ComputerModifiers()
+    presses.removeAll()
+    usedPresses.removeAll()
+    dragKeys.removeAll()
+    held.removeAll()
     queue.removeAll()
     sending?.cancel()
     sending = nil
@@ -165,8 +207,9 @@ final class ComputerDesktopInput {
     defer { sending = nil }
     do {
       while !queue.isEmpty {
-        let packet = queue.removeFirst()
-        try await write(packet.bytes)
+        let data = queue.removeFirst().bytes(held: &held)
+        if data.isEmpty { continue }
+        try await write(data)
         try Task.checkCancellation()
       }
     } catch {
@@ -185,62 +228,166 @@ final class ComputerDesktopInput {
 
   func move(to point: CGPoint) {
     guard point.x.isFinite, point.y.isFinite else { return }
+    previousTouch = nil
     position = CGPoint(x: min(1, max(0, point.x)), y: min(1, max(0, point.y)))
-    if controlling { enqueue(.move(pointer(dragging ? 1 : 0))) }
+    if controlling {
+      activatePresses()
+      enqueue(.move(pointer(dragging ? 1 : 0)))
+    }
   }
 
   func beginDrag(at point: CGPoint) {
-    guard controlling else { return }
+    guard controlling, !dragging else { return }
     move(to: point)
     dragging = true
-    enqueue(.input(pointer(1)))
+    // A one-shot chord spans the whole drag, including its mouse-up packet.
+    dragKeys = DesktopModifier.allCases.filter { modifierState.values[$0] == .once }
+    perform(pointer(1))
   }
 
   func endDrag() {
     guard dragging else { return }
     dragging = false
     enqueue(.release(pointer(0)))
+    for key in dragKeys.reversed() where presses[key] == nil && modifiers[key] != .locked {
+      enqueue(.unlock(key))
+    }
+    dragKeys.removeAll()
+  }
+
+  func tap(at point: CGPoint, secondary: Bool, repeated: Bool) {
+    guard controlling, !dragging else { return }
+    let target = repeated && !secondary ? previousTouch ?? point : point
+    move(to: target)
+    click(secondary: secondary)
+    if !secondary && !repeated { previousTouch = target }
   }
 
   func click(secondary: Bool) {
-    pulse(secondary ? 4 : 1)
-  }
-
-  private func pulse(_ mask: UInt8) {
     guard controlling, !dragging else { return }
-    enqueue(.input(pointer(mask) + pointer(0)))
+    previousTouch = nil
+    perform(pointer(secondary ? 4 : 1) + pointer(0))
   }
 
   func scroll(_ delta: CGSize) {
     guard controlling, !dragging, delta.width.isFinite, delta.height.isFinite else { return }
+    previousTouch = nil
     let x = max(-32767, min(32767, delta.width + remainder.width))
     let y = max(-32767, min(32767, delta.height + remainder.height))
     let dx = Int(x)
     let dy = Int(y)
     remainder = CGSize(width: x - CGFloat(dx), height: y - CGFloat(dy))
     guard dx != 0 || dy != 0 else { return }
+    activatePresses()
     if format.pixelScroll {
       enqueue(.scroll(pixels, dx, dy))
     } else {
       let vertical: UInt8 = dy < 0 ? 8 : (dy > 0 ? 16 : 0)
       let horizontal: UInt8 = dx < 0 ? 32 : (dx > 0 ? 64 : 0)
-      pulse(vertical | horizontal)
+      enqueue(.input(pointer(vertical | horizontal) + pointer(0)))
     }
+  }
+
+  // Defer key-down until another input uses the press. A short tap alone
+  // only arms the accessory and must not send a stray shortcut to the host.
+  func press(_ key: DesktopModifier) {
+    guard controlling else { return }
+    presses[key] = .now
+  }
+
+  func lift(_ key: DesktopModifier, inside: Bool) {
+    guard let start = presses.removeValue(forKey: key) else { return }
+    if usedPresses.remove(key) != nil {
+      if modifiers[key] != .locked && !dragKeys.contains(key) { enqueue(.unlock(key)) }
+    } else if inside, ContinuousClock.now - start < .milliseconds(500) {
+      tap(key)
+    }
+  }
+
+  private func activatePresses() {
+    guard !presses.isEmpty else { return }
+    for key in DesktopModifier.allCases where presses[key] != nil {
+      if usedPresses.insert(key).inserted { enqueue(.chord(Data(), [key: .locked])) }
+    }
+  }
+
+  func tap(_ key: DesktopModifier, at now: ContinuousClock.Instant = .now) {
+    guard controlling else { return }
+    let releasing = modifiers[key] == .locked
+    modifierState.tap(key, at: now)
+    if releasing { enqueue(.unlock(key)) }
+  }
+
+  func lock(_ key: DesktopModifier) {
+    guard controlling else { return }
+    modifierState.lock(key)
+  }
+
+  func releaseModifiers() {
+    guard !modifiers.isEmpty || !dragKeys.isEmpty else { return }
+    let heldKeys = !usedPresses.isEmpty || modifiers.values.contains(.locked) || !dragKeys.isEmpty
+    modifierState = ComputerModifiers()
+    presses.removeAll()
+    usedPresses.removeAll()
+    dragKeys.removeAll()
+    if heldKeys { enqueue(.unlock(nil)) }
+  }
+
+  private func perform(_ action: Data) {
+    var chord = modifiers
+    guard !chord.isEmpty else {
+      enqueue(.input(action))
+      return
+    }
+    for key in presses.keys {
+      usedPresses.insert(key)
+      chord[key] = .locked
+    }
+    for key in dragKeys { chord[key] = .locked }
+    enqueue(.chord(action, chord))
+    modifierState.consume()
   }
 
   func key(_ name: String) {
     let symbols: [String: UInt32] = [
       "Backspace": 0xff08, "Tab": 0xff09, "Enter": 0xff0d, "Escape": 0xff1b,
+      "Home": 0xff50, "End": 0xff57, "PageUp": 0xff55, "PageDown": 0xff56,
       "ArrowLeft": 0xff51, "ArrowUp": 0xff52, "ArrowRight": 0xff53, "ArrowDown": 0xff54
     ]
-    guard controlling, let symbol = symbols[name] else { return }
+    guard controlling else { return }
     var data = Data()
-    data.appendStroke(symbol)
-    enqueue(.input(data))
+    if let symbol = symbols[name] {
+      data.appendStroke(symbol)
+    } else {
+      guard !modifiers.isEmpty, name.utf8.count == 1, let code = name.utf8.first,
+        (32...126).contains(code)
+      else { return }
+      data.appendStroke(UInt32(printableKey(code)))
+    }
+    perform(data)
+  }
+
+  // Match the physical keys in desktop/ScreenHelper/Input.swift. With only
+  // Shift the host inserts Unicode. Other modifiers require the base key.
+  private static let punctuation = Array(
+    zip(#"`1234567890-=[]\;',./"#.utf8, #"~!@#$%^&*()_+{}|:"<>?"#.utf8))
+
+  private func printableKey(_ code: UInt8) -> UInt8 {
+    if modifiers[.shift] != nil {
+      if (97...122).contains(code) { return code - 32 }
+      if modifiers.count == 1 {
+        return Self.punctuation.first { $0.0 == code }?.1 ?? code
+      }
+    }
+    guard let pair = Self.punctuation.first(where: { $0.1 == code }) else { return code }
+    if modifiers[.shift] == nil { modifierState.values[.shift] = .once }
+    return pair.0
   }
 
   func text(_ text: String) {
-    guard controlling else { return }
+    guard controlling, !text.isEmpty else { return }
+    // IME commits, dictation and paste are text, even if they contain one letter.
+    releaseModifiers()
     var batch = Data()
     for scalar in text.unicodeScalars {
       let code = scalar.value
@@ -267,10 +414,13 @@ extension Data {
     Swift.withUnsafeBytes(of: value.bigEndian) { append(contentsOf: $0) }
   }
 
+  fileprivate mutating func appendKey(_ symbol: UInt32, down: Bool) {
+    append(contentsOf: [2, down ? 1 : 0])
+    appendInteger(symbol)
+  }
+
   fileprivate mutating func appendStroke(_ symbol: UInt32) {
-    for down: UInt8 in [1, 0] {
-      append(contentsOf: [2, down])
-      appendInteger(symbol)
-    }
+    appendKey(symbol, down: true)
+    appendKey(symbol, down: false)
   }
 }

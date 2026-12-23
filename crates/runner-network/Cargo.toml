@@ -1,6 +1,6 @@
 [package]
 name = "runner-network"
-version = "0.15.11"
+version = "0.15.14"
 edition.workspace = true
 description = "Runner proxy, DNS, CA, and network log behavior"
 
@@ -27,7 +27,6 @@ tempfile = { workspace = true, features = ["getrandom"] }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { workspace = true, features = ["io", "io-util", "rt"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
-tracing-subscriber = { workspace = true, features = ["ansi", "fmt", "smallvec", "std", "tracing-log"] }
 uuid = { workspace = true, features = ["serde", "std", "v4"] }
 
 [dev-dependencies]
@@ -36,6 +35,7 @@ cli-test-support = { workspace = true, features = ["test-support"] }
 api-contracts.workspace = true
 httpmock = { workspace = true, features = ["cookies"] }
 log = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["ansi", "fmt", "smallvec", "std", "tracing-log"] }
 tracing-test-support.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 

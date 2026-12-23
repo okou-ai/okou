@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.Indicators
@@ -10,11 +9,11 @@ import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
@@ -22,6 +21,7 @@ import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.RunOutputSignal
 import ai.okou.android.chat.WorkspaceNamePresentation
+import ai.okou.android.chat.openChatCache
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.feature.updates.R as UpdatesR
@@ -35,6 +35,7 @@ import ai.okou.android.settings.DefaultModelSetting
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.settingsRefreshError
 import ai.okou.android.state.SettingsDestination
+import ai.okou.android.updates.UpdateInfo
 import ai.okou.android.updates.UpdateTransfer
 import ai.okou.android.updates.UpdateUiState
 import ai.okou.android.updates.updateRelease
@@ -42,6 +43,7 @@ import ai.okou.android.updates.updateToolbarAction
 import android.content.res.Configuration
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
@@ -63,7 +65,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.SemanticsProperties.SelectableGroup
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -78,7 +79,6 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
@@ -90,7 +90,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
@@ -120,6 +119,7 @@ import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -133,21 +133,53 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
-class OkouAppTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class OkouAppTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     private val owners = ViewModelStore()
+
     private var background: Color? = null
+
     private val deviceConfiguration = mutableStateOf<Configuration?>(null)
+
     private val windowSize = mutableStateOf<IntSize?>(null)
+
     private val contentHeight = mutableStateOf(Dp.Infinity)
+
     private val release = updateRelease("99.0.0")
+
     private val availableUpdate =
         UpdateUiState(
             installedVersion = "0.31.0",
-            info = AndroidUpdates(null, release),
+            info = UpdateInfo(null, release),
             transfer = UpdateTransfer.Idle,
             sdk = 35,
         )
+
+    private fun str(@StringRes id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+
+    private open class SingleChatTestService(
+        private val initialEvents: List<String> = listOf(chatEventWire()),
+        private val initialHistory: List<HistoryEvent> = emptyList(),
+    ) : TestChatService() {
+        override suspend fun chatEvents(since: Long?) =
+            if (since == null) {
+                Json.decodeFromString<ChatEvents>(
+                    """{"events":[${initialEvents.joinToString(",")}],"hasMore":false}""",
+                )
+            } else {
+                ChatEvents(emptyList(), false)
+            }
+
+        override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+            throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+        override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+            if (cursor.seqId == 0L && initialHistory.isNotEmpty()) {
+                HistoryPage(initialHistory, HistoryCursor(HISTORY_LAST_EVENT, 37), false)
+            } else {
+                HistoryPage(emptyList(), cursor, false)
+            }
+    }
 
     private data class RenderModels(
         val chats: ChatListModel,
@@ -175,12 +207,12 @@ class OkouAppTest {
         fontScale: Float = 1f,
         updateState: () -> UpdateUiState? = { null },
         failPreferenceSave: () -> Boolean = { false },
-        chatService: ChatListService = TestChatService(),
+        chatService: TestChatService = TestChatService(),
         inputModeManager: InputModeManager? = null,
         defaultModel: DefaultModelSettings? = null,
         namePresentation: WorkspaceNamePresentation? = null,
         onWorkspaceApplied: (() -> Unit)? = null,
-        workspaceReady: Boolean = true,
+        sessionStage: SessionStage = SessionStage.Ready,
     ): MemberPreferencesModel {
         // Before setContent there is no Compose root for runOnIdle to wait for.
         val models = compose.runOnUiThread {
@@ -198,7 +230,17 @@ class OkouAppTest {
                     owners,
                     viewModelFactory {
                         initializer {
-                            ChatListModel(chatService, app.chatCache, shellIdentity, { true }, {})
+                            val lease = owners.openChatCache(app.chatCache, shellIdentity)
+                            ChatListModel(
+                                chatService,
+                                historyService = chatService,
+                                cache = lease,
+                                projectCache = lease,
+                                historyCache = lease,
+                                shellIdentity,
+                                { true },
+                                {},
+                            )
                         }
                         initializer {
                             ChatComposerModel(
@@ -341,17 +383,18 @@ class OkouAppTest {
                                 host = appHost,
                                 config =
                                     OkouAppConfig(
-                                        workspaceReady = workspaceReady,
+                                        sessionStage = sessionStage,
                                         feedbackInOverlay = feedbackInOverlay,
                                         updateToolbarAction =
                                             updateState()?.let {
                                                 updateToolbarAction(
-                                                    it,
-                                                    download = {},
-                                                    install = {},
-                                                    installProgress = null,
-                                                    openDetails = {},
-                                                )
+                                                        it,
+                                                        download = {},
+                                                        install = {},
+                                                        installProgress = null,
+                                                        openDetails = {},
+                                                    )
+                                                    ?.toolbarContent()
                                             },
                                     ),
                                 snackbar = snackbar,
@@ -374,20 +417,7 @@ class OkouAppTest {
         val detailReads = AtomicInteger()
         val release = CompletableDeferred<Unit>()
         val service =
-            object : TestChatService() {
-                override suspend fun chatEvents(since: Long?) =
-                    if (since == null)
-                        Json.decodeFromString<ChatEvents>(
-                            """{"events":[${chatEventWire()}],"hasMore":false}""",
-                        )
-                    else ChatEvents(emptyList(), false)
-
-                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-                    throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
-
-                override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
-                    HistoryPage(emptyList(), cursor, false)
-
+            object : SingleChatTestService() {
                 override suspend fun threadDetail(threadId: String): ThreadDetail {
                     detailReads.incrementAndGet()
                     release.await()
@@ -395,13 +425,13 @@ class OkouAppTest {
                 }
             }
         render(chatService = service)
-        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 5_000)
-        compose.onNodeWithText("Personal chat").performClick()
+        waitExists(hasText("Personal chat"), 5_000)
+        text("Personal chat").performClick()
         val history = compose.runOnIdle {
             ViewModelProvider(owners, viewModelFactory {})[ChatListModel::class.java].history
         }
-        compose.waitUntil("the conversation to share the opening detail read", 5_000) {
-            compose.runOnIdle { history.readSessionFor(CHAT_PERSONAL) != null }
+        waitIdle("the conversation to share the opening detail read", 5_000) {
+            history.readSessionFor(CHAT_PERSONAL) != null
         }
         compose.runOnIdle { release.complete(Unit) }
         compose.runOnIdle {
@@ -446,31 +476,19 @@ class OkouAppTest {
         val unread = AtomicBoolean()
         val renamed = AtomicBoolean()
         val service =
-            object : TestChatService() {
+            object :
+                SingleChatTestService(
+                    initialEvents = listOf(chatEventWire(), otherChat),
+                    initialHistory = listOf(HistoryEvent.decode(prompt)),
+                ) {
                 override suspend fun chatEvents(since: Long?) =
-                    when {
-                        since == null ->
-                            Json.decodeFromString<ChatEvents>(
-                                """{"events":[${chatEventWire()},$otherChat],"hasMore":false}""",
-                            )
-                        since == 18L && renamed.get() ->
-                            Json.decodeFromString<ChatEvents>(
-                                """{"events":[$rename],"hasMore":false}""",
-                            )
-                        else -> ChatEvents(emptyList(), false)
-                    }
-
-                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-                    throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
-
-                override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
-                    if (cursor.seqId == 0L)
-                        HistoryPage(
-                            listOf(HistoryEvent.decode(prompt)),
-                            HistoryCursor(HISTORY_LAST_EVENT, 37),
-                            false,
+                    if (since == 18L && renamed.get()) {
+                        Json.decodeFromString<ChatEvents>(
+                            """{"events":[$rename],"hasMore":false}""",
                         )
-                    else HistoryPage(emptyList(), cursor, false)
+                    } else {
+                        super.chatEvents(since)
+                    }
 
                 override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
 
@@ -487,15 +505,15 @@ class OkouAppTest {
             }
         var workspaceCompositions = 0
         render(chatService = service, onWorkspaceApplied = { workspaceCompositions++ })
-        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 5_000)
-        compose.onNodeWithText("Personal chat").performClick()
+        waitExists(hasText("Personal chat"), 5_000)
+        text("Personal chat").performClick()
         val chats = compose.runOnIdle {
             ViewModelProvider(owners, viewModelFactory {})[ChatListModel::class.java]
         }
         val output = chats.history.output
-        compose.waitUntilExactlyOneExists(hasText("Stream the reply"), 5_000)
-        compose.waitUntil("the visible conversation to subscribe to the run", 5_000) {
-            compose.runOnIdle { output.target.value?.runId == HISTORY_RUN }
+        waitExists(hasText("Stream the reply"), 5_000)
+        waitIdle("the visible conversation to subscribe to the run", 5_000) {
+            output.target.value?.runId == HISTORY_RUN
         }
         fun emit(index: Long, text: String) {
             compose.runOnIdle {
@@ -518,23 +536,21 @@ class OkouAppTest {
                 .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
         }
         emit(0, "A live")
-        compose.waitUntilExactlyOneExists(hasText("A live"), 5_000)
+        waitExists(hasText("A live"), 5_000)
         val baseline = compose.runOnIdle { workspaceCompositions }
         assertTrue(baseline > 0)
         emit(1, " reply")
-        compose.waitUntilExactlyOneExists(hasText("A live reply"), 5_000)
+        waitExists(hasText("A live reply"), 5_000)
         unread.set(true)
         compose.runOnIdle { chats.refreshIndicators() }
-        compose.waitUntil("the other chat indicator to update", 5_000) {
-            compose.runOnIdle {
-                chats.uiState.value.indicators?.threads?.get(CHAT_IN_PROJECT) ==
-                    IndicatorsThreadsValue.UNREAD
-            }
+        waitIdle("the other chat indicator to update", 5_000) {
+            chats.uiState.value.indicators?.threads?.get(CHAT_IN_PROJECT) ==
+                IndicatorsThreadsValue.UNREAD
         }
         compose.runOnIdle { assertEquals(baseline, workspaceCompositions) }
         renamed.set(true)
         compose.runOnIdle { chats.refreshList() }
-        compose.waitUntilExactlyOneExists(hasText("Renamed second chat"), 5_000)
+        waitExists(hasText("Renamed second chat"), 5_000)
         compose.runOnIdle { assertEquals(baseline, workspaceCompositions) }
     }
 
@@ -551,15 +567,11 @@ class OkouAppTest {
             },
         )
         val action =
-            compose
-                .onNodeWithContentDescription(
-                    compose.activity.getString(UpdatesR.string.updates_downloading, percent),
-                )
-                .assertWidthIsEqualTo(48.dp)
-        val bounds = action.getUnclippedBoundsInRoot()
+            desc(str(UpdatesR.string.updates_downloading, percent)).assertWidthIsEqualTo(48.dp)
+        val bounds = action.bounds()
         assertTrue(bounds.bottom - bounds.top > 48.dp)
         action.assertMinTouchTarget()
-        val layout = compose.onNodeWithText(percent, useUnmergedTree = true).textLayoutResult()
+        val layout = text(percent, useUnmergedTree = true).textLayoutResult()
         assertEquals(1, layout.lineCount)
         assertEquals(percent.length, layout.getLineEnd(0, visibleEnd = true))
         assertFalse(layout.didOverflowHeight || layout.isLineEllipsized(0))
@@ -621,18 +633,6 @@ class OkouAppTest {
                     compose.onNodeWithTag("chat_list").getUnclippedBoundsInRoot(),
                 )
             }
-    }
-
-    @Test
-    fun workspaceLanguageChoicesRemainReachableWithLargeText() {
-        render(fontScale = 2f)
-        compose.openChatListSettings()
-        compose.onNodeWithText("Language").performScrollTo().performClick()
-        // The choices are a lazy list, so the last one is composed only once scrolled to.
-        compose
-            .onNode(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SelectableGroup))
-            .performScrollToNode(hasText("繁體中文"))
-        compose.onNodeWithText("繁體中文").assertIsDisplayed()
     }
 
     @Test
@@ -783,24 +783,18 @@ class OkouAppTest {
         val preferences = render(failPreferenceSave = { true })
         compose.openChatListSettings()
         selectAppearance("Dark")
-        val appearanceFailure =
-            compose.onNodeWithText(
-                compose.activity.getString(SettingsR.string.settings_appearance_sync_failed),
-            )
-        val timezoneFailure =
-            compose.onNodeWithText(
-                compose.activity.getString(SettingsR.string.settings_timezone_save_failed),
-            )
+        val appearanceFailure = text(str(SettingsR.string.settings_appearance_sync_failed))
+        val timezoneFailure = text(str(SettingsR.string.settings_timezone_save_failed))
         appearanceFailure.assertIsDisplayed()
 
         compose.runOnIdle { preferences.selectTimezone("Asia/Kathmandu") }
 
         appearanceFailure.assertIsDisplayed()
         timezoneFailure.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(5_000)
+        advance(5_000)
         appearanceFailure.assertDoesNotExist()
         timezoneFailure.assertIsDisplayed()
-        compose.mainClock.advanceTimeBy(5_000)
+        advance(5_000)
         timezoneFailure.assertDoesNotExist()
     }
 
@@ -920,7 +914,7 @@ class OkouAppTest {
 
     private fun waitForSendBeforeResize() {
         // The editor accepts input while the draft journal is still loading.
-        compose.waitUntilExactlyOneExists(hasContentDescription("Send") and isEnabled(), 5_000)
+        waitExists(hasContentDescription("Send") and isEnabled(), 5_000)
     }
 
     @Test
@@ -1035,8 +1029,8 @@ class OkouAppTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun narrowLocalizedHubKeepsAllCategoryChipsReachableAtLargeFontScale() {
         render(fontScale = 2f)
-        compose.onNodeWithTag("workspace_search_entry").assertIsDisplayed().performClick()
-        for (tag in
+        tag("workspace_search_entry").assertIsDisplayed().performClick()
+        for (chipTag in
             listOf(
                 "search_type_All",
                 "search_type_Chats",
@@ -1045,7 +1039,7 @@ class OkouAppTest {
                 "search_type_Workflows",
                 "search_type_Connectors",
             )) {
-            compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+            tag(chipTag).performScrollTo().assertIsDisplayed()
         }
     }
 
@@ -1096,28 +1090,13 @@ class OkouAppTest {
 
     @Test
     fun unreadyWorkspaceConversationOmitsOpenBrowserMenuAction() {
-        val service =
-            object : TestChatService() {
-                override suspend fun chatEvents(since: Long?) =
-                    if (since == null)
-                        Json.decodeFromString<ChatEvents>(
-                            """{"events":[${chatEventWire()}],"hasMore":false}""",
-                        )
-                    else ChatEvents(emptyList(), false)
-
-                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-                    throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
-
-                override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
-                    HistoryPage(emptyList(), cursor, false)
-            }
-        render(chatService = service, workspaceReady = false)
-        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 5_000)
-        compose.onNodeWithText("Personal chat").performClick()
-        compose.waitUntilExactlyOneExists(hasContentDescription("Chat actions"), 5_000)
-        compose.onNodeWithContentDescription("Chat actions").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Find messages"), 5_000)
-        compose.onNodeWithText("Find messages").assertIsDisplayed()
-        compose.onNodeWithText("Open browser").assertDoesNotExist()
+        render(chatService = SingleChatTestService(), sessionStage = SessionStage.LoadingWorkspace)
+        waitExists(hasText("Personal chat"), 5_000)
+        text("Personal chat").performClick()
+        waitDesc("Chat actions", 5_000)
+        desc("Chat actions").performClick()
+        waitExists(hasText("Find messages"), 5_000)
+        text("Find messages").assertIsDisplayed()
+        text("Open browser").assertDoesNotExist()
     }
 }

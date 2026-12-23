@@ -11,6 +11,7 @@ enum MessageActionBody {
     case permission(ChatPermissionAction)
     case permissionBatch(ChatPermissionBatchAction)
     case unavailablePermission(String)
+    case gmailAttachment(ChatGmailAttachmentRequest)
     case mailDraft(String)
     case mailDraftBatch(ChatMailDraftBatchAction)
     case computerAuthorization(ChatComputerAuthorizationAction)
@@ -41,10 +42,15 @@ enum MessageActionBody {
   }
   static func blocks(
     _ content: AttributedString, webURL: URL, threadID: String,
-    permissionMember: WorkspaceMemberID?, isStreaming: Bool = false
+    permissionMember: WorkspaceMemberID?, isStreaming: Bool = false,
+    gmailAttachment: ChatGmailAttachmentRequest? = nil
   )
     -> [Block]
   {
+    let attachment = isStreaming ? nil : gmailAttachment
+    let attachmentURL = attachment.flatMap {
+      URL(string: $0.sourceURL, relativeTo: webURL)?.absoluteString
+    }
     var blocks: [Block] = []
     var cursor = content.startIndex
     for run in content.runs {
@@ -67,11 +73,15 @@ enum MessageActionBody {
           of:
             #/
             (?:https?://[^\s/?\#<>"`]+)?/elicitation/[^\s<>"`'()（）【】《》「」『』“”‘’，。；：！？、]+
-            | (?:https?://|/connectors/|/mail/drafts/batch\?)[^\s<>"`]+
+            | (?:https?://|/connectors/|/mail/drafts/batch\?|/chats/[\da-fA-F\-]+\#gmail-attachment\?)[^\s<>"`]+
             /#
         )
         candidates = matches.map { range in
-          let value = String(text[range]).trimmingCharacters(in: CharacterSet(charactersIn: ".,;!"))
+          let raw = String(text[range])
+          let value =
+            raw == attachment?.sourceURL
+            ? raw
+            : raw.trimmingCharacters(in: CharacterSet(charactersIn: ".,;!"))
           let start = content.characters.index(
             run.range.lowerBound,
             offsetBy: text.distance(from: text.startIndex, to: range.lowerBound))
@@ -82,7 +92,9 @@ enum MessageActionBody {
       for (range, value) in candidates {
         guard range.lowerBound >= cursor else { continue }
         let block: Block
-        if ChatElicitation.trustedURL(value, webURL: webURL) != nil {
+        if let attachment, value == attachment.sourceURL || value == attachmentURL {
+          block = .gmailAttachment(attachment)
+        } else if ChatElicitation.trustedURL(value, webURL: webURL) != nil {
           guard run.link != nil || standaloneActionURL(content, before: range.lowerBound)
           else { continue }
           block = .elicitation(

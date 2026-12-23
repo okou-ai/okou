@@ -30,7 +30,7 @@ final class WorkspaceStartupTests: XCTestCase {
         }) {
           realtime.fulfill()
         }
-        return ChatHTTPResponse(status: 403, body: #"{"error":{"message":"Fixture"}}"#)
+        return ChatHTTPResponse(status: 401, errorCode: "UNAUTHORIZED", message: "No live updates")
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -63,7 +63,7 @@ final class WorkspaceStartupTests: XCTestCase {
       case "/api/realtime/token" where matchesChatRequest(request, method: "GET", path: path):
         started.fulfill()
         await release.wait()
-        return ChatHTTPResponse(status: 426, body: #"{"error":{"message":"Upgrade"}}"#)
+        return ChatHTTPResponse(status: 426, errorCode: "IOS_UPDATE_REQUIRED", message: "Upgrade")
       case "/api/chat-threads/snapshot": return threadSnapshot(title: "Chat")
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
@@ -120,7 +120,7 @@ final class WorkspaceStartupTests: XCTestCase {
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
       case "/api/realtime/token" where request.httpMethod == "GET":
         return ChatHTTPResponse(
-          status: 403, body: "{\"error\":{\"message\":\"No live updates\"}}")
+          status: 401, errorCode: "UNAUTHORIZED", message: "No live updates")
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -168,15 +168,15 @@ final class WorkspaceStartupTests: XCTestCase {
   }
 
   private static func cachedSnapshot(archivedID: String, projectID: String) -> ChatHTTPResponse {
-    ChatHTTPResponse(
-      body: """
+    ChatHTTPResponse.threadSnapshot(
+      archive: """
         {"chatThreads":[
           {"id":"\(storeThreadID)","projectId":"\(projectID)",\
         "title":"Recent cached chat",\
-        "sortAt":"\(storeDate)","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","archived":false},
+        "sortAt":"\(storeDate)","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","pinnedAt":null,"renamedAt":null,"archived":false},
           {"id":"\(archivedID)","title":"Archived cached chat",\
-        "sortAt":"\(storeDate)","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","archived":true}
-        ],"latestEventId":null,"latestSeqId":null}
+        "sortAt":"\(storeDate)","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","pinnedAt":null,"renamedAt":null,"archived":true}
+        ]}
         """)
   }
 
@@ -216,7 +216,7 @@ final class WorkspaceStartupTests: XCTestCase {
           return ChatHTTPResponse(body: #"{"unreadAt":{},"threads":{}}"#)
         case "/api/realtime/token" where request.httpMethod == "GET":
           return ChatHTTPResponse(
-            status: 403, body: "{\"error\":{\"message\":\"No live updates\"}}")
+            status: 401, errorCode: "UNAUTHORIZED", message: "No live updates")
         default: throw URLError(.unsupportedURL)
         }
       }

@@ -17,7 +17,6 @@ import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__te
 import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { connectorCheckRoutes } from "../connector-check";
@@ -102,7 +101,6 @@ async function launch(
       { authorization: `Bearer ${input.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
   }
   return { run, input, auth, check, finish };
 }
@@ -260,7 +258,14 @@ test(
       outcome: "no-match",
       scope: "run",
     });
-    expect((await check(after)).body).toMatchObject({
+    const discovered = await scene.check({
+      mode: "url",
+      method: "GET",
+      url: `${after}/users`,
+      includeCustomConnectors: true,
+    });
+    expect(discovered.body).toStrictEqual((await check(after)).body);
+    expect(discovered.body).toMatchObject({
       outcome: "resolved",
       base: after,
       run: { status: "configured", bases: [after] },
@@ -327,6 +332,15 @@ test(
     if (!expiry) {
       throw new Error("Expected the public grant deadline");
     }
+    const figma = { kind: "builtin", connectorSlug: "figma" } as const;
+    await connectors.connectManualGrant(
+      actor,
+      figma.connectorSlug,
+      "api-token",
+      {
+        accessToken: "synthetic-figma-token",
+      },
+    );
     const scene = await launch(
       owner,
       "Check authorization for a DNS Firewall write",
@@ -337,7 +351,40 @@ test(
       connectorSlug: "cloudflare",
       url: "https://api.cloudflare.com/client/v4/accounts/test-account/dns_firewall/clusters",
     } as const;
-    expect((await scene.check(request)).body).toMatchObject({
+    const discovery = {
+      mode: request.mode,
+      method: request.method,
+      url: request.url,
+      includeCustomConnectors: true,
+    } as const;
+    expect(
+      (await scene.check({ ...discovery, target: figma })).body,
+    ).toMatchObject({
+      outcome: "connector-mismatch",
+      connector: { target: cloudflare },
+    });
+    const wrongPort = request.url.replace(".com/", ".com:8443/");
+    expect(
+      (await scene.check({ ...discovery, url: wrongPort })).body,
+    ).toStrictEqual({
+      outcome: "no-match",
+      scope: "run",
+    });
+    expect(
+      (
+        await scene.check({
+          ...request,
+          url: wrongPort,
+          connectorSlug: "github",
+        })
+      ).body,
+    ).toStrictEqual({
+      outcome: "no-match",
+      scope: "run",
+    });
+    const allowed = await scene.check(request);
+    expect((await scene.check(discovery)).body).toStrictEqual(allowed.body);
+    expect(allowed.body).toMatchObject({
       outcome: "resolved",
       connector: { target: cloudflare },
       permission: matchPermission(permission, "allow", "allow-list"),

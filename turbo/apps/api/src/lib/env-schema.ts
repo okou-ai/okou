@@ -49,6 +49,8 @@ function coreEnvSchema() {
     GCP_MTLS_CERTIFICATE_CHAIN: string().optional(),
     OKOU_DATA_ROUTER_URL: url().optional(),
     OKOU_DATA_TOKEN: string().min(1).optional(),
+    OPENROUTER_PROXY_URL: httpsOrigin.optional(),
+    OPENROUTER_PROXY_TOKEN: string().min(1).optional(),
     OKOU_BROWSER_USE_API_KEY: string().min(1).optional(),
     OKOU_BROWSER_USE_EXTENSION_ID: string().trim().pipe(uuid()),
     STEAM_WEB_API_KEY: string().min(1).optional(),
@@ -64,6 +66,9 @@ function coreEnvSchema() {
     SENTRY_DSN: url().optional(),
     POSTHOG_KEY: string().min(1).optional(),
     POSTHOG_HOST: httpsOrigin.default("https://j.okou.io"),
+    DESKTOP_UPDATE_MANIFEST_URL: url().default(
+      "https://static.okou.io/desktop-updates/okou/manifest.json",
+    ),
     OKOU_RELAY_ENV: zEnum(["preview", "staging", "production"]).optional(),
     OKOU_RELAY_TOKEN_PRIVATE_KEY: string().min(1).optional(),
     GIT_COMMIT_SHA: string(),
@@ -80,10 +85,6 @@ function serviceEnvSchema() {
     // providers or its own internal callbacks is built from it.
     OKOU_API_BACKEND_URL: url(),
     FEISHU_CALLBACK_BASE_URL: url(),
-    LARK_OFFICIAL_APP_ID: string().min(1).optional(),
-    LARK_OFFICIAL_APP_SECRET: string().min(1).optional(),
-    LARK_OFFICIAL_VERIFICATION_TOKEN: string().min(1).optional(),
-    LARK_OFFICIAL_ENCRYPT_KEY: string().min(1).optional(),
     APP_URL: url(),
     RESEND_API_KEY: string().min(1).optional(),
     RESEND_WEBHOOK_SECRET: string().min(1).optional(),
@@ -274,7 +275,7 @@ export type ApiEnvSchema = ReturnType<typeof createApiEnvSchema>;
 export function decodeApiEnv(
   runtimeEnv: Readonly<Record<string, string | undefined>>,
 ) {
-  return createEnv<undefined, ApiEnvSchema>({
+  const decoded = createEnv<undefined, ApiEnvSchema>({
     server: apiEnvSchema(),
     runtimeEnv: {
       ...runtimeEnv,
@@ -283,6 +284,15 @@ export function decodeApiEnv(
     },
     emptyStringAsUndefined: true,
   });
+  if (
+    Boolean(decoded.OPENROUTER_PROXY_URL) !==
+    Boolean(decoded.OPENROUTER_PROXY_TOKEN)
+  ) {
+    throw new Error(
+      "OPENROUTER_PROXY_URL and OPENROUTER_PROXY_TOKEN must both be set",
+    );
+  }
+  return decoded;
 }
 
 export type ApiEnv = ReturnType<typeof decodeApiEnv>;

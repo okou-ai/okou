@@ -46,8 +46,6 @@ final class MentionNavigationFixture: Sendable {
         let path = request.url!.path
         if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
         switch path {
-        case "/api/workflows/recent":
-          return ChatHTTPResponse(body: #"{"workflowIds":null}"#)
         case "/api/feature-switches/enabled":
           return ChatHTTPResponse(body: "{\"enabled\":[]}")
         case "/api/chat-threads/snapshot":
@@ -74,10 +72,8 @@ final class MentionNavigationFixture: Sendable {
             Self.row(
               id: Self.thread(35), title: "Pinned recent", day: 2,
               pinOrder: "a1"))
-          return ChatHTTPResponse(
-            body: try JSONSerialization.string(withJSONObject: [
-              "chatThreads": threads, "latestEventId": NSNull(), "latestSeqId": 0
-            ]))
+          return ChatHTTPResponse.threadSnapshot(
+            archive: try JSONSerialization.string(withJSONObject: ["chatThreads": threads]))
         case "/api/chat-threads/events":
           return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
         case "/api/indicators":
@@ -94,7 +90,7 @@ final class MentionNavigationFixture: Sendable {
     let date = String(format: "2026-10-%02dT10:00:00Z", day)
     return [
       "id": id, "title": title, "createdAt": date, "updatedAt": date,
-      "sortAt": date,
+      "sortAt": date, "renamedAt": NSNull(),
       "archived": archived, "hidden": hidden, "pinnedAt": pinOrder == nil ? NSNull() : date as Any,
       "pinOrder": pinOrder as Any? ?? NSNull()
     ]
@@ -124,7 +120,13 @@ struct MentionComposerHarness: View {
   let conversation: ConversationStore?
   let source: ComposerMentionSource?
 
-  init(workspace: WorkspaceStore, source: ComposerMentionSource? = nil) {
+  private var models: ChatModelSelectionStore?
+
+  init(
+    workspace: WorkspaceStore, source: ComposerMentionSource? = nil,
+    models: ChatModelSelectionStore? = nil
+  ) {
+    self.models = models
     self.workspace = workspace
     state = workspace.newComposer
     conversation = nil
@@ -158,7 +160,8 @@ struct MentionComposerHarness: View {
           draftState: composer,
           submit: {
             if let workspace { await workspace.sendNewChat() } else { await conversation?.send() }
-          }, refresh: nil, mentionSource: source ?? workspace?.mentionTestSource
+          }, refresh: nil, modelSelection: models, connectorSelection: models?.connectors,
+          mentionSource: source ?? workspace?.mentionTestSource
         )
         .transaction {
           $0.animation = nil

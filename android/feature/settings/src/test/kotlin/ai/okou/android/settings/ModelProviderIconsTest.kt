@@ -6,9 +6,12 @@ import ai.okou.android.api.generated.settings.ImageToolVendor
 import ai.okou.android.api.generated.settings.imageToolOptions
 import ai.okou.android.api.generated.settings.publicImageToolOptions
 import ai.okou.android.auth.WorkspaceIdentity
+import android.graphics.Insets
+import android.view.WindowInsets as PlatformInsets
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,17 +26,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -42,11 +52,16 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +78,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
@@ -275,6 +291,322 @@ class ModelProviderIconsTest {
         )
     }
 
+    @Test
+    fun claudeAccountDisplaysModelWeeklyWindowFullWidthBelowOverallRow() {
+        val state =
+            claudeState(
+                cachedAt = "2025-12-06T05:46:40Z",
+                fiveHour = fiveHour(20.0, "2025-12-06T08:46:40Z"),
+                weekly = weekly(40.0, "2025-12-09T12:00:00Z"),
+                modelWindows = listOf(modelWindow("fable", "Fable", 55.0, "2025-12-10T10:00:00Z")),
+            )
+        setQuotaAccounts { state }
+
+        // Each allowance reads as one element: its name, what is left, and when it resets.
+        listOf(
+                Triple("5-hour limit", "80% remaining", 0.8f),
+                Triple("Weekly limit", "60% remaining", 0.6f),
+                Triple("Fable weekly limit", "45% remaining", 0.45f),
+            )
+            .forEach { (label, left, fraction) ->
+                compose
+                    .onNode(hasText(label) and hasText(left) and hasText("Resets", true))
+                    .assertIsDisplayed()
+                    .assertRangeInfoEquals(ProgressBarRangeInfo(fraction, 0f..1f))
+            }
+
+        val shortBar = compose.onNodeWithText("5-hour limit").getUnclippedBoundsInRoot()
+        val weeklyBar = compose.onNodeWithText("Weekly limit").getUnclippedBoundsInRoot()
+        val fableBar = compose.onNodeWithText("Fable weekly limit").getUnclippedBoundsInRoot()
+
+        // As iOS draws allowances: one full-width meter per row, shortest window first.
+        assertTrue(shortBar.bottom <= weeklyBar.top)
+        assertTrue(fableBar.top >= weeklyBar.bottom)
+        assertEquals(shortBar.left, weeklyBar.left)
+        assertEquals(shortBar.left, fableBar.left)
+        assertEquals(shortBar.right, weeklyBar.right)
+        assertEquals(weeklyBar.right, fableBar.right)
+    }
+
+    @Test
+    fun fourQuotaWindowsStackFullWidthRowsAtEveryWidth() {
+        val width = mutableIntStateOf(360)
+        val fontScale = mutableFloatStateOf(1.0f)
+        val state =
+            claudeState(
+                fiveHour = fiveHour(20.0, "2025-12-06T08:46:40Z"),
+                weekly = weekly(40.0, "2025-12-09T12:00:00Z"),
+                modelWindows =
+                    listOf(
+                        modelWindow("fable", "Fable", 55.0, "2025-12-10T10:00:00Z"),
+                        modelWindow("sonnet", "Sonnet", 70.0, "2025-12-11T10:00:00Z"),
+                    ),
+            )
+        compose.setContent {
+            ScaledColumn(width.intValue, fontScale.floatValue, horizontalPadding = 24.dp) {
+                ModelAccounts(
+                    workspace = "Test workspace",
+                    state = state,
+                    viewportHeight = 800.dp,
+                    activateAccount = {},
+                    nowMillis = { fixedQuotaNowMillis },
+                )
+            }
+        }
+
+        val labels =
+            listOf("5-hour limit", "Weekly limit", "Fable weekly limit", "Sonnet weekly limit")
+        fun assertStacked() {
+            val rows = labels.map { compose.onNodeWithText(it).getUnclippedBoundsInRoot() }
+            rows.drop(1).forEach { assertEquals(rows[0].left, it.left) }
+            rows.zipWithNext().forEach { (prev, next) -> assertTrue(prev.bottom <= next.top) }
+            labels.forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
+        }
+        assertStacked()
+
+        compose.runOnIdle {
+            width.intValue = 320
+            fontScale.floatValue = 2.0f
+        }
+        assertStacked()
+        compose.onNodeWithText("30% remaining").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun sharedWeeklyPoolClampingUpdatesRenderedPercentagesWithoutClampingOverallWindows() {
+        val state =
+            mutableStateOf(
+                claudeState(
+                    fiveHour = fiveHour(20.0),
+                    weekly = weekly(40.0),
+                    modelWindows = listOf(modelWindow("fable", "Fable", 100.0)),
+                ),
+            )
+        setQuotaAccounts { state.value }
+
+        compose.onNodeWithText("80% remaining").assertIsDisplayed()
+        compose.onNodeWithText("60% remaining").assertIsDisplayed()
+        compose.onAllNodesWithText("Limit reached").assertCountEquals(1)
+
+        compose.runOnIdle {
+            state.value =
+                claudeState(
+                    fiveHour = fiveHour(20.0),
+                    weekly = weekly(100.0),
+                    modelWindows = listOf(modelWindow("fable", "Fable", 45.0)),
+                )
+        }
+        compose.onAllNodesWithText("Limit reached").assertCountEquals(3)
+        compose.onNodeWithText("80% remaining").assertDoesNotExist()
+        compose.onNodeWithText("55% remaining").assertDoesNotExist()
+    }
+
+    @Test
+    fun accountsWithoutModelWindowsKeepOneAndTwoWindowLayoutsUnchanged() {
+        val state = mutableStateOf(claudeState(fiveHour = fiveHour(25.0), weekly = weekly(50.0)))
+        setQuotaAccounts { state.value }
+
+        val shortDual = compose.onNodeWithText("5-hour limit").getUnclippedBoundsInRoot()
+        val weeklyDual = compose.onNodeWithText("Weekly limit").getUnclippedBoundsInRoot()
+        assertTrue(shortDual.bottom <= weeklyDual.top)
+        compose.onNodeWithText("Fable weekly limit").assertDoesNotExist()
+
+        compose.runOnIdle {
+            state.value =
+                claudeState(fiveHour = null, weekly = weekly(50.0), modelWindows = emptyList())
+        }
+        compose.onNodeWithText("5-hour limit").assertDoesNotExist()
+        val weeklySingle = compose.onNodeWithText("Weekly limit").getUnclippedBoundsInRoot()
+        assertEquals(shortDual.left, weeklySingle.left)
+        assertEquals(weeklyDual.right, weeklySingle.right)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi", fontScale = 2f)
+    fun fullProviderExplainsLimitAndRestoresWholeConnectRowAfterDisconnect() {
+        val template =
+            accountItem(
+                id = "claude-active",
+                type = ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN,
+                framework = ModelAccountFramework.CLAUDE_CODE,
+                email = "claude@example.test",
+                planType = "max",
+            )
+        val accounts =
+            List(10) { index ->
+                template.copy(
+                    id = "claude-$index",
+                    accountEmail = "user$index@example.test",
+                    isActive = index == 0,
+                )
+            }
+        val linked = mutableStateOf(accounts)
+        val connections = mutableListOf<Pair<ModelAccountProvider, String?>>()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                Column(Modifier.width(288.dp).verticalScroll(rememberScrollState())) {
+                    ModelAccounts(
+                        workspace = "Test workspace",
+                        state = WorkspaceSettingsState(accounts = SettingsRead(linked.value)),
+                        viewportHeight = 800.dp,
+                        activateAccount = {},
+                        connectAccount = { provider, id -> connections.add(provider to id) },
+                    )
+                }
+            }
+        }
+        compose
+            .onNodeWithContentDescription("Connect account · ChatGPT")
+            .assertTextEquals("Connect account")
+            .assertIsEnabled()
+        val claude = compose.onNodeWithContentDescription("Connect account · Claude")
+        val reason = "You’ve reached the 10-account limit."
+        claude
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .assertTextEquals("Connect account", reason)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, reason))
+            .performTouchInput { click(center) }
+        compose.runOnIdle {
+            assertTrue(connections.isEmpty())
+            linked.value = accounts.dropLast(1)
+        }
+        claude
+            .performScrollTo()
+            .assertIsEnabled()
+            .assertTextEquals("Connect account")
+            .assertWidthIsEqualTo(288.dp)
+            .performTouchInput { click(Offset(width - 12.dp.toPx(), centerY)) }
+        compose.runOnIdle { assertEquals(listOf(ModelAccountProvider.Claude to null), connections) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun draggingFromTheTopOfALongModelListMovesTheSheetAndDismissesIt() {
+        val open = mutableStateOf(true)
+        val choices =
+            List(40) { DefaultModelChoice("model-$it", "Model $it", true, emptyList(), null, null) }
+        compose.setContent {
+            OkouTheme(false) {
+                if (open.value) {
+                    ModelPickerSheet(
+                        title = "Model",
+                        choices = choices,
+                        selectedId = null,
+                        effort = null,
+                        fast = false,
+                        select = {},
+                        selectEffort = {},
+                        selectFast = {},
+                        dismiss = { open.value = false },
+                    )
+                }
+            }
+        }
+        val statusBarHeight = with(compose.density) { 24.dp.roundToPx() }
+        compose.runOnIdle {
+            val statusBars = PlatformInsets.Type.statusBars()
+            val insets =
+                PlatformInsets.Builder()
+                    .setInsets(statusBars, Insets.of(0, statusBarHeight, 0, 0))
+                    .setVisible(statusBars, true)
+                    .build()
+            // The modal reads the outer inset in the activity and the content inset in the dialog.
+            compose.activity.window.decorView.dispatchApplyWindowInsets(insets)
+            checkNotNull(ShadowDialog.getLatestDialog().window)
+                .decorView
+                .dispatchApplyWindowInsets(insets)
+        }
+        val firstOption = compose.onNodeWithText("Okou", useUnmergedTree = true)
+        val sheet = compose.onNodeWithTag("model-picker")
+        assertTrue(sheet.getUnclippedBoundsInRoot().top >= 24.dp)
+        firstOption.performTouchInput { down(center) }
+        repeat(2) { firstOption.performTouchInput { moveBy(Offset(0f, 12.dp.toPx())) } }
+        val before = sheet.getUnclippedBoundsInRoot()
+        firstOption.performTouchInput { moveBy(Offset(0f, 12.dp.toPx())) }
+        val after = sheet.getUnclippedBoundsInRoot()
+        assertEquals(12f, (after.top - before.top).value, 1f)
+        assertEquals((before.bottom - before.top).value, (after.bottom - after.top).value, 1f)
+        firstOption.performTouchInput {
+            repeat(16) { moveBy(Offset(0f, 24.dp.toPx())) }
+            up()
+        }
+        sheet.assertDoesNotExist()
+    }
+
+    private val fixedQuotaNowMillis = 1_765_000_000_000L // 2025-12-06T05:46:40Z
+
+    private fun setQuotaAccounts(state: () -> WorkspaceSettingsState) {
+        compose.setContent {
+            OkouTheme(dark = false) {
+                Column(Modifier.width(360.dp)) {
+                    ModelAccounts(
+                        workspace = "Test workspace",
+                        state = state(),
+                        viewportHeight = 800.dp,
+                        activateAccount = {},
+                        nowMillis = { fixedQuotaNowMillis },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun fiveHour(used: Double = 20.0, resetAt: String? = null) =
+        SubscriptionQuotaWindow(
+            usedPercent = used,
+            remainingPercent = 100.0 - used,
+            resetAt = resetAt,
+            windowSeconds = 18_000.0,
+        )
+
+    private fun weekly(used: Double = 40.0, resetAt: String? = null) =
+        SubscriptionQuotaWindow(
+            usedPercent = used,
+            remainingPercent = 100.0 - used,
+            resetAt = resetAt,
+            windowSeconds = 604_800.0,
+        )
+
+    private fun modelWindow(key: String, label: String, used: Double, resetAt: String? = null) =
+        SubscriptionModelWindow(
+            usedPercent = used,
+            remainingPercent = 100.0 - used,
+            resetAt = resetAt,
+            windowSeconds = 604_800.0,
+            key = key,
+            label = label,
+        )
+
+    private fun claudeState(
+        cachedAt: String? = null,
+        fiveHour: SubscriptionQuotaWindow? = fiveHour(),
+        weekly: SubscriptionQuotaWindow? = weekly(),
+        modelWindows: List<SubscriptionModelWindow>? = null,
+    ) =
+        WorkspaceSettingsState(
+            accounts =
+                SettingsRead(
+                    listOf(
+                        accountItem(
+                                id = "claude-active",
+                                type = ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN,
+                                framework = ModelAccountFramework.CLAUDE_CODE,
+                                email = "claude@example.test",
+                                planType = "max",
+                                subscriptionUsage =
+                                    SubscriptionUsage(
+                                        fiveHour = fiveHour,
+                                        weekly = weekly,
+                                        modelWindows = modelWindows,
+                                    ),
+                            )
+                            .copy(subscriptionUsageCachedAt = cachedAt),
+                    ),
+                ),
+        )
+
     private fun modelChoice(
         id: String,
         label: String,
@@ -315,6 +647,7 @@ class ModelProviderIconsTest {
     private fun ScaledColumn(
         widthDp: Int,
         fontScale: Float,
+        horizontalPadding: Dp = 0.dp,
         content: @Composable ColumnScope.() -> Unit,
     ) {
         val window = LocalWindowInfo.current
@@ -329,7 +662,9 @@ class ModelProviderIconsTest {
         ) {
             OkouTheme(dark = false) {
                 Column(
-                    Modifier.width(widthDp.dp).verticalScroll(rememberScrollState()),
+                    Modifier.width(widthDp.dp)
+                        .padding(horizontal = horizontalPadding)
+                        .verticalScroll(rememberScrollState()),
                     content = content,
                 )
             }
@@ -416,6 +751,8 @@ class ModelProviderIconsTest {
         type: ModelAccountType,
         framework: ModelAccountFramework,
         email: String,
+        planType: String? = null,
+        subscriptionUsage: SubscriptionUsage? = null,
     ) =
         ModelAccountSubscription(
             id = id,
@@ -425,6 +762,8 @@ class ModelProviderIconsTest {
             createdAt = "2026-01-01T00:00:00Z",
             updatedAt = "2026-01-01T00:00:00Z",
             accountEmail = email,
+            planType = planType,
+            subscriptionUsage = subscriptionUsage,
             needsReconnect = false,
             lastRefreshErrorCode = null,
         )

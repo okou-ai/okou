@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.chat.isStrictUuid
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -15,8 +16,6 @@ private const val DEFAULT_CONNECTOR_RETURN_HOST = "app.okou.ai"
 private const val NATIVE_AUTHORIZATION_PATH = "/native/connector-authorization"
 private const val CONNECTOR_RETURN_SCHEME = "ai.okou.android"
 private const val CONNECTOR_RETURN_HOST = "connector-authorization"
-private val ATTEMPT_ID_REGEX =
-    Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOption.IGNORE_CASE)
 
 data class ConnectorAuthorizationReturn(val id: Long, val attemptId: String)
 
@@ -118,7 +117,7 @@ private fun extractHttpsAttemptId(uri: android.net.Uri, allowedHttpsHosts: Set<S
     }
     if (params["platform"] != "android") return null
     val attemptId = params["attemptId"] ?: return null
-    return attemptId.takeIf(ATTEMPT_ID_REGEX::matches)?.lowercase(Locale.ROOT)
+    return attemptId.takeIf(::isStrictUuid)?.lowercase(Locale.ROOT)
 }
 
 private fun extractCustomSchemeAttemptId(uri: android.net.Uri): String? {
@@ -127,7 +126,7 @@ private fun extractCustomSchemeAttemptId(uri: android.net.Uri): String? {
     if (segments.size != 1) return null
     val attemptId = segments[0]
     if (uri.encodedPath != "/$attemptId") return null
-    return attemptId.takeIf(ATTEMPT_ID_REGEX::matches)?.lowercase(Locale.ROOT)
+    return attemptId.takeIf(::isStrictUuid)?.lowercase(Locale.ROOT)
 }
 
 internal fun buildConnectorAuthorizationMainIntent(context: Context): Intent =

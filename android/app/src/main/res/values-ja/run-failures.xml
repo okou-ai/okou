@@ -43,7 +43,7 @@
     <string name="run_failure_usage_limit_title">モデルプロバイダーの上限に達しました</string>
     <string name="run_failure_usage_limit_description">使用制限がリセットされた後に続行するか、今すぐ別のモデルに切り替えられます。</string>
     <string name="run_failure_unknown_title">この実行を完了できませんでした</string>
-    <string name="run_failure_unknown_description">詳細は Okou のウェブサイトでこのチャットを開いて確認してください。</string>
+    <string name="run_failure_unknown_description">ここで「続けて」と送ると、Okou に続きを依頼できます。</string>
     <string name="run_failure_guest_memory_oom_killed_title">メモリ不足で実行が中断されました</string>
     <string name="run_failure_guest_memory_oom_killed_description">これまでに生成された内容は引き続き利用できます。</string>
     <string name="run_failure_provider_image_too_large_title">画像が大きすぎます</string>

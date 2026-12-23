@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="markdown_footnote">註腳 %1$d</string>
+    <string name="markdown_footnote_back">返回引用處</string>
+    <string name="markdown_footnote_back_number">返回第 %1$d 處引用</string>
     <string name="conversation_mermaid_unavailable">暫時無法顯示此圖表</string>
     <string name="conversation_mermaid_diagram">Mermaid 圖表</string>
     <string name="conversation_mermaid_open">查看 Mermaid 圖表</string>

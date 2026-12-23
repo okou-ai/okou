@@ -20,6 +20,21 @@ final class ConnectorReceiptTests: XCTestCase {
     }
   }
 
+  nonisolated private static func managedConnector(brand: String, accountID: String?) -> String {
+    let account = accountID.map { #","connectedAccountId":"\#($0)""# } ?? ""
+    return """
+      {"id":"\(FixtureData.customID)","slug":"_\(brand)","displayName":"Managed workspace",
+       "kind":"http","prefixTemplates":["https://\(brand).example.invalid/"],"authMode":"oauth",
+       "oauthConfig":{"providerAdapter":"feishu","clientId":"managed-\(brand)",
+                      "authorizationUrl":"https://\(brand).example.invalid/authorize",
+                      "tokenUrl":"https://\(brand).example.invalid/token","tokenEndpointAuthMethod":"client_secret_post",
+                      "pkceMethod":"none","scopes":[],"authorizationParams":{}},
+       "fields":[],"headerInjections":[],"queryInjections":[],"storageVersion":1,
+       "createdAt":"2026-10-21T00:00:00Z","updatedAt":"2026-10-21T00:00:00Z",
+       "missingRequiredFields":[],"configuredFieldKeys":[],"connected":\(accountID != nil)\(account)}
+      """
+  }
+
   private func verify(brand: String, initiallyConnected: Bool, receiptID: String) async throws {
     let connected = Mutex(initiallyConnected)
     let starts = Mutex(0)
@@ -29,12 +44,8 @@ final class ConnectorReceiptTests: XCTestCase {
       case "/api/custom-connectors", "/api/custom-connectors/\(FixtureData.customID)":
         guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
         let isConnected = connected.withLock { $0 }
-        let identifier = isConnected ? "\"\(FixtureData.accountID)\"" : "null"
-        let connector = """
-          {"id":"\(FixtureData.customID)","slug":"_\(brand)","displayName":"Managed workspace",
-           "authMode":"oauth","oauthConfig":{"providerAdapter":"feishu"},"fields":[],
-           "connected":\(isConnected),"connectedAccountId":\(identifier)}
-          """
+        let connector = Self.managedConnector(
+          brand: brand, accountID: isConnected ? FixtureData.accountID : nil)
         let body = path == "/api/custom-connectors" ? "{\"connectors\":[\(connector)]}" : connector
         return ChatHTTPResponse(body: body)
       case "/api/custom-connectors/\(FixtureData.customID)/oauth2/start"
@@ -46,8 +57,11 @@ final class ConnectorReceiptTests: XCTestCase {
         XCTAssertEqual(body, ["account": intent])
         starts.withLock { $0 += 1 }
         connected.withLock { $0 = true }
+        let connector = Self.managedConnector(brand: brand, accountID: receiptID)
         return ChatHTTPResponse(
-          body: "{\"result\":\"connected\",\"connectionId\":\"\(receiptID)\"}")
+          body: """
+            {"result":"connected","connectionId":"\(receiptID)","connector":\(connector)}
+            """)
       case "/api/chat-threads/\(FixtureData.threadID)/metadata" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: FixtureData.metadata)
       default:
@@ -227,7 +241,7 @@ private final class ProviderAuthorizationFixture: Sendable {
     {
       return completed.withLock { $0 }
         ? ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
-        : ChatHTTPResponse(status: 404, body: "{\"error\":{\"message\":\"Pending\"}}")
+        : ChatHTTPResponse(status: 404, errorCode: "NOT_FOUND", message: "Pending")
     }
     if path == "/api/connector-catalog/\(slug)" {
       return ChatHTTPResponse(body: FixtureData.catalog(grantKind: "auth-code", slug: slug))

@@ -49,7 +49,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
-import java.lang.reflect.Field
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -158,7 +157,6 @@ internal class ArtifactPdfViewerTest {
         launcher: ((PdfExternalLink) -> Boolean)? = null,
         authenticatedWebOpener: AuthenticatedWebOpener? = null,
         dark: (() -> Boolean)? = null,
-        visible: () -> Boolean = { true },
         chrome: @Composable () -> ViewerPageChrome = { ViewerPageChrome() },
     ): FakePdfDocumentHandle {
         val (file, handle) = pdfHandle(name, content, pages)
@@ -169,7 +167,6 @@ internal class ArtifactPdfViewerTest {
             launcher = launcher,
             authenticatedWebOpener = authenticatedWebOpener,
             dark = dark,
-            visible = visible,
             chrome = chrome,
         )
         waitForSurface()
@@ -200,11 +197,6 @@ internal class ArtifactPdfViewerTest {
         clickText("Unlock")
     }
 
-    private fun requirePdfView(): PdfView =
-        checkNotNull(compose.runOnIdle { findPdfView(compose.activity.window.decorView) }) {
-            "Expected PdfView in hierarchy"
-        }
-
     private fun requireLinkListener(): PdfView.LinkClickListener =
         checkNotNull(
             compose.runOnIdle {
@@ -223,16 +215,6 @@ internal class ArtifactPdfViewerTest {
 
     private fun clickExternalLink(listener: PdfView.LinkClickListener, uri: String) =
         assertTrue(compose.runOnIdle { listener.onLinkClicked(ExternalLink(Uri.parse(uri))) })
-
-    @Test
-    fun rendersReadyPdfAndClosesDocumentOnDispose() {
-        val visible = mutableStateOf(true)
-        val handle = openReadyPdf("sample.pdf", visible = { visible.value })
-        assertFalse(handle.closed.get())
-        compose.runOnIdle { visible.value = false }
-        compose.waitForIdle()
-        assertTrue("Expected PdfDocument.close() on dispose", handle.closed.get())
-    }
 
     @Test
     fun passwordProtectedPdfShowsInlineWrongPasswordErrorThenUnlocks() {
@@ -297,19 +279,6 @@ internal class ArtifactPdfViewerTest {
         )
         waitForText("Password-protected PDFs aren’t supported on this device")
         assertNoText("Password required", "Unlock", "Retry")
-    }
-
-    @Test
-    fun corruptPdfShowsOpenFailedWithoutRetryButton() {
-        val file = temporary.tempPdf("corrupt.pdf", "not-a-pdf")
-        showPdf(
-            { localSource(file) },
-            "Corrupt PDF",
-            opener = { _, _ -> throw IOException("Corrupt PDF") },
-            attachDisplay = false,
-        )
-        waitForText("Couldn’t open PDF")
-        assertNoText("Retry")
     }
 
     @Test
@@ -420,6 +389,7 @@ internal class ArtifactPdfViewerTest {
         val (file, handle) = pdfHandle("predictive.pdf")
         val openCalls = AtomicInteger(0)
         val interactive = mutableStateOf(false)
+        val visible = mutableStateOf(true)
         showPdf(
             { localSource(file) },
             "Predictive Back PDF",
@@ -428,6 +398,7 @@ internal class ArtifactPdfViewerTest {
                 handle.document
             },
             interactive = { interactive.value },
+            visible = { visible.value },
         )
 
         compose.waitForIdle()
@@ -443,6 +414,10 @@ internal class ArtifactPdfViewerTest {
         compose.waitForIdle()
         compose.onNodeWithTag("artifact_pdf_surface").assertIsDisplayed()
         assertFalse(handle.closed.get())
+
+        compose.runOnIdle { visible.value = false }
+        compose.waitForIdle()
+        assertTrue("Expected PdfDocument.close() on dispose", handle.closed.get())
     }
 
     @Test
@@ -534,6 +509,7 @@ internal class ArtifactPdfViewerTest {
             preview.value = pdfPreview(item, cachedFile, "k-1")
         }
         waitForText("Couldn’t open PDF")
+        assertNoText("Retry")
 
         failOpen = false
         compose.runOnIdle { preview.value = pdfPreview(item, cachedFile, "k-1") }
@@ -648,7 +624,7 @@ internal class ArtifactPdfViewerTest {
         val handle = openReadyPdf("themed.pdf", dark = { darkMode.value })
 
         fun resolvedColors(): Pair<Int, Int> {
-            val view = requirePdfView()
+            val view = compose.requirePdfView()
             val bg = view.fastScrollPageIndicatorBackgroundDrawable as GradientDrawable
             assertNotNull(bg.color)
             assertFalse(bg.canApplyTheme())
@@ -670,7 +646,7 @@ internal class ArtifactPdfViewerTest {
     @Test
     fun largePdfDisablesPdfViewSavedStateAndStaysWithinActivityBudget() {
         val _ = openReadyPdf("large.pdf", pages = 2_500)
-        val pdfView = requirePdfView()
+        val pdfView = compose.requirePdfView()
         assertFalse(pdfView.isSaveEnabled)
         assertFalse(pdfView.isSaveFromParentEnabled)
 
@@ -753,12 +729,6 @@ internal class ArtifactPdfViewerTest {
         compose.waitForIdle()
         card.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
     }
-
-    private fun readField(target: Any, match: (Field) -> Boolean): Any? =
-        target.javaClass.declaredFields
-            .firstOrNull(match)
-            ?.apply { isAccessible = true }
-            ?.get(target)
 
     private fun readFastScrollTextColor(view: PdfView): Int? {
         val scroller = view.fastScroller ?: return null

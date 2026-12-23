@@ -1,0 +1,107 @@
+:root {
+  color-scheme: light dark;
+  font:
+    13px/1.5 system-ui,
+    sans-serif;
+  color: light-dark(#1f2328, #f1f3f5);
+  background: light-dark(#f9fafb, #1c1d20);
+  --faint: light-dark(#60666e, #b3b7be);
+  --line: light-dark(#dfe1e5, #414246);
+  --green: light-dark(#006647, #6ad9b6);
+}
+body {
+  margin: 0;
+  padding: 18px 16px;
+  overflow-wrap: anywhere;
+}
+header,
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+header {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 17px;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+}
+h2 {
+  font-size: 14px;
+  margin: 22px 0 8px;
+}
+h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+p {
+  white-space: pre-line;
+  color: var(--faint);
+  margin: 6px 0 12px;
+}
+#status {
+  margin-left: auto;
+  color: var(--faint);
+  font-weight: 500;
+}
+#status.online {
+  color: var(--green);
+}
+#status::before {
+  content: "●";
+  font-size: 10px;
+  margin-right: 5px;
+}
+#profile,
+footer p {
+  font-size: 12px;
+  color: var(--faint);
+}
+#message:empty {
+  display: none;
+}
+#message,
+.danger {
+  color: light-dark(#b92428, #ff9292);
+}
+article {
+  padding: 14px;
+  border: 1px solid var(--line);
+  background: light-dark(white, #26282c);
+  border-radius: 13px;
+  margin-bottom: 10px;
+}
+button {
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--line);
+  padding: 7px 11px;
+  border-radius: 9px;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+}
+button:hover {
+  background: light-dark(#f1f3f6, #393c41);
+}
+.row {
+  flex-wrap: wrap;
+  gap: 7px;
+}
+footer {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+#stop {
+  width: 100%;
+}

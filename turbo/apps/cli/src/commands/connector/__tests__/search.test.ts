@@ -224,7 +224,7 @@ describe("okou connector search command", () => {
     it("reports the exact reconnect-required Run account", async () => {
       const target = { kind: "builtin", connectorSlug: "github" } as const;
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       writeRunConnectorAccountContext(contextPath, [
         { ...target, connectionId: RUN_CONNECTION_ID },
       ]);
@@ -284,7 +284,7 @@ describe("okou connector search command", () => {
       "metadata-unavailable",
     ] as const)("preserves the %s run state in JSON", async (state) => {
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       if (state === "not-admitted") {
         writeRunConnectorAccountContext(contextPath, []);
       } else if (state === "context-unavailable") {
@@ -321,7 +321,7 @@ describe("okou connector search command", () => {
 
     it("preserves the callback URL and task inside the JSON action", async () => {
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
       writeRunConnectorAccountContext(contextPath, []);
 
@@ -580,7 +580,7 @@ describe("okou connector search command", () => {
             : "/connectors";
           vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
           vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-          vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+          vi.stubEnv("OKOU_TOKEN", capturedRunToken());
           writeRunConnectorAccountContext(contextPath, [
             { ...target, connectionId: RUN_CONNECTION_ID },
           ]);
@@ -668,7 +668,7 @@ describe("okou connector search command", () => {
   describe("run account column", () => {
     it("renders the exact reconnect-required run account independently of saved-account directory membership", async () => {
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       writeRunConnectorAccountContext(contextPath, [
         {
           kind: "builtin",
@@ -713,7 +713,7 @@ describe("okou connector search command", () => {
     it("matches a custom run account by custom connector ID", async () => {
       const definition = customConnector({});
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       writeRunConnectorAccountContext(contextPath, [
         {
           kind: "custom",
@@ -753,7 +753,7 @@ describe("okou connector search command", () => {
 
     it("reports Run availability separately from skill downloads", async () => {
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       writeRunConnectorAccountContext(contextPath, [
         {
           kind: "builtin",
@@ -825,7 +825,7 @@ describe("okou connector search command", () => {
 
     it("retains a deleted exact ID and fails closed for missing legacy context", async () => {
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       writeRunConnectorAccountContext(contextPath, [
         {
           kind: "builtin",
@@ -865,7 +865,7 @@ describe("okou connector search command", () => {
   describe("connection guidance", () => {
     beforeEach(() => {
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
       writeRunConnectorAccountContext(contextPath, []);
       server.use(

@@ -210,9 +210,9 @@ fun WorkspaceFeedbackHost(
 }
 
 /**
- * Material's snackbar, themed as iOS `ChatFeedbackSurface`: an opaque page-colored card at the card
- * radius (20), flat, its hairline alone separating it from the page; a 16 dp muted glyph centred on
- * the first line, one 15 sp medium line, an optional semibold ink action and a 16 dp ✕ in 48 dp
+ * Material's snackbar, themed as iOS `ChatFeedbackSurface`: an opaque card in the floating
+ * controls' fill at the card radius (20), flat and with no line; a 16 dp muted glyph centred on the
+ * first line, one 15 sp medium line, an optional semibold ink action and a 16 dp ✕ in 48 dp
  * targets. 12 dp leading; 2 dp trailing where a control takes the edge for its own target, else 12;
  * at least 48 dp tall.
  */
@@ -234,7 +234,6 @@ private fun FeedbackSurface(
         shape = RoundedCornerShape(OkouRadius.card),
         color = OkouFloatingControlDefaults.containerColor,
         contentColor = colors.onSurface,
-        border = OkouFloatingControlDefaults.edge,
     ) {
         FeedbackLayout(
             modifier =

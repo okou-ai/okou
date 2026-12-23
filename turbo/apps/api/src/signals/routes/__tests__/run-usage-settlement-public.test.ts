@@ -7,7 +7,7 @@ import { usageMembersContract } from "@okouai/api-contracts/contracts/usage";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
 import {
   runWebhookContract,
-  type webhookUsageEventContract,
+  type WebhookUsageBatch,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -17,7 +17,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { usageMembersRoutes } from "../usage-members";
@@ -85,12 +84,7 @@ function usage(scene: Scene, chatEventId = scene.run.runId) {
   );
 }
 
-function report(
-  scene: Scene,
-  events: import("zod").infer<
-    typeof webhookUsageEventContract.send.body
-  >["events"],
-) {
+function report(scene: Scene, events: WebhookUsageBatch["events"]) {
   return accept(
     setupApp({ context, routes: webhooksAgentHealthUsageRoutes })(
       runWebhookContract,
@@ -156,7 +150,6 @@ test(
     expect(ended.body).toStrictEqual({ success: true, status: "completed" });
     expect(first.body).toStrictEqual({ success: true });
     expect(second.body).toStrictEqual({ success: true });
-    await flushWaitUntilForTest();
     const beforeReplay = await usage(scene);
     expect(beforeReplay.body.runs).toStrictEqual([
       {
@@ -204,7 +197,6 @@ test(
     await expect(complete(reported)).resolves.toMatchObject({
       body: { success: true, status: "completed" },
     });
-    await flushWaitUntilForTest();
 
     const quiet = await launchUsageRun(
       reported.owner,
@@ -214,7 +206,6 @@ test(
     await expect(complete(quiet)).resolves.toMatchObject({
       body: { success: true, status: "completed" },
     });
-    await flushWaitUntilForTest();
 
     const [settled, noUsage, wrongChat] = await Promise.all([
       usage(reported),
@@ -254,7 +245,6 @@ test(
       3,
     );
     await runs.requestCancelRun(scene.actor, scene.run.runId, [200]);
-    await flushWaitUntilForTest();
     expect((await runs.readBillingStatus(scene.actor)).credits).toBe(
       before - 3,
     );
@@ -264,7 +254,6 @@ test(
       scene.headers,
       [200],
     );
-    await flushWaitUntilForTest();
     expect((await runs.readBillingStatus(scene.actor)).credits).toBe(
       before - 3,
     );
@@ -293,7 +282,6 @@ test(
     await expect(complete(scene)).resolves.toMatchObject({
       body: { success: true, status: "completed" },
     });
-    await flushWaitUntilForTest();
 
     const usageRecordApi = setupApp({ context, routes: usageRecordRoutes })(
       usageRecordContract,

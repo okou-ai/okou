@@ -51,7 +51,8 @@ class MarkdownParseHooks(
     val classifyAction: ((destination: String, inTable: Boolean) -> Any?)? = null,
     val standaloneParagraphAction: ((destination: String) -> Any?)? = null,
     val resolveInlineImage: ((String) -> String?)? = null,
-    val optionsAction: ((json: String, index: Int) -> Any?)? = null,
+    val linkLabelsOnly: Boolean = false,
+    val optionsFence: ((json: String, index: Int) -> MarkdownContent?)? = null,
 ) {
     internal val hasActions: Boolean
         get() = classifyAction != null || standaloneParagraphAction != null
@@ -63,8 +64,25 @@ class MarkdownCopyHooks(
     val formatTarget: (source: String, outer: String?) -> String? = { _, _ -> null },
 )
 
-private class MarkdownCopyTracker(val hooks: MarkdownCopyHooks) {
+private class MarkdownCopyTracker(val hooks: MarkdownCopyHooks, val htmlPreview: Boolean) {
     var lastContentEnd: Int = 0
+    val markers = mutableListOf<Pair<Int, String>>()
+
+    fun finish(text: String): String {
+        // Remove block spacing while retaining explicit line breaks and empty table cells.
+        val end = maxOf(text.indexOfLast { it != '\n' } + 1, lastContentEnd)
+        if (markers.isEmpty()) return text.substring(0, end)
+        return buildString {
+            var offset = 0
+            for ((start, marker) in markers) {
+                if (start >= end) break
+                append(text, offset, start)
+                append(marker)
+                offset = start
+            }
+            append(text, offset, end)
+        }
+    }
 }
 
 // Keep actions bound to the visible parse while a newer streamed layout is being prepared.
@@ -287,10 +305,13 @@ data class MarkdownCell(
     val alignment: TextAlign,
 )
 
+data class MarkdownFootnote(val label: String, val references: Int)
+
 data class MarkdownListItem(
     val marker: String,
     val blocks: List<MarkdownBlock>,
     val taskChecked: Boolean? = null,
+    val footnote: MarkdownFootnote? = null,
 ) {
     val startsWithCard = blocks.firstOrNull()?.startsWithCard == true
     val endsWithCard = blocks.lastOrNull()?.endsWithCard == true
@@ -403,20 +424,26 @@ private fun MarkdownBlock.indexedImages(
         content.images.asSequence().map { "$key/${it.ordinal}" to it }
     }
 
-private fun MarkdownBlock.indexedContents(path: String): Sequence<Pair<String, MarkdownContent>> =
+private fun MarkdownBlock.indexedContents(
+    path: String,
+    forFind: Boolean = false,
+): Sequence<Pair<String, MarkdownContent>> =
     when (this) {
         is MarkdownBlock.Paragraph -> sequenceOf(path to content)
         is MarkdownBlock.Math -> sequenceOf(path to MarkdownContent(AnnotatedString(formula.raw)))
-        is MarkdownBlock.Code,
+        is MarkdownBlock.Code ->
+            if (forFind && htmlPreview)
+                sequenceOf(path to MarkdownContent(AnnotatedString(findText())))
+            else emptySequence()
         is MarkdownBlock.Divider -> emptySequence()
         is MarkdownBlock.Quote ->
             blocks.asSequence().flatMapIndexed { index, block ->
-                block.indexedContents("$path/$index")
+                block.indexedContents("$path/$index", forFind)
             }
         is MarkdownBlock.ListItems ->
             items.asSequence().flatMapIndexed { itemIndex, item ->
                 item.blocks.asSequence().flatMapIndexed { blockIndex, child ->
-                    child.indexedContents("$path/$itemIndex/$blockIndex")
+                    child.indexedContents("$path/$itemIndex/$blockIndex", forFind)
                 }
             }
         is MarkdownBlock.Table ->
@@ -427,6 +454,12 @@ private fun MarkdownBlock.indexedContents(path: String): Sequence<Pair<String, M
                     }
                 }
             } else emptySequence()
+    }
+
+/** Checks the actions that survived Markdown parsing, including those in lists and quotes. */
+fun List<MarkdownBlock>.hasAction(predicate: (MarkdownInsert.Action) -> Boolean): Boolean =
+    any { block ->
+        block.indexedContents("").any { (_, content) -> content.actions.any(predicate) }
     }
 
 fun List<MarkdownBlock>.hasRenderedLinkFocusKey(
@@ -459,7 +492,12 @@ fun MarkdownBlock.cardInserts(): Sequence<MarkdownInsert.Card> =
 private fun MarkdownBlock.findText(): String =
     when (this) {
         is MarkdownBlock.Paragraph -> content.visibleFindSlice()
-        is MarkdownBlock.Code -> source.text
+        is MarkdownBlock.Code ->
+            when {
+                !htmlPreview -> source.text
+                !source.closed -> ""
+                else -> htmlPreviewText(source.text) ?: source.text
+            }
         is MarkdownBlock.Math -> formula.raw
         is MarkdownBlock.Divider -> ""
         is MarkdownBlock.Quote -> blocks.joinToString(" ") { it.findText() }
@@ -478,7 +516,7 @@ fun List<MarkdownBlock>.markdownFindPassages(
         listOf(MarkdownFindPassage(index, block.findText()))
     } else {
         block
-            .indexedContents("$index")
+            .indexedContents("$index", forFind = true)
             .flatMap { (path, content) -> content.findPassages(index, path, imageNames) }
             .toList()
     }
@@ -519,8 +557,8 @@ fun parseSearchMarkdown(source: String): Node =
 fun workspaceSearchMarkdownExcerpt(
     source: String,
     ranges: List<IntRange>,
+    document: Node = parseSearchMarkdown(source),
 ): SearchMessageExcerpt {
-    val document = parseSearchMarkdown(source)
     val orderedRanges = ranges.sortedBy { it.last }
     val first = orderedRanges.firstOrNull()
     val initial = first?.let { document.searchExcerptAt(source, orderedRanges, it) }
@@ -556,22 +594,44 @@ private fun Node.searchExcerptAt(
     return block.searchExcerpt(source, ranges, escapes).takeIf { it.text.isNotBlank() }
 }
 
-fun Node.workspaceSearchReadingBlock(range: IntRange): Pair<String, Node>? =
-    children().containingMatch(range)?.let { (index, node) ->
+fun Node.workspaceSearchReadingBlock(range: IntRange): Pair<String, Node>? {
+    // A quote, list or outer note still spans a definition moved to the end of the document.
+    // Prefer the innermost matching definition, independent of reference order.
+    val notes = lastChild
+    if (notes is MarkdownFootnoteList) {
+        val item =
+            notes
+                .children()
+                .withIndex()
+                .filter { it.value.containsMatch(range) }
+                .maxByOrNull { it.value.sourceSpans.first().inputIndex }
+        if (item != null) {
+            val path = (children().count() - 1).toString()
+            return item.matchedListItem(path, range) ?: (path to notes)
+        }
+    }
+    return children().containingMatch(range)?.let { (index, node) ->
         node.matchedReadingBlock(index.toString(), range)
     }
+}
 
 fun Sequence<Node>.containingMatch(
     range: IntRange,
     escapes: List<Int> = emptyList(),
-): IndexedValue<Node>? =
-    withIndex().firstOrNull { (_, node) ->
-        val spans = node.sourceSpans
-        val first = spans.firstOrNull() ?: return@firstOrNull false
-        val last = spans.last()
-        range.first >= escapes.originalMarkdownIndex(first.inputIndex) &&
-            range.last < escapes.originalMarkdownIndex(last.inputIndex + last.length)
-    }
+): IndexedValue<Node>? = withIndex().firstOrNull { (_, node) -> node.containsMatch(range, escapes) }
+
+private fun Node.containsMatch(range: IntRange, escapes: List<Int> = emptyList()): Boolean {
+    val spans = sourceSpans
+    val first = spans.firstOrNull() ?: return false
+    val last = spans.last()
+    return range.first >= escapes.originalMarkdownIndex(first.inputIndex) &&
+        range.last < escapes.originalMarkdownIndex(last.inputIndex + last.length)
+}
+
+private fun IndexedValue<Node>.matchedListItem(path: String, range: IntRange): Pair<String, Node>? {
+    val (blockIndex, block) = value.listItemContentBlocks().containingMatch(range) ?: return null
+    return block.matchedReadingBlock("$path/$index/$blockIndex", range)
+}
 
 private fun Node.matchedReadingBlock(path: String, range: IntRange): Pair<String, Node> {
     when (this) {
@@ -579,12 +639,8 @@ private fun Node.matchedReadingBlock(path: String, range: IntRange): Pair<String
             val (blockIndex, block) = children().containingMatch(range) ?: return path to this
             return block.matchedReadingBlock("$path/$blockIndex", range)
         }
-        is ListBlock -> {
-            val (itemIndex, item) = children().containingMatch(range) ?: return path to this
-            val (blockIndex, block) =
-                item.listItemContentBlocks().containingMatch(range) ?: return path to this
-            return block.matchedReadingBlock("$path/$itemIndex/$blockIndex", range)
-        }
+        is ListBlock ->
+            return children().containingMatch(range)?.matchedListItem(path, range) ?: (path to this)
         is TableBlock -> {
             val (rowIndex, row) = markdownRows().containingMatch(range) ?: return path to this
             val (cellIndex, cell) =
@@ -594,6 +650,14 @@ private fun Node.matchedReadingBlock(path: String, range: IntRange): Pair<String
         else -> return path to this
     }
 }
+
+// Only direct children of the reply count toward an Options receipt's occurrence index.
+fun FencedCodeBlock.isOptionsFence() = parent is Document && info?.trim() == "okou-options"
+
+// While streaming, the open fence occupies a placeholder. An interrupted fence shows code.
+private fun FencedCodeBlock.isHtmlPreview(streaming: Boolean) =
+    info?.trim() == "html-preview" &&
+        if (closingFenceLength == null) streaming else literal.isNotBlank()
 
 fun markdownBlocks(
     source: String,
@@ -642,28 +706,17 @@ fun markdownBlocks(
         else if (hasImageSyntax) document.inlineImageArtifacts(parseHooks).toMutableSet()
         else mutableSetOf()
     var optionsIndex = 0
-    val optionsAction = parseHooks?.optionsAction
+    val optionsFence = parseHooks?.optionsFence
     return document
         .children()
         .mapNotNull {
-            // Only top-level fences in an assistant reply can become interactive.
-            if (
-                optionsAction != null && it is FencedCodeBlock && it.info?.trim() == "okou-options"
-            ) {
+            if (optionsFence != null && it is FencedCodeBlock && it.isOptionsFence()) {
                 if (it.closingFenceLength == null) {
                     if (requireUrlTerminator) return@mapNotNull null
                 } else {
-                    val action = optionsAction(it.literal, optionsIndex++)
-                    if (action != null) {
-                        return@mapNotNull MarkdownBlock.Paragraph(
-                            MarkdownContent(
-                                AnnotatedString(it.literal),
-                                actions =
-                                    listOf(MarkdownInsert.Action(0, it.literal.length, action)),
-                            ),
-                            heading = 0,
-                        )
-                    }
+                    val content = optionsFence(it.literal, optionsIndex++)
+                    if (content != null)
+                        return@mapNotNull MarkdownBlock.Paragraph(content, heading = 0)
                 }
             }
             it.markdownBlock(
@@ -701,14 +754,7 @@ private fun Node.markdownBlock(
             }
             return MarkdownBlock.Math(MathFormula(fallback, source), fenced = true)
         }
-        // An open fence is a placeholder only in the transient assistant message.
-        if (
-            this is FencedCodeBlock &&
-                htmlPreview &&
-                info?.trim() == "html-preview" &&
-                (closingFenceLength != null || requireUrlTerminator) &&
-                (literal.isNotBlank() || closingFenceLength == null)
-        ) {
+        if (this is FencedCodeBlock && htmlPreview && isHtmlPreview(requireUrlTerminator)) {
             val source =
                 reply.lineEndings?.let { conversationCodeSource(it.value) }
                     ?: ConversationCodeSource(
@@ -792,6 +838,10 @@ private fun Node.markdownBlock(
                                 }
                                 .toList(),
                             taskChecked = taskChecked,
+                            footnote =
+                                (item as? MarkdownFootnoteItem)?.let {
+                                    MarkdownFootnote(it.label, it.references)
+                                },
                         )
                     }
                     .toList(),
@@ -926,19 +976,20 @@ fun Node.markdownForCopy(
     copyHooks: MarkdownCopyHooks,
     timeFormat: MarkdownTimeFormat? = null,
     parseHooks: MarkdownParseHooks? = null,
+    streaming: Boolean = false,
+    htmlPreview: Boolean = false,
 ): String {
-    val tracker = MarkdownCopyTracker(copyHooks)
+    val tracker = MarkdownCopyTracker(copyHooks, htmlPreview)
     val text =
         renderMarkdownNode(
                 this,
                 copyTracker = tracker,
+                requireUrlTerminator = streaming,
                 parseHooks = parseHooks,
                 timeFormat = timeFormat,
             )
             .text
-    // Remove block spacing while retaining explicit line breaks and empty table cells.
-    val end = maxOf(text.indexOfLast { it != '\n' } + 1, tracker.lastContentEnd)
-    return text.substring(0, end)
+    return tracker.finish(text)
 }
 
 private val templateVariablePattern = Regex("\\{\\{([^{}\\r\\n]+)\\}\\}")
@@ -966,6 +1017,7 @@ private fun renderMarkdownNode(
         object : AbstractVisitor() {
             private val listNumbers = mutableMapOf<OrderedList, Int>()
             private var copiedImages = 0
+            private var optionsIndex = 0
             private var linkDepth = 0
             private var imageFallbackDepth = 0
             private val timeFormatter = timeFormat?.let { format ->
@@ -1057,6 +1109,20 @@ private fun renderMarkdownNode(
             override fun visit(node: org.commonmark.node.CustomNode) {
                 when (node) {
                     is BareConversationLink -> visitBareLink(node)
+                    is MarkdownFootnoteReference -> {
+                        val start = length
+                        pushStyle(SafeHtmlKind.Superscript.spanStyle())
+                        append(node.marker)
+                        pop()
+                        if (interactiveLinks) {
+                            addStringAnnotation(
+                                MarkdownFootnoteAnnotation,
+                                footnoteKey(node.label, node.occurrence),
+                                start,
+                                length,
+                            )
+                        }
+                    }
                     is MarkdownMathInline ->
                         appendMath(
                             node.formula,
@@ -1070,7 +1136,12 @@ private fun renderMarkdownNode(
                     is MarkdownTimeNode -> {
                         val formatted =
                             node.epochMillis?.let { timeFormatter?.value?.formatMarkdownTime(it) }
-                        if (formatted == null) visitChildren(node) else append(formatted)
+                        if (formatted == null) visitChildren(node)
+                        else {
+                            append(formatted)
+                            // Localizing a timestamp replaces its label, not the reference targets.
+                            node.footnoteReferences().forEach { it.accept(this) }
+                        }
                     }
                     is Strikethrough -> {
                         pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough))
@@ -1171,7 +1242,30 @@ private fun renderMarkdownNode(
             }
 
             override fun visit(node: FencedCodeBlock) {
-                code(node.literal)
+                if (copyTracker?.htmlPreview == true && node.isHtmlPreview(requireUrlTerminator)) {
+                    if (node.closingFenceLength == null) return
+                    htmlPreviewText(node.literal)?.let {
+                        return copyCardText(it)
+                    }
+                }
+                val optionsFence = parseHooks?.optionsFence
+                if (copyTracker == null || optionsFence == null || !node.isOptionsFence()) {
+                    return code(node.literal)
+                }
+                if (node.closingFenceLength == null) {
+                    if (!requireUrlTerminator) code(node.literal)
+                    return
+                }
+                val content =
+                    optionsFence(node.literal, optionsIndex++) ?: return code(node.literal)
+                copyCardText(content.text.text)
+            }
+
+            private fun copyCardText(text: String) {
+                if (text.isNotEmpty()) {
+                    append(text)
+                    append("\n\n")
+                }
             }
 
             override fun visit(node: IndentedCodeBlock) {
@@ -1191,6 +1285,10 @@ private fun renderMarkdownNode(
             }
 
             override fun visit(node: Link) {
+                if (parseHooks?.linkLabelsOnly == true) {
+                    visitChildren(node)
+                    return
+                }
                 val start = length
                 val imageCount = images?.size ?: 0
                 val copyCount = copiedImages
@@ -1316,6 +1414,10 @@ private fun renderMarkdownNode(
             }
 
             override fun visit(node: Image) {
+                if (parseHooks?.linkLabelsOnly == true) {
+                    visitChildren(node)
+                    return
+                }
                 val outer =
                     generateSequence(node.parent) { it.parent }
                         .filterIsInstance<Link>()
@@ -1419,29 +1521,37 @@ private fun renderMarkdownNode(
                 }
             }
 
-            override fun visit(node: BlockQuote) {
-                append("│ ")
+            // Reserve outer markers first. Only keep them if the children produced text.
+            private fun visitContainer(node: Node, marker: String) {
+                val start = length
+                if (copyTracker == null) append(marker)
+                else copyTracker.markers.add(start to marker)
                 visitChildren(node)
+                if (copyTracker != null && length == start) {
+                    copyTracker.markers.removeAt(copyTracker.markers.lastIndex)
+                }
             }
+
+            override fun visit(node: BlockQuote) = visitContainer(node, "│ ")
 
             override fun visit(node: ThematicBreak) {
                 append("────────\n")
             }
 
             override fun visit(node: ListItem) {
-                val parent = node.parent
+                val number =
+                    (node.parent as? OrderedList)?.let { parent ->
+                        val current = listNumbers[parent] ?: checkNotNull(parent.markerStartNumber)
+                        listNumbers[parent] = current + 1
+                        current
+                    }
                 val taskChecked = node.taskListCheckedState()
-                if (parent is OrderedList) {
-                    val number = listNumbers[parent] ?: checkNotNull(parent.markerStartNumber)
-                    listNumbers[parent] = number + 1
-                    append("$number. ")
+                val marker = buildString {
+                    if (number != null) append("$number. ")
                     if (taskChecked != null) append(if (taskChecked) "[x] " else "[ ] ")
-                } else if (taskChecked != null) {
-                    append(if (taskChecked) "[x] " else "[ ] ")
-                } else {
-                    append("• ")
+                    else if (number == null) append("• ")
                 }
-                visitChildren(node)
+                visitContainer(node, marker)
             }
         },
     )

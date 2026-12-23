@@ -1,9 +1,12 @@
 package ai.okou.android.chat
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 
 const val ChatPayloadMaxJsonDepth = 10
 
@@ -32,6 +35,15 @@ fun parseStrictJsonObject(json: String, maxDepth: Int = ChatPayloadMaxJsonDepth)
         Json.parseToJsonElement(json) as? JsonObject
     } catch (_: IllegalArgumentException) {
         null
+    }
+}
+
+fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
+
+fun JsonElement?.messageParts(): JsonArray? {
+    val document = this as? JsonObject ?: return null
+    return (document["parts"] as? JsonArray)?.takeIf {
+        (document["version"] as? JsonPrimitive)?.intOrNull == 1
     }
 }
 

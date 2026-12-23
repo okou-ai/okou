@@ -13,7 +13,8 @@
     <string name="settings_tool_image_generation">Image generation</string>
     <string name="settings_tool_image_model">Image generation model</string>
     <string name="settings_tools_unavailable">Tools are temporarily unavailable.</string>
-    <string name="settings_tool_save_failed">Couldn’t confirm this change.</string>
+    <string name="settings_tool_save_failed">Couldn’t save this change.</string>
+    <string name="settings_tool_save_unconfirmed">Couldn’t confirm this change.</string>
     <string name="settings_tool_image_save_failed">Couldn’t confirm the image generation model change.</string>
     <string name="settings_preferences_save_failed">Couldn’t confirm the settings changes.</string>
     <string name="settings_appearance_sync_failed">Couldn’t sync appearance. Applied it to this device.</string>
@@ -25,18 +26,13 @@
     <string name="settings_email_refresh_failed">Couldn’t refresh. Showing the last loaded subscription.</string>
     <string name="settings_email_refreshing">Updating email subscription</string>
     <string name="settings_email_save_failed">Couldn’t confirm the email subscription change.</string>
-    <string name="settings_preferences">Preferences</string>
     <string name="settings_account_security" tools:ignore="UnusedResources">Account and security</string>
-    <string name="settings_account_email" tools:ignore="UnusedResources">Email</string>
-    <string name="settings_account_web" tools:ignore="UnusedResources">Manage account on web</string>
     <string name="settings_model_accounts" tools:ignore="UnusedResources">Subscriptions</string>
     <string name="settings_accounts_scope">Choose the subscription accounts you use in “%1$s”.</string>
     <string name="settings_accounts_scope_empty">Subscriptions in “%1$s”</string>
     <string name="settings_account_provider_chatgpt" translatable="false">ChatGPT</string>
     <string name="settings_account_provider_claude" translatable="false">Claude</string>
     <string name="settings_account_provider_google_ai" translatable="false">Google AI</string>
-    <string name="settings_model_provider_codex" translatable="false">ChatGPT / Codex</string>
-    <string name="settings_model_provider_claude" translatable="false">Claude Code</string>
     <string name="settings_accounts_update_failed">Couldn’t refresh subscriptions. Showing the last loaded accounts.</string>
     <string name="settings_accounts_empty">No subscriptions connected</string>
     <string name="settings_accounts_empty_help">Connect a subscription to view its usage and choose an account.</string>
@@ -83,11 +79,10 @@
     <string name="settings_weekly_quota">Weekly limit</string>
     <string name="settings_model_weekly_quota">%1$s weekly limit</string>
     <string name="settings_quota_unavailable">Usage unavailable</string>
-    <string name="settings_quota_resets">Resets %1$s</string>
-    <string name="settings_quota_resets_in">Resets in %1$s</string>
-    <string name="settings_quota_resets_soon">Resets soon</string>
     <string name="settings_quota_remaining">%1$s remaining</string>
-    <string name="settings_quota_limit_reached">Limit reached</string>
+    <string name="settings_quota_updated_today">Updated today at %1$s</string>
+    <string name="settings_quota_updated">Updated %1$s at %2$s</string>
+    <string name="settings_quota_resets">Resets %1$s</string>
     <string name="settings_provider_credit_balance">%1$s credits</string>
     <string name="settings_credits_unlimited">Unlimited</string>
     <string name="settings_credits_unavailable_value">Unavailable</string>
@@ -131,28 +126,18 @@
     <string name="settings_credit_member_summary">Purchased %1$s · Bonus %2$s</string>
     <string name="settings_credit_member_empty">No active usage pack credits</string>
     <string name="settings_credit_member_additions_count">Credit additions (%1$d)</string>
-    <string name="settings_credit_additions_expanded">Expanded</string>
-    <string name="settings_credit_additions_collapsed">Collapsed</string>
-    <string name="settings_credit_usage">Credit usage</string>
     <string name="settings_credit_usage_scope">Credit usage in “%1$s”</string>
     <string name="settings_refreshing_credit_usage">Refreshing credit usage</string>
     <string name="settings_credit_usage_refresh_failed">Couldn’t refresh credit usage. Showing the last loaded usage.</string>
     <string name="settings_credit_usage_tab_mine">My usage</string>
     <string name="settings_credit_usage_tab_team">Team usage</string>
-    <string name="settings_credit_usage_total">Total credits</string>
     <string name="settings_credit_usage_kind_model">Models</string>
     <string name="settings_credit_usage_kind_image">Images</string>
     <string name="settings_credit_usage_kind_video">Videos</string>
     <string name="settings_credit_usage_kind_connector">Connectors</string>
     <string name="settings_credit_usage_kind_other">Other</string>
-    <string name="settings_credit_usage_provider_avatar">Avatar</string>
-    <string name="settings_credit_usage_provider_data_search">Data Search</string>
-    <string name="settings_credit_usage_provider_image_recognition">Image Recognition</string>
-    <string name="settings_credit_usage_provider_translation">Translation</string>
-    <string name="settings_credit_usage_provider_unspecified">Usage</string>
     <string name="settings_credit_usage_untitled">(untitled)</string>
     <string name="settings_credit_usage_unavailable_thread">Unavailable thread</string>
-    <string name="settings_credit_usage_load_more_failed">Couldn’t load more</string>
     <string name="settings_credit_usage_loading_more">Loading more usage</string>
     <string name="settings_credit_usage_open_chat">Open chat</string>
     <string name="settings_credit_usage_empty_billing_period_title">No usage in this billing period.</string>
@@ -268,7 +253,7 @@
     <string name="settings_feature_switches_reset_body">Clear your overrides and shared workspace overrides in %1$s. Server defaults will apply. This may hide Developer options.</string>
     <string name="settings_feature_switches_debug_off_title">Turn off Developer options?</string>
     <string name="settings_feature_switches_debug_off">Turn off</string>
-    <string name="settings_feature_switches_debug_off_body">This closes Developer options and hides its entry. You can turn the _debug switch back on in Web Lab where available.</string>
+    <string name="settings_feature_switches_debug_off_body">Developer options will disappear from Settings. You can’t turn them back on in the app.</string>
     <string name="settings_feature_switches_empty">No matching feature switches</string>
     <string name="settings_feature_switches_refreshing">Refreshing feature switches</string>
     <string name="settings_feature_switches_save_failed">Couldn’t confirm the feature switch changes.</string>
@@ -323,6 +308,12 @@
     <string name="palette_golden_hour">Golden hour</string>
     <string name="preference_color_theme">Color theme</string>
     <string name="preference_language">Language</string>
+    <string name="settings_preferences">Preferences</string>
+    <string name="settings_model_provider_codex" translatable="false">ChatGPT / Codex</string>
+    <string name="settings_model_provider_claude" translatable="false">Claude Code</string>
+    <string name="settings_quota_resets_in">Resets in %1$s</string>
+    <string name="settings_quota_resets_soon">Resets soon</string>
+    <string name="settings_quota_limit_reached">Limit reached</string>
     <string name="settings_model_row">Model</string>
     <string name="settings_model_list">Chat models</string>
     <string name="settings_model_speed">Speed</string>

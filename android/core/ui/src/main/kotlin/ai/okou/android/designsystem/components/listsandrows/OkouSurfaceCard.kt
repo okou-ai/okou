@@ -11,7 +11,6 @@ import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -23,11 +22,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,15 +53,15 @@ import androidx.compose.ui.unit.dp
 val OkouSurfaceCardShape: Shape = RoundedCornerShape(OkouRadius.card)
 
 /**
- * Material 3 `OutlinedCard` colours themed as iOS `OkouSurfaceStyle`: the `card` fill, kept when
+ * Material 3 `Card` colours themed as iOS `OkouSurfaceStyle`: `cardFill` with no edge, kept when
  * the card is disabled (its content dims instead), or the neutral selected fill in a two-pane list.
  */
 @Composable
 fun okouSurfaceCardColors(selected: Boolean = false): CardColors {
     val container =
         if (selected) MaterialTheme.colorScheme.secondaryContainer
-        else LocalOkouColors.current.tokens.card
-    return CardDefaults.outlinedCardColors(
+        else LocalOkouColors.current.cardFill
+    return CardDefaults.cardColors(
         containerColor = container,
         contentColor = MaterialTheme.colorScheme.onSurface,
         disabledContainerColor = container,
@@ -70,14 +69,9 @@ fun okouSurfaceCardColors(selected: Boolean = false): CardColors {
     )
 }
 
-/** iOS `OkouSurfaceStyle`'s edge: a hairline in `border`. */
-@Composable
-fun okouSurfaceCardBorder(): BorderStroke =
-    BorderStroke(OkouSpace.hairline, LocalOkouColors.current.tokens.border)
-
 /**
- * A card on the page canvas, iOS `OkouSurfaceStyle` on a flat Material 3 `OutlinedCard`: the `card`
- * fill, a hairline edge and 20 dp corners. On the grouped ground use [OkouInsetGroup] instead,
+ * A card on the page canvas, iOS `OkouSurfaceStyle` on a flat Material 3 filled `Card`: the tonal
+ * `cardFill`, no outline and 20 dp corners. On the grouped ground use [OkouInsetGroup] instead,
  * whose rows need no edge there.
  */
 @Composable
@@ -86,11 +80,10 @@ fun OkouSurfaceCard(
     shape: Shape = OkouSurfaceCardShape,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    OutlinedCard(
+    Card(
         modifier.fillMaxWidth(),
         shape = shape,
         colors = okouSurfaceCardColors(),
-        border = okouSurfaceCardBorder(),
         content = content,
     )
 }
@@ -150,7 +143,7 @@ fun OkouDirectoryCard(
 ) {
     val colors = MaterialTheme.colorScheme
     WithButtonFocusOutline(colors.onSurface) {
-        OutlinedCard(
+        Card(
             onClick = onClick,
             modifier =
                 Modifier.okouDirectoryCardPlacement(position, topOffset)
@@ -160,7 +153,6 @@ fun OkouDirectoryCard(
             enabled = enabled,
             shape = OkouSurfaceCardShape,
             colors = okouSurfaceCardColors(selected),
-            border = okouSurfaceCardBorder(),
         ) {
             OkouDirectoryCardRow {
                 OkouLogoTile(OkouControl.logoTile) { mark() }

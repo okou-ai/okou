@@ -25,22 +25,15 @@ fn session_update(update: serde_json::Value) -> AcpNotification {
 }
 
 #[test]
-fn official_model_families_have_distinct_effort_limits() {
-    for family in ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"] {
-        let default_spec = model_spec(Some(family), None).unwrap();
-        assert_eq!(default_spec.family, family);
-        assert_eq!(default_spec.effort, "medium");
-        assert_eq!(default_spec.slug, format!("{family}-medium"));
-        for effort in ["low", "medium", "high", "xhigh"] {
-            assert_eq!(
-                model_spec(Some(family), Some(effort)).is_ok(),
-                (family, effort) != ("gemini-4-carbon", "xhigh")
-            );
-        }
-    }
+fn model_slug_reflects_the_supplied_model_and_optional_effort() {
+    let spec = model_spec(Some("gemini-helium"), Some("xhigh")).unwrap();
+    assert_eq!(spec.family, "gemini-helium");
+    assert_eq!(spec.slug, "gemini-helium-xhigh");
+
+    let default_spec = model_spec(Some("gemini-4-neon"), None).unwrap();
+    assert_eq!(default_spec.slug, "gemini-4-neon");
     assert!(model_spec(None, None).is_err());
-    assert!(model_spec(Some("gemini-4-neon"), Some("")).is_err());
-    assert!(model_spec(Some("gemini-4-neon-custom"), None).is_err());
+    assert!(model_spec(Some(" "), None).is_err());
 }
 
 #[test]

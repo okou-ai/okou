@@ -1,16 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import {
-  chmod,
-  mkdtemp,
-  mkdir,
-  readFile,
-  rm,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join, posix } from "node:path";
+import { posix } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { create, entriesSync } from "tar";
+import { entriesSync } from "tar";
+import { prepareCanonicalBundleArchive } from "./content-bundle-archive";
 import {
   WORKFLOW_ATTACHMENT_MAX_BYTES,
   WORKFLOW_ATTACHMENT_MAX_FILES,
@@ -124,44 +116,19 @@ export async function prepareWorkflowAttachmentBundle(
   ) {
     throw new Error("Invalid Workflow attachment owner");
   }
-  const root = await mkdtemp(join(tmpdir(), "workflow-attachments-"));
-  try {
-    for (const file of files) {
-      const target = join(root, "files", file.path);
-      await mkdir(dirname(target), { recursive: true });
-      const mode = file.mode ?? 0o644;
-      await writeFile(target, file.content, { mode });
-      await chmod(target, mode);
-    }
-    const archivePath = join(root, "archive.tar.gz");
-    await create(
-      {
-        cwd: join(root, "files"),
-        file: archivePath,
-        gzip: true,
-        portable: true,
-        mtime: new Date(0),
-      },
-      files.map((file) => {
-        return file.path;
-      }),
-    );
-    const archive = await readFile(archivePath);
-    const metadata = workflowAttachmentMetadata(files);
-    return {
-      descriptor: {
-        kind: "bundle",
-        objectKey: `workflow-attachments/${orgId}/${workflowId}/${randomUUID()}/archive.tar.gz`,
-        contentHash: workflowAttachmentHash(JSON.stringify(metadata)),
-        archiveSha256: workflowAttachmentHash(archive),
-        archiveBytes: archive.length,
-        files: metadata,
-      },
-      archive,
-    };
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+  const archive = await prepareCanonicalBundleArchive(files, 0o644);
+  const metadata = workflowAttachmentMetadata(files);
+  return {
+    descriptor: {
+      kind: "bundle",
+      objectKey: `workflow-attachments/${orgId}/${workflowId}/${randomUUID()}/archive.tar.gz`,
+      contentHash: workflowAttachmentHash(JSON.stringify(metadata)),
+      archiveSha256: workflowAttachmentHash(archive),
+      archiveBytes: archive.length,
+      files: metadata,
+    },
+    archive,
+  };
 }
 
 export function verifyWorkflowAttachmentBundle(

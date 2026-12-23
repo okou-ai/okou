@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalWorkspaceAccount
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
+import ai.okou.android.auth.LocalWorkspaceAccount
 import ai.okou.android.auth.NativeAccount
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider

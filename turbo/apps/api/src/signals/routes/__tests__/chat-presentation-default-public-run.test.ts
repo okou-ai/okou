@@ -9,7 +9,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { userPreferencesRoutes } from "../user-preferences";
 import { createBddApi } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -89,7 +88,6 @@ async function finish(execution: RunnerExecutionInput, failed = false) {
   expect(response.body).toMatchObject({
     status: failed ? "failed" : "completed",
   });
-  await flushWaitUntilForTest();
 }
 
 test(
@@ -344,7 +342,6 @@ test(
         },
         [200],
       );
-      await flushWaitUntilForTest();
       await expect(runs.readBillingStatus(actor)).resolves.toMatchObject({
         tier: "limited-free-1",
         credits: 100_000,

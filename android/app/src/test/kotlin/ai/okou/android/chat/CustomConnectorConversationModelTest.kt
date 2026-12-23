@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL as VALID_ICON
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.ConnectorCardPhase as Phase
@@ -407,6 +408,31 @@ class CustomConnectorConversationModelTest {
         }
 
     @Test
+    fun retryUsesTheVerifiedReconnectTargetWithoutResubmittingValues() {
+        val attempts = mutableListOf<String>()
+        runCustomTest(
+            CustomConnectorTestApi(initialAccounts = unhealthyAccounts("Expired CRM")),
+            send = { request ->
+                attempts += checkNotNull(request.clientEventId)
+                if (attempts.size == 1) throw ApiFailure.Http(503, null, null, null)
+                AcceptedInput(threadId)
+            },
+        ) {
+            val id = "custom-reconnect-retry"
+            openCustomState(id, reconnectRequest("Continue"))
+            customAuth.submitValues(mapOf("api_token" to "new-secret"))
+            awaitFollowup(id, FollowupState.Failed)
+            api.defaultConnectionId = null
+            model.retryFollowup(id)
+            val confirmed = awaitFollowup(id, FollowupState.Sent)
+            assertEquals(connectionId, confirmed.customAccount?.id)
+            assertEquals(listOf(id, id), attempts)
+            assertEquals(1, api.valuesWriteBodies.size)
+            assertNull(model.authorizing.value)
+        }
+    }
+
+    @Test
     fun integrationManagedReconnectIsUnavailableAndConnectUsesManagedStatusOnly() =
         runCustomTest(
             CustomConnectorTestApi(
@@ -434,7 +460,8 @@ class CustomConnectorConversationModelTest {
 
             // Already-connected integration-managed connector continues directly without sheet.
             val reuseId = "feishu-reuse"
-            openReady(reuseId, connectRequest("Already connected"))
+            model.activate(reuseId, connectRequest("Already connected"))
+            model.continueWithAccount(reuseId, awaitPhase(reuseId, Phase.Ready))
             awaitFollowup(reuseId, FollowupState.Sent)
             assertNull(model.authorizing.value)
             assertEquals(0, api.connectionsReadCount.get())
@@ -489,7 +516,7 @@ class CustomConnectorConversationModelTest {
             // Reopen and verify transient readback failure keeps sheet non-dismissible.
             model.closeAuthorization()
             api.failValuesWriteStatus = null
-            model.openCustomAuthorization(id, entry.customConnector, entry.customAccount)
+            model.openAuthorization(id, entry)
             model.authorizing.first { it?.custom == true }
             api.failConnectionsReadStatus = 503
             customAuth.submitValues(
@@ -512,17 +539,7 @@ class CustomConnectorConversationModelTest {
     @Test
     fun externalInvalidationsRefreshCustomCardsAndHistoryReceiptSettlesWithoutResending() {
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
-        val chat =
-            ConfirmedChat(
-                threadId,
-                title = "Custom connector chat",
-                sortAt = CHAT_DATE,
-                createdAt = CHAT_DATE,
-                updatedAt = CHAT_DATE,
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
-            )
+        val chat = testConfirmedChat(threadId, title = "Custom connector chat")
         val history = MutableStateFlow(ConversationUiState(thread = chat))
         runCustomTest(
             CustomConnectorTestApi(),
@@ -531,7 +548,8 @@ class CustomConnectorConversationModelTest {
             history = history,
         ) {
             val id = "custom-invalidation"
-            model.activate(id, connectRequest("Continue"))
+            val request = connectRequest("Continue")
+            model.activate(id, request)
             model.entries.first { it[id]?.customConnector?.displayName == "Internal CRM" }
 
             suspend fun emitAndAwaitName(name: String, change: ChatChanges) {
@@ -549,30 +567,13 @@ class CustomConnectorConversationModelTest {
                 ChatChanges(connectorAccountAccess = true),
             )
 
-            val revokeEvent =
-                HistoryEvent.decode(
-                    historyEventWire(
-                        seq = 2,
-                        thread = threadId,
-                        type = "control.revoke",
-                        run = null,
-                        payload = "null",
-                        revoke = id,
-                    ),
-                )
             history.value =
                 ConversationUiState(
                     thread = chat,
                     transcript =
-                        projectHistory(
-                            HistoryCheckpoint(
-                                threadId,
-                                listOf(revokeEvent),
-                                HistoryCursor(revokeEvent.id, revokeEvent.seqId),
-                            ),
-                        ),
+                        projectEvents(revokedInputHistoryEvent(id, threadId), threadId = threadId),
                 )
-            model.observeEntry(id).first { it?.followup == FollowupState.Revoked }
+            model.observeEntry(id, request).first { it?.followup == FollowupState.Revoked }
         }
     }
 
@@ -580,9 +581,11 @@ class CustomConnectorConversationModelTest {
     fun hiddenNonDismissibleCustomAuthorizationBlocksMailDraftUntilReleased() =
         runCustomTest(CustomConnectorTestApi()) {
             val id = "custom-blocks-mail"
-            openReady(id, connectRequest())
+            val request = connectRequest()
+            openReady(id, request)
             model.authorizing.first { it?.presented == true }
 
+            customAuth.pause()
             api.failConnectionsReadStatus = 503
             customAuth.submitValues(
                 mapOf("api_token" to "tok", "base_url" to "https://crm.example"),
@@ -594,11 +597,85 @@ class CustomConnectorConversationModelTest {
             assertFalse(overlay.canDismiss)
             assertFalse(overlay.tryAcquire(ConversationAuthorizationOwner.MailDraft, "gmail"))
 
+            model.deactivate(id)
             api.failConnectionsReadStatus = null
+            model.activate(id, request)
+            val refreshed = awaitPhase(id, Phase.Ready)
+            assertTrue(refreshed.customAccount?.connected == true)
+            assertFalse(model.currentCard(id).reuseAccount)
+            assertTrue(model.openAuthorization(id, refreshed))
+            assertTrue(model.authorizing.value?.presented == true)
+            model.hideAuthorizationForNavigation()
             customAuth.checkAuthorization()
             awaitPhase(id, Phase.Applied)
+            assertEquals(1, api.valuesWriteBodies.size)
             assertNull(model.authorizing.value)
             assertTrue(overlay.tryAcquire(ConversationAuthorizationOwner.MailDraft, "gmail"))
+        }
+
+    @Test
+    fun lateCustomVerificationCannotApproveADifferentUnhealthyDefault() =
+        runCustomTest(
+            CustomConnectorTestApi(
+                initialAccounts =
+                    unhealthyAccounts("Original").apply {
+                        add(CustomAccountFixture(secondConnectionId, "Other", connected = false))
+                    },
+                defaultConnectionId = connectionId,
+            ),
+        ) {
+            val id = "custom-default-changed"
+            openCustomAuth(id, connectRequest("Continue"))
+            customAuth.pause()
+            api.failConnectionsReadStatus = 503
+            customAuth.submitValues(mapOf("api_token" to "tok"))
+            awaitReceiptIdle()
+            model.hideAuthorizationForNavigation()
+
+            api.failConnectionsReadStatus = null
+            api.defaultConnectionId = secondConnectionId
+            model.onChatChanges(ChatChanges(connectorSlugs = setOf("_crm")))
+            assertEquals(secondConnectionId, awaitPhase(id, Phase.Ready).customAccount?.id)
+            customAuth.checkAuthorization()
+            model.authorizing.first { it == null }
+            assertEquals(secondConnectionId, awaitPhase(id, Phase.Ready).customAccount?.id)
+            assertTrue(sent.isEmpty())
+            assertEquals(1, api.valuesWriteBodies.size)
+            assertNull(overlay.owner.value)
+            assertFalse(model.currentCard(id).reuseAccount)
+            assertTrue(model.openAuthorization(id, model.currentEntry(id)))
+            assertEquals(secondConnectionId, customAuth.state.value?.connectionId)
+            model.closeAuthorization()
+            assertEquals(1, api.valuesWriteBodies.size)
+        }
+
+    @Test
+    fun deniedVerificationCannotReuseADefaultSeenDuringAuthorization() =
+        runCustomTest(CustomConnectorTestApi()) {
+            val id = "custom-verification-denied"
+            openCustomAuth(id, connectRequest("Continue"))
+            customAuth.pause()
+            api.failConnectionsReadStatus = 503
+            customAuth.submitValues(mapOf("api_token" to "tok"))
+            awaitReceiptIdle()
+            model.hideAuthorizationForNavigation()
+
+            api.failConnectionsReadStatus = null
+            model.onChatChanges(ChatChanges(connectorSlugs = setOf("_crm")))
+            val refreshed = awaitPhase(id, Phase.Ready)
+            assertTrue(refreshed.customAccount?.connected == true)
+
+            api.failConnectionsReadStatus = 403
+            customAuth.checkAuthorization()
+            model.authorizing.first { it == null }
+            val settled = model.entries.awaitConnectorEntry(id) { it.phase != Phase.Reading }
+            assertEquals(Phase.Unavailable, settled.phase)
+            assertFalse(model.currentCard(id).reuseAccount)
+            assertFalse(model.openAuthorization(id, refreshed))
+            scope.runCurrent()
+            assertEquals(1, api.valuesWriteBodies.size)
+            assertTrue(sent.isEmpty())
+            assertNull(overlay.owner.value)
         }
 
     @Test
@@ -664,7 +741,7 @@ class CustomConnectorConversationModelTest {
             assertFalse(ready.getValue(siblingReconnectId).customAccount?.connected == true)
 
             val primary = ready.getValue(connectId)
-            model.openCustomAuthorization(connectId, primary.customConnector, primary.customAccount)
+            model.openAuthorization(connectId, primary)
             customAuth.state.first { it != null }
             customAuth.submitValues(mapOf("api_token" to "fresh-secret"))
 
@@ -799,7 +876,7 @@ class CustomConnectorConversationModelTest {
         suspend fun openReady(id: String, request: ConnectorConversationRequest) =
             model.activate(id, request).let {
                 val entry = awaitPhase(id, Phase.Ready)
-                model.openCustomAuthorization(id, entry.customConnector, entry.customAccount)
+                model.openAuthorization(id, entry)
                 entry
             }
 

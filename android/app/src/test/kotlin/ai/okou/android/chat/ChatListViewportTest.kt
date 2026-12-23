@@ -1,10 +1,13 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
+import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.resolvePalette
+import ai.okou.android.tag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -21,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -59,14 +61,11 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
-class ChatListViewportTest {
+internal class ChatListViewportTest : ComposeRuleFixture {
     private val animationScale = mutableFloatStateOf(1f)
-    private val motion =
-        object : MotionDurationScale {
-            override val scaleFactor: Float
-                get() = animationScale.floatValue
-        }
-    @get:Rule val compose = createComposeRule(ComposeUiTestConfig(motion))
+    @get:Rule
+    override val compose =
+        createComposeRule(ComposeUiTestConfig(TestMotionDurationScale(animationScale)))
 
     @Test
     fun floatingActionKeepsListGeometryStableUnderFeedback() {
@@ -96,7 +95,7 @@ class ChatListViewportTest {
             .assertIsNotEnabled()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
 
-        // The flat capsule (iOS draws glass) keeps its surface and edge when disabled and dims its
+        // The flat capsule (iOS draws glass) keeps its surface when disabled and dims its
         // placeholder glyph and label to Material's 38 %.
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val okou = okouColors(dark = false)
@@ -114,8 +113,8 @@ class ChatListViewportTest {
             buttonPixels[buttonPixels.width / 2, buttonPixels.height / 6].matches(container),
         )
         assertTrue(
-            "Disabled container keeps its edge at full strength",
-            buttonPixels[buttonPixels.width / 2, 0].matches(okou.floatingControlEdge),
+            "The capsule has no outline",
+            buttonPixels[buttonPixels.width / 2, 1].matches(container),
         )
         assertTrue(
             "Disabled content uses 38% of the placeholder color over the container",
@@ -294,6 +293,7 @@ class ChatListViewportTest {
         contentChangeKey: () -> Any? = { null },
         newChatEnabled: () -> Boolean = { true },
         newChat: () -> Unit = {},
+        openProjectCreation: (() -> Unit)? = null,
         feedback: @Composable () -> Unit = {},
         content: @Composable (LazyListState, Dp, (@Composable () -> Unit)?) -> Unit = { _, _, _ ->
             Box(Modifier.fillMaxWidth())
@@ -317,6 +317,7 @@ class ChatListViewportTest {
                     contentChangeKey = contentChangeKey(),
                     newChatEnabled = newChatEnabled(),
                     newChat = newChat,
+                    openProjectCreation = openProjectCreation,
                     feedback = feedback,
                 ) { _, bottomSpace, inline ->
                     content(listState, bottomSpace, inline)

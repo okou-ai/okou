@@ -14,14 +14,14 @@ import kotlinx.coroutines.sync.withLock
 
 /** Workspace subscription lifetime; confirmed resources own their independent trailing reads. */
 class ChatUpdatesModel(
-    private val service: RealtimeService?,
+    private val service: RealtimeService,
     private val scope: CoroutineScope,
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
     private val output: RunOutputModel? = null,
     private val foregroundChanged: (Boolean) -> Unit = {},
     private val invalidate: (ChatChanges) -> Unit,
-) : RealtimeForegroundController {
+) : RealtimeForegroundController, AutoCloseable {
     private val mutable = MutableStateFlow(RealtimePhase.Stopped)
     val phase = mutable.asStateFlow()
     private var foreground = false
@@ -44,21 +44,20 @@ class ChatUpdatesModel(
     }
 
     private fun startObservation() {
-        val source = service ?: return
         if (!authorized()) return
         val ticket = ++generation
         publishPhase(RealtimePhase.Connecting)
         invalidate(ChatChanges(resync = true))
         observation = scope.launch {
-            connection.withLock { observeWhileCurrent(source, ticket) }
+            connection.withLock { observeWhileCurrent(ticket) }
         }
     }
 
-    private suspend fun observeWhileCurrent(source: RealtimeService, ticket: Long) {
+    private suspend fun observeWhileCurrent(ticket: Long) {
         var retryIndex = 0
         while (current(ticket)) {
             try {
-                source.observeRealtime(
+                service.observeRealtime(
                     output?.target ?: noOutput,
                     { target, signal -> if (current(ticket)) output?.receive(target, signal) },
                 ) { next ->
@@ -91,7 +90,7 @@ class ChatUpdatesModel(
     private fun current(ticket: Long) =
         !closed && foreground && authorized() && generation == ticket
 
-    fun close() {
+    override fun close() {
         closed = true
         generation++
         observation?.cancel()

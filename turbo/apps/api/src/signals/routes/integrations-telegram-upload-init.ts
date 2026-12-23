@@ -58,7 +58,7 @@ export const integrationsTelegramUploadInitRoutes: readonly RouteEntry[] = [
   {
     route: integrationsTelegramUploadInitContract.init,
     handler: authRoute(
-      { requiredCapability: "telegram:write" },
+      { agentAccess: true },
       presignedUploadInitHandler(
         bodyResultOf(integrationsTelegramUploadInitContract.init),
       ),

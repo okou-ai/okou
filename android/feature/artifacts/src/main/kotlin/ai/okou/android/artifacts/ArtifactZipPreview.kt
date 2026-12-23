@@ -11,6 +11,7 @@ import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.feature.artifacts.R
+import ai.okou.android.restoreFocusIfKeyboard
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -64,7 +66,7 @@ fun zipArchiveSummaryText(index: ZipArchiveIndex): String {
             index.entries.size,
         )
     val sizeLabel = Formatter.formatShortFileSize(context, index.totalUncompressedBytes)
-    val base = stringResource(UiR.string.artifact_metadata, countLabel, sizeLabel)
+    val base = stringResource(UiR.string.okou_metadata, countLabel, sizeLabel)
     return if (index.encryptedCount > 0) {
         val encryptedLabel =
             pluralStringResource(
@@ -72,7 +74,7 @@ fun zipArchiveSummaryText(index: ZipArchiveIndex): String {
                 index.encryptedCount,
                 index.encryptedCount,
             )
-        stringResource(UiR.string.artifact_metadata, base, encryptedLabel)
+        stringResource(UiR.string.okou_metadata, base, encryptedLabel)
     } else {
         base
     }
@@ -81,7 +83,7 @@ fun zipArchiveSummaryText(index: ZipArchiveIndex): String {
 @DrawableRes
 internal fun ZipArchiveEntry.iconRes(): Int =
     if (isEncrypted) {
-        R.drawable.ic_lock
+        UiR.drawable.okou_ic_lock
     } else {
         when (kind) {
             ZipEntryKind.Image -> UiR.drawable.okou_ic_image
@@ -116,7 +118,7 @@ private fun ZipArchiveEntry.typeLabelRes(): Int =
 internal fun zipEntrySubtitle(entry: ZipArchiveEntry): String {
     val sizeLabel = Formatter.formatShortFileSize(LocalContext.current, entry.uncompressedSize)
     return stringResource(
-        UiR.string.artifact_metadata,
+        UiR.string.okou_metadata,
         stringResource(entry.typeLabelRes()),
         sizeLabel,
     )
@@ -143,6 +145,7 @@ fun ArtifactZipArchiveBody(
     find: PreviewFindController? = null,
 ) {
     val interactiveActive = active && LocalDestinationInteractive.current
+    val inputMode = LocalInputModeManager.current
     val currentOnReturnFocusConsumed by rememberUpdatedState(onReturnFocusConsumed)
     val flatIndexByKey =
         remember(index) { index.entries.withIndex().associate { (i, entry) -> entry.key to i } }
@@ -272,7 +275,7 @@ fun ArtifactZipArchiveBody(
                             if (active && filterSettled && returnFocusKey == entry.key) {
                                 LaunchedWhenInteractive(entry.key) {
                                     bringIntoView.bringIntoView()
-                                    focusRequester.requestFocus()
+                                    focusRequester.restoreFocusIfKeyboard(inputMode)
                                     currentOnReturnFocusConsumed()
                                 }
                             }

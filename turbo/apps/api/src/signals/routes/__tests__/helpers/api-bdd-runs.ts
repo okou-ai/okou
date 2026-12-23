@@ -5,7 +5,6 @@ import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/ru
 import { http, HttpResponse } from "msw";
 import { vi } from "vitest";
 import type { AppRouter } from "@okouai/api-contracts/contracts/trpc-contract";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { mockClaudeCodeTokenEndpoint } from "./api-bdd-auth-device";
 import { createChatFilesBddApi } from "./api-bdd-chat-files";
 import { mockClerkUsers } from "./clerk-users";
@@ -442,7 +441,6 @@ export function createRunsApi(context: TestContext) {
     if (sent.status !== 201) {
       throw new Error("Expected the Thread run send to be accepted");
     }
-    await flushWaitUntilForTest();
     const { events } = await chat.listThreadEvents(actor, sent.body.threadId);
     const bound = events.find((event) => {
       return event.revokesEventId === clientEventId;
@@ -464,7 +462,7 @@ export function createRunsApi(context: TestContext) {
   }
 
   /**
-   * A Thread send the background pick rejects: no run is created and the
+   * A Thread send the pick rejects: no run is created and the
    * thread records the rejection error on the revoked input.
    */
   async function readThreadRunRejection(
@@ -493,7 +491,6 @@ export function createRunsApi(context: TestContext) {
     if (sent.status !== 201) {
       throw new Error("Expected the Thread send to be queued without a run");
     }
-    await flushWaitUntilForTest();
     const { events } = await chat.listThreadEvents(actor, sent.body.threadId);
     const rejection = events.find((event) => {
       return event.revokesEventId === clientEventId;
@@ -914,8 +911,7 @@ export function createRunsApi(context: TestContext) {
         });
     },
 
-    async nextReceivedExecution(group: string) {
-      await flushWaitUntilForTest();
+    nextReceivedExecution(group: string) {
       const entry = [...executionInputs(context).values()].find((entry) => {
         return entry.group === group && !entry.observed;
       });
@@ -923,17 +919,16 @@ export function createRunsApi(context: TestContext) {
         throw new Error(`No unobserved execution was dispatched to ${group}`);
       }
       entry.observed = true;
-      return entry.envelope.executionContext;
+      return Promise.resolve(entry.envelope.executionContext);
     },
 
-    async executionInput(runId: string) {
-      await flushWaitUntilForTest();
+    executionInput(runId: string) {
       const entry = executionInputs(context).get(runId);
       if (!entry) {
         throw new Error(`Run ${runId} was not directly dispatched`);
       }
       entry.observed = true;
-      return entry.envelope.executionContext;
+      return Promise.resolve(entry.envelope.executionContext);
     },
 
     async readRunnerCancellation(

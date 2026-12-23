@@ -19,18 +19,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 
-// The new APK receives this same callback after Android replaces the submitting process.
-fun updateResultAction(packageName: String) = "$packageName.INSTALL_UPDATE"
-
-const val EXTRA_UPDATE_VERSION = "ai.okou.android.extra.UPDATE_VERSION"
-
 class UpdateInstaller(
     private val app: Application,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     internal suspend fun install(
         apk: File,
-        targetVersion: String,
         awaitForeground: suspend () -> Unit,
         confirm: (Intent) -> Unit,
     ): Int =
@@ -48,7 +42,7 @@ class UpdateInstaller(
             val id = installer.createSession(params)
             var finished = false
             try {
-                observeResult(id, targetVersion, confirm) { sender ->
+                observeResult(id, confirm) { sender ->
                         installer.openSession(id).use { session ->
                             // Allocating the session file can evict the source APK from cache.
                             apk.inputStream().use { input ->
@@ -70,20 +64,16 @@ class UpdateInstaller(
 
     private suspend fun observeResult(
         id: Int,
-        targetVersion: String,
         confirm: (Intent) -> Unit,
         submit: suspend (IntentSender) -> Unit,
     ): Int {
         // Android fills in the status and may send a confirmation before the terminal result.
-        val action = updateResultAction(app.packageName)
+        val action = "${app.packageName}.INSTALL_UPDATE.$id"
         val callback =
             PendingIntent.getBroadcast(
                 app,
                 id,
-                Intent(action)
-                    .setPackage(app.packageName)
-                    .putExtra(PackageInstaller.EXTRA_SESSION_ID, id)
-                    .putExtra(EXTRA_UPDATE_VERSION, targetVersion),
+                Intent(action).setPackage(app.packageName),
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE
                 else 0,
             )
@@ -91,9 +81,7 @@ class UpdateInstaller(
         val receiver =
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    if (intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) == id) {
-                        events.trySend(intent)
-                    }
+                    events.trySend(intent)
                 }
             }
         ContextCompat.registerReceiver(

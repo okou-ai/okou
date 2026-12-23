@@ -1,4 +1,4 @@
-import { waitUntil } from "../context/wait-until";
+import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
 import { command } from "ccstate";
 import { eq } from "drizzle-orm";
 import { chatFeishuContext } from "@okouai/db/schema/chat-feishu-context";
@@ -18,10 +18,7 @@ import { reconcileWechatThreadTyping$ } from "./wechat-thread-typing.service";
 import { sendAgentPhoneRunTyping } from "./agentphone-run-typing.service";
 import { createFeishuRecoveryContext } from "./feishu-queued-launch-context.service";
 import { addFeishuThinkingReaction$ } from "./feishu-thinking-indicator.service";
-import {
-  pickEnqueuedChatThread$,
-  notifyRunningChatRunOfPendingInput$,
-} from "./chat-thread-queue-drain.service";
+import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
 import { publishCommittedChannelChatThread$ } from "./integration-chat-queue.service";
 import {
   integrationModelRecoveryIdentity$,
@@ -126,7 +123,7 @@ const showRecoveryIndicator$ = command(
 );
 
 /** The normal queue owns admission, native session continuity and source delivery. */
-export const continueIntegrationRecovery$ = command(
+const continueIntegrationRecovery$ = command(
   async (
     { set },
     input: IntegrationRecoveryInput,
@@ -173,7 +170,7 @@ export const saveAndContinueIntegrationModelChoice$ = command(
   ): Promise<string> => {
     const saved = await set(saveIntegrationModelChoice$, args, signal);
     if (saved.input) {
-      waitUntil(set(continueIntegrationRecovery$, saved.input, signal));
+      await set(continueIntegrationRecovery$, saved.input, signal);
     }
     return saved.message;
   },

@@ -15,7 +15,6 @@ function sanitizeFollowupPrompt(raw: string): string | null {
     .replace(/^\s*(?:[-*]|\d+[.)])\s+/, "")
     .replace(/^["'“”‘’]+|["'“”‘’]+$/g, "")
     .trim();
-  // A quick reply is short; the stored column also rejects anything longer.
   if (text.length === 0 || text.length > FOLLOWUP_PROMPT_MAX_LENGTH) {
     return null;
   }

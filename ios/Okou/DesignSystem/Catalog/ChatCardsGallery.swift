@@ -19,9 +19,13 @@
               VStack(alignment: .leading, spacing: OkouSpace.lg) {
                 Text(verbatim: "Local preview · Isolated fixture")
                   .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
+                StoreProvider(preview.workspace.graph) {
+                  ChatCardSearchPreview(workspace: preview.workspace)
+                }
                 MessageBodyView(
                   text: preview.cardsMessage, baseURL: preview.origin, markdown: preview.markdown,
-                  actionContext: MessageActionContext(threadID: preview.thread.id),
+                  actionContext: MessageActionContext(
+                    threadID: preview.thread.id, mediaGalleryEnabled: preview.mediaGallery),
                   connectorActions: preview.connectors, permissionActions: preview.permissions,
                   approvals: preview.approvals, artifacts: preview.artifacts, loadsActions: true
                 )
@@ -35,6 +39,16 @@
               .frame(maxWidth: OkouControl.readableWidth, alignment: .leading)
               .padding(OkouControl.pageInset)
               .frame(maxWidth: .infinity)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+              if let composer = preview.composer {
+                ChatComposerView(
+                  isBusy: false, showsProgress: false, canStop: false, needsUpgrade: false,
+                  error: nil, attachmentURL: preview.origin, draftState: composer,
+                  submit: {}, refresh: nil, placeholder: String(localized: "What can I help with?"),
+                  recommendedFollowup: "Turn this into a slide deck with detailed speaker notes"
+                )
+              }
             }
             .messageArtifactPreview(viewer: preview.artifacts, markdown: preview.markdown)
             .connectorAuthorization(
@@ -52,10 +66,39 @@
     }
   }
 
+  private struct ChatCardSearchPreview: View {
+    let workspace: WorkspaceStore
+    @ResolvedValue private var presented: Bool?
+
+    init(workspace: WorkspaceStore) {
+      self.workspace = workspace
+      _presented = ResolvedValue(workspace.search.presented)
+    }
+
+    var body: some View {
+      Button {
+        workspace.search.present()
+      } label: {
+        Text(verbatim: "Search cards · 简报, Brief, SampleJSON")
+      }
+      .accessibilityIdentifier("chat-cards-search")
+      .sheet(
+        isPresented: Binding(
+          get: { presented ?? workspace.search.isPresented },
+          set: { if !$0 { workspace.search.dismiss() } }
+        )
+      ) {
+        ChatSearchView(workspace: workspace, didOpen: {}, openWorkflow: { _ in })
+      }
+    }
+  }
+
   @MainActor private final class ChatCardsPreview {
+    let workspace: WorkspaceStore
     let origin: URL
     let thread: ChatThread
     let graph: CCState.Store
+    let composer: ComposerDraftStore?
     let approvals: ApprovalCardRegistry
     let connectors: ConnectorActionStore
     let permissions: PermissionActionRegistry
@@ -63,6 +106,7 @@
     let markdown: MessageMarkdownCache
     let tailMessages: [String]
     let cardsMessage: String
+    let mediaGallery = ProcessInfo.processInfo.arguments.contains("--media-gallery")
     private let remoteDevices: RemoteDeviceResources
     private let remoteLifetime = CCState.State(true)
     private let lifecycleTasks = LifecycleTasks()
@@ -88,8 +132,17 @@
         id: ChatCardsPreviewTransport.threadID,
         title: "Chat cards preview",
         createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil)
+      workspace = WorkspaceStore(client: client, webURL: origin)
+      workspace.list.insertCreated(thread)
       let graph = CCState.Store()
       self.graph = graph
+      if ProcessInfo.processInfo.arguments.contains("--composer-preview") {
+        composer = ComposerDraftStore(
+          target: .thread(thread.id), commands: commands, graph: graph, didFail: { _ in },
+          lifecycleTasks: lifecycleTasks)
+      } else {
+        composer = nil
+      }
       remoteDevices = RemoteDeviceResources(
         client: client, graph: graph, lifetime: remoteLifetime,
         lifecycleTasks: lifecycleTasks, sleep: { _ in })
@@ -106,12 +159,41 @@
       artifacts = MessageArtifactStore(
         service: commands.artifacts, webURL: origin, markdown: markdown, graph: graph,
         didFail: { _ in })
-      tailMessages = (1...3).map { index in
-        "Follow-up note \(index): Transcript content below the cards should stay anchored after closing a sheet."
+      if mediaGallery {
+        tailMessages = []
+        cardsMessage = Self.mediaMessage(host: host)
+      } else {
+        tailMessages = (1...3).map { index in
+          "Follow-up note \(index): Transcript content below the cards should stay anchored after closing a sheet."
+        }
+        cardsMessage = Self.previewLinks(base: origin.absoluteString).joined(separator: "\n\n")
       }
-      cardsMessage = Self.previewLinks(base: origin.absoluteString).joined(separator: "\n\n")
       permissions.activate(owner: UUID())
       approvals.activate()
+    }
+
+    /// Launch with --chat-cards --media-gallery to exercise both inline links and a single image
+    /// through the real Markdown parser, artifact reader and full-screen viewer, all offline.
+    private static func mediaMessage(host: String) -> String {
+      let assets = ["ForYouCover"] + (0..<8).map { "WorkspaceDefault-\($0)" } + ["ComputerSetup"]
+      var images: [String: Data] = [:]
+      let links = assets.enumerated().map { index, asset in
+        let name = "gallery00\(index).png"
+        images[name] = UIImage(named: asset)?.pngData()
+        return "[\(index + 1)](https://\(host)/artifacts/\(name))"
+      }
+      ChatCardsPreviewTransport.install(images: images, host: host)
+      return """
+        **Nine cover options**
+
+        Try the coastal train for a wide header, or pick a square design for your profile.
+
+        \(links.dropLast().joined(separator: " · "))
+
+        For the setup guide, I’d use this illustration.
+
+        !\(links[9])
+        """
     }
 
     private static func previewLinks(base: String) -> [String] {
@@ -173,6 +255,8 @@
     }
 
     func close() {
+      _ = workspace.close()
+      composer?.close()
       approvals.close()
       permissions.close()
       artifacts.close()

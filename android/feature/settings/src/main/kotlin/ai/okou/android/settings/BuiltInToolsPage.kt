@@ -84,7 +84,7 @@ fun BuiltInToolsPage(
             ToolSwitch(
                 imageGenerationTool,
                 stringResource(R.string.settings_tool_image_generation),
-                R.drawable.ic_add_photo_alternate,
+                R.drawable.okou_ic_add_photo_alternate,
                 state,
                 model,
                 actionsEnabled,
@@ -162,16 +162,16 @@ fun BuiltInToolsPage(
 private fun familyIcon(id: String): Int =
     when (id) {
         "web-extraction" -> UiR.drawable.okou_ic_description
-        "company-contacts" -> R.drawable.ic_contacts
+        "company-contacts" -> R.drawable.okou_ic_contacts
         "website-traffic" -> UiR.drawable.okou_ic_monitoring
-        "keywords-rankings" -> R.drawable.ic_format_list_numbered
-        "ad-creatives" -> R.drawable.ic_campaign
-        "creators-partners" -> R.drawable.ic_handshake
+        "keywords-rankings" -> R.drawable.okou_ic_format_list_numbered
+        "ad-creatives" -> R.drawable.okou_ic_campaign
+        "creators-partners" -> R.drawable.okou_ic_handshake
         "social" -> UiR.drawable.okou_ic_share
-        "product-research" -> R.drawable.ic_shopping_bag
-        "finance" -> R.drawable.ic_bar_chart
-        "places-weather" -> R.drawable.ic_location_on
-        else -> R.drawable.ic_build
+        "product-research" -> R.drawable.okou_ic_shopping_bag
+        "finance" -> UiR.drawable.okou_ic_bar_chart
+        "places-weather" -> R.drawable.okou_ic_location_on
+        else -> R.drawable.okou_ic_build
     }
 
 @Composable

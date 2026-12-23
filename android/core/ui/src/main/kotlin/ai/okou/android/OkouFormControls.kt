@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
@@ -80,6 +81,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -148,12 +150,15 @@ object OkouTextFieldDefaults {
     @Composable
     fun colors(): TextFieldColors {
         val okou = LocalOkouColors.current
-        val fill = okou.tokens.input
+        val fill = okou.fieldFill
         return OutlinedTextFieldDefaults.colors(
             focusedContainerColor = fill,
             unfocusedContainerColor = fill,
             disabledContainerColor = fill,
             errorContainerColor = fill,
+            // The fill is the field; a line marks only focus and an error.
+            unfocusedBorderColor = Color.Transparent,
+            disabledBorderColor = Color.Transparent,
             cursorColor = okou.tokens.foreground,
             focusedPlaceholderColor = okou.placeholder,
             unfocusedPlaceholderColor = okou.placeholder,
@@ -202,16 +207,16 @@ fun OkouOutlinedSelectionField(
                 shape = OkouTextFieldDefaults.shape,
                 colors =
                     ButtonDefaults.outlinedButtonColors(
-                        containerColor = LocalOkouColors.current.tokens.input,
+                        containerColor = LocalOkouColors.current.fieldFill,
                         contentColor = colors.onSurface,
-                        disabledContainerColor = LocalOkouColors.current.tokens.input,
+                        disabledContainerColor = LocalOkouColors.current.fieldFill,
                     ),
                 border =
                     when {
-                        !enabled -> BorderStroke(1.dp, colors.onSurface.copy(alpha = 0.12f))
+                        !enabled -> null
                         isError -> BorderStroke(if (focused) 2.dp else 1.dp, colors.error)
                         focused -> BorderStroke(2.dp, colors.primary)
-                        else -> BorderStroke(1.dp, colors.outline)
+                        else -> null
                     },
                 contentPadding = OutlinedTextFieldDefaults.contentPaddingWithoutLabel(),
             ) {
@@ -512,7 +517,7 @@ private val OkouActionTreatment.kind: OkouButtonKind
     get() =
         when (this) {
             OkouActionTreatment.Primary -> OkouButtonKind.Primary
-            OkouActionTreatment.Outline -> OkouButtonKind.Outline
+            OkouActionTreatment.Outline -> OkouButtonKind.Tonal
             OkouActionTreatment.Text -> OkouButtonKind.Text
         }
 
@@ -536,9 +541,9 @@ fun okouActionContentPadding(
     }
 
 /**
- * The app's action button: Material's Button, OutlinedButton or TextButton themed as iOS
+ * The app's action button: Material's Button, FilledTonalButton or TextButton themed as iOS
  * `OkouButtonStyle` (see [OkouButtonDefaults]). [OkouActionTreatment.Primary] is amber with an ink
- * label, [OkouActionTreatment.Outline] the Web's gray-400 hairline outline, and
+ * label, [OkouActionTreatment.Outline] iOS's name for the neutral tonal button, and
  * [OkouActionTreatment.Text] an ink text action; a disabled one is drawn at half opacity. It is
  * iOS's compact size by default (15 sp semibold, 48 dp tall, a leading glyph 6 dp before the title)
  * on a capsule; [isCompact] = false gives the full-size 52 dp, 17 sp action and [isCapsule] = false
@@ -557,12 +562,14 @@ fun OkouActionButton(
     announcePending: Boolean = pending,
     contentPadding: PaddingValues? = null,
     destructive: Boolean = false,
+    labelLineBreak: LineBreak = LineBreak.Unspecified,
     isCompact: Boolean = true,
     isCapsule: Boolean = true,
     leadingIcon: (@Composable () -> Unit)? = null,
 ) {
     val text: @Composable () -> Unit = {
-        if (layoutLabels.isEmpty()) Text(label, textAlign = TextAlign.Center)
+        val style = LocalTextStyle.current.merge(lineBreak = labelLineBreak)
+        if (layoutLabels.isEmpty()) Text(label, textAlign = TextAlign.Center, style = style)
         else
             Box(contentAlignment = Alignment.Center) {
                 for (layoutLabel in layoutLabels) {
@@ -570,9 +577,10 @@ fun OkouActionButton(
                         layoutLabel,
                         Modifier.clearAndSetSemantics {}.alpha(0f),
                         textAlign = TextAlign.Center,
+                        style = style,
                     )
                 }
-                Text(label, textAlign = TextAlign.Center)
+                Text(label, textAlign = TextAlign.Center, style = style)
             }
     }
     OkouActionSurface(
@@ -638,8 +646,6 @@ fun OkouActionSurface(
             destructive = destructive,
             isCompact = true,
             shape = ChatCardButtonDefaults.shape,
-            outlineContainer = LocalOkouColors.current.tokens.background,
-            outlineEdge = LocalOkouColors.current.tokens.gray400,
             contentPadding = contentPadding,
             minHeight = ChatCardButtonDefaults.minHeight,
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
@@ -657,10 +663,6 @@ fun OkouActionSurface(
         destructive = destructive,
         isCompact = isCompact,
         shape = if (isCapsule) OkouButtonDefaults.capsuleShape else OkouButtonDefaults.shape,
-        // Clear inside the edge: the page ground on a page, as on iOS, and the surface beneath on
-        // a card, a sheet or a dialog.
-        outlineContainer = Color.Transparent,
-        outlineEdge = LocalOkouColors.current.tokens.gray400,
         contentPadding = contentPadding,
         content = content,
     )
@@ -719,11 +721,13 @@ fun OkouFormFooter(
     statusLabels: List<Int>,
     status: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    reserveStatusSpace: Boolean = false,
     actions: (@Composable () -> Unit)? = null,
 ) {
     val statusHeight = okouFormFooterStatusHeight()
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val pinned = constraints.hasBoundedHeight
+        // Full-pane controls are measured in a scroll container even when pinned on screen.
+        val pinned = constraints.hasBoundedHeight || reserveStatusSpace
         Column(verticalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap)) {
             Box(
                 if (pinned) Modifier.fillMaxWidth().heightIn(max = statusHeight)

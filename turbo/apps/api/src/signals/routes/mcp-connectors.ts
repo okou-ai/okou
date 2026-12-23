@@ -46,52 +46,30 @@ const runMcpAuth$ = computed((get) => {
   return auth;
 });
 const runMcpScope$ = computed(async (get) => {
-  const auth = get(runMcpAuth$);
-  const scope = {
-    orgId: auth.orgId,
-    userId: auth.userId,
-    runId: auth.runId,
-    customConnectorSourceIds: auth.customConnectorSourceIds,
-    builtinConnectorSourceIds: auth.builtinConnectorSourceIds,
-  };
-  if (!auth.capabilities.includes("connector-account:switch")) {
-    return scope;
-  }
+  const { orgId, userId, runId } = get(runMcpAuth$);
   const query = chatConnectorExecutionReadPlan({
-    orgId: auth.orgId,
-    userId: auth.userId,
+    orgId,
+    userId,
     kind: "run",
-    runId: auth.runId,
+    runId,
   }).as("mcp_chat_accounts");
   const execution = chatConnectorExecutionFromRows(
     await get(db$).select().from(query),
   );
-  return {
-    ...scope,
-    builtinConnectorSourceIds: Object.fromEntries(
-      execution.selections.flatMap(({ target, connectionId }) => {
-        return target.kind === "builtin"
-          ? [[target.connectorSlug, connectionId]]
-          : [];
-      }),
-    ),
-    customConnectorSourceIds: Object.fromEntries(
-      execution.selections.flatMap(({ target, connectionId }) => {
-        return target.kind === "custom"
-          ? [[target.customConnectorId, connectionId]]
-          : [];
-      }),
-    ),
-  };
+  const builtinAccounts = new Map<string, string>();
+  const customAccounts = new Map<string, string>();
+  for (const { target, connectionId } of execution.selections) {
+    if (target.kind === "builtin") {
+      builtinAccounts.set(target.connectorSlug, connectionId);
+    } else {
+      customAccounts.set(target.customConnectorId, connectionId);
+    }
+  }
+  return { orgId, userId, runId, builtinAccounts, customAccounts };
 });
 const builtinMcpScope$ = computed(async (get) => {
   const scope = await get(runMcpScope$);
-  return {
-    orgId: scope.orgId,
-    userId: scope.userId,
-    runId: scope.runId,
-    builtinConnectorSourceIds: scope.builtinConnectorSourceIds,
-  };
+  return { ...scope, customAccounts: new Map<string, string>() };
 });
 const runMcpConnectors$ = runMcpConnectorList(runMcpScope$);
 const builtinMcpConnectors$ = runMcpConnectorList(builtinMcpScope$);
@@ -202,8 +180,7 @@ const reauthorizeMcpOAuthInner$ = command(
     const scope = await get(runMcpScope$);
     signal.throwIfAborted();
     if (target.kind === "builtin") {
-      const connectionId =
-        scope.builtinConnectorSourceIds?.[target.connectorSlug];
+      const connectionId = scope.builtinAccounts.get(target.connectorSlug);
       const descriptors = await get(builtinMcpConnectors$);
       signal.throwIfAborted();
       if (
@@ -233,8 +210,7 @@ const reauthorizeMcpOAuthInner$ = command(
         },
       };
     }
-    const connectionId =
-      scope.customConnectorSourceIds?.[target.customConnectorId];
+    const connectionId = scope.customAccounts.get(target.customConnectorId);
     if (!connectionId) {
       return conflict("MCP OAuth reauthorization is unavailable for this run");
     }
@@ -259,11 +235,11 @@ const reauthorizeMcpOAuthInner$ = command(
   },
 );
 
-const agentReadAuth = {
+const agentAuth = {
   accept: ["agent"],
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "connector:read",
+  agentAccess: true,
 } as const;
 
 const toolAction$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -274,21 +250,13 @@ const toolAction$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   const auth = get(runMcpAuth$);
-  const liveSelection = auth.capabilities.includes("connector-account:switch");
   const { slug, connectionId } = body.data;
-  if (
-    !liveSelection &&
-    auth.builtinConnectorSourceIds?.[slug] !== connectionId
-  ) {
-    return notFound("Account is unavailable");
-  }
   const owner = {
     orgId: auth.orgId,
     userId: auth.userId,
     runId: auth.runId,
     slug,
     connectionId,
-    liveSelection,
   };
   // A permission check or client-supplied prompt can never dispatch a forward.
   const request = body.data;
@@ -345,10 +313,7 @@ export const mcpConnectorsRoutes: readonly RouteEntry[] = [
   {
     route: mcpConnectorsContract.tools,
     requestBodyPolicy,
-    handler: authRoute(
-      { ...agentReadAuth, requiredCapability: "connector:write" },
-      toolAction$,
-    ),
+    handler: authRoute(agentAuth, toolAction$),
   },
   {
     route: mcpConnectorsContract.toolForm,
@@ -365,7 +330,7 @@ export const mcpConnectorsRoutes: readonly RouteEntry[] = [
       maxBytes: MCP_ELICITATION_MAX_INVOCATION_BYTES + 1024,
       tooLargeMessage: "MCP elicitation request is too large",
     },
-    handler: authRoute(agentReadAuth, saveMcpElicitationInner$),
+    handler: authRoute(agentAuth, saveMcpElicitationInner$),
   },
   {
     route: mcpConnectorsContract.consumeElicitation,
@@ -373,17 +338,14 @@ export const mcpConnectorsRoutes: readonly RouteEntry[] = [
       maxBytes: MCP_ELICITATION_MAX_INVOCATION_BYTES,
       tooLargeMessage: "MCP elicitation answer is too large",
     },
-    handler: authRoute(agentReadAuth, consumeMcpElicitationInner$),
+    handler: authRoute(agentAuth, consumeMcpElicitationInner$),
   },
   {
     route: mcpConnectorsContract.list,
-    handler: authRoute(agentReadAuth, listRunMcpConnectorsInner$),
+    handler: authRoute(agentAuth, listRunMcpConnectorsInner$),
   },
   {
     route: mcpConnectorsContract.reauthorizeOAuth,
-    handler: authRoute(
-      { ...agentReadAuth, requiredCapability: "connector:write" },
-      reauthorizeMcpOAuthInner$,
-    ),
+    handler: authRoute(agentAuth, reauthorizeMcpOAuthInner$),
   },
 ];

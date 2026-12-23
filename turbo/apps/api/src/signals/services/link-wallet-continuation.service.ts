@@ -4,7 +4,7 @@ import { chatEvents } from "@okouai/db/schema/chat-event";
 import type { linkWalletSpends } from "@okouai/db/schema/link-wallet";
 import { eq } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import { writeDb$ } from "../external/db";
 import { appendCanonicalChatEventsSql } from "./chat-event-append.service";
 import { LinkWalletError } from "./link-wallet-provider.service";
@@ -95,7 +95,7 @@ export const takeOverWalletApproval$ = command(
     if (!consumer) {
       throw new Error("Link approval continuation receipt was not recorded");
     }
-    await publishMemberSignal(row, "wallet:changed", {
+    await set(publishMemberSignal$, row, "wallet:changed", {
       orgId: row.orgId,
     });
   },

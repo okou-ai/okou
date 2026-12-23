@@ -29,7 +29,6 @@
     <string name="artifact_open_package_message">%1$s ist ein Android-App-Paket und kann eine App auf deinem Gerät installieren. Öffne die Datei nur, wenn du der Quelle vertraust.</string>
     <string name="artifact_open_package_title">App-Paket öffnen?</string>
     <string name="artifact_open_preparing">Wird zum Öffnen vorbereitet…</string>
-    <string name="artifact_open_website">Im Browser öffnen</string>
     <string name="artifact_open_with">Öffnen mit</string>
     <string name="artifact_pause">Pausieren</string>
     <string name="artifact_pdf_loading">PDF wird geladen…</string>

@@ -193,8 +193,8 @@ call `waitUntil` itself, and merge errors with `AggregateError`. That inverts
 ownership: the module ends up scheduling work for every integration, and the
 order is hidden in the module.
 
-The module exposes commands. Each entry writes the sequence linearly inside its
-own `waitUntil`:
+The module exposes commands. The entry point awaits them in order and passes
+its signal through the sequence.
 
 ```ts
 const picked = await settle(
@@ -206,10 +206,29 @@ await publishChatThreadMessageCreatedSafely({ userId, orgId, threadId });
 const noticed = await settle(sendWaitNoticeIfNeeded(/* ... */));
 ```
 
-Work that is independent of the sequence keeps its own `waitUntil`. On the
-enqueue path, notifying a running run of pending input is one such task. When
-you move orchestration into entries, check every entry for these independent
-tasks.
+#### waitUntil lint
+
+`api/no-wait-until` rejects new `waitUntil` calls in production API code,
+including the shared helper and Worker runtime methods. Await work that belongs
+to the request. Preserve ordering and check for independent work, such as notifying
+a running Run of pending input. Do not detach promises or wrap `waitUntil` in a new helper.
+
+The migration baseline in `turbo/wait-until-baseline.json` is empty. Keep it
+empty. Run `pnpm lint:wait-until "$(git rev-parse origin/main)"` from `turbo/`.
+CI checks production code without inline suppressions and rejects additions
+to the baseline.
+
+Start independent reads with `requestIO().prefetch`. Use `hint` for transient
+invalidations and `telemetry` for diagnostic writes. Their caller joins all
+branches, including unused reads and failed paths, before returning. These
+operations must tolerate interruption.
+
+Await required commands directly. For independent operations that can overlap
+other request work, pass the started promise to `requestIO().join` with the
+same request signal. The route waits for all required branches, including
+nested work, and propagates failures before responding. A failed response
+cannot undo a database commit or an external delivery. Keep business changes
+atomic and gate single-delivery effects on the winning transition.
 
 #### Run startup I/O
 
@@ -223,6 +242,30 @@ Reuse validated inputs already available to the Run. Optional enrichment,
 cache fills, and telemetry must not introduce a service call or a database
 round trip that launch waits for. Give this work an independent owner and keep
 its completion off the path to Agent spawn.
+
+#### No cross-request state
+
+A Worker instance serves many requests, may serve several at once, and can stop
+at any time. Module state therefore never carries request, user or provider
+data from one request to another, and an in-flight Promise is never shared: its
+I/O belongs to the request that started it.
+
+- Within one request, share a read through a `computed`.
+- Across requests, share through the database. `provider_response_cache` holds
+  copies of provider responses with an expiry; store tokens there encrypted
+  through `storeProviderToken$`.
+- When losing a copy only costs a repeated read or a repeated cosmetic call,
+  keep no copy.
+
+Fixed configuration, values derived only from code, test controls, and clients
+that hold nothing but configuration may stay in module state.
+`api/no-cross-request-state` requires each one to be listed by name in
+`apps/api/eslint.config.mjs`.
+
+An SDK client that remembers what it was called with is request data. Create it
+in a `computed`, so it lives and ends with the request store. The Ably client in
+`external/realtime.ts` is one: it keeps every channel it touched, and channel
+names carry user, organization and Run ids.
 
 ### 7. Cancellation
 

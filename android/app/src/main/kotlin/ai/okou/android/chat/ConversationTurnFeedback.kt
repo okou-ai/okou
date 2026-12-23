@@ -7,9 +7,8 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
-import ai.okou.android.rememberSystemTimeFormatRevision
+import ai.okou.android.rememberShortDateTime
 import android.content.res.Resources
-import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -37,7 +36,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -55,9 +53,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.TimeZone
 import kotlinx.coroutines.delay
 
 @Composable
@@ -102,7 +97,7 @@ internal fun ConversationReplySummary(
     val label =
         when {
             elapsedLabel != null && stepLabel != null ->
-                stringResource(UiR.string.artifact_metadata, elapsedLabel, stepLabel)
+                stringResource(UiR.string.okou_metadata, elapsedLabel, stepLabel)
             else -> elapsedLabel ?: stepLabel ?: return
         }
     // iOS `ConversationWorkHeader` leads with one hourglass whatever the phase; the phase stays in
@@ -122,8 +117,7 @@ internal fun ConversationReplySummary(
     if (steps > 0) {
         val disclosure =
             stringResource(
-                if (expanded) R.string.conversation_replies_expanded
-                else R.string.conversation_replies_collapsed,
+                if (expanded) UiR.string.okou_expanded else UiR.string.okou_collapsed,
             )
         ConversationTextAction(
             onClick = onToggle,
@@ -244,7 +238,7 @@ private fun ConversationFinishMark(
             String.format(
                 LocalConfiguration.current.locales[0],
                 phrase,
-                completionTimeLabel(completedAtMillis),
+                rememberShortDateTime(completedAtMillis, includeYear = false),
             )
         }
     ConversationDivider(
@@ -295,19 +289,6 @@ private fun ConversationDivider(
                 ),
         )
         HorizontalDivider(Modifier.weight(1f), OkouSpace.one, rule)
-    }
-}
-
-@Composable
-private fun completionTimeLabel(completedAtMillis: Long): String {
-    val context = LocalContext.current
-    val locale = LocalConfiguration.current.locales[0]
-    val revision = rememberSystemTimeFormatRevision()
-    return remember(context, completedAtMillis, locale, revision) {
-        val skeleton = if (DateFormat.is24HourFormat(context)) "MMMdHm" else "MMMdhm"
-        SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
-            .apply { timeZone = TimeZone.getDefault() }
-            .format(Date(completedAtMillis))
     }
 }
 

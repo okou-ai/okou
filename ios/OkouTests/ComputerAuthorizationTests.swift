@@ -274,7 +274,7 @@ private final class ComputerAuthorizationFixture: Sendable {
             body: "{\"error\":{\"message\":\"Authorization read denied\"}}")
         }
         if isAuthorizationRead || isAuthorizationWrite {
-          return Self.authorizationResponse(
+          return try Self.authorizationResponse(
             request, authorizationPath: authorizationPath, kind: kind,
             isAuthorizationWrite: isAuthorizationWrite, state: &value)
         }
@@ -282,10 +282,9 @@ private final class ComputerAuthorizationFixture: Sendable {
           return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         }
         if path == threadPath + "/metadata" {
-          return ChatHTTPResponse(
-            body:
-              "{\"id\":\"\(Self.threadID)\",\"computerUseHostId\":\(kind == .browser ? "null" : "\"\(Self.hostID)\""),\"cloudBrowserEnabled\":\(kind == .browser)}"
-          )
+          return ChatHTTPResponse.threadMetadata(
+            id: Self.threadID, computerUseHostID: kind == .browser ? nil : Self.hostID,
+            cloudBrowserEnabled: kind == .browser)
         }
         if path == threadPath + "/event-snapshot" {
           return missingHistorySnapshot()
@@ -297,8 +296,7 @@ private final class ComputerAuthorizationFixture: Sendable {
           }
           if value.loseInputResponse {
             value.loseInputResponse = false
-            return ChatHTTPResponse(
-              status: 503, body: "{\"error\":{\"message\":\"Input response lost\"}}")
+            throw URLError(.networkConnectionLost)
           }
           return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(Self.threadID)\"}")
         }
@@ -310,7 +308,7 @@ private final class ComputerAuthorizationFixture: Sendable {
   private static func authorizationResponse(
     _ request: URLRequest, authorizationPath: String, kind: ChatComputerAuthorizationAction.Kind,
     isAuthorizationWrite: Bool, state value: inout State
-  ) -> ChatHTTPResponse {
+  ) throws -> ChatHTTPResponse {
     let path = request.url?.path ?? ""
     let approved = value.status == "approved"
     let expiration = value.expired ? "2020-01-01T00:00:00Z" : "2099-01-01T00:00:00Z"
@@ -324,8 +322,7 @@ private final class ComputerAuthorizationFixture: Sendable {
         value.status = "approved"
         if value.loseGrantResponse {
           value.loseGrantResponse = false
-          return ChatHTTPResponse(
-            status: 503, body: "{\"error\":{\"message\":\"Grant response lost\"}}")
+          throw URLError(.networkConnectionLost)
         }
       }
       if kind != .shell {

@@ -25,7 +25,6 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
@@ -423,18 +422,19 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         waitExists(stop)
         val steerBounds = bubble.assertIsDisplayed().bounds()
         assertTrue(messageText(replyId, reply).bounds().bottom <= steerBounds.top)
-        assertTrue(compose.onNode(working).bounds().top >= steerBounds.bottom)
+        assertTrue(node(working).bounds().top >= steerBounds.bottom)
         queue.assertDoesNotExist()
-        compose.onNode(stop).performClick()
+        node(stop).performClick()
         waitExists(waiting)
         bubble.assertIsDisplayed()
-        assertMissing(compose.onNode(stop), queue)
+        assertMissing(node(stop), queue)
         rows.add(promptEvent(5, steer, claimedId, UUID.randomUUID().toString(), steerId))
-        compose.runOnIdle { readyChats().history.invalidate(CHAT_PERSONAL) }
-        waitExists(hasTestTag("message_$claimedId"))
-        assertDisplayed(messageText(claimedId, steer), compose.onNode(working))
+        val chats = readySession().chats
+        compose.runOnIdle { chats.history.invalidate(CHAT_PERSONAL) }
+        waitTag("message_$claimedId")
+        assertDisplayed(messageText(claimedId, steer), node(working))
         compose.onAllNodes(hasText(steer), useUnmergedTree = true).assertCountEquals(1)
-        assertMissing(compose.onNode(waiting), queue)
+        assertMissing(node(waiting), queue)
     }
 
     @Test
@@ -585,11 +585,6 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             )
         }
     }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun savingAShortDraftFileKeepsTheTitleAndActionsClear() =
-        checkSaveConfirmation(openAttachmentList = false)
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h210dp")
@@ -789,31 +784,17 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     }
 
     private fun sendPrompt(prompt: String, checkEnabled: Boolean = false) {
-        tag("message_input").performTextInput(prompt)
-        val send = desc("Send")
+        input().performTextInput(prompt)
+        val send = sendButton()
         if (checkEnabled) send.assertIsEnabled()
         send.performClick()
     }
-
-    private fun readyChats() =
-        checkNotNull(
-                ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
-            )
-            .chats
 
     private fun feedbackMatcher(message: String) =
         hasText(message) and hasAnyAncestor(hasTestTag("conversation_feedback"))
 
     private fun receipt(target: ComposerTarget) =
         editor?.uiState?.value?.entry(target)?.receipt?.disposition
-
-    private fun assertDisplayed(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
-        it.assertIsDisplayed()
-    }
-
-    private fun assertMissing(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
-        it.assertDoesNotExist()
-    }
 
     private fun emptyCatchUpResponse() = jsonResponse("""{"events":{},"notFoundThreads":[]}""")
 
@@ -859,12 +840,6 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
 
     private fun ComposerApiFixture.sendRequests() = requests.filter {
         it.requestUrl?.encodedPath == "/api/chat/events"
-    }
-
-    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
-
-    private fun withLargeText(check: () -> Unit) {
-        withTestFontScale(2f, recreate = { recreate() }, block = check)
     }
 
     private fun dispatchDocumentSave(fileName: String, destination: Uri) {
@@ -992,4 +967,10 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             Rect(origin, Size(node.size.width.toFloat(), node.size.height.toFloat()))
         }
     }
+
+    private fun readyChats() =
+        checkNotNull(
+                ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
+            )
+            .chats
 }

@@ -25,7 +25,6 @@ import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { customConnectorsRoutes } from "../custom-connectors";
 import { featureSwitchesRoutes } from "../feature-switches";
@@ -157,7 +156,6 @@ async function deliver(bot: Bot, body: string) {
     },
     body,
   });
-  await flushWaitUntilForTest();
   return response;
 }
 
@@ -780,7 +778,6 @@ async function connectWithRejectedWelcome(
         },
         body: dmBody,
       });
-      await flushWaitUntilForTest();
     })(),
   ]);
   const managed = listed?.body.connectors.find((connector) => {
@@ -851,10 +848,7 @@ async function connectOnce({ bot, authorize }: Reconnecting) {
   const published = feishuChanged(bot.admin);
   const before = bot.sent.length;
   const first = await authorize();
-  const [, status] = await Promise.all([
-    flushWaitUntilForTest(),
-    installationStatus(bot),
-  ]);
+  const status = await installationStatus(bot);
   return {
     scopes: first.authorizationUrl.searchParams.get("scope")?.split(" "),
     location: first.location,
@@ -901,16 +895,13 @@ async function permissionsAfterReconnect({
     [200],
   );
   await finishOauth(reconnectUrl);
-  const [, permissions] = await Promise.all([
-    flushWaitUntilForTest(),
-    accept(
-      app(connectorPermissionsContract).get({
-        headers: signIn(bot.admin),
-        query: target,
-      }),
-      [200],
-    ),
-  ]);
+  const permissions = await accept(
+    app(connectorPermissionsContract).get({
+      headers: signIn(bot.admin),
+      query: target,
+    }),
+    [200],
+  );
   return { granted: granted.body.grants, kept: permissions.body.grants };
 }
 
@@ -925,10 +916,8 @@ async function welcomeAfterReconnect({
     startOauth(),
   ]);
   await finishOauth(firstUrl);
-  await flushWaitUntilForTest();
   const before = bot.sent.length;
   await finishOauth(reconnectUrl);
-  await flushWaitUntilForTest();
   return {
     welcome: bot.sent.slice(before),
     rejectedKey: rejectedKey(),
@@ -946,10 +935,7 @@ async function statusAfterReconnect({
   ]);
   await finishOauth(firstUrl);
   await finishOauth(reconnectUrl);
-  const [, status] = await Promise.all([
-    flushWaitUntilForTest(),
-    installationStatus(bot),
-  ]);
+  const status = await installationStatus(bot);
   return status.body.installations?.[0];
 }
 

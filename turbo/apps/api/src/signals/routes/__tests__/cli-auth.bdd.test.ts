@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -68,7 +67,6 @@ async function deliverClerkBan(member: ApiTestUser): Promise<void> {
     data: { id: member.userId },
   });
   await webhooks.requestClerkWebhook("{}", {}, [200]);
-  await flushWaitUntilForTest();
 }
 
 function codexProviders(member: ApiTestUser) {

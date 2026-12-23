@@ -1,4 +1,5 @@
-import { publishCustomConnectorChanged } from "./connector-client-invalidation.service";
+import { pinGmailAutomations$ } from "./gmail-automation-account.service";
+import { publishCustomConnectorChanged$ } from "./connector-client-invalidation.service";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { Buffer } from "node:buffer";
@@ -750,41 +751,6 @@ export function connectorAccountsByIds(
   });
 }
 
-export const readConnectorAccountsByIds$ = command(
-  async (
-    { get },
-    args: ConnectorAccountBatchScope,
-    signal: AbortSignal,
-  ): Promise<readonly ConnectorAccountConnection[]> => {
-    if (args.connectionIds.length === 0) {
-      signal.throwIfAborted();
-      return [];
-    }
-    const db = get(db$);
-    const account = accountBatchSource(args);
-    const rows = await db
-      .select()
-      .from(account)
-      .orderBy(desc(account.createdAt), desc(account.id))
-      .limit(2_147_483_647);
-    signal.throwIfAborted();
-    const plan = accountCatalogPlan(rows);
-    if (!plan) {
-      return projectAccounts(rows, null);
-    }
-    const catalogRows = await db
-      .select(plan.columns)
-      .from(connectorCatalog)
-      .leftJoin(connectorCatalogEntries, plan.join)
-      .where(currentCatalogSchema);
-    signal.throwIfAborted();
-    return projectAccounts(
-      rows,
-      accountAuthLookupFromCatalogRows(catalogRows, plan.connectorSlugs),
-    );
-  },
-);
-
 export const renameConnectorAccount$ = command(
   async (
     { set },
@@ -852,7 +818,11 @@ export const renameConnectorAccount$ = command(
           connectorAccountAuditSql("account.renamed").as("audit_event_id"),
       });
     if (updated && args.target.kind === "custom") {
-      await publishCustomConnectorChanged(args, args.target.customConnectorId);
+      await set(
+        publishCustomConnectorChanged$,
+        args,
+        args.target.customConnectorId,
+      );
     }
     return updated?.updatedAt ?? null;
   },
@@ -953,6 +923,12 @@ const prepareConnectorDefaultProjections$ = command(
     }
     const plan = workflowAutomationOwnerProjectionReadPlan(args);
     if (!plan) {
+      return [];
+    }
+    if (
+      plan.connectorSlug === "gmail" &&
+      (await set(pinGmailAutomations$, args, signal))
+    ) {
       return [];
     }
     const automations = await db
@@ -1138,7 +1114,11 @@ const publishConnectorDefault$ = command(
       throw new Error("Connector default update returned no timestamp");
     }
     if (args.target.kind === "custom") {
-      await publishCustomConnectorChanged(args, args.target.customConnectorId);
+      await set(
+        publishCustomConnectorChanged$,
+        args,
+        args.target.customConnectorId,
+      );
     }
     return updated.updatedAt;
   },

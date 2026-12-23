@@ -2,6 +2,7 @@
 <resources>
     <string name="voice_record">음성 녹음</string>
     <string name="voice_message">음성 메시지</string>
+    <string name="voice_loading">음성 녹음 불러오는 중</string>
     <string name="voice_recording">녹음 중</string>
     <string name="voice_time">%1$02d / %2$d초</string>
     <string name="voice_text">텍스트로</string>
@@ -30,6 +31,5 @@
     <string name="voice_send_recording">녹음 보내기</string>
     <string name="voice_transcribe">녹음을 텍스트로 변환</string>
     <string name="voice_uploading">녹음 업로드 중…</string>
-    <string name="voice_loading">음성 녹음 불러오는 중</string>
     <string name="voice_retry">음성 녹음 다시 시도</string>
 </resources>

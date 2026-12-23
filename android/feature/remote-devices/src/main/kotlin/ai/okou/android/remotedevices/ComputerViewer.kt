@@ -6,7 +6,7 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.SettingsModal
 import ai.okou.android.WorkspaceDetailTopBar
-import ai.okou.android.designsystem.components.actions.OkouFloatingControlDefaults
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.selectionandinput.OkouSegment
 import ai.okou.android.designsystem.components.selectionandinput.OkouSegmentControl
 import ai.okou.android.designsystem.foundations.LocalOkouColors
@@ -79,7 +79,8 @@ private val ComputerMode.label: Int
 private val ComputerMode.icon: Int
     @DrawableRes
     get() =
-        if (this == ComputerMode.Desktop) R.drawable.ic_desktop_windows else R.drawable.ic_terminal
+        if (this == ComputerMode.Desktop) R.drawable.okou_ic_desktop_windows
+        else UiR.drawable.okou_ic_terminal
 
 /**
  * The remote session a page has open. It belongs to the page and not to the computer's card, so a
@@ -407,7 +408,7 @@ private fun ComputerModeButton(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val container = if (filled) colors.onSurface else LocalOkouColors.current.groupedBackground
+    val container = if (filled) colors.onSurface else LocalOkouColors.current.floatingControl
     val content = if (filled) colors.surface else colors.onSurface
     Button(
         onClick = onClick,
@@ -421,7 +422,6 @@ private fun ComputerModeButton(
                 disabledContainerColor = container.copy(alpha = 0.5f),
                 disabledContentColor = content.copy(alpha = 0.5f),
             ),
-        border = if (filled) null else OkouFloatingControlDefaults.edge,
         contentPadding = PaddingValues(horizontal = OkouSpace.md, vertical = OkouSpace.sm),
     ) {
         Icon(painterResource(mode.icon), null, Modifier.size(OkouIconSize.inline))

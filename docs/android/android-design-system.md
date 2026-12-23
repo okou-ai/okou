@@ -94,9 +94,9 @@ rules decide where each piece comes from and how it looks:
    Mono, icons are Lucide, and the accent is amber, with dynamic color off.
 4. **iOS glass becomes an opaque surface.** Nothing is blurred and no blur library is added;
    the study of the Claude, ChatGPT, Perplexity and Grok Android apps backs this choice.
-5. **No shadows on controls.** Buttons, chips, fields, the composer and floating controls are
-   flat, even over scrolling content. Elevation belongs to layers that float over content:
-   menus, sheets and dialogs. The feedback card stays flat with its hairline.
+5. **No shadows on controls.** Buttons, chips, fields, the composer and floating controls
+   are flat, even over scrolling content. Elevation belongs to layers that float over
+   content: menus, sheets and dialogs. The feedback card stays flat too.
 
 A visible difference from iOS that follows from these rules is recorded under
 [Platform and SDK exceptions](#platform-and-sdk-exceptions). Do not copy Apple materials or
@@ -126,9 +126,9 @@ roles iOS adds, and builds the Material `ColorScheme` every stock component read
 | Material `primary`             | `foreground`                                                       | Ink, with the page as `onPrimary`: text actions, focus edges, the caret, selection controls, tab indicators and progress all draw ink, as iOS keeps them                                                                              |
 | Neutral action color           | `foreground`                                                       | `secondary` is ink, `onSecondary` the page                                                                                                                                                                                            |
 | Content hyperlinks             | `link`                                                             | `tertiary` (`tertiaryContainer` is 12 % link over the page)                                                                                                                                                                           |
-| Field edge / hairline          | — / `border`                                                       | `outline` is `gray-600`, the first gray that keeps 3:1 on the page; `outlineVariant` is the hairline. Outlined buttons keep the Web's lighter `gray-400` edge                                                                         |
+| Field edge / hairline          | — / `border`                                                       | `outline` is `gray-600`, the first gray that keeps 3:1 on the page, for checkboxes and field focus; `outlineVariant` is the hairline of dividers, tables and picture frames. Controls, cards and chips have no edge                                                                         |
 | Neutral fills on white         | `state-hover`, `state-selected`, `state-pressed` over `background` | `fillHover`, `fillSelected`, `fillPressed`; Material's `surfaceVariant`, `surfaceContainerHigh` and `secondaryContainer` / `surfaceContainerHighest` take them                                                                        |
-| Control over a page            | `card`; `control-border` / `border`                                | `floatingControl` inside a 1 dp `floatingControlEdge` (`control-border` in light, `border` in dark), `floatingControlPressed` when pressed; the same in every palette                                                                 |
+| Control over a page            | `card`; `control-border` / `border`                                | `floatingControl`, a tonal fill between `gray-200` and `gray-300` (`gray-300` in dark), `floatingControlPressed` when pressed; `composerFill`, `cardFill`, `tonalFill` and `fieldFill` are the quieter steps. The same in every palette                                                                 |
 | Placeholder text and its glyph | `gray-600`                                                         | `placeholder`, lighter than supporting text                                                                                                                                                                                           |
 | A row's trailing value         | `gray-700`                                                         | `trailingValue`                                                                                                                                                                                                                       |
 | A chat row's quiet marks       | `gray-500`                                                         | `quietMark`: under 3:1, so a mark never carries meaning alone                                                                                                                                                                         |
@@ -175,7 +175,7 @@ rule (48 dp targets, 16 dp compact margin, 56 dp one-line list items) Android ke
 | Controls     | `minimumTarget` 48 (iOS 44); one-line composer 48; large control 52; inbox row `listRow` 48; grouped row 56 (Material one-line; iOS 52); status column 22; row leading slot 28; chip 36; segment 48; logo tile 44 / 64 with a 32 add control; unread dot 8; inline action 36; message action pitch 32; empty-state mark 52 and width 300; media tile 200 × 180; result width 400 at 16:9; dictation waveform 28 tall (3 bars, 2 gaps)                                                                                                       |
 | Layout       | `pageInset` 16, Material's compact margin (iOS uses 24), and `pageInsetWide` 24 from 600 dp; readable width 440; content caps and pane rules in [Layout and navigation](../../android/design/shared/layout-and-navigation.md)                                                                                                                                                                                                                                                                                                               |
 | Icons        | Lucide 24-unit paths with a 2-unit stroke, 20 dp intrinsic size; explicit sizes follow the [role table](#iconography)                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Motion       | `OkouMotion`: press 150 ms, transition 250 ms, Material standard easing (0.2, 0, 0, 1), `disclosure()` a no-bounce spring, greeting words 720 ms / 70 ms apart / 14 dp rise / 8 dp blur, shimmer 1.6 s, running breath 2.4 s, spinner turn 1 s. `composer()` 220 ms and `send()` 200 ms (0.2, 0.4, 0.4, 1) belong to the composer. Android chrome alone takes `chromeMillis` 200 ms and the standard, decelerate and accelerate easings. When each applies: `android/design/shared/motion.md`. Reduced motion is `rememberReducedMotion()`: the system animator scale at 0                                                                     |
+| Motion       | `OkouMotion`: press 150 ms, transition 250 ms, Material standard easing (0.2, 0, 0, 1), `disclosure()` a no-bounce spring, greeting words 720 ms / 70 ms apart / 14 dp rise / 8 dp blur, shimmer 1.6 s, running breath 2.4 s, spinner turn 1 s. `composer()` 220 ms and `send()` 200 ms (0.2, 0.4, 0.4, 1) belong to the composer. Android chrome alone takes `chromeMillis` 200 ms and the standard, decelerate and accelerate easings, and `page()` 360 ms (0.35, 0, 0.1, 1) for the page slide. A pressed floating control gives to `pressedScale` 95 %. When each applies: `android/design/shared/motion.md`. Reduced motion is `rememberReducedMotion()`: the system animator scale at 0                                                                     |
 | Elevation    | No shadow on controls: buttons, chips, fields, the composer and floating controls are flat, even over scrolling content, and so is the feedback card. Only Material's floating layers (menus, sheets, dialogs) keep their elevation. `OkouElevation` holds iOS's floating-panel and segment shadow values for reference; nothing draws them                                                                                                                                                                                                 |
 | Haptics      | `rememberOkouHaptics()` (`OkouHaptics.kt`) for iOS's committed moments: send, stop, selection, success, error and record start, under the phone's own setting. Long press and the swipe threshold (`GestureThresholdActivate`) stay the platform's                                                                                                                                                                                                                                                                                          |
 
@@ -252,26 +252,30 @@ Product icons are Lucide, the set Web and iOS use.
 
 - **Page** canvas is `background`, white as on the web; cards and menus are white too. The
   inbox stands on the Web's warm `sidebar` ground, as on iOS, and its search on the page.
-- **Fills on white are neutral.** Tiles, placeholders, tracks and selected rows use
-  `fillHover` / `fillSelected` (Material's `surfaceContainerHigh`, `secondaryContainer`),
-  never the warm `muted` or `control-surface`.
+- **Fills on white are neutral.** Tiles, placeholders and selected rows use `fillHover` /
+  `fillSelected` (Material's `surfaceContainerHigh`, `secondaryContainer`), never the warm
+  `muted` or `control-surface`.
 - **Opaque surfaces stand in for iOS glass.** Android has no system glass material and Okou
-  adds no blur, so a control that floats over content is `OkouFloatingSurface`: a flat circle
-  (a capsule when wider) in the `floatingControl` fill inside a 1 dp `floatingControlEdge`,
-  with no shadow, at the 48 dp target. The light body and its edge do the work of the glass
-  and its rim. The inbox header's switcher circle and list menu, the bottom bar's New chat
-  capsule and search circle, the search bar, the chat page's Back and `⋮`, and the
-  reading-jump pill all use it. There is no veiled variant: an opaque surface reads on any
-  backdrop, photos included.
-- **The edge carries the shape.** No neutral fill clears every ground: `fillHover` is 1.02:1
-  on the inbox's `sidebar` ground and 1.04:1 on the grouped ground, and white is 1.05:1 on
-  the first. Never put a control on a grey fill alone; use the floating recipe, whose edge
-  keeps at least 1.35:1 on the page, the sidebar and the grouped ground in both appearances
-  and all eight palettes (`PaletteColorsTest`).
+  adds no blur, so a control that floats over content is `OkouFloatingSurface`: a flat
+  circle (a capsule when wider) in the tonal `floatingControl` fill, with no edge and no
+  shadow, at the 48 dp target. The step in tone does the work of the glass and its rim. The
+  inbox header's switcher circle and list menu, the bottom bar's New chat capsule and search
+  circle, the search bar, the chat page's Back and `⋮`, and the reading-jump pill all use
+  it. There is no veiled variant: an opaque surface reads on any backdrop, photos included.
+- **Tone carries the shape, not a line.** Controls, cards, chips, fields and banners have no
+  outline: a page of outlined parts reads as a wireframe, and the Claude, ChatGPT and Gemini
+  Android apps separate theirs by fill. Use the role made for the part: `floatingControl`
+  over a page, `composerFill` for the composer, `cardFill` for a card and a chip,
+  `tonalFill` for a secondary button, a track and a banner, `fieldFill` for a field, a tile
+  and a code block. `floatingControl` keeps at least 1.09:1 on the page, the sidebar and the
+  grouped ground in both appearances and all eight palettes (`PaletteColorsTest`); its glyph
+  or label identifies it at 4.5:1. A line stays only where it carries meaning: photos and
+  picture frames, tables, dividers, a field's focus and error, a selection ring and keyboard
+  focus.
 - **A prompt on a floating capsule** (the inbox's New chat) uses the `placeholder` grey for
   its label and `square-pen` glyph, as an empty input's placeholder does.
 - **Floating panels** (the composer's `/` and `@` suggestions, iOS `OkouFloatingPanelStyle`)
-  are the card surface at the card radius (20) with a hairline edge and no shadow.
+  take the `floatingControl` fill at the card radius (20), with no edge and no shadow.
 - **Grouped pages and sheets** (Settings, the shared adaptive panel, the catalog index)
   stand on `groupedBackground`, which reaches under the system bars, with a top bar of the
   same color and no divider. Their cards are `OkouInsetGroup`: `groupedRow` at iOS 26's
@@ -292,33 +296,34 @@ counterpart and its numbers; this section says what each one is for.
 ### Actions
 
 - **Buttons** are `OkouActionButton` (iOS `OkouButtonStyle`, `OkouFormControls.kt`) on
-  Material's `Button`, `OutlinedButton` and `TextButton`: Primary is amber with an ink label,
-  Outline an ink label inside a `gray-400` hairline, and Text an ink text action.
-  `isCompact = false` is the full-size button, 52 dp tall; compact ones are 48 dp.
-  `isCapsule = false` takes iOS's 14 dp control radius. All are flat. A destructive label
-  turns `error`; a pending button keeps its focus and place, reads as disabled and ignores
-  presses; `leadingIcon` puts a 16 dp glyph 6 dp before the title. `OkouActionSurface` is the
-  same frame around free content, and `ChatCardButton` the 8 dp button of a chat card. Pressed,
-  every one of them deepens its fill over `OkouMotion.press()`, under Material's ripple. A bare
-  Material `Button` draws ink, not amber; use the Primary treatment for a commit.
+  Material's `Button`, `FilledTonalButton` and `TextButton`: Primary is amber with an ink
+  label, Outline (iOS's name for the secondary treatment) an ink label on `tonalFill` with
+  no line, and Text an ink text action. `isCompact = false` is the full-size button, 52 dp
+  tall; compact ones are 48 dp. `isCapsule = false` takes iOS's 14 dp control radius. All
+  are flat. A destructive label turns `error`; a pending button keeps its focus and place,
+  reads as disabled and ignores presses; `leadingIcon` puts a 16 dp glyph 6 dp before the
+  title. `OkouActionSurface` is the same frame around free content, and `ChatCardButton` the
+  8 dp button of a chat card. Pressed, every one of them deepens its fill over
+  `OkouMotion.press()`, under Material's ripple. A bare Material `Button` draws ink, not
+  amber; use the Primary treatment for a commit.
 - **Floating controls** (`OkouFloatingControls.kt`): `OkouFloatingIconButton` is Material's
-  `OutlinedIconButton` on the floating surface, 48 dp with a 20 dp glyph and an explicit
+  `FilledIconButton` on the floating surface, 48 dp with a 20 dp glyph and an explicit
   content description; `OkouFloatingCapsule` is a 48 dp capsule with a 20 dp leading glyph,
   a one-line `bodyLarge` prompt in `placeholder` grey, an optional trailing slot and the
-  `Button` role. Both share `OkouFloatingControlDefaults`: the `floatingControl` fill, the
-  1 dp `floatingControlEdge`, no shadow, and the `state-pressed` layer under Material's
-  ripple. Disabled keeps the fill and edge and draws the content at 38 %.
-  `Modifier.okouFloatingContainer()` is the same container for a mark that takes no touches
-  of its own (the switcher's logo circle, a badge on a photo). A bar button in a top app bar
-  stays a plain `IconButton`.
+  `Button` role. Both share `OkouFloatingControlDefaults`: the `floatingControl` fill, no
+  edge or shadow, and the `state-pressed` layer under Material's ripple while the control
+  gives to 95 % (still under reduced motion). Disabled keeps the fill and draws the content
+  at 38 %. `Modifier.okouFloatingContainer()` is the same container for a mark that takes no
+  touches of its own (the switcher's logo circle, a badge on a photo). A bar button in a top
+  app bar stays a plain `IconButton`.
 - **Close** is `OkouCloseButton` (iOS `OkouCloseButton` / `OkouCloseToolbarItem`): Lucide
   `x` at 20 dp in ink on Material's 48 dp `IconButton`, named Close, at the trailing end of a
   sheet's or viewer's top bar after its own actions. Sheets also close with system Back, a
   drag or the scrim.
 - **Provider buttons** are `OkouProviderButton` (iOS `OkouProviderButtonStyle`): Material's
-  `OutlinedButton`, full width, 52 dp, on the `card` fill with the `control-border` hairline at
-  14 dp and a Body medium ink title. Google and Apple are drawn by the Clerk SDK. The post-sign-in workspace
-  picker draws the same style (`SessionProviderRow`, app).
+  `FilledTonalButton`, full width, 52 dp, on `tonalFill` at 14 dp and a Body medium ink
+  title. Google and Apple are drawn by the Clerk SDK. The post-sign-in workspace picker
+  draws the same style (`SessionProviderRow`, app).
 - **Stop** is a solid `interrupt` circle (32 dp) with a 10 dp white square (2 dp corners) in
   a 48 dp target, as on Web and iOS (`ConversationStopButton`, app).
 - **Swipe-action fills** say what kind of change it is: `swipeReadState` for read and
@@ -343,23 +348,23 @@ counterpart and its numbers; this section says what each one is for.
   the current value and a `chevron-down` in Body `trailingValue` at the row's trailing edge,
   opening Material's `DropdownMenu` (`WorkspaceMenu`) with the current option checked; focus
   returns to the row. Every iOS `⌃⌄` pop-up button lands this way.
-- **Chips** are `OkouChip` in a `WorkspaceFilterRow` (iOS `OkouChipRail`): Material's `FilterChip`
-  drawn as a 36 dp capsule on `gray-50` with a `gray-400` hairline and a supporting-text
-  label (`labelLarge`, 16 dp from each end). Selected, it takes `state-selected` and the text
-  color at the same weight, so selecting never widens it. Flat in every state; Material keeps
-  its 48 dp target and focus. The rail scrolls out to the screen edges with its first chip
-  on the content edge, fades at an edge that hides more, and brings the chosen chip into view. The features' `OkouFilterChip` is the same chip.
+- **Chips** are `OkouChip` in a `WorkspaceFilterRow` (iOS `OkouChipRail`): Material's
+  `FilterChip` drawn as a 36 dp capsule on `cardFill` with no line and a supporting-text
+  label (`labelLarge`, 16 dp from each end). Selected, it steps to `gray-300` and the text
+  color at the same weight, so selecting never widens it. Flat in every state; Material
+  keeps its 48 dp target and focus. The rail scrolls out to the screen edges with its first
+  chip on the content edge, fades at an edge that hides more, and brings the chosen chip
+  into view. The features' `OkouFilterChip` is the same chip.
 - **Segments** are `OkouSegmentControl` (iOS `OkouSegmentControl`): Material's single-choice
-  `SegmentedButton`s as one full-width 48 dp capsule track in `segment-track` inside the
-  floating controls' 1 dp edge (the track alone is 1.05:1 on the grouped ground), the selected
-  segment inset 2 dp in `segment-selected`; no check mark, seams or shadow (iOS's 1.5 dp lift
-  is dropped).
+  `SegmentedButton`s as one full-width 48 dp capsule track in `tonalFill`, the selected
+  segment inset 2 dp in `segment-selected`; no check mark, seams or shadow (iOS's 1.5 dp
+  lift is dropped).
 - **Text fields** are Material outlined fields (`OkouOutlinedTextField`,
-  `OkouOutlinedSecureTextField`, `OkouOutlinedSelectionField`) at iOS's 14 dp control radius,
-  with an above-field label and a reserved supporting line. Their edge is `outline`
-  (`gray-600`), darker than iOS's field border so it keeps 3:1 (exception); the caret and
-  focus edge are ink.
-- **Add** is `OkouAddIndicator` (iOS `OkouAddIndicator`): `+` in a 32 dp outlined square
+  `OkouOutlinedSecureTextField`, `OkouOutlinedSelectionField`) at iOS's 14 dp control
+  radius, with an above-field label and a reserved supporting line. At rest they are a
+  `fieldFill` surface with no line; focus draws the 2 dp ink edge and an error the `error`
+  one. The caret is ink.
+- **Add** is `OkouAddIndicator` (iOS `OkouAddIndicator`): `+` in a 32 dp `tonalFill` square
   (8 dp corners) that adds straight from a catalog card; once added it is a chevron with no
   edge and the whole card opens the item. The card owns the click and the accessible name.
 - **The composer** is the branded `OkouComposerSurface` (app, `chat/OkouComposerSurface.kt`);
@@ -436,9 +441,9 @@ counterpart and its numbers; this section says what each one is for.
   chat page draws its Back and `⋮` as floating circles.
 - **The overflow** is `⋮` (`okou_ic_more_vert`, Lucide `ellipsis-vertical`) wherever iOS
   draws `•••`. It opens Material's `DropdownMenu` (`WorkspaceMenu`): the theme's menu shape
-  (14 dp) and white surface with Material's menu elevation and the floating controls' 1 dp
-  edge (in dark a menu is the sidebar's own color), leading icons, a check on the
-  current choice and optional dividers. A menu opens from what it is attached to.
+  (14 dp) and white surface with Material's menu elevation and no edge (in dark a menu is
+  `gray-200`, a step above the page and the sidebar), leading icons, a check on the current
+  choice and optional dividers. A menu opens from what it is attached to.
 - **Sheets** are Material's `ModalBottomSheet` with `OkouSheetDefaults`: the grouped ground
   at 28 dp corners, `OkouSheetDragHandle` (Material's handle and 48 dp touch area drawn as
   iOS's 36 dp `gray-400` grabber, 8 dp from the edge above and the title below), and
@@ -450,16 +455,17 @@ counterpart and its numbers; this section says what each one is for.
   with content of its own puts its rows in `SettingsGroup`s.
 - **The inbox header** (`WorkspaceListSearchToolbar`) is the workspace switcher at the start
   and the list menu at the end; see [Inbox](#inbox-the-ios-sidebar).
-- **Search** is `OkouSearchBar` (iOS `OkouSearchBar`): Material's search-bar input capsule on
-  the floating controls' fill and edge, as iOS draws it in glass, flat, 48 dp, with the 20 dp `search` glyph and prompt in `placeholder`
-  grey. `OkouSearchSectionTitle`, `OkouSearchResultRow` and `OkouSearchResultSupporting` draw
-  iOS's plain result list (rows on the page, a hairline under each, no cards). Workspace
-  search opens in place over the inbox header rather than in a sheet: Back
-  (`WorkspaceSearchBackButton`) takes the header's leading slot and the field grows across
-  the header while both fade in, over `OkouMotion.transitionMillis`, and the header's
-  switcher and menu fade out. The category chips below are `OkouChip`s: All, Chats,
-  Messages, Artifacts, Workflows, Connectors, Computers. Focus, IME and return rules are in
-  [Workspace search](../../android/design/features/workspace-search.md).
+- **Search** is `OkouSearchBar` (iOS `OkouSearchBar`): Material's search-bar input capsule
+  on the floating controls' fill, where iOS draws glass, flat, 48 dp, with the 20 dp
+  `search` glyph and prompt in `placeholder` grey. `OkouSearchSectionTitle`,
+  `OkouSearchResultRow` and `OkouSearchResultSupporting` draw iOS's plain result list (rows
+  on the page, a hairline under each, no cards). Workspace search opens in place over the
+  inbox header rather than in a sheet: Back (`WorkspaceSearchBackButton`) takes the header's
+  leading slot and the field grows across the header while both fade in, over
+  `OkouMotion.transitionMillis`, and the header's switcher and menu fade out. The category
+  chips below are `OkouChip`s: All, Chats, Messages, Artifacts, Workflows, Connectors,
+  Computers. Focus, IME and return rules are in [Workspace
+  search](../../android/design/features/workspace-search.md).
 
 ### Status and feedback
 
@@ -473,17 +479,16 @@ counterpart and its numbers; this section says what each one is for.
 - **Unread** is the 8 dp `running` dot, never amber; on a glyph it is `OkouUnreadBadge`.
 - **Feedback** is `WorkspaceFeedbackHost`: Material's `SnackbarHost` queue and timing (five
   seconds, extended by the system's accessibility timeout; a message with a ✕ stays until it
-  is dismissed) drawn as iOS's `ChatFeedbackSurface`: a page-colored
-  `surfaceContainerLowest` card at the card radius (20), flat, its 0.5 dp hairline alone
-  separating it from the page; an optional 16 dp muted glyph, one Subheadline medium line, an
-  optional semibold ink text action and a 16 dp ✕.
-- **Banners** are `OkouBanner`: a status line in a screen's flow, a hairline card at the chat
-  radius (16) with a 16 dp glyph, one Footnote sentence, at most a couple of
+  is dismissed) drawn as iOS's `ChatFeedbackSurface`: a flat card in the `floatingControl`
+  fill at the card radius (20), with no line; an optional 16 dp muted glyph, one Subheadline
+  medium line, an optional semibold ink text action and a 16 dp ✕.
+- **Banners** are `OkouBanner`: a status line in a screen's flow, a `tonalFill` card at the
+  chat radius (16) with a 16 dp glyph, one Footnote sentence, at most a couple of
   Footnote-semibold ink actions (`OkouBannerAction`) and an optional ✕. Never red, never a
-  tinted fill.
+  coloured fill.
 - **Empty and failed screens** are `OkouEmptyState`: a 24 dp muted glyph on a 52 dp
   `state-hover` circle, a 17 sp medium title and a 15 sp muted description, at most 300 dp
-  wide, and one or two compact outline actions. A failed read is not an alarm, so it is never
+  wide, and one or two compact tonal actions. A failed read is not an alarm, so it is never
   red. The features' `ContentEmpty` and `ContentReadFailure` draw through it.
 - **Inline loading and errors** are `OkouLoadingRow` (a small muted spinner and what is
   loading) and `OkouLoadErrorRow` (one muted sentence and a quiet ink Try again).
@@ -503,14 +508,14 @@ counterpart and its numbers; this section says what each one is for.
 
 ### Content
 
-- **Transcript cards** are `ChatCardSurface` (iOS `ChatCardSurface`): Material's
-  `OutlinedCard` on the `card` fill with a hairline edge at 16 dp corners and no elevation.
-  `ChatCardHeader` puts a 16 dp muted glyph on the title's first line, the title in Callout
-  medium and every detail line in muted Subheadline. `ChatCardSummary` keeps one line budget
-  in every request state; `ChatActionCard` puts the actions in a 208 dp column beside the
-  information from 608 dp of content width, below it when narrower; `ChatCardActions` lays
-  them side by side when every label fits, else stacked.
-- **Card buttons** are `ChatCardButton` (iOS `ChatCardButtonStyle`): amber primary, outlined
+- **Transcript cards** are `ChatCardSurface` (iOS `ChatCardSurface`): Material's `Card` on
+  `cardFill` at 16 dp corners, with no edge or elevation. `ChatCardHeader` puts a 16 dp
+  muted glyph on the title's first line, the title in Callout medium and every detail line
+  in muted Subheadline. `ChatCardSummary` keeps one line budget in every request state;
+  `ChatActionCard` puts the actions in a 208 dp column beside the information from 608 dp of
+  content width, below it when narrower; `ChatCardActions` lays them side by side when every
+  label fits, else stacked.
+- **Card buttons** are `ChatCardButton` (iOS `ChatCardButtonStyle`): amber primary, tonal
   standard and text detail on Material's buttons, 8 dp corners, 12 × 8 dp padding, a 44 dp
   control in a 48 dp target, a medium Subheadline label, no elevation.
 - **Approval sheets** are `OkouApprovalSheet` on Material's `ModalBottomSheet`: the grouped
@@ -534,19 +539,19 @@ counterpart and its numbers; this section says what each one is for.
 
 ### Identity
 
-- `OkouProfileAvatar` is the signed-in person: the photo in a circle with a hairline edge
-  (in the inbox's bottom bar, the 1 dp floating edge its neighbours use),
-  or without one the account's initial in medium `muted-foreground` at 36 % of the circle on
-  the `muted` fill, empty until the account has a name; decorative, since the button around
-  it names the action. `okouAccountInitial(name, email)` takes the first letter of the name,
-  else of the email. The inbox passes the initial only.
+- `OkouProfileAvatar` is the signed-in person: the account's own picture in a circle with a
+  hairline edge so a light photo keeps its shape, as Web's `UserAvatar` (the picture Clerk
+  makes for an account without an upload counts), or, when none loads, the account's initial
+  in medium `brandText` at 36 % of the circle on `brandSubtle`, empty until the account has
+  a name; decorative, since the button around it names the action. `okouAccountInitial(name,
+  email)` takes the first letter of the name, else of the email.
 - **Workspace logos** are iOS `OkouWorkspaceLogo`'s frame (`okouWorkspaceLogoShape`): a rounded square with corners a
   quarter of its size, on the neutral `state-hover` tile while an upload loads. `WorkspaceLogo`
   (app) draws the upload, or the Web's texture for the workspace with its initial, which also
   stands in for an upload that fails. In the inbox header the 28 dp logo is clipped to a circle,
   concentric in the 48 dp flat floating circle (`WorkspaceHeaderLabel`).
-- `OkouLogoTile` is a partner or connector mark on a quiet square tile (44 dp on a card,
-  64 dp on a detail page), its corner 27 % of the side, on `state-hover` with a hairline.
+- `OkouLogoTile` is a partner or connector mark on a quiet square tile (44 dp on a card, 64
+  dp on a detail page), its corner 27 % of the side, on `fieldFill`.
 - **Okou's avatar** in the transcript is one idle animated vector (32 dp, 10 dp corners) that
   plays while visible. iOS's 21-mood rig (`OkouAvatar`) is not ported; the catalog shows the
   frames Android ships.
@@ -567,11 +572,11 @@ is invented for a feature Android does not have.
 | `Font.okou`                                         | `okouTypography(GeistFontFamily)`, `OkouTextStyles`, `OkouMonoFontFamily`                                 | `Material 3 · Typography` at iOS sizes                    | Geist and Geist Mono, iOS roles by slot              |
 | `OkouMetrics`                                       | `OkouSpace`, `OkouRadius`, `OkouControl`, `OkouIconSize`, `OkouAvatarSize`, `OkouElevation`; `OkouShapes` | `Okou · OkouMetrics`; `Material 3 · Shapes`               | Geometry in dp                                       |
 | `OkouMotion`                                        | `designsystem.foundations.OkouMotion`                                                                     | `Okou · OkouMotion` on Material's standard motion scheme  | Timing, easing, springs                              |
-| `OkouSurfaceStyle`                                  | `OkouInsetGroup` with the card color, card radius and hairline; `ChatCardSurface`                         | `Material 3 · Card`, `OutlinedCard`                       | A card on the page canvas                            |
+| `OkouSurfaceStyle`                                  | `OkouInsetGroup` with the card color and card radius; `ChatCardSurface`                                   | `Material 3 · Card`                                       | A card on the page canvas                            |
 | `OkouIcon`, `OkouToolbarIcon`, `Label(okouSymbol:)` | `Icon(painterResource(…))` with the Lucide drawables, sized by `OkouIconSize`                             | `Material 3 · Icon` with Lucide assets                    | Labels, menu and button roles kept                   |
-| `OkouGlassControl`                                  | `OkouFloatingSurface`, `OkouFloatingIconButton`                                                           | `Material 3 · OutlinedIconButton`, `Surface`              | Opaque light circle or capsule, 1 dp edge, no shadow |
+| `OkouGlassControl`                                  | `OkouFloatingSurface`, `OkouFloatingIconButton`                                                           | `Material 3 · FilledIconButton`, `Surface`                | Opaque tonal circle or capsule, no edge or shadow    |
 | `OkouGlassPrompt`                                   | `OkouFloatingCapsule`                                                                                     | `Material 3 · Surface`                                    | Placeholder-grey prompt that opens an input          |
-| `OkouFloatingPanelStyle`                            | The composer's suggestion panel                                                                           | `Okou · OkouFloatingPanelStyle`                           | Card surface, card radius, hairline, no shadow       |
+| `OkouFloatingPanelStyle`                            | The composer's suggestion panel                                                                           | `Okou · OkouFloatingPanelStyle`                           | Floating fill, card radius, no edge or shadow        |
 | `okouGroupedBackground()`                           | `groupedBackground` + `groupedRow`, `OkouInsetGroup`                                                      | `Okou · okouGroupedBackground()`                          | Grouped page ground and cards                        |
 | `okouSheetBackground()`                             | `OkouSheetDefaults.containerColor`; Material sheets are opaque                                            | `Material 3 · ModalBottomSheet`                           | The grouped ground in sheets                         |
 | `OkouWordmark`                                      | `OkouWordmark`, 96 dp wide on every page before the app itself                                            | `Okou · OkouWordmark`                                     |                                                      |
@@ -581,9 +586,9 @@ is invented for a feature Android does not have.
 
 | iOS                                             | Android                                                                                    | Source                                                | Use / states                                                                        |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `OkouButtonStyle`                               | `OkouActionButton`, `OkouActionSurface`; `ChatCardButton` in cards                         | `Material 3 · Button`, `OutlinedButton`, `TextButton` | Amber primary, `gray-400` outline, ink text; compact, capsule, destructive, pending |
+| `OkouButtonStyle`                               | `OkouActionButton`, `OkouActionSurface`; `ChatCardButton` in cards                         | `Material 3 · Button`, `FilledTonalButton`, `TextButton` | Amber primary, tonal secondary, ink text; compact, capsule, destructive, pending    |
 | `OkouCloseButton`, `OkouCloseToolbarItem`       | `OkouCloseButton`                                                                          | `Material 3 · IconButton`                             | Lucide `x`, trailing end of the bar                                                 |
-| `OkouProviderButtonStyle` / `OkouProviderLabel` | `OkouProviderButton`                                                                       | `Material 3 · OutlinedButton`                         | `card` fill, 14 dp, hairline edge, 52 dp                                            |
+| `OkouProviderButtonStyle` / `OkouProviderLabel` | `OkouProviderButton`                                                                       | `Material 3 · FilledTonalButton`                      | Tonal fill, 14 dp, 52 dp                                                            |
 | `OkouSwipeTint`                                 | `swipeNeutral`, `swipeReadState`, `swipeDestructive` in the row swipe (`ChatRowSwipe`)     | `Okou · OkouSwipeTint`                                | White glyph on the action's fill                                                    |
 | Composer Stop                                   | `ConversationStopButton` (app)                                                             | `Okou · composer Stop`                                | Interrupt circle with a white square                                                |
 
@@ -591,17 +596,17 @@ is invented for a feature Android does not have.
 
 | iOS                                         | Android                                                                              | Source                                                | Use / states                                              |
 | ------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------- | --------------------------------------------------------- |
-| `OkouTextFieldStyle`                        | `OkouOutlinedTextField`, `OkouOutlinedSecureTextField`, `OkouOutlinedSelectionField` | `Material 3 · OutlinedTextField`                      | Resting, focused, error, disabled; 14 dp; `gray-600` edge |
+| `OkouTextFieldStyle`                        | `OkouOutlinedTextField`, `OkouOutlinedSecureTextField`, `OkouOutlinedSelectionField` | `Material 3 · OutlinedTextField`                      | Resting, focused, error, disabled; 14 dp; no line at rest |
 | `okouValuePicker()`                         | `OkouValuePicker`, `OkouValuePickerRow`; the features' `SettingsPickerRow`           | `Material 3 · ListItem` + `DropdownMenu`              | Value and `chevron-down` in `trailingValue`               |
 | System `Toggle`                             | `OkouToggleRow`, the features' `OkouSwitch`                                          | `Material 3 · Switch`                                 | Row-owned; amber checked track, white thumb               |
 | Selection buttons                           | `OkouCheckboxDefaults`, `OkouRadioButtonDefaults`, `OkouChoiceRow`, `OkouCheckmark`  | `Material 3 · Checkbox`, `RadioButton`                | Ink; row-owned                                            |
 | System `DatePicker` (time)                  | `OkouTimePickerDialog`                                                               | `Material 3 · TimePicker`                             | Ink selection; typed fields where the dial does not fit   |
 | `OkouComposerModelMark`                     | The model mark in the composer (`ComposerActions.kt`, app)                           | `Okou · OkouComposerModelMark`                        | Opens the model settings; warning badge                   |
 | `OkouChip` / `OkouChipRail`                 | `OkouChip`, `OkouChipLabel`, `WorkspaceFilterRow`; the features' `OkouFilterChip`    | `Material 3 · FilterChip`                             | Capsule on `gray-50`, selected in `state-selected`        |
-| `OkouSegmentControl`                        | `OkouSegmentControl`                                                                 | `Material 3 · SegmentedButton`                        | 48 dp track with a 1 dp edge, selected inset 2 dp, flat   |
+| `OkouSegmentControl`                        | `OkouSegmentControl`                                                                 | `Material 3 · SegmentedButton`                        | 48 dp tonal track, selected inset 2 dp, flat              |
 | `OkouAddIndicator`                          | `OkouAddIndicator`                                                                   | `Okou · OkouAddIndicator`                             | `+` in a 32 dp square, then a chevron                     |
 | `OkouNameDialog`                            | `RenameTextField` in the shared adaptive panel (`SettingsModal`)                     | `Material 3 · OutlinedTextField` in a sheet or dialog | Trimmed, required, length-limited name                    |
-| `OkouComposerSurface`                       | `OkouComposerSurface`, `ChatComposerField` (app)                                     | `Okou · OkouComposerSurface`                          | Capsule at one line, 28 dp open, 1 dp floating edge, flat |
+| `OkouComposerSurface`                       | `OkouComposerSurface`, `ChatComposerField` (app)                                     | `Okou · OkouComposerSurface`                          | Capsule at one line, 28 dp open, tonal fill, flat         |
 | `OkouSuggestionPanel` / `OkouSuggestionRow` | `ComposerWorkflowPickerContent`, `ComposerMentionPickerContent` (app)                | `Okou · OkouSuggestionPanel`                          | `/` workflows and `@` mentions above the composer         |
 
 #### Lists and rows
@@ -618,17 +623,17 @@ is invented for a feature Android does not have.
 | `OkouActionRow`                            | `OkouActionRow`                                                                        | `Okou · OkouActionRow`                                 | 48 dp action in a plain sheet                    |
 | `OkouAccountRowLabel`                      | `OkouAccountRow`                                                                       | `Material 3 · ListItem`                                | 40 dp mark, name and email                       |
 | —                                          | `OkouSegmentedItem`, `WorkspaceToolDirectoryRow`                                       | `Material 3 · SegmentedListItem`                       | Segmented directory rows                         |
-| `OkouSurfaceStyle`                         | `OkouSurfaceCard`, `okouSurfaceCardSlice` for lazy lists                               | `Material 3 · OutlinedCard`                            | Card on the page canvas; hairline, 20 dp         |
-| `ComposerConnectorDirectory` card          | `OkouDirectoryCard`, `OkouDirectoryCardSkeleton`                                       | `Material 3 · OutlinedCard`                            | 44 dp tile; `+`, or a chevron once added         |
+| `OkouSurfaceStyle`                         | `OkouSurfaceCard`, `okouSurfaceCardSlice` for lazy lists                               | `Material 3 · Card`                                    | Card on the page canvas; tonal, 20 dp            |
+| `ComposerConnectorDirectory` card          | `OkouDirectoryCard`, `OkouDirectoryCardSkeleton`                                       | `Material 3 · Card`                                    | 44 dp tile; `+`, or a chevron once added         |
 
 #### Navigation and search
 
 | iOS                      | Android                                                                                                                  | Source                               | Use / states                                                               |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------ | -------------------------------------------------------------------------- |
 | `OkouNavigationBar`      | `OkouTopAppBar`, `OkouTopAppBarIconButton`, `OkouNavigationBackButton`; the features' `WorkspaceDetailTopBar`            | `Material 3 · TopAppBar`             | Page-colored, no divider, `titleMedium`, `arrow-left` with predictive Back |
-| `•••` menu               | `okou_ic_more_vert` opening `WorkspaceMenu`                                                                              | `Material 3 · DropdownMenu`          | `⋮` overflow; 14 dp, white, 1 dp edge, Material's menu elevation           |
+| `•••` menu               | `okou_ic_more_vert` opening `WorkspaceMenu`                                                                              | `Material 3 · DropdownMenu`          | `⋮` overflow; 14 dp, white, no edge, Material's menu elevation             |
 | Sheet chrome             | `SettingsSheet`, `SettingsChoiceSheet`; `OkouSheetDefaults`, `OkouSheetDragHandle`, `OkouSheetTitle`                     | `Material 3 · ModalBottomSheet`      | Grouped ground, iOS grabber, inline title                                  |
-| `OkouSearchBar`          | `OkouSearchBar`; `WorkspaceSearchField`, `WorkspaceSearchInput`                                                          | `Material 3 · SearchBar` input field | Floating fill and edge, `placeholder` glyph and prompt                     |
+| `OkouSearchBar`          | `OkouSearchBar`; `WorkspaceSearchField`, `WorkspaceSearchInput`                                                          | `Material 3 · SearchBar` input field | Floating fill, `placeholder` glyph and prompt                              |
 | `OkouSearchPage`         | Workspace search in place over the inbox header (`WorkspaceListSearchToolbar` + `WorkspaceSearchPane`)                   | `Okou · workspace search`            | In place, not a sheet (exception)                                          |
 | `ChatSearchView` results | `OkouSearchSectionTitle`, `OkouSearchResultRow`, `OkouSearchResultSupporting`, `OkouSearchResultMetadata`                | `Material 3 · ListItem`              | Plain rows, a hairline under each                                          |
 
@@ -642,9 +647,9 @@ is invented for a feature Android does not have.
 | `OkouRunningBadge`, `OkouUnreadBadge`    | `OkouRunningBadge`, `OkouUnreadBadge`                                                      | `Okou · OkouRunningBadge`; `Material 3 · Badge`             | On a folded Project's folder; unread wins           |
 | `OkouLoadErrorRow` / `OkouLoadingRow`    | `OkouLoadErrorRow`, `OkouLoadingRow`                                                       | `Okou · OkouLoadErrorRow / OkouLoadingRow`                  | Quiet, never red                                    |
 | `OkouChatSkeleton` / `OkouSkeletonBlock` | `OkouChatSkeleton`, `OkouSkeletonBlock`, `OkouSkeletonLine`, `okouShimmer`                 | `Okou · OkouSkeletonBlock`                                  | `skeleton` grey, one shared shimmer                 |
-| `OkouBanner`                             | `OkouBanner`, `OkouBannerAction`                                                           | `Okou · OkouBanner`                                         | Status or problem; hairline card                    |
+| `OkouBanner`                             | `OkouBanner`, `OkouBannerAction`                                                           | `Okou · OkouBanner`                                         | Status or problem; tonal card                       |
 | Attention labels                         | `OkouAttentionLabel`                                                                       | `Okou · OkouAttentionLabel`                                 | Orange `triangle-alert`, words in ink               |
-| `ChatFeedbackSurface`                    | `WorkspaceFeedbackHost`                                                                    | `Material 3 · Snackbar`                                     | Flat card with a hairline                           |
+| `ChatFeedbackSurface`                    | `WorkspaceFeedbackHost`                                                                    | `Material 3 · Snackbar`                                     | Flat tonal card                                     |
 | `OkouEmptyState`                         | `OkouEmptyState`, `OkouEmptyStateMark`; the features' `ContentEmpty`, `ContentReadFailure` | `Okou · OkouEmptyState`                                     | Glyph on a soft circle, title, description, actions |
 | `OkouUsageMeter`                         | `OkouUsageMeter`                                                                           | `Okou · OkouUsageMeter`                                     | One remaining allowance                             |
 | `OkouLiveWaveform`                       | `OkouLiveWaveform`                                                                         | `Okou · OkouLiveWaveform`                                   | Live dictation                                      |
@@ -653,9 +658,9 @@ is invented for a feature Android does not have.
 
 | iOS                                                                   | Android                                                                                                                                    | Source                                                | Use / states                                    |
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- | ----------------------------------------------- |
-| `ChatCardSurface` / `ChatCardHeader` / `ChatCardSummary`              | `ChatCardSurface`, `ChatCardHeader`, `ChatCardDetails`, `ChatCardSummary`                                                                  | `Material 3 · OutlinedCard`                           | Card fill, hairline, 16 dp, no elevation        |
+| `ChatCardSurface` / `ChatCardHeader` / `ChatCardSummary`              | `ChatCardSurface`, `ChatCardHeader`, `ChatCardDetails`, `ChatCardSummary`                                                                  | `Material 3 · Card`                                   | Card fill, 16 dp, no edge or elevation          |
 | `ChatActionCard`                                                      | `ChatActionCard`, `ChatCardActions`                                                                                                        | `Okou · ChatActionCard`                               | Actions beside or below the information         |
-| `ChatCardButtonStyle`                                                 | `ChatCardButton`                                                                                                                           | `Material 3 · Button`, `OutlinedButton`, `TextButton` | Primary, standard, detail; destructive; pending |
+| `ChatCardButtonStyle`                                                 | `ChatCardButton`                                                                                                                           | `Material 3 · Button`, `FilledTonalButton`, `TextButton` | Primary, standard, detail; destructive; pending |
 | `OkouApprovalSheet` / `OkouSheetActionDock` / `OkouApprovalDetailRow` | `OkouApprovalSheet`, `OkouSheetActionDock`, `OkouApprovalSection`, `OkouApprovalDetailRow`, `OkouApprovalLinkRow`, `OkouApprovalStatusRow` | `Material 3 · ModalBottomSheet`                       | Grouped sections, pinned action dock            |
 | `OkouInlineCodeChip`                                                  | Inline code in `core/markdown`                                                                                                             | `Okou · OkouInlineCodeChip`                           | 4 dp corners                                    |
 | `OkouActionTile` / `OkouMediaThumbnail` / `OkouSelectionMark`         | `OkouActionTile`, `OkouMediaThumbnail`, `OkouSelectionMark`, `OkouImageStack`                                                              | `Okou · OkouActionTile / OkouMediaThumbnail`          | 88 dp media strip tiles                         |
@@ -695,16 +700,16 @@ the specification chapter linked from each pattern is the contract.
   stays between them, 12 dp after Back; the model stands in the composer, as on iOS. Share
   mode keeps a plain bar with ✕ and a divider.
   ([Conversation](../../android/design/features/conversation.md#transcript-and-app-bar))
-- **Composer**: the branded iOS composer surface (`OkouComposerSurface`) on the `card` fill
-  with the floating controls' 1 dp edge, the same focused or not, and no shadow, even over
-  the transcript. At one line it is a 48 dp capsule with `+` and the trailing action flush at
-  its ends. It opens while the editor has focus or the draft holds anything: 28 dp corners,
-  the text across the full width at least two lines tall, 17 dp below the top and 62 dp above
-  the bottom where the toolbar row sits. For You's direction editor opens it too (iOS
-  `writesDirection`). It keeps the capsule in a short window (< 480 dp) or when less than
-  360 dp of the window shows above the keyboard. After `+` comes the chosen model's mark,
-  which opens the model settings; the plain ink mic and the primary action always show
-  together at the end. ([Composer](../../android/design/features/composer.md#input-layout))
+- **Composer**: the branded iOS composer surface (`OkouComposerSurface`) on `composerFill`,
+  the same focused or not, with no edge and no shadow, even over the transcript. At one line
+  it is a 48 dp capsule with `+` and the trailing action flush at its ends. It opens while
+  the editor has focus or the draft holds anything: 28 dp corners, the text across the full
+  width at least two lines tall, 17 dp below the top and 62 dp above the bottom where the
+  toolbar row sits. For You's direction editor opens it too (iOS `writesDirection`). It
+  keeps the capsule in a short window (< 480 dp) or when less than 360 dp of the window
+  shows above the keyboard. After `+` comes the chosen model's mark, which opens the model
+  settings; the plain ink mic and the primary action always show together at the end.
+  ([Composer](../../android/design/features/composer.md#input-layout))
 - **The primary action** keeps one place and changes role in it: Send (an amber circle with
   an ink `arrow-up`, neutral while there is nothing to send), Stop (the `interrupt` coral
   circle with a white square), or accepting the suggested follow-up.
@@ -747,27 +752,24 @@ the specification chapter linked from each pattern is the contract.
 The inbox entry matches iOS: `hand-heart` in the status column, a medium title and the sky
 unread dot while anything is unread. The page follows iOS `ForYouView` in
 `foryou/ForYouDeck.kt` (`ForYouCover`, `ForYouDeckLayers`, `ForYouCardSurface`,
-`ForYouCardLayout`, `ForYouOptionButton`, `ForYouDock`): the grouped ground warmed at the top
-by a `brand-subtle` wash, one white card at the sheet radius in front of a receding deck that
-casts no shadow, directions as buttons on a fill a step off the card with a hairline, and a
-dock where a chat keeps its composer.
-Only the front card can be read, and it stays until it is handled: there is no paging or
-counter. The page keeps Android's small `TopAppBar`. The
-[For You](../../android/design/features/for-you.md#detail-deck-and-dock) chapter is the
-contract.
+`ForYouCardLayout`, `ForYouOptionButton`, `ForYouDock`): the grouped ground warmed at the
+top by a `brand-subtle` wash, one white card at the sheet radius in front of a receding deck
+that casts no shadow, directions as buttons on a fill a step off the card, and a dock where
+a chat keeps its composer. Only the front card can be read, and it stays until it is
+handled: there is no paging or counter. The page keeps Android's small `TopAppBar`. The [For
+You](../../android/design/features/for-you.md#detail-deck-and-dock) chapter is the contract.
 
 ### Sign-in and account
 
-- **Sign-in** is the Clerk Android SDK's native authentication view inside the full-screen
-  entry layout; the SDK owns steps, verification and recovery. Its theme takes the Okou roles,
-  with Continue in amber and an ink label, as on iOS. iOS's provider-first native screen is
-  not ported (exception).
+- **Sign-in** is one native flow in the full-screen entry layout, as on iOS: providers and
+  email first, then a page for each step the account needs, with Continue in amber and an
+  ink label. A step without a native page opens the Clerk Android SDK's own authentication
+  view, themed with the Okou roles.
   ([Workspace](../../android/design/features/workspace.md#sign-in))
 - **Choosing a workspace after sign-in** follows iOS: one full-width stack in which each
-  invitation and workspace is its own neutral outlined button in iOS
-  `OkouProviderButtonStyle` (`SessionProviderRow`: the `card` fill, 14 dp corners, a hairline
-  edge, 52 dp tall), and
-  the amber filled button only for the commit (creating a workspace).
+  invitation and workspace is its own neutral tonal button in iOS `OkouProviderButtonStyle`
+  (`SessionProviderRow`: `tonalFill`, 14 dp corners, 52 dp tall), and the amber filled
+  button only for the commit (creating a workspace).
 - **Settings** opens from the inbox's account avatar. It is an iOS inset grouped page: the
   `groupedBackground` ground under the system bars, a `titleMedium` top bar of the same color
   without a divider, and borderless `OkouInsetGroup` cards at 26 dp corners, 16 dp from the
@@ -779,7 +781,7 @@ contract.
 ### Subscriptions and usage
 
 Subscriptions, their limits, model usage and credits follow
-[Models and usage](../../android/design/features/models-and-usage.md). Each limit is one
+[Models and usage](../../android/design/features/models.md). Each limit is one
 full-width row in iOS's `OkouUsageMeter` layout (the name, what is left in tabular digits, a
 capacity bar that turns orange at 25 % and red at the limit, the reset in Caption); the
 component `OkouUsageMeter` draws the same.
@@ -800,9 +802,9 @@ glass becomes an opaque surface, and controls are flat. Each item below is a vis
 difference from iOS that follows from those rules or from an Android platform requirement.
 
 - **Material system chrome, themed.** `Switch`, checkboxes, radio buttons, sliders, sheets,
-  dialogs, Snackbars, menus, pickers, tabs and top app bars keep Material's form (for example
-  the `Switch` thumb and track, the outlined field with its above-field label, the bottom
-  sheet's drag handle), drawn in Okou colors, Geist and Okou shapes.
+  dialogs, Snackbars, menus, pickers, tabs and top app bars keep Material's form (for
+  example the `Switch` thumb and track, the text field with its above-field label, the
+  bottom sheet's drag handle), drawn in Okou colors, Geist and Okou shapes.
 - **`⋮` instead of `•••`.** Every overflow is Android's vertical ellipsis
   (`okou_ic_more_vert`); iOS's `⌃⌄` pop-up buttons are `DropdownMenu`s from a
   `chevron-down` value.
@@ -812,15 +814,15 @@ difference from iOS that follows from those rules or from an Android platform re
 - **Ink `primary`.** Material's `primary` is ink in both appearances, so text actions, focus
   edges, the caret, tab indicators, progress, checkboxes and radio buttons draw ink, and a bare
   Material `Button` is ink. Amber stays the filled commit (`primaryAction`), as on iOS.
-- **Darker field outline.** Text fields use `outline` (`gray-600`) so the edge keeps 3:1 on
-  the page; iOS's field border is lighter. Outlined buttons keep the Web's `gray-400` edge,
-  since their label identifies them.
+- **Fills instead of outlines.** iOS draws hairlines around cards, secondary buttons, chips
+  and fields. On Android a step in tone does that work, as in Material 3 and the Android
+  apps people know; a field shows its line on focus and on error.
 - **Material switch.** Toggles keep Material's shape and thumb motion. The checked track is
   the brand amber (`primaryAction`), one step brighter than the `primary-400` iOS uses.
 - **Opaque, flat surfaces instead of glass.** Floating controls, the composer and the
-  feedback card are opaque and draw no shadow; nothing is blurred. A floating control's 1 dp
-  edge stands in for the glass rim and shadow. iOS's segment lift and the
-  For You deck's faint shadow are dropped too.
+  feedback card are opaque and draw no shadow; nothing is blurred. A floating control's
+  tonal fill stands in for the glass, its rim and its shadow. iOS's segment lift and the For
+  You deck's faint shadow are dropped too.
 - **System Back and predictive Back instead of a swipe-from-edge pop.** The edge swipe is the
   system's Back gesture; the inbox has no back-to-chat control.
 - **Back is `arrow-left`** (auto-mirrored), not `chevron-left`.

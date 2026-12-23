@@ -1,3 +1,5 @@
+import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
+import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { randomUUID } from "node:crypto";
 
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
@@ -12,7 +14,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { orgInviteRoutes } from "../org-invite";
 import type { ApiTestUser } from "./helpers/api-bdd";
@@ -195,7 +196,6 @@ describe("get-started invitations", () => {
       subscriptionId: generatedStripeSubscriptionId(),
       currentPeriodEnd: new Date(now() + 30 * 86_400_000),
     });
-    await flushWaitUntilForTest();
     await useClerkTransport();
     const email = `invitee_${randomUUID()}@example.test`;
     const pending = serveInvitation(inviter, email);
@@ -231,7 +231,6 @@ describe("get-started invitations", () => {
     })(billingUsagePackCreditsContract);
     async function deliver(signedHeaders: typeof headers, status: 200 | 401) {
       await webhooks.requestClerkWebhook(body, signedHeaders, [status]);
-      await flushWaitUntilForTest();
       const balance = await accept(
         credits.get({ headers: api.authenticate(inviter) }),
         [200],
@@ -253,7 +252,18 @@ describe("get-started invitations", () => {
       earnedCredits: 0,
       pendingCount: 0,
     });
+    const notices = channelsPublishedTo(
+      context.mocks,
+      GET_STARTED_REWARDS_CHANGED_EVENT,
+    );
+    expect(notices).toStrictEqual([
+      `user:${inviter.userId}`,
+      `user:${inviter.userId}`,
+    ]);
     await deliver(headers, 200);
     await expect(progress()).resolves.toStrictEqual(first);
+    expect(
+      channelsPublishedTo(context.mocks, GET_STARTED_REWARDS_CHANGED_EVENT),
+    ).toStrictEqual([...notices, `user:${inviter.userId}`]);
   });
 });

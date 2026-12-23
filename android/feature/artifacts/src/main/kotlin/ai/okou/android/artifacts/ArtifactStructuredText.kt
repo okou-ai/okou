@@ -84,7 +84,10 @@ sealed interface ArtifactStructuredText {
             }
     }
 
-    data class FormattedJson(val formatted: String) : ArtifactStructuredText
+    data class FormattedJson(val formatted: String, val truncated: Boolean = false) :
+        ArtifactStructuredText {
+        internal val structure = if (truncated) null else documentStructure("json", formatted)
+    }
 
     data class Code(
         val language: String,
@@ -95,6 +98,7 @@ sealed interface ArtifactStructuredText {
     ) : ArtifactStructuredText {
         internal val diff =
             if (language == "diff" && !truncated) indexUnifiedDiff(copyText, displayText) else null
+        internal val structure = if (truncated) null else documentStructure(language, copyText)
     }
 }
 
@@ -151,7 +155,7 @@ fun prepareArtifactDocumentText(
             if (formatted != null) {
                 PreparedArtifactText(
                     text = rawText,
-                    structured = ArtifactStructuredText.FormattedJson(formatted),
+                    structured = ArtifactStructuredText.FormattedJson(formatted, byteTruncated),
                     truncation = byteTruncation,
                 )
             } else {
@@ -214,8 +218,9 @@ fun parseArtifactStructuredText(
                 byteTruncated = byteTruncated,
             )
         ArtifactDocumentFormat.Json ->
-            formatJsonForPreview(text, truncatedPrefix = byteTruncated)
-                ?.let(ArtifactStructuredText::FormattedJson)
+            formatJsonForPreview(text, truncatedPrefix = byteTruncated)?.let {
+                ArtifactStructuredText.FormattedJson(it, byteTruncated)
+            }
         is ArtifactDocumentFormat.Code ->
             prepareCodeForPreview(text, format.language, byteTruncated)
         ArtifactDocumentFormat.PlainText,
@@ -751,7 +756,7 @@ private fun skipJsonWhitespace(text: String, start: Int): Int {
     return index
 }
 
-private fun scanJsonString(text: String, start: Int, allowTruncatedEof: Boolean): Int {
+internal fun scanJsonString(text: String, start: Int, allowTruncatedEof: Boolean): Int {
     if (start >= text.length || text[start] != '"') return JSON_SCAN_INVALID
     var index = start + 1
     while (index < text.length) {

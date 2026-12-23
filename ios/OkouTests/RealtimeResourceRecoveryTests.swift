@@ -9,6 +9,71 @@ import XCTest
 
 @MainActor
 final class RealtimeResourceRecoveryTests: XCTestCase {
+  func testDraftEchoDuringSaveReusesTheReceiptButStillReadsTheNextWebEdit() async throws {
+    let realtime = makeFixture()
+    try await attach(realtime)
+    let initial = try liveDraft("Start", revision: 1)
+    let first = try liveDraft("First edit", revision: 2)
+    let second = try liveDraft("Final edit", revision: 3)
+    let saving = DraftRequest(expectation(description: "First autosave"))
+    let continuing = DraftRequest(expectation(description: "Autosave of the latest input"))
+    let server = DraftServer(
+      remote: initial,
+      onCommit: { draft, sent in
+        XCTAssertFalse(sent)
+        if draft.draftUserMessage == first.draftUserMessage {
+          XCTAssertEqual(draft.sync, initial.sync)
+          await saving.intercept()
+          return try draftReceipt(first)
+        }
+        XCTAssertEqual(draft.draftUserMessage, second.draftUserMessage)
+        XCTAssertEqual(draft.sync, first.sync)
+        await continuing.intercept()
+        return try draftReceipt(second)
+      })
+    let workspace = server.http.workspace(draftsIn: CacheTestDirectory(owner: self))
+    defer {
+      realtime.onChange = nil
+      saving.release()
+      continuing.release()
+      await workspace.close().value
+    }
+    workspace.setPhase(.active)
+    workspace.prepareWorkspaceComposer(restoring: .success(nil))
+    let composer = workspace.newComposer
+    try await waitForBusinessResult(watching: composer) { composer.text == "Start" }
+    composer.text = "First edit"
+    await fulfillment(of: [saving.sent], timeout: 3)
+    let echo = expectation(description: "Ably delivers the commit before its HTTP response")
+    realtime.onChange = { change in
+      workspace.requestRefresh(change)
+      echo.fulfill()
+    }
+    try realtime.server.notify(
+      "draftChanged:new", channel: realtime.memberChannel,
+      data: ["epoch": 0, "revision": 2, "signature": try XCTUnwrap(first.sync).signature])
+    await fulfillment(of: [echo], timeout: 3)
+    composer.text = "Intermediate edit"
+    composer.text = "Final edit"
+    saving.release()
+    await fulfillment(of: [continuing.sent], timeout: 3)
+    let path = "/api/chat-drafts/composer"
+    XCTAssertEqual(
+      server.state.value.withLock { $0.paths }, ["GET " + path, "PUT " + path, "PUT " + path])
+
+    let web = try liveDraft("From Web", revision: 4)
+    server.remote = web
+    realtime.onChange = { workspace.requestRefresh($0) }
+    try realtime.server.notify(
+      "draftChanged:new", channel: realtime.memberChannel,
+      data: ["epoch": 0, "revision": 4, "signature": try XCTUnwrap(web.sync).signature])
+    continuing.release()
+    try await waitForBusinessResult(watching: composer) { composer.text == "From Web" }
+    XCTAssertEqual(
+      server.state.value.withLock { $0.paths },
+      ["GET " + path, "PUT " + path, "PUT " + path, "GET " + path])
+  }
+
   func testBrowserActionNotificationRefreshesComputerAccessForTheThread() async throws {
     let realtime = makeFixture()
     try await attach(realtime)

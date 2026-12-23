@@ -1,12 +1,12 @@
 import { synchronizeUserPushBadge$ } from "../services/push-notifications.service";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { command, computed } from "ccstate";
 import { chatThreadMarkAllReadContract } from "@okouai/api-contracts/contracts/chat-threads";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
-import { publishChatIndicatorsChangedSafely } from "../external/realtime";
+import { publishChatIndicatorsChangedSafely$ } from "../external/realtime";
 import {
   advanceChatThreadReadCursors$,
   createWorkspaceThreadReadPreparation,
@@ -54,10 +54,10 @@ const markAllReadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
 
   if (updatedThreadIds.length > 0) {
-    waitUntil(
+    requestIO().hint(
       set(synchronizeUserPushBadge$, userId, new AbortController().signal),
     );
-    await publishChatIndicatorsChangedSafely({ userId, orgId });
+    await set(publishChatIndicatorsChangedSafely$, { userId, orgId });
     signal.throwIfAborted();
   }
 

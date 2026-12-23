@@ -9,7 +9,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { runsRoutes } from "../runs";
 import { teamsConnectRoutes } from "../teams-connect";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -120,7 +119,6 @@ describe("Teams bot personal message owner", () => {
     });
     expect(response.status).toBe(200);
     const body = teamsBotIngressResponseSchema.parse(await response.json());
-    await flushWaitUntilForTest();
 
     if (body.activity.kind !== "message") {
       throw new Error(`Expected a Teams message, got ${body.activity.kind}`);
@@ -192,7 +190,6 @@ test(
       expect(fixture.sandboxTokens.has(task.runId)).toBeTruthy();
       expect(graphRequests).toStrictEqual(["Bearer teams-fixture-graph-token"]);
       await runs.requestCancelRun(fixture.actor, task.runId, [200]);
-      await flushWaitUntilForTest();
       const outcome = await runs.readThreadRunOutcome(
         fixture.actor,
         threadId,

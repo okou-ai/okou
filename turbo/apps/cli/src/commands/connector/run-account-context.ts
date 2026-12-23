@@ -447,7 +447,12 @@ export async function resolveRunConnectorAccountView(): Promise<RunConnectorAcco
   }
   const [{ connectors: catalog }, customConnectors, metadata] =
     await Promise.all([
-      listConnectorCatalog(),
+      listConnectorCatalog({
+        connectorSlugs: projection.targets.flatMap((projected) => {
+          const target = projectionTarget(projected);
+          return target.kind === "builtin" ? [target.connectorSlug] : [];
+        }),
+      }),
       listCustomConnectors(),
       enrichTargets(projection.targets),
     ]);

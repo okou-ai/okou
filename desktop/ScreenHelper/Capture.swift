@@ -175,12 +175,14 @@ private final class DesktopSession {
 
   private func prepare(_ source: DisplaySource) throws -> Capture {
     let (width, height) = source.size(flags: flags)
-    let input = Input(bounds: source.bounds, width: width, height: height)
+    let input = Input(
+      bounds: source.bounds, width: width, height: height,
+      doubleClickInterval: NSEvent.doubleClickInterval)
     let epoch = catalog.epoch
     let continuation = events.continuation
     guard
       let next = Capture(
-        width: width, height: height, flags: codec == 0 ? flags : Int(codec),
+        width: width, height: height, flags: codec == 0 ? flags : (flags & 64) | Int(codec),
         fps: flags & 4 != 0 ? 120 : 60, input: input,
         failed: { continuation.yield(.failed(epoch)) })
     else { throw CocoaError(.fileReadUnknown) }
@@ -333,10 +335,11 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
   init?(width: Int, height: Int, flags: Int, fps: Int, input: Input, failed: @escaping () -> Void) {
     self.failed = failed
     self.input = input
-    if flags & 2 != 0, let session = Self.prepare(width, height, fps, hevc: true) {
+    let interval = fps * (flags & 64 != 0 ? 30 : 2)
+    if flags & 2 != 0, let session = Self.prepare(width, height, fps, interval, hevc: true) {
       encoder = session
       codec = 2
-    } else if flags & 1 != 0, let session = Self.prepare(width, height, fps, hevc: false) {
+    } else if flags & 1 != 0, let session = Self.prepare(width, height, fps, interval, hevc: false) {
       encoder = session
       codec = 1
     } else {
@@ -345,9 +348,9 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
     super.init()
   }
 
-  private static func prepare(_ width: Int, _ height: Int, _ fps: Int, hevc: Bool)
-    -> VTCompressionSession?
-  {
+  private static func prepare(
+    _ width: Int, _ height: Int, _ fps: Int, _ interval: Int, hevc: Bool
+  ) -> VTCompressionSession? {
     let spec = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: true]
     var session: VTCompressionSession?
     guard
@@ -364,7 +367,7 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
       kVTCompressionPropertyKey_ProfileLevel: hevc
         ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel,
       kVTCompressionPropertyKey_ExpectedFrameRate: fps,
-      kVTCompressionPropertyKey_MaxKeyFrameInterval: fps * 2,
+      kVTCompressionPropertyKey_MaxKeyFrameInterval: interval,
       kVTCompressionPropertyKey_AverageBitRate: 6_000_000,
     ]
     guard VTSessionSetProperties(session, propertyDictionary: properties as CFDictionary) == noErr,

@@ -261,13 +261,7 @@ private struct WorkspaceRootView: View {
     .modifier(WorkspaceFeedbackAnnouncement(store: store))
     .modifier(ChatLinkNavigation(store: store, didOpen: closeSidebar))
     .background { ChatThreadRenameDialog(list: store.list).frame(width: 0, height: 0) }
-    .task {
-      await lifecycle.start()
-      if !Task.isCancelled { await openPendingNotification() }
-    }
-    .task(id: notifications.pendingDestination) {
-      await openPendingNotification()
-    }
+    .task { await lifecycle.start() }
     .onChange(of: scenePhase, initial: true) { _, phase in widgets.setPhase(phase) }
     .background {
       WorkspaceWidgetUpdates(
@@ -370,12 +364,6 @@ private struct WorkspaceRootView: View {
     NewChatTagline.text(
       index: taglineIndex,
       name: authentication.firstName?.trimmingCharacters(in: .whitespacesAndNewlines))
-  }
-
-  private func openPendingNotification() async {
-    if await lifecycle.openPendingNotification(), !Task.isCancelled {
-      closeSidebar()
-    }
   }
 
   private func closeSidebar() {
@@ -569,6 +557,7 @@ private struct WorkspaceChatDetail: View {
   let workspaceName: String?
   let notifications: NotificationService
   let topContentInset: CGFloat
+  @ResolvedValue private var projects: [ChatProject]?
   @ResolvedValue private var threads: [ChatThread]?
 
   init(
@@ -580,6 +569,7 @@ private struct WorkspaceChatDetail: View {
     self.workspaceName = workspaceName
     self.notifications = notifications
     self.topContentInset = topContentInset
+    _projects = ResolvedValue(store.projects.confirmedValue)
     _threads = ResolvedValue(store.list.threadsValue)
   }
 
@@ -588,7 +578,9 @@ private struct WorkspaceChatDetail: View {
       conversation: conversation, workspaceName: workspaceName,
       didSend: { await notifications.requestAfterSend() },
       topContentInset: topContentInset,
-      mentionSource: ComposerMentionSource(threads: threads ?? store.list.threads),
+      mentionSource: ComposerMentionSource(
+        threads: threads ?? store.list.threads, projects: projects ?? store.projects.projects,
+        threadID: conversation.thread.id),
       onFirstMessagePresented: { store.newChatSubmission?.presentMessage($0) },
       fork: { store.startFork($0, from: conversation) }
     )
@@ -616,28 +608,37 @@ private struct WorkspaceNewChatComposer: View {
 
   var body: some View {
     let shell = resolvedShell ?? store.shell
-    ChatComposerView(
-      isBusy: shell.isCreating,
-      showsProgress: shell.isCreating, canStop: false,
-      needsUpgrade: shell.needsUpgrade,
-      error: shell.error, attachmentURL: store.webURL,
-      draftState: shell.newComposer,
-      submit: {
-        await store.sendNewChat(
-          sendTransition: ConversationSendTransition(), reduceMotion: reduceMotion)
-        await notifications.requestAfterSend()
-      },
-      refresh: nil,
-      modelSelection: store.newModelSelection,
-      connectorSelection: store.newModelSelection.connectors,
-      mentionSource: ComposerMentionSource(threads: threads ?? store.list.threads),
-      workflowSource: store.composerWorkflows,
-      placeholder: String(localized: "What can I help with?"),
-      project: shell.newChatProjectID.flatMap { id in
-        (projects ?? store.projects.projects).first { $0.id == id }
-      },
-      removeProject: store.removeNewChatProject
-    )
+    VStack(spacing: 8) {
+      if let attempt = shell.firstInput, shell.newChatSubmission == nil {
+        FirstInputRecovery(store: store, attempt: attempt)
+          .disabled(shell.isCreating)
+      }
+      ChatComposerView(
+        isBusy: shell.isCreating,
+        showsProgress: shell.isCreating, canStop: false,
+        needsUpgrade: shell.needsUpgrade,
+        error: shell.firstInput == nil ? shell.error : nil, attachmentURL: store.webURL,
+        draftState: shell.newComposer,
+        submit: {
+          await store.sendNewChat(
+            sendTransition: ConversationSendTransition(), reduceMotion: reduceMotion)
+          await notifications.requestAfterSend()
+        },
+        refresh: nil,
+        modelSelection: store.newModelSelection,
+        connectorSelection: store.newModelSelection.connectors,
+        mentionSource: ComposerMentionSource(
+          threads: threads ?? store.list.threads, projects: projects ?? store.projects.projects,
+          projectID: shell.newChatProjectID),
+        workflowSource: store.composerWorkflows,
+        placeholder: String(localized: "What can I help with?"),
+        project: shell.newChatProjectID.flatMap { id in
+          (projects ?? store.projects.projects).first { $0.id == id }
+        },
+        removeProject: store.removeNewChatProject
+      )
+      .disabled(shell.firstInput != nil)
+    }
     .frame(maxWidth: ConversationCollectionRow.readableWidth)
     .frame(maxWidth: .infinity)
   }
@@ -681,7 +682,7 @@ private struct WorkspaceForkSheet: View {
   var body: some View {
     ChatForkView(
       flow: flow, webURL: store.webURL, threads: threads ?? store.list.threads,
-      project: (projects ?? store.projects.projects).first { $0.id == flow.projectID },
+      projects: projects ?? store.projects.projects,
       needsUpgrade: (actionStatus ?? store.actionStatus).needsUpgrade, dismiss: store.dismissFork)
   }
 }

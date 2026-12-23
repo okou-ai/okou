@@ -88,6 +88,6 @@ private fun HistoryBlock.referencePath(): String? =
     when (val target = (Json.parseToJsonElement(text) as? JsonObject)?.mentionTarget()) {
         is ComposerMentionTarget.Chat -> "/chats/${target.threadId}"
         is ComposerMentionTarget.Project -> "/projects/${target.projectId}"
-        is ComposerMentionTarget.Computer,
-        null -> null
+        // Other references open nothing on Android yet, so they stay plain text.
+        else -> null
     }

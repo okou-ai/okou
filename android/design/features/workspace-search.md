@@ -15,12 +15,12 @@ The Inbox header and Workspace Search share one header row at the top of the
 list pane. Search grows in place over `250ms` using
 [shared motion curves](../shared/motion.md):
 
-| Region                 | Motion at `1×`                                                                                                                                                                                                                |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Search field           | Keep leading edge, top, and height fixed; grow the trailing edge from Home width to a `16dp` end inset (`250ms` Standard) while its `FloatingControl` fill and edge fade in with the growth. Field content shows only in Search. |
-| Leading control        | Fade in Back in the leading `48dp` slot (`150ms` Decelerating after `60ms`); on return fade it out (`90ms` Accelerating).                                                                                                     |
-| Header controls        | The workspace switcher and list menu fade out (`90ms` Accelerating); on return they fade in (`150ms` Decelerating after `100ms`).                                                                                             |
-| List and search bodies | Fade out outgoing body (`90ms` Accelerating); fade in incoming body (`160ms` Decelerating after `90ms`) while panes stay steady through IME motion.                                                                           |
+| Region                 | Motion at `1×`                                                                                                                                                                                                                   |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Search field           | Keep leading edge, top, and height fixed; grow the trailing edge from Home width to a `16dp` end inset (`250ms` Standard) while its `FloatingControl` fill fades in with the growth. Field content shows only in Search. |
+| Leading control        | Fade in Back in the leading `48dp` slot (`150ms` Decelerating after `60ms`); on return fade it out (`90ms` Accelerating).                                                                                                        |
+| Header controls        | The workspace switcher and list menu fade out (`90ms` Accelerating); on return they fade in (`150ms` Decelerating after `100ms`).                                                                                                |
+| List and search bodies | Fade out outgoing body (`90ms` Accelerating); fade in incoming body (`160ms` Decelerating after `90ms`) while panes stay steady through IME motion.                                                                              |
 
 Retain outgoing query and category visually during exit while disabling
 outgoing input, accessibility, and feedback immediately. Clip motion to the
@@ -43,8 +43,9 @@ the active category, secondary filter, and input focus.
   opening that category's anchored filter menu. The strip and the button both
   end on the page's `16dp` edge.
 - Selecting `Messages` with a blank query focuses the field and opens the IME
-  over `Search messages` and `Find a message by any word in it.` Selecting any other category, opening a
-  filter menu, or scrolling results clears input focus and dismisses the IME.
+  over `Search messages` and `Find a message by any word in it.` Selecting any
+  other category, opening a filter menu, or scrolling results clears input focus
+  and dismisses the IME.
 - Switching categories runs the
   [150ms in-place category fade](../shared/motion.md#in-place-transitions) on
   the results viewport while keeping input and chips steady.
@@ -74,16 +75,28 @@ TalkBack wording).
   non-empty group across `Chats`, `Messages`, `Workflows`, `Artifacts`,
   `Connectors`, and `Computers` with a trailing `View all` `TextButton`
   switching to that category.
+- Android hosts appear in `Computers` with the same phone icon as the directory.
+  A promoted phone shows the `Android` label and opens its device detail.
 
-| Domain    | Row presentation & action                                                                                                                  | Data behavior                                                                                                                                                                                                                                |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Chat      | Chat glyph, title, then Project/archive state; opens conversation                                                                          | Searches synchronized local titles; continues during list sync and notes local coverage if sync fails.                                                                                                                                       |
-| Message   | One row per chat: chat glyph, title, the first match's highlighted excerpt, then its date and `N matches` when there are several           | Remote authorized query; opening jumps to the exact block and expands only its collapsed turn.                                                                                                                                               |
-| Workflow  | Name + purpose; opens [workflow detail](workflows.md#catalog-and-detail) directly                                                          | Matches personal (`Only me`) before workspace-shared workflows; `Workflows` tab hosts the full browsable catalog.                                                                                                                            |
-| Artifact  | The glyph of its kind, name + type; opens [artifact preview](artifacts-and-viewers.md)                                                     | Queries first page in `All`; `Artifacts` tab hosts the full date-grouped, type-filtered, paginated catalog.                                                                                                                                  |
-| Connector | Service name + account status, description, or custom protocol · target; opens [service detail](connectors.md#service-detail-and-accounts) | Matches connected built-in and user-managed custom services (including saved account names/identities and custom endpoints/prefixes, excluding integration-managed connectors) above discovery matches; `Connectors` tab hosts full catalog. |
-| Computer  | Computer name + ownership/access summary; opens [computer detail](computers.md#computer-detail)                                            | Matches owned and shared computer display names and connection names locally from the workspace remote-device directory; `Computers` tab hosts Cloud Computers concurrency and full device management.                                       |
+| Domain    | Row presentation & action                                                                                                                                                                                                        | Data behavior                                                                                                                                                                                                                                |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat      | Chat glyph, title, then Project/archive state; opens conversation                                                                                                                                                                | Searches synchronized local titles; continues during list sync and notes local coverage if sync fails.                                                                                                                                       |
+| Message   | One row per chat: chat glyph, title, the first match's highlighted excerpt, then its date and `N matches` when there are several                                                                                                 | Remote authorized query; opening jumps to the exact block and expands only its collapsed turn.                                                                                                                                               |
+| Workflow  | Name + purpose; opens [workflow detail](workflows.md#catalog-and-detail) directly                                                                                                                                                | Shows personal workflows before shared ones. Accessible shared rows stay in the full catalog even when a private command takes precedence in chat.                                                                                                                            |
+| Artifact  | The glyph of its kind, name + type; opens [artifact preview](artifacts.md)                                                                                                                                                       | Queries first page in `All`. The full paginated `Artifacts` directory supports [Favorites and type filters](artifacts.md#favorites-and-deletion).                                                                                            |
+| Connector | Service name + account status, description, or custom protocol · target; opens [service detail](connectors.md#service-detail-and-accounts) (and [custom connector detail](custom-connectors.md#catalog-and-detail-presentation)) | Matches connected built-in and user-managed custom services (including saved account names/identities and custom endpoints/prefixes, excluding integration-managed connectors) above discovery matches; `Connectors` tab hosts full catalog. |
+| Computer  | Computer name + ownership/access summary; opens [computer detail](computers.md#computer-detail)                                                                                                                                  | Matches owned and shared computer display names and connection names locally from the workspace remote-device directory; `Computers` tab hosts Cloud Computers concurrency and full device management.                                       |
 
+- **Assistant message excerpts** use readable text even when only hidden
+  content matches. Show the title and picker labels for an inline
+  [Options card](conversation-cards.md#options-preview-and-confirmation)
+  without assuming a selection. Use the saved title and step text for a
+  [workflow recap](conversation-cards.md#workflow-recaps). For a closed
+  Mermaid diagram, show `Mermaid` or nearby prose. Keep card JSON, IDs,
+  previews and diagram source out of excerpts. Ordinary code stays searchable.
+  Highlight only the visible occurrence, preferring a later readable match
+  over a hidden one. A hidden-only hit opens the matching message without
+  emphasizing unrelated text.
 - **Cross-tab consistency & partial failures:** When the unfiltered `Artifacts`
   tab refreshes the same keyword, update `All` artifact hits and counts
   accordingly; an artifact catalog denial withdraws artifact hits across `All`,
@@ -99,26 +112,26 @@ TalkBack wording).
 - **Empty:** One [centered empty state](../shared/components.md) with the
   `search` glyph: `No results` over `Recent messages may take time to appear in
   search.` (`All`, `Messages`) or `Try another search.` (`Chats`). `Chats` and
-  `Messages` add an outlined `Search all types` (preserving the query and
-  selecting `All`, with focus for keyboard navigation).
+  `Messages` add a tonal `Search all types` (preserving the query and selecting
+  `All`, with focus for keyboard navigation).
 
 ## Navigation and return
 
-- **Phone:** Selecting any hit pushes full screen. Back restores the omnibox
-  hub with query, category, secondary filter, scroll position and, for keyboard
+- **Phone:** Selecting any hit pushes full screen. Back restores the omnibox hub
+  with query, category, secondary filter, scroll position and, for keyboard
   navigation, originating row focus. System Back closes IME first. From a
-  category, system and toolbar Back return to `All` with the query kept (keyboard
-  focus on the `All` chip); from `All` they leave Search. Only keyboard navigation focuses the search circle in
-  the Inbox bottom bar on exit.
+  category, system and toolbar Back return to `All` with the query kept
+  (keyboard focus on the `All` chip); from `All` they leave Search. Only
+  keyboard navigation focuses the search circle in the Inbox bottom bar on exit.
 - **Wide two-pane windows:** Selecting a chat/message opens it in the detail
   pane; selecting a workflow, connector, computer, or artifact keeps the omnibox
   hub in the start pane and displays the detail/preview in the right pane (with
-  full-window expand/collapse for previews). Guard category switches or hub
-  exit with discard confirmation if an inline workflow editor, connector
-  permissions draft, or custom connector editor is dirty.
-  System Back from a selected tool/artifact closes its detail and restores
-  keyboard focus to the row. Contextual tool/artifact chains preserve nested return origins
-  (e.g., returning from a source chat restores the artifact preview).
+  full-window expand/collapse for previews). Guard category switches or hub exit
+  with discard confirmation if an inline workflow editor, connector permissions
+  draft, or custom connector editor is dirty. System Back from a selected
+  tool/artifact closes its detail and restores keyboard focus to the row.
+  Contextual tool/artifact chains preserve nested return origins (e.g.,
+  returning from a source chat restores the artifact preview).
 
 ## Verification
 
@@ -135,6 +148,9 @@ TalkBack wording).
   row titles share one edge, and that the loading row stands on it.
 - Verify `Top match` ranking, heading counts (`N+`), partial-failure
   notices, and artifact catalog denial propagation across `All` and `Artifacts`.
+- Search for a picker label, a workflow step and a diagram node. Check the
+  excerpt and jump target when a word occurs only in card metadata and when
+  it also appears in a later paragraph or ordinary code block.
 - Verify wide-pane hub persistence, dirty workflow and custom connector editor
   discard guards, and focus restoration across phones and two-pane layouts at
   `200%` font scale.

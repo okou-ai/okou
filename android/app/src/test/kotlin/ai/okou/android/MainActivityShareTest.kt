@@ -15,7 +15,7 @@ import ai.okou.android.state.SavedStatePolicy
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -25,6 +25,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextRange
 import androidx.test.core.app.ActivityScenario
@@ -40,10 +41,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.junit.runners.model.MultipleFailureException
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -61,20 +62,11 @@ internal class MainActivityShareTest : ComposeRuleFixture {
     fun closeFixture() {
         app.contextGate.countDown()
         app.sendGate.countDown()
-        val failures = mutableListOf<Throwable>()
-        for (cleanup in
-            listOf<() -> Unit>(
-                { runBlocking { checkNotNull(app.journalStore).close() } },
-                { app.fixture.close() },
-                { app.cacheSnapshot.restore() },
-            )) {
-            try {
-                cleanup()
-            } catch (error: Throwable) {
-                failures += error
-            }
-        }
-        MultipleFailureException.assertEmpty(failures)
+        runAllCleanups(
+            { runBlocking { checkNotNull(app.journalStore).close() } },
+            { app.fixture.close() },
+            { app.cacheSnapshot.restore() },
+        )
     }
 
     private fun withActivity(
@@ -163,12 +155,7 @@ internal class MainActivityShareTest : ComposeRuleFixture {
     }
 
     private fun assertComposerSelectionEnd(expected: Int) {
-        assertEquals(
-            TextRange(expected),
-            node(hasSetTextAction())
-                .fetchSemanticsNode()
-                .config[SemanticsProperties.TextSelectionRange],
-        )
+        assertEquals(TextRange(expected), node(hasSetTextAction()).selectionRange())
     }
 
     @Test
@@ -367,6 +354,69 @@ internal class MainActivityShareTest : ComposeRuleFixture {
             desc("Back").performClick()
             waitMainText("Done", timeoutMillis = 5_000)
             desc("note.txt").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(
+        qualifiers = "en-rUS-w400dp-h800dp",
+        application = ComposerReceiveContentApplication::class,
+    )
+    fun pastingDuringWorkspacePreparingStagesLocallyAndAutoUploadsWhenReady() {
+        val receiveApp = app as ComposerReceiveContentApplication
+        val auth = receiveApp.authentication as TestAuthentication
+        val refreshGate = CompletableDeferred<Unit>()
+        auth.state.value =
+            testAuthenticationState()
+                .copy(
+                    membershipAccess = listOf(MembershipAccess("org-a", "org:member", emptyList())),
+                )
+        auth.refreshAction = { refreshGate.await() }
+
+        val uri =
+            registerTestContentProvider(
+                context = receiveApp,
+                authority = "com.external.ui.preparing",
+                path = "early.png",
+                displayName = "early.png",
+                mimeType = "image/png",
+                bytes = testPngBytes(),
+            )
+
+        withActivity(onFinally = { refreshGate.complete(Unit) }) { scenario ->
+            waitMainText("New Message")
+            text("New Message").performClick()
+            val input = tag("message_input").assertIsDisplayed()
+            input.performClick()
+
+            receiveApp.clipboardManager().setPrimaryClip(imageClip(uri))
+            input.performSemanticsAction(SemanticsActions.PasteText)
+
+            waitDesc("early.png")
+            waitMainIdle {
+                val state = scenario.sessionModel().uiState.value
+                val composer =
+                    (state.opening as? OpeningWorkspace.Cached)?.draftComposer
+                        ?: (state.opening as? OpeningWorkspace.CheckingAccess)?.draftComposer
+                val item = composer?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()
+                item?.staged == true && item.reference == null
+            }
+            assertTrue(receiveApp.uploadedFilenames.isEmpty())
+
+            refreshGate.complete(Unit)
+            waitMainIdle { receiveApp.uploadedFilenames.contains("early.png") }
+            waitMainIdle {
+                val item =
+                    scenario
+                        .readyComposer()
+                        ?.uiState
+                        ?.value
+                        ?.attachments(ComposerTarget())
+                        ?.singleOrNull()
+                item?.reference != null && item.failure == null
+            }
+            assertEquals(listOf("early.png"), receiveApp.uploadedFilenames.toList())
         }
     }
 }

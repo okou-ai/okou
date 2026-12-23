@@ -10,7 +10,6 @@ import type { infer as zInfer } from "zod";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { waitUntil } from "../context/wait-until";
 import { bodyResultOf, queryOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import {
@@ -18,9 +17,9 @@ import {
   isOfficialTelegramBotId,
 } from "../external/telegram-official";
 import { sendMessage } from "../external/telegram-client";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import { logger } from "../../lib/log";
-import { tapError } from "../utils";
+import { bestEffort, tapError } from "../utils";
 import {
   formatTelegramUserDisplayName,
   linkOfficialTelegramUser$,
@@ -86,7 +85,7 @@ function officialLinkConflictResponse(
   const botLabel = `official Telegram bot @${botUsername}`;
   const message =
     reason === "telegram-user-linked"
-      ? `This Telegram account is already connected to another ${brandName} organization through the ${botLabel}. Disconnect it before connecting a different account.`
+      ? `This Telegram account is already connected to another ${brandName} organization. To switch, send /disconnect in a private chat with the ${botLabel}, then try again.`
       : reason === "org-linked"
         ? `Your ${brandName} account is already connected to another Telegram account for the ${botLabel} in this organization. Disconnect it before connecting a different Telegram account.`
         : "This official Telegram account link already exists. Disconnect it first and try again.";
@@ -123,14 +122,14 @@ async function deliverConnectSuccessMessage(args: {
   }
 }
 
-function completeTelegramConnection(args: {
+async function completeTelegramConnection(args: {
   readonly botToken: string;
   readonly botUsername: string;
   readonly telegramUserId: string;
 }) {
   const text = `✅ Account linked.\nSend me a message to start chatting with ${BRAND_PRESENTATION.assistantName}.`;
 
-  waitUntil(
+  await bestEffort(
     tapError(
       deliverConnectSuccessMessage({
         botToken: args.botToken,
@@ -161,12 +160,17 @@ function noLinkedTelegramAccountResponse() {
   };
 }
 
-async function publishTelegramUserChanged(owner: {
-  readonly userId: string;
-  readonly orgId: string;
-}): Promise<void> {
-  await publishMemberSignal(owner, "telegram:changed");
-}
+const publishTelegramUserChanged$ = command(
+  async (
+    { set },
+    owner: {
+      readonly userId: string;
+      readonly orgId: string;
+    },
+  ): Promise<void> => {
+    await set(publishMemberSignal$, owner, "telegram:changed");
+  },
+);
 
 const unlinkInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
@@ -188,7 +192,7 @@ const unlinkInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       return noLinkedTelegramAccountResponse();
     }
 
-    await publishTelegramUserChanged(auth);
+    await set(publishTelegramUserChanged$, auth);
     signal.throwIfAborted();
     return { status: 204 as const, body: undefined };
   }

@@ -209,6 +209,18 @@ before committing the generation. A cache miss leaves the completed Run
 unchanged. Logs report cleanup attempts, capacity and migration outcomes
 without Session content, native IDs or file paths.
 
+The migration log and skipped `runner_home_image_publication` share one
+`reason`. For a known [helper exit](../../crates/guest-contracts/src/home_cache_history.rs),
+`session_stage_*` identifies work on the original Home and scratch volume.
+`session_install_*` identifies work on the replacement Home. For example,
+`session_stage_source_missing` means the Run observation was absent, while
+`session_stage_file_missing` means a file or directory was missing during
+copy. `storage_full` requires a storage or quota error from the operation.
+Low Home capacity alone cannot establish that staging ran out of space.
+An unrecognized exit or unusable success report keeps the phase's generic
+failure reason. Only a complete, expected report with exit zero can advance
+recovery.
+
 ### Host Home lifecycle timings
 
 Host-owned `runner_home_lifecycle_timing` operations use the existing telemetry

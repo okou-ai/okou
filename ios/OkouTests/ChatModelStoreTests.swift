@@ -17,39 +17,38 @@ final class ChatModelCommandTests: XCTestCase {
       let creationStarted = expectation(description: "Creation captured \(model)")
       let changed = Mutex(false)
       let sends = Mutex<[Data]>([])
-      let creations = Mutex<[Data]>([])
+      let createdID = Mutex<String?>(nil)
       let fixture = ChatHTTPFixture.api { request in
         let path = request.url!.path
+        let id = createdID.withLock { $0 } ?? ModelHTTPFixtures.threadID
         switch path {
-        case "/api/chat-threads" where request.httpMethod == "POST":
-          creations.withLock { $0.append(chatRequestBody(request)) }
+        case "/api/chat/events" where request.httpMethod == "POST":
+          let body = chatRequestBody(request)
+          let message = try JSONDecoder().decode(
+            AttachmentFlowFixture.PersistedMessage.self, from: body)
+          let first = try XCTUnwrap(message.clientThreadId)
+          createdID.withLock { $0 = first }
+          sends.withLock { $0.append(body) }
           creationStarted.fulfill()
           await gate.wait()
           return ChatHTTPResponse(
-            body:
-              "{\"id\":\"\(ModelHTTPFixtures.threadID)\",\"createdAt\":\"2026-10-20T00:00:00Z\",\"selectedModel\":\"\(model)\"}"
-          )
+            status: 201, body: "{\"threadId\":\"\(first)\",\"createdAt\":\"2026-10-20T00:00:00Z\"}")
         case "/api/chat-threads/snapshot" where request.httpMethod == "GET":
-          return ChatHTTPResponse(
-            body: """
-              {"chatThreads":[{"id":"\(ModelHTTPFixtures.threadID)","title":null,"selectedModel":"\(model)","createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z"}],"latestEventId":null,"latestSeqId":null}
+          return ChatHTTPResponse.threadSnapshot(
+            archive: """
+              {"chatThreads":[{"id":"\(id)","title":null,"selectedModel":"\(model)","createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z","pinnedAt":null,"renamedAt":null,"archived":false}]}
               """)
         case "/api/chat-threads/events" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
         case "/api/indicators" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: "{\"threads\":{}}")
-        case "/api/chat/events" where request.httpMethod == "POST":
-          try requireChatEventTarget(request, threadID: ModelHTTPFixtures.threadID)
-          sends.withLock { $0.append(chatRequestBody(request)) }
-          return ChatHTTPResponse(
-            status: 201, body: "{\"threadId\":\"\(ModelHTTPFixtures.threadID)\"}")
-        case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-snapshot"
+        case "/api/chat-threads/\(id)/event-snapshot"
         where request.httpMethod == "GET":
           return missingHistorySnapshot()
-        case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-rows"
+        case "/api/chat-threads/\(id)/event-rows"
         where request.httpMethod == "GET":
-          return try chatEventRowsResponse(request, threadID: ModelHTTPFixtures.threadID, rows: [])
-        case "/api/chat-threads/\(ModelHTTPFixtures.threadID)" where request.httpMethod == "GET":
+          return try chatEventRowsResponse(request, threadID: id, rows: [])
+        case "/api/chat-threads/\(id)" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         default:
           var response = try ModelHTTPFixtures.response(request)
@@ -82,18 +81,17 @@ final class ChatModelCommandTests: XCTestCase {
       // Sending also refreshes navigation; finish that owned HTTP read before retiring its fixture.
       await workspace.list.refresh(waitForCurrent: true)
       XCTAssertTrue(workspace.newChatDraft.isEmpty)
-      XCTAssertEqual(workspace.selectedThreadID, ModelHTTPFixtures.threadID)
-      let creation = try XCTUnwrap(
-        JSONSerialization.jsonObject(with: XCTUnwrap(creations.withLock { $0.first }))
-          as? [String: Any])
+      XCTAssertEqual(workspace.selectedThreadID, try XCTUnwrap(createdID.withLock { $0 }))
+      XCTAssertEqual(sends.withLock { $0.count }, 1)
       let send = try XCTUnwrap(
         JSONSerialization.jsonObject(with: XCTUnwrap(sends.withLock { $0.first })) as? [String: Any]
       )
-      XCTAssertEqual(creation["model"] as? String, model)
-      XCTAssertEqual(creation["reasoningEffort"] as? String, explicit ? "extra" : nil)
-      // Creation saved the choice on the chat, so the first message names no model.
-      XCTAssertNil(send["model"])
-      XCTAssertNil(send["runOptions"])
+      XCTAssertNil(send["threadId"])
+      XCTAssertEqual(send["clientThreadId"] as? String, workspace.selectedThreadID)
+      XCTAssertEqual(send["model"] as? String, model)
+      let options = send["runOptions"] as? [String: String]
+      XCTAssertEqual(options?["reasoningEffort"], explicit ? "extra" : nil)
+      XCTAssertEqual(workspace.selectedConversation?.thread.selectedModel, model)
       XCTAssertEqual(workspace.modelStore.configuration?.preference.selectedModel, nextDefault)
       workspace.startNewChat()
       XCTAssertEqual(workspace.newModelSelection.selection.model, nextDefault)
@@ -113,7 +111,7 @@ final class ChatModelCommandTests: XCTestCase {
         saveStarted.fulfill()
         await gate.wait()
         checking.withLock { $0 = true }
-        return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Save unavailable\"}}")
+        throw URLError(.networkConnectionLost)
       }
       if request.httpMethod == "GET",
         request.url?.path == "/api/chat-threads/\(ModelHTTPFixtures.threadID)/metadata",
@@ -179,7 +177,8 @@ final class ChatModelCommandTests: XCTestCase {
           return $0.count
         }
         if count == 1 {
-          return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Uncertain send\"}}")
+          return ChatHTTPResponse(
+            status: 503, errorCode: "EVENT_DELIVERY_UNAVAILABLE", message: "Uncertain send")
         }
         return ChatHTTPResponse(
           status: 201, body: "{\"threadId\":\"\(ModelHTTPFixtures.threadID)\"}")
@@ -311,7 +310,7 @@ final class ChatModelPreferenceTests: XCTestCase {
     let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "PUT", request.url?.path == "/api/user-model-preference" {
         return ChatHTTPResponse(
-          status: 503, body: "{\"error\":{\"message\":\"Preference save unavailable\"}}")
+          status: 500, errorCode: "INTERNAL_SERVER_ERROR", message: "Preference save unavailable")
       }
       return try ModelHTTPFixtures.response(request)
     }

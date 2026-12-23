@@ -19,18 +19,13 @@
     <string name="chat_muted">En sourdine</string>
     <string name="chat_project_empty">Aucune discussion pour l’instant</string>
     <string name="chat_empty">Vos discussions apparaîtront ici.</string>
-    <string name="chat_empty_inbox">Votre boîte de réception est vide</string>
     <string name="chat_empty_unread">Aucune discussion non lue</string>
     <string name="chat_empty_archived">Aucune discussion archivée</string>
     <string name="chat_empty_muted">Aucune discussion en sourdine</string>
-    <string name="chat_show_all">Afficher toutes les discussions</string>
-    <string name="chat_show_archived">Afficher les discussions archivées</string>
-    <string name="chat_first_load_failed">Impossible de charger vos discussions. Réessayez de les actualiser.</string>
-    <string name="chat_sync_failed">Impossible d’actualiser les discussions</string>
-    <string name="chat_new_message">Nouveau message</string>
     <string name="chat_pinned">Épinglée</string>
     <string name="chat_active">Active</string>
     <string name="chat_actions">Actions de la discussion</string>
+    <string name="chat_manage">Gérer la discussion</string>
     <string name="chat_mark_read">Marquer comme lu</string>
     <string name="chat_mark_unread">Marquer comme non lu</string>
     <string name="chat_read_action_pending">Mise à jour du statut de lecture…</string>
@@ -80,9 +75,6 @@
     <string name="chat_project_rename_pending">Renommage du projet…</string>
     <string name="chat_move_project">Déplacer vers un projet</string>
     <string name="chat_project_outside">Hors des projets</string>
-    <string name="chat_project_remove">Retirer du projet</string>
-    <string name="chat_project_search">Rechercher des projets</string>
-    <string name="chat_project_search_empty">Aucun projet trouvé</string>
     <string name="chat_project_archive">Archiver le projet</string>
     <string name="chat_project_restore">Restaurer le projet</string>
     <string name="chat_project_move_up">Déplacer vers le haut</string>
@@ -94,7 +86,6 @@
     <string name="chat_project_delete_rejected">Impossible de supprimer le projet.</string>
     <string name="chat_row_action_rejected_named">Impossible de terminer «\u00A0%1$s\u00A0».</string>
     <string name="chat_row_action_offline_named">Impossible de terminer «\u00A0%1$s\u00A0». Vérifiez votre connexion, puis réessayez.</string>
-    <string name="chat_rename_required">Saisissez un nom.</string>
     <string name="inline_image_no_thumbnail">Miniature indisponible</string>
     <string name="inline_image_view_original">Voir l’original</string>
     <string name="inline_image_open_link">Ouvrir le lien</string>
@@ -103,6 +94,15 @@
     <string name="workflow_creation_prompt">Aidez-moi à créer un workflow privé. Consultez d’abord le guide avec okou workflow guide. Demandez-moi quelle tâche je veux répéter et présentez-moi les instructions pour validation avant de les enregistrer. Créez une automatisation uniquement si je vous le demande.</string>
     <string name="workflow_draft_unavailable">Impossible d’ouvrir le brouillon du nouveau chat. Votre brouillon actuel est conservé.</string>
     <string name="workflow_history_scheduled">Déclenchement planifié</string>
+    <string name="chat_empty_inbox">Votre boîte de réception est vide</string>
+    <string name="chat_show_all">Afficher toutes les discussions</string>
+    <string name="chat_show_archived">Afficher les discussions archivées</string>
+    <string name="chat_first_load_failed">Impossible de charger vos discussions. Réessayez de les actualiser.</string>
+    <string name="chat_sync_failed">Impossible d’actualiser les discussions</string>
+    <string name="chat_new_message">Nouveau message</string>
+    <string name="chat_project_remove">Retirer du projet</string>
+    <string name="chat_project_search">Rechercher des projets</string>
+    <string name="chat_project_search_empty">Aucun projet trouvé</string>
     <string name="chat_options_open">Ajouter des pièces jointes et des outils</string>
     <string name="chat_options_clear_draft">Effacer le brouillon</string>
 </resources>

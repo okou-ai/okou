@@ -179,13 +179,13 @@ import ai.okou.android.api.generated.connectors.connectorAccountPolicies
 import ai.okou.android.api.generated.connectors.connectorAccounts
 import ai.okou.android.api.generated.connectors.connectorOauthCallback
 import ai.okou.android.api.generated.connectors.connectorOauthCompletion
+import ai.okou.android.api.parseHttpsUrl
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 enum class CustomConnectorKind {
     Http,
@@ -447,7 +447,6 @@ data class ConnectorBrowse(val entries: List<ConnectorEntry>, val categories: Se
 data class ConnectorServiceDetail(
     val entry: ConnectorEntry,
     val methods: List<ConnectorAuthMethod>,
-    val googleSecurityWarning: Boolean,
     val hasPermissions: Boolean,
     val customDefinition: CustomConnectorDefinition? = null,
 )
@@ -751,7 +750,6 @@ class ConnectorService(
             connector.authMethods.mapNotNull(
                 ConnectorDetailConnectorAuthMethodsItem::toDomainOrNull,
             ),
-            connector.connectNotice != null,
             connector.permissionSummary.hasPermissions,
         )
     }
@@ -767,7 +765,6 @@ class ConnectorService(
         return ConnectorServiceDetail(
             entry = definition.toConnectorEntry(),
             methods = emptyList(),
-            googleSecurityWarning = false,
             hasPermissions = false,
             customDefinition = definition,
         )
@@ -1692,7 +1689,7 @@ class ConnectorService(
             .connectionId
 }
 
-private fun memberPolicy(
+internal fun memberPolicy(
     allowed: Boolean,
     enabled: Boolean,
     expiresAt: String?,
@@ -1754,9 +1751,7 @@ internal fun brandIcon(
     invertInDarkMode: Boolean,
     scale: Double?,
 ): ConnectorBrandIcon? =
-    url.toHttpUrlOrNull()
-        ?.takeIf { it.isHttps && it.username.isEmpty() && it.password.isEmpty() }
-        ?.let { ConnectorBrandIcon(it, invertInDarkMode, scale?.toFloat() ?: 1f) }
+    parseHttpsUrl(url)?.let { ConnectorBrandIcon(it, invertInDarkMode, scale?.toFloat() ?: 1f) }
 
 private fun accountIdentities(vararg values: String?): List<String> =
     values.filterNotNull().filter(String::isNotBlank)
@@ -1776,8 +1771,7 @@ private fun status(
     }
 
 fun authorizationUrl(value: String): HttpUrl =
-    value.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isEmpty() && it.password.isEmpty() }
-        ?: throw ApiFailure.IncompatibleResponse()
+    parseHttpsUrl(value) ?: throw ApiFailure.IncompatibleResponse()
 
 private fun ConnectorAccountPolicyChoice.toWire(): ConnectorAccountPolicyRequestPolicy =
     when (this) {

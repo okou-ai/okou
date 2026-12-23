@@ -14,7 +14,6 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise } from "../../utils";
 import { env } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
@@ -126,7 +125,6 @@ test(
         path: string;
         authorization: string | null;
         generation: string | null;
-        threadNotified: boolean;
         archive: CommittedMemoryArchive;
       }[] = [];
       const messageTopic = `chatThreadMessageCreated:${run.run.threadId}`;
@@ -141,11 +139,6 @@ test(
             authorization: request.headers.get("authorization"),
             generation: request.headers.get(
               "x-okou-runner-heartbeat-generation",
-            ),
-            threadNotified: context.mocks.ably.publish.mock.calls.some(
-              ([topic]) => {
-                return topic === messageTopic;
-              },
             ),
             archive:
               webhookMemoryArchiveContract.read.responses[200].shape.archive
@@ -162,24 +155,27 @@ test(
       );
       const pending = await readPublished(run);
       expect(pending.body).toStrictEqual({});
-      await flushWaitUntilForTest();
       expect(requests).toStrictEqual([]);
       // Only count notifications sent during this completion.
       context.mocks.ably.publish.mockClear();
       const controller = new AbortController();
-      const completed = await owner.completePublication(
+      // The thread must be notified before the request waits for peer warming.
+      const completion = owner.completePublication(
         run,
         prepared.versionId,
         undefined,
         controller.signal,
       );
-      expect(completed.body).toMatchObject({ status: "completed" });
       const peerSignal = await peerRequest.promise;
+      expect(context.mocks.ably.publish).toHaveBeenCalledWith(messageTopic, {
+        syncThroughSeqId: expect.any(Number),
+      });
       expect(peerSignal.aborted).toBeFalsy();
       controller.abort();
       expect(peerSignal.aborted).toBeTruthy();
       releasePeer.resolve();
-      await flushWaitUntilForTest();
+      const completed = await completion;
+      expect(completed.body).toMatchObject({ status: "completed" });
       await owner.completePublication(run, prepared.versionId);
       await accept(archive.read({ headers: run.headers }), [401]);
       const published = await readPublished(run);
@@ -194,14 +190,12 @@ test(
       if (!published.body.archive) {
         throw new Error("Expected the publication’s archive URL");
       }
-      await flushWaitUntilForTest();
       expect(requests).toStrictEqual([
         {
           host: hostname,
           path: `/runners/${peer.runnerId}/control/memory-warm`,
           authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
           generation: String(peer.heartbeatGeneration),
-          threadNotified: true,
           archive: {
             versionId: prepared.versionId,
             archiveSize: expectedArchive.length,
@@ -235,7 +229,6 @@ test(
       await owner.publish(next, [
         { path: filename, content: "The revised decision supersedes it." },
       ]);
-      await flushWaitUntilForTest();
       expect(requests).toHaveLength(2);
       expect(
         new Set(
@@ -289,7 +282,6 @@ test(
         "Run failed after writing Memory",
       );
       expect(completion.body).toMatchObject({ status: "failed" });
-      await flushWaitUntilForTest();
       expect(requests).toStrictEqual([]);
     });
   },
@@ -361,7 +353,6 @@ test(
         first.headers,
         [200],
       );
-      await flushWaitUntilForTest();
 
       const onboarded = await owner.bdd.completeOnboarding(owner.actor);
       expect(onboarded.status).toBe(200);
@@ -379,7 +370,6 @@ test(
         {},
         [200],
       );
-      await flushWaitUntilForTest();
 
       const next = await owner.startExecution("Load my release preference");
       expect(next.memory).toMatchObject({

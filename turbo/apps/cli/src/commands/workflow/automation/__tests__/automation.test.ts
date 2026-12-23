@@ -561,6 +561,107 @@ describe("okou workflow automation commands", () => {
       expect(logCalls).toContain('--at "<iso-time>" -z <timezone>');
     });
 
+    it.each([
+      [
+        "gmail-new-message",
+        "--subject-contains",
+        "Invoice (Q1) & Q2",
+        {
+          provider: "gmail",
+          event: "new_message",
+          match: { subject: { contains: "Invoice (Q1) & Q2" } },
+        },
+      ],
+      [
+        "gmail-label-applied",
+        "--label",
+        "Invoices",
+        { provider: "gmail", event: "label_applied", labelName: "Invoices" },
+      ],
+    ] as const)(
+      "returns a single web review link preserving %s and the requested inbox",
+      async (kind, flag, value, eventConfig) => {
+        vi.stubEnv("OKOU_CURRENT_INTEGRATION", "web");
+        vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_ID);
+        const mailbox = "ops+invoices@example.com";
+        const requests: unknown[] = [];
+        server.use(
+          http.post(
+            "http://localhost:3000/api/workflows/:workflowId/automations/gmail",
+            async ({ request }) => {
+              requests.push(await request.json());
+              return HttpResponse.json(
+                {
+                  error: {
+                    code: "GMAIL_MAILBOX_REQUIRED",
+                    message: "Choose Gmail",
+                  },
+                },
+                { status: 400 },
+              );
+            },
+          ),
+        );
+        await automationCommand.parseAsync([
+          "node",
+          "cli",
+          "add",
+          WORKFLOW_ID,
+          kind,
+          flag,
+          value,
+          "--gmail-mailbox",
+          mailbox,
+        ]);
+        expect(requests).toStrictEqual([{ mailbox, eventConfig }]);
+        const output = mockConsoleLog.mock.calls.flat().join("\n");
+        const params = new URLSearchParams({
+          workflowId: WORKFLOW_ID,
+          config: JSON.stringify(eventConfig),
+          mailbox,
+        });
+        expect(output).toContain(
+          `[Review Gmail trigger](/chats/${THREAD_ID}#gmail-trigger?${params.toString()})`,
+        );
+        expect(output).not.toContain("Automation added");
+        expect(output).toContain("Do not run add again");
+      },
+    );
+
+    it("offers a mailbox choice on web when the original add endpoint requires it", async () => {
+      vi.stubEnv("OKOU_CURRENT_INTEGRATION", "web");
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_ID);
+      server.use(
+        http.post(
+          "http://localhost:3000/api/workflows/:workflowId/automations",
+          () => {
+            return HttpResponse.json(
+              {
+                error: {
+                  code: "GMAIL_MAILBOX_REQUIRED",
+                  message: "Choose Gmail",
+                },
+              },
+              { status: 400 },
+            );
+          },
+        ),
+      );
+      await automationCommand.parseAsync([
+        "node",
+        "cli",
+        "add",
+        WORKFLOW_ID,
+        "gmail-new-message",
+      ]);
+      const output = mockConsoleLog.mock.calls.flat().join("\n");
+      expect(output).toContain(
+        `/chats/${THREAD_ID}#gmail-trigger?workflowId=${WORKFLOW_ID}`,
+      );
+      expect(output).not.toContain("mailbox=");
+      expect(output).not.toContain("Automation added");
+    });
+
     it("should add a Gmail new message automation without match rules", async () => {
       const captured = captureCreateAutomation({
         ...gmailAutomation,
@@ -1942,6 +2043,10 @@ describe("okou workflow automation commands", () => {
           ...cronAutomation,
           nextRunAt: "2026-09-09T07:00:00Z",
           lastRunAt: "2026-01-09T07:00:00.123Z",
+          lastOccurrence: {
+            status: "insufficient_credits",
+            triggeredAt: "2026-09-08T07:00:00Z",
+          },
         };
         server.use(
           http.get("http://localhost:3000/api/workflow-automations/:id", () => {
@@ -1963,6 +2068,9 @@ describe("okou workflow automation commands", () => {
 
         const output = mockConsoleLog.mock.calls.flat().join("\n");
         expect(output).toContain(`Next run:     ${nextRun}`);
+        expect(output).toContain(
+          `Last trigger: ${nextRun.replace("09-09", "09-08")} · Skipped due to insufficient credits`,
+        );
         expect(output).toContain(`Last run:     ${lastRun}`);
         expect(output).toContain("Automation:   0 9 * * * (UTC)");
         expect(output).toContain(

@@ -4,9 +4,10 @@ import { instructions } from "@okouai/db/schema/instructions";
 import { workflows } from "@okouai/db/schema/workflow";
 import { computed } from "ccstate";
 import { and, eq, isNull, notInArray, or, sql } from "drizzle-orm";
-import { array, object, string, unknown, uuid, type infer as Infer } from "zod";
+import { object, type infer as Infer } from "zod";
+import { executionPackageSourcesSchema } from "../../lib/execution-package-sources";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { now } from "../../lib/time";
+
 import { rawSqlReadDb$ } from "../external/db";
 import { settle } from "../utils";
 
@@ -23,12 +24,7 @@ function memberInstructionsSelectionSql(scope: ExecutionPackageScope) {
   )`;
 }
 
-export const executionPackageSourcesSchema = object({
-  memberInstructions: unknown(),
-  workflows: array(
-    object({ id: uuid(), name: string(), contentBundle: unknown() }),
-  ),
-});
+export { executionPackageSourcesSchema };
 export type ExecutionPackageSources = Infer<
   typeof executionPackageSourcesSchema
 >;
@@ -69,7 +65,7 @@ export function createExecutionPackageSources(scope: ExecutionPackageScope) {
   return computed(async (get) => {
     const db = get(rawSqlReadDb$);
     const statement = sql`SELECT ${executionPackageSourcesSql(scope)} AS packages`;
-    const startedAt = performance.now();
+
     const result = await settle(
       (async () => {
         const [row] = parseRawRows(
@@ -82,10 +78,6 @@ export function createExecutionPackageSources(scope: ExecutionPackageScope) {
         return row.packages;
       })(),
     );
-    return {
-      result,
-      durationMs: performance.now() - startedAt,
-      finishedAt: now(),
-    };
+    return { result };
   });
 }

@@ -16,7 +16,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { integrationsHeartbeatRoutes } from "../integrations-heartbeat";
 import { integrationsTelegramRoutes } from "../integrations-telegram";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -142,7 +141,6 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
           }),
           [200],
         );
-        await flushWaitUntilForTest();
 
         const execution = await runs.nextReceivedExecution(group);
         const runId = execution.runId;
@@ -166,7 +164,6 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
           }),
           [200],
         );
-        await flushWaitUntilForTest();
         expect(active.body).toStrictEqual({ ok: true, active: true });
         expect(typingCalls).toStrictEqual([
           { chat_id: "424242", action: "typing" },
@@ -178,7 +175,6 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
           sandboxHeaders,
           [200],
         );
-        await flushWaitUntilForTest();
         expect(mainHeartbeat.body).toStrictEqual({ ok: true });
         expect(typingCalls).toStrictEqual([]);
 
@@ -192,7 +188,6 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
           [200],
         );
         expect(wrongChannel.body).toStrictEqual({ ok: true, active: false });
-        await flushWaitUntilForTest();
         expect(typingCalls).toStrictEqual([]);
 
         // Completing the run causes subsequent heartbeats to return active: false.
@@ -205,7 +200,6 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
           sandboxHeaders,
           [200],
         );
-        await flushWaitUntilForTest();
 
         typingCalls.length = 0;
         const afterComplete = await accept(
@@ -217,7 +211,6 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
           [200],
         );
         expect(afterComplete.body).toStrictEqual({ ok: true, active: false });
-        await flushWaitUntilForTest();
         expect(typingCalls).toStrictEqual([]);
         const threadId = execution.platformEnvironment.OKOU_CHAT_THREAD_ID;
         if (!threadId) {

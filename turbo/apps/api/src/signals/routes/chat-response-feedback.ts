@@ -1,3 +1,4 @@
+import { bestEffort } from "../utils";
 import { chatResponseFeedbackContract } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import { command, computed } from "ccstate";
 
@@ -6,7 +7,6 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
 import {
   chatResponseFeedbackForThread,
@@ -55,7 +55,7 @@ const upsert$ = command(async ({ get, set }, signal: AbortSignal) => {
     return notFound("Run not found");
   }
   if (feedback.rating === "down") {
-    waitUntil(
+    await bestEffort(
       set(
         captureChatResponseDownvote$,
         {
@@ -99,7 +99,7 @@ export const chatResponseFeedbackRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:read",
+        agentAccess: true,
         oauthScope: "okou:chat:read",
       },
       list$,
@@ -111,7 +111,7 @@ export const chatResponseFeedbackRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:write",
+        agentAccess: true,
         oauthScope: "okou:chat:manage",
       },
       upsert$,
@@ -123,7 +123,7 @@ export const chatResponseFeedbackRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:write",
+        agentAccess: true,
         oauthScope: "okou:chat:manage",
       },
       remove$,

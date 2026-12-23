@@ -29,11 +29,12 @@ end
 preview_build = package_steps.find { |step| step["name"] == "Build isolated preview app" }
 raise "Desktop build must consume its resolved public preview" unless preview_build.fetch("env").fetch("OKOU_DESKTOP_PLATFORM_URL") == '${{ steps.preview.outputs.url }}'
 # Evaluate the actual job conditions across event contexts, including release PRs.
-evaluate = lambda do |condition, event_name, head_ref, changed, detection_result, cancelled|
+evaluate = lambda do |condition, event_name, head_ref, changed, detection_result, cancelled, desktop_needed = ""|
   expression = condition.strip.delete_prefix('${{').delete_suffix('}}')
     .gsub("startsWith(github.head_ref, 'release-please--branches--')", "head_ref.start_with?('release-please--branches--')")
     .gsub("github.event_name", "event_name")
     .gsub("needs.detect-desktop-version.outputs.changed", "changed")
+    .gsub("needs.detect-desktop-version.outputs.desktop-needed", "desktop_needed")
     .gsub("needs.detect-desktop-version.result", "detection_result")
     .gsub("cancelled()", "cancelled")
   # Actions adds success() unless the condition explicitly handles job status.
@@ -50,6 +51,9 @@ end
   ["pull_request", "release-please-imitation", "", "skipped", false, true, true, false],
   ["merge_group", "", "true", "success", false, false, false, true],
   ["merge_group", "", "false", "success", false, true, true, false],
+  ["merge_group", "", "false", "success", false, false, false, false, "false"],
+  ["merge_group", "", "false", "success", false, true, true, false, "true"],
+  ["merge_group", "", "false", "failure", false, false, true, false, "false"],
   ["merge_group", "release-please--branches--main", "true", "success", false, false, false, true],
   ["push", "", "", "skipped", false, true, true, false],
   ["workflow_dispatch", "", "", "skipped", false, true, true, false],
@@ -62,7 +66,7 @@ end
   ["push", "", "", "skipped", true, false, false, false],
   ["workflow_dispatch", "", "", "skipped", true, false, false, false],
   ["merge_group", "", "true", "success", true, false, false, false]
-].each do |event_name, head_ref, changed, detection_result, cancelled, native_expected, publication_expected, deploy_expected|
+].each do |event_name, head_ref, changed, detection_result, cancelled, native_expected, publication_expected, deploy_expected, desktop_needed|
   {
     "test-native" => native_expected,
     "package-macos" => native_expected,
@@ -70,7 +74,8 @@ end
     "deploy-desktop" => deploy_expected
   }.each do |job, expected|
     condition = desktop.fetch(job).fetch("if")
-    raise "unexpected Desktop #{job} selection for #{event_name}/#{head_ref}/#{detection_result}/#{cancelled}" unless evaluate.call(condition, event_name, head_ref, changed, detection_result, cancelled) == expected
+    selected = evaluate.call(condition, event_name, head_ref, changed, detection_result, cancelled, desktop_needed.to_s)
+    raise "unexpected Desktop #{job} selection for #{event_name}/#{head_ref}/#{detection_result}/#{desktop_needed}/#{cancelled}" unless selected == expected
   end
 end
 gate_steps = desktop.fetch("build-macos").fetch("steps")
@@ -126,6 +131,8 @@ Dir.mktmpdir("desktop-version-inputs") do |dir|
   FileUtils.mkdir_p("#{origin}/.github/scripts/release")
   FileUtils.cp("#{root}/.github/scripts/release/resolve-desktop-version-change.sh",
     "#{origin}/.github/scripts/release/resolve-desktop-version-change.sh")
+  FileUtils.mkdir_p("#{origin}/.github/scripts/checks")
+  FileUtils.cp("#{root}/.github/scripts/checks/classify-native-changes.sh", "#{origin}/.github/scripts/checks/")
   git.call("add", ".")
   git.call("commit", "--quiet", "-m", "before version file")
   missing_version = git.call("rev-parse", "HEAD")
@@ -147,7 +154,11 @@ Dir.mktmpdir("desktop-version-inputs") do |dir|
   git.call("branch", "unchanged")
 
   {
+    "ios-app" => "ios/Okou/App.swift",
+    "ios-docs" => "docs/ios/ios-testing.md",
+    "shared-cache" => "ios/scripts/build-cache.py",
     "desktop-change" => "desktop/scripts/build.py",
+    "extension-change" => "turbo/apps/desktop-browser-extension/src/worker.js",
     "workflow-change" => ".github/workflows/release-please.yml",
     "artifact-change" => ".github/scripts/artifacts/build-okou-desktop-artifact.sh"
   }.each do |branch, path|
@@ -157,6 +168,8 @@ Dir.mktmpdir("desktop-version-inputs") do |dir|
     git.call("add", path)
     git.call("commit", "--quiet", "-m", branch)
   end
+  git.call("switch", "--quiet", "-c", "mixed", "desktop-change")
+  git.call("cherry-pick", "ios-app")
   git.call("switch", "--quiet", "-c", "desktop-delete", base)
   git.call("rm", "desktop/package-input")
   git.call("commit", "--quiet", "-m", "remove a Desktop packaging input")
@@ -164,14 +177,19 @@ Dir.mktmpdir("desktop-version-inputs") do |dir|
   [
     ["changed", base, "true", "1.3.0", "true", false],
     ["unchanged", base, "false", "1.2.3", "false", true],
+    ["ios-app", base, "false", "1.2.3", "false", false, "false"],
+    ["ios-docs", base, "false", "1.2.3", "false", false, "false"],
+    ["shared-cache", base, "false", "1.2.3", "false", false],
+    ["mixed", base, "false", "1.2.3", "true", false],
     ["desktop-change", base, "false", "1.2.3", "true", false],
+    ["extension-change", base, "false", "1.2.3", "true", false],
     ["workflow-change", base, "false", "1.2.3", "true", false],
     ["artifact-change", base, "false", "1.2.3", "true", false],
     ["desktop-delete", base, "false", "1.2.3", "true", false],
     ["changed", "0" * 40, nil, nil, nil, false],
     ["changed", missing_version, nil, nil, nil, false],
     ["changed", "invalid", nil, nil, nil, false]
-  ].each_with_index do |(branch, supplied_base, changed, version, dmg_inputs_changed, already_fetched), index|
+  ].each_with_index do |(branch, supplied_base, changed, version, dmg_inputs_changed, already_fetched, desktop_needed), index|
     checkout = "#{dir}/checkout-#{index}"
     git.call("clone", "--quiet", "--no-checkout", "--depth=1", "--filter=blob:none",
       "--branch", branch, "file://#{origin}", checkout)
@@ -191,6 +209,7 @@ Dir.mktmpdir("desktop-version-inputs") do |dir|
     if changed
       raise "shallow version detection failed: #{output}" unless status.success?
       expected = "changed=#{changed}\nversion=#{version}\ndmg_inputs_changed=#{dmg_inputs_changed}\n"
+      expected << "desktop-needed=#{desktop_needed || 'true'}\n"
       raise "wrong Desktop comparison outputs for #{branch}: #{File.read(output_file)}" unless File.read(output_file) == expected
       raise "version detection fetched intervening history" unless git.call("-C", checkout, "rev-list", "--count", base, head) == "2"
     else
@@ -299,6 +318,47 @@ Dir.mktmpdir("desktop-artifact-reuse") do |dir|
     raise "unexpected artifact reuse result: #{output}" unless status.success? == complete
     raise "invalid artifact was selected for rebuild/reuse" unless File.read(output_file) == expected
   end
+end
+# Exercise both extension assets with a local release and no GitHub credentials.
+extension = release.fetch("publish-desktop-browser-extension")
+attach = extension.fetch("steps").find { |step| step["name"] == "Attach the Desktop and Web Store ZIPs to the extension release" }.fetch("run")
+Dir.mktmpdir("extension-release") do |dir|
+  dist = "#{dir}/turbo/apps/desktop-browser-extension/dist"
+  FileUtils.mkdir_p(dist)
+  Dir.mkdir("#{dir}/remote")
+  desktop = "desktop-browser-extension-0.2.1.zip"
+  store = "okou-chrome-webstore-0.2.1.zip"
+  File.write("#{dist}/#{desktop}", "Desktop bytes")
+  File.write("#{dist}/#{store}", "Web Store bytes")
+  mock = <<~'SH'
+    gh() {
+      case "$1 $2" in
+        "api repos/owner/repo/commits/desktop-browser-extension-v0.2.1") echo "$MOCK_SHA" ;;
+        "release view") ls -1 remote ;;
+        "release upload") basename "$4" >> calls; cp "$4" remote/ ;;
+        "release download") cat "remote/$5" ;;
+        *) return 99 ;;
+      esac
+    }
+  SH
+  env = {"EXTENSION_VERSION" => "0.2.1", "EXTENSION_TAG" => "desktop-browser-extension-v0.2.1",
+    "RELEASE_TARGET" => "a" * 40, "MOCK_SHA" => "a" * 40, "GITHUB_REPOSITORY" => "owner/repo"}
+  run = lambda do |overrides, expected|
+    output, status = Open3.capture2e(env.merge(overrides), "bash", "-c", mock + attach, chdir: dir)
+    raise "Unexpected extension upload result: #{output}" unless status.success? == expected
+  end
+  run.call({"MOCK_SHA" => "b" * 40}, false)
+  run.call({"EXTENSION_TAG" => "desktop-browser-extension-v0.2.0"}, false)
+  raise "Uploaded before checking the tag" if File.exist?("#{dir}/calls")
+  run.call({}, true)
+  run.call({}, true)
+  [desktop, store].each do |asset|
+    raise "Incorrect extension asset" unless FileUtils.compare_file("#{dist}/#{asset}", "#{dir}/remote/#{asset}")
+    File.write("#{dir}/remote/#{asset}", "different bytes")
+    run.call({}, false)
+    FileUtils.cp("#{dist}/#{asset}", "#{dir}/remote/#{asset}")
+  end
+  raise "Extension release assets must be immutable" unless File.readlines("#{dir}/calls", chomp: true).sort == [desktop, store]
 end
 # Run the actual promotion step against the external GitHub CLI boundary.
 # A retry preserves signed assets already published and fills partial uploads.

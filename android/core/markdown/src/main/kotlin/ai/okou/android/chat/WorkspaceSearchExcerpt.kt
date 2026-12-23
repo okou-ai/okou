@@ -76,6 +76,8 @@ private class MarkdownExcerpt(
         when (node) {
             is Text -> appendText(node.literal, node.sourceSpans, escapes)
             is BareConversationLink -> appendText(node.raw, node.sourceSpans, escapes)
+            // The displayed number is generated, so no source match points into it.
+            is MarkdownFootnoteReference -> if (!firstMatchOnly) text.append(node.marker)
             is MarkdownMathInline ->
                 appendLiteral(node.formula.raw, node.sourceSpans, escapes) { start, end, offset ->
                     appendCopy(
@@ -90,8 +92,11 @@ private class MarkdownExcerpt(
                 if (!firstMatchOnly) text.append(' ')
             }
             is Code -> appendCode(node, escapes)
-            is FencedCodeBlock ->
-                appendLines(node.literal, node.sourceSpans, escapes, skipLines = 1)
+            is FencedCodeBlock -> {
+                if (node.closingFenceLength != null && node.codeLanguage().isMermaidLanguage()) {
+                    if (!firstMatchOnly) text.append("Mermaid ")
+                } else appendLines(node.literal, node.sourceSpans, escapes, skipLines = 1)
+            }
             is IndentedCodeBlock -> appendLines(node.literal, node.sourceSpans, escapes)
             is HtmlInline ->
                 // Image descriptions omit HTML in HistoryMarkdown, even when the reply shows it.

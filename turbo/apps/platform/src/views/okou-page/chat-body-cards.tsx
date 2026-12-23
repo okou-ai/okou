@@ -1,3 +1,4 @@
+import { GmailTriggerCard } from "./gmail-trigger-card.tsx";
 import { RemoteBatchContent } from "../permission-allow/remote-batch-content.tsx";
 import { GmailAttachmentCard } from "./gmail-attachment-card.tsx";
 import type { Computed } from "ccstate";
@@ -68,6 +69,10 @@ import { BrowserUserActionCard } from "./browser-user-action-card.tsx";
 import { ElicitationActionCard } from "./elicitation-action-card.tsx";
 import { OptionsActionCard } from "./options-action-card.tsx";
 import { BrowserAuthorizationCard } from "./browser-authorization-card.tsx";
+import {
+  PermissionCard,
+  PermissionResult,
+} from "./components/permission-card.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
 import {
   CHAT_NOTICE_CARD_HEIGHT_CLASS,
@@ -365,8 +370,11 @@ function renderMarkdownActionCard(
     case "plan-upgrade": {
       return <PlanUpgradeCard signals={card.signals} />;
     }
+    case "gmail-trigger": {
+      return <GmailTriggerCard signals={card.signals} />;
+    }
     case "gmail-attachment": {
-      return <GmailAttachmentCard input$={card.signals} />;
+      return <GmailAttachmentCard signals={card.signals} />;
     }
     case "mail-draft": {
       return <MailDraftCard signals={card.signals} />;
@@ -733,10 +741,6 @@ export function PlanUpgradeCard({ signals }: { signals: PlanUpgradeSignals }) {
   const open = useSet(signals.open$);
   const billing = useLastLoadable(billingStatusAsync$);
 
-  if (signals.presentationRunId) {
-    return null;
-  }
-
   const handleClick = () => {
     detach(open("chat_upgrade_card", pageSignal), Reason.DomCallback);
   };
@@ -1046,11 +1050,7 @@ function PermissionActionEditor({
   );
 }
 
-function PermissionActionCardContent({
-  signals,
-}: {
-  signals: PermissionSignals;
-}) {
+function PermissionActionCard({ signals }: { signals: PermissionSignals }) {
   const { t } = useTranslation();
   const { status, expiresAt, metadata, refreshing, applyGrant } =
     usePermissionActionState(signals);
@@ -1062,14 +1062,6 @@ function PermissionActionCardContent({
   const expiryText = error
     ? null
     : permissionActionExpiryText(expiresAt, signals.action === "allow");
-  const connectorTitle = t(
-    ($) => {
-      return $.chat.permissions.connectorTitle;
-    },
-    {
-      connectorName: metadata?.label ?? signals.connectorSlug,
-    },
-  );
   const actionDescription = t(
     ($) => {
       return $.chat.permissions.actionDescription;
@@ -1080,36 +1072,27 @@ function PermissionActionCardContent({
     },
   );
   return (
-    <div
-      data-testid="permission-action-card"
-      aria-busy={status.kind === "loading" || status.kind === "saving"}
-      className="flex h-full w-full flex-col justify-between gap-3 p-3 text-left @[640px]:flex-row @[640px]:items-center @[640px]:justify-between"
-    >
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40">
-          <ConnectorIcon icon={metadata?.icon} size={22} />
-        </div>
-        <div className="min-w-0">
-          <div className="truncate text-[0.9375rem] font-medium text-foreground">
-            {connectorTitle}
+    <PermissionCard
+      testId="permission-action-card-shell"
+      busy={status.kind === "loading" || status.kind === "saving"}
+      icon={metadata?.icon}
+      connectorName={metadata?.label ?? signals.connectorSlug}
+      description={actionDescription}
+      detail={
+        error ? (
+          <div className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-destructive">
+            <AlertCircle size={13} className="shrink-0" />
+            <span className="truncate">{error.label}</span>
           </div>
-          <div className="mt-0.5 truncate text-sm leading-5 text-muted-foreground">
-            {actionDescription}
-          </div>
-          {error ? (
-            <div className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-destructive">
-              <AlertCircle size={13} className="shrink-0" />
-              <span className="truncate">{error.label}</span>
+        ) : (
+          expiryText && (
+            <div className="truncate text-xs font-medium text-amber-700 dark:text-amber-400">
+              {expiryText}
             </div>
-          ) : (
-            expiryText && (
-              <div className="truncate text-xs font-medium text-amber-700 dark:text-amber-400">
-                {expiryText}
-              </div>
-            )
-          )}
-        </div>
-      </div>
+          )
+        )
+      }
+    >
       {receipt ? (
         <span role="status" className="shrink-0 text-sm text-muted-foreground">
           {receipt}
@@ -1130,16 +1113,9 @@ function PermissionActionCardContent({
                 </span>
               </div>
             ) : status.kind === "applied" ? (
-              <span
-                className={cn(
-                  "shrink-0 text-[0.9375rem] font-medium",
-                  signals.action === "allow"
-                    ? "text-green-600"
-                    : "text-destructive",
-                )}
-              >
+              <PermissionResult allowed={signals.action === "allow"}>
                 {status.label}
-              </span>
+              </PermissionResult>
             ) : (
               metadata && (
                 <PermissionActionEditor
@@ -1154,17 +1130,6 @@ function PermissionActionCardContent({
           </div>
         )
       )}
-    </div>
-  );
-}
-
-function PermissionActionCard({ signals }: { signals: PermissionSignals }) {
-  return (
-    <ChatCard
-      data-testid="permission-action-card-shell"
-      className={cn("w-full", CHAT_ACTION_CARD_HEIGHT_CLASS)}
-    >
-      <PermissionActionCardContent signals={signals} />
-    </ChatCard>
+    </PermissionCard>
   );
 }

@@ -10,7 +10,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$ } from "../external/db";
-import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
+import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import { userFeatureSwitchContext } from "../services/feature-switches.service";
 import {
@@ -20,7 +20,7 @@ import {
 } from "../services/model-provider-account.service";
 import {
   consumePersonalCodexRateLimitResetCredit$,
-  refreshPersonalModelProviderSubscriptionUsage$,
+  readPersonalSubscriptions$,
 } from "../services/model-provider-subscription-usage.service";
 import { resetDisconnectedMemberModelSelection } from "../services/member-subscription-models.service";
 
@@ -32,17 +32,16 @@ const getSubscriptionInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
     const params = get(pathParamsOf(personalSubscriptionsContract.get));
-    const refreshed = await set(
-      refreshPersonalModelProviderSubscriptionUsage$,
+    const result = await set(
+      readPersonalSubscriptions$,
       {
         orgId: auth.orgId,
         userId: auth.userId,
         accountId: params.id,
-        forceRefresh: true,
       },
       signal,
     );
-    const response = refreshed.modelProviders[0];
+    const response = result.modelProviders[0];
     if (!response) {
       return notFound("Resource not found");
     }
@@ -93,7 +92,7 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   await set(resetMemberModelSelection$);
   signal.throwIfAborted();
-  await publishPersonalModelProvidersChangedSafely(auth);
+  await set(publishPersonalModelProvidersChangedSafely$, auth);
   signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
 });
@@ -141,17 +140,11 @@ const auth = {
 export const meModelProviderAccountRoutes: readonly RouteEntry[] = [
   {
     route: personalSubscriptionsContract.get,
-    handler: authRoute(
-      { ...auth, requiredCapability: "subscription:read" },
-      getSubscriptionInner$,
-    ),
+    handler: authRoute({ ...auth, agentAccess: true }, getSubscriptionInner$),
   },
   {
     route: personalModelProviderAccountsByIdContract.activate,
-    handler: authRoute(
-      { ...auth, requiredCapability: "subscription:switch" },
-      activateInner$,
-    ),
+    handler: authRoute({ ...auth, agentAccess: true }, activateInner$),
   },
   {
     route: personalModelProviderAccountsByIdContract.delete,

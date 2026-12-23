@@ -12,7 +12,6 @@ import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-pr
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadRoutes } from "../chat-threads";
 import { onboardingStatusRoutes } from "../onboarding-status";
 import { userPreferencesRoutes } from "../user-preferences";
@@ -79,7 +78,6 @@ async function deliver(
       return webhooks.requestClerkWebhook("{}", {}, [200]);
     }),
   );
-  await flushWaitUntilForTest();
   return responses;
 }
 
@@ -240,7 +238,6 @@ describe("automatic welcome thread delivery", () => {
       signIn(member)(chatThreadsContract).snapshot({ headers }),
       [200],
     );
-    await flushWaitUntilForTest();
 
     await expect(createdThreadIds(member)).resolves.toStrictEqual([threadId]);
     await accept(

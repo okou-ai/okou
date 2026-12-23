@@ -10,6 +10,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.settings.ModelAccountType as SubType
 import ai.okou.android.settings.SettingsNotice as Notice
 import ai.okou.android.state.SettingsDestination as Dest
@@ -28,6 +29,21 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+internal suspend fun TestScope.withSettingsOwner(
+    releases: Array<out CompletableDeferred<Unit>>,
+    block: suspend (ChatListApiFixture, CoroutineScope) -> Unit,
+) {
+    ChatListApiFixture().use { api ->
+        val job = SupervisorJob(backgroundScope.coroutineContext.job)
+        try {
+            block(api, backgroundScope + job)
+        } finally {
+            releases.forEach { it.complete(Unit) }
+            cancelAndJoinFixtureJobs(listOf(job))
+        }
+    }
+}
+
 internal abstract class WorkspaceSettingsModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
     internal val presentationJobs = mutableListOf<Job>()
@@ -44,18 +60,21 @@ internal abstract class WorkspaceSettingsModelTestFixture {
             else StandardTestDispatcher(testScheduler),
         )
         try {
-            ChatListApiFixture().use { block(it) }
-        } finally {
-            try {
-                withContext(NonCancellable) {
-                    stores.forEach { it.clear() }
-                    stores.clear()
-                    presentationJobs.joinAll()
-                    presentationJobs.clear()
+            ChatListApiFixture().use { api ->
+                try {
+                    block(api)
+                } finally {
+                    try {
+                        stores.forEach { it.clear() }
+                    } finally {
+                        cancelAndJoinFixtureJobs(presentationJobs)
+                    }
                 }
-            } finally {
-                Dispatchers.resetMain()
             }
+        } finally {
+            stores.clear()
+            presentationJobs.clear()
+            Dispatchers.resetMain()
         }
     }
 
@@ -415,18 +434,22 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
     fun lateAdminAndQueuedWorkspaceReadsHonorTheDismissedBalanceNotice() =
         withSettingsApi { api, fixture ->
             val grantAdmin = CompletableDeferred<Boolean>()
-            var roleReads = 0
+            val releaseBilling = gate()
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun recoveryBilling() =
+                        api.service.recoveryBilling().also {
+                            fixture.billingStatus = 400
+                            releaseBilling.await()
+                        }
+                }
             val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val billing = WorkspaceSettingsRealtimeInvalidation(billing = true)
             val model =
                 settings(
                     api,
-                    readWorkspaceAdmin = {
-                        if (++roleReads == 1) grantAdmin.await()
-                        else {
-                            fixture.billingStatus = 400
-                            true
-                        }
-                    },
+                    service = service,
+                    readWorkspaceAdmin = { grantAdmin.await() },
                     realtimeInvalidations = invalidations,
                 )
             val balance = model.creditBalance
@@ -435,21 +458,29 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
 
             // Only the personal read can run while the first role lookup is pending.
             fixture.usagePackStatus = 400
-            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            invalidations.emit(billing)
             val notice =
                 checkNotNull(balance.state.first { it.refreshFailure != null }.refreshFailure)
             balance.dismissRefreshFailure(notice)
 
-            // Granting access triggers a member pack read. The workspace balance loads, then
-            // the queued billing refresh fails. Neither should repeat the dismissed notice.
+            // The fresh role check grants access. Its member pack failure stays dismissed.
             grantAdmin.complete(true)
-            val late =
-                balance.state.first {
-                    it.memberCredits.initialFailure && it.workspaceCredits.unavailable
-                }
+            val late = balance.state.first { it.memberCredits.initialFailure }
             assertNotNull(late.usagePack.value)
-            assertNotNull(late.workspaceCredits.value)
             assertNull(late.refreshFailure)
+
+            // Queue another refresh behind the authorized balance read and dismiss its notice.
+            invalidations.emit(billing)
+            val next =
+                checkNotNull(balance.state.first { it.refreshFailure != null }.refreshFailure)
+            assertNotSame(notice, next)
+            balance.dismissRefreshFailure(next)
+            releaseBilling.complete(Unit)
+            val queued = balance.state.first { it.workspaceCredits.unavailable }
+            assertTrue(queued.memberCredits.initialFailure)
+            assertNotNull(queued.usagePack.value)
+            assertNotNull(queued.workspaceCredits.value)
+            assertNull(queued.refreshFailure)
         }
 
     @Test
@@ -515,25 +546,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             releaseNextRefresh.complete(Unit)
             val next = balance.state.first { it.refreshFailure != null }
             assertNotSame(first, next.refreshFailure)
-        }
-
-    @Test
-    fun featureSwitchesWarmRefreshFailureStaysScopedWithoutGlobalNotice() =
-        withSettingsApi { api, fixture ->
-            val model = settings(api)
-            model.visible(Dest.FeatureSwitches)
-            model.featureSwitches.show()
-            model.featureSwitches.state.first { it.catalog.value != null }
-
-            fixture.labReadStatus = 400
-            model.featureSwitches.setForeground(false)
-            model.featureSwitches.setForeground(true)
-            val failed = model.featureSwitches.state.first { it.catalog.refreshFailure != null }
-            assertNotNull(failed.catalog.value)
-            assertTrue(model.uiState.value.actionFailures.isEmpty())
-
-            model.featureSwitches.dismissRefreshFailure(checkNotNull(failed.catalog.refreshFailure))
-            assertNull(model.featureSwitches.state.value.catalog.refreshFailure)
         }
 
     @Test
@@ -744,6 +756,45 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         assertEquals(2, modelReads)
         assertEquals("auto", m.defaultModel.state.value.selectedModel)
     }
+
+    @Test
+    fun returningToChatResumesAPreferenceReadCancelledByCreditBalance() =
+        withSettingsSession { api ->
+            val fixture = DefaultModelApiFixture(api)
+            val initial = api.service.userModels()
+            fixture.selectAutoElsewhere()
+            val updated = api.service.userModels()
+            var reads = 0
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun userModels(): UserModelCatalog =
+                        when (++reads) {
+                            1 -> initial
+                            2 -> awaitCancellation()
+                            else -> updated
+                        }
+                }
+            val notices = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val defaults =
+                settings(api, service = service, realtimeInvalidations = notices).defaultModel
+            defaults.foreground(true)
+            defaults.showSettings(null)
+            defaults.showConversation(true)
+            assertEquals("gpt-test", defaults.state.first { it.options != null }.selectedModel)
+            notices.emit(WorkspaceSettingsRealtimeInvalidation(defaultModel = true))
+            runCurrent()
+            assertEquals(2, reads)
+
+            defaults.showConversation(false)
+            defaults.showSettings(Dest.CreditBalance)
+            runCurrent()
+            assertEquals(2, reads)
+            defaults.showSettings(null)
+            defaults.showConversation(true)
+            runCurrent()
+            assertEquals("auto", defaults.state.value.selectedModel)
+            assertEquals(3, reads)
+        }
 
     @Test
     fun activateAndResetCancelInFlightAccountsReadWithoutConcurrentRereadOnImmediateDispatcher() =

@@ -169,9 +169,31 @@ Material: color roles, tokens, Lucide icons, shared components, exceptions and t
 
 Use Kotlin and Compose for application UI and native APIs for OS interactions.
 Use the [external link rule](../../android/design/shared/layout-and-navigation.md#external-links)
-for browser launches. External OAuth stays in the browser's session and uses
-server-receipt verification. Keep provider credentials and first-party
-application flows out of embedded WebViews.
+for third-party browser launches and external OAuth, keeping provider
+credentials in the browser's session and verifying outcomes by server receipt.
+
+### Authenticated In-App WebView
+
+First-party `WEB_ORIGIN` destinations that require the signed-in Okou web
+session (such as Cloud Browser sessions, billing pages, computer management
+pages, and shared conversation pages) open in a transient, non-exported
+`AuthenticatedWebActivity` when AndroidX WebKit `MULTI_PROFILE` is supported and
+the system WebView runs Chromium `>= 138`; older WebViews fall back directly to
+Custom Tabs.
+
+- Bind the WebView to a dedicated AndroidX WebKit profile (`okou-auth-web`)
+  isolated from hosted presentation previews, clearing cookies and web storage
+  before each fresh `Clerk.auth.loadInWebView` SSO handoff and on sign-out or
+  account reset.
+- Restrict top-level in-WebView navigation to `WEB_ORIGIN` (blocking `/sign-in*`
+  and `/sign-up*` routes) and the configured Clerk Frontend API host during SSO
+  handoff; route external links and popups to Custom Tabs and `mailto:` to email
+  apps. Never load generated `*.okou.app` sites or presentations inside
+  `AuthenticatedWebActivity`, and never log or persist transfer URLs.
+- Keep `AuthenticatedWebActivity` transient across process death (returning to
+  the underlying native screen), apply `safeDrawing` / `adjustResize` IME
+  handling, and close immediately on sign-out, workspace switch, or required
+  updates.
 
 The default palette is Okou's own mapping of the shared Web color roles onto
 the Material 3 scheme (`okouColors`); the seven other workspace palettes are

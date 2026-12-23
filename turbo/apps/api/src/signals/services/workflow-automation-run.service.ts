@@ -1,6 +1,9 @@
+import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
+import { publishGetStartedTaskRefresh$ } from "./get-started-task-facts.service";
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
+import { skipUnfundedCron$ } from "./workflow-schedule-queue.service";
 import { visibleWorkflowCondition } from "./workflow-visibility";
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
-import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import {
   threadModelReplacementWritePlan,
   resolveEnqueuedChatInputModel$,
@@ -10,13 +13,10 @@ import { command } from "ccstate";
 import { db$, writeDb$ } from "../external/db";
 
 import { safeSync, settle, settleIncludingAbort } from "../utils";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { ApiDispatchTimingCollector } from "./api-dispatch-timing.service";
 import type { ChatInputEnqueueCommit } from "./chat-input-enqueue-observation";
-import {
-  pickEnqueuedChatThread$,
-  notifyRunningChatRunOfPendingInput$,
-} from "./chat-thread-queue-drain.service";
+import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
 import {
   persistedWorkflowAutomationEventPayload,
   workflowAutomationDisplayMessage,
@@ -69,7 +69,7 @@ import {
   NotionAutomationSourceChangedError,
 } from "./workflow-notion-queue.service";
 
-export const publishEnqueuedWorkflowInput$ = command(
+const publishEnqueuedWorkflowInput$ = command(
   async (
     { set },
     input: {
@@ -340,16 +340,12 @@ function recordWorkflowInputCommitTiming({
   });
 }
 
-interface WorkflowInputCommit extends ChatInputEnqueueCommit {
-  readonly getStartedTaskEventId?: string | null;
-}
-
 const commitWorkflowInput$ = command(
   async (
     { set },
     input: PreparedWorkflowInputCommit,
     signal: AbortSignal,
-  ): Promise<WorkflowInputCommit | null> => {
+  ): Promise<ChatInputEnqueueCommit | "credit_skipped" | null> => {
     signal.throwIfAborted();
     const { args, plan, source, replacePendingTicks, model, timing } = input;
     const { automation, chatThreadId } = args;
@@ -400,10 +396,19 @@ const commitWorkflowInput$ = command(
           throw new Error("Workflow queue commit returned no accepted input");
         }
         tickCount = row.tickCount;
-        return {
-          eventId: row.eventId,
-          getStartedTaskEventId: row.getStartedTaskEventId,
-        };
+        if (row.eventId === null) {
+          return "credit_skipped" as const;
+        }
+        if (row.getStartedTaskEventId) {
+          requestIO().join(
+            set(
+              publishGetStartedTaskRefresh$,
+              row.getStartedTaskEventId,
+              signal,
+            ),
+          );
+        }
+        return { eventId: row.eventId };
       })().finally(() => {
         recordWorkflowInputCommitTiming({
           timing,
@@ -441,7 +446,9 @@ const commitWorkflowInput$ = command(
       }
       throw result.error;
     }
-    return { ...result.value, committedAt: now() };
+    return result.value === "credit_skipped"
+      ? result.value
+      : { ...result.value, committedAt: now() };
   },
 );
 
@@ -539,6 +546,15 @@ const prepareWorkflowAdmission$ = command(
       },
       signal,
     );
+    if (
+      args.recurringScheduleClaim &&
+      automation.scheduleType === "cron" &&
+      isAutoSelectedModel(model.modelSelection.selectedModel) &&
+      (await set(skipUnfundedCron$, args, args.recurringScheduleClaim, signal))
+    ) {
+      return null;
+    }
+    signal.throwIfAborted();
     const displayName = await set(
       workflowQueueDisplayName$,
       automation,
@@ -569,17 +585,16 @@ export const runWorkflowAutomationNow$ = command(
     const timing = workflowAutomationAdmissionTiming(args);
 
     const claimsRecurringSchedule = args.recurringScheduleClaim !== undefined;
-    const { model, source, plan, replacePendingTicks } = await set(
-      prepareWorkflowAdmission$,
-      args,
-      timing,
-      signal,
-    );
+    const prepared = await set(prepareWorkflowAdmission$, args, timing, signal);
 
+    if (!prepared) {
+      return { kind: "skipped" };
+    }
+    const { model, source, plan, replacePendingTicks } = prepared;
     const schedulePath =
       automation.kind === "schedule" ? "unjournaled_schedule" : "non_schedule";
     let admissionOutcome: WorkflowAdmissionOutcome = "failed";
-    let enqueueCommit: WorkflowInputCommit | undefined;
+    let enqueueCommit: ChatInputEnqueueCommit | undefined;
     const enqueued = await flushWorkflowAdmission(
       censusWorkflowAdmission(
         schedulePath,
@@ -608,6 +623,10 @@ export const runWorkflowAutomationNow$ = command(
                   return false;
                 }
                 throw attempt.error;
+              }
+              if (attempt.value === "credit_skipped") {
+                admissionOutcome = "credit_skipped";
+                return "credit_skipped" as const;
               }
               if (attempt.value === null && claimsRecurringSchedule) {
                 admissionOutcome = "superseded";
@@ -653,29 +672,25 @@ export const runWorkflowAutomationNow$ = command(
     );
     signal.throwIfAborted();
 
+    if (enqueued === "credit_skipped") {
+      return { kind: "skipped" };
+    }
     if (enqueued) {
-      if (enqueueCommit?.getStartedTaskEventId) {
-        waitUntil(
-          set(
-            refreshGetStartedTask$,
-            enqueueCommit.getStartedTaskEventId,
-            signal,
-          ),
-        );
-      }
-      waitUntil(
+      requestIO().join(
         set(
           publishEnqueuedWorkflowInput$,
           {
             orgId: automation.orgId,
             userId: automation.ownerUserId,
             chatThreadId,
-            ...(enqueueCommit ? { enqueueCommit } : {}),
+            enqueueCommit,
           },
           signal,
         ),
       );
-      waitUntil(set(notifyRunningChatRunOfPendingInput$, chatThreadId, signal));
+      requestIO().join(
+        set(notifyRunningChatRunOfPendingInput$, chatThreadId, signal),
+      );
     }
     return workflowEnqueueResult(claimsRecurringSchedule, enqueued);
   },

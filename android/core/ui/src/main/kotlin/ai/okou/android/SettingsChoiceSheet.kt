@@ -79,14 +79,33 @@ fun <T> SettingsChoiceSheet(
     dividerInset: Dp = OkouListDefaults.DividerInset,
     choice: @Composable (T, Modifier) -> Unit,
 ) {
+    val body =
+        settingsChoiceListContent(
+            options,
+            selectedIndex,
+            optionKey,
+            selectionPending,
+            dividerInset,
+            choice,
+        )
+    SettingsChoiceModal(title, dismiss, snackbar, selectionPending, body)
+}
+
+/** Keep list position and keyboard focus outside the modal when its layout changes. */
+@Composable
+fun <T> settingsChoiceListContent(
+    options: List<T>,
+    selectedIndex: Int,
+    optionKey: (T) -> String,
+    selectionPending: Boolean = false,
+    dividerInset: Dp = OkouListDefaults.DividerInset,
+    choice: @Composable (T, Modifier) -> Unit,
+): @Composable () -> Unit {
     val initialIndex = remember { if (selectedIndex in options.indices) selectedIndex else 0 }
     val scroll = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
-    SettingsChoicePanel(
-        title,
-        dismiss,
+    return settingsChoicePanelContent(
         initialKey = options.getOrNull(initialIndex)?.let(optionKey),
         isAvailable = { key -> options.any { optionKey(it) == key } },
-        snackbar = snackbar,
         selectionPending = selectionPending,
     ) { position ->
         LazyColumn(
@@ -117,9 +136,18 @@ fun SettingsChoicePanel(
     selectionPending: Boolean = false,
     content: @Composable ((String) -> Modifier) -> Unit,
 ) {
-    val focusedKey = rememberSettingsChoiceFocus()
-    val inputMode = LocalInputModeManager.current
-    val topPadding = if (isShortWindowHeight()) 8.dp else 0.dp
+    val body = settingsChoicePanelContent(initialKey, isAvailable, selectionPending, content)
+    SettingsChoiceModal(title, dismiss, snackbar, selectionPending, body)
+}
+
+@Composable
+private fun SettingsChoiceModal(
+    title: String,
+    dismiss: () -> Unit,
+    snackbar: SnackbarHostState?,
+    selectionPending: Boolean,
+    body: @Composable () -> Unit,
+) {
     SettingsSheet(
         title,
         dismiss,
@@ -127,6 +155,21 @@ fun SettingsChoicePanel(
         dismissible = !selectionPending,
         feedback = snackbar?.let { SettingsSheetFeedback(it, manageTimeout = false) },
     ) {
+        body()
+    }
+}
+
+@Composable
+fun settingsChoicePanelContent(
+    initialKey: String?,
+    isAvailable: (String) -> Boolean,
+    selectionPending: Boolean = false,
+    content: @Composable ((String) -> Modifier) -> Unit,
+): @Composable () -> Unit {
+    val focusedKey = rememberSettingsChoiceFocus()
+    val inputMode = LocalInputModeManager.current
+    val topPadding = if (isShortWindowHeight()) 8.dp else 0.dp
+    return {
         Box(Modifier.padding(top = topPadding)) {
             SettingsChoiceFocus(
                 focusedKey,

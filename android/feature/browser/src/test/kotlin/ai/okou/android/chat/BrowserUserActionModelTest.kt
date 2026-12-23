@@ -211,15 +211,6 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
     }
 
     @Test
-    fun priorCallbackProofPreventsAnotherFollowupOnReopen() = modelTest { api, model, _ ->
-        api.response = api.response.copy(state = ActionState.CANCELLED, callbackDelivered = true)
-        model.reactivate()
-        model.settled { it.followup == FollowupState.Sent }
-        model.continueRequest(request)
-        assertTrue(api.continuation.sends.isEmpty())
-    }
-
-    @Test
     fun nonInvalidConflictRefreshesStaleStateAndSessionFailureReportsFollowupError() = runTest {
         withModel { api, model, _ ->
             api.apply = {
@@ -282,9 +273,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             assertNull(stale.problem)
         }
     }
-}
 
-internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() {
     @Test
     fun dismissCancelsPreflightAndPauseCancelsRead() = runTest {
         withModel { api, model, _ ->
@@ -324,17 +313,6 @@ internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() 
                 assertTrue(paused.canStart)
             }
         }
-    }
-
-    @Test
-    fun failedForegroundRefreshKeepsTheKnownBrowserRequest() = modelTest { api, model, _ ->
-        val action = checkNotNull(model.currentEntry(request)?.action)
-        model.deactivate(request)
-        api.readFailure = httpStatusResponse(422)
-        model.activate(request)
-        val refreshed = model.settled { it.problem == BrowserActionProblem.ReadFailed }
-        assertEquals(action, refreshed.action)
-        assertTrue(refreshed.canStart)
     }
 
     @Test

@@ -1,15 +1,12 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.chat.plainText
-import ai.okou.android.core.ui.R as UiR
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,21 +17,10 @@ class NativeComposerDraftTest {
     @Test
     fun heldWebDraftKeepsNativeEditingAndForegroundRefreshSaveClearAndRecreation() =
         runNativeCase("native-composer-draft-failure.png") {
-            val directory = tempCacheDir("composer-drafts-")
             val auth = preserveAuth()
-            val oldChats = app.chatService
-            val oldComposer = app.composerService
-            val oldJournal = app.journalStore
-            onCleanup {
-                app.chatService = oldChats
-                app.composerService = oldComposer
-                app.journalStore = oldJournal
-            }
             preserveAppState()
-            val fixture = ComposerApiFixture()
-            onCleanup { fixture.close() }
-            val journal = ComposerJournalStore(app, directory)
-            onCleanup { runBlocking { journal.close() } }
+            val fixture = autoClose(ComposerApiFixture())
+            val journal = createJournal("composer-drafts-")
             val held = CountDownLatch(1)
             val requested = CountDownLatch(1)
             val path = "/api/chat-drafts/composer"
@@ -43,9 +29,9 @@ class NativeComposerDraftTest {
                 requested.countDown()
                 held.await()
             }
-            app.chatService = fixture.service
-            app.composerService = fixture.service
-            app.journalStore = journal
+            replace(app::chatService, fixture.service)
+            replace(app::composerService, fixture.service)
+            replace(app::journalStore, journal)
             auth.state.value = testAuthenticationState()
             val scenario =
                 launchMainAndTrackReadyJobs(
@@ -58,33 +44,30 @@ class NativeComposerDraftTest {
                     releaseBeforeClose = held::countDown,
                 )
             fun await(condition: () -> Boolean) = assertTrue(device.waitCondition { condition() })
-            val editText = app.pkgSelector().clazz("android.widget.EditText").enabled(true)
-            fun editor() = checkNotNull(device.waitObject(editText))
-            text(UiR.string.composer_new).click()
+            val enabledEditText = editText(enabled = true)
+            fun activeEditor() = editor(enabled = true)
+            text(R.string.chat_new_message).click()
             await { requested.count == 0L }
             val draft = "Native edit\nWhile loading"
-            val emptyEditor = editor()
+            val emptyEditor = activeEditor()
             val emptyHeight = emptyEditor.visibleBounds.height()
             emptyEditor.text = draft
             await {
-                val edited = device.findObject(editText)
+                val edited = device.findObject(enabledEditText)
                 edited?.text == draft && edited.visibleBounds.height() > emptyHeight
             }
-            val heldEditor = editor().visibleBounds
+            val heldEditor = activeEditor().visibleBounds
             held.countDown()
             await { fixture.drafts[path]?.plainText() == draft }
-            assertEquals(draft, editor().text)
-            assertEquals(heldEditor, editor().visibleBounds)
+            assertEquals(draft, activeEditor().text)
+            assertEquals(heldEditor, activeEditor().visibleBounds)
             scenario.recreate()
-            assertEquals(draft, editor().text)
+            assertEquals(draft, activeEditor().text)
             fixture.drafts[path] = plainDraftDocument("Updated on Web")
             scenario.moveToState(Lifecycle.State.CREATED)
             scenario.moveToState(Lifecycle.State.RESUMED)
-            await {
-                device.findObject(app.pkgSelector().clazz("android.widget.EditText"))?.text ==
-                    "Updated on Web"
-            }
-            editor().text = ""
+            await { device.findObject(editText())?.text == "Updated on Web" }
+            activeEditor().text = ""
             await { fixture.drafts[path]?.plainText() == "" }
             assertTrue(
                 fixture.requests.any { it.method == "PATCH" && it.requestUrl?.encodedPath == path },

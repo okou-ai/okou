@@ -16,11 +16,13 @@ import ai.okou.android.state.rememberArtifactWebScroll
 import ai.okou.android.web.AuthenticatedWebOpener
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.http.SslError
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -255,16 +257,13 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
     var currentRead by remember { mutableStateOf(content) }
     var usedRetries by remember(currentRead) { mutableIntStateOf(0) }
     val attempt = remember(currentRead, usedRetries) { HostedDocumentAttempt() }
-    LaunchedEffect(active, content) {
-        // A fresh grant can recover a failed view without reloading a healthy document.
-        if (active && content !== currentRead && attempt.failure != null) {
-            onVisibilityChanged(false)
-            currentRead = content
-        }
+    val failure = attempt.failure
+    // A same-URL refresh received while healthy must not become a retry on resume.
+    LaunchedEffect(content) {
+        if (failure != null) currentRead = content
     }
     key(attempt) {
         val canMountDocument = rememberDestinationActivated(enabled = active)
-        val failure = attempt.failure
         val retryDelay =
             if (failure?.problem == ArtifactProblem.Temporary) {
                 val retriesBeforeDocument =
@@ -310,6 +309,7 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
                     },
                     onRelease = {
                         attempt.release()
+                        it.stopLoading()
                         it.destroy()
                     },
                     update = { view ->
@@ -580,6 +580,15 @@ private fun isolatedPreview(
                         artifactHttpProblem(response.statusCode),
                         retryAfterHeader,
                     )
+                }
+
+                override fun onReceivedSslError(
+                    view: WebView,
+                    handler: SslErrorHandler,
+                    error: SslError,
+                ) {
+                    handler.cancel()
+                    onFailure(HostedDocumentFailure(ArtifactProblem.Unavailable))
                 }
 
                 override fun onRenderProcessGone(

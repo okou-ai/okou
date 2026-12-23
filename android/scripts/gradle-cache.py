@@ -1,20 +1,16 @@
-"""Restore or publish content-addressed Android Gradle archives on Linux CI.
+"""Restore or publish Android Gradle dependency archives on Linux CI.
 
 Run restore or publish at the checkout root with Python 3.11+, AWS CLI, GNU
 tar and zstd. The workflow supplies R2_ACCOUNT_ID, R2_BUCKET_NAME, step-only
 AWS credentials, RUNNER_OS, RUNNER_ARCH and the GRADLE_INPUTS fingerprint.
-GRADLE_USER_HOME defaults to ~/.gradle. Archives are stored immutably by
-content SHA-256 under android-gradle-dependencies/dependencies-v2/<os>-<arch>/<wrapper>/
-and expired by a 14-day R2 Object Lifecycle Rule. Restore writes refresh=true
-and the restore-time inputs fingerprint to GITHUB_OUTPUT for a missing,
-corrupt, incompatible or aging (>=7d) seed. Publish takes that GRADLE_INPUTS
-value on main shard 0 and signals published=true only after upload. Both
-commands log safe numeric phase timings without URLs, keys or credentials.
-Configuration errors and task publication failures fail the step. Restore
-misses let Gradle resolve or build locally. Android validation restores a
-Debug build-v1 snapshot shared by all Debug jobs or a Release snapshot.
-Only the dedicated main warmers publish cold task stores with publish-build.
-The cache workflow saves both SHA-256 pointers after compilation and upload.
+GRADLE_USER_HOME defaults to ~/.gradle. Archives are stored under
+android-gradle-dependencies/dependencies-v1/<os>-<arch>/<wrapper>.tar.zst and
+expired by a 14-day R2 Object Lifecycle Rule. Restore writes refresh=true and
+the restore-time inputs fingerprint to GITHUB_OUTPUT for a missing, corrupt,
+incompatible or aging (>=7d) seed. Publish takes that GRADLE_INPUTS value on
+main shard 0 and uploads the validated archive. Both commands log safe numeric
+phase timings without URLs, keys or credentials. Configuration errors fail the
+step. Restore misses let Gradle resolve locally.
 """
 
 from contextlib import contextmanager
@@ -33,25 +29,11 @@ import tempfile
 import time
 
 HOME = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle"))
-CHECKSUM = HOME / "android-r2.sha256"
 MODULES = Path("caches/modules-2")
 DISTS = Path("wrapper/dists")
-BUILD_CACHE = Path("caches/build-cache-1")
-BUILD_KEYS = HOME / "android-build"
-BUILD_READERS = {
-    "build": "debug",
-    "lint": "debug",
-    "build-test": "debug",
-    "instrumentation": "debug",
-    "release-smoke": "release",
-}
-BUILD_WRITERS = {"warm-debug": "debug", "warm-release": "release"}
-BUILD_ENTRY = re.compile(r"[a-f0-9]{32}")
-MAX_BUILD_ARCHIVE = 256 * 1024**2
 MAX_ARCHIVE = 1024**3
 MAX_EXPANDED = 2 * MAX_ARCHIVE
 MAX_SEED_AGE = timedelta(days=7)
-SHA256_PATTERN = re.compile(r"[a-f0-9]{64}")
 INPUTS_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,128}")
 HELPER_MS_PATTERN = re.compile(r"[0-9]{1,7}")
 METRIC_ORDER = (
@@ -59,7 +41,6 @@ METRIC_ORDER = (
     "transfer_ms",
     "archive_ms",
     "validate_ms",
-    "sha256_ms",
     "extract_ms",
     "upload_ms",
     "total_ms",
@@ -91,11 +72,6 @@ def helper_fetch_ms():
 def validate_inputs(inputs):
     if not INPUTS_PATTERN.fullmatch(inputs):
         raise ValueError("invalid inputs fingerprint")
-
-
-def validate_checksum(checksum):
-    if not SHA256_PATTERN.fullmatch(checksum):
-        raise ValueError("invalid checksum")
 
 
 def parse_last_modified(value):
@@ -134,18 +110,12 @@ def format_metrics(metrics, start, helper_ms=None):
     return " ".join(f"{key}={ordered[key]}" for key in METRIC_ORDER if key in ordered)
 
 
-def digest(path):
-    with path.open("rb") as source:
-        return hashlib.file_digest(source, "sha256").hexdigest()
-
-
-def transfer(operation, archive_sha256, *args, variant=None):
-    validate_checksum(archive_sha256)
+def transfer(operation, *args):
     account = os.environ["R2_ACCOUNT_ID"]
-    wrapper = digest(Path("android/gradle/wrapper/gradle-wrapper.properties"))
+    with Path("android/gradle/wrapper/gradle-wrapper.properties").open("rb") as source:
+        wrapper = hashlib.file_digest(source, "sha256").hexdigest()
     platform = f"{os.environ['RUNNER_OS']}-{os.environ['RUNNER_ARCH']}"
-    namespace = f"build-v1/{variant}" if variant else "dependencies-v2"
-    key = f"android-gradle-dependencies/{namespace}/{platform}/{wrapper}/{archive_sha256}.tar.zst"
+    key = f"android-gradle-dependencies/dependencies-v1/{platform}/{wrapper}.tar.zst"
     result = subprocess.run(
         ["aws", "s3api", operation, "--region", "auto", "--output", "json",
          "--endpoint-url", f"https://{account}.r2.cloudflarestorage.com",
@@ -162,10 +132,10 @@ def transfer(operation, archive_sha256, *args, variant=None):
     return json.loads(result.stdout)
 
 
-def read_archive(archive, stage=None, *, variant=None):
+def read_archive(archive, stage=None):
     # Apply the same checks before publishing a seed and on restore.
     # Only readers need a copy of the expanded files on disk.
-    remaining = MAX_BUILD_ARCHIVE * 2 if variant else MAX_EXPANDED
+    remaining = MAX_EXPANDED
     contents = set()
     files = 0
     with subprocess.Popen(["zstd", "-qdc", archive], stdout=subprocess.PIPE) as decoder:
@@ -173,17 +143,13 @@ def read_archive(archive, stage=None, *, variant=None):
             with tarfile.open(fileobj=decoder.stdout, mode="r|") as entries:
                 for member in entries:
                     path = Path(member.name)
-                    if member.isdir() and not variant:
+                    if member.isdir():
                         continue
                     if (not member.isfile() or path.is_absolute() or ".." in path.parts
                             or member.size > remaining or path.name.endswith((".lock", ".lck"))
                             or path.name == "gc.properties"):
                         raise ValueError("invalid archive entry")
-                    if variant:
-                        if path.parent != BUILD_CACHE or not BUILD_ENTRY.fullmatch(path.name):
-                            raise ValueError("unexpected build cache entry")
-                        contents.add("build")
-                    elif DISTS in path.parents:
+                    if DISTS in path.parents:
                         contents.add("wrapper")
                     elif MODULES / "files-2.1" in path.parents:
                         contents.add("files")
@@ -207,14 +173,14 @@ def read_archive(archive, stage=None, *, variant=None):
                 raise ValueError("invalid compressed archive")
         finally:
             decoder.stdout.close()
-    if contents != ({"build"} if variant else {"wrapper", "files", "metadata"}):
+    if contents != {"wrapper", "files", "metadata"}:
         raise ValueError("incomplete archive")
     return files
 
 
-def unpack(archive, stage, variant):
-    files = read_archive(archive, stage, variant=variant)
-    roots = (BUILD_CACHE,) if variant else (MODULES, DISTS)
+def unpack(archive, stage):
+    files = read_archive(archive, stage)
+    roots = (MODULES, DISTS)
     for root in roots:
         (HOME / root).parent.mkdir(parents=True, exist_ok=True)
     for root in roots:
@@ -223,63 +189,40 @@ def unpack(archive, stage, variant):
 
 
 def request_refresh(inputs):
-    validate_inputs(inputs)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         print("refresh=true", file=output)
         print(f"inputs={inputs}", file=output)
 
 
-def main_push():
-    return os.getenv("GITHUB_EVENT_NAME") == "push" and os.getenv("GITHUB_REF") == "refs/heads/main"
-
-
 def is_writer():
-    return main_push() and os.getenv("GITHUB_JOB") == "instrumentation" and os.getenv("SHARD_INDEX") == "0"
+    return (
+        os.getenv("GITHUB_EVENT_NAME") == "push"
+        and os.getenv("GITHUB_REF") == "refs/heads/main"
+        and os.getenv("GITHUB_JOB") == "instrumentation"
+        and os.getenv("SHARD_INDEX") == "0"
+    )
 
 
-def download(archive, expected, metrics, variant=None):
-    limit = MAX_BUILD_ARCHIVE if variant else MAX_ARCHIVE
+def download(archive, metrics):
     with timed(metrics, "transfer_ms"):
-        result = transfer("get-object", expected, "--range", f"bytes=0-{limit}", archive, variant=variant)
+        result = transfer("get-object", "--range", f"bytes=0-{MAX_ARCHIVE}", archive)
     if result is None:
         return None
     metrics["bytes"] = archive.stat().st_size
-    if metrics["bytes"] > limit:
+    if metrics["bytes"] > MAX_ARCHIVE:
         raise ValueError("invalid archive")
-    with timed(metrics, "sha256_ms"):
-        actual = digest(archive)
-    if actual != expected:
-        raise ValueError("invalid archive")
-    if variant:
-        modified = parse_last_modified(result.get("LastModified"))
-        if modified is None or datetime.now(timezone.utc) - modified >= timedelta(days=14):
-            return None
     with timed(metrics, "extract_ms"):
-        metrics["files"] = unpack(archive, archive.parent, variant)
+        metrics["files"] = unpack(archive, archive.parent)
     return result
 
 
 def restore(archive, inputs, metrics):
-    # R2 credentials are shared with other CI clients. The trusted hash comes
-    # from main's branch-scoped Actions cache, independent of the object.
     validate_inputs(inputs)
     for root in (HOME / MODULES, HOME / DISTS):
         if root.exists() and any(root.iterdir()):
             raise ValueError("occupied cache directory")
     try:
-        expected = CHECKSUM.read_text(encoding="ascii").strip() if CHECKSUM.is_file() else ""
-    except UnicodeDecodeError:
-        request_refresh(inputs)
-        raise ValueError("invalid checksum") from None
-    if not expected:
-        if is_writer():
-            request_refresh(inputs)
-        return "Android dependencies: no trusted checksum"
-    if not SHA256_PATTERN.fullmatch(expected):
-        request_refresh(inputs)
-        raise ValueError("invalid checksum")
-    try:
-        result = download(archive, expected, metrics)
+        result = download(archive, metrics)
     except (ValueError, tarfile.TarError):
         request_refresh(inputs)
         raise
@@ -295,7 +238,7 @@ def restore(archive, inputs, metrics):
     return "Android dependencies: exact R2 hit"
 
 
-def upload(archive, roots, metrics, *, inputs=None, variant=None):
+def upload(archive, roots, inputs, metrics):
     with timed(metrics, "archive_ms"):
         subprocess.run(
             ["tar", "--zstd", "--hard-dereference", "--exclude=*.lck", "--exclude=*.lock",
@@ -303,16 +246,12 @@ def upload(archive, roots, metrics, *, inputs=None, variant=None):
             cwd=HOME, check=True, timeout=45,
         )
     metrics["bytes"] = archive.stat().st_size
-    if metrics["bytes"] > (MAX_BUILD_ARCHIVE if variant else MAX_ARCHIVE):
+    if metrics["bytes"] > MAX_ARCHIVE:
         raise ValueError("archive too large")
     with timed(metrics, "validate_ms"):
-        metrics["files"] = read_archive(archive, variant=variant)
-    with timed(metrics, "sha256_ms"):
-        checksum = digest(archive)
+        metrics["files"] = read_archive(archive)
     with timed(metrics, "upload_ms"):
-        metadata = f"variant={variant}" if variant else f"inputs={inputs}"
-        transfer("put-object", checksum, "--body", archive, "--metadata", metadata, variant=variant)
-    return checksum
+        transfer("put-object", "--body", archive, "--metadata", f"inputs={inputs}")
 
 
 def publish(archive, inputs, metrics):
@@ -322,54 +261,23 @@ def publish(archive, inputs, metrics):
     roots = [DISTS, MODULES / "files-2.1", *[p.relative_to(HOME) for p in (HOME / MODULES).glob("metadata-*")]]
     if len(roots) < 3 or not all((HOME / p).is_dir() for p in roots):
         raise ValueError("incomplete cache")
-    checksum = upload(archive, roots, metrics, inputs=inputs)
-    CHECKSUM.write_text(checksum + "\n", encoding="ascii")
-    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        print("published=true", file=output)
+    upload(archive, roots, inputs, metrics)
     return "Android dependencies: published R2 seed"
 
 
-def restore_build(archive, variant, metrics):
-    pointer = BUILD_KEYS / f"{variant}.sha256"
-    if not pointer.is_file():
-        return None
-    expected = pointer.read_text(encoding="ascii").strip()
-    validate_checksum(expected)
-    result = download(archive, expected, metrics, variant)
-    status = "R2 hit" if result else "no R2 seed"
-    return f"Android Build Cache: {variant} {status}"
-
-
-def publish_build(archive, variant, metrics):
-    if not main_push() or not variant:
-        raise ValueError("unauthorized publisher")
-    entries = [BUILD_CACHE / p.name for p in (HOME / BUILD_CACHE).iterdir() if BUILD_ENTRY.fullmatch(p.name)]
-    if not entries:
-        raise ValueError("empty build cache")
-    checksum = upload(archive, entries, metrics, variant=variant)
-    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        print(f"sha256={checksum}", file=output)
-    return f"Android Build Cache: {variant} published"
-
-
-def run(operation, value):
+def run(operation, inputs):
     start = time.monotonic()
     helper_ms = helper_fetch_ms() if operation is restore else None
     metrics = {}
     try:
         HOME.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=HOME) as temp:
-            status = operation(Path(temp) / "cache.tar.zst", value, metrics)
-            if status:
-                print(f"{status} ({format_metrics(metrics, start, helper_ms)})")
+            status = operation(Path(temp) / "cache.tar.zst", inputs, metrics)
+            print(f"{status} ({format_metrics(metrics, start, helper_ms)})")
     except (OSError, KeyError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
         # AWS and archive errors can contain private request or entry data.
         summary = format_metrics(metrics, start, helper_ms)
-        name = "dependency" if operation in (restore, publish) else "build"
-        if operation is publish_build:
-            # Fail the independent producer so retrying failed jobs repeats the upload.
-            sys.exit(f"Android build cache publication failed ({type(error).__name__}; {summary})")
-        print(f"::warning::Android {name} cache {operation.__name__} skipped ({type(error).__name__}; {summary})")
+        print(f"::warning::Android dependency cache {operation.__name__} skipped ({type(error).__name__}; {summary})")
 
 
 if __name__ == "__main__":
@@ -381,11 +289,5 @@ if __name__ == "__main__":
         sys.exit("Android cache requires a valid R2 account")
     if not os.getenv("AWS_ACCESS_KEY_ID") or not os.getenv("AWS_SECRET_ACCESS_KEY"):
         sys.exit("Android cache requires repository R2 credentials")
-    job = os.getenv("GITHUB_JOB") if os.getenv("OKOU_ANDROID_CI_BUILD_CACHE") else None
-    if sys.argv[1] == "publish-build":
-        run(publish_build, BUILD_WRITERS.get(job))
-    else:
-        operation = {"restore": restore, "publish": publish}[sys.argv[1]]
-        run(operation, os.getenv("GRADLE_INPUTS", ""))
-        if operation is restore and job in BUILD_READERS:
-            run(restore_build, BUILD_READERS[job])
+    operation = {"restore": restore, "publish": publish}[sys.argv[1]]
+    run(operation, os.getenv("GRADLE_INPUTS", ""))

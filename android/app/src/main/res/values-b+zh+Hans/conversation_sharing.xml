@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">仅分享选中的消息快照（含附件和关联成果），不会包含后续新消息。</string>
-    <string name="conversation_share_incomplete">链接可能包含无法预览的内容。</string>
+    <string name="conversation_share_snapshot_hint">分享选中消息的快照，包含全部选项、附件和关联成果，不含后续消息。</string>
     <string name="conversation_share_all">全选</string>
     <string name="conversation_share_clear">取消全选</string>
     <string name="conversation_share_preview">预览</string>

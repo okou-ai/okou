@@ -78,23 +78,18 @@ public struct ComposerDraft: Codable, Equatable, Sendable {
 }
 
 public struct ChatDraftRepository: Sendable {
-  private struct DraftThreads: Decodable { let draftThreadIds: [String] }
   private let client: APIClient
   public init(client: APIClient) { self.client = client }
 
-  /// The caller's chats that hold an unsent draft, for the sidebar's draft mark.
-  public func threadIDs() async throws -> Set<String> {
-    let result: DraftThreads = try await client.request("/api/chat-thread-drafts")
-    return Set(result.draftThreadIds)
-  }
-
   public func load(_ target: ChatDraftTarget) async throws -> ComposerDraft {
+    // Only readers that can round-trip catalog IDs opt into structured artifact mentions.
+    let headers = ["X-Okou-Draft-Artifacts": "1"]
     switch target {
     case .unassigned: throw ChatError.composerUnavailable
-    case .workspace: return try await client.request("/api/chat-drafts/composer")
+    case .workspace: return try await client.request("/api/chat-drafts/composer", headers: headers)
     case .thread(let id):
       return try await withExistingChatThread(id, at: .composerDraft) {
-        try await client.request("/api/chat-threads/\(id)/composer-draft")
+        try await client.request("/api/chat-threads/\(id)/composer-draft", headers: headers)
       }
     }
   }

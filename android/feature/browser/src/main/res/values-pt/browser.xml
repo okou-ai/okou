@@ -39,7 +39,6 @@
     <string name="browser_input_file_limits">Máximo de ficheiros: %1$d · 10 MiB no total</string>
     <string name="browser_input_no_files">Nenhum ficheiro selecionado</string>
     <string name="browser_input_choose_files">Escolher ficheiros</string>
-    <string name="browser_input_choose_file">Escolher ficheiro</string>
     <string name="browser_input_keep_files">Manter os ficheiros do site</string>
     <string name="browser_input_choose_date">Escolher data</string>
     <string name="browser_input_choose_time">Escolher hora</string>

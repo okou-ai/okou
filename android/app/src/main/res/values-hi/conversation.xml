@@ -11,8 +11,6 @@
     <string name="conversation_turn_continued">अगली बारी में जारी</string>
     <string name="conversation_replying">जवाब दिया जा रहा है…</string>
     <string name="conversation_turn_done">पूरा हुआ</string>
-    <string name="conversation_replies_expanded">विस्तृत</string>
-    <string name="conversation_replies_collapsed">संक्षिप्त</string>
     <string name="conversation_work_elapsed">%1$s से काम जारी है</string>
     <string name="conversation_work_total">कुल %1$s काम किया</string>
     <string name="conversation_work_seconds">%1$d से॰</string>
@@ -24,13 +22,6 @@
         <item quantity="other">%d चरण</item>
     </plurals>
     <string name="conversation_share_reply">जवाब शेयर करें</string>
-    <string name="conversation_credit_usage">क्रेडिट उपयोग</string>
-    <string name="conversation_total_credits">कुल क्रेडिट</string>
-    <string name="conversation_usage_avatar">अवतार</string>
-    <string name="conversation_usage_data_search">डेटा खोज</string>
-    <string name="conversation_usage_image_recognition">छवि पहचान</string>
-    <string name="conversation_usage_translation">अनुवाद</string>
-    <string name="conversation_usage_unspecified">उपयोग</string>
     <string name="conversation_view_run_logs">रन लॉग देखें</string>
     <string name="conversation_copy_reply">जवाब कॉपी करें</string>
     <string name="conversation_reply_copied">जवाब कॉपी हो गया</string>
@@ -52,7 +43,8 @@
         <item quantity="other">%d मेल खाते मैसेज</item>
     </plurals>
     <string name="conversation_link_unavailable">यह बातचीत लिंक उपलब्ध नहीं है</string>
-    <string name="chat_model_save_failed">इस चैट के मॉडल में बदलाव की पुष्टि नहीं हो पाई।</string>
+    <string name="chat_model_save_failed">इस चैट के मॉडल में बदलाव सेव नहीं हो पाया।</string>
+    <string name="chat_model_save_unconfirmed">इस चैट के मॉडल में बदलाव की पुष्टि नहीं हो पाई।</string>
     <string name="conversation_feedback_suggestion">सुझाव</string>
     <string name="conversation_feedback_email_draft">एक ईमेल ड्राफ्ट</string>
     <string name="conversation_feedback_sent_email">एक भेजा गया ईमेल</string>

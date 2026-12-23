@@ -10,7 +10,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { integrationsPhoneDownloadFileRoutes } from "../integrations-phone-download-file";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import {
@@ -180,7 +179,6 @@ async function complete(execution: RunnerExecutionInput, answer?: string) {
     headers,
     [200],
   );
-  await flushWaitUntilForTest();
 }
 
 const voiceMemoConflict =
@@ -573,7 +571,6 @@ test(
     const prompt = "Use the system default for the follow-up";
     await flow.direct(prompt, "sms");
     await runners.heartbeatRunner(runnerGroup);
-    await flushWaitUntilForTest();
     expect(runners.unobservedDispatches(runnerGroup)).toStrictEqual([]);
 
     const threadId = threadID(first);

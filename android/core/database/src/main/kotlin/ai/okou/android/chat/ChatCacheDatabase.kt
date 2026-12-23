@@ -221,6 +221,12 @@ interface ChatCacheDao {
     @Query("DELETE FROM chat_artifact_catalogs WHERE scope = :scope")
     suspend fun deleteArtifactCatalogs(scope: String)
 
+    @Query(
+        "DELETE FROM chat_artifact_catalogs WHERE scope = :scope AND threadId IN " +
+            "(SELECT threadId FROM chat_artifact_items WHERE scope = :scope AND id IN (:ids))",
+    )
+    suspend fun invalidateArtifactCatalogs(scope: String, ids: List<String>)
+
     @Query("SELECT * FROM history_scopes WHERE scope = :scope AND threadId = :threadId")
     suspend fun historyScope(scope: String, threadId: String): HistoryScopeRecord?
 

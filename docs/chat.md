@@ -159,6 +159,25 @@ Preserve user-facing action URLs exactly, including every query parameter.
 Rendering or opening a link must not execute an action whose owner requires
 explicit user confirmation.
 
+### Run-scoped attachment approval
+
+For user-approved attachment handoffs, render the file identities and scope
+inline in the transcript. Rendering the card never fetches the files. Bind
+the confirmation to the original persisted assistant event and its exact
+request. Only a signed-in user can start a transfer. Check ownership, current
+account selection and all requested files before staging private copies.
+The Agent receives no provider credentials or general download capability.
+
+One deterministic input ID per card makes repeated requests idempotent.
+The queue reserves these inputs for a fresh Run. Only the active Run that
+claimed the input can request download URLs for its committed file IDs.
+Private objects stay outside the durable file library. Signing stops at Run
+completion or 24 hours after staging, whichever comes first. An issued link
+can remain valid for up to 60 seconds after completion, subject to the same
+24-hour limit. The hourly cleanup job removes completed inputs after a short
+grace period and expires abandoned uploads. Filenames and the conversation
+remain in history.
+
 ### Registration and Ownership
 
 Keep the pipeline explicit:

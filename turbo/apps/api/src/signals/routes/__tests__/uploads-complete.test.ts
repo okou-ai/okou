@@ -7,7 +7,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { buildArtifactKey, buildArtifactKeyV2 } from "../../../lib/file-url";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -496,7 +495,6 @@ describe("POST /api/uploads/complete", () => {
       },
       [200],
     );
-    await flushWaitUntilForTest();
 
     const response = await accept(
       uploadsClient(actor).complete({
@@ -510,7 +508,7 @@ describe("POST /api/uploads/complete", () => {
   });
 
   it(
-    "uploads-complete-017 returns 403 for an agent token without file:write capability",
+    "uploads-complete-017 returns 403 for a sandbox credential",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const admin = bdd.user({ orgRole: "org:admin" });
@@ -525,7 +523,9 @@ describe("POST /api/uploads/complete", () => {
       );
 
       expect(response.body.error.code).toBe("FORBIDDEN");
-      expect(response.body.error.message).toContain("file:write");
+      expect(response.body.error.message).toContain(
+        "not available for sandbox tokens",
+      );
     },
   );
 });

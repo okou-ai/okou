@@ -13,7 +13,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { runPhaseTimingRoutes } from "../run-phase-timing";
@@ -164,7 +163,6 @@ describe("current Run phase timing", () => {
       context.mocks.ably.publish.mockResolvedValue(undefined);
       const result = await settleIncludingAbort(() => {
         return withMockNowForTest(clockTime, async () => {
-          await flushWaitUntilForTest();
           await Promise.all([
             launchedRun
               ? (async () => {
@@ -185,7 +183,6 @@ describe("current Run phase timing", () => {
               ? deleteFeatureSwitchesForUser(context, { ...actor, orgId })
               : Promise.resolve(),
           ]);
-          await flushWaitUntilForTest();
         });
       });
       restoreBefore();

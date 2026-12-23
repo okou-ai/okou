@@ -17,7 +17,6 @@ import {
 import { mockOptionalEnv } from "../../../lib/env";
 import { nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import { meThirdPartySubscriptionsListRoutes } from "../me-model-providers-list";
@@ -99,7 +98,6 @@ async function end(actor: ApiTestUser, input: RunnerExecutionInput) {
     { authorization: `Bearer ${input.sandboxToken}` },
     [200],
   );
-  await flushWaitUntilForTest();
 }
 
 async function original(model = claudeModel) {
@@ -342,7 +340,6 @@ test(
       [200],
     );
     expect(answer.status).toBe(200);
-    await flushWaitUntilForTest();
     const denied = await firewall.requestFirewallAuth(
       { authorization: `Bearer ${input.firewallToken}` },
       {

@@ -17,7 +17,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { discordGatewayRoutes } from "../discord-gateway";
 import { integrationsDiscordMessageRoutes } from "../integrations-discord-message";
 import { integrationsDiscordReadRoutes } from "../integrations-discord-read";
@@ -156,7 +155,6 @@ async function completeDiscordRun(
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
   );
-  await flushWaitUntilForTest();
 }
 
 function store(
@@ -445,7 +443,6 @@ async function completeInLockedThread(moderator: boolean) {
     headers,
     [200],
   );
-  await flushWaitUntilForTest();
   const threadId = executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
   if (!threadId) {
     throw new Error("Missing thread ID in execution");
@@ -804,7 +801,6 @@ async function modelDefaultInbox() {
       headers,
       [200],
     );
-    await flushWaitUntilForTest();
   }
   return { ...inbox, setDefaultModel, finish };
 }
@@ -973,7 +969,6 @@ test(
       { authorization: `Bearer ${next.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
 
     expect(sent.body.threadId).toBe(threadId);
     expect(
@@ -1086,7 +1081,6 @@ test(
       { authorization: `Bearer ${next.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
 
     expect(threadIdOf(next)).toBe(threadId);
     expect(next).toMatchObject({ continueSession: false });
@@ -1162,7 +1156,6 @@ test(
       firstHeaders,
       [200],
     );
-    await flushWaitUntilForTest();
 
     const newDmChannelId = uniqueDiscordSnowflake();
     inbox.provider.channels.delete(oldDmChannelId);
@@ -1206,7 +1199,6 @@ test(
       completion: {},
     };
     await callbacks.requestAgentComplete(completionBody, secondHeaders, [200]);
-    await flushWaitUntilForTest();
 
     expect(inbox.provider.sentMessages).toStrictEqual([
       expect.objectContaining({

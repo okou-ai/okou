@@ -12,6 +12,15 @@ final class APIRequestMetrics: NSObject, URLSessionTaskDelegate, @unchecked Send
     lock.withLock { diagnostic = value }
   }
 
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+  ) {
+    // A protected preview response must never forward the QA credential.
+    let protected = task.originalRequest?.value(forHTTPHeaderField: ServiceOrigin.previewHeader) != nil
+    completionHandler(protected ? nil : request)
+  }
+
   func snapshot() -> APITransportDiagnostic? { lock.withLock { diagnostic } }
 }
 

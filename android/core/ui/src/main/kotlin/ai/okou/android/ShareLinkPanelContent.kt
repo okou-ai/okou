@@ -114,8 +114,8 @@ fun ShareLinkNote(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun ShareLinkAccess(scope: String, confirmed: Boolean) {
     val label =
-        if (confirmed) R.string.artifact_link_current_access
-        else R.string.artifact_link_last_confirmed_access
+        if (confirmed) R.string.okou_link_current_access
+        else R.string.okou_link_last_confirmed_access
     ShareLinkNote(
         stringResource(label, scope),
         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -126,7 +126,7 @@ fun ShareLinkAccess(scope: String, confirmed: Boolean) {
 fun shareLinkScopeLabel(@StringRes label: Int, workspaceName: String?): String {
     val scope = stringResource(label)
     return if (workspaceName.isNullOrBlank()) scope
-    else stringResource(R.string.artifact_metadata, scope, workspaceName)
+    else stringResource(R.string.okou_metadata, scope, workspaceName)
 }
 
 @Composable

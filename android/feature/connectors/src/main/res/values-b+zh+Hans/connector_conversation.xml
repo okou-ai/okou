@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_connector_member_approval">批准连接器账户</string>
+    <string name="chat_connector_member_scope">授权适用于此工作区中使用该账户的所有聊天。</string>
+    <string name="chat_connector_permission_count">权限请求数：%1$d</string>
+    <string name="chat_connector_review">审阅</string>
+    <string name="chat_connector_currently_allowed">当前允许</string>
+    <string name="chat_connector_currently_denied">当前拒绝</string>
+    <string name="chat_connector_apply_failed">无法保存此请求。</string>
+    <string name="chat_connector_saved">请求已保存</string>
+    <string name="chat_connector_saving">正在保存请求…</string>
+    <string name="chat_connector_already_allowed">已允许</string>
+    <string name="chat_connector_already_denied">已拒绝</string>
+    <string name="chat_connector_grant_expires">访问权限于 %1$s 到期</string>
+    <string name="approval_permissions_requested">请求的权限</string>
+    <string name="approval_connector_permissions">%1$s 权限</string>
+    <string name="approval_permission_request">权限请求</string>
+    <string name="approval_service">服务</string>
+    <string name="approval_permission">权限</string>
+    <string name="approval_endpoint">端点</string>
+    <string name="approval_member">成员</string>
+</resources>

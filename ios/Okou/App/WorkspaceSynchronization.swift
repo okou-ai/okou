@@ -84,7 +84,7 @@ final class WorkspaceSynchronization {
   private var workers: [Resource: Task<Void, Never>] = [:]
   private(set) var refreshGeneration = UUID()
   private(set) var refreshSuspended = false
-  private var startupHistoryWarmingRequested = false
+  private var historyWarmingPending = false
   private(set) var scenePhase = ScenePhase.inactive
   var isForeground: Bool { scenePhase == .active }
   private var startupGeneration = UUID()
@@ -122,8 +122,6 @@ final class WorkspaceSynchronization {
         },
         onChange: { [weak self] change in
           guard let self, !closed, !needsUpgrade else { return }
-          // Manual history refreshes share this invalidation but must not start a global warm.
-          if case .history = change { conversations.noteHistoryChange() }
           requestRefresh(change)
         },
         onConnection: { [weak self] status in
@@ -182,6 +180,7 @@ final class WorkspaceSynchronization {
       refreshSuspended = true
       refreshGeneration = UUID()
       cancelWorkers()
+      historyWarmingPending = false
       conversations.suspendWarming()
       if list.cancelRefresh() { enqueue(.threadList) }
       for conversation in conversations.values { conversation.cancelRefresh() }
@@ -189,6 +188,7 @@ final class WorkspaceSynchronization {
       enqueue(.foregroundResume)
     } else if active {
       refreshSuspended = false
+      if historyWarmingPending { startHistoryWarming() }
       if resuming, connectionStatus == .connected {
         _ = modelBootstrap?.subscriptionsReady()
       }
@@ -214,6 +214,8 @@ final class WorkspaceSynchronization {
     }
     if invalidation == .realtimeGap {
       projectBootstrap?.requireRecoveryRead()
+      workspace?.newComposer.recoverDraftSubscription()
+      for conversation in conversations.values { conversation.composer.recoverDraftSubscription() }
     } else if invalidation == .realtimeResume {
       projectBootstrap?.resumeContinuously()
     }
@@ -232,7 +234,7 @@ final class WorkspaceSynchronization {
       add(.models)
       add(.projects)
       add(.integrations)
-    case .draft(let id): workspace?.refreshDraft(id)
+    case .draft(let id, let version): workspace?.refreshDraft(id, version: version)
     case .threadList:
       add(.chats)
       add(.models)
@@ -380,11 +382,15 @@ final class WorkspaceSynchronization {
       // These signals can affect receipts outside the sidebar or leave unreadAt unchanged.
       notificationChanged()
     }
-    if batch.contains(.startup), !startupHistoryWarmingRequested {
-      startupHistoryWarmingRequested = true
-      conversations.noteHistoryChange()
+    if batch.contains(.startup) || batch.contains(.foregroundResume) {
+      startHistoryWarming()
     }
-    if conversations.needsWarming { conversations.requestHistoryWarming() }
+  }
+
+  private func startHistoryWarming() {
+    // Startup can finish while the scene is still inactive.
+    historyWarmingPending = !isForeground
+    if isForeground { conversations.requestHistoryWarming() }
   }
 
   private func refreshComputerAuthorizations(_ batch: Set<ChatInvalidation>) async {

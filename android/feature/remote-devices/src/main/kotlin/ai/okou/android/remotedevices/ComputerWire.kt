@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.api.generated.remotedevices.ComputerStreamRequestOperation
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import kotlinx.serialization.json.Json
@@ -90,6 +91,8 @@ internal data class ComputerWelcome(
 internal interface DesktopLink {
     fun path(): DesktopPath?
 
+    suspend fun isMac(): Boolean
+
     suspend fun withClipboard(use: suspend (ComputerStream) -> Unit)
 }
 
@@ -156,14 +159,40 @@ internal suspend fun ComputerStream.hello(
     )
 }
 
-internal suspend fun ComputerStream.openResources() {
+private suspend fun ComputerStream.openService(operation: String) {
     writeFrame(
         buildJsonObject {
             put("target", "svc:control")
-            put("operation", "resources")
+            put("operation", operation)
         },
     )
     expect("opened")
+}
+
+internal suspend fun ComputerStream.openResources() = openService("resources")
+
+internal suspend fun ComputerStream.requestMetadata() {
+    openService("meta")
+    write(
+        "GET /v1/meta HTTP/1.1\r\nHost: okou-node\r\nConnection: close\r\n\r\n".encodeToByteArray(),
+    )
+}
+
+// The node closes this stream after its single JSON response. Keep only the OS decision.
+internal suspend fun readMacHost(readChunk: suspend () -> ByteArray): Boolean {
+    val response = ByteArrayOutputStream()
+    while (true) {
+        val chunk = readChunk()
+        if (chunk.isEmpty()) break
+        if (response.size() + chunk.size > MaxJsonSize) return false
+        response.write(chunk)
+    }
+    val http = response.toByteArray().decodeToString(throwOnInvalidSequence = true)
+    val status = http.substringBefore("\r\n").split(' ', limit = 3)
+    if (status.first() !in listOf("HTTP/1.0", "HTTP/1.1") || status.getOrNull(1) != "200")
+        return false
+    val body = http.substringAfter("\r\n\r\n", missingDelimiterValue = "")
+    return Json.parseToJsonElement(body).jsonObject["os"] == JsonPrimitive("macos")
 }
 
 internal suspend fun ComputerStream.openClipboard(grantId: String) {

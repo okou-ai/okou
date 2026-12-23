@@ -1,10 +1,11 @@
 package ai.okou.android
 
+import ai.okou.android.chat.ComposerInlineMention
+import ai.okou.android.chat.ComposerMentionTarget
 import ai.okou.android.chat.ComposerTarget
-import android.graphics.Insets
+import ai.okou.android.chat.plainDraftDocument
 import android.view.KeyEvent
 import android.view.View
-import android.view.WindowInsets
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
@@ -26,7 +27,9 @@ import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
 
 private const val POPUP_TAG = "composer-workflow-popup"
+
 private const val SEARCH_TAG = "composer-workflow-search"
+
 private const val OPTIONS_BTN = "chat-options-button"
 
 @RunWith(RobolectricTestRunner::class)
@@ -38,8 +41,11 @@ private const val OPTIONS_BTN = "chat-options-button"
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     private val mentionPopup = hasTestTag("composer-mention-popup")
+
     private val mentionSearch = hasTestTag("composer-mention-search")
+
     private val mentionResearch = hasContentDescription("Research, Project")
+
     private val mentionPersonal = hasContentDescription("Personal chat, chat")
 
     private fun shown(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
@@ -59,11 +65,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     private fun inDialog(matcher: SemanticsMatcher) = matcher and hasAnyAncestor(isDialog())
 
     private fun latestDialog() = compose.runOnIdle { ShadowDialog.getLatestDialog() }
-
-    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
-
-    private fun SemanticsNodeInteraction.selectionRange() =
-        fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
 
     private fun startWorkflows(
         releaseContext: Boolean = true,
@@ -96,14 +97,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         compose.runOnIdle {
             val decor = decorView()
             val height = decor.height - with(compose.density) { visibleHeightDp.dp.roundToPx() }
-            val ime = WindowInsets.Type.ime()
-            val _ =
-                decor.dispatchApplyWindowInsets(
-                    WindowInsets.Builder()
-                        .setInsets(ime, Insets.of(0, 0, 0, height))
-                        .setVisible(ime, true)
-                        .build(),
-                )
+            dispatchImeInsets(decor, height, visible = true)
         }
     }
 
@@ -335,6 +329,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         }
         releaseLatches(release) {
             compose.onNodeWithContentDescription("Chat actions").performClick()
+            text("Manage chat").performClick()
             compose.onNode(hasText("Mark as read") or hasText("Mark as unread")).performClick()
             compose.waitUntil(8_000) { requested.count == 0L }
             input.performClick().assertIsFocused()
@@ -461,6 +456,66 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         node(option).performClick()
         node(mentionSearch).assertDoesNotExist()
         input.assertTextContains("@Research ")
+    }
+
+    @Test
+    fun aLongerRemoteDraftClosesTheMentionPopupAndAllowsCompletionBeforeItsArtifact() {
+        val app = compose.activity.application as ComposerRootApplication
+        ComposerWorkflowApiFixture(app.fixture)
+        val path = "/api/chat-drafts/composer"
+        app.fixture.drafts[path] = plainDraftDocument("@re")
+        val input = openMentionComposer()
+        captureOwners()
+        val model = checkNotNull(editor)
+        val target = ComposerTarget()
+        awaitConversation { model.uiState.value.entry(target).text == "@re" }
+        input.performSemanticsAction(SemanticsActions.RequestFocus)
+        waitExists(mentionResearch, 8_000)
+
+        val draft = "Compare Report"
+        val artifact = ComposerMentionTarget.Artifact(CHAT_PROJECT, "Report")
+        val binding = ComposerInlineMention(8, draft.length, artifact)
+        app.fixture.drafts[path] = plainDraftDocument(draft, mentions = listOf(binding))
+        compose.runOnIdle { model.open(target) }
+        awaitConversation { model.uiState.value.mentions(target) == listOf(binding) }
+        waitGone(mentionPopup, 8_000)
+        input.assertIsFocused().assertTextContains(draft)
+        input.performTextInputSelection(TextRange(binding.start))
+        input.performTextInput("/rel")
+        awaitClick("/release-check")
+        input.performTextInput("this ")
+        val inserted = "/release-check this "
+        input.assertTextContains("Compare ${inserted}Report")
+        assertEquals(
+            listOf(binding.shiftedBy(inserted.length)),
+            model.uiState.value.mentions(target),
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h180dp")
+    fun aRemoteFolderBindingClosesTheFullScreenMentionPicker() {
+        val app = compose.activity.application as ComposerRootApplication
+        val path = "/api/chat-drafts/composer"
+        val label = "@Research"
+        app.fixture.drafts[path] = plainDraftDocument(label)
+        val input = openMentionComposer()
+        captureOwners()
+        val model = checkNotNull(editor)
+        val target = ComposerTarget()
+        awaitConversation { model.uiState.value.entry(target).text == label }
+        input.performSemanticsAction(SemanticsActions.RequestFocus)
+        waitExists(mentionSearch, 8_000)
+
+        val folder = ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, "Research", "directory")
+        val binding = ComposerInlineMention(0, label.length, folder)
+        app.fixture.drafts[path] = plainDraftDocument(label, mentions = listOf(binding))
+        compose.runOnIdle { model.open(target) }
+        awaitConversation { model.uiState.value.mentions(target) == listOf(binding) }
+        waitGone(mentionSearch, 8_000)
+        input.assertIsFocused().performTextInput("!")
+        input.assertTextContains("$label!")
+        assertEquals(listOf(binding), model.uiState.value.mentions(target))
     }
 
     @Test

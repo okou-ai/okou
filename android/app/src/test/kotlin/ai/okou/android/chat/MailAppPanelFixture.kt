@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.OkouTheme
 import ai.okou.android.WorkspaceKeyboardInputModeManager
 import ai.okou.android.api.ApiFailure
@@ -13,7 +12,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.hasTestTag
@@ -77,8 +75,6 @@ abstract class MailAppPanelFixture {
     ) {
         compose.setContent {
             OkouTheme(dark = false) {
-                var open by remember { mutableStateOf<TestMailVisit?>(null) }
-                var restoreKey by remember { mutableStateOf<String?>(null) }
                 val providers = buildList {
                     add(LocalConversationActionCards provides fixture.cards)
                     if (keyboard)
@@ -86,6 +82,15 @@ abstract class MailAppPanelFixture {
                     addAll(extraProviders)
                 }
                 CompositionLocalProvider(*providers.toTypedArray()) {
+                    val linkHost =
+                        rememberConversationLinkHost(
+                            "thread",
+                            historyAvailable = true,
+                            overlayDismissEpoch = 0,
+                        )
+                    val onLink: (ConversationLink, ConversationLinkSource) -> Unit = { link, _ ->
+                        fixture.externalLinks += (link as ConversationLink.Web).url.toString()
+                    }
                     Column {
                         HistoryMarkdown(
                             source =
@@ -104,65 +109,32 @@ abstract class MailAppPanelFixture {
                             messageId = "reply-1",
                             artifactTurnKey = "reply-1",
                             links =
-                                ConversationLinkActions(
-                                    open = { link, focusKey ->
-                                        val url = (link as ConversationLink.Web).url.toString()
-                                        val review =
-                                            fixture.model.reviewLink(
-                                                url,
-                                                BuildConfig.WEB_ORIGIN,
-                                                BuildConfig.API_ORIGIN,
-                                            )
-                                        if (review != null) {
-                                            open =
-                                                TestMailVisit(
-                                                    review,
-                                                    focusKey,
-                                                    url,
-                                                )
-                                        } else fixture.externalLinks += url
-                                    },
-                                    restoreKey = restoreKey,
-                                    restored = { restoreKey = null },
+                                linkHost.actions(
+                                    onLink = onLink,
+                                    readingAnchor = { null },
+                                    restoreKey = linkHost.restoreKey,
+                                    restored = linkHost::restored,
+                                    canOpenTrigger = { true },
                                 ),
                             actionContext = ConversationActionContext("thread"),
                         )
-                        open?.let { visit ->
-                            if (fixture.showReview) {
-                                val dismiss = {
-                                    open = null
-                                    restoreKey = visit.focusKey
-                                }
-                                MailReviewPanel(
-                                    model = fixture.model,
-                                    review = visit.review,
-                                    attachmentHost = AppMailAttachmentHost,
-                                    onUnavailable = {
-                                        fixture.externalLinks += visit.url
-                                        open = null
-                                    },
-                                    dismiss = dismiss,
-                                )
-                            }
+                        if (fixture.showReview) {
+                            linkHost.Overlay(
+                                missing = false,
+                                onLink = onLink,
+                                onQuoteSelection = null,
+                            )
                         }
                     }
-                    fixture.authorization?.let {
-                        MailReconnectAuthorizationHost(fixture.model, it)
-                    }
+                    ConversationCardOverlayHost(fixture.cards)
                 }
             }
         }
     }
 
-    private data class TestMailVisit(
-        val review: MailReviewLink,
-        val focusKey: String,
-        val url: String,
-    )
-
     protected class Fixture(
         draft: MailDraft = mailDraft(),
-        internal val authorization: ConnectorModel? = null,
+        authorization: ConnectorModel? = null,
         private val batchFailure: ApiFailure? = null,
         providerMark: suspend (MailDraftProvider) -> MailProviderMark? = { null },
     ) : MailDraftService, AutoCloseable {
@@ -240,10 +212,11 @@ abstract class MailAppPanelFixture {
             }
         }
 
-        override suspend fun sendReviewed(
+        override suspend fun reviewGmail(
             id: String,
             messageId: String,
             answer: GmailAnswer?,
+            action: GmailAction,
         ): Nothing = error("Unexpected Gmail review")
 
         override suspend fun send(id: String): MailDraft = error("Unexpected send")

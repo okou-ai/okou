@@ -153,8 +153,31 @@ workspace's protected actions, settings and realtime attachment. Ordinary prefer
 failures leave the authorized list visible and retry initialization in the same
 workspace. A change of identity, access loss or required update retires the owner.
 
-After the user confirms sign-out, the waiting screen hides workspace content
-during the Clerk request. A rejected request with the same authorization restores
+Settings opens Clerk's native `UserProfileView` for profile and security
+changes. Only the profile maps Clerk's muted background to the Settings
+surface. Clerk 1.5.3 puts all spare height between action groups and its
+root cannot scroll. The host measures localized labels and account text to
+keep the overview compact. While Clerk handles Back inside the profile,
+give its screens at least the available height. Keep the measured height
+as a minimum for non-scrolling forms in short windows. Recheck the layout
+metrics and Back handling on SDK upgrades. Remove host sizing when Clerk
+supports a scrollable root with fixed section spacing.
+
+The profile's built-in sign-out goes directly to Clerk. The app observes
+session loss or replacement through the same authentication state as other
+provider changes. This retires the workspace and clears isolated Web data.
+Push and notification owners reconcile local bindings and tray entries with
+the current session. Only Okou's own sign-out action can attempt authenticated
+push unregistration before Clerk revokes the session.
+
+Okou's confirmation targets the current user and Clerk session. After push cleanup,
+check that this session is still selected and signed in before passing its ID to
+Clerk. An omitted ID signs out every account. Clerk also signs out the entire client
+when only one signed-in session remains, even if the supplied ID is stale. If
+initialization failed without a session, retry initialization instead.
+
+The waiting screen hides workspace content during the Clerk request. Startup work
+continues under its existing owner. A rejected request with the same authorization restores
 the originating page and shows localized feedback. Losing access retires the
 workspace immediately while the sign-out continues for the same Clerk session.
 When Clerk clears or replaces that session, the app ends the wait and retires

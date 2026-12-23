@@ -1,4 +1,4 @@
-"""Check the shared Node transport before an Android Release APK can be signed."""
+"""Check the Release APK's native ABIs and shared Node transport before signing."""
 
 import os
 from pathlib import Path
@@ -10,13 +10,15 @@ import zipfile
 def check_node(apk, analyzer):
     library = "libokou_node_android.so"
     with zipfile.ZipFile(apk) as package:
-        entries = sorted(name for name in package.namelist()
-                         if name.endswith((library, "libiroh_ffi.so")))
-        if entries != [f"lib/{abi}/{library}" for abi in ("arm64-v8a", "armeabi-v7a")]:
+        names = package.namelist()
+        abis = {name.split("/")[1] for name in names if name.startswith("lib/") and name.endswith(".so")}
+        if abis != {"arm64-v8a"}:
+            raise ValueError(f"Unexpected Release APK ABIs: {sorted(abis)}")
+        entries = [name for name in names if name.endswith((library, "libiroh_ffi.so"))]
+        if entries != [f"lib/arm64-v8a/{library}"]:
             raise ValueError(f"Unexpected native computer libraries: {entries}")
-        for entry in entries:
-            info = package.getinfo(entry)
-            print(f"{entry}: {info.file_size} bytes, {info.compress_size} compressed")
+        info = package.getinfo(entries[0])
+        print(f"{info.filename}: {info.file_size} bytes, {info.compress_size} compressed")
     for owner, signature in (
         ("ai.okou.android.remotedevices.NodeCall", "complete(J[B)V"),
         ("ai.okou.android.remotedevices.NodeTransport", "initialize(Ljava/lang/Object;)V"),

@@ -100,7 +100,7 @@ export function createEmailCommand() {
     )
     .addHelpText(
       "after",
-      "\nBinding commands require the current Email-originated run and email:write. They always target its verified sender, never an address supplied in the email body.",
+      "\nBinding commands require the current Email-originated run. They always target its verified sender, never an address supplied in the email body.",
     )
     .addCommand(createEmailUploadFileCommand());
 }

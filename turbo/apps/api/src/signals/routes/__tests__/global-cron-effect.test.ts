@@ -1,6 +1,7 @@
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import {
   chatSearchContract,
+  chatThreadDraftContract,
   chatThreadSnapshotArchiveSchema,
   chatThreadMetadataContract,
   chatThreadUsageContract,
@@ -17,6 +18,7 @@ import {
   cronCompactChatThreadSnapshotsContract,
   cronCompactUsageEventsContract,
   cronConnectorCatalogContract,
+  cronProcessUserExportsContract,
   cronProcessUsageEventsContract,
   cronProactiveContract,
   cronProjectChatEventSearchContract,
@@ -38,6 +40,7 @@ import {
   runnersConnectorRuntimeSyncContract,
 } from "@okouai/api-contracts/contracts/runners";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
+import { userExportContract } from "@okouai/api-contracts/contracts/user-export";
 import {
   runWebhookContract,
   webhookClerkContract,
@@ -51,13 +54,11 @@ import {
   parseElicitationActionUrlParts,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
-import {
-  AUTO_RUN_PROVIDER,
-  PROACTIVE_USAGE_PRICING_PROVIDER,
-} from "@okouai/core/auto-run-model";
+import { AUTO_RUN_PROVIDER } from "@okouai/core/auto-run-model";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { escapeUTF8 } from "entities";
+import { strFromU8, unzipSync } from "fflate";
 import { DomUtils, parseDocument } from "htmlparser2";
 import { HttpResponse, http } from "msw";
 import { createHash, randomUUID } from "node:crypto";
@@ -93,7 +94,6 @@ import { server } from "../../../mocks/server";
 import { prepareIsolatedBaseline } from "../../../test-fixtures/case-database";
 import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-catalog";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise, joinAll } from "../../utils";
 import { auditEventsRoutes } from "../audit-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -108,6 +108,7 @@ import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
 import { cronCompactChatThreadSnapshotsRoutes } from "../cron-compact-chat-thread-snapshots";
 import { cronCompactUsageEventsRoutes } from "../cron-compact-usage-events";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
+import { cronProcessUserExportsRoutes } from "../cron-process-user-exports";
 import { cronProcessUsageEventsRoutes } from "../cron-process-usage-events";
 import { cronProactiveRoutes } from "../cron-proactive";
 import { cronProjectChatEventSearchRoutes } from "../cron-project-chat-event-search";
@@ -123,6 +124,7 @@ import { proactiveSuggestionsRoutes } from "../proactive-preferences";
 import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { runnersRoutes } from "../runners";
 import { usageRecordRoutes } from "../usage-record";
+import { userExportRoutes } from "../user-export";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentSessionOutputRoutes } from "../webhooks-agent-session-output";
@@ -151,8 +153,15 @@ import {
   createChatEventsFixture,
   eventBackedContents,
   executionEnvironment,
+  requireOrgId,
 } from "./helpers/chat-events-fixture";
 import { createCodexRefreshFixture } from "./helpers/codex-refresh-fixture";
+import {
+  configureDiscordApp,
+  createDiscordExportHistory,
+  mockDiscordMemberships,
+} from "./helpers/discord";
+import { installDurableUserExportStorage } from "./helpers/durable-user-export-storage";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import {
@@ -168,9 +177,16 @@ import {
   type Member,
 } from "./helpers/morning-brief-fixture";
 import { seedOrgMembership$ } from "./helpers/org-membership";
+import {
+  configureDataReceipts,
+  dataReceiptClient,
+} from "./helpers/data-router-receipts";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
-import { createPublicRunnerMemory } from "./helpers/public-runner-memory";
+import {
+  createPublicRunnerMemory,
+  memoryArchive,
+} from "./helpers/public-runner-memory";
 import { createRouteMocks } from "./helpers/route-test";
 import { createRunCompletionFixture } from "./helpers/run-completion-fixture";
 import { createRunEstimatesFixture } from "./helpers/run-estimates-fixture";
@@ -284,7 +300,9 @@ describe("usage compaction", () => {
       const owner = await publicChatActor(context, {
         stripeTransport: "http",
         clockTime: now,
+        optionalEnvironmentNames: ["OKOU_DATA_ROUTER_URL", "OKOU_DATA_TOKEN"],
       });
+      configureDataReceipts();
       const turn1 = await owner.sendChatRun(owner.actor, {
         prompt: "First turn in thread A",
         model: null,
@@ -339,10 +357,15 @@ describe("usage compaction", () => {
         );
       };
 
+      const receipts = await dataReceiptClient(context, exec1);
+      const first = receipts.sign(randomUUID(), 3);
+      const late = randomUUID();
+      const second = receipts.sign(late, 4);
+      await receipts.report(first, "runner");
+      await receipts.report(receipts.sign(late, "pending"), "runner");
       await reportModelOutput(turn1.runId, exec1.sandboxToken, 10_000);
       await reportModelOutput(turn1.runId, exec1.sandboxToken, 20_000);
       await finishRun(turn1.runId, exec1.sandboxToken);
-      await flushWaitUntilForTest();
 
       // Verify per-turn hot usage before compaction
       const hotUsage = await accept(
@@ -357,10 +380,33 @@ describe("usage compaction", () => {
         {
           runId: turn1.runId,
           usage: expect.objectContaining({
-            totalCredits: 30,
+            totalCredits: 33,
           }),
         },
       ]);
+
+      // Router can finish after the Run is gone. Only the late 4 credits
+      // should be new, even if the first acknowledgment was lost.
+      const billing = createRunsApi(context);
+      const balance = (await billing.readBillingStatus(owner.actor)).credits;
+      const usageCron = setupApp({
+        context,
+        routes: cronProcessUsageEventsRoutes,
+      })(cronProcessUsageEventsContract);
+      const settle = async () => {
+        await accept(
+          usageCron.process({
+            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+          }),
+          [200],
+        );
+      };
+      await receipts.report(first, "supplier");
+      await receipts.report(second, "supplier");
+      await settle();
+      expect((await billing.readBillingStatus(owner.actor)).credits).toBe(
+        balance - 4,
+      );
 
       // Advance clock past the 4-day hot compaction window and compact
       mockNow(startAt + 5 * 24 * 60 * 60 * 1000);
@@ -370,7 +416,13 @@ describe("usage compaction", () => {
         }),
         [200],
       );
-      expect(compacted.body.rawRowsDeleted).toBeGreaterThanOrEqual(2);
+      expect(compacted.body.rawRowsDeleted).toBeGreaterThanOrEqual(4);
+      await receipts.report(first, "supplier");
+      await receipts.report(second, "supplier");
+      await settle();
+      expect((await billing.readBillingStatus(owner.actor)).credits).toBe(
+        balance - 4,
+      );
       expect(compacted.body.hourlyRowsInserted).toBeGreaterThanOrEqual(1);
       expect(compacted.body.hourlyRowsInserted).toBeLessThan(
         compacted.body.rawRowsDeleted,
@@ -384,12 +436,12 @@ describe("usage compaction", () => {
         }),
         [200],
       );
-      expect(recordAfter.body.totalCredits).toBe(30);
+      expect(recordAfter.body.totalCredits).toBe(37);
       expect(recordAfter.body.rows).toStrictEqual([
         expect.objectContaining({
           threadId: turn1.threadId,
           tokens: 30_000,
-          credits: 30,
+          credits: 37,
         }),
       ]);
 
@@ -466,7 +518,6 @@ describe("usage compaction", () => {
           { authorization: `Bearer ${execution.sandboxToken}` },
           [200],
         );
-        await flushWaitUntilForTest();
         return { ...turn, actor: owner.actor };
       };
       const readTurnUsage = async (turn: {
@@ -577,7 +628,6 @@ describe("chat event snapshots", () => {
     await sendAuto(owner, { ...input, threadId: source.threadId });
     const { id: threadId } = await chat.createThread(owner, { model: null });
     await sendAuto(owner, { ...input, threadId });
-    await flushWaitUntilForTest();
 
     await expect(archive()).resolves.toMatchObject({
       snapshots: 1,
@@ -591,12 +641,36 @@ describe("chat event snapshots", () => {
     expect(missing.body.error.code).toBe("CHAT_EVENT_SNAPSHOT_NOT_FOUND");
 
     await sendAuto(owner, { threadId, prompt: "New message", model: null });
-    await flushWaitUntilForTest();
     const { first, rows } = await coldStartRows(owner, threadId);
     expect(first.seqId).toBeGreaterThan(1);
     await archive();
     const published = await accept(snapshot(), [200]);
     expect(published.body.lastEventId).toBe(rows.at(-1)?.id);
+    expect(published.body.lastSeqId).toBe(rows.at(-1)?.seqId);
+
+    const expired = await accept(
+      events(owner).rows({
+        headers,
+        params: { threadId },
+        query: { sinceSeqId: 0 },
+      }),
+      [410],
+    );
+    expect(expired.body.error.code).toBe("CHAT_EVENTS_EXPIRED");
+
+    const nextId = randomUUID();
+    await sendAuto(owner, {
+      threadId,
+      prompt: "After the snapshot",
+      clientEventId: nextId,
+      model: null,
+    });
+    const tail = await chat.listThreadEventRows(
+      owner,
+      threadId,
+      published.body,
+    );
+    expect(tail[0]).toMatchObject({ id: nextId, eventType: "input.prompt" });
 
     // A missing ID forces an archive read. UUID casing must work as it does in SQL.
     const created = await accept(
@@ -616,42 +690,66 @@ describe("chat event snapshots", () => {
 });
 
 describe("chat event search projection", () => {
+  beforeAll(prepareIsolatedBaseline);
   const context = testContext();
   const fixture = createChatEventsFixture(context);
   const bdd = createBddApi(context);
 
-  async function startSearchProjectionRun(prompt: string) {
-    const actor = fixture.bdd.user();
-    fixture.api.acceptTelemetryIngest();
-    mockOptionalEnv("OPENROUTER_API_KEY", undefined);
-    fixture.chatCallbacks.disableVapid();
-    await fixture.api.configureRunnerGroup();
-    await bdd.bootstrapLimitedFreeOnboarding(actor);
-
-    const run = await fixture.sendChatRun(actor, { prompt, model: null });
-    return { actor, ...run };
-  }
-
   it(
-    "cron-project-chat-event-search-002 withdraws recalled queued messages while another input is published",
+    "cron-project-chat-event-search-002 and run-lifecycle-chat-events.bdd-002 recover surviving input and authenticated assistant output after a search indexing delay",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       // Search projection scans and advances watermarks across every tenant.
       const operator = await setupApp({
         context,
-        routes: [...cronProjectChatEventSearchRoutes, ...chatThreadRoutes],
+        routes: [
+          ...cronProjectChatEventSearchRoutes,
+          ...chatThreadRoutes,
+          ...webhooksAgentEventsRoutes,
+        ],
         isolatePg: true,
       });
       const chatSearchClient = operator(chatSearchContract);
       const cronSearchClient = operator(cronProjectChatEventSearchContract);
       const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
       const projectSearch = async () => {
-        await accept(cronSearchClient.project({ headers: cronHeaders }), [200]);
+        const response = await accept(
+          cronSearchClient.project({ headers: cronHeaders }),
+          [200],
+        );
+        return response.body;
       };
 
-      const { actor, threadId } = await startSearchProjectionRun(
-        "Hold the thread open while testing recall",
-      );
+      function regularTickAfter(minutes: number) {
+        const tick = new Date(now() + minutes * 60_000);
+        if (tick.getUTCMinutes() === 0) {
+          tick.setUTCMinutes(1);
+        }
+        return withMockNowForTest(tick, projectSearch);
+      }
+
+      const actor = bdd.user();
+      fixture.api.acceptTelemetryIngest();
+      mockOptionalEnv("OPENROUTER_API_KEY", undefined);
+      fixture.chatCallbacks.disableVapid();
+      await Promise.all([
+        fixture.api.configureRunnerGroup(),
+        bdd.bootstrapLimitedFreeOnboarding(actor),
+      ]);
+      const { threadId, runId } = await fixture.sendChatRun(actor, {
+        prompt: "Hold the thread open while testing recall",
+        model: null,
+      });
+
+      function search(keyword: string) {
+        return accept(
+          chatSearchClient.search({
+            headers: fixture.sessionHeaders(actor),
+            query: { keyword },
+          }),
+          [200],
+        );
+      }
 
       const firstKeyword = `recallalpha${randomUUID().replaceAll("-", "").slice(0, 10)}`;
       const secondKeyword = `recallbeta${randomUUID().replaceAll("-", "").slice(0, 10)}`;
@@ -666,16 +764,9 @@ describe("chat event search projection", () => {
         },
         [201],
       );
-      await flushWaitUntilForTest();
-      await projectSearch();
+      await regularTickAfter(3);
 
-      const beforeRevoke = await accept(
-        chatSearchClient.search({
-          headers: fixture.sessionHeaders(actor),
-          query: { keyword: firstKeyword },
-        }),
-        [200],
-      );
+      const beforeRevoke = await search(firstKeyword);
       expect(
         beforeRevoke.body.results.map((item) => {
           return item.chatThreadId;
@@ -690,16 +781,9 @@ describe("chat event search projection", () => {
         },
         [201],
       );
-      await flushWaitUntilForTest();
       await projectSearch();
 
-      const afterRevoke = await accept(
-        chatSearchClient.search({
-          headers: fixture.sessionHeaders(actor),
-          query: { keyword: firstKeyword },
-        }),
-        [200],
-      );
+      const afterRevoke = await search(firstKeyword);
       expect(afterRevoke.body.results).toStrictEqual([]);
 
       const secondEventId = randomUUID();
@@ -712,7 +796,6 @@ describe("chat event search projection", () => {
         },
         [201],
       );
-      await flushWaitUntilForTest();
       await projectSearch();
 
       await Promise.all([
@@ -733,55 +816,8 @@ describe("chat event search projection", () => {
           [201],
         ),
       ]);
-      await flushWaitUntilForTest();
-      await projectSearch();
 
-      const [revokedSearch, survivingSearch] = await Promise.all([
-        accept(
-          chatSearchClient.search({
-            headers: fixture.sessionHeaders(actor),
-            query: { keyword: firstKeyword },
-          }),
-          [200],
-        ),
-        accept(
-          chatSearchClient.search({
-            headers: fixture.sessionHeaders(actor),
-            query: { keyword: secondKeyword },
-          }),
-          [200],
-        ),
-      ]);
-      expect(revokedSearch.body.results).toStrictEqual([]);
-      expect(
-        survivingSearch.body.results.map((item) => {
-          return item.chatThreadId;
-        }),
-      ).toStrictEqual([threadId]);
-    },
-  );
-
-  it(
-    "run-lifecycle-chat-events.bdd-002 publishes authenticated assistant output to its chat thread",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      // Search projection scans and advances watermarks across every tenant.
-      const operator = await setupApp({
-        context,
-        routes: [
-          ...cronProjectChatEventSearchRoutes,
-          ...chatThreadRoutes,
-          ...webhooksAgentEventsRoutes,
-        ],
-        isolatePg: true,
-      });
-      const chatSearchClient = operator(chatSearchContract);
-      const cronSearchClient = operator(cronProjectChatEventSearchContract);
       const webhookEventsClient = operator(webhookEventsContract);
-
-      const { actor, runId, threadId } = await startSearchProjectionRun(
-        "Publish authenticated assistant output",
-      );
       const execution = await fixture.api.executionInput(runId);
 
       await accept(
@@ -807,29 +843,32 @@ describe("chat event search projection", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
 
       const { events } = await fixture.chat.listThreadEvents(actor, threadId);
       const outputs = eventBackedContents(events, runId);
       expect(outputs).toHaveLength(1);
       expect(outputs[0]?.content).toBe("authenticated assistant output");
 
-      await accept(
-        cronSearchClient.project({
-          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-        }),
-        [200],
-      );
+      // Miss the recent-event window after the last revoke and output.
+      const beforeSweep = await regularTickAfter(6);
+      expect(beforeSweep.threads).toBe(0);
+      const sweep = new Date(now() + 7 * 60_000);
+      sweep.setUTCMinutes(60, 0, 0);
+      await withMockNowForTest(sweep, projectSearch);
 
-      const searched = await accept(
-        chatSearchClient.search({
-          headers: fixture.sessionHeaders(actor),
-          query: { keyword: "authenticated assistant output" },
+      const [revoked, surviving, assistant] = await Promise.all([
+        search(firstKeyword),
+        search(secondKeyword),
+        search("authenticated assistant output"),
+      ]);
+      expect(revoked.body.results).toStrictEqual([]);
+      expect(
+        surviving.body.results.map((item) => {
+          return item.chatThreadId;
         }),
-        [200],
-      );
+      ).toStrictEqual([threadId]);
 
-      expect(searched.body.results).toContainEqual(
+      expect(assistant.body.results).toContainEqual(
         expect.objectContaining({
           chatThreadId: threadId,
           matchedMessage: expect.objectContaining({
@@ -901,7 +940,6 @@ describe("chat thread run estimates", () => {
           },
           [201],
         );
-        await flushWaitUntilForTest();
         const next = await fixture.api.nextSteerableInput(
           execution.sandboxToken,
           run.runId,
@@ -941,7 +979,6 @@ describe("chat thread run estimates", () => {
       ).toBe(0);
       mockNow(midnight);
       await fixture.completeChatRunOk(run.runId, sandboxHeaders);
-      await flushWaitUntilForTest();
       expect(
         (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
       ).toBe(1);
@@ -1096,7 +1133,7 @@ describe("connector catalog preparation", () => {
   }
 
   it(
-    "cron-connector-catalog-011 preserves connector policies across warm reuse, partial expansion, and catalog rotation",
+    "cron-connector-catalog-011 preserves connector policies across repeated Runs, partial expansion, and catalog rotation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const [app] = await joinAll([
@@ -1160,7 +1197,7 @@ describe("connector catalog preparation", () => {
           return slug === "figma" || slug === "reap" || slug === "runtime";
         },
       );
-      const initialDigest = catalogStorage.registerRelease({
+      catalogStorage.registerRelease({
         ...API_TEST_CONNECTOR_CATALOG,
         catalogVersion: `20261205-${randomUUID().slice(0, 8)}`,
         connectors: rotationConnectors.filter(({ slug }) => {
@@ -1176,29 +1213,6 @@ describe("connector catalog preparation", () => {
         [200],
       );
       expect(initialSync.body.outcome).toBe("accepted");
-      await flushWaitUntilForTest();
-      expect(catalogStorage.snapshotUploads).toStrictEqual([
-        {
-          hash: initialDigest,
-          contentType: "application/gzip",
-          ifNoneMatch: "*",
-        },
-      ]);
-      expect(catalogStorage.readUploadedSnapshot(initialDigest)).toMatchObject({
-        schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-        hash: initialDigest,
-        absentSlugs: ["runtime"],
-        entries: [
-          {
-            entry: {
-              slug: "figma",
-              firewall: { kind: "http" },
-              skillSourceVersionId: null,
-            },
-            skillPublication: { bundle: null, sourceVersionId: null },
-          },
-        ],
-      });
 
       const firstExecution = await launchAndComplete(
         runnerGroup,
@@ -1261,7 +1275,7 @@ describe("connector catalog preparation", () => {
 
       const thirdExecution = await launchRun(
         runnerGroup,
-        "Run 3 warm reuse on the same generation",
+        "Run 3 on the same generation",
       );
       expect(thirdExecution.networkPolicies?.figma).toStrictEqual(
         secondExecution.networkPolicies?.figma,
@@ -1269,15 +1283,10 @@ describe("connector catalog preparation", () => {
       expect(thirdExecution.networkPolicies?.reap).toStrictEqual(
         secondExecution.networkPolicies?.reap,
       );
-      await flushWaitUntilForTest();
-      expect(catalogStorage.snapshotReads).toStrictEqual([initialDigest]);
 
       const rotatedVersion = `20261206-${randomUUID().slice(0, 8)}`;
       const rotatedFigmaSkillVersionId = createHash("sha256")
         .update(`figma-skill-${rotatedVersion}`)
-        .digest("hex");
-      const rotatedFigmaBundleSha = createHash("sha256")
-        .update(`bundle-figma-${rotatedVersion}`)
         .digest("hex");
       const rotatedArtifact = {
         ...API_TEST_CONNECTOR_CATALOG,
@@ -1323,7 +1332,7 @@ describe("connector catalog preparation", () => {
           };
         }),
       };
-      const rotatedDigest = catalogStorage.registerRelease(rotatedArtifact);
+      catalogStorage.registerRelease(rotatedArtifact);
       const rotatedSync = await accept(
         cron.sync({ headers: cronHeaders }),
         [200],
@@ -1357,47 +1366,11 @@ describe("connector catalog preparation", () => {
       ]);
       expect(ablyBatches[0]?.messages).toHaveLength(2);
       await completeRun(thirdExecution);
-      expect(catalogStorage.snapshotUploads).toStrictEqual([
-        {
-          hash: initialDigest,
-          contentType: "application/gzip",
-          ifNoneMatch: "*",
-        },
-        {
-          hash: rotatedDigest,
-          contentType: "application/gzip",
-          ifNoneMatch: "*",
-        },
-      ]);
-      expect(catalogStorage.readUploadedSnapshot(rotatedDigest)).toMatchObject({
-        schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-        hash: rotatedDigest,
-        entries: expect.arrayContaining([
-          {
-            entry: expect.objectContaining({
-              slug: "figma",
-              skillSourceVersionId: rotatedFigmaSkillVersionId,
-            }),
-            skillPublication: {
-              sourceVersionId: rotatedFigmaSkillVersionId,
-              bundle: { sha256: rotatedFigmaBundleSha, archiveBytes: 256 },
-            },
-          },
-          expect.objectContaining({
-            entry: expect.objectContaining({ slug: "reap" }),
-          }),
-        ]),
-      });
 
       const fourthExecution = await launchAndComplete(
         runnerGroup,
         "Run 4 immediately after catalog generation rotation",
       );
-      await flushWaitUntilForTest();
-      expect(catalogStorage.snapshotReads).toStrictEqual([
-        initialDigest,
-        rotatedDigest,
-      ]);
       expect(fourthExecution.secretConnectorMap?.RUNTIME_API_KEY).toBe(
         "runtime",
       );
@@ -1492,25 +1465,6 @@ describe("connector catalog preparation", () => {
       const initialSync = await catalog.sync();
       expect(initialSync.body.outcome).toBe("accepted");
       expect(ablyBatches).toStrictEqual([]);
-      await flushWaitUntilForTest();
-      const initialKey = `connectors/v5/run-snapshots/v1/${catalog.baselineHash}.json.gz`;
-      const rotatedKey = `connectors/v5/run-snapshots/v1/${catalog.catalogHash}.json.gz`;
-      expect(catalog.snapshotUploads).toStrictEqual([
-        {
-          Key: initialKey,
-          ContentType: "application/gzip",
-          IfNoneMatch: "*",
-        },
-      ]);
-      expect(catalog.runSnapshot(catalog.baselineHash)).toStrictEqual({
-        schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-        hash: catalog.baselineHash,
-        entries: [
-          expect.objectContaining({
-            entry: expect.objectContaining({ slug: "reap" }),
-          }),
-        ],
-      });
 
       const firstExecution = await launchAndComplete(
         runnerGroup,
@@ -1541,8 +1495,6 @@ describe("connector catalog preparation", () => {
         firstExecution.networkPolicies?.[firstCustomFirewall.firewall.name]
           ?.deny,
       ).toContain("chat:write");
-      await flushWaitUntilForTest();
-      expect(catalog.snapshotReads).toStrictEqual([initialKey]);
 
       const diagnostics = setupApp({ context, routes: connectorCheckRoutes })(
         connectorCheckContract,
@@ -1575,24 +1527,6 @@ describe("connector catalog preparation", () => {
         failureCode: null,
       });
 
-      expect(catalog.snapshotUploads).toStrictEqual([
-        {
-          Key: initialKey,
-          ContentType: "application/gzip",
-          IfNoneMatch: "*",
-        },
-        {
-          Key: rotatedKey,
-          ContentType: "application/gzip",
-          IfNoneMatch: "*",
-        },
-      ]);
-      expect(catalog.runSnapshot(catalog.catalogHash)).toMatchObject({
-        hash: catalog.catalogHash,
-        entries: [],
-        absentSlugs: ["reap"],
-      });
-
       await expect(checkReapBinding()).resolves.toStrictEqual({
         outcome: "unknown-environment",
       });
@@ -1600,8 +1534,6 @@ describe("connector catalog preparation", () => {
         runnerGroup,
         "Run 2 after delisting Reap on rotated generation",
       );
-      await flushWaitUntilForTest();
-      expect(catalog.snapshotReads).toStrictEqual([initialKey, rotatedKey]);
       expect(secondExecution.connectorRuntimeTargets).toStrictEqual([
         expect.objectContaining({
           kind: "custom",
@@ -1615,10 +1547,8 @@ describe("connector catalog preparation", () => {
 
       const thirdExecution = await launchAndComplete(
         runnerGroup,
-        "Run 3 warm reuse with delisted Reap cached as absent",
+        "Run 3 with Reap still delisted",
       );
-      await flushWaitUntilForTest();
-      expect(catalog.snapshotReads).toStrictEqual([initialKey, rotatedKey]);
       expect(thirdExecution.connectorRuntimeTargets).toStrictEqual(
         secondExecution.connectorRuntimeTargets,
       );
@@ -1692,7 +1622,6 @@ describe("Connector tool catalog promotion", () => {
       { authorization: "Bearer " + execution.sandboxToken },
       [200],
     );
-    await flushWaitUntilForTest();
     const outcome = await workspace.owner.run(() => {
       return workspace.runs.readThreadRunOutcome(
         run.actor,
@@ -1714,7 +1643,6 @@ describe("Connector tool catalog promotion", () => {
     const start = now() - 46 * hour;
     async function sync() {
       expect((await setup.sync()).body.outcome).toBe("accepted");
-      await flushWaitUntilForTest();
     }
     async function prune() {
       return (await accept(cron.prune(auth), [200])).body;
@@ -1829,7 +1757,6 @@ describe("Connector tool catalog promotion", () => {
       return (await accept(grants.get({ headers, query: target }), [200])).body;
     };
     expect((await setup.sync()).body.outcome).toBe("accepted");
-    await flushWaitUntilForTest();
     const bdd = createBddApi(context);
     const workflows = createWorkflowsBddApi(context);
     const actor = bdd.user();
@@ -1942,7 +1869,6 @@ describe("Connector tool catalog promotion", () => {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
     const { firewalls } = catalogResponse.body;
     expect(firewalls.gmail?.apis).toMatchObject([
       { mcpEndpoint: "https://gmailmcp.googleapis.com/mcp/v1" },
@@ -1959,29 +1885,6 @@ describe("Connector tool catalog promotion", () => {
       "https://mcp.notion.com/mcp",
       undefined,
     ]);
-    expect(setup.runSnapshot()).toMatchObject({
-      schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-      entries: expect.arrayContaining([
-        {
-          entry: expect.objectContaining({
-            slug: "gmail",
-            mcp: expect.objectContaining({
-              servers: [
-                expect.objectContaining({
-                  id: "gmail",
-                  toolPermissions: expect.objectContaining({
-                    search_threads: "allow",
-                    trash_message: "deny",
-                  }),
-                }),
-              ],
-            }),
-            firewall: expect.objectContaining({ kind: "http" }),
-          }),
-          skillPublication: expect.any(Object),
-        },
-      ]),
-    });
     const [preview, calendar, currentGrants, beforeReset] = await Promise.all([
       accept(
         catalog.permissions({
@@ -2237,7 +2140,6 @@ describe("Connector tool catalog promotion", () => {
     )(connectorCatalogContract);
     const setup = workspaceCatalog(context);
     expect((await setup.sync()).body.outcome).toBe("accepted");
-    await flushWaitUntilForTest();
     // All Runs must use the same promotion across mixed and Team workspaces.
     const mixed = await prepareWorkspace("mixed");
     const team = await prepareWorkspace("team");
@@ -2295,7 +2197,6 @@ describe("Connector tool catalog promotion", () => {
     )(connectorPermissionsContract);
     const catalog = workspaceCatalog(context, { gmailForward: true });
     expect((await catalog.sync()).body.outcome).toBe("accepted");
-    await flushWaitUntilForTest();
     const connectors = createConnectorBddApi(context);
     const denied = await prepareWorkspace();
     createRouteMocks(context).clerk.session(
@@ -3742,7 +3643,6 @@ describe("Connector tool catalog promotion", () => {
 describe("GET /api/cron/refresh-codex-tokens", () => {
   const context = testContext();
   const {
-    CODEX_USAGE_URL,
     HOUR_MS,
     DAY_MS,
     BASE_TIME,
@@ -3765,9 +3665,10 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
       orgId: `org_blank_rt_${randomUUID()}`,
       userId: `user_blank_rt_${randomUUID()}`,
     };
+    const expSoon = Math.floor((BASE_TIME + 4 * HOUR_MS) / 1000);
     const exp7Days = Math.floor((BASE_TIME + 7 * DAY_MS) / 1000);
     const revokedAccessToken = encodeJwt({
-      exp: exp7Days,
+      exp: expSoon,
       jti: "at_blank_rt",
     });
 
@@ -3777,7 +3678,7 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
       email: "blank-rt@example.test",
       accessToken: revokedAccessToken,
       refreshToken: "   ",
-      expSeconds: exp7Days,
+      expSeconds: expSoon,
     });
 
     // The blank token is handled before HTTP. Check the exact global totals
@@ -3785,7 +3686,6 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
     const sharedRefreshToken = `rt_retry_${randomUUID()}`;
     const sharedAccountId = `acct_retry_${randomUUID()}`;
     const revokedRefreshToken = `rt_revoked_${randomUUID()}`;
-    const expSoon = Math.floor((BASE_TIME + 4 * HOUR_MS) / 1000);
     for (const token of [
       sharedRefreshToken,
       sharedRefreshToken,
@@ -3806,9 +3706,6 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
     const attempts: unknown[] = [];
     let retryAttempts = 0;
     server.use(
-      http.get(CODEX_USAGE_URL, () => {
-        return HttpResponse.json({ detail: "revoked" }, { status: 401 });
-      }),
       http.post(CODEX_REFRESH_URL, async ({ request }) => {
         const body = (await request.json()) as { refresh_token?: unknown };
         attempts.push(body.refresh_token);
@@ -3830,9 +3727,6 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
         });
       }),
     );
-
-    // Observe 401 while token expiry is 7 days away to arm early refresh.
-    await listCodexProviders(app, member);
 
     mockNow(BASE_TIME + HOUR_MS);
     const cronRun = await accept(
@@ -4090,6 +3984,205 @@ describe("mail bounce checks", () => {
   });
 });
 
+describe("user export publication", () => {
+  beforeAll(prepareIsolatedBaseline);
+  const context = testContext();
+
+  function signIn(actor: ApiTestUser) {
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    return { authorization: "Bearer clerk-session" };
+  }
+
+  it(
+    "user-export-publication-002, user-export-publication-003 and discord-oauth-export-001 publish one private ZIP for concurrent requests",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      // Cleanup and claims span every user's exports, but storage belongs to this case.
+      const app = await setupApp({
+        context,
+        routes: [...userExportRoutes, ...cronProcessUserExportsRoutes],
+        isolatePg: true,
+      });
+      configureDiscordApp();
+      const exportsApi = app(userExportContract);
+      const cron = app(cronProcessUserExportsContract);
+      context.mocks.resend.send.mockResolvedValue({
+        data: { id: `email-${randomUUID()}` },
+        error: null,
+      });
+
+      const memory = createPublicRunnerMemory(context, {
+        orgRole: "org:member",
+      });
+      await memory.run(async () => {
+        await memory.initializeNative();
+        memory.installObjects();
+        const orgId = requireOrgId(memory.actor);
+        const owner = { ...memory.actor, orgId };
+        const peer = {
+          ...memory.bdd.user({ orgId, orgRole: "org:member" }),
+          orgId,
+        };
+        const outsider = memory.bdd.user({ orgRole: "org:member" });
+        const started = await memory.startExecution(
+          "Save the approved account notes",
+        );
+        const note = "A private note from the real Runner.";
+        const candidate = await memory.prepare(started, [
+          { path: "notes.md", content: note },
+        ]);
+        await memory.webhooks.requestAgentStorageCommit(
+          {
+            runId: started.run.runId,
+            storageId: started.memory.storageId,
+            parentVersionId: started.memory.versionId,
+            versionId: candidate.versionId,
+            files: candidate.files,
+          },
+          started.headers,
+          [200],
+        );
+
+        const storage = installDurableUserExportStorage(context, {
+          prefixes: [""],
+        });
+        for (const [key, bytes] of memory.objects) {
+          storage.seedObject(key, bytes);
+        }
+        const instruction = "Summarize the exported workflow inputs.";
+        const { threadId } = started.run;
+        const [workflowId] = await Promise.all([
+          createWorkflowsBddApi(context).createWorkflow(owner, {
+            name: "exported-workflow",
+            visibility: "private",
+            instruction,
+          }),
+          createChatFilesBddApi(context).renameThread(
+            owner,
+            threadId,
+            "Exported conversation",
+          ),
+        ]);
+
+        mockDiscordMemberships(context, [owner, peer]);
+        const own = await createDiscordExportHistory(context, owner);
+        const other = await createDiscordExportHistory(context, peer);
+
+        const headers = signIn(owner);
+        const [first, second] = await Promise.all([
+          accept(exportsApi.post({ headers, body: undefined }), [202]),
+          accept(exportsApi.post({ headers, body: undefined }), [202]),
+        ]);
+        expect(second.body.jobId).toBe(first.body.jobId);
+        await accept(
+          cron.process({
+            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+          }),
+          [200],
+        );
+
+        const status = await accept(
+          exportsApi.get({ headers: signIn(owner) }),
+          [200],
+        );
+        expect(status.body.job).toMatchObject({
+          id: first.body.jobId,
+          status: "completed",
+          error: null,
+        });
+        const downloadUrl = status.body.job?.downloadUrl;
+        if (!downloadUrl) {
+          throw new Error("The completed export has no download URL");
+        }
+        const files = unzipSync(storage.download(downloadUrl));
+        function jsonEntry(path: string): unknown {
+          const bytes = files[path];
+          if (!bytes) {
+            throw new Error(`The export has no ${path}`);
+          }
+          return JSON.parse(strFromU8(bytes));
+        }
+        expect(jsonEntry(`workflows/${workflowId}.json`)).toMatchObject({
+          instruction,
+        });
+        expect(jsonEntry(`chat-threads/${threadId}.json`)).toMatchObject({
+          title: "Exported conversation",
+        });
+        const key = `memory/${orgId}/${started.memory.storageId}/archive.tar.gz`;
+        expect(files[key]).toStrictEqual(
+          new Uint8Array(memoryArchive("notes.md", note)),
+        );
+
+        function discordEntries(kind: string) {
+          return Object.keys(files)
+            .filter((path) => {
+              return (
+                path.startsWith(`integrations/discord/${kind}/`) &&
+                path.endsWith(".json")
+              );
+            })
+            .map(jsonEntry);
+        }
+        expect(discordEntries("oauth-attempts")).toStrictEqual([
+          expect.objectContaining({
+            orgId,
+            userId: owner.userId,
+            guildId: own.binding.guildId,
+            phase: "verified",
+          }),
+        ]);
+        expect(discordEntries("personal-consents")).toStrictEqual([
+          expect.objectContaining({
+            orgId,
+            userId: owner.userId,
+            guildId: own.binding.guildId,
+            discordUserId: own.binding.discordUserId,
+          }),
+        ]);
+
+        const fullArchiveText = Object.entries(files)
+          .map(([path, bytes]) => {
+            return `${path}\n${strFromU8(bytes)}`;
+          })
+          .join("\n");
+        for (const token of [
+          peer.userId,
+          other.binding.discordUserId,
+          other.binding.guildId,
+          other.pending.state,
+          own.completionToken,
+          own.pending.completionToken,
+          own.pending.approvalProof,
+          other.completionToken,
+          other.pending.completionToken,
+          other.pending.approvalProof,
+          "completionTokenHash",
+          "approvalProofHash",
+        ]) {
+          expect(fullArchiveText).not.toContain(token);
+        }
+
+        for (const viewer of [peer, outsider]) {
+          const result = await accept(
+            exportsApi.get({ headers: signIn(viewer) }),
+            [200],
+          );
+          expect(result.body.job).toBeNull();
+        }
+        const again = await accept(
+          exportsApi.post({ headers: signIn(owner), body: undefined }),
+          [429],
+        );
+        expect(again.body.error.code).toBe("RATE_LIMITED");
+      });
+    },
+  );
+});
+
 describe("memory version retention", () => {
   const context = testContext();
   const CRON_SECRET = "memory-retention-cron-secret";
@@ -4217,7 +4310,6 @@ describe("memory version retention", () => {
           existing: true,
         });
 
-        await flushWaitUntilForTest();
         const sweeping = hoursLater(48, prune);
         const committing = (async () => {
           const keys = await Promise.race([
@@ -4281,7 +4373,6 @@ describe("memory version retention", () => {
         const checklistObjects = storedObjects(memory, checklist);
         expect(checklistObjects).toHaveLength(2);
         expect(storedObjects(memory, rollout)).toHaveLength(2);
-        await flushWaitUntilForTest();
 
         // The replaced HEAD stays available during the one-day retention window.
         await hoursLater(12, prune);
@@ -4304,7 +4395,6 @@ describe("memory version retention", () => {
           versionId: checklist,
           existing: true,
         });
-        await flushWaitUntilForTest();
 
         // A day after it left HEAD, retention removes it before the Run commits it.
         await hoursLater(48, prune);
@@ -4336,7 +4426,6 @@ describe("memory version retention", () => {
         );
         expect(committed.body).toMatchObject({ versionId: checklist });
         await memory.completePublication(reviver, checklist);
-        await flushWaitUntilForTest();
 
         // The restored HEAD survives later sweeps; the version it replaced goes.
         await hoursLater(48, prune);
@@ -4374,7 +4463,6 @@ describe("memory version retention", () => {
           }),
         );
         await memory.publish(first, notes(CHECKLIST));
-        await flushWaitUntilForTest();
         expect(warmed).toHaveLength(1);
 
         await hoursLater(48, () => {
@@ -4389,7 +4477,6 @@ describe("memory version retention", () => {
         const clear = await memory.startExecution("Remove all notes");
         const empty = await memory.publish(clear, []);
         expect(empty).toBe(first.memory.versionId);
-        await flushWaitUntilForTest();
         expect(warmed).toHaveLength(1);
       });
     },
@@ -4444,7 +4531,13 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await expect(ingest.completions(launched.runId)).resolves.toMatchObject([
+      await expect(
+        setup.readRunOutcome(launched.threadId, launched.runId),
+      ).resolves.toMatchObject({
+        status: "failed",
+        failureReason: "unknown",
+      });
+      expect(ingest.completions(launched.runId)).toMatchObject([
         {
           status: "timeout",
           orgId: setup.actor.orgId,
@@ -4725,19 +4818,21 @@ describe("proactive billing", () => {
 
       // Establish recent member activity so proactive dispatch considers the owner active
       const estimatePrompts = mockClassifier({ kind: "report" });
-      await accept(
-        chats.requestSendEvent(
-          actor,
-          {
-            prompt: "Check active workspace status",
-            clientEventId: randomUUID(),
-            model: "claude-fable-5-1",
-          },
+      async function sendManualMessage() {
+        await accept(
+          chats.requestSendEvent(
+            actor,
+            {
+              prompt: "Check active workspace status",
+              clientEventId: randomUUID(),
+              model: "claude-fable-5-1",
+            },
+            [201],
+          ),
           [201],
-        ),
-        [201],
-      );
-      await flushWaitUntilForTest();
+        );
+      }
+      await sendManualMessage();
       const activityRun = await runs.nextReceivedExecution(group);
       const telemetryApi = setupApp({
         context,
@@ -4771,32 +4866,30 @@ describe("proactive billing", () => {
         { authorization: `Bearer ${activityRun.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
 
       expect((await runs.readBillingStatus(actor)).credits).toBeLessThanOrEqual(
         0,
       );
 
-      mockNow(Date.parse("2020-01-01T07:00:00Z"));
-      await runs.registerDirectRunner(group);
-      const cronRes = await accept(
-        cron.dispatch({
-          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-        }),
-        [200],
-      );
-      expect(cronRes.body.enqueued).toBeGreaterThanOrEqual(1);
-      await accept(
-        setupApp({ context, routes: cronCleanupSandboxesRoutes })(
-          cronCleanupSandboxesContract,
-        ).cleanup({
-          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-        }),
-        [200],
-      );
-      await flushWaitUntilForTest();
+      const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
+      async function dispatch() {
+        return (await accept(cron.dispatch({ headers: cronHeaders }), [200]))
+          .body;
+      }
+      async function takeProactiveRun() {
+        await runs.registerDirectRunner(group);
+        await accept(
+          setupApp({ context, routes: cronCleanupSandboxesRoutes })(
+            cronCleanupSandboxesContract,
+          ).cleanup({ headers: cronHeaders }),
+          [200],
+        );
+        return runs.nextReceivedExecution(group);
+      }
 
-      const claimed = await runs.nextReceivedExecution(group);
+      mockNow(Date.parse("2020-01-01T07:00:00Z"));
+      expect((await dispatch()).enqueued).toBeGreaterThanOrEqual(1);
+      const claimed = await takeProactiveRun();
 
       // Neither the personal subscription nor the built-in brief is an Auto request.
       expect(estimatePrompts).toStrictEqual([]);
@@ -4808,12 +4901,16 @@ describe("proactive billing", () => {
         memberUsage: [],
       });
 
-      // 1. Sandbox JWT carries @preset/okou-proactive
+      // The Runner and the billing claims must agree on the proactive preset.
+      expect(claimed.piModelConfig).toMatchObject({
+        provider: "openrouter",
+        model: "@preset/okou-proactive",
+      });
       const claims = sandboxBillingClaimsSchema.parse(
         decodeSandboxClaims(claimed.sandboxToken),
       );
       expect(claims.modelBillable).toBeTruthy();
-      expect(claims.modelUsageProvider).toBe(PROACTIVE_USAGE_PRICING_PROVIDER);
+      expect(claims.modelUsageProvider).toBe("@preset/okou-proactive");
 
       // 2. At 0 credits, managed built-in OpenRouter model auth succeeds
       const managedSecret = MODEL_PROVIDER_TYPES[AUTO_RUN_PROVIDER].secretName;
@@ -4879,26 +4976,63 @@ describe("proactive billing", () => {
         }),
         [200],
       );
-      await callbacks.requestAgentComplete(
-        {
-          runId: claimed.runId,
-          exitCode: 0,
-          completion: {},
-        },
-        { authorization: `Bearer ${claimed.sandboxToken}` },
-        [200],
-      );
-      await flushWaitUntilForTest();
+      async function completeProactiveRun(run: typeof claimed) {
+        await callbacks.requestAgentComplete(
+          { runId: run.runId, exitCode: 0, completion: {} },
+          { authorization: `Bearer ${run.sandboxToken}` },
+          [200],
+        );
+      }
+      await completeProactiveRun(claimed);
 
       expect((await runs.readBillingStatus(actor)).credits).toBe(
         balanceBeforeProactive,
       );
+
+      // At zero credits, platform-paid Suggestions still follow the owner's activity.
+      await accept(
+        setupApp({ context, routes: proactiveSuggestionsRoutes })(
+          proactiveSuggestionsContract,
+        ).update({ headers, body: { enabled: true } }),
+        [200],
+      );
+      mockNow(Date.parse("2020-01-01T08:00:00Z"));
+      await expect(dispatch()).resolves.toMatchObject({ enqueued: 1 });
+      const first = await takeProactiveRun();
+      expect(first.prompt).toContain(
+        "Discovery window (UTC): from 2019-12-31T08:00:00.000Z inclusive to 2020-01-01T08:00:00.000Z exclusive",
+      );
+      await completeProactiveRun(first);
+
+      // The last manual message was at midnight. A background run must not restore hourly checks.
+      mockNow(Date.parse("2020-01-01T11:00:00Z"));
+      await expect(dispatch()).resolves.toMatchObject({
+        enqueued: 0,
+        inactive: 1,
+      });
+      mockNow(Date.parse("2020-01-01T12:00:00Z"));
+      await expect(dispatch()).resolves.toMatchObject({ enqueued: 1 });
+      const next = await takeProactiveRun();
+      expect(next.prompt).toContain(
+        "Discovery window (UTC): from 2020-01-01T07:45:00.000Z inclusive to 2020-01-01T12:00:00.000Z exclusive",
+      );
+      await completeProactiveRun(next);
+      expect((await runs.readBillingStatus(actor)).credits).toBe(
+        balanceBeforeProactive,
+      );
+
+      // A manual message restores hourly checks at the next slot.
+      mockNow(Date.parse("2020-01-01T12:05:00Z"));
+      await sendManualMessage();
+      mockNow(Date.parse("2020-01-01T13:00:00Z"));
+      await expect(dispatch()).resolves.toMatchObject({ enqueued: 1 });
     },
   );
 });
 
 describe("Morning Brief dispatch", () => {
   const context = testContext();
+  const callbacks = createChatCallbacksApi(context);
   const headers = Object.freeze({ authorization: "Bearer clerk-session" });
   const { deliverOrganizationCreated, morningBrief } =
     createMorningBriefFixture(context);
@@ -4907,7 +5041,6 @@ describe("Morning Brief dispatch", () => {
     const bdd = createBddApi(context);
     const runs = createRunsApi(context);
     const chats = createChatFilesBddApi(context);
-    const callbacks = createChatCallbacksApi(context);
     bdd.acceptStorageWrites();
     callbacks.acceptChatObjectStorage();
     callbacks.disableVapid();
@@ -4962,7 +5095,6 @@ describe("Morning Brief dispatch", () => {
         ),
         [201],
       );
-      await flushWaitUntilForTest();
       if (!("threadId" in sent.body)) {
         throw new Error("Expected thread ID");
       }
@@ -4987,7 +5119,6 @@ describe("Morning Brief dispatch", () => {
       [200],
     );
     expect(cronRes.body.enqueued).toBeGreaterThanOrEqual(1);
-    await flushWaitUntilForTest();
   }
 
   it(
@@ -5107,6 +5238,22 @@ describe("Morning Brief dispatch", () => {
         title: "Draft",
         model: null,
       });
+      const drafts = setupApp({ context, routes: chatThreadRoutes })(
+        chatThreadDraftContract,
+      );
+      await accept(
+        drafts.saveComposer({
+          headers,
+          params: { id: added.id },
+          body: {
+            draftUserMessage: {
+              version: 1,
+              parts: [{ type: "text", text: "Continue writing" }],
+            },
+          },
+        }),
+        [204],
+      );
       await chats.renameThread(actor, added.id, "Updated");
       await chats.requestSetThreadArchived(actor, added.id, true, [204]);
       await expect(compact()).resolves.toMatchObject({ scopes: 0 });
@@ -5142,6 +5289,11 @@ describe("Morning Brief dispatch", () => {
           id: added.id,
           title: "Updated",
           archived: true,
+          hasDraft: true,
+          renamedAt: expect.stringMatching(/\.\d{3}Z$/u),
+          sortAt: expect.stringMatching(/\.\d{3}Z$/u),
+          computerUseHostId: null,
+          cloudBrowserEnabled: true,
         }),
       );
       await chats.requestThreadEvents(
@@ -5181,7 +5333,6 @@ describe("Morning Brief dispatch", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
 
       const brief = await runs.nextReceivedExecution(group);
       expect(brief.runId).not.toBe(visible.runId);
@@ -5224,10 +5375,23 @@ describe("Morning Brief dispatch", () => {
         context,
         routes: webhooksAgentCompleteRoutes,
       })(webhookCompleteContract);
-      const text = "Daily briefing ready";
-      for (const [run, threadId] of [
-        [visible, visibleThreadId],
-        [brief, hidden.chatThreadId],
+      callbacks.enableVapid();
+      await callbacks.registerPushSubscription(actor);
+      const visibleText = "Visible status ready";
+      const briefText = "Daily briefing ready";
+      const completionInputs: string[] = [];
+      callbacks.mockOpenRouterCompletions((request) => {
+        for (const { content } of request.messages) {
+          completionInputs.push(content);
+        }
+        // The queued prompt also requests a structured run estimate.
+        return request.response_format
+          ? JSON.stringify({ kind: "none" })
+          : "Status ready";
+      });
+      for (const [run, threadId, text] of [
+        [visible, visibleThreadId, visibleText],
+        [brief, hidden.chatThreadId, briefText],
       ] as const) {
         const { runId, sandboxToken } = run;
         const auth = { authorization: `Bearer ${sandboxToken}` };
@@ -5266,16 +5430,29 @@ describe("Morning Brief dispatch", () => {
             body: {
               runId,
               exitCode: 0,
+              lastEventSequence: 1,
               completion: {},
             },
           }),
           [200],
         );
-        await flushWaitUntilForTest();
       }
+      expect(completionInputs).toContainEqual(
+        expect.stringContaining(visibleText),
+      );
+      expect(completionInputs).not.toContainEqual(
+        expect.stringContaining(briefText),
+      );
+      expect(
+        context.mocks.webpush.sendNotification,
+      ).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Object),
+        expect.stringContaining(`/chats/${visibleThreadId}`),
+        expect.any(Object),
+      );
       const history = await chats.listThreadEvents(actor, hidden.chatThreadId);
       expect(history.events).toContainEqual(
-        expect.objectContaining({ runId: brief.runId, content: text }),
+        expect.objectContaining({ runId: brief.runId, content: briefText }),
       );
       const topics = context.mocks.ably.publish.mock.calls.map(([topic]) => {
         return topic;
@@ -5339,10 +5516,12 @@ describe("Nightly Learning", () => {
         );
       }
       async function dispatch() {
-        await accept(
-          app(cronProactiveContract).dispatch({ headers: cronHeaders }),
-          [200],
-        );
+        return (
+          await accept(
+            app(cronProactiveContract).dispatch({ headers: cronHeaders }),
+            [200],
+          )
+        ).body;
       }
       async function readNote() {
         return (await accept(app(feedContract).reflection({ headers }), [200]))
@@ -5353,12 +5532,10 @@ describe("Nightly Learning", () => {
       await bdd.bootstrapLimitedFreeOnboarding(actor, { timezone: "UTC" });
       await enable(owner);
 
-      // Learning runs in the first half hour after 02:00 local time.
-      mockNow(Date.UTC(2025, 0, 1, 2, 30));
+      mockNow(Date.UTC(2025, 0, 1, 2, 29, 50));
       const group = await runs.configureRunnerGroup({ maxConcurrent: 3 });
 
-      async function takeRun(threadId: string) {
-        await flushWaitUntilForTest();
+      function takeRun(threadId: string) {
         const matches = runs
           .unobservedDispatches(group)
           .filter(({ executionContext: run }) => {
@@ -5389,6 +5566,8 @@ describe("Nightly Learning", () => {
         [201],
       );
       const activity = await takeRun(clientThreadId);
+      // Learning runs in the first half hour after 02:00 local time.
+      mockNow(Date.UTC(2025, 0, 1, 2, 30));
       await dispatch();
       // Release this member's slot to pick up their queued work.
       await callbacks.requestAgentComplete(
@@ -5396,7 +5575,6 @@ describe("Nightly Learning", () => {
         { authorization: `Bearer ${activity.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
       const threads = await accept(
         app(chatThreadsContract).events({ headers, query: {} }),
         [200],
@@ -5412,6 +5590,7 @@ describe("Nightly Learning", () => {
         throw new Error("Expected the member's hidden Learning thread");
       }
       const run = await takeRun(learning.chatThreadId);
+      expect(run.piModelConfig?.model).toBe("@preset/okou-proactive");
       const content =
         "You often ask who will read a report before choosing the format. I'll start there next time.";
       const auth = { authorization: `Bearer ${run.sandboxToken}` };
@@ -5441,8 +5620,22 @@ describe("Nightly Learning", () => {
         auth,
         [200],
       );
-      await flushWaitUntilForTest();
       await dispatch();
+      await expect(readNote()).resolves.toMatchObject({ content });
+
+      // Let the first Suggestions slot pass for every owner minute. Its outstanding
+      // occurrence leaves only Learning eligible on the following local dates.
+      mockNow(Date.UTC(2025, 0, 1, 2, 59, 55));
+      await dispatch();
+      for (const day of [2, 3]) {
+        mockNow(Date.UTC(2025, 0, day, 2, 30));
+        await expect(dispatch()).resolves.toMatchObject({
+          enqueued: 0,
+          inactive: 1,
+        });
+      }
+      mockNow(Date.UTC(2025, 0, 4, 2, 30));
+      await expect(dispatch()).resolves.toMatchObject({ enqueued: 1 });
       await expect(readNote()).resolves.toMatchObject({ content });
 
       for (const other of [
@@ -5513,7 +5706,6 @@ describe("Run credit budget", () => {
           [200],
         );
         await settle();
-        await flushWaitUntilForTest();
         const { input } = await fixture.api.nextSteerableInput(
           execution.sandboxToken,
           run.runId,

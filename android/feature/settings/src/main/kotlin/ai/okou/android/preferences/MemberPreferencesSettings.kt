@@ -97,7 +97,7 @@ fun MemberPreferencesSettings(
                 ) { triggerModifier, open ->
                     SettingsRow(
                         appearanceTitle,
-                        leading = { SettingsIcon(R.drawable.ic_brightness_6) },
+                        leading = { SettingsIcon(R.drawable.okou_ic_brightness_6) },
                         modifier = triggerModifier,
                         value = stringResource(appearanceLabel(theme)),
                         onClick = open,
@@ -110,7 +110,7 @@ fun MemberPreferencesSettings(
             SettingsPickerRow(
                 colorTitle,
                 value = stringResource(paletteLabel(colorTheme)),
-                leading = { SettingsIcon(R.drawable.ic_palette) },
+                leading = { SettingsIcon(UiR.drawable.okou_ic_palette) },
                 enabled = state != null,
             ) { dismiss ->
                 if (state == null) return@SettingsPickerRow
@@ -135,7 +135,7 @@ fun MemberPreferencesSettings(
             SettingsPickerRow(
                 languageTitle,
                 value = stringResource(languageLabel(locale)),
-                leading = { SettingsIcon(R.drawable.ic_translate) },
+                leading = { SettingsIcon(R.drawable.okou_ic_translate) },
                 enabled = state != null && state.supportedLocales.size > 1,
             ) { dismiss ->
                 if (state == null) return@SettingsPickerRow

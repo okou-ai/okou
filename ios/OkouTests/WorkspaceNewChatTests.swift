@@ -14,11 +14,12 @@ final class WorkspaceNewChatTests: XCTestCase {
       if request.httpMethod == "GET", request.url?.path == "/api/v2/models" {
         return userModelsResponse()
       }
-      guard request.httpMethod == "POST", request.url?.path == "/api/chat-threads" else {
+      guard request.httpMethod == "POST", request.url?.path == "/api/chat/events" else {
         throw URLError(.unsupportedURL)
       }
-      requests.withLock { $0.append("/api/chat-threads") }
-      return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Unavailable\"}}")
+      requests.withLock { $0.append("/api/chat/events") }
+      return ChatHTTPResponse(
+        status: 503, errorCode: "EVENT_DELIVERY_UNAVAILABLE", message: "Unavailable")
     }
     let store = fixture.workspace()
     defer { await store.close().value }
@@ -36,8 +37,122 @@ final class WorkspaceNewChatTests: XCTestCase {
     await store.sendNewChat()
     XCTAssertNil(store.selectedThreadID)
     XCTAssertEqual(store.newChatDraft, "First message")
-    XCTAssertEqual(requests.withLock { $0 }, ["/api/chat-threads"])
+    XCTAssertEqual(requests.withLock { $0 }, ["/api/chat/events"])
     XCTAssertNotNil(store.error)
+  }
+
+  func testLostFirstReceiptRestoresAndOnlyReplaysAfterAnExplicitMiss() async throws {
+    for committed in [true, false] {
+      let directory = CacheTestDirectory(owner: self)
+      let fixture = AttachmentFlowFixture(failSend: true, acceptBeforeFailure: committed)
+      let attempt: WorkspaceStore.FirstInputAttempt
+      do {
+        let store = fixture.http.workspace(draftsIn: directory)
+        defer { await store.close().value }
+        await store.prepareWorkspaceComposer()
+        store.newChatDraft = "One first input"
+        await store.sendNewChat()
+        attempt = try XCTUnwrap(store.shell.firstInput)
+        XCTAssertNil(store.selectedThreadID)
+        XCTAssertEqual(store.newChatDraft, "One first input")
+        await store.sendNewChat()
+      }
+
+      let restored = fixture.http.workspace(draftsIn: directory)
+      defer { await restored.close().value }
+      await restored.prepareWorkspaceComposer()
+      try await waitForBusinessResult(watching: restored) {
+        !restored.isCreating && (restored.selectedThreadID != nil || restored.error != nil)
+      }
+      XCTAssertEqual(fixture.state.value.withLock { $0.messages.count }, 1)
+      XCTAssertEqual(fixture.state.value.withLock { $0.statusReads }, 1)
+      if !committed {
+        XCTAssertEqual(restored.shell.firstInput, attempt)
+        XCTAssertEqual(restored.newChatDraft, "One first input")
+        restored.newChatDraft = "A newer draft"
+        await restored.checkFirstInput(retry: true)
+        XCTAssertEqual(restored.newChatDraft, "A newer draft")
+      } else {
+        XCTAssertEqual(restored.newChatDraft, "")
+      }
+      let sent = fixture.state.value.withLock { $0.messages }
+      XCTAssertEqual(sent.count, committed ? 1 : 2)
+      XCTAssertEqual(sent.first, sent.last)
+      XCTAssertEqual(fixture.state.value.withLock { $0.creations }, 0)
+      XCTAssertNil(restored.shell.firstInput)
+      XCTAssertEqual(restored.selectedThreadID, attempt.request.threadID)
+      XCTAssertEqual(restored.selectedConversation?.messages.map(\.id), [attempt.request.eventID])
+    }
+  }
+
+  func testRefusedIdentityCannotReplayEvenWhenTheInputIsMissing() async throws {
+    let posts = Mutex(0)
+    let fixture = ChatHTTPFixture.api { request in
+      if request.url?.path == "/api/v2/models" { return userModelsResponse() }
+      if matchesChatRequest(request, method: "POST", path: "/api/chat/events") {
+        posts.withLock { $0 += 1 }
+        return ChatHTTPResponse(status: 409, errorCode: "CONFLICT", message: "Conflict")
+      }
+      guard request.httpMethod == "GET", request.url?.path.hasSuffix("/status") == true
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(status: 404, errorCode: "NOT_FOUND", message: "Not found")
+    }
+    let store = fixture.workspace()
+    defer { await store.close().value }
+    store.newChatDraft = "Do not duplicate me"
+    await store.sendNewChat()
+    XCTAssertFalse(try XCTUnwrap(store.shell.firstInput).canRetry)
+    await store.checkFirstInput(retry: true)
+    XCTAssertEqual(posts.withLock { $0 }, 1)
+    XCTAssertNil(store.selectedThreadID)
+    store.keepFirstInputDraft()
+    XCTAssertNil(store.shell.firstInput)
+    XCTAssertEqual(store.newChatDraft, "Do not duplicate me")
+  }
+
+  func testFailedStatusReadNeverRepostsAndDefiniteRejectionAllowsEditing() async throws {
+    for rejected in [true, false] {
+      let posts = Mutex(0)
+      let fixture = ChatHTTPFixture.api { request in
+        if request.url?.path == "/api/v2/models" { return userModelsResponse() }
+        if matchesChatRequest(request, method: "POST", path: "/api/chat/events") {
+          posts.withLock { $0 += 1 }
+          return ChatHTTPResponse(
+            status: rejected ? 400 : 503,
+            errorCode: rejected ? "BAD_REQUEST" : "EVENT_DELIVERY_UNAVAILABLE",
+            message: "Unavailable")
+        }
+        guard request.httpMethod == "GET", request.url?.path.hasSuffix("/status") == true
+        else { throw URLError(.unsupportedURL) }
+        throw URLError(.cannotConnectToHost)
+      }
+      let store = fixture.workspace()
+      defer { await store.close().value }
+      store.newChatDraft = "Recoverable"
+      await store.sendNewChat()
+      let original = store.shell.firstInput
+      XCTAssertEqual(original == nil, rejected)
+      await store.checkFirstInput(retry: true)
+      XCTAssertEqual(store.shell.firstInput, original)
+      XCTAssertEqual(store.newChatDraft, "Recoverable")
+      XCTAssertEqual(posts.withLock { $0 }, 1)
+      XCTAssertNil(store.selectedThreadID)
+    }
+  }
+
+  func testProjectFirstInputKeepsSeparateCreationAndTargetsItsCreatedThread() async throws {
+    let fixture = AttachmentFlowFixture()
+    let store = fixture.http.workspace()
+    defer { await store.close().value }
+    let project = UUID().uuidString.lowercased()
+    store.startNewChat(projectID: project)
+    store.newChatDraft = "In this project"
+    await store.sendNewChat()
+    XCTAssertEqual(fixture.state.value.withLock { $0.creations }, 1)
+    XCTAssertEqual(store.selectedThreadID, AttachmentFlowFixture.threadID)
+    XCTAssertEqual(store.selectedConversation?.thread.projectId, project)
+    XCTAssertEqual(try fixture.sentMessages().count, 1)
+    XCTAssertNil(fixture.state.value.withLock { $0.firstThreadID })
   }
 
   func testDelayedCreateResponsePreservesOneLatestThreadFromList() async throws {

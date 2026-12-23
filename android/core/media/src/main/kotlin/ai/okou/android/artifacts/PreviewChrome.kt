@@ -105,7 +105,6 @@ fun ViewerActionFeedbackOverlay(
                 color = OkouFloatingControlDefaults.containerColor,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shape = RoundedCornerShape(OkouRadius.control),
-                border = OkouFloatingControlDefaults.edge,
             ) {
                 Text(
                     stringResource(feedback),

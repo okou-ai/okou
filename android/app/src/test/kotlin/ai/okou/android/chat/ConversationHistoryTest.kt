@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
@@ -14,7 +13,6 @@ import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
-import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
@@ -1685,20 +1683,6 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
     }
 
     @Test
-    fun automaticReadYieldsToAnExplicitWriteRegisteredBeforeItsFirstSubmission() = runTest {
-        val service = Service()
-        val explicit = CompletableDeferred<Unit>()
-        var preceding: Job? = null
-        withReadSession(service, { preceding }, explicit) { visit, expected ->
-            visit.confirmDisplayed(expected)
-            preceding = explicit
-            runCurrent()
-            assertEquals(0, service.markCount)
-            assertEquals(HistoryReadState.Idle, visit.readState.value)
-        }
-    }
-
-    @Test
     fun aDisplayReceiptFromAnEarlierSelectionCannotConfirmTheReopenedThread() = runTest {
         val service = Service()
         withHistoryModel(service) { model, _ ->
@@ -1814,140 +1798,6 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             assertEquals(4, detailAttempts)
             assertEquals(HistoryPhase.Missing, model.state.phase)
         }
-    }
-}
-
-internal class ConversationHistoryProjectionTest {
-    private fun project(vararg events: HistoryEvent) =
-        projectHistory(
-            HistoryCheckpoint(
-                CHAT_PERSONAL,
-                events.toList(),
-                HistoryCursor(events.last().id, events.last().seqId),
-            ),
-        )
-
-    @Test
-    fun projectionPreservesStructuredUnknownsRejectionsAndRevocation() {
-        val input =
-            historyRow(
-                "input",
-                2,
-                type = "input.prompt",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"hello"},{"type":"future","data":[null,7]}]}}""",
-            )
-        val rejected =
-            historyRow(
-                "rejected",
-                7,
-                type = "input.rejected",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"rejected content"}]},"error":"Not admitted"}""",
-                revoke = "input",
-            )
-        val stopped =
-            historyRow(
-                seq = 17,
-                type = "run.cancelled",
-                payload = """{"error":"Stopped by user"}""",
-            )
-        val result = project(input, rejected, stopped)
-        assertEquals(listOf("rejected", HISTORY_LAST_EVENT), result.messages.map { it.id })
-        assertTrue(result.messages.first().rejected)
-        assertEquals(
-            listOf(HistoryBlock(HistoryBlockKind.Text, "rejected content")),
-            result.messages.first().blocks,
-        )
-        assertEquals(HistoryExecution.Cancelled, result.execution)
-        assertEquals("run.cancelled", result.messages.last().status)
-        val raw = project(input)
-        assertEquals(HistoryBlockKind.Unsupported, raw.messages.single().blocks.last().kind)
-        assertTrue(raw.messages.single().blocks.last().text.contains("future"))
-        val terminal =
-            historyRow(seq = 17, type = "run.completed", payload = """{"content":"Final answer"}""")
-        val budget =
-            historyRow(
-                "budget",
-                7,
-                type = "input.budget",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"More budget"}]}}""",
-            )
-        val content = project(budget, terminal)
-        assertEquals(listOf("Final answer"), content.messages.flatMap { it.blocks }.map { it.text })
-        val usage =
-            historyRow(type = "usage.recorded", payload = """{"usage":{"futureMetric":5}}""")
-        val usageOnly = project(usage)
-        assertTrue(usageOnly.messages.isEmpty())
-        assertEquals(setOf(usage.id), usageOnly.persistedIds)
-        assertTrue(usage.archiveJson().contains("\"futureMetric\":5"))
-    }
-
-    @Test
-    fun replyCopyPreservesTableCellAndRowBoundaries() {
-        val table =
-            "Outside\ttable\n\n| Evidence | Status |\n| --- | --- |\n" +
-                "| `First\tsecond` | Checked |\n| Here&#13;&#10;there | |"
-        assertEquals(
-            "Outside\ttable\n\nEvidence\tStatus\nFirst second\tChecked\nHere there\t",
-            conversationMarkdownForCopy(table, "Image"),
-        )
-        assertEquals(
-            "Status\n\n",
-            conversationMarkdownForCopy("| Status |\n| --- |\n| |\n| |", "Image"),
-        )
-    }
-
-    @Test
-    fun replyCopyUsesKnownStableTargetsAndLocalizedImageDescriptions() {
-        val external = "https://example.com/evidence.png"
-        val temporary = "$external?signature=temporary"
-        val protected = "/artifacts/evidence01.png"
-        val granted =
-            listOf(external, temporary).associate {
-                checkNotNull(inlineImageSource(it)) to "evidence.png"
-            }
-        val label = "图片"
-        val source =
-            "![]($external)\n\n![]($temporary)\n\n" +
-                "[![Protected target]($external)]($protected)\n\n" +
-                "[![Temporary target]($external)]($temporary)\n\n" +
-                "[![]($protected)](https://example.com/notes)"
-        assertEquals(
-            "evidence.png [$external]\n\nevidence.png\n\nProtected target\n\nTemporary target\n\n$label",
-            conversationMarkdownForCopy(source, label, granted),
-        )
-        assertEquals(
-            "Protected target [${BuildConfig.WEB_ORIGIN.trimEnd('/')}$protected]",
-            conversationMarkdownForCopy(
-                "[![Protected target]($external)]($protected)",
-                label,
-                granted + (protected to "protected.png"),
-            ),
-        )
-    }
-
-    @Test
-    fun artifactMarkdownIndexesNestedCodeAndGalleryTargetsInDocumentOrder() {
-        val doc =
-            ArtifactMarkdownDocument(
-                "> ~~~kotlin\n> val number = 1\n> ~~~\n\n" +
-                    "1. ![First](/artifacts/thumbnail1.png)\n" +
-                    "2. [![Linked](/artifacts/thumbnail1.png)](https://example.org)\n\n" +
-                    "| Chart |\n| --- |\n| ![Last](/artifacts/thumbnail1.png) |\n\n" +
-                    "    indented block\n",
-            )
-        assertEquals(
-            ConversationCodeSource("kotlin", "val number = 1\n", closed = true),
-            doc.codeAt(ConversationCodeTarget("document", 0, "0/0")),
-        )
-        assertEquals(
-            "indented block\n",
-            doc.codeAt(ConversationCodeTarget("document", 0, "3"))?.text,
-        )
-        assertEquals(listOf("First", "Last"), doc.images.map { it.second.description })
-        assertNotEquals(doc.images.first().first, doc.images.last().first)
     }
 }
 

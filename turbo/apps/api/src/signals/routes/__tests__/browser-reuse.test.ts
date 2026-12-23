@@ -13,7 +13,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { clearMockNow, mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { browserRoutes } from "../browser";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { captureAblyPublications } from "./helpers/ably-publications";
@@ -502,7 +501,6 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       const chat = await start();
       const opened = await browserFixtures.open(chat);
       const windowA = requireActiveWindow(opened);
-      await flushWaitUntilForTest();
       publications.splice(0);
 
       const operationId = randomUUID();
@@ -517,7 +515,6 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         [200],
       );
       watching = false;
-      await flushWaitUntilForTest();
 
       const laterRead = await browserFixtures.view(chat);
 
@@ -558,7 +555,6 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       const request = runnerBrowserRequest(chat);
       const created = await accept(browserFixtures.runner.use(request), [200]);
       const windowA = requireActiveWindow(created.body.browser);
-      await flushWaitUntilForTest();
       expect(
         drainBrowserSessionChangedPublications(publications),
       ).toStrictEqual([
@@ -571,7 +567,6 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
       mockNow(START + MINUTE);
       const reused = await accept(browserFixtures.runner.use(request), [200]);
-      await flushWaitUntilForTest();
       expect(requireActiveWindow(reused.body.browser)).toStrictEqual(windowA);
       expect(reused.body.browser.idleExpiresAt).toBe(
         new Date(START + 11 * MINUTE).toISOString(),
@@ -587,7 +582,6 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
       expect(renamed.body.browser.name).toBe("Renamed browser");
       expect(
         drainBrowserSessionChangedPublications(publications),
@@ -660,7 +654,6 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       const chat = await start();
       const opened = await browserFixtures.open(chat);
       const windowA = requireActiveWindow(opened);
-      await flushWaitUntilForTest();
       publications.splice(0);
 
       mockNow(START + 11 * MINUTE);
@@ -674,7 +667,6 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
 
       const viewerWindow = reopened.body.viewer?.browser.window;
       if (!viewerWindow) {

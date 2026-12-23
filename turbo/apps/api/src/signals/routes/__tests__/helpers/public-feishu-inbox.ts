@@ -9,7 +9,6 @@ import { expect } from "vitest";
 import type { TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { server } from "../../../../mocks/server";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { settleIncludingAbort } from "../../../utils";
 import { integrationsFeishuFileRoutes } from "../../integrations-feishu-files";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
@@ -241,7 +240,6 @@ export async function createFeishuPublicInbox(
           },
           eventId,
         );
-        await flushWaitUntilForTest();
       },
     };
   }
@@ -280,7 +278,6 @@ export async function createFeishuPublicInbox(
       headers,
       [200],
     );
-    await flushWaitUntilForTest();
   }
 
   return {
@@ -309,8 +306,7 @@ export async function createFeishuPublicInbox(
       });
     },
     /** Runs dispatched to this inbox's Runner, filtered by integration platform. */
-    async listed(source: FeishuPlatform = platform) {
-      await flushWaitUntilForTest();
+    listed(source: FeishuPlatform = platform) {
       const integration = source === "lark" ? "Lark" : "Feishu";
       return runs
         .receivedDispatches(owner.runnerGroup)

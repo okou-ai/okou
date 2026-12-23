@@ -10,6 +10,7 @@ import {
   isOAuthProviderHttpError,
   oauthFailureDiagnostics,
 } from "@okouai/connectors/auth-providers/oauth/error";
+import { ProviderConfigurationError } from "@okouai/connectors/auth-providers/provider-error";
 import { resolveConnectorAuthClient } from "@okouai/connectors/connector-auth-method";
 import { connectors } from "@okouai/db/runtime/connector";
 import { secrets } from "@okouai/db/schema/secret";
@@ -27,6 +28,7 @@ import {
 } from "drizzle-orm";
 import { array, int, literal, object, string, union } from "zod";
 
+import { connectorOAuthSettings } from "../../lib/connector-oauth-settings";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { optionalEnv } from "../../lib/env";
@@ -929,6 +931,7 @@ export const refreshBuiltinConnectorCredentialAccess$ = command(
     const refreshed = await settleIncludingAbort(
       refreshConnectorAuthProviderAccessTokenWithMethod(
         {
+          oauthSettings: connectorOAuthSettings(),
           connectorSlug: args.connection.runtimeMethod.connectorSlug,
           authMethodId: args.connection.runtimeMethod.authMethodId,
           method: args.connection.runtimeMethod.method,
@@ -940,6 +943,9 @@ export const refreshBuiltinConnectorCredentialAccess$ = command(
     );
     signal.throwIfAborted();
     if (!refreshed.ok) {
+      if (refreshed.error instanceof ProviderConfigurationError) {
+        return { kind: "configuration-unavailable" };
+      }
       const terminalFailure = await set(
         terminalConnectorCredentialRefreshFailure$,
         args,

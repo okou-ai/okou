@@ -32,10 +32,9 @@ final class ConversationStore {
     reads: readResources, lifecycleTasks: lifecycleTasks, liveOutput: liveOutput,
     isClosed: { [weak self] in self?.closed != false }, isVisible: isVisible,
     didMarkRead: didMarkRead, didSettle: didSettle,
-    confirmHistory: { [weak self] in self?.history = $0 },
+    confirmHistory: { [weak self] in self?.confirmHistory($0, questions: $1) },
     replacePending: { [weak self] in self?.pending = $0 },
     reconcileProjection: { [weak self] in self?.reconcileProjection() },
-    clearStopIssue: { [weak self] in self?.updateDelivery { $0.stopIssue = nil } },
     cancelRecoverySend: { [weak self] in self?.sendTask?.cancel() },
     report: { [weak self] in self?.report($0) })
 
@@ -79,14 +78,18 @@ final class ConversationStore {
   var currentTranscript: ConversationProjection.Value { projection.currentValue }
   /// The workspace session's Store, which keeps this conversation's graph values.
   var graph: CCState.Store { projection.store }
-  private(set) var history: ChatHistory? {
-    get { projection.history }
-    set {
-      projection.confirmHistory(newValue)
-      approvals.reconcileElicitationDrafts()
-      reconcileActivitySummary()
-      reconcileRecommendedFollowup()
-    }
+  var history: ChatHistory? { projection.history }
+
+  private func confirmHistory(_ history: ChatHistory, questions: ConversationQuestions) {
+    projection.confirmHistory(history, questions: questions)
+    approvals.reconcileElicitationDrafts()
+    reconcileActivitySummary()
+    reconcileRecommendedFollowup()
+  }
+
+  func reconcileQuestionLayout() {
+    guard !closed else { return }
+    reading.reconcileWindow()
   }
 
   var streamedOutputs: [StreamedOutput] { projection.streamed }
@@ -213,7 +216,6 @@ final class ConversationStore {
     },
     draftRepository: ChatDraftRepository? = nil, draftStorage: ChatDraftStorage? = nil,
     voiceCapture: (any VoiceAudioCapture)? = nil,
-    didSaveDraft: @escaping @MainActor (ComposerDraft) async -> Void = { _ in },
     measurementScope: ChatCacheScope? = nil,
     didRequestNewChat: @escaping @MainActor () -> Void = {},
     readRetrySleep: @escaping @Sendable (Duration) async throws -> Void = {
@@ -224,7 +226,8 @@ final class ConversationStore {
   ) {
     let lifecycleTasks = lifecycleTasks ?? LifecycleTasks()
     self.lifecycleTasks = lifecycleTasks
-    projection = ConversationProjection(store: graph)
+    projection = ConversationProjection(
+      store: graph, featureSwitches: modelSelection?.models.featureSwitches)
     let deliveryState = deliveryState
     delivery = Computed { get in try get(deliveryState) }
     self.modelSelection = modelSelection
@@ -251,7 +254,7 @@ final class ConversationStore {
     composer = ComposerDraftStore(
       target: draftTarget, commands: commands, graph: graph,
       repository: draftRepository, storage: draftStorage, didFail: didFail,
-      didSave: didSaveDraft, voiceCapture: voiceCapture,
+      voiceCapture: voiceCapture,
       syncSleep: readRetrySleep, lifecycleTasks: lifecycleTasks)
     self.sync = sync
     self.commands = commands
@@ -293,8 +296,8 @@ final class ConversationStore {
     await reading.reconcileReadState()
   }
 
-  private func markVisibleDeliveryRead() async {
-    await reading.markVisibleDeliveryRead()
+  func didDisplayLatest(_ eventID: String) {
+    reading.didDisplayLatest(eventID)
   }
 
   func setAutomaticReadSuppressed(_ suppressed: Bool, resetReadWatermark: Bool = false) {
@@ -363,19 +366,13 @@ final class ConversationStore {
         sendTask = nil
         didSettle()
       }
-      var submitted = false
       do {
-        let workflowIDs =
-          try await workflowSource?.prepareUse(
-            in: message.text, document: message.document) ?? []
-        submitted = true
         _ = try await commands.send(
           thread: thread, text: message.text, attachments: message.attachments,
           document: message.document,
           clientEventID: message.id, computerAccess: message.computerAccess)
         try Task.checkCancellation()
         guard !closed else { return false }
-        workflowSource?.recordUse(workflowIDs)
         if let index = pending.firstIndex(where: { $0.id == message.id }) {
           pending[index].needsRetry = false
         }
@@ -389,11 +386,8 @@ final class ConversationStore {
         if let index = pending.firstIndex(where: { $0.id == message.id }) {
           pending[index].needsRetry = true
         }
-        let status = (error as? APIClientError)?.statusCode
         let failure: DeliveryFailure
-        if !submitted
-          || status.map({ (400..<500).contains($0) && ![408, 409].contains($0) }) == true
-        {
+        if ChatRequestFailure.isRejected(error) {
           failure = .notSent(
             String(localized: "Message not sent. ") + ChatRequestFailure.message(for: error))
         } else {
@@ -415,19 +409,10 @@ final class ConversationStore {
     didSend()
   }
 
-  func stop() async {
-    guard stopTask == nil, !closed, !needsUpgrade, !Task.isCancelled,
-      let current = projection.currentValue.history, current.canStop
-    else { return }
-    updateDelivery { $0.stopIssue = nil }
-    let runEvents = Dictionary(
-      uniqueKeysWithValues: current.activeRunIDs.map { ($0, UUID().uuidString.lowercased()) })
-    let queuedRevocations = current.queuedEventIDs.map {
-      (eventID: $0, clientEventID: UUID().uuidString.lowercased())
-    }
-    let queuedEvents = Dictionary(
-      uniqueKeysWithValues: queuedRevocations.map { ($0.eventID, $0.clientEventID) })
-    projection.stopWork(runs: runEvents, queued: queuedEvents)
+  func stop(retrying: Bool = false) async {
+    guard stopTask == nil, !closed, !needsUpgrade, !Task.isCancelled else { return }
+    let events = projection.beginStop(retrying: retrying)
+    guard !events.isEmpty else { return }
     reconcileActivitySummary()
     reconcileProjection()
     let task = Task { [weak self] in
@@ -437,23 +422,18 @@ final class ConversationStore {
         didSettle()
       }
       do {
-        if !queuedRevocations.isEmpty {
-          try await commands.revoke(threadID: thread.id, events: queuedRevocations)
-          try Task.checkCancellation()
-          guard !closed else { return }
+        let failures = try await commands.stop(threadID: thread.id, events: events)
+        guard !closed, !Task.isCancelled else { return }
+        if let failure = failures.first {
+          projection.recordStopFailures(failures)
+          reconcileActivitySummary()
+          reconcileProjection()
+          report(failure.error)
         }
-        if !runEvents.isEmpty {
-          try await commands.interrupt(threadID: thread.id, events: runEvents)
-          try Task.checkCancellation()
-          guard !closed else { return }
-        }
-        await refresh()
-      } catch is CancellationError {
+        await refresh(waitForCurrent: true)
       } catch {
         guard !closed, !Task.isCancelled else { return }
-        updateDelivery { $0.stopIssue = String(localized: "Stopping has not been confirmed.") }
         report(error)
-        await refresh()
       }
     }
     lifecycleTasks.track(task)
@@ -580,11 +560,9 @@ extension ConversationStore {
       && history?.executionState.isActive != true
   }
 
-  /// Delivery state that views read: a send in flight, a Stop that was not
-  /// confirmed, the last failure, an upgrade requirement, and each pending message's failure.
+  /// A send in flight, the last failure, an upgrade requirement, and each pending message's failure.
   struct Delivery: Equatable {
     var isSending = false
-    var stopIssue: String?
     var error: String?
     var needsUpgrade = false
     var failures: [String: DeliveryFailure] = [:]
@@ -596,7 +574,7 @@ extension ConversationStore {
     }
   }
   var isSending: Bool { currentDelivery.isSending }
-  var stopIssue: String? { currentDelivery.stopIssue }
+  var stopIssue: String? { currentTranscript.stopIssue }
   var error: String? { currentDelivery.error }
   var needsUpgrade: Bool { currentDelivery.needsUpgrade }
   var deliveryFailures: [String: DeliveryFailure] { currentDelivery.failures }
@@ -658,5 +636,16 @@ extension ConversationStore {
   /// Confirmed history and pending input select the follow-up key; the read itself stays lazy.
   fileprivate func reconcileRecommendedFollowup() {
     recommendedFollowup.demand(projection.currentValue.followupKey)
+  }
+}
+
+extension ConversationStore {
+  /// The first POST already published this input. Bridge the optimistic bubble until history arrives.
+  func acceptFirstInput(_ message: PendingMessage) {
+    guard !closed, !projection.isPersisted(message.id),
+      !pending.contains(where: { $0.id == message.id })
+    else { return }
+    pending.append(message)
+    reconcileProjection()
   }
 }

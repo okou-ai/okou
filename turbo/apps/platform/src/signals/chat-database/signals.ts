@@ -8,7 +8,10 @@ import {
 } from "../../lib/client-telemetry.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { clerk$, clerkUser$ } from "../auth.ts";
-import { waitForClerkSession } from "../clerk-token.ts";
+import {
+  createSessionTokenRefresh,
+  waitForClerkSession,
+} from "../clerk-token.ts";
 import type {
   IndexedDbDiagnostics,
   IndexedDbSnapshotMeasurement,
@@ -120,7 +123,9 @@ const initializeChatDatabase$ = command(
     signal.addEventListener("abort", unsubscribe, { once: true });
 
     const baseCreateClient = get(apiClient$);
+    const forceRefresh = createSessionTokenRefresh();
     const getToken = async (
+      skipCache: boolean,
       requestSignal?: AbortSignal,
     ): Promise<string | null> => {
       const effectiveSignal = requestSignal
@@ -143,14 +148,25 @@ const initializeChatDatabase$ = command(
       // Clerk scopes this token explicitly, even while its active organization is changing.
       const token = await activeSession.getToken({
         organizationId: identity.orgId,
+        ...(skipCache && { skipCache: true }),
       });
       await requireMemberSession();
       return token;
     };
     const createContractClient: ApiClientFactory = (contract, options) => {
+      if (options?.getToken) {
+        return baseCreateClient(contract, options);
+      }
       return baseCreateClient(contract, {
         ...options,
-        getToken: options?.getToken ?? getToken,
+        getToken: (requestSignal) => {
+          return getToken(false, requestSignal);
+        },
+        refreshToken: (owner) => {
+          return forceRefresh(owner, () => {
+            return getToken(true);
+          });
+        },
       });
     };
 

@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
 import androidx.compose.runtime.Immutable
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteException
@@ -56,7 +57,7 @@ fun isSqliteCandidate(contentType: String, filename: String): Boolean {
     val mime = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
     return when {
         mime in sqliteMimeTypes -> true
-        mime.isEmpty() || mime == "application/octet-stream" ->
+        mime.isEmpty() || mime == FALLBACK_BINARY_MIME_TYPE ->
             sqliteLowercaseExtension(filename) in sqliteExtensions
         else -> false
     }

@@ -34,7 +34,7 @@ panes).
 
 - **Titles:** Default `titleLarge` for Settings, For You, tool details, and
   Full Code; centered `labelLarge` browsing scope on media/preview toolbars
-  ([continuous browsing](../features/artifacts-and-viewers.md#continuous-browsing));
+  ([continuous browsing](../features/artifacts.md#continuous-browsing));
   compact `18/24sp` Medium exception on
   [conversation titles](../features/conversation.md#transcript-and-app-bar).
 - **Actions:** Standalone `IconButton` controls use a `48 × 48dp` minimum touch
@@ -61,15 +61,15 @@ one layout, iOS `SignInPage` (`EntryPage`): everything is leading-aligned, and t
 brand never moves from one page to the next. Switch to the compact layout when
 pre-IME window height is below `480dp`.
 
-| Element         | Specification                                                                                                                                                                                                                                                                                                 |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Page            | `Background` edge to edge, `24dp` insets (`12dp` vertical compact), content capped at the readable width. Content stands in the middle of the room under the brand, at least `116dp` from it (`16dp` compact). A page with a pinned action starts its content `48dp` under the brand instead.                    |
-| Brand           | The OKOU wordmark (`OkouWordmark`, iOS `SignInWordmark`), `96dp` wide in `OnBackground`, at the top leading edge in a `48dp` row. TalkBack reads it once as the app's name.                                                                                                                                      |
-| Titles and body | Title 2 SemiBold (`titleLarge`) over `bodyMedium` `OnSurfaceVariant`, `20dp` apart. The page scrolls when text is scaled.                                                                                                                                                                                       |
-| Rows            | Each invitation and workspace is its own neutral outlined button (`OkouProviderButton`: `card` fill, `0.5dp` edge, `14dp` corners, `>= 52dp` tall, `12dp` apart): `32dp` logo, then `Join <name>` for an invitation, or the name and a `16dp` chevron for a workspace.                                               |
-| Actions         | Full-width, `52dp` tall. Only `Create workspace` without a workspace and the update's commit are amber; the rest are outlined. Feedback has a line kept for it under the actions.                                                                                                                                |
-| Waiting         | A `20dp` indeterminate indicator after `250ms` (static arc at reduced motion), following the title. Restoring shows the brand alone, then `Restoring your session…` after the same delay.                                                                                                                        |
-| Load failure    | The shared `52dp` round mark (`user-round-x`) over `Couldn’t load your session or workspace`; while the read is retried, `Trying again automatically. Check your connection.`                                                                                                                                                 |
+| Element         | Specification                                                                                                                                                                                                                                                                                 |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Page            | `Background` edge to edge, `24dp` insets (`12dp` vertical compact), content capped at the readable width. Content stands in the middle of the room under the brand, at least `116dp` from it (`16dp` compact). A page with a pinned action starts its content `48dp` under the brand instead. |
+| Brand           | The OKOU wordmark (`OkouWordmark`, iOS `SignInWordmark`), `96dp` wide in `OnBackground`, at the top leading edge in a `48dp` row. TalkBack reads it once as the app's name.                                                                                                                   |
+| Titles and body | Title 2 SemiBold (`titleLarge`) over `bodyMedium` `OnSurfaceVariant`, `20dp` apart. The page scrolls when text is scaled.                                                                                                                                                                     |
+| Rows            | Each invitation and workspace is its own neutral tonal button (`OkouProviderButton`: `TonalFill`, `14dp` corners, `>= 52dp` tall, `12dp` apart): `32dp` logo, then `Join <name>` for an invitation, or the name and a `16dp` chevron for a workspace.                        |
+| Actions         | Full-width, `52dp` tall. Only `Create workspace` without a workspace and the update's commit are amber; the rest are tonal. Feedback has a line kept for it under the actions.                                                                                                             |
+| Waiting         | A `20dp` indeterminate indicator after `250ms` (static arc at reduced motion), following the title. Restoring shows the brand alone, then `Restoring your session…` after the same delay.                                                                                                     |
+| Load failure    | The shared `52dp` round mark (`user-round-x`) over `Couldn’t load your session or workspace`; while the read is retried, `Trying again automatically. Check your connection.`                                                                                                                 |
 
 Authentication steps use the sign-in SDK's native fields, transitions, and
 platform Back/IME behavior. Announce step changes and material status updates.
@@ -88,51 +88,42 @@ verify authorization outcomes against the original attempt on return.
   no email app is available, show `Couldn’t open an email app.` in the
   originating conversation Snackbar.
 - **Launch failures:** If Android cannot open a browser link, show
-  `Couldn’t open a browser.` ([shared error copy](state-and-feedback.md#error-copy-and-formatting))
-  in the originating Snackbar for conversations, Settings (including child
-  pages), and previews. On full-screen entry screens and the connector
-  authorization panel (which have no Snackbar host), display the message inline
-  in their operation status area using `Error`. Android product UI never uses
-  Toasts.
+  `Couldn’t open a browser.` ([shared error
+  copy](state-and-feedback.md#error-copy-and-formatting)) in the originating
+  Snackbar for conversations, Settings (including child pages), and previews. On
+  full-screen entry screens and the connector authorization panel (which have no
+  Snackbar host), display the message inline in their operation status area
+  using `Error`. Android product UI never uses Toasts.
 
 ### Authenticated first-party in-app WebView
 
-First-party `WEB_ORIGIN` destinations that use the signed-in Okou session
-(including Cloud Browser sessions at `/browsers/<threadId>`, Settings
-`Manage account on web` at `/?settings=preference`, Okou Cloud Computers
-`Manage limit` at `/computers`, workspace plan upgrades at
-`/?settings=billing&billingView=plans`, shared conversation artifacts at
-`/share/threads/<id>`, and same-origin `WEB_ORIGIN` links in conversations,
-documents, local Markdown files, PDFs, or mail review) open in a private
-full-screen authenticated WebView activity (`AuthenticatedWebActivity`) above
-the workspace when Android WebView supports `MULTI_PROFILE` and Chromium
-`>= 138`. Devices that do not meet both checks fall back directly to
+First-party Okou web destinations that rely on the signed-in Okou session (such
+as Cloud Browser sessions, billing pages, computer management pages,
+and shared conversation pages) open in a transient full-screen authenticated
+in-app web view above the workspace whenever the device's system WebView
+supports isolated profiles; otherwise they fall back directly to
 [External links](#external-links) (Custom Tabs). Generated hosted sites and
-presentations on `*.okou.app` are distinct origins and never open in
-`AuthenticatedWebActivity`. The activity is transient: it does not restore
-after process death (returning to the underlying screen instead).
+presentations on `*.okou.app` are distinct origins and always stay outside the
+authenticated in-app web view. After process death, the transient web view does
+not restore and returns to the underlying native screen.
 
-- **Session & storage isolation:** Bind the WebView to a dedicated AndroidX
-  WebKit profile (`okou-auth-web`) isolated from hosted presentation previews,
-  clearing the profile's cookies and web storage before each fresh Clerk Native
-  to Web SSO handoff (`Clerk.auth.loadInWebView`) and on sign-out or account
-  reset.
-- **Navigation safety:** Permit in-WebView top-level navigation only for
-  `WEB_ORIGIN` (blocking `/sign-in*` and `/sign-up*` forms) and the configured
-  Clerk Frontend API host during SSO handoff. Fail closed to the shared load-failure
-  state with `Try again` on session-transfer failure, auth-form redirect,
-  main-frame HTTP/network/TLS error, or renderer crash without ever exposing
-  Web login forms or logging/persisting transfer URLs. Route external links and
-  popups to Custom Tabs (and `mailto:` to email apps).
-- **Chrome & Back:** Use the small Material 3 `TopAppBar` (`close` button,
+- **Session isolation & navigation safety:** Isolate web session storage from
+  hosted presentation previews and clear it on fresh sign-in handoff, sign-out,
+  or account reset. Keep in-view navigation strictly on Okou's first-party web
+  origin without ever exposing Web sign-in or sign-up forms; route external
+  links and popups to Custom Tabs (and `mailto:` to email apps). On session
+  transfer failure, auth redirect, network/TLS error, or renderer crash, show
+  the shared load-failure state with a manual `Try again` reload button.
+- **Chrome & Back:** Use the small Material 3 `TopAppBar` (`x` button,
   page title defaulting to `Okou` when no caller title is supplied, `⋮`
-  (`ellipsis-vertical`) overflow menu with `Open in browser` using only an allowed destination URL),
-  an overlay `LinearProgressIndicator` while loading with no layout shift, and
-  a theme-matched WebView background to avoid white flashes. Honor
-  `safeDrawing`/IME `adjustResize`, file chooser intents, render-process crash
-  recovery, and Back precedence `IME → WebView history → close activity`.
-  Sign-out, workspace switch, or required updates close the activity
-  immediately.
+  (`ellipsis-vertical`) overflow menu with `Open in browser` for the allowed
+  destination URL), an overlay `LinearProgressIndicator` while loading with no
+  layout shift, and a theme-matched background to avoid white flashes. Support IME
+  resizing, file choosers, and Back precedence `IME → web history → close`. Close
+  immediately on sign-out, workspace switch, or required updates.
+- For WebView profile isolation and implementation constraints, see
+  [Authenticated In-App
+  WebView](../../../docs/android/android-development.md#authenticated-in-app-webview).
 
 ## Back and restoration
 

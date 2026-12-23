@@ -74,19 +74,13 @@ function bindApns(ctx: ExecutionContext, provider: HttpHandler) {
   };
 }
 
-/** A Cloudflare Worker host whose registered background work is observed. */
 export function workerHost(options?: {
   readonly apnsProvider?: HttpHandler;
   readonly gcpMtls?: RequestRuntime["gcpMtls"];
-  readonly onFirstTask?: () => void;
 }) {
-  const background: Promise<unknown>[] = [];
-  let onFirstTask = options?.onFirstTask;
   const executionContext: ExecutionContext = {
-    waitUntil(work: Promise<unknown>) {
-      background.push(work);
-      onFirstTask?.();
-      onFirstTask = undefined;
+    waitUntil() {
+      throw new Error("Unexpected Worker lifetime extension");
     },
     passThroughOnException() {},
     exports: {},
@@ -102,7 +96,6 @@ export function workerHost(options?: {
     ...(options?.gcpMtls ? { GCP_MTLS: options.gcpMtls } : {}),
   };
   return {
-    background,
     async request(path: string, init: RequestInit): Promise<Response> {
       return await worker.fetch(
         new Request(`http://api.test${path}`, init),

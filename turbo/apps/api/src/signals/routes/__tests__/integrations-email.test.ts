@@ -12,6 +12,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
+import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { emailInboundContract } from "@okouai/api-contracts/contracts/email";
 import {
   integrationsEmailContract,
@@ -34,12 +35,12 @@ import {
 import { env, mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatThreadRoutes } from "../chat-threads";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { connectorPermissionsRoutes } from "../connector-permissions";
+import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { emailInboundRoutes } from "../email-inbound";
 import { integrationsEmailRoutes } from "../integrations-email";
 import { integrationsEmailSessionRoutes } from "../integrations-email-session";
@@ -113,7 +114,6 @@ interface InboundEmailSpec {
     readonly id: string;
     readonly filename: string | null;
   }[];
-  readonly flush?: boolean;
 }
 
 interface S3PutCapture {
@@ -445,9 +445,6 @@ function createEmailHarness() {
       }),
       [200],
     );
-    if (spec.flush !== false) {
-      await flushWaitUntilForTest();
-    }
     return { emailId, messageId };
   }
 
@@ -1101,13 +1098,11 @@ describe("Email multi-account connections", () => {
         from: firstExternal,
         subject: firstCode.code,
         text: "",
-        flush: false,
       }),
       harness.deliverInboundEmail({
         from: secondExternal,
         subject: "Link second address",
         text: `${secondCode.code}\nSent from my phone`,
-        flush: false,
       }),
     ]);
 
@@ -1140,13 +1135,11 @@ describe("Email multi-account connections", () => {
         from: firstExternal,
         subject: firstCode.code,
         text: "",
-        flush: false,
       }),
       harness.deliverInboundEmail({
         from: secondExternal,
         subject: "Link second address",
         text: `${secondCode.code}\nSent from my phone`,
-        flush: false,
       }),
     ]);
 
@@ -2039,7 +2032,6 @@ describe("Email integration runs", () => {
     async function deliverInboundWebhookEvent(
       body: Record<string, unknown>,
       options: {
-        readonly flush?: boolean;
         readonly pendingWorkspace?: boolean;
       } = {},
     ) {
@@ -2059,9 +2051,6 @@ describe("Email integration runs", () => {
         : await setupApp({ context, routes: emailInboundRoutes })(
             emailInboundContract,
           ).post({ headers: {}, extraHeaders: signed.headers, body });
-      if (options.flush !== false) {
-        await flushWaitUntilForTest();
-      }
       return response;
     }
 
@@ -2100,7 +2089,7 @@ describe("Email integration runs", () => {
             subject: spec.subject ?? "Hello Okou",
           },
         },
-        { flush: spec.flush, pendingWorkspace: spec.allowErrorStatus },
+        { pendingWorkspace: spec.allowErrorStatus },
       );
       if (!spec.allowErrorStatus && response.status !== 200) {
         throw new Error(
@@ -2131,7 +2120,6 @@ describe("Email integration runs", () => {
               { authorization: `Bearer ${entry.execution.sandboxToken}` },
               [200],
             );
-            await flushWaitUntilForTest();
           });
         }
         activeRuns.clear();
@@ -2220,7 +2208,6 @@ describe("Email integration runs", () => {
         headers,
         [200],
       );
-      await flushWaitUntilForTest();
       activeRuns.delete(execution.runId);
     }
 
@@ -2588,7 +2575,6 @@ describe("Email integration runs", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
       expect(loggedOut.body).toStrictEqual({ emailAddress: admin.email });
       expect(harness.sentEmails.at(-1)?.text).toContain(
         "disconnected from Okou Email",
@@ -2715,7 +2701,6 @@ describe("Email integration runs", () => {
         }),
         [400],
       );
-      await flushWaitUntilForTest();
       expect(harness.sentEmails).toHaveLength(0);
     },
   );
@@ -2760,7 +2745,6 @@ describe("Email integration runs", () => {
         }),
         [403],
       );
-      await flushWaitUntilForTest();
       expect(harness.sentEmails).toHaveLength(0);
     },
   );
@@ -2843,6 +2827,10 @@ describe("Email integration runs", () => {
       expect(runContext).toContain("okou email status --json");
       expect(runContext).toContain("okou email switch --workspace-id <id>");
       expect(runContext).toContain("okou email logout");
+      expect(runContext).not.toContain("Connected mailbox for this Run");
+      expect(runContext).not.toContain(
+        "single exact match for the RFC Message-ID",
+      );
     },
   );
 
@@ -2913,7 +2901,6 @@ describe("Email integration runs", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
       expect(
         (await harness.getLinkStatus(admin.userId, admin.orgId)).emails,
       ).toStrictEqual([admin.email]);
@@ -2984,7 +2971,6 @@ describe("Email integration runs", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
 
       expect(completed.body.emailAddress).toBe(externalAddress);
       const deliveredEmail = harness.sentEmails.find((item) => {
@@ -3115,7 +3101,6 @@ describe("Email integration runs", () => {
         );
       };
       const receipts = await Promise.all([complete(), complete()]);
-      await flushWaitUntilForTest();
       const delivered = await complete();
       expect(delivered.body).toMatchObject({
         uploadId,
@@ -3410,7 +3395,6 @@ describe("Email integration runs", () => {
         emailAddress: admin.email,
         workspace: { id: targetId, name: "Target workspace" },
       });
-      await flushWaitUntilForTest();
       expect(harness.sentEmails.at(-1)?.text).toContain(
         'connected to workspace "Target workspace"',
       );
@@ -3542,6 +3526,7 @@ describe("Email integration runs", () => {
         input.eventId,
       );
       expect(input?.prompt).toContain("Exact message retained");
+      expect(input?.prompt).toContain("Connected mailbox for this Run");
       expect(input?.prompt).toContain("HISTORY_STATUS: permission-required");
       expect(historyReads).toStrictEqual([]);
     },
@@ -3663,7 +3648,6 @@ describe("Email integration runs", () => {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
       harness.activeRuns.delete(execution.runId);
       expect(result.body).toMatchObject({ success: true, status: "failed" });
       harness.signIn(admin.userId, admin.orgId);
@@ -3848,7 +3832,6 @@ describe("Email integration runs", () => {
       );
       for (const _attempt of [1, 2]) {
         await accept(client.connect({ headers: AUTH_HEADERS, body }), [200]);
-        await flushWaitUntilForTest();
       }
       const execution = await harness.nextExecution(runnerGroup, admin.actor);
       expect(execution.prompt).toContain("Please handle this after signup");
@@ -3871,7 +3854,7 @@ describe("Email integration runs", () => {
   );
 
   it(
-    "integrations-email-015 starts from the received message when Gmail lookup is unavailable",
+    "integrations-email-015 identifies the selected Gmail mailbox without reading provider history at launch",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = createEmailRunHarness();
@@ -3885,11 +3868,13 @@ describe("Email integration runs", () => {
         { permission: "messages.detail", action: "allow" },
         { permission: "threads.read", action: "allow" },
       ]);
+      let reads = 0;
       server.use(
         http.get(
           "https://gmail.googleapis.com/gmail/v1/users/me/messages",
           () => {
-            return HttpResponse.json({}, { status: 503 });
+            reads++;
+            return HttpResponse.error();
           },
         ),
       );
@@ -3905,12 +3890,19 @@ describe("Email integration runs", () => {
       expect(execution.prompt).toContain(sent.messageId);
       expect(execution.prompt).toContain(parent);
       expect(execution.prompt).toContain("Fwd: Customer discussion");
-      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
-        login.connectionId,
+      expect(reads).toBe(0);
+      expect(execution.firewalls).toContainEqual(
+        expect.objectContaining({
+          name: "gmail",
+          sourceId: login.connectionId,
+        }),
       );
-      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
-        "GMAIL_TOKEN",
-      );
+      const runContext = execution.platformEnvironment.OKOU_RUN_CONTEXT;
+      expect(runContext).toContain(login.connectionId);
+      expect(runContext).toContain("GMAIL_TOKEN");
+      expect(runContext).not.toContain("OUTLOOK_MAIL_TOKEN");
+      expect(runContext).toContain("single exact match for the RFC Message-ID");
+      expect(runContext).toContain("rfc822msgid:");
     },
   );
 
@@ -3954,22 +3946,31 @@ describe("Email integration runs", () => {
       expect(execution.prompt).toContain(sent.messageId);
       expect(execution.prompt).toContain(parent);
       expect(execution.prompt).toContain("Fwd: Customer discussion");
-      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
-        login.connectionId,
-      );
-      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).not.toContain(
-        "GMAIL_TOKEN",
-      );
-      expect(reads).toBe(0);
-      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
-        "Gmail MCP",
-      );
+      const runContext = execution.platformEnvironment.OKOU_RUN_CONTEXT;
+      expect(runContext).toContain(login.connectionId);
+      expect(runContext).not.toContain("GMAIL_TOKEN");
+      expect(runContext).toContain("Gmail MCP");
+      expect(runContext).toContain("search_threads");
+      expect(runContext).not.toContain("OUTLOOK_MAIL_TOKEN");
       expect(execution.platformEnvironment.OKOU_WORKSPACE_MCP_ONLY).toBe("1");
+
+      await harness.deliverInboundEmail({
+        from: admin.email,
+        headers: { "In-Reply-To": sent.messageId },
+        text: "Check the earlier replies",
+      });
+      const { input } = await runsApi.nextSteerableInput(
+        execution.sandboxToken,
+        execution.runId,
+      );
+      expect(input?.prompt).toContain(login.connectionId);
+      expect(input?.prompt).toContain("Gmail MCP");
+      expect(reads).toBe(0);
     },
   );
 
   it(
-    "integrations-email-016 keeps forwarded content and references usable with Outlook lookup unavailable",
+    "uses the Chat's selected Gmail account alongside Outlook on the next Email launch",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = createEmailRunHarness();
@@ -3977,10 +3978,97 @@ describe("Email integration runs", () => {
         harness.configureRunner(),
         harness.provisionProAdmin(),
       ]);
-      const account = await harness.connectOutlookMailbox(admin, admin.email);
+      const login = await harness.connectGmailMailbox(admin, admin.email);
+      const other = await harness.connectGmailMailbox(
+        admin,
+        `work-${randomUUID()}@external.test`,
+      );
+      const outlook = await harness.connectOutlookMailbox(
+        admin,
+        `outlook-${randomUUID()}@external.test`,
+      );
+      const sent = await harness.deliverInboundEmail({
+        from: admin.email,
+        text: "Check the proposal",
+      });
+      const initial = await harness.nextExecution(group, admin.actor);
+      expect(initial.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        login.connectionId,
+      );
+      expect(initial.platformEnvironment.OKOU_RUN_CONTEXT).not.toContain(
+        other.connectionId,
+      );
+      await accept(
+        setupApp({ context, routes: runConnectorAccountRoutes })(
+          runConnectorAccountsContract,
+        ).select({
+          headers: {
+            authorization: `Bearer ${okouTokenFromExecution(initial)}`,
+          },
+          body: {
+            target: { kind: "builtin", connectorSlug: "gmail" },
+            connectionId: other.connectionId,
+          },
+        }),
+        [200],
+      );
+      await harness.completeRun(initial, "Checked the proposal");
+      await harness.deliverInboundEmail({
+        from: admin.email,
+        headers: { "In-Reply-To": sent.messageId },
+        text: "Check the revision",
+      });
+      const next = await harness.nextExecution(group, admin.actor);
+      expect(threadIdFromExecution(next)).toBe(threadIdFromExecution(initial));
+      const runContext = next.platformEnvironment.OKOU_RUN_CONTEXT;
+      expect(runContext).not.toContain(login.connectionId);
+      expect(runContext).toContain(other.connectionId);
+      expect(runContext).toContain(outlook.connectionId);
+      expect(next.secretConnectorMetadataMap?.GMAIL_TOKEN?.sourceId).toBe(
+        other.connectionId,
+      );
+      expect(
+        next.secretConnectorMetadataMap?.OUTLOOK_MAIL_TOKEN?.sourceId,
+      ).toBe(outlook.connectionId);
+    },
+  );
+
+  it(
+    "integrations-email-016 keeps forwarded content and shows only the allowed Outlook mailbox",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const harness = createEmailRunHarness();
+      const [group, admin] = await Promise.all([
+        harness.configureRunner(),
+        harness.provisionProAdmin(),
+      ]);
+      const mailboxEmail = `outlook-${randomUUID()}@external.test`;
+      const account = await harness.connectOutlookMailbox(admin, mailboxEmail);
+      await accept(
+        setupApp({ context, routes: connectorAccountRoutes })(
+          connectorAccountsContract,
+        ).rename({
+          headers: AUTH_HEADERS,
+          params: { connectionId: account.connectionId },
+          body: {
+            target: { kind: "builtin", connectorSlug: "outlook-mail" },
+            displayName: "Work Outlook",
+          },
+        }),
+        [200],
+      );
+      const denied = await harness.connectGmailMailbox(admin, admin.email);
+      await harness.setAccountChatPolicy(
+        admin,
+        denied.connectionId,
+        "gmail",
+        "deny",
+      );
+      let reads = 0;
       server.use(
         http.get("https://graph.microsoft.com/v1.0/me/messages", () => {
-          return HttpResponse.json({}, { status: 503 });
+          reads++;
+          return HttpResponse.error();
         }),
       );
       const parent = `<outlook-parent-${randomUUID()}@example.test>`;
@@ -3994,15 +4082,27 @@ describe("Email integration runs", () => {
       expect(run.prompt).toContain("Original message content from Outlook");
       expect(run.prompt).toContain(sent.messageId);
       expect(run.prompt).toContain(parent);
-      expect(run.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
-        "X-Okou-Connector-Intent: outlook-mail",
-      );
-      expect(run.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+      expect(reads).toBe(0);
+      expect(run.secretConnectorMetadataMap?.OUTLOOK_MAIL_TOKEN?.sourceId).toBe(
         account.connectionId,
       );
-      expect(run.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
-        "OUTLOOK_MAIL_TOKEN",
+      const runContext = run.platformEnvironment.OKOU_RUN_CONTEXT;
+      expect(runContext).toContain(`Verified sender: "${admin.email}"`);
+      expect(runContext).toContain(
+        `Connected mailbox for this Run: ${JSON.stringify({
+          connectorSlug: "outlook-mail",
+          connectionId: account.connectionId,
+          emailAddress: mailboxEmail,
+          displayName: "Work Outlook",
+        })}`,
       );
+      expect(runContext).not.toContain(denied.connectionId);
+      expect(runContext).not.toContain("GMAIL_TOKEN");
+      expect(runContext).toContain("OUTLOOK_MAIL_TOKEN");
+      expect(runContext).toContain("X-Okou-Connector-Intent: outlook-mail");
+      expect(runContext).toContain('Prefer: IdType="ImmutableId"');
+      expect(runContext).toContain("internetMessageId");
+      expect(runContext).toContain("conversationId");
     },
   );
 });

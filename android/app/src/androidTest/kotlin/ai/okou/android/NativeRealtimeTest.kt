@@ -5,7 +5,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.chat.ChatUpdatesModel
 import ai.okou.android.chat.ComposerPersistence
 import ai.okou.android.chat.ComposerSync
 import ai.okou.android.chat.ComposerTarget
@@ -48,27 +48,10 @@ class NativeRealtimeTest {
     @Test
     fun foregroundReconnectRefreshesCanonicalConversationWithoutLosingNativeDraft() =
         runNativeCase("native-realtime-failure.png") {
-            val directory = tempCacheDir("realtime-native-")
             val authentication = preserveAuth()
-            val oldChats = app.chatService
-            val oldRealtime = app.realtimeService
-            val oldJournal = app.journalStore
-            val oldControlService = app.controlService
-            val oldComposerService = app.composerService
-            val oldRecoveryService = app.recoveryService
-            onCleanup {
-                app.chatService = oldChats
-                app.realtimeService = oldRealtime
-                app.journalStore = oldJournal
-                app.controlService = oldControlService
-                app.composerService = oldComposerService
-                app.recoveryService = oldRecoveryService
-            }
             preserveAppState()
-            val fixture = ChatListApiFixture()
-            onCleanup { fixture.close() }
-            val journal = ComposerJournalStore(app, directory)
-            onCleanup { runBlocking { journal.close() } }
+            val fixture = autoClose(ChatListApiFixture())
+            val journal = createJournal("realtime-native-")
             val followupPrompt = "Review the release."
             fixture.followup = { request ->
                 val key =
@@ -81,16 +64,17 @@ class NativeRealtimeTest {
             }
             val external = TestRealtimeService()
             external.snapshot.value = RealtimeSnapshot(RealtimePhase.Connecting)
-            app.chatService = fixture.service
-            app.realtimeService = external
-            app.journalStore = journal
-            app.controlService = fixture.service
-            app.composerService = fixture.service
-            app.recoveryService = fixture.service
+            replace(app::chatService, fixture.service)
+            replace(app::realtimeService, external)
+            replace(app::journalStore, journal)
+            replace(app::controlService, fixture.service)
+            replace(app::composerService, fixture.service)
+            replace(app::recoveryService, fixture.service)
             authentication.state.value = testAuthenticationState()
             var composerJob: Job? = null
             var chatJob: Job? = null
             var chats: ChatListModel? = null
+            var updates: ChatUpdatesModel? = null
             var composer: ChatComposerModel? = null
             var controls: RunControlsModel? = null
             val controlPosts = AtomicInteger()
@@ -148,7 +132,6 @@ class NativeRealtimeTest {
             fun label(value: String) =
                 app.pkgSelector().text(Pattern.compile(Pattern.quote(value) + "\\n*"))
             fun text(value: String) = checkNotNull(device.waitObject(label(value)))
-            fun editText() = app.pkgSelector().clazz("android.widget.EditText")
             fun reveal(value: String) {
                 val target = label(value)
                 val scrollable = app.pkgSelector().scrollable(true)
@@ -208,6 +191,7 @@ class NativeRealtimeTest {
                 composerJob = ready.composer.viewModelScope.coroutineContext[Job]
                 chatJob = ready.chats.viewModelScope.coroutineContext[Job]
                 chats = ready.chats
+                updates = ready.updates
                 composer = ready.composer
                 controls = ready.controls
             }
@@ -218,16 +202,21 @@ class NativeRealtimeTest {
             val reply = app.pkgSelector().textContains("Native history")
             assertNotNull(device.waitObject(reply))
             assertFalse(device.hasObject(label(app.getString(UiR.string.okou_retry))))
-            val editor = checkNotNull(device.waitObject(editText().enabled(true)))
-            editor.click()
-            editor.text = "Keep this draft"
+            editor(enabled = true).click()
             ime(true)
-            val expectedDraft = "Keep this draft\n$followupPrompt"
-            step = "Tap the follow-up in the reply footer"
-            text(followupPrompt).click()
-            condition("The suggestion fills a new line and focuses the draft") {
+            // The composer offers the follow-up in the place of Send while its draft is empty.
+            step = "Accept the suggested follow-up in the composer"
+            val accept = app.pkgDesc(R.string.composer_accept_followup)
+            checkNotNull(device.waitObject(accept)).click()
+            condition("The suggestion fills the draft and focuses it") {
                 val input = device.findObject(editText())
-                input?.text == expectedDraft && input.isFocused
+                input?.text == followupPrompt && input.isFocused
+            }
+            condition("Accept gives its place back to Send") { !device.hasObject(accept) }
+            val expectedDraft = "$followupPrompt\nKeep this draft"
+            editor(enabled = true).text = expectedDraft
+            condition("The suggestion stays editable") {
+                device.findObject(editText())?.text == expectedDraft
             }
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             ime(false)
@@ -235,9 +224,11 @@ class NativeRealtimeTest {
             external.snapshot.value =
                 external.snapshot.value.copy(phase = RealtimePhase.Unavailable)
             condition("Disconnect keeps the conversation visible without a retry action") {
-                chats?.updates?.phase?.value == RealtimePhase.Unavailable &&
+                updates?.phase?.value == RealtimePhase.Unavailable &&
                     device.findObject(reply)?.visibleBounds == replyBounds &&
-                    !device.hasObject(label(app.getString(UiR.string.okou_retry)))
+                    listOf(UiR.string.okou_retry, R.string.recovery_retry).none {
+                        device.hasObject(label(app.getString(it)))
+                    }
             }
 
             val sequence = AtomicLong(41)
@@ -521,6 +512,14 @@ class NativeRealtimeTest {
                     state.persistence == ComposerPersistence.Durable &&
                     state.sync(target) == ComposerSync.Saved
             }
+            // Stop takes the place of Send only while the draft is empty.
+            condition("A draft keeps Send in place of Stop") { !device.hasObject(stopAction) }
+            checkNotNull(device.findObject(editText())).setText("")
+            condition("The emptied draft is durable") {
+                val state = composer?.uiState?.value ?: return@condition false
+                state.entry(target).text.isEmpty() &&
+                    state.persistence == ComposerPersistence.Durable
+            }
             clickStop()
             condition("Single interrupt reaches transport while the response is held") {
                 controlPosts.get() == 1 &&
@@ -529,6 +528,12 @@ class NativeRealtimeTest {
                     controls?.uiState?.value?.phases?.values?.singleOrNull() ==
                         RunControlPhase.Sending
             }
+            condition("Stop stays in place, disabled, while its request is held") {
+                generateSequence(device.findObject(stopAction)) { it.parent }
+                    .take(2)
+                    .any { !it.isEnabled }
+            }
+            checkNotNull(device.findObject(editText())).setText("Keep this draft")
             condition("Only the Stop action leaves the running layout") {
                 !device.hasObject(stopAction)
             }
@@ -547,7 +552,7 @@ class NativeRealtimeTest {
             assertEquals(1, controlPosts.get())
             external.snapshot.value =
                 external.snapshot.value.copy(phase = RealtimePhase.Unavailable)
-            condition { chats?.updates?.phase?.value == RealtimePhase.Unavailable }
+            condition { updates?.phase?.value == RealtimePhase.Unavailable }
             publishControl.set(true)
             controlResponse.countDown()
             external.snapshot.value =
@@ -557,7 +562,7 @@ class NativeRealtimeTest {
                     changes = ChatChanges(resync = true),
                 )
             condition { controls?.uiState?.value?.pending?.isEmpty() == true }
-            reveal(app.getString(R.string.history_cancelled))
+            reveal(app.getString(R.string.conversation_run_paused))
             reveal("Native follow-up")
             reveal(app.getString(R.string.conversation_run_queued))
             assertEquals(1, controlPosts.get())

@@ -1,8 +1,10 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.InputLayer
 import ai.okou.android.LatestCopyJob
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalPagerSettled
 import ai.okou.android.OkouTextStyles
 import ai.okou.android.chat.ConversationBlockHeader
 import ai.okou.android.chat.codeHighlight
@@ -40,7 +42,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -59,7 +60,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -104,6 +104,7 @@ fun ArtifactStructuredTextPreview(
             ArtifactCodePreview(
                 label = "JSON",
                 language = "json",
+                structure = structured.structure,
                 displayText = structured.formatted,
                 copyText = structured.formatted,
                 previewTag = "artifact_json_preview",
@@ -119,6 +120,7 @@ fun ArtifactStructuredTextPreview(
                 label = structured.label,
                 language = structured.language,
                 diff = structured.diff,
+                structure = structured.structure,
                 displayText = structured.displayText,
                 copyText = structured.copyText,
                 previewTag = "artifact_code_preview",
@@ -131,8 +133,6 @@ fun ArtifactStructuredTextPreview(
             )
     }
 }
-
-private data class CodeTextFindState(val query: String, val matches: TextFindMatches)
 
 @Composable
 private fun ArtifactTablePreview(
@@ -329,45 +329,20 @@ private fun ArtifactCodePreview(
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
     modifier: Modifier = Modifier,
     diff: UnifiedDiff? = null,
+    structure: DocumentStructure? = null,
     active: Boolean = true,
     find: PreviewFindController? = null,
     selectionActive: () -> Boolean = { false },
 ) {
     val colors = MaterialTheme.colorScheme
-    // iOS `OkouCodeBlockStyle` (web `.wmde-markdown pre`): the hover layer, a hairline and the
+    // iOS `OkouCodeBlockStyle` (web `.wmde-markdown pre`): the hover layer and the
     // small corner, so code reads as a quiet block rather than another card.
     val background = LocalOkouColors.current.fillHover
-    BindPreviewFindMode(
-        find = find,
-        enabled = active && find != null && displayText.isNotEmpty(),
-        mode = PreviewFindMode.NavigateMatches,
-    )
-    val activeFind = find?.takeIf { active && it.isOpen }
-    val findQuery = activeFind?.debouncedQuery.orEmpty()
-    var findState by
-        remember(displayText) {
-            mutableStateOf(CodeTextFindState("", TextFindMatches(emptyList())))
-        }
-    LaunchedEffect(displayText, activeFind, findQuery) {
-        if (activeFind == null || findQuery.isBlank()) {
-            findState = CodeTextFindState("", TextFindMatches(emptyList()))
-            activeFind?.updateStatus(PreviewFindStatus.Idle)
-            return@LaunchedEffect
-        }
-        val found =
-            withContext(Dispatchers.Default) { findTextMatchesSuspend(displayText, findQuery) }
-        findState = CodeTextFindState(findQuery, found)
-        val activeIdx =
-            if (found.ranges.isEmpty()) 0
-            else activeFind.activeMatchIndex.coerceIn(0, found.ranges.lastIndex)
-        activeFind.updateStatus(
-            PreviewFindStatus.Matches(
-                activeIndex = activeIdx,
-                count = found.ranges.size,
-                hasMore = found.hasMore,
-            ),
-        )
-    }
+    val outline = remember(structure) { structure?.let(::StructureState) }
+    val tree = outline?.takeIf { it.showing }
+    val searchText = tree?.document?.searchText ?: displayText
+    val interactive = active && LocalDestinationInteractive.current && LocalPagerSettled.current
+    val findOpen = active && find?.isOpen == true
     val copy =
         rememberStructuredCopyAction(
             text = { copyText },
@@ -378,48 +353,49 @@ private fun ArtifactCodePreview(
     var wrapLines by remember(language, displayText) { mutableStateOf(false) }
     val horizontalScroll = rememberScrollState()
     val resolvedBaseText =
-        if (diff != null) remember(displayText) { AnnotatedString(displayText) }
+        if (diff != null || tree != null) remember(searchText) { AnnotatedString(searchText) }
         else rememberHighlightedCode(language, displayText, colors, background)
-    val retainedBaseText = remember(displayText) { RetainedTextHolder(resolvedBaseText) }
+    val retainedBaseText = remember(searchText) { RetainedTextHolder(resolvedBaseText) }
     val hasActiveSelection by remember(selectionActive) { derivedStateOf { selectionActive() } }
     // Hold style-only highlight swaps while text is selected so Compose's SelectionController
     // does not reset the active selection or dismiss the context menu.
     val baseText = if (hasActiveSelection) retainedBaseText.value else resolvedBaseText
     SideEffect { retainedBaseText.value = baseText }
-    val currentMatches =
-        if (activeFind != null && findState.query == findQuery) findState.matches.ranges
-        else emptyList()
-    val activeMatchIndex = activeFind?.activeMatchIndex ?: 0
-    val okou = LocalOkouColors.current
-    val shownText =
-        remember(baseText, currentMatches, activeMatchIndex, colors, okou) {
-            if (currentMatches.isEmpty()) {
-                baseText
+    // A later search or page change takes over navigation. Do not replay the old jump on return.
+    if (findOpen || !interactive) SideEffect { outline?.sourceTarget = null }
+    val target = outline?.sourceTarget?.takeIf { tree == null && !findOpen && interactive }
+    val fallbackHighlights =
+        remember(displayText, target) {
+            if (target == null) {
+                emptyList()
             } else {
-                applyTextFindHighlights(
-                    base = baseText,
-                    matches = currentMatches,
-                    activeIndex = activeMatchIndex,
-                    matchBackground = colors.secondaryContainer,
-                    matchForeground = colors.onSecondaryContainer,
-                    activeBackground = okou.primaryAction,
-                    activeForeground = okou.onPrimaryAction,
-                )
+                val end =
+                    displayText.indexOf('\n', target).let {
+                        if (it == -1) displayText.length else it
+                    }
+                listOf(target until end)
             }
         }
+    val textFind =
+        rememberSingleTextFind(
+            searchText = searchText,
+            baseText = baseText,
+            active = active,
+            find = find,
+            enabled = displayText.isNotEmpty(),
+            fallbackHighlights = fallbackHighlights,
+        )
     val bringIntoView = remember { BringIntoViewRequester() }
-    var textLayout by remember(wrapLines, displayText) { mutableStateOf<TextLayoutResult?>(null) }
-    val activeRange =
-        if (currentMatches.isNotEmpty()) {
-            currentMatches.getOrNull(activeMatchIndex.coerceIn(0, currentMatches.lastIndex))
-        } else null
-    BringTextRangeIntoView(
-        bringIntoView = bringIntoView,
-        textLayout = textLayout,
-        activeRange = activeRange,
-        navigationKey =
-            Triple(findQuery, activeMatchIndex, activeFind?.navigationEpoch ?: 0) to wrapLines,
-    )
+    var textLayout by
+        remember(wrapLines, displayText, tree) { mutableStateOf<TextLayoutResult?>(null) }
+    if (tree == null) {
+        BringTextRangeIntoView(
+            bringIntoView = bringIntoView,
+            textLayout = textLayout,
+            activeRange = target?.let { it..it } ?: textFind.activeRange,
+            navigationKey = target ?: (textFind.navigationKey to wrapLines),
+        )
+    }
     val navigation = LocalDiffNavigation.current
     if (navigation != null) {
         val jump = navigation.jump
@@ -436,65 +412,87 @@ private fun ArtifactCodePreview(
         shape = RoundedCornerShape(OkouRadius.small),
         color = background,
         contentColor = colors.onSurface,
-        border = BorderStroke(OkouSpace.hairline, colors.outlineVariant),
     ) {
         Column {
             DisableSelection {
-                ConversationBlockHeader(
-                    label = label,
-                    copyLabel = UiR.string.conversation_code_copy,
-                    onCopy = copy,
-                    extraAction = {
-                        val interactive = active && LocalDestinationInteractive.current
-                        // A toggle's on state is the neutral selected layer, never amber.
-                        IconToggleButton(
-                            checked = wrapLines,
-                            onCheckedChange = { wrapLines = it },
-                            enabled = interactive,
-                            modifier =
-                                if (interactive) Modifier else Modifier.clearAndSetSemantics {},
-                            colors =
-                                IconButtonDefaults.iconToggleButtonColors(
-                                    checkedContainerColor = colors.secondaryContainer,
-                                    checkedContentColor = colors.onSecondaryContainer,
-                                ),
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_wrap_text),
-                                stringResource(R.string.artifact_wrap_lines),
-                                Modifier.size(OkouIconSize.large),
-                            )
+                if (outline != null) StructureTabs(outline, interactive)
+                CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                    InputLayer(interactive) {
+                        ConversationBlockHeader(
+                            label = label,
+                            copyLabel = UiR.string.conversation_code_copy,
+                            onCopy = copy,
+                            extraAction = {
+                                if (tree != null) {
+                                    StructureActions(tree)
+                                } else {
+                                    IconToggleButton(
+                                        checked = wrapLines,
+                                        onCheckedChange = { wrapLines = it },
+                                        // On is the neutral selected layer, never amber.
+                                        colors =
+                                            IconButtonDefaults.iconToggleButtonColors(
+                                                checkedContainerColor = colors.secondaryContainer,
+                                                checkedContentColor = colors.onSecondaryContainer,
+                                            ),
+                                    ) {
+                                        Icon(
+                                            painterResource(R.drawable.okou_ic_wrap_text),
+                                            stringResource(R.string.artifact_wrap_lines),
+                                            Modifier.size(OkouIconSize.large),
+                                        )
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    if (tree != null) {
+                        StructureRows(
+                            tree,
+                            textFind.shownText,
+                            textFind.activeRange,
+                            textFind.navigationKey,
+                            interactive,
+                            onCopyFeedback,
+                        ) { node ->
+                            find?.close()
+                            tree.sourceTarget = node.sourceOffset
+                            tree.showing = false
                         }
-                    },
-                )
-            }
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                val scrolling =
-                    if (wrapLines) Modifier
-                    else Modifier.pagerAwareHorizontalScroll(horizontalScroll)
-                Box(
-                    Modifier.fillMaxWidth()
-                        .then(scrolling)
-                        .diffBackgrounds(diff, navigation) { textLayout }
-                        .padding(start = OkouSpace.md, end = OkouSpace.md, bottom = OkouSpace.md)
-                        .testTag(sourceTag),
-                ) {
-                    Text(
-                        text = shownText,
-                        modifier = Modifier.bringIntoViewRequester(bringIntoView),
-                        softWrap = wrapLines,
-                        onTextLayout = { textLayout = it },
-                        // iOS `OkouCodeBlockStyle`: Body mono at 85 % on a 1.45 line.
-                        style =
-                            OkouTextStyles.code
-                                .copy(textDirection = TextDirection.Ltr)
-                                .copy(
-                                    color = colors.onSurface,
-                                    textAlign = TextAlign.Start,
-                                ),
-                    )
+                    }
                 }
             }
+            if (tree == null)
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    val scrolling =
+                        if (wrapLines) Modifier
+                        else Modifier.pagerAwareHorizontalScroll(horizontalScroll)
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .then(scrolling)
+                            .diffBackgrounds(diff, navigation) { textLayout }
+                            .padding(
+                                start = OkouSpace.md,
+                                end = OkouSpace.md,
+                                bottom = OkouSpace.md,
+                            )
+                            .testTag(sourceTag),
+                    ) {
+                        Text(
+                            text = textFind.shownText,
+                            modifier = Modifier.bringIntoViewRequester(bringIntoView),
+                            softWrap = wrapLines,
+                            onTextLayout = { textLayout = it },
+                            // iOS `OkouCodeBlockStyle`: Body mono at 85 % on a 1.45 line.
+                            style =
+                                OkouTextStyles.code.copy(
+                                    color = colors.onSurface,
+                                    textDirection = TextDirection.Ltr,
+                                    textAlign = TextAlign.Start,
+                                ),
+                        )
+                    }
+                }
         }
     }
 }
@@ -506,16 +504,26 @@ internal fun rememberStructuredCopyAction(
     @StringRes failedMessage: Int,
     onFeedback: ((CopyFeedbackNotice) -> Unit)?,
 ): () -> Unit {
+    val copy = rememberStructuredPayloadCopy(copiedMessage, failedMessage, onFeedback)
+    val latestText by rememberUpdatedState(text)
+    return { copy { latestText() } }
+}
+
+@Composable
+internal fun rememberStructuredPayloadCopy(
+    @StringRes copiedMessage: Int,
+    @StringRes failedMessage: Int,
+    onFeedback: ((CopyFeedbackNotice) -> Unit)?,
+): (() -> String) -> Unit {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val copyJob = remember { LatestCopyJob() }
     val latestInteractive by rememberUpdatedState(LocalDestinationInteractive.current)
-    val latestText by rememberUpdatedState(text)
     val latestFeedback by rememberUpdatedState(onFeedback)
-    return {
+    return { text ->
         if (latestInteractive) {
             copyJob.launch(scope) {
-                val payload = withContext(Dispatchers.Default) { latestText() }
+                val payload = withContext(Dispatchers.Default) { text() }
                 clipboard.copyPlainTextWithFeedback(payload, copiedMessage, failedMessage)?.let {
                     notice ->
                     latestFeedback?.invoke(notice)

@@ -18,11 +18,4 @@
         <item quantity="other">%1$d immagini</item>
     </plurals>
     <string name="result_denied">Nessun accesso</string>
-    <string name="approval_permissions_requested">Autorizzazioni richieste</string>
-    <string name="approval_connector_permissions">Autorizzazioni di %1$s</string>
-    <string name="approval_permission_request">Richiesta di autorizzazione</string>
-    <string name="approval_service">Servizio</string>
-    <string name="approval_permission">Autorizzazione</string>
-    <string name="approval_endpoint">Endpoint</string>
-    <string name="approval_member">Membro</string>
 </resources>

@@ -28,7 +28,6 @@ import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -301,13 +300,12 @@ private fun SetupText(text: String) {
     )
 }
 
-/** A command as the iOS code block draws it: the neutral fill, a hairline and the small corner. */
+/** A command as the iOS code block draws it: the neutral fill and the small corner. */
 @Composable
 private fun SetupCommand(command: String, onCopy: (String) -> Unit) {
     Surface(
-        color = LocalOkouColors.current.fillHover,
+        color = LocalOkouColors.current.fieldFill,
         shape = MaterialTheme.shapes.small,
-        border = BorderStroke(OkouSpace.hairline, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(start = OkouSpace.md),

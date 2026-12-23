@@ -53,6 +53,8 @@ antigravity_guest_auth_floor=$(<"${repo_root}/.github/rollback-floors/antigravit
 run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
 sandbox_lease_floor=$(<"${repo_root}/.github/rollback-floors/sandbox-lease-independent-api")
 thread_nodes_runner_floor=$(<"${repo_root}/.github/rollback-floors/thread-nodes-runner")
+node_v3_callers=$(<"${repo_root}/.github/rollback-floors/node-v3-callers-runner")
+node_v3_hosts_floor=$(<"${repo_root}/.github/rollback-floors/node-v3-hosts")
 node_tunnel_v2_floor=$(<"${repo_root}/.github/rollback-floors/node-tunnel-v2")
 data_router_response_id_floor=$(<"${repo_root}/.github/rollback-floors/data-router-response-id")
 connector_diagnostic_targets_floor=$(<"${repo_root}/.github/rollback-floors/connector-diagnostic-targets")
@@ -114,6 +116,9 @@ case "${1:-}" in
         ;;
       "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_COMMIT-c11cc11cc11cc11cc11cc11cc11cc11cc11cc11c}")
         [ "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_VALID:-1}" = "1" ]
+        ;;
+      "${MOCK_TASK_LINK_GRANTS_COMMIT-ab91ab91ab91ab91ab91ab91ab91ab91ab91ab91}")
+        [ "${MOCK_TASK_LINK_GRANTS_VALID:-1}" = "1" ]
         ;;
       "deadc0dedeadc0dedeadc0dedeadc0dedeadc0de")
         [ "${MOCK_SINGLE_CHARACTER_SKILL_CAPABILITY_FREE_API_VALID:-1}" = "1" ]
@@ -274,6 +279,26 @@ case "${1:-}" in
         ;;
       "$MOCK_THREAD_NODES_RUNNER_FLOOR")
         [ "${4:-}" = origin/main ] || [ "${MOCK_THREAD_NODES_RUNNER_VALID:-1}" = "1" ]
+        ;;
+      "3cab3cab3cab3cab3cab3cab3cab3cab3cab3cab")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_SANDBOX_NETWORK_API_ON_MAIN:-1}" = "1" ] ;;
+          *) [ "${MOCK_SANDBOX_NETWORK_API_VALID:-1}" = "1" ] ;;
+        esac
+        ;;
+      "$MOCK_NODE_V3_CALLERS")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_NODE_V3_CALLERS_ON_MAIN:-1}" = "1" ] ;;
+          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_NODE_V3_CALLERS_VALID:-1}" = "1" ] ;;
+          *) exit 1 ;;
+        esac
+        ;;
+      "$MOCK_NODE_V3_HOSTS_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_NODE_V3_HOSTS_ON_MAIN:-1}" = "1" ] ;;
+          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_NODE_V3_HOSTS_RUNNER_VALID:-1}" = "1" ] ;;
+          *) [ "${MOCK_NODE_V3_HOSTS_API_VALID:-1}" = "1" ] ;;
+        esac
         ;;
       "$MOCK_NODE_TUNNEL_V2_FLOOR")
         case "${4:-}" in
@@ -877,8 +902,14 @@ case "${1:-}" in
       *1538_retire_workflow_publication_bridge.sql*)
         printf '%s\n' "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_COMMIT-c11cc11cc11cc11cc11cc11cc11cc11cc11cc11c}"
         ;;
+      *rollback-floors/task-link-grants-independent-api*)
+        printf '%s\n' "${MOCK_TASK_LINK_GRANTS_COMMIT-ab91ab91ab91ab91ab91ab91ab91ab91ab91ab91}"
+        ;;
       *packages/core/src/official-workflow-artifact.ts*)
         printf '%s\n' "${MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_COMMIT-bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc}"
+        ;;
+      *rollback-floors/sandbox-network-api*)
+        printf '%s\n' "${MOCK_SANDBOX_NETWORK_API_COMMIT-3cab3cab3cab3cab3cab3cab3cab3cab3cab3cab}"
         ;;
       *rollback-floors/thread-nodes-ga-api*)
         printf '%s\n' "${MOCK_THREAD_NODES_GA_COMMIT-abcdeabcdeabcdeabcdeabcdeabcdeabcdeabcde}"
@@ -1176,6 +1207,12 @@ case "${1:-}" in
       "origin/main:.github/rollback-floors/thread-nodes-runner")
         printf '%s\n' "$MOCK_THREAD_NODES_RUNNER_FLOOR"
         ;;
+      "origin/main:.github/rollback-floors/node-v3-callers-runner")
+        printf '%s\n' "$MOCK_NODE_V3_CALLERS"
+        ;;
+      "origin/main:.github/rollback-floors/node-v3-hosts")
+        printf '%s\n' "$MOCK_NODE_V3_HOSTS_FLOOR"
+        ;;
       "origin/main:.github/rollback-floors/node-tunnel-v2")
         printf '%s\n' "$MOCK_NODE_TUNNEL_V2_FLOOR"
         ;;
@@ -1373,6 +1410,8 @@ run_resolver() {
     MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
     MOCK_SANDBOX_LEASE_FLOOR="$sandbox_lease_floor" \
     MOCK_THREAD_NODES_RUNNER_FLOOR="$thread_nodes_runner_floor" \
+    MOCK_NODE_V3_CALLERS="$node_v3_callers" \
+    MOCK_NODE_V3_HOSTS_FLOOR="$node_v3_hosts_floor" \
     MOCK_NODE_TUNNEL_V2_FLOOR="$node_tunnel_v2_floor" \
     MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR="$data_router_response_id_floor" \
     MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_FLOOR="$connector_diagnostic_targets_floor" \
@@ -1944,10 +1983,20 @@ grep -Fxq "target_commit=${browser_rpc_boundary}" "${tmp_dir}/browser-rpc-exact.
 for component in API RUNNER; do
   queue_rejection "predates Run events Release 1" '^curl .*releases/tags/|^ssh ' '' '' \
     "MOCK_RUN_EVENTS_${component}_VALID=0"
+  queue_rejection "predates v3 host support" '^curl .*releases/tags/|^ssh ' '' '' \
+    "MOCK_NODE_V3_HOSTS_${component}_VALID=0"
   queue_rejection "predates node tunnel v2" '^curl .*releases/tags/|^ssh ' '' '' \
     "MOCK_NODE_TUNNEL_V2_${component}_VALID=0"
 done
 
+queue_rejection "Cannot resolve the v3 host floor" '^(curl|ssh) ' '' '' MOCK_NODE_V3_HOSTS_FLOOR=invalid
+queue_rejection "Cannot resolve the v3 host floor" '^(curl|ssh) ' '' '' MOCK_NODE_V3_HOSTS_ON_MAIN=0
+queue_rejection "Cannot resolve the Sandbox network API floor" '^(curl|ssh) ' '' '' MOCK_SANDBOX_NETWORK_API_COMMIT=
+queue_rejection "Cannot resolve the Sandbox network API floor" '^(curl|ssh) ' '' '' MOCK_SANDBOX_NETWORK_API_ON_MAIN=0
+queue_rejection "Rollback API requires a Sandbox network capability flag" '^(curl|ssh) ' '' '' MOCK_SANDBOX_NETWORK_API_VALID=0
+queue_rejection "Cannot resolve the v3 caller Runner floor" '^curl .*releases/tags/|^ssh ' '' '' MOCK_NODE_V3_CALLERS=invalid
+queue_rejection "Cannot resolve the v3 caller Runner floor" '^curl .*releases/tags/|^ssh ' '' '' MOCK_NODE_V3_CALLERS_ON_MAIN=0
+queue_rejection "predates v3 callers" '^curl .*releases/tags/|^ssh ' '' '' MOCK_NODE_V3_CALLERS_VALID=0
 queue_rejection "Cannot resolve the Thread nodes GA API floor" '^(curl|ssh) ' '' '' \
   MOCK_THREAD_NODES_GA_COMMIT=
 queue_rejection "Rollback target predates Thread nodes GA" '^(curl|ssh) ' '' '' \
@@ -2562,6 +2611,19 @@ run_resolver "${tmp_dir}/workflow-publication-bridge-exact.output" \
   "MOCK_WORKFLOW_PUBLICATION_BRIDGE_COMMIT=${target_commit}" >/dev/null
 grep -Fq "target_commit=${target_commit}" "${tmp_dir}/workflow-publication-bridge-exact.output" || fail "prepared Workflow API must remain eligible"
 grep -Fxq "git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- turbo/packages/db/src/migrations/1538_retire_workflow_publication_bridge.sql" "${tmp_dir}/boundaries.log" || fail "Workflow publication bridge floor must use preparation history on current main"
+
+queue_rejection "Rollback target predates the legacy task link reader retirement" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_TASK_LINK_GRANTS_VALID=0
+
+# The prepared release itself remains eligible after table contraction.
+: >"${tmp_dir}/boundaries.log"
+run_resolver "${tmp_dir}/task-link-exact.output" \
+  "MOCK_TASK_LINK_GRANTS_COMMIT=${target_commit}" >/dev/null
+grep -Fq "target_commit=${target_commit}" "${tmp_dir}/task-link-exact.output" || fail "prepared task link API must remain eligible"
+grep -Fxq "git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- .github/rollback-floors/task-link-grants-independent-api" "${tmp_dir}/boundaries.log" || fail "Task link floor must use preparation history on current main"
+queue_rejection "Cannot resolve the merged legacy task link reader retirement" '^(curl|ssh) ' '' '' \
+  MOCK_TASK_LINK_GRANTS_COMMIT=invalid
 
 queue_rejection "Rollback target predates explicit Run reference cleanup" '^(curl|ssh) ' '' '' \
   MOCK_RUN_REFERENCE_PREPARATION_VALID=0

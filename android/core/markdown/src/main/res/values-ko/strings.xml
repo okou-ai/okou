@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="markdown_footnote">각주 %1$d</string>
+    <string name="markdown_footnote_back">참조 위치로 돌아가기</string>
+    <string name="markdown_footnote_back_number">%1$d번째 참조 위치로 돌아가기</string>
     <string name="conversation_mermaid_unavailable">이 다이어그램을 표시할 수 없습니다</string>
     <string name="conversation_mermaid_diagram">Mermaid 다이어그램</string>
     <string name="conversation_mermaid_open">Mermaid 다이어그램 열기</string>

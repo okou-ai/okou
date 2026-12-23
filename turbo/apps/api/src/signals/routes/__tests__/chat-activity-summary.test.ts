@@ -24,7 +24,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { createAppWithRoutes } from "../../../app-factory-core";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summary";
@@ -63,6 +62,7 @@ describe("thread activity summary", () => {
   function mockSummaryModel(
     handler: (
       request: ReturnType<typeof openRouterTextRequest>,
+      headers: Headers,
     ) => Response | Promise<Response>,
   ) {
     const requests: ReturnType<typeof openRouterTextRequest>[] = [];
@@ -77,7 +77,7 @@ describe("thread activity summary", () => {
           return openRouterTextResponse("Launch checklist");
         }
         requests.push(parsed);
-        return await handler(parsed);
+        return await handler(parsed, request.headers);
       }),
     );
     return requests;
@@ -99,7 +99,6 @@ describe("thread activity summary", () => {
     onTestFinished(async () => {
       if (!settled) {
         await fixture.completeChatRunOk(launched.runId, sandboxHeaders);
-        await flushWaitUntilForTest();
       }
     });
     return {
@@ -248,7 +247,6 @@ describe("thread activity summary", () => {
         completedAt: null,
         activity: result.body.activity,
       });
-      await flushWaitUntilForTest();
       expect(activityNotifications(run)).toBe(1);
     }
     const completed = await webhooks.requestAgentComplete(
@@ -266,7 +264,6 @@ describe("thread activity summary", () => {
     }
     const { provisionalActivity } = completed.body;
     run.markSettled();
-    await flushWaitUntilForTest();
     return {
       ...run,
       provisionalActivity,
@@ -303,7 +300,6 @@ describe("thread activity summary", () => {
       }),
     );
     const saved = await run.submit();
-    await flushWaitUntilForTest();
     expect(activityNotifications(run)).toBe(1);
     expect(saved?.panel.tasks).toStrictEqual(finalTasks);
     expect((await run.read())?.activity).toStrictEqual(saved);
@@ -336,7 +332,6 @@ describe("thread activity summary", () => {
       }),
     );
     await run.submit();
-    await flushWaitUntilForTest();
     expect(attempts).toBe(1);
     expect(activityNotifications(run)).toBe(2);
     await expect(run.read()).resolves.toMatchObject({
@@ -354,7 +349,6 @@ describe("thread activity summary", () => {
       }),
     );
     await run.submit();
-    await flushWaitUntilForTest();
     expect((await run.read())?.activity).toStrictEqual({
       panel: { tasks: finalTasks, connectors: ["github"], connections: [] },
     });
@@ -381,7 +375,6 @@ describe("thread activity summary", () => {
     await fixture.completeChatRunOk(next.runId, execution.sandboxHeaders);
     release.resolve();
     await submitted;
-    await flushWaitUntilForTest();
     expect(activityNotifications(run)).toBe(0);
     await expect(run.read()).resolves.toMatchObject({
       runId: next.runId,
@@ -427,7 +420,6 @@ describe("thread activity summary", () => {
           second.runId,
           secondExec.sandboxHeaders,
         );
-        await flushWaitUntilForTest();
       });
 
       const oldSummary = await requestSummary(
@@ -660,7 +652,6 @@ describe("thread activity summary", () => {
       );
 
       // Settle the accepted Chat output before comparing public history.
-      await flushWaitUntilForTest();
 
       const beforeEvents = await fixture.chat.listThreadEvents(
         run.actor,
@@ -1040,12 +1031,65 @@ describe("thread activity summary", () => {
     },
   );
 
-  it(
-    "chat-activity-summary-028 absorbs a rate limit before any summary exists",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const requests = mockSummaryModel(() => {
+  it.each([
+    {
+      failure: "a rate limit",
+      respond: () => {
         return new HttpResponse("private-rate-limit-detail", { status: 429 });
+      },
+    },
+    {
+      failure: "an OpenRouter guardrail rejection",
+      respond: () => {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 403,
+              message: "private-provider-message",
+              metadata: {
+                error_type: "permission_denied",
+                flagged_input: "private-input",
+              },
+            },
+            openrouter_metadata: {
+              attempt: 1,
+              pipeline: [
+                {
+                  type: "guardrail",
+                  data: { action: "blocked", patterns: ["private-pattern"] },
+                },
+              ],
+            },
+          },
+          { status: 403, headers: { "cf-ray": "0123456789abcdef-SEA" } },
+        );
+      },
+    },
+    {
+      failure: "a Cloudflare challenge",
+      respond: () => {
+        return HttpResponse.html("<p>private-challenge</p>", {
+          status: 403,
+          headers: { "cf-mitigated": "challenge" },
+        });
+      },
+    },
+    {
+      failure: "a 403 with a stalled response body",
+      respond: () => {
+        return new HttpResponse(new ReadableStream<Uint8Array>(), {
+          status: 403,
+        });
+      },
+    },
+  ])(
+    "chat-activity-summary-028 absorbs $failure before any summary exists",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async ({ respond }) => {
+      const metadataHeaders: (string | null)[] = [];
+      const requests = mockSummaryModel((_request, headers) => {
+        metadataHeaders.push(headers.get("x-openrouter-metadata"));
+        return respond();
       });
       const run = await startTrackedRun();
 
@@ -1072,7 +1116,13 @@ describe("thread activity summary", () => {
         status: "available",
         messages: [],
       });
+      expect(second.body).toStrictEqual({
+        runId: run.runId,
+        status: "unavailable",
+        messages: [],
+      });
       expect(requests).toHaveLength(1);
+      expect(metadataHeaders).toStrictEqual(["enabled"]);
     },
   );
   it(
@@ -1174,7 +1224,6 @@ describe("thread activity summary", () => {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
       server.use(
         http.get(
           `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
@@ -1389,7 +1438,6 @@ describe("thread activity summary", () => {
         firstLaunch.runId,
         firstExec.sandboxHeaders,
       );
-      await flushWaitUntilForTest();
 
       const secondLaunch = await fixture.sendChatRun(actor, {
         prompt: "Check 16 KiB snapshot rejection",
@@ -1421,7 +1469,6 @@ describe("thread activity summary", () => {
         secondLaunch.runId,
         secondExec.sandboxHeaders,
       );
-      await flushWaitUntilForTest();
 
       expect(requests).toHaveLength(0);
     },

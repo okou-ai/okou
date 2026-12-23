@@ -1,0 +1,2 @@
+"NSAppleEventsUsageDescription" = "Okou 会根据你的授权执行命令，部分命令需要操作这台 Mac 上的其他应用。";
+"NSScreenCaptureUsageDescription" = "Okou 需要查看屏幕内容，才能操作这台 Mac 上的应用。";

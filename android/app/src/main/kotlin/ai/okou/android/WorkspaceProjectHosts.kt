@@ -18,6 +18,9 @@ import ai.okou.android.chat.ProjectMoveFocus
 import ai.okou.android.chat.ProvisionalChat
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceRenameTarget
+import ai.okou.android.chat.confirmedDraftIds
+import ai.okou.android.chat.draftThreadIdsFromFlags
+import ai.okou.android.chat.listDraftFlags
 import ai.okou.android.chat.projectChildStatus
 import ai.okou.android.chat.unconfirmedProjectChildren
 import ai.okou.android.foryou.ForYouState
@@ -89,6 +92,26 @@ internal fun WorkspaceProjectDraftRecovery(
 }
 
 @Composable
+internal fun rememberChatDraftIds(
+    threads: List<ConfirmedChat>,
+    composer: State<ComposerState>?,
+    selectedChatId: String?,
+): State<Set<String>> {
+    val confirmed = remember(threads) { threads.confirmedDraftIds() }
+    val flags =
+        remember(composer, selectedChatId) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                composer?.value?.listDraftFlags(selectedChatId).orEmpty()
+            }
+        }
+    return remember(confirmed, flags) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            draftThreadIdsFromFlags(confirmed, flags.value)
+        }
+    }
+}
+
+@Composable
 internal fun WorkspaceChatListPane(
     listState: State<ChatListUiState>,
     listOwner: ChatListModel?,
@@ -113,7 +136,6 @@ internal fun WorkspaceChatListPane(
     onOpenChat: (ConfirmedChat) -> Unit,
     onOpenProvisionalChat: (ProvisionalChat) -> Unit,
     onRowAction: (String, ChatRowAction) -> Boolean,
-    onRequestMove: (String) -> Unit,
     onMoveFocusFinished: (ProjectMoveFocus) -> Unit,
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
     onConfirmProjectDelete: (String) -> Unit,
@@ -158,17 +180,14 @@ internal fun WorkspaceChatListPane(
     key(shareEpoch) {
         ChatListScreen(
             list,
-            composerInput,
+            rememberChatDraftIds(list.threads, composerInput, selectedChatId),
             onOpenChat,
             list.acceptedNewChats,
             onOpenProvisionalChat,
             onRowAction,
-            onRequestMove,
             moveFocus = moveFocus,
             onMoveFocusFinished = onMoveFocusFinished,
-            renameThread = { target, restore ->
-                namePresentation?.openChat(target, restore, listState.value)
-            },
+            manageChat = { target, restore -> namePresentation?.manageChat(target, restore) },
             renameProject = { id, restore ->
                 namePresentation?.openProject(id, restore, listState.value)
             },
@@ -185,6 +204,10 @@ internal fun WorkspaceChatListPane(
             expandProjects = expandProjects,
             undoReturnFocus = listUndoFocus,
             newChat = onNewChat,
+            openProjectCreation =
+                namePresentation?.let { names ->
+                    { names.openProjectCreation(restoreFocus = false) }
+                },
             selectFilter = { listOwner?.selectFilter(it) },
             selectedChatId = selectedChatId,
             wide = wide,

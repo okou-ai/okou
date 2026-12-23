@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_action_allow_hour">Allow for 1 hour</string>
     <string name="chat_remote_access">Remote device access</string>
     <string name="chat_remote_approval_failed">Couldn’t allow access.</string>
     <string name="chat_remote_allowed">Access allowed</string>
@@ -69,7 +68,6 @@
     <string name="computers_cloud_busy_notice">All cloud computers are busy. New messages wait until a slot opens.</string>
     <string name="computers_cloud_active_chats">My active chats</string>
     <string name="computers_cloud_no_active_chats">No active chats right now.</string>
-    <string name="computers_cloud_scope_hint">Some active runs may belong to background tasks or archived chats.</string>
     <string name="computers_cloud_load_failed">Couldn’t load cloud computer status</string>
     <string name="computers_cloud_refresh_failed">Couldn’t refresh cloud computer status. Showing the last loaded status.</string>
     <string name="computers_cloud_loading">Loading cloud computer status</string>
@@ -89,11 +87,7 @@
     <string name="computers_update_manual_desktop">Update Okou Desktop directly from the app on this computer.</string>
     <string name="computers_update_manual_node">Update Okou Node directly on this computer.</string>
     <string name="computers_agent_access">Agent access</string>
-    <string name="computers_policy_ask">Ask every time</string>
     <string name="computers_policy_stop_and_ask">Stop access and ask every time</string>
-    <string name="computers_policy_allow_always">Always allow</string>
-    <string name="computers_policy_allow_24h">Allow for 24 hours</string>
-    <string name="computers_policy_allow_7d">Allow for 7 days</string>
     <string name="computers_policy_allow_14d">Allow for 14 days</string>
     <string name="computers_policy_allow_30d">Allow for 30 days</string>
     <string name="computers_policy_active">Partial access</string>
@@ -101,7 +95,6 @@
     <string name="computers_policy_block">Block access</string>
     <string name="computers_policy_stop_network">Stop network access</string>
     <string name="computers_sharing">Sharing</string>
-    <string name="computers_sharing_only_me">Only me</string>
     <string name="computers_sharing_organization">Workspace</string>
     <string name="computers_sharing_specific_members">Selected members</string>
     <string name="computers_sharing_choose_members">Choose members</string>
@@ -110,13 +103,10 @@
     <string name="computers_sharing_loading_members">Loading members</string>
     <string name="computers_rename">Rename computer</string>
     <string name="computers_rename_label">Computer name</string>
-    <string name="computers_rename_required">Enter a name.</string>
     <string name="computers_rename_too_long">Name is too long.</string>
     <string name="computers_delete">Delete computer</string>
     <string name="computers_delete_title">Delete %1$s?</string>
     <string name="computers_delete_body">This permanently deletes the computer and all its connections.</string>
-    <string name="computers_delete_confirm">Delete</string>
-    <string name="computers_deleting">Deleting…</string>
     <string name="computers_feedback_access_limit">Choose a shorter access duration.</string>
     <string name="computers_feedback_revocation_pending">Still closing previous access. Try again shortly.</string>
     <string name="computers_feedback_policy_failed">Couldn’t save the access policy change.</string>
@@ -156,6 +146,7 @@
     <string name="computer_viewer_keyboard">Keyboard</string>
     <string name="computer_viewer_touchpad">Trackpad</string>
     <string name="computer_viewer_touchpad_help">Slide to move, tap to click, hold for right-click.</string>
+    <string name="computer_viewer_mac_touchpad_help">Hold to drag. Tap with two fingers to right-click. Swipe with three to switch desktops.</string>
     <string name="computers_empty_detail">View your desktop, use a terminal or let your agent work on your computer.</string>
     <string name="computers_no_connection">No connection</string>
     <string name="computers_status_unavailable">Status unavailable</string>

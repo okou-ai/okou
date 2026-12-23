@@ -59,6 +59,9 @@ internal data class ChatOptionsPayload(
 
     val prefillAction: ChatOptionsAction.Prefill?
         get() = actions.filterIsInstance<ChatOptionsAction.Prefill>().firstOrNull()
+
+    fun selectedOption(id: String?): ChatOptionsOption =
+        options.firstOrNull { it.id == id } ?: options.first()
 }
 
 internal data class ChatOptionsOption(
@@ -106,11 +109,8 @@ internal fun parseOptionsFence(
     messageKey: String,
     index: Int,
 ): OptionsActionRequest? {
-    if (!isStrictUuid(threadId) || json.length > 64 * 1024) return null
-    val spec = parseStrictJsonObject(json) ?: return null
-    if ("v" in spec) return null
-    val payload =
-        parseChatOptionsPayload(JsonObject(spec + ("v" to JsonPrimitive(1)))) ?: return null
+    if (!isStrictUuid(threadId)) return null
+    val payload = parseOptionsFencePayload(json) ?: return null
     val thread = threadId.lowercase(Locale.ROOT)
     val key =
         "chat-options\u0000$thread\u0000$messageKey\u0000$index\u0000${json.trimJsWhitespace()}"
@@ -119,6 +119,13 @@ internal fun parseOptionsFence(
         thread,
         payload,
     )
+}
+
+internal fun parseOptionsFencePayload(json: String): ChatOptionsPayload? {
+    if (json.length > 64 * 1024) return null
+    val spec = parseStrictJsonObject(json) ?: return null
+    if ("v" in spec) return null
+    return parseChatOptionsPayload(JsonObject(spec + ("v" to JsonPrimitive(1))))
 }
 
 internal fun formatChatOptionsSelectionMessage(

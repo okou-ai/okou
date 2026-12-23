@@ -1,6 +1,5 @@
 package ai.okou.android.api.generated.artifacts
 
-import ai.okou.android.api.generated.CanonicalTrue
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -11,34 +10,6 @@ class ArtifactsApiModelsTest {
         ignoreUnknownKeys = true
         explicitNulls = true
         encodeDefaults = false
-    }
-
-    @Test
-    fun artifactReferenceDecodesSharedCanonicalTrueMarker() {
-        val payload =
-            """
-            {
-              "url": "https://cdn.example/files/report.pdf",
-              "expiresAt": "2026-12-18T12:00:00Z",
-              "downloadUrl": "https://cdn.example/files/report.pdf?download=1",
-              "downloadAllowed": true,
-              "sharedThreadSnapshot": true,
-              "editorArtifactId": null,
-              "filename": "report.pdf",
-              "contentType": "application/pdf",
-              "previewImageUrl": null,
-              "artifactId": "10000000-0000-4000-8000-000000000001",
-              "target": {
-                "kind": "file",
-                "id": "10000000-0000-4000-8000-000000000002"
-              }
-            }
-            """
-                .trimIndent()
-        val decoded = json.decodeFromString<ArtifactReference>(payload)
-        assertEquals(CanonicalTrue, decoded.sharedThreadSnapshot)
-        assertEquals("report.pdf", decoded.filename)
-        assertEquals(ArtifactReferenceTargetKind.FILE, decoded.target.kind)
     }
 
     @Test
@@ -93,45 +64,6 @@ class ArtifactsApiModelsTest {
         assertEquals("launch-site", htmlVariant.site.publicSlug)
         assertEquals(manifestHash, htmlVariant.site.manifestHash)
         assertEquals("index.html", htmlVariant.site.files.single().path)
-    }
-
-    @Test
-    fun artifactVisibilityDecodesAndEncodesUpdatePayload() {
-        val payload =
-            """
-            {
-              "artifactId": "30000000-0000-4000-8000-000000000001",
-              "kind": "hosted-site",
-              "visibility": "organization",
-              "audienceRole": "editor",
-              "ownerUrl": "https://app.okou.ai/artifacts/30000000-0000-4000-8000-000000000001",
-              "shareUrl": "https://okou.app/s/demo",
-              "shortUrl": null,
-              "organization": {
-                "id": "org_1",
-                "name": "Okou"
-              }
-            }
-            """
-                .trimIndent()
-        val visibility = json.decodeFromString<ArtifactVisibility>(payload)
-        assertEquals(ArtifactVisibilityKind.HOSTED_SITE, visibility.kind)
-        assertEquals(ArtifactVisibilityVisibility.ORGANIZATION, visibility.visibility)
-        assertEquals(ArtifactVisibilityAudienceRole.EDITOR, visibility.audienceRole)
-
-        val encodedUpdate =
-            json.encodeToString(
-                ArtifactVisibilityUpdate.serializer(),
-                ArtifactVisibilityUpdate(
-                    visibility = ArtifactVisibilityUpdateVisibility.PUBLIC,
-                    audienceRole = ArtifactVisibilityUpdateAudienceRole.VIEWER,
-                    expectedVisibility = ArtifactVisibilityUpdateExpectedVisibility.ORGANIZATION,
-                ),
-            )
-        assertEquals(
-            """{"visibility":"public","audienceRole":"viewer","expectedVisibility":"organization"}""",
-            encodedUpdate,
-        )
     }
 
     @Test

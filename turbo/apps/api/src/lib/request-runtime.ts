@@ -4,6 +4,7 @@ import type { R2Bucket } from "@cloudflare/workers-types";
 
 import type { SignedApnsNotification } from "./apns-transport";
 import type { ApiDb } from "./db-types";
+import type { PgDiagnostics } from "./pg-diagnostics";
 import { singleton } from "./singleton";
 
 /** Shared attributes supported by both native Workers and Node query spans. */
@@ -26,7 +27,7 @@ export interface StorageBindings {
 
 /** Worker request bindings and lifecycle hooks. */
 export interface RequestRuntime {
-  /** Application work, including waitUntil tasks, can outlive the HTTP client. */
+  /** Root signal for one HTTP request. */
   readonly signal: AbortSignal;
   /** Only the private APNs transport may form device-token URLs. */
   readonly apns?: {
@@ -38,7 +39,7 @@ export interface RequestRuntime {
     readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
   };
   readonly database: () => ApiDb;
-  readonly waitUntil: (work: Promise<unknown>) => void;
+  readonly dbDiagnostics: PgDiagnostics;
   readonly traceQuery: (
     name: string,
     execute: (span: RequestQuerySpan) => Promise<unknown>,

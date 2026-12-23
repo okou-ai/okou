@@ -482,7 +482,7 @@ const artifactCatalogRuntimeSpec = {
   },
 } as const satisfies Record<"list" | "get" | "delete", AppRouteSpec>;
 
-type ArtifactCatalogReadResponses<T> = Readonly<Record<number, ZodType>> & {
+type ArtifactCatalogResponses<T> = Readonly<Record<number, ZodType>> & {
   readonly 200: ZodType<T>;
 };
 
@@ -500,7 +500,7 @@ export type ArtifactCatalogListRoute =
       ArtifactCatalogListQuery,
       ArtifactCatalogListClientQuery
     >;
-    readonly responses: ArtifactCatalogReadResponses<ArtifactCatalogListResponse>;
+    readonly responses: ArtifactCatalogResponses<ArtifactCatalogListResponse>;
   };
 
 export type ArtifactCatalogGetRoute = AppRoute<ArtifactCatalogGetRouteTypes> & {
@@ -516,7 +516,7 @@ export type ArtifactCatalogGetRoute = AppRoute<ArtifactCatalogGetRouteTypes> & {
     ArtifactCatalogGetQuery,
     ArtifactCatalogGetClientQuery
   >;
-  readonly responses: ArtifactCatalogReadResponses<ArtifactDetail>;
+  readonly responses: ArtifactCatalogResponses<ArtifactDetail>;
 };
 
 export type ArtifactCatalogContract = {
@@ -529,8 +529,10 @@ export type ArtifactCatalogContract = {
       ArtifactCatalogAuthHeaders,
       ArtifactCatalogAuthHeaders
     >;
-    readonly pathParams: ZodSchema<ArtifactIdPathParams, ArtifactIdPathParams>;
+    readonly pathParams: ZodType<ArtifactIdPathParams, ArtifactIdPathParams>;
     readonly body: NoBodyMarker;
+    readonly query?: never;
+    readonly responses: ArtifactCatalogResponses<{ readonly deleted: true }>;
   };
 };
 

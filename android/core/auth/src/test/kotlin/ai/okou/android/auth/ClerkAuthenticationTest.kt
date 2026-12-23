@@ -3,13 +3,17 @@ package ai.okou.android.auth
 import ai.okou.android.api.ApiFailure
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.clerk.api.network.model.client.Client
 import com.clerk.api.network.model.error.ClerkErrorResponse
 import com.clerk.api.network.model.error.Error
 import com.clerk.api.network.serialization.ClerkResult
 import com.clerk.api.organizations.OrganizationMembership
 import com.clerk.api.organizations.UserOrganizationInvitation
+import com.clerk.api.session.Session
+import com.clerk.api.user.User
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
@@ -17,6 +21,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -38,15 +43,78 @@ import org.junit.Test
 
 class ClerkAuthenticationTest {
     @Test
-    fun deterministicWorkspaceSlugMatchesIosSha256Prefix() {
+    fun signOutTargetsTheConfirmedSessionWhenOtherAccountsAreSignedIn() = runTest {
+        val other = clerkSession("other")
+        for (status in listOf(Session.SessionStatus.ACTIVE, Session.SessionStatus.PENDING)) {
+            val current = clerkSession("current").copy(status = status)
+            val client = Client(sessions = listOf(other, current), lastActiveSessionId = current.id)
+            val expected =
+                NativeSession(
+                    "user-current",
+                    current.id,
+                    null,
+                    active = status == Session.SessionStatus.ACTIVE,
+                )
+            val remaining = client.sessions.toMutableList()
+            signOutClerkSession(expected, client) { id ->
+                    remaining.removeAll { it.id == id }
+                    ClerkResult.success(Unit)
+                }
+                .required()
+            assertEquals(listOf(other), remaining)
+        }
+    }
+
+    @Test
+    fun staleSignOutCannotRemoveTheLastRemainingAccount() = runTest {
+        val current = clerkSession("current")
+        val other = clerkSession("other")
+        val expected = NativeSession("user-current", current.id, "org", active = true)
+        val switched = Client(sessions = listOf(current, other), lastActiveSessionId = other.id)
+        val expired = current.copy(status = Session.SessionStatus.EXPIRED)
+        for (client in
+            listOf(
+                switched,
+                switched.copy(sessions = listOf(other)),
+                switched.copy(sessions = listOf(expired, other), lastActiveSessionId = expired.id),
+                null,
+            )) {
+            val failure = runCatching {
+                signOutClerkSession(expected, client) { error("Unexpected sign-out") }
+            }
+                .exceptionOrNull()
+            assertTrue(failure is ApiFailure.Unauthenticated)
+        }
+    }
+
+    private fun clerkSession(name: String) =
+        Session(
+            id = "session-$name",
+            status = Session.SessionStatus.ACTIVE,
+            expireAt = 0,
+            lastActiveAt = 0,
+            createdAt = 0,
+            updatedAt = 0,
+            user =
+                User(
+                    id = "user-$name",
+                    hasImage = false,
+                    imageUrl = "",
+                    passkeys = emptyList(),
+                    passwordEnabled = false,
+                    phoneNumbers = emptyList(),
+                    totpEnabled = false,
+                    twoFactorEnabled = false,
+                    updatedAt = 0,
+                ),
+        )
+
+    @Test
+    fun workspaceSlugSupportsDeterministicRandomAndDisabledModes() {
         assertEquals(
             "workspace-9ef1275adf8c85cf1bb6144d",
             workspaceCreationSlug(userId = "user_2abc", deterministic = true, slugEnabled = true),
         )
-    }
-
-    @Test
-    fun workspaceSlugRespectsSlugEnabledAndRandomFallback() {
         assertNull(
             workspaceCreationSlug(userId = "user_2abc", deterministic = true, slugEnabled = false),
         )
@@ -207,50 +275,48 @@ class ClerkAuthenticationTest {
     }
 
     @Test
-    fun completeClerkReverificationFailsBeforePresentingWhenSessionIsInactive() = runTest {
-        var presented = false
-        var renewed = false
-        val failure =
-            reverifyFailure(
-                requireActiveSession = { throw ApiFailure.Unauthenticated() },
-                renewSessionToken = { renewed = true },
-            ) {
-                presented = true
-                ReverificationOutcome.Verified
-            }
-        assertTrue(failure is ApiFailure.Unauthenticated)
-        assertFalse(presented)
-        assertFalse(renewed)
-    }
+    fun completeClerkReverificationChecksActiveSessionBeforePresentingAndRenewsOnSuccess() =
+        runTest {
+            var presented = false
+            var renewedOnInactive = false
+            val inactiveFailure =
+                reverifyFailure(
+                    requireActiveSession = { throw ApiFailure.Unauthenticated() },
+                    renewSessionToken = { renewedOnInactive = true },
+                ) {
+                    presented = true
+                    ReverificationOutcome.Verified
+                }
+            assertTrue(inactiveFailure is ApiFailure.Unauthenticated)
+            assertFalse(presented)
+            assertFalse(renewedOnInactive)
+
+            var checks = 0
+            var renewed = 0
+            completeClerkReverification(
+                requireActiveSession = { checks++ },
+                present = { ReverificationOutcome.Verified },
+                renewSessionToken = { renewed++ },
+            )
+            assertEquals(2, checks)
+            assertEquals(1, renewed)
+
+            var lostRenewed = false
+            var active = true
+            val lostSession =
+                reverifyFailure(
+                    requireActiveSession = { if (!active) throw ApiFailure.Unauthenticated() },
+                    renewSessionToken = { lostRenewed = true },
+                ) {
+                    active = false
+                    ReverificationOutcome.Verified
+                }
+            assertTrue(lostSession is ApiFailure.Unauthenticated)
+            assertFalse(lostRenewed)
+        }
 
     @Test
-    fun completeClerkReverificationVerifiesSessionAndRenewsTokenOnSuccess() = runTest {
-        var checks = 0
-        var renewed = 0
-        completeClerkReverification(
-            requireActiveSession = { checks++ },
-            present = { ReverificationOutcome.Verified },
-            renewSessionToken = { renewed++ },
-        )
-        assertEquals(2, checks)
-        assertEquals(1, renewed)
-
-        var lostRenewed = false
-        var active = true
-        val lostSession =
-            reverifyFailure(
-                requireActiveSession = { if (!active) throw ApiFailure.Unauthenticated() },
-                renewSessionToken = { lostRenewed = true },
-            ) {
-                active = false
-                ReverificationOutcome.Verified
-            }
-        assertTrue(lostSession is ApiFailure.Unauthenticated)
-        assertFalse(lostRenewed)
-    }
-
-    @Test
-    fun completeClerkReverificationMapsCancellationAndUnavailableBySessionState() = runTest {
+    fun completeClerkReverificationMapsCancellationUnavailableNetworkAndOtherFailures() = runTest {
         assertTrue(reverifyFailure { ReverificationOutcome.Cancelled } is CancellationException)
         assertTrue(reverifyFailure { ReverificationOutcome.Unavailable } is CancellationException)
 
@@ -263,10 +329,7 @@ class ClerkAuthenticationTest {
                 ReverificationOutcome.Unavailable
             }
         assertTrue(signedOut is ApiFailure.Unauthenticated)
-    }
 
-    @Test
-    fun completeClerkReverificationMapsNetworkAndOtherFailures() = runTest {
         val io = IOException("offline")
         val network =
             reverifyFailure { ReverificationOutcome.NetworkFailure(io) } as ApiFailure.Network
@@ -278,12 +341,12 @@ class ClerkAuthenticationTest {
                 as ApiFailure.IncompatibleResponse
         assertSame(cause, incompatible.cause)
 
-        var signedIn = true
+        var stillSignedIn = true
         val failedAfterSignOut =
             reverifyFailure(
-                requireActiveSession = { if (!signedIn) throw ApiFailure.Unauthenticated() },
+                requireActiveSession = { if (!stillSignedIn) throw ApiFailure.Unauthenticated() },
             ) {
-                signedIn = false
+                stillSignedIn = false
                 ReverificationOutcome.Failed(cause)
             }
         assertTrue(failedAfterSignOut is ApiFailure.Unauthenticated)
@@ -384,8 +447,8 @@ class ClerkAuthenticationTest {
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
     fun concurrentReadsCoalesceAndApplyEffectiveUpdatesSnapshot() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val reads = AtomicInteger()
             val gate = CompletableDeferred<Unit>()
@@ -404,20 +467,26 @@ class ClerkAuthenticationTest {
                         }
                     },
                 )[WorkspaceFeatureSwitches::class.java]
-            val first = async { switches.read() }
-            val second = async { switches.read() }
-            runCurrent()
-            assertEquals(1, reads.get())
-            switches.applyEffective(mapOf("markdownHtmlPreview" to true))
-            gate.complete(Unit)
-            assertEquals(setOf("_debug", "markdownHtmlPreview"), first.await())
-            assertEquals(setOf("_debug", "markdownHtmlPreview"), second.await())
-            assertEquals(true, switches.snapshot.value["markdownHtmlPreview"])
-            switches.markDisabled("_debug")
-            assertEquals(false, switches.snapshot.value["_debug"])
+            val owner = switches.viewModelScope.coroutineContext.job
+            try {
+                val first = async { switches.read() }
+                val second = async { switches.read() }
+                runCurrent()
+                assertEquals(1, reads.get())
+                switches.applyEffective(mapOf("markdownHtmlPreview" to true))
+                gate.complete(Unit)
+                assertEquals(setOf("_debug", "markdownHtmlPreview"), first.await())
+                assertEquals(setOf("_debug", "markdownHtmlPreview"), second.await())
+                assertEquals(true, switches.snapshot.value["markdownHtmlPreview"])
+                switches.markDisabled("_debug")
+                assertEquals(false, switches.snapshot.value["_debug"])
+            } finally {
+                gate.complete(Unit)
+                store.clear()
+                runCurrent()
+                check(owner.isCompleted)
+            }
         } finally {
-            store.clear()
-            runCurrent()
             Dispatchers.resetMain()
         }
     }

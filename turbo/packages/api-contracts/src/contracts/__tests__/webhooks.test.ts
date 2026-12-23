@@ -22,6 +22,19 @@ const storageId = "00000000-0000-4000-8000-000000000000";
 const manifestHash = "a".repeat(64);
 
 describe("captured runtime usage identities", () => {
+  it("separates opaque supplier receipts from locally priced batches", () => {
+    const schema = webhookUsageEventContract.send.body;
+    const receipt = { dataRouterReceipt: "opaque" };
+    expect(schema.parse(receipt)).toEqual(receipt);
+    const runner = { ...receipt, runId: storageId };
+    expect(schema.parse(runner)).toEqual(runner);
+    expect(schema.safeParse({ ...runner, credits: 7 }).success).toBe(false);
+    expect(schema.safeParse({ ...runner, events: [] }).success).toBe(false);
+    expect(
+      schema.safeParse({ dataRouterReceipt: "x".repeat(257) }).success,
+    ).toBe(false);
+  });
+
   it.each(["okou-1.0", "@preset/okou-1-0", "@preset/" + "x".repeat(247)])(
     "accepts complete billing identity %s",
     (provider) => {
@@ -181,6 +194,7 @@ describe("agent completion failure reasons", () => {
       "guest_root_filesystem_full",
       "guest_home_filesystem_full",
       "guest_memory_oom_killed",
+      "sandbox_dns_readiness_failed",
       "execution_timeout",
       "insufficient_credits",
       "provider_insufficient_credits",

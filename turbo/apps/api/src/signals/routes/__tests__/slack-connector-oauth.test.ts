@@ -19,7 +19,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { integrationsSlackRoutes } from "../integrations-slack";
 import { integrationsSlackMessageRoutes } from "../integrations-slack-message";
@@ -315,9 +314,7 @@ async function installedAdminWithoutChat() {
   const org = await createPublicSlackOrgApi(context).installOrg({
     withConnection: true,
   });
-  await flushWaitUntilForTest();
   await disconnectChat(org.actor);
-  await flushWaitUntilForTest();
   context.mocks.slack.chat.postMessage.mockClear();
   context.mocks.slack.chat.postEphemeral.mockClear();
   return org;
@@ -381,7 +378,6 @@ describe("Slack account connection before installation", () => {
       { teamId, slackUserId },
       member,
     );
-    await flushWaitUntilForTest();
 
     expect(completed.searchParams.get("status")).toBe("connected");
     expect(context.mocks.slack.chat.postMessage).not.toHaveBeenCalled();
@@ -432,14 +428,12 @@ describe("Slack account connection before installation", () => {
       { teamId, slackUserId: memberSlackUserId },
       member,
     );
-    await flushWaitUntilForTest();
     expect(welcomeRecipients()).toStrictEqual([]);
 
     await installThroughSettings(admin, {
       teamId,
       slackUserId: adminSlackUserId,
     });
-    await flushWaitUntilForTest();
 
     expect(welcomeRecipients().sort()).toStrictEqual(
       [memberSlackUserId, adminSlackUserId].sort(),
@@ -471,7 +465,6 @@ describe("Slack account connection before installation", () => {
       { teamId, slackUserId: firstSlackUserId },
       firstMember,
     );
-    await flushWaitUntilForTest();
 
     const secondStart = await startAccountConnect(secondMember, {
       workspaceId: teamId,
@@ -482,7 +475,6 @@ describe("Slack account connection before installation", () => {
       { teamId, slackUserId: secondSlackUserId },
       secondMember,
     );
-    await flushWaitUntilForTest();
     expect(welcomeRecipients()).toStrictEqual([]);
 
     mockNow(startedAt + 61_000);
@@ -528,7 +520,6 @@ describe("Slack account connection before installation", () => {
       }),
       [307],
     );
-    await flushWaitUntilForTest();
 
     expect(locationOf(installed).searchParams.get("status")).toBe("connected");
     expect(failedUserId).not.toBeNull();
@@ -556,7 +547,6 @@ describe("Slack account connection before installation", () => {
       { teamId, slackUserId: failedSlackUserId },
       failedActor,
     );
-    await flushWaitUntilForTest();
 
     expect(welcomeRecipients().sort()).toStrictEqual(
       [adminSlackUserId, healthySlackUserId, failedSlackUserId].sort(),
@@ -577,7 +567,6 @@ describe("Slack account connection with an installed bot", () => {
       { teamId: org.slackWorkspaceId, slackUserId: org.slackUserId },
       org.actor,
     );
-    await flushWaitUntilForTest();
 
     expect(completed.searchParams.get("status")).toBe("connected");
     const welcome = postedMessages().find((message) => {
@@ -587,7 +576,7 @@ describe("Slack account connection with an installed bot", () => {
     expect(welcome?.blocks).toBeDefined();
   });
 
-  it("slack-connector-oauth-032 settles transient Clerk membership read failures during detached account-connect welcome without rejecting waitUntil", async () => {
+  it("slack-connector-oauth-032 settles transient Clerk membership read failures during account-connect welcome without rejecting the request", async () => {
     settleRetryDelaysImmediately();
     const startedAt = now();
     mockNow(startedAt);
@@ -629,7 +618,6 @@ describe("Slack account connection with an installed bot", () => {
       }),
       [307],
     );
-    await flushWaitUntilForTest();
 
     expect(locationOf(firstAttempt).searchParams.get("status")).toBe(
       "connected",
@@ -646,7 +634,6 @@ describe("Slack account connection with an installed bot", () => {
       { teamId: org.slackWorkspaceId, slackUserId: org.slackUserId },
       org.actor,
     );
-    await flushWaitUntilForTest();
 
     expect(welcomeRecipients()).toStrictEqual([org.slackUserId]);
   });
@@ -710,7 +697,6 @@ describe("Slack account connection with an installed bot", () => {
       { teamId: org.slackWorkspaceId, slackUserId: org.slackUserId },
       org.actor,
     );
-    await flushWaitUntilForTest();
 
     expect(completed.searchParams.get("status")).toBe("connected");
     await expect(readStatus(org.actor)).resolves.toMatchObject({

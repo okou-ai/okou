@@ -4,7 +4,107 @@
 
 import Foundation
 
-/// `POST /api/computer-use/hosts/register` success body.
+/// Live presence for one owned computer.
+public struct ComputerPresence: Codable, Equatable, Sendable {
+  /// Known wire values are constants; unknown values decode with their raw string.
+  public struct Status: RawRepresentable, Codable, Hashable, Sendable {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+      self.rawValue = rawValue
+    }
+
+    public static let online = Self(rawValue: "online")
+    public static let offline = Self(rawValue: "offline")
+
+    /// Every value the contract declared when this file was generated.
+    public static let knownValues: [Status] = [
+      .online,
+      .offline,
+    ]
+  }
+
+  public let id: String
+  public let osVersion: String
+  public let status: Status
+  public let lastSeenAt: String
+
+  public init(id: String, osVersion: String, status: Status, lastSeenAt: String) {
+    self.id = id
+    self.osVersion = osVersion
+    self.status = status
+    self.lastSeenAt = lastSeenAt
+  }
+}
+
+/// Connection ticket and authenticated target for a viewer.
+public struct ComputerOffer: Codable, Equatable, Sendable {
+  /// Known wire values are constants; unknown values decode with their raw string.
+  public struct Service: RawRepresentable, Codable, Hashable, Sendable {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+      self.rawValue = rawValue
+    }
+
+    public static let control = Self(rawValue: "control")
+    public static let network = Self(rawValue: "network")
+
+    /// Every value the contract declared when this file was generated.
+    public static let knownValues: [Service] = [
+      .control,
+      .network,
+    ]
+  }
+
+  public struct Target: Codable, Equatable, Sendable {
+    public let nodeId: String
+    public let endpointId: String
+    public let relayUrls: [String]
+    public let relayRegions: [String: String]?
+    public let relayToken: String?
+    public let directAddrs: [String]
+
+    public init(
+      nodeId: String,
+      endpointId: String,
+      relayUrls: [String],
+      relayRegions: [String: String]? = nil,
+      relayToken: String? = nil,
+      directAddrs: [String]
+    ) {
+      self.nodeId = nodeId
+      self.endpointId = endpointId
+      self.relayUrls = relayUrls
+      self.relayRegions = relayRegions
+      self.relayToken = relayToken
+      self.directAddrs = directAddrs
+    }
+  }
+
+  public let service: Service
+  public let ticket: String
+  public let target: Target
+
+  public init(service: Service, ticket: String, target: Target) {
+    self.service = service
+    self.ticket = ticket
+    self.target = target
+  }
+}
+
+/// Single-use authorization for an interactive stream.
+public struct ComputerStreamGrant: Codable, Equatable, Sendable {
+  public let id: String
+  public let ticket: String
+
+  public init(id: String, ticket: String) {
+    self.id = id
+    self.ticket = ticket
+  }
+}
+
+/// `POST /api/node-tunnel/v3/register` success body.
 public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
   public let connectionGeneration: Int
   public let hostId: String
@@ -27,7 +127,7 @@ public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
   }
 }
 
-/// `POST /api/computer-use/hosts/:hostId/state` success body.
+/// `POST /api/node-tunnel/v3/state` success body.
 public struct ComputerUseHostState: Codable, Equatable, Sendable {
   public let ok: Bool
   public let hostId: String
@@ -378,10 +478,34 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         }
 
         public static let desktop = Self(rawValue: "desktop")
+        public static let standalone = Self(rawValue: "standalone")
+        public static let android = Self(rawValue: "android")
 
         /// Every value the contract declared when this file was generated.
         public static let knownValues: [Kind] = [
           .desktop,
+          .standalone,
+          .android,
+        ]
+      }
+
+      /// Known wire values are constants; unknown values decode with their raw string.
+      public struct HostKind: RawRepresentable, Codable, Hashable, Sendable {
+        public let rawValue: String
+
+        public init(rawValue: String) {
+          self.rawValue = rawValue
+        }
+
+        public static let desktop = Self(rawValue: "desktop")
+        public static let standalone = Self(rawValue: "standalone")
+        public static let android = Self(rawValue: "android")
+
+        /// Every value the contract declared when this file was generated.
+        public static let knownValues: [HostKind] = [
+          .desktop,
+          .standalone,
+          .android,
         ]
       }
 
@@ -389,26 +513,26 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       public let supportsRemoteDesktop: Bool?
       public let id: String
       public let kind: Kind
+      public let hostKind: HostKind?
       public let displayName: String
       public let lastSeenAt: String?
-      public let sshDependencyIds: [String]
 
       public init(
         supportsTerminal: Bool? = nil,
         supportsRemoteDesktop: Bool? = nil,
         id: String,
         kind: Kind,
+        hostKind: HostKind? = nil,
         displayName: String,
-        lastSeenAt: String?,
-        sshDependencyIds: [String]
+        lastSeenAt: String?
       ) {
         self.supportsTerminal = supportsTerminal
         self.supportsRemoteDesktop = supportsRemoteDesktop
         self.id = id
         self.kind = kind
+        self.hostKind = hostKind
         self.displayName = displayName
         self.lastSeenAt = lastSeenAt
-        self.sshDependencyIds = sshDependencyIds
       }
 
       private enum CodingKeys: String, CodingKey {
@@ -416,9 +540,9 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         case supportsRemoteDesktop = "supportsRemoteDesktop"
         case id = "id"
         case kind = "kind"
+        case hostKind = "hostKind"
         case displayName = "displayName"
         case lastSeenAt = "lastSeenAt"
-        case sshDependencyIds = "sshDependencyIds"
       }
 
       public init(from decoder: any Decoder) throws {
@@ -428,6 +552,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
           Bool.self, forKey: .supportsRemoteDesktop)
         id = try container.decode(String.self, forKey: .id)
         kind = try container.decode(Kind.self, forKey: .kind)
+        hostKind = try container.decodeIfPresent(HostKind.self, forKey: .hostKind)
         displayName = try container.decode(String.self, forKey: .displayName)
         guard container.contains(.lastSeenAt) else {
           throw DecodingError.keyNotFound(
@@ -437,7 +562,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
               debugDescription: "lastSeenAt is required"))
         }
         lastSeenAt = try container.decodeIfPresent(String.self, forKey: .lastSeenAt)
-        sshDependencyIds = try container.decode([String].self, forKey: .sshDependencyIds)
       }
 
       public func encode(to encoder: any Encoder) throws {
@@ -446,9 +570,9 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         try container.encodeIfPresent(supportsRemoteDesktop, forKey: .supportsRemoteDesktop)
         try container.encode(id, forKey: .id)
         try container.encode(kind, forKey: .kind)
+        try container.encodeIfPresent(hostKind, forKey: .hostKind)
         try container.encode(displayName, forKey: .displayName)
         try container.encode(lastSeenAt, forKey: .lastSeenAt)
-        try container.encode(sshDependencyIds, forKey: .sshDependencyIds)
       }
     }
 

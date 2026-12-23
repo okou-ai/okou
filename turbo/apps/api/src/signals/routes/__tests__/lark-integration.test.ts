@@ -23,7 +23,6 @@ import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { feishuEventsRoutes } from "../feishu-events";
 import { feishuConnectRoutes } from "../feishu-connect";
 import { feishuOauthRoutes } from "../feishu-oauth";
@@ -235,7 +234,6 @@ describe("Lark integration", () => {
         },
       },
     });
-    await flushWaitUntilForTest();
 
     expect(response.status).toBe(200);
     const reply = replies.find((candidate) => {

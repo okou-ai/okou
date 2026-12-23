@@ -7,9 +7,6 @@ use raw_http_test_support::clock::advance_timer_phase;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio_tungstenite::tungstenite;
-use tracing::Level;
-use tracing_subscriber::prelude::*;
-use tracing_test_support::CapturedEvents;
 
 const TOKEN_EXCHANGE_RESPONSE_MAX_BYTES: usize = 64 * 1024;
 
@@ -675,108 +672,49 @@ async fn get_token_callback_error() {
     }
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn token_renewal_failures_fatal() {
-    let captured = CapturedEvents::default();
-    let subscriber = tracing_subscriber::registry().with(captured.clone());
-    let _guard = tracing::subscriber::set_default(subscriber);
+#[tokio::test]
+async fn repeated_token_failures_recover_on_the_live_socket() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     let http = MockServer::start();
     let ws = MockAblyServer::start().await.unwrap();
-
-    // Return a token that expires in 1 second. If it is still valid when
-    // installed, the 300s margin is capped at half its remaining lifetime;
-    // if setup has consumed that lifetime, renewal is immediately due.
-    let now = now_ms();
-    let short_token = serde_json::json!({
-        "token": "short-lived-token",
-        "expires": now + 1_000,
-        "issued": now,
-    });
-    let path = "/keys/testKey.testId/requestToken";
-    http.mock(|when, then| {
-        when.method(POST).path(path);
-        then.status(201)
-            .header("content-type", "application/json")
-            .json_body(short_token);
+    mock_token_endpoint(&http, "testKey.testId");
+    let mut timing = TimingConfig::default();
+    timing.token_renewal_retry_delay = Duration::from_millis(10);
+    let mut config = test_config_with_timing(ws.port, http.port(), "ch", timing);
+    let get_token = config.get_token;
+    let calls = AtomicUsize::new(0);
+    config.get_token = Box::new(move || match calls.fetch_add(1, Ordering::Relaxed) {
+        1..=3 => Box::pin(async { Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into()) }),
+        4 => Box::pin(async { Err(ably_subscriber::TokenRequestStatus(401).into()) }),
+        _ => get_token(),
     });
 
-    let ws_port = ws.port;
-    let host = format!("127.0.0.1:{ws_port}");
-    let rest_host = format!("127.0.0.1:{}", http.port());
-
-    tokio::spawn(async move {
-        let _conn = ws.accept_and_handshake("ch", "conn-1").await.unwrap();
-        // Keep the socket open; the subscriber should close itself after
-        // fatal token-renewal failures.
-        std::future::pending::<()>().await;
-    });
-
-    // Use an atomic counter so get_token succeeds for the initial exchange
-    // but fails for all subsequent renewal attempts.
-    let call_count = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
-    let cc = call_count.clone();
-    let mut config = SubscribeConfig::new(
-        Box::new(move || {
-            let n = cc.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            Box::pin(async move {
-                if n > 0 {
-                    return Err("simulated token fetch failure".into());
-                }
-                Ok(ably_subscriber::TokenRequest {
-                    key_name: "testKey.testId".into(),
-                    timestamp: now_ms(),
-                    nonce: "nonce-1".into(),
-                    mac: "fake-mac".into(),
-                    capability: r#"{"*":["subscribe"]}"#.into(),
-                    ttl: None,
-                    client_id: None,
-                })
-            })
-        }),
-        "ch",
-    );
-    config.host = Some(host);
-    config.rest_host = Some(rest_host);
-    config.timing = Some({
-        let mut t = TimingConfig::default();
-        t.token_renewal_retry_delay = Duration::from_millis(10);
-        t
-    });
-    let mut sub = subscribe(config).await.unwrap();
-
-    expect_connected(&mut sub, "Connected event").await.unwrap();
-
-    // Should eventually get a fatal error after 3 consecutive renewal failures
-    let event = expect_event_with_timeout(&mut sub, RECONNECT_EVENT_TIMEOUT, "Error")
+    let (sub, conn) = tokio::join!(subscribe(config), ws.accept_and_handshake("ch", "conn-1"));
+    let mut sub = sub.unwrap();
+    let mut conn = conn.unwrap();
+    expect_connected(&mut sub, "initial connection")
         .await
         .unwrap();
-    match event {
-        Event::Error { message, .. } => {
-            assert!(
-                message.contains("renewal failed 3 consecutive"),
-                "unexpected message: {message}"
-            );
-        }
-        other => panic!("expected Error, got {other:?}"),
-    }
-
-    expect_subscription_closed(&mut sub, "subscription end")
+    let request = ProtocolMessage {
+        action: action::AUTH,
+        ..Default::default()
+    };
+    conn.send(tungstenite::Message::Binary(
+        encode_msg(&request).unwrap().into(),
+    ))
+    .await
+    .unwrap();
+    let auth = expect_protocol_msg(&mut conn, "AUTH after callback recovery")
         .await
         .unwrap();
-
-    let renewal_failure_levels: Vec<_> = captured
-        .entries()
-        .into_iter()
-        .filter(|event| {
-            event
-                .fields
-                .get("message")
-                .is_some_and(|message| message.starts_with("Token renewal failed:"))
-        })
-        .map(|event| event.level)
-        .collect();
-    assert_eq!(
-        renewal_failure_levels,
-        vec![Level::INFO, Level::INFO, Level::ERROR]
+    assert_eq!(auth.action, action::AUTH);
+    assert_eq!(auth.auth.unwrap().access_token, "mock-token-abc");
+    send_message(&mut conn, "ch", "after-recovery", serde_json::json!("ok"))
+        .await
+        .unwrap();
+    assert!(
+        matches!(expect_event(&mut sub, "continued delivery").await.unwrap(),
+        Event::Message(message) if message.name.as_deref() == Some("after-recovery"))
     );
 }

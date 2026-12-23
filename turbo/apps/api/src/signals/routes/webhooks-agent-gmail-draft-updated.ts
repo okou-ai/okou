@@ -8,7 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { authorization$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { writeDb$ } from "../external/db";
-import { publishMailDraftChangedSafely } from "../external/realtime";
+import { publishMailDraftChangedSafely$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
   getSandboxAuthForRun,
@@ -52,7 +52,7 @@ const notify$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   signal.throwIfAborted();
   if (draft) {
-    await publishMailDraftChangedSafely(auth, draft.id);
+    await set(publishMailDraftChangedSafely$, auth, draft.id);
   }
   // A Gmail draft may be edited before anyone links it to the chat.
   return { status: 204 as const, body: undefined };

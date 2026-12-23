@@ -1,6 +1,6 @@
 [package]
 name = "okou-node"
-version = "1.37.0"
+version = "1.42.1"
 edition.workspace = true
 
 [[bin]]
@@ -23,7 +23,7 @@ http-body = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true, features = ["client", "server", "http1"] }
 hyper-util = { workspace = true, features = ["tokio"] }
-iroh = { workspace = true, features = ["tls-aws-lc-rs", "fast-apple-datapath", "platform-verifier"] }
+iroh = { workspace = true, features = ["tls-aws-lc-rs", "fast-apple-datapath"] }
 iroh-relay = { workspace = true, optional = true, features = ["server"] }
 jsonwebtoken = { workspace = true, features = ["aws_lc_rs"] }
 libc = { workspace = true, features = ["std"] }
@@ -39,13 +39,12 @@ tempfile = { workspace = true }
 thiserror = { workspace = true, features = ["std"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "net", "io-util", "io-std", "signal", "fs", "process"] }
 tokio-tungstenite = { workspace = true, features = ["connect", "rustls-tls-native-roots"] }
-tokio-util = { workspace = true, features = ["rt", "compat", "codec", "io"] }
+tokio-util = { workspace = true, features = ["rt", "codec", "io"] }
 tokio-websockets = { workspace = true, features = ["client"] }
 tracing = { workspace = true, features = ["std"] }
 tracing-subscriber = { workspace = true, features = ["ansi", "fmt", "smallvec", "std", "tracing-log"] }
 url = { workspace = true, features = ["std"] }
 uuid = { workspace = true, features = ["v4", "serde", "std"] }
-yamux = { workspace = true }
 zeroize = { workspace = true }
 
 # Android file requests go through the embedded Files handler. The desktop
@@ -53,6 +52,8 @@ zeroize = { workspace = true }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 ignore = { workspace = true }
 nucleo-matcher = { workspace = true, features = ["unicode-casefold", "unicode-normalization"] }
+# Keep the system relay verifier out of Android's iroh build.
+iroh = { workspace = true, features = ["platform-verifier"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 netlink-packet-core = { workspace = true }

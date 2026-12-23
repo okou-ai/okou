@@ -151,7 +151,7 @@ export interface InitOutput {
     readonly __wasm_bindgen_func_elem_12968: (a: number, b: number, c: any, d: any) => void;
     readonly __wasm_bindgen_func_elem_2291: (a: number, b: number, c: any) => void;
     readonly __wasm_bindgen_func_elem_4710: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_5805: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_5806: (a: number, b: number, c: any) => void;
     readonly __wasm_bindgen_func_elem_12810: (a: number, b: number) => void;
     readonly __wasm_bindgen_func_elem_4490: (a: number, b: number) => void;
     readonly __wasm_bindgen_func_elem_4988: (a: number, b: number) => void;

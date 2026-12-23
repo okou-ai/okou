@@ -2,7 +2,7 @@
  * Tests for okou presentation convert.
  *
  * Mocks only the external binaries (agent-browser and the npm/tar fetch of the
- * renderer bundle). Command parsing, the capability guard, artifact transfer,
+ * renderer bundle). Command parsing, artifact transfer,
  * and coverage grading run unchanged. Browser layout and renderer fidelity need
  * real-browser comparisons using the focused HTML fixtures beside this test.
  */
@@ -20,6 +20,7 @@ import { crc32, inflateRawSync } from "zlib";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
 import { presentationCommand } from "../index";
 
 /** Named here rather than imported, so the published address stays pinned. */
@@ -355,21 +356,6 @@ vi.mock("child_process", () => {
   };
 });
 
-function okouToken(capabilities: readonly string[]): string {
-  const payload = Buffer.from(
-    JSON.stringify({
-      userId: "u",
-      runId: "r",
-      orgId: "o",
-      scope: "okou",
-      capabilities,
-      iat: 0,
-      exp: 0,
-    }),
-  ).toString("base64url");
-  return `vm0_sandbox_header.${payload}.signature`;
-}
-
 const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
 function stderr(): string {
@@ -399,7 +385,7 @@ describe("okou presentation convert", () => {
     deckPath = join(workDir, "deck.html");
     outPath = join(workDir, "out.pptx");
     writeFileSync(deckPath, "<html></html>");
-    vi.stubEnv("OKOU_TOKEN", okouToken(["presentation-convert:write"]));
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     vi.stubEnv("XDG_CACHE_HOME", cacheHome);
     vi.spyOn(console, "log").mockImplementation(() => {});
     errorSpy.mockClear();
@@ -427,12 +413,6 @@ describe("okou presentation convert", () => {
     rmSync(cacheHome, { force: true, recursive: true });
     vi.unstubAllEnvs();
     errorSpy.mockClear();
-  });
-
-  it("refuses a run whose token lacks the conversion capability", async () => {
-    vi.stubEnv("OKOU_TOKEN", okouToken(["artifact:read"]));
-    await expect(convert([])).rejects.toThrow(/process\.exit/u);
-    expect(stderr()).toContain("not enabled for this Run");
   });
 
   it("rejects a slide width that is not a positive number", async () => {

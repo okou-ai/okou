@@ -19,18 +19,13 @@
     <string name="chat_muted">ミュート中</string>
     <string name="chat_project_empty">チャットはまだありません</string>
     <string name="chat_empty">チャットはここに表示されます。</string>
-    <string name="chat_empty_inbox">受信トレイは空です</string>
     <string name="chat_empty_unread">未読のチャットはありません</string>
     <string name="chat_empty_archived">アーカイブ済みのチャットはありません</string>
     <string name="chat_empty_muted">ミュート済みのチャットはありません</string>
-    <string name="chat_show_all">すべてのチャットを表示</string>
-    <string name="chat_show_archived">アーカイブ済みのチャットを表示</string>
-    <string name="chat_first_load_failed">チャットを読み込めませんでした。もう一度更新してください。</string>
-    <string name="chat_sync_failed">チャットを更新できません</string>
-    <string name="chat_new_message">新規メッセージ</string>
     <string name="chat_pinned">ピン留め済み</string>
     <string name="chat_active">アクティブ</string>
     <string name="chat_actions">チャットの操作</string>
+    <string name="chat_manage">チャットを管理</string>
     <string name="chat_mark_read">既読にする</string>
     <string name="chat_mark_unread">未読にする</string>
     <string name="chat_read_action_pending">既読状態を更新しています…</string>
@@ -80,9 +75,6 @@
     <string name="chat_project_rename_pending">プロジェクト名を変更中…</string>
     <string name="chat_move_project">プロジェクトに移動</string>
     <string name="chat_project_outside">プロジェクト外</string>
-    <string name="chat_project_remove">プロジェクトから外す</string>
-    <string name="chat_project_search">プロジェクトを検索</string>
-    <string name="chat_project_search_empty">プロジェクトが見つかりません</string>
     <string name="chat_project_archive">プロジェクトをアーカイブ</string>
     <string name="chat_project_restore">プロジェクトを復元</string>
     <string name="chat_project_move_up">上に移動</string>
@@ -94,7 +86,6 @@
     <string name="chat_project_delete_rejected">プロジェクトを削除できませんでした。</string>
     <string name="chat_row_action_rejected_named">「%1$s」を完了できませんでした。</string>
     <string name="chat_row_action_offline_named">「%1$s」を完了できませんでした。接続を確認してから、もう一度お試しください。</string>
-    <string name="chat_rename_required">名前を入力してください。</string>
     <string name="inline_image_no_thumbnail">サムネイルを表示できません</string>
     <string name="inline_image_view_original">元の画像を表示</string>
     <string name="inline_image_open_link">リンクを開く</string>
@@ -103,6 +94,15 @@
     <string name="workflow_creation_prompt">非公開のワークフローを作るのを手伝ってください。まず okou workflow guide で手順を確認し、繰り返したいタスクを尋ねてください。保存前に手順を提示して確認を求めてください。自動化は私が依頼した場合にだけ作成してください。</string>
     <string name="workflow_draft_unavailable">新しいチャットの下書きを開けませんでした。既存の下書きは保持されています。</string>
     <string name="workflow_history_scheduled">スケジュール実行</string>
+    <string name="chat_empty_inbox">受信トレイは空です</string>
+    <string name="chat_show_all">すべてのチャットを表示</string>
+    <string name="chat_show_archived">アーカイブ済みのチャットを表示</string>
+    <string name="chat_first_load_failed">チャットを読み込めませんでした。もう一度更新してください。</string>
+    <string name="chat_sync_failed">チャットを更新できません</string>
+    <string name="chat_new_message">新規メッセージ</string>
+    <string name="chat_project_remove">プロジェクトから外す</string>
+    <string name="chat_project_search">プロジェクトを検索</string>
+    <string name="chat_project_search_empty">プロジェクトが見つかりません</string>
     <string name="chat_options_open">添付ファイルとツールを追加</string>
     <string name="chat_options_clear_draft">下書きを消去</string>
 </resources>

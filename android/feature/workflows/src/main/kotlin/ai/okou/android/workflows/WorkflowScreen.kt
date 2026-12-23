@@ -49,6 +49,7 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.WorkflowConnectorVisit
@@ -80,6 +81,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -122,6 +124,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private const val SECTION_EDITOR_FOCUS = "section"
 private const val RULE_EDITOR_FOCUS_PREFIX = "rule:"
@@ -147,10 +150,7 @@ fun WorkflowScopeFilterButton(
         enabled = enabled,
     ) { close ->
         WorkflowScope.entries.map { option ->
-            WorkspaceMenuItem(
-                stringResource(option.label),
-                selected = scope == option,
-            ) {
+            WorkspaceMenuItem(stringResource(option.label), selected = scope == option) {
                 onScope(option)
                 close()
             }
@@ -185,18 +185,27 @@ fun WorkflowDetailHost(
     startupRecovery: (@Composable () -> Unit)? = null,
     pendingDiscardAction: (() -> Unit)? = null,
     onClearPendingDiscard: () -> Unit = {},
+    onDeleted: (String) -> Unit = {},
     handleSystemBack: Boolean = true,
     handleRootBack: Boolean = handleSystemBack,
 ) {
     val interactive = LocalDestinationInteractive.current
     val rawState = state ?: remember { WorkflowState() }
+    val deletedId = rawState.deletedId?.takeIf { it == workflowId }
     val state =
         retainLivePageContent(
-            interactive ||
-                rawState.detail?.id == workflowId ||
-                rawState.detailFailure == WorkflowReadFailure.Unavailable,
+            deletedId == null &&
+                (interactive ||
+                    rawState.detail?.id == workflowId ||
+                    rawState.detailFailure == WorkflowReadFailure.Unavailable),
             rawState,
         )
+    LaunchedWhenInteractive(deletedId, rawState.writing) {
+        if (deletedId != null && !rawState.writing) {
+            onDeleted(deletedId)
+            onBack()
+        }
+    }
     val editing = state.editing
     val detail = state.detail?.takeIf { it.id == workflowId }
     val waitingForDetail = detail == null || model == null
@@ -238,9 +247,7 @@ fun WorkflowDetailHost(
         key(workflowId) {
             detailReadAnnouncements.RetireOnExit(detailNotices.map { it.order })
             if (connectionReadApplies) {
-                detailReadAnnouncements.RetireOnExit(
-                    listOfNotNull(connectionNotice?.order),
-                )
+                detailReadAnnouncements.RetireOnExit(listOfNotNull(connectionNotice?.order))
             }
         }
         val notices =
@@ -268,7 +275,7 @@ fun WorkflowDetailHost(
     fun exitEditor() {
         val current = model?.state?.value ?: return
         if (handoffPending || current.writing || current.editing !== editing) return
-        if (editing?.draft?.changed == true) discard = true else model.edit(null)
+        if (current.hasUnsavedEdits) discard = true else model.edit(null)
     }
     fun back() {
         when {
@@ -281,7 +288,7 @@ fun WorkflowDetailHost(
         handleSystemBack &&
             editing != null &&
             !waitingForDetail &&
-            !editing.draft.changed &&
+            !state.hasUnsavedEdits &&
             !state.writing &&
             !handoffPending
     LiveDestinationBackHandler(
@@ -326,7 +333,6 @@ fun WorkflowDetailHost(
             )
         }
     }
-
     val activeEditor = editing.takeUnless { waitingForDetail }
     val activeEditorKey = activeEditor?.draft?.pageKey
     val backStack =
@@ -335,7 +341,6 @@ fun WorkflowDetailHost(
         } else {
             listOf(WorkflowPage(workflowId, null))
         }
-
     OkouNavDisplay(
         backStack = backStack,
         modifier = modifier.fillMaxSize(),
@@ -354,7 +359,9 @@ fun WorkflowDetailHost(
             if (!wide || editor != null) {
                 WorkspaceDetailTopBar(
                     title =
-                        if (editor != null) stringResource(UiR.string.okou_action_edit)
+                        if (editor != null && state.viewingFile)
+                            stringResource(R.string.workflow_files)
+                        else if (editor != null) stringResource(UiR.string.okou_action_edit)
                         else stringResource(R.string.workspace_workflows),
                     onBack = ::back,
                     backEnabled = !state.writing,
@@ -390,6 +397,7 @@ fun WorkflowDetailHost(
                     )
                 else ->
                     WorkflowDetailPane(
+                        model = model,
                         detail = detail,
                         state = state,
                         tab = tab,
@@ -429,9 +437,7 @@ fun WorkflowDetailHost(
                         handoffPending = handoffPending,
                         actionsEnabled = actionsEnabled,
                         useError = useError,
-                        onUse = { focused ->
-                            onUse(WorkflowUseTarget(detail.id, detail.name), focused)
-                        },
+                        onUse = onUse,
                         restoreUseFocus =
                             !handoffPending && draftFocusAction == WorkflowDraftAction.Use,
                         keepUseFocus =
@@ -448,10 +454,10 @@ private data class WorkflowPage(val workflowId: String?, val editorPageKey: Stri
 private val WorkflowEdit.pageKey: String
     get() =
         when (this) {
+            is WorkflowEdit.File -> "file"
             is WorkflowEdit.Instructions -> "instructions"
             is WorkflowEdit.Rule -> id?.let { "rule:$it" } ?: "rule-new"
         }
-
 private val WorkflowEdit.focusKey: String
     get() = (this as? WorkflowEdit.Rule)?.id?.let(::ruleEditorFocusKey) ?: SECTION_EDITOR_FOCUS
 
@@ -483,8 +489,7 @@ private fun WorkflowCatalogHeaderRow(
         )
     Row(
         Modifier.fillMaxWidth()
-            .heightIn(min = 48.dp)
-            // The text button's own 12dp completes the page's 16dp edge.
+            .heightIn(min = 48.dp) // The text button's own 12dp completes the page's 16dp edge.
             .padding(start = OkouSpace.lg, end = OkouSpace.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -657,10 +662,7 @@ fun WorkflowCatalogBody(
     LaunchedWhenInteractive(restoreCreateFocus, hideCatalogHeader, canNavigate) {
         if (!restoreCreateFocus) return@LaunchedWhenInteractive
         if (hideCatalogHeader) {
-            if (
-                canNavigate &&
-                    (inputMode.inputMode != InputMode.Keyboard || fallbackFocus.requestFocus())
-            ) {
+            if (canNavigate && fallbackFocus.restoreFocusIfKeyboard(inputMode)) {
                 onCreateFocusRestored()
             }
         } else {
@@ -817,11 +819,7 @@ fun WorkflowCatalogBody(
                                 item(key = DIRECTORY_READ_FEEDBACK) {
                                     WorkflowNotice(
                                         accessFeedback,
-                                        PaddingValues(
-                                            start = 16.dp,
-                                            end = 16.dp,
-                                            bottom = 12.dp,
-                                        ),
+                                        PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
                                     )
                                 }
                             }
@@ -837,7 +835,7 @@ fun WorkflowCatalogBody(
                                         onClearQuery,
                                         { next ->
                                             onScope(next)
-                                            filterFocus.requestFocus()
+                                            filterFocus.restoreFocusIfKeyboard(inputMode)
                                         },
                                         enabled = inputEnabled,
                                         viewportHeight = viewport,
@@ -1042,10 +1040,7 @@ private fun WorkflowRow(
                         okouColors.success,
                     )
                 !rules.isNullOrEmpty() ->
-                    WorkflowStatus(
-                        stringResource(R.string.workflow_paused),
-                        okouColors.quietMark,
-                    )
+                    WorkflowStatus(stringResource(R.string.workflow_paused), okouColors.quietMark)
             }
         }
     }
@@ -1063,6 +1058,7 @@ private fun workflowDetailPadding(wide: Boolean): PaddingValues {
 
 @Composable
 private fun WorkflowDetailPane(
+    model: WorkflowModel,
     detail: WorkflowDetail,
     state: WorkflowState,
     tab: WorkflowTab,
@@ -1082,11 +1078,13 @@ private fun WorkflowDetailPane(
     handoffPending: Boolean,
     actionsEnabled: Boolean,
     useError: Int?,
-    onUse: (Boolean) -> Unit,
+    onUse: (WorkflowUseTarget, Boolean) -> Unit,
     restoreUseFocus: Boolean,
     keepUseFocus: Boolean,
     onUseFocusRestored: () -> Unit,
 ) {
+    val directory = key(model) { model.repository.state.collectAsStateWithLifecycle().value }
+    val command = remember(directory, detail) { directory.commandFor(detail) }
     val listPadding = workflowDetailPadding(wide)
     val bodyFade = Modifier.contentFade(tab)
     val minimumBodyHeight = 48.dp + listPadding.calculateBottomPadding()
@@ -1116,8 +1114,9 @@ private fun WorkflowDetailPane(
         editorReturnFocus == SECTION_EDITOR_FOCUS ||
             (tab == WorkflowTab.Automations &&
                 targetRuleId != null &&
-                targetRuleIndex < 0 &&
-                // A newly bound rule can be missing from the cached workflow until refresh.
+                targetRuleIndex <
+                    0 && // A newly bound rule can be missing from the cached workflow until
+                // refresh.
                 state.detailReadStart == null &&
                 detail.canAddAutomation)
     LaunchedWhenInteractive(
@@ -1184,16 +1183,16 @@ private fun WorkflowDetailPane(
                 state = position,
                 contentPadding = listPadding,
             ) {
-                item(key = "header") { WorkflowDetailHeader(detail) }
+                item(key = "header") { WorkflowDetailHeader(detail, model, state, editEnabled) }
                 // Keep an action clear of the tabs even when the detail viewport is short.
                 if (pinTabs) stickyHeader(key = "tabs") { tabs() }
                 else item(key = "tabs") { tabs() }
                 when (tab) {
-                    WorkflowTab.Instructions ->
+                    WorkflowTab.Instructions -> {
                         item(key = "workflow_instructions_section") {
                             Column(bodyFade) {
                                 WorkflowSectionHeader(R.string.workflow_instructions_heading) {
-                                    if (detail.canManage) {
+                                    if (state.contentEditable) {
                                         WorkflowEditorAction(
                                             R.string.workflow_edit_instructions,
                                             enabled = editEnabled,
@@ -1211,6 +1210,35 @@ private fun WorkflowDetailPane(
                                 )
                             }
                         }
+                        val complete = detail.completeFiles() != null
+                        if (state.contentEditable || !detail.files.isNullOrEmpty()) {
+                            item(key = "workflow_files_heading") {
+                                Column(bodyFade.padding(top = 20.dp)) {
+                                    WorkflowSectionHeader(R.string.workflow_files) {
+                                        if (state.contentEditable)
+                                            WorkflowUpload(
+                                                detail,
+                                                model,
+                                                enabled = editEnabled && complete,
+                                            )
+                                    }
+                                    if (!complete && state.detailReadStart == null)
+                                        WorkflowNotice(R.string.workflow_files_missing)
+                                }
+                            }
+                            items(detail.files.orEmpty(), key = { "file:" + it.path }) { file ->
+                                Box(bodyFade) {
+                                    WorkflowFileRow(
+                                        model,
+                                        state,
+                                        detail,
+                                        file.path,
+                                        editEnabled && complete,
+                                    )
+                                }
+                            }
+                        }
+                    }
                     WorkflowTab.Automations -> {
                         item(key = "workflow_trigger_rules_heading") {
                             Column(bodyFade) {
@@ -1225,7 +1253,7 @@ private fun WorkflowDetailPane(
                                             onEdit(
                                                 WorkflowEdit.Rule(
                                                     null,
-                                                    RuleFields(timezone = timezone),
+                                                    RuleFields(ScheduleFields(timezone)),
                                                 ),
                                                 focused,
                                             )
@@ -1246,17 +1274,13 @@ private fun WorkflowDetailPane(
                         if (detail.automations.isEmpty())
                             item(key = "workflow_no_rules") {
                                 Box(bodyFade) {
-                                    WorkflowSecondary(
-                                        stringResource(R.string.workflow_no_rules),
-                                    )
+                                    WorkflowSecondary(stringResource(R.string.workflow_no_rules))
                                 }
                             }
                         itemsIndexed(detail.automations, key = { _, rule -> rule.id }) { index, rule
                             ->
                             // One card for all of them, each still its own list item.
-                            Column(
-                                bodyFade.okouSurfaceCardSlice(index, detail.automations.size),
-                            ) {
+                            Column(bodyFade.okouSurfaceCardSlice(index, detail.automations.size)) {
                                 if (index > 0)
                                     OkouInsetDivider(startInset = OkouListDefaults.DividerInset)
                                 Box(Modifier.padding(horizontal = OkouListDefaults.RowEdge)) {
@@ -1271,6 +1295,7 @@ private fun WorkflowDetailPane(
                                             ruleRevealed && targetRuleId == rule.id,
                                         onEditorFocusRestored = onEditorFocusRestored,
                                         onToggle = onToggle,
+                                        onDelete = { model.deleteAutomation(detail.id, rule.id) },
                                         onViewConnection = onViewConnection,
                                         restoreConnectionFocus =
                                             connectionReturn?.ruleId == rule.id,
@@ -1288,12 +1313,19 @@ private fun WorkflowDetailPane(
             wide = wide,
             enabled =
                 actionsEnabled &&
-                    detail.shadowedBy == null &&
+                    command != null &&
                     (!handoffPending || keepUseFocus) &&
                     !state.writing,
             pending = keepUseFocus,
-            notice = if (detail.shadowedBy != null) R.string.workflow_shadowed else useError,
-            onUse = onUse,
+            notice =
+                when {
+                    command != null -> useError
+                    detail.shadowedBy != null -> R.string.workflow_shadowed
+                    else -> R.string.workflow_command_unavailable
+                },
+            onUse = { focused ->
+                command?.let(model::useTarget)?.let { onUse(it, focused) }
+            },
             restoreFocus = restoreUseFocus,
             onFocusRestored = onUseFocusRestored,
         )
@@ -1349,10 +1381,7 @@ private fun WorkflowUseBar(
 ) {
     Column(
         Modifier.fillMaxWidth()
-            .padding(
-                horizontal = workspaceDetailHorizontalInset(wide),
-                vertical = OkouSpace.sm,
-            ),
+            .padding(horizontal = workspaceDetailHorizontalInset(wide), vertical = OkouSpace.sm),
         horizontalAlignment = Alignment.End,
     ) {
         if (notice != null) WorkflowNotice(notice, PaddingValues(bottom = 8.dp))
@@ -1368,25 +1397,35 @@ private fun WorkflowUseBar(
 }
 
 @Composable
-private fun WorkflowDetailHeader(detail: WorkflowDetail) {
+private fun WorkflowDetailHeader(
+    detail: WorkflowDetail,
+    model: WorkflowModel,
+    state: WorkflowState,
+    enabled: Boolean,
+) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.padding(bottom = OkouSpace.xl)) {
-        // The page's subject, as iOS titles a detail (Title 3, semibold).
-        Text(
-            workflowDisplayTitle(detail.name, detail.displayName),
-            Modifier.semantics { heading() }.testTag("workflow_detail_title"),
-            style = workflowDetailTitleStyle(),
-        )
-        detail.description
-            ?.takeIf { it.isNotBlank() }
-            ?.let {
+        Row(Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                // The page's subject, as iOS titles a detail (Title 3, semibold).
                 Text(
-                    it,
-                    Modifier.padding(top = OkouSpace.sm),
-                    color = colors.onSurfaceVariant,
-                    style = workflowBodyStyle(),
+                    workflowDisplayTitle(detail.name, detail.displayName),
+                    Modifier.semantics { heading() }.testTag("workflow_detail_title"),
+                    style = workflowDetailTitleStyle(),
                 )
+                detail.description
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let {
+                        Text(
+                            it,
+                            Modifier.padding(top = OkouSpace.sm),
+                            color = colors.onSurfaceVariant,
+                            style = workflowBodyStyle(),
+                        )
+                    }
             }
+            if (detail.canManage) WorkflowOwnerActions(model, state, detail, enabled)
+        }
         FlowRow(
             Modifier.padding(top = OkouSpace.md),
             horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
@@ -1407,6 +1446,7 @@ private fun WorkflowDetailHeader(detail: WorkflowDetail) {
                         detail.visibility == WorkflowDetailVisibility.PRIVATE ->
                             UiR.string.okou_access_only_me
                         detail.canManage -> R.string.workflow_shared_manageable
+                        state.contentEditable -> R.string.workflow_shared_editable
                         else -> R.string.workflow_shared_usable
                     },
                 ),
@@ -1452,11 +1492,7 @@ internal fun rememberWorkflowReturnFocus(
     val input = LocalInputModeManager.current
     val focus = remember(input) { WorkflowActionFocus(input) }
     LaunchedWhenInteractive(restoreFocus, enabled) {
-        if (
-            restoreFocus &&
-                enabled &&
-                (input.inputMode != InputMode.Keyboard || focus.requester.requestFocus())
-        ) {
+        if (restoreFocus && enabled && focus.requester.restoreFocusIfKeyboard(input)) {
             onFocusRestored()
         }
     }
@@ -1573,11 +1609,7 @@ internal fun WorkflowStatus(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(OkouSpace.six).background(color, CircleShape))
-        Text(
-            label,
-            style = MaterialTheme.typography.bodySmall,
-            color = textColor,
-        )
+        Text(label, style = MaterialTheme.typography.bodySmall, color = textColor)
     }
 }
 

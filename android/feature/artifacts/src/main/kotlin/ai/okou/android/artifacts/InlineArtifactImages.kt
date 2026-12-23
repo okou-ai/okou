@@ -27,7 +27,12 @@ fun inlineImageSource(destination: String): String? =
                 ?.let { externalMediaPreviewId(it.url) }
     }
 
-data class InlineImageRequest(val threadId: String, val source: String, val width: Int)
+data class InlineImageRequest(
+    val threadId: String,
+    val source: String,
+    val width: Int,
+    val height: Int? = null,
+)
 
 data class InlineImageGrant(
     val previewId: String,
@@ -170,6 +175,7 @@ class InlineArtifactImages(
                                 service.readInlineImage(
                                     request.source,
                                     request.width,
+                                    height = request.height,
                                     onAuthorized = { authorized ->
                                         current?.ensureActive()
                                         grant = authorized

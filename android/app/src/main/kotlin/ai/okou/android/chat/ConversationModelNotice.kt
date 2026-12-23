@@ -7,7 +7,6 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.settings.DefaultModelOptions
-import ai.okou.android.settings.isAutoDefaultModel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth

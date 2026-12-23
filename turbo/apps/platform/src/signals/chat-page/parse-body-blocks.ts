@@ -1,3 +1,5 @@
+import { gmailTriggerLink } from "@okouai/api-contracts/validators/gmail-trigger";
+import { gmailAttachmentRequest } from "@okouai/api-contracts/validators/gmail-attachments";
 import { classifyMessageArtifact as classifyChatAttachment } from "@okouai/api-contracts/validators/message-artifact";
 import { isClosedFence } from "../../lib/markdown/pipeline.ts";
 import { Lexer, Marked, type Token, type Tokens } from "marked";
@@ -143,11 +145,12 @@ export type CardDescriptorBlock =
       descriptor: PlanUpgradeDescriptor;
     }
   | {
+      type: "gmail-trigger";
+      descriptor: import("./gmail-trigger.ts").GmailTriggerDescriptor;
+    }
+  | {
       type: "gmail-attachment";
-      descriptor: {
-        originalUrl: string;
-        input$: NonNullable<ChatActionContext["gmailFileInput$"]>;
-      };
+      descriptor: import("./gmail-attachment.ts").GmailAttachmentDescriptor;
     }
   | {
       type: "mail-draft";
@@ -584,6 +587,38 @@ function actionCard<Kind extends string, Descriptor>(
     : null;
 }
 
+function gmailActionCard(
+  link: TrustedPlatformLink,
+  context: ChatActionContext | undefined,
+): CardDescriptorBlock | null {
+  if (!context?.gmailActionsEnabled || !context.eventId) {
+    return null;
+  }
+  const sourceUrl = gmailTriggerLink(link.value, context.threadId);
+  if (sourceUrl) {
+    return {
+      type: "gmail-trigger",
+      descriptor: {
+        originalUrl: sourceUrl,
+        threadId: context.threadId,
+        sourceEventId: context.eventId,
+      },
+    };
+  }
+  const request = gmailAttachmentRequest(link.value, context.threadId);
+  if (!request) {
+    return null;
+  }
+  return {
+    type: "gmail-attachment",
+    descriptor: {
+      ...request,
+      threadId: context.threadId,
+      sourceEventId: context.eventId,
+    },
+  };
+}
+
 function platformCard(
   link: TrustedPlatformLink,
   context: ChatActionContext | undefined,
@@ -615,16 +650,9 @@ function platformCard(
   if (action) {
     return action;
   }
-  if (
-    context?.gmailFileInput$ &&
-    link.url.pathname === `/chats/${context.threadId}` &&
-    link.url.hash === "#gmail-attachment" &&
-    !link.url.search
-  ) {
-    return {
-      type: "gmail-attachment",
-      descriptor: { originalUrl: link.value, input$: context.gmailFileInput$ },
-    };
+  const gmail = gmailActionCard(link, context);
+  if (gmail) {
+    return gmail;
   }
   const authorization = parseBrowserAuthorizationUrl(link);
   if (authorization) {

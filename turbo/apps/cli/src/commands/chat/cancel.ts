@@ -73,7 +73,7 @@ Examples:
 
 Notes:
   - --run-id and --event-id are mutually exclusive
-  - Authenticates via OKOU_TOKEN (requires chat-thread:read and chat-event:write capabilities)`,
+  - Authenticates via OKOU_TOKEN`,
   )
   .action(
     withErrorHandler(async (options: CancelOptions) => {

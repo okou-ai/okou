@@ -144,6 +144,17 @@ impl Hold {
             })
             .await;
     }
+
+    pub async fn reply_and_close(self, provider: &Provider, mut reply: Value) {
+        provider
+            .edit(move |browser| {
+                let command = browser.holds.remove(&self.id).unwrap().command.unwrap();
+                reply["id"] = command.id.into();
+                browser.send(reply, command.session_id);
+                browser.close(1011);
+            })
+            .await;
+    }
 }
 
 struct Held {

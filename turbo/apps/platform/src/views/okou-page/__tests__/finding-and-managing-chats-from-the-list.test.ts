@@ -10,10 +10,7 @@ import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
-import {
-  installContinuityWorkspace,
-  textContinuityDraft,
-} from "./chat-continuity-test-helpers.ts";
+import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import {
   threadLinkByTitle,
@@ -33,14 +30,14 @@ const catalog = [
 ] as const;
 async function conversations(selected?: number, split = false) {
   const threads = catalog.map((title, i) => {
-    return chatListThread(i + 1, title, { archived: i >= 6 });
+    return chatListThread(i + 1, title, {
+      archived: i >= 6,
+      hasDraft: title === "Draft brief",
+    });
   });
   const { pageOptions } = installContinuityWorkspace(context, {
     caseId: 817,
     threads,
-    drafts: new Map([
-      [threads[3]!.id, textContinuityDraft("Unsent paragraph")],
-    ]),
   });
   context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
     return respond(200, {

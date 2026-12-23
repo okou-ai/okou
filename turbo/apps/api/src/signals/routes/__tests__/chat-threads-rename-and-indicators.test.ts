@@ -22,7 +22,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadGetRoutes } from "../chat-threads-get";
@@ -257,7 +256,6 @@ async function cleanupSecondaryRuns(
       }
     }),
   );
-  await flushWaitUntilForTest();
 }
 
 async function prepareLimitedFreeActor(
@@ -392,7 +390,6 @@ describe("chat-thread-indicators", () => {
         enqueueAutoPromptWithHeaders(headers, "First unread thread"),
         enqueueAutoPromptWithHeaders(headers, "Second unread thread"),
       ]);
-      await flushWaitUntilForTest();
 
       const [firstEventsBefore, secondEventsBefore] = await Promise.all([
         readThreadEventsWithHeaders(headers, firstSent.threadId),
@@ -424,7 +421,6 @@ describe("chat-thread-indicators", () => {
           secondExecution.sandboxToken,
         ),
       ]);
-      await flushWaitUntilForTest();
 
       const [firstEventsAfter, secondEventsAfter] = await Promise.all([
         readThreadEventsWithHeaders(headers, firstSent.threadId),
@@ -554,7 +550,6 @@ describe("chat-thread-indicators", () => {
             "Peer unread thread",
           ),
         ]);
-        await flushWaitUntilForTest();
 
         const [ownerEventsBefore, peerEventsBefore] = await Promise.all([
           readThreadEventsWithHeaders(
@@ -603,7 +598,6 @@ describe("chat-thread-indicators", () => {
             peerEntry.completed = true;
           }),
         ]);
-        await flushWaitUntilForTest();
 
         const [ownerEventsAfter, peerIndicators, scopedIndicators] =
           await Promise.all([
@@ -691,7 +685,6 @@ describe("chat-thread-indicators", () => {
             "Other workspace unread thread",
           ),
         ]);
-        await flushWaitUntilForTest();
 
         const [ownerEventsBefore, otherOrgEventsBefore] = await Promise.all([
           readThreadEventsWithHeaders(
@@ -740,7 +733,6 @@ describe("chat-thread-indicators", () => {
             otherOrgEntry.completed = true;
           }),
         ]);
-        await flushWaitUntilForTest();
 
         const [ownerEventsAfter, otherOrgIndicators, scopedIndicators] =
           await Promise.all([
@@ -797,7 +789,6 @@ describe("chat-thread-indicators", () => {
         enqueueAutoPromptWithHeaders(headers, "Cancelled unread thread"),
         enqueueAutoPromptWithHeaders(headers, "Cancelled read thread"),
       ]);
-      await flushWaitUntilForTest();
 
       const [unreadEventsBefore, readEventsBefore] = await Promise.all([
         readThreadEventsWithHeaders(headers, unreadSent.threadId),
@@ -831,7 +822,6 @@ describe("chat-thread-indicators", () => {
           [200],
         ),
       ]);
-      await flushWaitUntilForTest();
 
       const markedRead = await accept(
         chatThreadMarkReadClient.markRead({
@@ -909,7 +899,7 @@ describe("chat-thread-indicators", () => {
 
 describe("chat-threads-rename", () => {
   it(
-    "chat-threads-rename-001 renames a thread with an Okou run token carrying chat-thread:write",
+    "chat-threads-rename-001 renames a thread with an Okou run token",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner } = await prepareLimitedFreeActor();
@@ -925,7 +915,6 @@ describe("chat-threads-rename", () => {
         ),
         enqueueAutoPromptWithHeaders(headers, "Issue workspace run token"),
       ]);
-      await flushWaitUntilForTest();
 
       const runEvents = await readThreadEventsWithHeaders(
         headers,
@@ -1007,7 +996,6 @@ describe("chat-threads-rename", () => {
           "Issue other org run token",
         ),
       ]);
-      await flushWaitUntilForTest();
 
       const otherOrgEvents = await readThreadEventsWithHeaders(
         actorSessionHeaders(otherOrgActor),

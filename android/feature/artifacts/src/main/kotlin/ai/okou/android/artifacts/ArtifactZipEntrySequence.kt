@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberPreparationSkeleton
@@ -456,7 +457,10 @@ private fun ZipEntryReadingPage(
                 )
             ZipEntryPrepared.Encrypted ->
                 Box(surface) {
-                    PreviewStatus(R.string.artifact_zip_entry_encrypted, icon = R.drawable.ic_lock)
+                    PreviewStatus(
+                        R.string.artifact_zip_entry_encrypted,
+                        icon = UiR.drawable.okou_ic_lock,
+                    )
                 }
             ZipEntryPrepared.Unsupported ->
                 Box(surface) {

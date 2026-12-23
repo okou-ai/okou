@@ -15,7 +15,6 @@ final class ConversationHistoryFixture: Sendable {
 
   convenience init(
     count: Int = 100, issuer: AuthenticationHTTPFixture? = nil,
-    beforeRequest: (@Sendable () throws -> Void)? = nil,
     snapshot: ChatHTTPFixture.Handler? = nil,
     threadSnapshot: ChatHTTPFixture.Handler? = nil,
     beforeEventRows: (@Sendable (URLRequest) async throws -> Void)? = nil,
@@ -23,7 +22,7 @@ final class ConversationHistoryFixture: Sendable {
     additional: ChatHTTPFixture.Handler? = nil
   ) {
     self.init(
-      rows: (0..<count).map { Self.row($0 + 1) }, issuer: issuer, beforeRequest: beforeRequest,
+      rows: (0..<count).map { Self.row($0 + 1) }, issuer: issuer,
       snapshot: snapshot,
       threadSnapshot: threadSnapshot,
       beforeEventRows: beforeEventRows, eventRowsStatus: eventRowsStatus,
@@ -32,7 +31,6 @@ final class ConversationHistoryFixture: Sendable {
 
   init(
     rows initial: [String], issuer: AuthenticationHTTPFixture? = nil,
-    beforeRequest: (@Sendable () throws -> Void)? = nil,
     snapshot: ChatHTTPFixture.Handler? = nil, send: ChatHTTPFixture.Handler? = nil,
     threadSnapshot: ChatHTTPFixture.Handler? = nil,
     beforeEventRows: (@Sendable (URLRequest) async throws -> Void)? = nil,
@@ -65,7 +63,6 @@ final class ConversationHistoryFixture: Sendable {
           ? try requireChatEventRowsRequest(request, threadID: Self.threadID) { sequence in
             try rows.values.withLock { try Self.rowID(at: sequence, in: $0) }
           } : nil
-        try beforeRequest?()
         if requestPath == path + "/usage" {
           _ = try runUsageRequestIDs(request, threadID: Self.threadID)
           return ChatHTTPResponse(body: #"{"runs":[]}"#)
@@ -92,7 +89,7 @@ final class ConversationHistoryFixture: Sendable {
           if let send { return try await send(request) }
           try requireChatEventTarget(request, threadID: Self.threadID)
           return ChatHTTPResponse(
-            status: 503, body: "{\"error\":{\"message\":\"Delivery unavailable\"}}")
+            status: 503, errorCode: "EVENT_DELIVERY_UNAVAILABLE", message: "Delivery unavailable")
         default:
           return try await Self.fallbackResponse(
             request, path: path, followup: followup, additional: additional)
@@ -130,8 +127,6 @@ final class ConversationHistoryFixture: Sendable {
         {"id":"60000000-0000-4000-8000-000000000090","seqId":1,"kind":"created","chatThreadId":"\(Self.threadID)","title":"History","createdAt":"2026-10-20T00:00:00Z"}
         """
       return ChatHTTPResponse(body: "{\"events\":[\(since == 0 ? event : "")],\"hasMore\":false}")
-    case "/api/ios-notifications/prefetch":
-      return ChatHTTPResponse(body: #"{"success":true}"#)
     case path + "/activity-summary":
       let body = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
       let data = try JSONSerialization.data(withJSONObject: [
@@ -144,10 +139,7 @@ final class ConversationHistoryFixture: Sendable {
       return ChatHTTPResponse(
         body: #"{"connections":[],"nextCursor":null,"defaultConnection":null}"#)
     case path + "/metadata":
-      return ChatHTTPResponse(
-        body:
-          "{\"id\":\"\(Self.threadID)\",\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"
-      )
+      return ChatHTTPResponse.threadMetadata(id: Self.threadID)
     default: return nil
     }
   }
@@ -157,7 +149,6 @@ final class ConversationHistoryFixture: Sendable {
       "/api/indicators": "GET",
       "/api/chat-threads/snapshot": "GET",
       "/api/chat-threads/events": "GET",
-      "/api/ios-notifications/prefetch": "POST",
       path + "/activity-summary": "POST",
       path + "/followup": "POST",
       "/api/connector-catalog/slack": "GET",
@@ -177,8 +168,7 @@ final class ConversationHistoryFixture: Sendable {
     rows: HistoryRows, page: (after: Int, limit: Int), status: Int
   ) throws -> ChatHTTPResponse {
     if status != 200 {
-      return ChatHTTPResponse(
-        status: status, body: #"{"error":{"message":"History unavailable"}}"#)
+      return try ChatHTTPResponse.accessFailure(status, message: "History unavailable")
     }
     return try rows.values.withLock { values in
       let last = min(values.count, page.after + page.limit)
@@ -197,9 +187,9 @@ final class ConversationHistoryFixture: Sendable {
   }
 
   static func threadSnapshotResponse() -> ChatHTTPResponse {
-    ChatHTTPResponse(
-      body: """
-        {"chatThreads":[{"id":"\(threadID)","title":"History","createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z"}],"latestEventId":null,"latestSeqId":null}
+    ChatHTTPResponse.threadSnapshot(
+      archive: """
+        {"chatThreads":[{"id":"\(threadID)","title":"History","createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z","pinnedAt":null,"renamedAt":null,"archived":false}]}
         """)
   }
 

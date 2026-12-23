@@ -2,15 +2,8 @@ import { Buffer } from "node:buffer";
 import { resolve4, resolve6 } from "node:dns/promises";
 import type { IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
-import type { Readable } from "node:stream";
-import {
-  brotliDecompress,
-  createBrotliDecompress,
-  createGunzip,
-  createInflate,
-  gunzip,
-  inflate,
-} from "node:zlib";
+import { addAbortSignal, type Readable } from "node:stream";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
 import type { FetchLike } from "@modelcontextprotocol/client";
 import { validateBaseUrlHostPolicy } from "@okouai/connectors/firewall-types";
@@ -316,19 +309,11 @@ function isEventStreamResponse(status: number, headers: Headers): boolean {
   return mediaType === "text/event-stream";
 }
 
-function decodeBufferedBody(
-  wireBody: Buffer,
-  encoding: CompressedContentEncoding,
-  onDone: (error: Error | null, decoded?: Buffer) => void,
-): void {
-  const options = { maxOutputLength: MCP_OAUTH_MAX_RESPONSE_BYTES };
+function createResponseDecoder(encoding: CompressedContentEncoding) {
   if (encoding === "gzip") {
-    gunzip(wireBody, options, onDone);
-  } else if (encoding === "deflate") {
-    inflate(wireBody, options, onDone);
-  } else {
-    brotliDecompress(wireBody, options, onDone);
+    return createGunzip();
   }
+  return encoding === "deflate" ? createInflate() : createBrotliDecompress();
 }
 
 function createDecodedResponseStream(
@@ -338,12 +323,7 @@ function createDecodedResponseStream(
   if (!isCompressedEncoding(encoding)) {
     return response;
   }
-  const decoder =
-    encoding === "gzip"
-      ? createGunzip()
-      : encoding === "deflate"
-        ? createInflate()
-        : createBrotliDecompress();
+  const decoder = createResponseDecoder(encoding);
   let compressedBytes = 0;
   response.on("data", (chunk: Buffer) => {
     compressedBytes += chunk.byteLength;
@@ -542,38 +522,41 @@ function collectBoundedResponse(
     if (isSettled()) {
       return;
     }
+    const finish = (body: Buffer) => {
+      settleOutcome({
+        ok: true,
+        response: new Response(body, {
+          status,
+          statusText: response.statusMessage,
+          headers,
+        }),
+      });
+    };
     const wireBody = Buffer.concat(chunks);
     if (!compressed || wireBody.byteLength === 0) {
-      settleOutcome({
-        ok: true,
-        response: new Response(wireBody, {
-          status,
-          statusText: response.statusMessage,
-          headers,
-        }),
-      });
+      finish(wireBody);
       return;
     }
-    decodeBufferedBody(wireBody, encoding, (error, decodedBody) => {
-      if (isSettled() || signal.aborted) {
+    // workerd's one-shot maxOutputLength can reject a valid 64 KiB body
+    // during buffer growth. Enforce the limit on actual decoded bytes.
+    const decoder = addAbortSignal(signal, createResponseDecoder(encoding));
+    const decoded: Buffer[] = [];
+    let size = 0;
+    decoder.on("data", (chunk: Buffer) => {
+      size += chunk.byteLength;
+      if (size > MCP_OAUTH_MAX_RESPONSE_BYTES) {
+        decoder.destroy(new Error("MCP OAuth response is too large"));
         return;
       }
-      if (error || decodedBody === undefined) {
-        settleOutcome({
-          ok: false,
-          error: error ?? new Error("MCP OAuth response decompression failed"),
-        });
-        return;
-      }
-      settleOutcome({
-        ok: true,
-        response: new Response(decodedBody, {
-          status,
-          statusText: response.statusMessage,
-          headers,
-        }),
-      });
+      decoded.push(chunk);
     });
+    decoder.on("error", (error) => {
+      settleOutcome({ ok: false, error });
+    });
+    decoder.on("end", () => {
+      finish(Buffer.concat(decoded));
+    });
+    decoder.end(wireBody);
   });
 }
 

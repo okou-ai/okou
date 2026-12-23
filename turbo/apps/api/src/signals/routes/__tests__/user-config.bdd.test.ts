@@ -1,6 +1,5 @@
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
-import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -10,7 +9,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockNow, now } from "../../../lib/time";
-import { server } from "../../../mocks/server";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -49,11 +47,6 @@ async function onboardProAdminWithCodexSubscription(): Promise<void> {
   const admin = bdd.user();
   await bdd.bootstrapLimitedFreeOnboarding(admin);
   await publicPlanLifecycle(context, admin, "pro").update("active");
-  server.use(
-    http.get("https://chatgpt.com/backend-api/wham/usage", () => {
-      return HttpResponse.json({ plan_type: "pro" });
-    }),
-  );
   const providers = setupApp({
     context,
     routes: meModelProvidersUpsertRoutes,

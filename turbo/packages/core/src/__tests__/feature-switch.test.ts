@@ -16,20 +16,29 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.OkouDebug).toBe("_debug");
     expect(FeatureSwitchKey.RealAgentInPreview).toBe("_realAgentInPreview");
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
+    expect(FeatureSwitchKey.DesktopComputers).toBe("desktopComputers");
+    expect(FeatureSwitchKey.OkouChromeExtension).toBe("okouChromeExtension");
   });
 });
 
 describe("isFeatureEnabled", () => {
   it.each([
+    FeatureSwitchKey.ChromeWebStoreOAuth,
+    FeatureSwitchKey.OkouChromeExtension,
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatForms,
+    FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
+    FeatureSwitchKey.ArtifactUploadFormat,
+    FeatureSwitchKey.TemplateUsage,
+    FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.ComposerWebsiteCategories,
+    FeatureSwitchKey.DesktopComputers,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
@@ -46,20 +55,20 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it.each([
-    [FeatureSwitchKey.OkouChromeExtension, "okouChromeExtension"],
-    [FeatureSwitchKey.IosComposerComputers, "iosComposerComputers"],
-  ] as const)("requires opt-in for %s even for staff", (key, name) => {
+  it("requires opt-in for holiday templates even for staff", () => {
+    const key = FeatureSwitchKey.HolidayTemplates;
     const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-    expect(key).toBe(name);
+    expect(key).toBe("holidayTemplates");
     expect(isFeatureEnabled(key, {})).toBe(false);
     expect(isFeatureEnabled(key, { orgId })).toBe(false);
     const overrides = filterFeatureSwitchOverrides({ [key]: true });
     expect(isFeatureEnabled(key, { orgId, overrides })).toBe(true);
   });
 
-  it("keeps session restore opt-in even for staff", () => {
-    const key = FeatureSwitchKey.SessionRestore;
+  it.each([
+    FeatureSwitchKey.SessionRestore,
+    FeatureSwitchKey.ChatReplyModelAvatar,
+  ])("keeps %s opt-in even for staff", (key) => {
     const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
     expect(isFeatureEnabled(key, {})).toBe(false);
@@ -294,7 +303,13 @@ describe("getFeatureSwitchMetadata", () => {
     const metadata = getFeatureSwitchMetadata();
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
+    expect(metadata[FeatureSwitchKey.OkouChromeExtension].rolloutStage).toBe(
+      "beta",
+    );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
+    expect(metadata[FeatureSwitchKey.MarkdownHtmlPreview].rolloutStage).toBe(
+      "released",
+    );
   });
 });
 

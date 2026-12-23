@@ -12,8 +12,6 @@ import ai.okou.android.chat.ComposerPrimaryRole
 import ai.okou.android.chat.ComposerSuggestionPanel
 import ai.okou.android.chat.ComposerVoiceTray
 import ai.okou.android.chat.ComposerWorkflowRows
-import ai.okou.android.chat.ComposerWorkflowSnapshot
-import ai.okou.android.chat.ComposerWorkflowState
 import ai.okou.android.chat.ConversationGreeting
 import ai.okou.android.chat.OkouComposerSurface
 import ai.okou.android.chat.VoiceTray
@@ -28,6 +26,8 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.settings.ModelProvider
 import ai.okou.android.settings.modelProviderIcon
 import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.ComposerWorkflowSnapshot
+import ai.okou.android.workflows.WorkflowDirectoryState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -182,7 +182,11 @@ private fun AddButton() {
 private fun OpenToolbar(model: ModelProvider) {
     Row(horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs)) {
         ComposerModelButton(
-            ComposerModelMark(modelProviderIcon(model), company = model != ModelProvider.BUILT_IN),
+            ComposerModelMark(
+                modelProviderIcon(model),
+                company = model != ModelProvider.BUILT_IN,
+                brand = model == ModelProvider.BUILT_IN,
+            ),
             label = "Model",
             onClick = {},
         )
@@ -224,7 +228,7 @@ private fun MentionSample() {
 @Composable
 private fun WorkflowSample() {
     val state = remember {
-        ComposerWorkflowState(
+        WorkflowDirectoryState(
             ComposerWorkflowSnapshot(
                 workflows =
                     listOf(
@@ -282,8 +286,7 @@ private fun ComposerCapsule(content: @Composable () -> Unit) {
         Modifier.fillMaxWidth()
             .okouComposerSurface(
                 expansion = { 0f },
-                edge = okou.floatingControlEdge,
-                fill = okou.floatingControl,
+                fill = okou.composerFill,
             )
             .padding(horizontal = OkouSpace.xs),
     ) {

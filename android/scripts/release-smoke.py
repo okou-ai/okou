@@ -142,7 +142,7 @@ def run_launch(device, emulator, evidence, description, launcher, component, ver
                     f"{description}: Release APK {version} is blocked by mandatory update "
                     f"(minimum supported version: {minimum or 'unavailable'})"
                 )
-            if minimum != expected_minimum or f"Current version: {version}" not in labels or AUTH_HEADINGS & labels:
+            if minimum != expected_minimum or not {"Installed", version} <= labels or AUTH_HEADINGS & labels:
                 raise RuntimeError(
                     f"Release APK {version} did not show the expected mandatory-update surface "
                     f"(expected minimum {expected_minimum}, recorded {minimum or 'unavailable'})"
@@ -328,7 +328,7 @@ def run(apk, artifacts, avd_home, version, *, seed=False, resume=False):
 def smoke(apk, artifacts, version, root):
     restored = False
     if root and (root / "ready").is_file():
-        home = release_avd.device_home(root, (root / "ready").read_text())
+        home = release_avd.device_home(root)
         try:
             run(apk, artifacts, home, version, resume=True)
             restored = True
@@ -349,9 +349,10 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, release_avd.terminate)
     root = Path(os.environ["OKOU_AVD_ROOT"]) if "OKOU_AVD_ROOT" in os.environ else None
     if sys.argv[1:] == ["--save-quick-boot"] and root:
-        home = Path(tempfile.mkdtemp(prefix="okou-release-smoke-", dir=root))
+        home = release_avd.device_home(root)
+        home.mkdir(parents=True)
         run(None, root, home, None, seed=True)
-        release_avd.pack(home)
+        release_avd.pack(root)
     else:
         apk, artifacts, version = sys.argv[1:]
         smoke(Path(apk), Path(artifacts), version, root)

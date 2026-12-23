@@ -80,14 +80,28 @@ final class ComposerEditor {
   @ObservationIgnored private var mentionRange: NSRange?
   @ObservationIgnored private var dismissedMention: String?
 
-  /// The chats the menu shows for the active query, from the source its composer renders.
-  func mentionSuggestions(from source: ComposerMentionSource?) -> [ComposerMentionSuggestion] {
-    mentionQuery.map { source?.suggestions(for: $0) ?? [] } ?? []
+  // Chats are available synchronously, even before UIKit lays out the keyboard.
+  // Once the table is mounted, use exactly its rows, including computer matches.
+  @ObservationIgnored private weak var rowsOwner: AnyObject?
+  private var displayedMentions: [ComposerMentionSuggestion]?
+
+  var mentionSuggestions: [ComposerMentionSuggestion] {
+    guard let mentionQuery else { return [] }
+    return displayedMentions ?? mentionView?.mentionSource?.suggestions(for: mentionQuery) ?? []
   }
 
-  /// Keyboard activation reads the source the mentioning input was last rendered with.
-  var mentionSuggestions: [ComposerMentionSuggestion] {
-    mentionSuggestions(from: mentionView?.mentionSource)
+  func registerMentions(
+    _ owner: AnyObject, query: String, suggestions: [ComposerMentionSuggestion]
+  ) {
+    guard query == mentionQuery else { return }
+    rowsOwner = owner
+    if suggestions != displayedMentions { displayedMentions = suggestions }
+  }
+
+  func unregisterMentions(_ owner: AnyObject) {
+    guard rowsOwner === owner else { return }
+    rowsOwner = nil
+    displayedMentions = nil
   }
 
   func updateMention(in view: ComposerTextView, textChanged: Bool = false) {
@@ -105,6 +119,8 @@ final class ComposerEditor {
     let key = "\(ObjectIdentifier(view))-\(range.location)-\(range.length)-\(query)"
     guard key != dismissedMention else { return }
     if mentionQuery != query || mentionView !== view || mentionRange != range {
+      rowsOwner = nil
+      displayedMentions = nil
       selectedMentionIndex = query.isEmpty ? -1 : 0
     }
     mentionView = view
@@ -116,7 +132,7 @@ final class ComposerEditor {
     let value = text as NSString
     guard caret >= 0, caret <= value.length else { return nil }
     let before = value.substring(to: caret) as NSString
-    guard let expression = try? NSRegularExpression(pattern: #"(?:^|\s)@(\S*)$"#),
+    guard let expression = try? NSRegularExpression(pattern: #"(?:^|\s)@([^\s\uFFFC]*)$"#),
       let match = expression.firstMatch(
         in: before as String, range: NSRange(location: 0, length: before.length)),
       NSMaxRange(match.range) == before.length
@@ -133,6 +149,8 @@ final class ComposerEditor {
   }
 
   private func clearMention() {
+    rowsOwner = nil
+    displayedMentions = nil
     mentionView = nil
     mentionRange = nil
     mentionQuery = nil
@@ -220,11 +238,6 @@ final class ComposerEditor {
     // A retained note editor must not undo back into the discarded note.
     if input?.blockID == id { input?.view?.undoManager?.removeAllActions() }
     return input?.blockID
-  }
-
-  @discardableResult func acceptFollowup(_ prompt: String) -> Bool {
-    guard let view, view.followup == prompt else { return false }
-    return view.acceptFollowup()
   }
 
   func selectOrAppendText(_ value: String) {

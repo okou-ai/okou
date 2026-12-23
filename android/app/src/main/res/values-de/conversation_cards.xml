@@ -17,11 +17,4 @@
         <item quantity="other">%1$d Bilder</item>
     </plurals>
     <string name="result_denied">Kein Zugriff</string>
-    <string name="approval_permissions_requested">Angeforderte Berechtigungen</string>
-    <string name="approval_connector_permissions">%1$s-Berechtigungen</string>
-    <string name="approval_permission_request">Berechtigungsanfrage</string>
-    <string name="approval_service">Dienst</string>
-    <string name="approval_permission">Berechtigung</string>
-    <string name="approval_endpoint">Endpunkt</string>
-    <string name="approval_member">Mitglied</string>
 </resources>

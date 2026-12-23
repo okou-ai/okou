@@ -19,18 +19,13 @@
     <string name="chat_muted">Muted</string>
     <string name="chat_project_empty">No chats yet</string>
     <string name="chat_empty">Your chats will appear here.</string>
-    <string name="chat_empty_inbox">Your inbox is empty</string>
     <string name="chat_empty_unread">No unread chats</string>
     <string name="chat_empty_archived">No archived chats</string>
     <string name="chat_empty_muted">No muted chats</string>
-    <string name="chat_show_all">Show all chats</string>
-    <string name="chat_show_archived">Show archived chats</string>
-    <string name="chat_first_load_failed">Your chats could not be loaded. Try updating again.</string>
-    <string name="chat_sync_failed">Unable to update chats</string>
-    <string name="chat_new_message">New Message</string>
     <string name="chat_pinned">Pinned</string>
     <string name="chat_active">Active</string>
     <string name="chat_actions">Chat actions</string>
+    <string name="chat_manage">Manage chat</string>
     <string name="chat_mark_read">Mark as read</string>
     <string name="chat_mark_unread">Mark as unread</string>
     <string name="chat_read_action_pending">Updating read status…</string>
@@ -81,9 +76,6 @@
     <string name="chat_project_rename_pending">Renaming project…</string>
     <string name="chat_move_project">Move to project</string>
     <string name="chat_project_outside">Outside projects</string>
-    <string name="chat_project_remove">Remove from project</string>
-    <string name="chat_project_search">Search projects</string>
-    <string name="chat_project_search_empty">No projects found</string>
     <string name="chat_project_archive">Archive project</string>
     <string name="chat_project_restore">Restore project</string>
     <string name="chat_project_move_up">Move up</string>
@@ -95,7 +87,6 @@
     <string name="chat_project_delete_rejected">Couldn’t delete the project.</string>
     <string name="chat_row_action_rejected_named">Couldn’t complete “%1$s”.</string>
     <string name="chat_row_action_offline_named">Couldn’t complete “%1$s”. Check your connection and try again.</string>
-    <string name="chat_rename_required">Enter a name.</string>
     <string name="inline_image_no_thumbnail">No thumbnail</string>
     <string name="inline_image_view_original">View original</string>
     <string name="inline_image_open_link">Open link</string>
@@ -104,6 +95,15 @@
     <string name="workflow_creation_prompt">Help me create a private workflow. Run okou workflow guide first. Ask what task I want to repeat and show the instructions for my confirmation before saving. Create no automation unless I ask for it.</string>
     <string name="workflow_draft_unavailable">Couldn’t open the new chat draft. Your draft is kept.</string>
     <string name="workflow_history_scheduled">Scheduled trigger</string>
+    <string name="chat_empty_inbox">Your inbox is empty</string>
+    <string name="chat_show_all">Show all chats</string>
+    <string name="chat_show_archived">Show archived chats</string>
+    <string name="chat_first_load_failed">Your chats could not be loaded. Try updating again.</string>
+    <string name="chat_sync_failed">Unable to update chats</string>
+    <string name="chat_new_message">New Message</string>
+    <string name="chat_project_remove">Remove from project</string>
+    <string name="chat_project_search">Search projects</string>
+    <string name="chat_project_search_empty">No projects found</string>
     <string name="chat_options_open">Add attachments and tools</string>
     <string name="chat_options_clear_draft">Clear draft</string>
 </resources>

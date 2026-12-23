@@ -1,14 +1,14 @@
 import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
-import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
+import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { computed, type Computed } from "ccstate";
-import { remoteDeviceDirectory$ } from "./remote-device-directory.ts";
+import { remoteDeviceInventory$ } from "./remote-device-directory.ts";
 import { createRemoteHostDetail } from "./remote-devices.ts";
 
 export type ComputerSharing = "shared" | "sharedWithMe";
 
 /**
  * What every computer surface renders for one connection. Identity comes from
- * the shared directory list; presence is read per owned desktop connection so
+ * the shared directory list. Presence is read per owned connection so
  * one unreachable host cannot hide every other computer's presence.
  */
 export interface ComputerSignals {
@@ -25,7 +25,7 @@ export interface ComputerSignals {
 }
 
 export function computerSharing(
-  device: Pick<RemoteDeviceDirectoryItem, "sharedWithMe" | "sharing">,
+  device: Pick<RemoteDirectoryDevice, "sharedWithMe" | "sharing">,
 ): ComputerSharing | null {
   if (device.sharedWithMe) {
     return "sharedWithMe";
@@ -34,8 +34,8 @@ export function computerSharing(
 }
 
 const connections$ = computed(async (get) => {
-  const entries = new Map<string, RemoteDeviceDirectoryItem>();
-  for (const device of await get(remoteDeviceDirectory$)) {
+  const entries = new Map<string, RemoteDirectoryDevice>();
+  for (const device of await get(remoteDeviceInventory$)) {
     for (const connection of device.connections) {
       entries.set(connection.id, device);
     }
@@ -47,7 +47,7 @@ function createComputerSignals(connectionId: string): ComputerSignals {
   const entry$ = computed(async (get) => {
     return (await get(connections$)).get(connectionId);
   });
-  // Only the owner's desktop connections have a host to read.
+  // Shared hosts do not expose owner presence.
   const owned$ = computed(async (get) => {
     const entry = await get(entry$);
     return entry !== undefined && !entry.sharedWithMe;

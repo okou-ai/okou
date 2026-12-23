@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.146.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.145.0...guest-agent-v0.146.0) (2026-12-23)
+
+
+### Features
+
+* **browser:** run chrome profile commands through agent-browser ([#58899](https://github.com/okou-ai/okou/issues/58899)) ([484a72d](https://github.com/okou-ai/okou/commit/484a72d62f56a4417515a81db849bd3217475928))
+
+## [0.145.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.144.0...guest-agent-v0.145.0) (2026-12-23)
+
+
+### Features
+
+* **runner:** report local session migration failure reasons ([#58824](https://github.com/okou-ai/okou/issues/58824)) ([d04bd51](https://github.com/okou-ai/okou/commit/d04bd51ed2ea665f1418d06165f7975d715c99c9))
+
+## [0.144.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.143.0...guest-agent-v0.144.0) (2026-12-22)
+
+
+### Features
+
+* **subscriptions:** collect usage during runs and report codex credit expiry ([#58597](https://github.com/okou-ai/okou/issues/58597)) ([fdb6294](https://github.com/okou-ai/okou/commit/fdb62946143731b195b7423f51ec597e0b08d8eb))
+
+## [0.143.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.142.1...guest-agent-v0.143.0) (2026-12-22)
+
+
+### Features
+
+* refresh personal subscription usage from run heartbeats ([#58360](https://github.com/okou-ai/okou/issues/58360)) ([2add2c6](https://github.com/okou-ai/okou/commit/2add2c6fc8093a119b5a26d9998e97cf2f61441e))
+
+
+### Performance Improvements
+
+* **runner:** reclaim temporary shared memory files before sandbox reuse ([#58451](https://github.com/okou-ai/okou/issues/58451)) ([35b1e38](https://github.com/okou-ai/okou/commit/35b1e386d560f99a016be6c119d9f5eed68921df))
+
+## [0.142.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.142.0...guest-agent-v0.142.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* use catalog routes for native models and reasoning efforts ([#58452](https://github.com/okou-ai/okou/issues/58452)) ([1953480](https://github.com/okou-ai/okou/commit/19534805fc5f4b77682624d2e6ac7f90a73901ca))
+
 ## [0.142.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.6...guest-agent-v0.142.0) (2026-12-22)
 
 

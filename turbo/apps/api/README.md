@@ -47,13 +47,37 @@ logs and traces disabled because automatic HTTP spans include the token path.
 The service has no signing keys. The API never falls back to direct delivery
 in production. Preview deployments omit the service and APNs credentials.
 
-The API build emits both Workers. Production deploys the transport before
+The API build emits the transport alongside the API. Production deploys the transport before
 binding the API. Keep the v1 RPC contract compatible with earlier API releases.
 Use a new service name for a breaking change so the prior API can roll back.
 
 After release, check `apns_accepted` for alerts and badge updates and inspect
 the bounded `phase` and `errorType` on failures. Apple acceptance alone does
 not confirm device receipt. Verify receipt separately on a registered device.
+
+## Request completion and scheduled work
+
+The API awaits all request-owned work before returning a response. Required
+operations propagate errors after their siblings finish. An error after commit
+can leave an accepted message or terminal Run in the database. Preserve client
+event IDs on retries. Only the winning Run transition dispatches its terminal
+effects. Check request status, latency and provider outcomes before retrying an
+external delivery with an unknown outcome.
+
+The API Worker runs the chat queue monitor through its ordinary Cron Trigger.
+The scheduled handler awaits all due jobs and reports failures without
+retrying successful siblings. PR previews install no recurring work.
+
+### Retiring an existing task deployment
+
+Before switching staging or production from a version with a private task
+Worker, quiesce old producers, let in-flight work finish and check outstanding
+receipts. Reconcile uncertain external outcomes before any manual action.
+Suspend the old schedule and detach its service binding before removing the
+named RPC entrypoint. The API deployment does not delete external resources,
+replay pending work or drop historical database tables. Verify the ordinary
+Cron Trigger after deployment. A rollback to a task-producing build requires
+the matching consumer, bindings, schedule and encryption key.
 
 ## FCM authentication on Workers
 
@@ -131,9 +155,6 @@ an exact-subject grant on the production service account. The existing
 reads, and use of that certificate in `CF_ACCOUNT_ID`. Certificate
 provisioning, private-key backup, and rotation remain operator-owned.
 
-Production needs two dedicated native OTLP destinations. See
-[Worker observability](#worker-observability) for their configuration.
-
 Production releases rely on the Worker deployment script. It confirms that
 Cloudflare disabled `workers.dev` and preview URLs and installed the expected
 Cron triggers. Rollback also checks the serving SHA once at
@@ -172,21 +193,19 @@ workflow verifies 100% deployment and the serving commit.
 
 ## Worker observability
 
-Cloudflare exports logs and traces [directly to Axiom](https://developers.cloudflare.com/observability/export/opentelemetry/axiom/).
-Provision the managed destinations outside CI.
-Use Axiom's OTLP `/v1/logs` and `/v1/traces` endpoints with a separate ingest-only
-credential and `X-Axiom-Dataset` for each destination.
+Logs and traces stay in Cloudflare
+[Workers Observability](https://developers.cloudflare.com/workers/observability/),
+which keeps them for seven days. They are not exported. Query them in the
+Cloudflare dashboard or through the
+[telemetry query API](https://developers.cloudflare.com/api/resources/workers/subresources/observability/subresources/telemetry/),
+selecting the Worker by name. Look up field types first, because a filter with
+the wrong type returns no rows instead of an error. Wide windows can be
+sampled, so check the reported sampling level before treating counts as exact.
 
-| Worker         | GitHub Actions variable                | Cloudflare destination slug | Axiom dataset         |
-| -------------- | -------------------------------------- | --------------------------- | --------------------- |
-| PR and staging | `CF_API_LOGS_DESTINATION`              | `okou-api-dev-logs`         | `okou-cf-logs-dev`    |
-| PR and staging | `CF_API_TRACES_DESTINATION`            | `okou-api-dev-traces`       | `okou-cf-traces-dev`  |
-| Production     | `CF_API_LOGS_DESTINATION_PRODUCTION`   | `okou-api-prod-logs`        | `okou-cf-logs-prod`   |
-| Production     | `CF_API_TRACES_DESTINATION_PRODUCTION` | `okou-api-prod-traces`      | `okou-cf-traces-prod` |
+Runner, sandbox and browser telemetry goes to Axiom.
 
-The deployer checks these slugs and the environment suffix before upload.
-Verify the destination URLs, signal types and datasets separately. Keep each
-destination stable while any deployed or rollback version references it.
+To restore a minified stack, build the commit in the record's
+`api_commit_sha` and use the resulting `dist-worker/worker.js.map`.
 
 Application logs have a 100% sampling rate in all environments. Workers use
 [head sampling](https://developers.cloudflare.com/workers/observability/traces/#sampling)
@@ -195,24 +214,26 @@ Logs can carry a trace ID even when the trace was not sampled. To verify
 delivery, match a sampled `api.request` span to its logs by trace ID and
 release SHA.
 
-Workers redact query strings and disable automatic invocation logs. Request
-records use route templates or `unmatched`. Database spans carry operation
-names and timings without SQL text. Automatic handler and outbound fetch
-spans can still contain URL paths. Keep credentials out of URLs.
+The API Worker enables [invocation logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#invocation-logs)
+and redacts query strings. Automatic logs and spans can contain URL paths.
+Keep credentials out of URLs. Database spans carry operation names and timings
+without SQL text.
 
-- For **request RED**, parse `body` with `parse_json(tostring(body))`. Filter
-  by `resource.cloudflare.script_name`, `okou_runtime` and the logical
-  `request-log` dataset in `axiom_dataset`. Exclude lifecycle events. Group
-  by method and route template to measure request rate, HTTP 5xx rate and
-  `request_time_ms` percentiles.
+- For **request RED**, count HTTP fetch invocations for the target script.
+  Separate scheduled events, exceptions and console output. Report missing
+  statuses. Use sampled fetch spans for time to first byte and the matched
+  `api.request` span for the route template. The `request_lifecycle` log
+  includes required effects in `request_time_ms` and reports the final I/O
+  wait separately in `request_io_join_ms`. Never add this log to the
+  invocation count.
 - For **SQL RED**, group sampled PostgreSQL spans by operation. Calculate
   error rates from known `okou.outcome` values. Report the sample size and
   missing outcomes. Multiply observed counts by ten only for production
   Worker traces collected at 10%.
   Calculate latency percentiles directly from the sampled durations.
-- For **Run latency**, combine operation records across the native and
-  existing datasets before computing percentiles. Include both log sources
-  in **billing monitors**.
+- For **Run latency**, API operation records are in Cloudflare and Runner
+  records are in Axiom. Report each operation from the source that times it.
+  **Billing monitors** need one monitor on each side.
 
 Private run snapshots may contain prompts. These continue to use the dedicated
 run-context store with request-owned background delivery. The Runner upload

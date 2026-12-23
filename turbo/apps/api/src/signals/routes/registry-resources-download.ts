@@ -163,15 +163,12 @@ export const registryResourceDownloadRoutes: readonly RouteEntry[] = [
   {
     route: registryResourceDownloadContract.downloadPresentationTemplate,
     handler: authRoute(
-      { requiredCapability: "file:read" },
+      { agentAccess: true },
       downloadPresentationTemplateInner$,
     ),
   },
   {
     route: registryResourceDownloadContract.download,
-    handler: authRoute(
-      { requiredCapability: "file:read" },
-      downloadRegistryResourceInner$,
-    ),
+    handler: authRoute({ agentAccess: true }, downloadRegistryResourceInner$),
   },
 ];

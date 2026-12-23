@@ -26,7 +26,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
   public var bodyParts: [Part] {
     let visible = parts.filter {
       !$0.isForwardedChat
-        && ["text", "chat_thread", "project", "artifact", "template", "feedback"].contains($0.type)
+        && (Part.noteTypes.contains($0.type) || $0.type == "feedback")
     }
     if annotation?.type == "automation",
       visible.map(\.displayText).joined()
@@ -106,8 +106,12 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
     public let href: String?
     public let clientName: String?
     public let threadId: String?
+    public let deviceId: String?
     public let projectId: String?
     public let artifactId: String?
+    public let workspaceId: String?
+    public let path: String?
+    public let entryKind: String?
     public var isForwardedChat: Bool { type == "chat_thread" && runId != nil }
     public let runId: String?
     public let workflowId: String?
@@ -136,14 +140,16 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
       case type, text, clips, titleSnapshot, nameSnapshot, fileId, contentType, filenameSnapshot
-      case workflowName, kind, href, clientName, threadId, projectId, artifactId, runId, workflowId
+      case workflowName, kind, href, clientName, threadId, deviceId, projectId, artifactId, runId,
+        workflowId
       case automationBrief, eventId, range, quote, source, selectedModel, serviceTier,
         annotatedFileId
+      case workspaceId, path, entryKind
       case storedNote = "note"
     }
 
     fileprivate static let noteTypes: Set<String> = [
-      "text", "chat_thread", "project", "artifact", "template"
+      "text", "chat_thread", "project", "artifact", "workspace_file", "template", "remote_device"
     ]
     fileprivate static let messageTypes = noteTypes.union([
       "additional_info", "automation", "feedback", "file", "voice", "model", "source"
@@ -166,10 +172,10 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
         if type == "source", !sourceKinds.contains(try fields.decode(String.self, forKey: .kind)) {
           continue
         }
-        if type == "artifact" {
-          let values = try item.singleValueContainer().decode([String: MessageJSON].self)
-          guard Set(values.keys) == ["type", "artifactId", "titleSnapshot"] else {
-            throw ChatError.invalidContract("Invalid structured artifact mention fields.")
+        if type == "artifact" || type == "workspace_file" {
+          let value = try item.singleValueContainer().decode(MessageJSON.self)
+          guard isMention(value) else {
+            throw ChatError.invalidContract("Invalid structured mention fields.")
           }
         }
         parts.append(try Part(from: item))
@@ -182,7 +188,9 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       nameSnapshot: String? = nil, fileId: String? = nil, contentType: String? = nil,
       filenameSnapshot: String? = nil, workflowName: String? = nil,
       kind: String? = nil, href: String? = nil, clientName: String? = nil,
-      threadId: String? = nil, projectId: String? = nil, artifactId: String? = nil,
+      threadId: String? = nil, deviceId: String? = nil, projectId: String? = nil,
+      artifactId: String? = nil, workspaceId: String? = nil, path: String? = nil,
+      entryKind: String? = nil,
       runId: String? = nil,
       workflowId: String? = nil, automationBrief: String? = nil,
       quote: String? = nil, note: [Part]? = nil, source: FeedbackSource? = nil,
@@ -202,8 +210,12 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       self.href = href
       self.clientName = clientName
       self.threadId = threadId
+      self.deviceId = deviceId
       self.projectId = projectId
       self.artifactId = artifactId
+      self.workspaceId = workspaceId
+      self.path = path
+      self.entryKind = entryKind
       self.runId = runId
       self.workflowId = workflowId
       self.automationBrief = automationBrief
@@ -222,12 +234,37 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       case "text": text ?? ""
       case "chat_thread", "artifact", "template": titleSnapshot ?? ""
       case "project": nameSnapshot ?? ""
+      case "workspace_file": "@" + (path ?? "")
+      case "remote_device": "@" + (nameSnapshot ?? "")
       case "feedback": "\n" + (quote ?? "") + "\n" + (note ?? []).map(\.displayText).joined() + "\n"
       default: ""
       }
     }
 
-    private static func isArtifactIdentity(_ value: String?) -> Bool {
+    static func isMention(_ value: MessageJSON) -> Bool {
+      guard case .object(let fields) = value else { return false }
+      switch fields["type"]?.string {
+      case "artifact":
+        return fields.count == 3 && fields["titleSnapshot"]?.string?.isEmpty == false
+          && isMentionIdentity(fields["artifactId"]?.string)
+      case "project":
+        return fields.count == 3 && isMentionIdentity(fields["projectId"]?.string)
+          && (1...120).contains(fields["nameSnapshot"]?.string?.utf16.count ?? 0)
+      case "workspace_file":
+        return fields.count == 4
+          && isValidPath(
+            workspaceId: fields["workspaceId"]?.string, path: fields["path"]?.string,
+            kind: fields["entryKind"]?.string)
+      default: return false
+      }
+    }
+
+    private static func isValidPath(workspaceId: String?, path: String?, kind: String?) -> Bool {
+      isMentionIdentity(workspaceId) && (1...4096).contains(path?.utf16.count ?? 0)
+        && (kind == "file" || kind == "directory")
+    }
+
+    private static func isMentionIdentity(_ value: String?) -> Bool {
       guard let uuid = value.flatMap(UUID.init(uuidString:)) else { return false }
       if uuid.uuidString == "00000000-0000-0000-0000-000000000000"
         || uuid.uuidString == "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"
@@ -246,8 +283,11 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       case "text": valid = present(text)
       case "chat_thread":
         valid = present(titleSnapshot) && identity(threadId) && (runId == nil || identity(runId))
+      case "remote_device": valid = present(nameSnapshot) && identity(deviceId)
       case "project": valid = present(nameSnapshot) && identity(projectId)
-      case "artifact": valid = present(titleSnapshot) && Self.isArtifactIdentity(artifactId)
+      case "workspace_file":
+        valid = Self.isValidPath(workspaceId: workspaceId, path: path, kind: entryKind)
+      case "artifact": valid = present(titleSnapshot) && Self.isMentionIdentity(artifactId)
       case "template": valid = present(titleSnapshot)
       case "automation":
         valid = present(workflowName) && (workflowId == nil || identity(workflowId))

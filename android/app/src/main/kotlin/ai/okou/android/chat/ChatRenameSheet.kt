@@ -2,11 +2,13 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouFormActions
 import ai.okou.android.R
 import ai.okou.android.RenameFieldError
 import ai.okou.android.RenameTextField
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.normalizedRenameName
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.annotation.StringRes
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.maxLengthReject
@@ -15,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 
@@ -29,26 +32,30 @@ internal enum class RenameStatus {
     Rejected,
 }
 
-/** iOS `OkouNameDialog` for a chat's or a project's name: the shared dialog over one field. */
+/** A name being edited: whether it can be saved, what to say about it, and its field. */
+private class RenameForm(
+    val canSave: Boolean,
+    val submit: () -> Unit,
+    val body: @Composable () -> Unit,
+)
+
+/** Null once the server has the name that is still in the field. */
 @Composable
-internal fun RenameListItemDialog(
-    editor: ChatRenameEditor,
+private fun renameForm(
+    editor: RenameEditor,
     confirmedName: String,
     confirmedEventId: String?,
-    @StringRes titleRes: Int,
     @StringRes labelRes: Int,
     enabled: Boolean,
     status: RenameStatus,
-    dismiss: () -> Unit,
     saved: () -> Unit,
     save: (String) -> RenameSubmission?,
-    projectName: Boolean = false,
-) {
+    projectName: Boolean,
+): RenameForm? {
     val input = editor.field.input
     val submitted = editor.submitted
     val saving = status == RenameStatus.Saving
     val form = editor.form(confirmedName, enabled && !saving)
-    val name = form.name
     val acknowledgement = submitted?.takeIf { it.eventId == confirmedEventId }
     LaunchedEffect(editor, confirmedName, saving, acknowledgement) {
         if (acknowledgement == null) {
@@ -63,7 +70,8 @@ internal fun RenameListItemDialog(
             }
         }
     }
-    if (acknowledgement != null && normalizedRenameName(input.text) == acknowledgement.name) return
+    if (acknowledgement != null && normalizedRenameName(input.text) == acknowledgement.name)
+        return null
 
     val validation = form.error ?: if (projectName) projectNameError(editor.field) else null
     val notice =
@@ -75,21 +83,13 @@ internal fun RenameListItemDialog(
             UiR.string.chat_rename_save_failed
         else null
     val label = stringResource(labelRes)
-    fun submit() {
-        if (!form.canSave) return
-        val submittedName = if (projectName) editor.field.submitProjectName() else name
-        submittedName?.let(save)?.let { editor.submitted = it }
+    val submit: () -> Unit = {
+        if (form.canSave) {
+            val submittedName = if (projectName) editor.field.submitProjectName() else form.name
+            submittedName?.let(save)?.let { editor.submitted = it }
+        }
     }
-    OkouConfirmationDialog(
-        title = stringResource(titleRes),
-        confirm = stringResource(UiR.string.instructions_save),
-        onDismiss = dismiss,
-        onConfirm = ::submit,
-        confirmEnabled = form.canSave,
-        dismissEnabled = !saving,
-        pendingConfirmLabel = stringResource(UiR.string.settings_saving),
-        confirmPending = saving,
-    ) {
+    return RenameForm(form.canSave, submit) {
         WorkspaceNameFormBody(
             field = editor.field,
             label = label,
@@ -99,8 +99,96 @@ internal fun RenameListItemDialog(
             projectName = projectName,
             notice = notice,
             noticeIsError = notice == UiR.string.chat_rename_save_failed,
-            submit = ::submit,
+            submit = submit,
+            saveFailure = stringResource(UiR.string.chat_rename_save_failed),
         )
+    }
+}
+
+/** A chat's name, as a page of the shared editor panel. */
+@Composable
+internal fun renamePage(
+    editor: RenameEditor,
+    confirmedName: String,
+    confirmedEventId: String?,
+    @StringRes titleRes: Int,
+    @StringRes labelRes: Int,
+    enabled: Boolean,
+    status: RenameStatus,
+    dismiss: () -> Unit,
+    saved: () -> Unit,
+    save: (String) -> RenameSubmission?,
+): EditorPage? {
+    val form =
+        renameForm(
+            editor,
+            confirmedName,
+            confirmedEventId,
+            labelRes,
+            enabled,
+            status,
+            saved,
+            save,
+            projectName = false,
+        ) ?: return null
+    val saving = status == RenameStatus.Saving
+    val saveLabel = stringResource(UiR.string.instructions_save)
+    val savingLabel = stringResource(UiR.string.settings_saving)
+    return EditorPage(
+        title = titleRes,
+        dismissible = !saving,
+        actions = {
+            OkouFormActions(
+                cancelLabel = stringResource(UiR.string.settings_cancel),
+                confirmLabel = if (saving) savingLabel else saveLabel,
+                cancel = dismiss,
+                confirm = form.submit,
+                confirmEnabled = form.canSave,
+                cancelEnabled = !saving,
+                confirmLayoutLabels = listOf(saveLabel, savingLabel),
+                confirmPending = saving,
+            )
+        },
+        content = form.body,
+    )
+}
+
+/** iOS `OkouNameDialog` for a project's name: the shared dialog over one field. */
+@Composable
+internal fun RenameProjectDialog(
+    editor: RenameEditor,
+    confirmedName: String,
+    confirmedEventId: String?,
+    enabled: Boolean,
+    status: RenameStatus,
+    dismiss: () -> Unit,
+    saved: () -> Unit,
+    save: (String) -> RenameSubmission?,
+) {
+    val form =
+        renameForm(
+            editor,
+            confirmedName,
+            confirmedEventId,
+            R.string.chat_project_name,
+            enabled,
+            status,
+            saved,
+            save,
+            projectName = true,
+        ) ?: return
+    val saving = status == RenameStatus.Saving
+    OkouConfirmationDialog(
+        title = stringResource(R.string.chat_rename_project),
+        confirm = stringResource(UiR.string.instructions_save),
+        onDismiss = dismiss,
+        onConfirm = form.submit,
+        confirmEnabled = form.canSave,
+        dismissEnabled = !saving,
+        pendingConfirmLabel = stringResource(UiR.string.settings_saving),
+        confirmPending = saving,
+    ) {
+        form.body()
     }
 }
 
@@ -134,15 +222,14 @@ internal fun CreateProjectDialog(
         )
     val creatingLabel = stringResource(UiR.string.okou_action_creating)
     val checkingLabel = stringResource(UiR.string.chat_project_checking)
-    fun submit() {
-        if (!confirmEnabled) return
-        field.submitProjectName()?.let(create)
+    val submit: () -> Unit = {
+        if (confirmEnabled) field.submitProjectName()?.let(create)
     }
     OkouConfirmationDialog(
         title = stringResource(R.string.chat_project_create),
         confirm = idleLabel,
         onDismiss = dismiss,
-        onConfirm = ::submit,
+        onConfirm = submit,
         confirmEnabled = confirmEnabled,
         dismissEnabled = !busy,
         pendingConfirmLabel =
@@ -157,7 +244,7 @@ internal fun CreateProjectDialog(
             projectName = true,
             notice = notice,
             noticeIsError = failed,
-            submit = ::submit,
+            submit = submit,
             inputTransformation = ComposerProjectNameInput.takeIf { useNameOnly },
         )
     }
@@ -180,10 +267,11 @@ private fun WorkspaceNameFormBody(
     projectName: Boolean,
     @StringRes notice: Int?,
     noticeIsError: Boolean,
-    submit: (() -> Unit)? = null,
+    submit: () -> Unit,
+    saveFailure: String? = null,
     inputTransformation: InputTransformation? = null,
 ) {
-    val requiredMessage = stringResource(R.string.chat_rename_required)
+    val requiredMessage = stringResource(UiR.string.okou_name_required)
     val lengthMessage =
         if (projectName) stringResource(R.string.chat_project_name_too_long, ProjectNameLimit)
         else null
@@ -204,7 +292,7 @@ private fun WorkspaceNameFormBody(
         placeholder = label,
         message = validationMessage ?: notice?.let { stringResource(it) },
         hasError = validationMessage != null || noticeIsError,
-        supportReferences = listOfNotNull(requiredMessage, lengthMessage),
+        supportReferences = listOfNotNull(requiredMessage, lengthMessage, saveFailure),
         submit = submit,
         inputTransformation = inputTransformation,
     )
@@ -221,8 +309,9 @@ internal fun RestoreRenameOriginFocus(
     focus: FocusRequester,
     onFinished: (WorkspaceRenameTarget) -> Unit,
 ) {
+    val inputMode = LocalInputModeManager.current
     LaunchedWhenInteractive(request) {
-        focus.requestFocus()
+        focus.restoreFocusIfKeyboard(inputMode)
         onFinished(request)
     }
 }

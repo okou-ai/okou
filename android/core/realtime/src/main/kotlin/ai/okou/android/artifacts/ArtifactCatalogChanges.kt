@@ -5,4 +5,5 @@ interface ArtifactCatalogChanges {
     val list: Boolean
     val messageThreads: Set<String>
     val artifactThreads: Set<String>
+    val workflowThreads: Set<String>
 }

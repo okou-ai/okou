@@ -8,8 +8,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 
 enum class HistoryRole {
     User,
@@ -27,11 +25,6 @@ enum class HistoryBlockKind {
     Attachment,
     Unsupported,
     Error,
-}
-
-enum class HistoryInlineReference {
-    Title,
-    Workspace,
 }
 
 sealed interface HistoryFeedbackSource {
@@ -75,7 +68,7 @@ data class HistoryBlock(
     val text: String,
     val title: String? = null,
     val attachment: ChatAttachmentReference? = null,
-    val inlineReference: HistoryInlineReference? = null,
+    val isInlineReference: Boolean = false,
     val feedback: HistoryFeedback? = null,
     val questionAnswer: HistoryQuestionAnswer? = null,
     internal val annotatedFileId: String? = null,
@@ -179,8 +172,6 @@ internal constructor(
 
 internal fun HistoryTranscript.hasSettledInput(eventId: String) =
     eventId in persistedIds && eventId !in pendingInputIds
-
-internal fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
 
 /** Project confirmed event facts, without reinterpreting unknown JSON as a text-only bubble. */
 fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
@@ -383,7 +374,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         pendingInputIds = timeline.pendingInputIds,
         queuedAutomationIds = queued,
         skippableAutomationIds = timeline.skippableAutomationIds,
-        resources = chatResourceReferences(checkpoint.rows),
+        resources = timeline.resources,
         readBoundary = timeline.readBoundary,
         followupKey = timeline.followupKey,
         inputReceipts = inputReceipts,
@@ -406,13 +397,6 @@ private fun JsonObject.optionsSelection(
     }
 }
 
-internal fun JsonElement?.messageParts(): JsonArray? {
-    val document = this as? JsonObject ?: return null
-    return (document["parts"] as? JsonArray)?.takeIf {
-        (document["version"] as? JsonPrimitive)?.intOrNull == 1
-    }
-}
-
 internal fun projectUserMessageBlocks(
     document: JsonElement?,
     attachments: List<ChatAttachmentReference> = emptyList(),
@@ -425,7 +409,7 @@ internal fun projectUserMessageBlocks(
 }
 
 internal fun HistoryBlock.isInlineUserContent(): Boolean =
-    kind == HistoryBlockKind.Text || kind == HistoryBlockKind.Reference && inlineReference != null
+    kind == HistoryBlockKind.Text || kind == HistoryBlockKind.Reference && isInlineReference
 
 internal fun HistoryBlock.isAttachmentBlock(): Boolean {
     if (kind == HistoryBlockKind.Attachment) return true
@@ -749,7 +733,7 @@ private fun JsonObject.workspaceReference(): HistoryBlock {
             HistoryBlockKind.Reference,
             toString(),
             label,
-            inlineReference = HistoryInlineReference.Workspace,
+            isInlineReference = true,
         )
 }
 
@@ -771,7 +755,7 @@ private fun JsonObject.inlineReference(titleKey: String): HistoryBlock {
         HistoryBlockKind.Reference,
         toString(),
         title,
-        inlineReference = title?.let { HistoryInlineReference.Title },
+        isInlineReference = title != null,
     )
 }
 

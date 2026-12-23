@@ -10,6 +10,7 @@ import type {
   GithubWorkflowRunConclusion,
   WorkflowAutomationSummary,
   WorkflowSchedule,
+  WorkflowScheduleOccurrence,
 } from "@okouai/api-contracts/contracts/workflows";
 
 import {
@@ -27,6 +28,48 @@ import {
 } from "../../signals/workflows-page/workflows-signals.ts";
 
 export const AUTOMATION_TIMEZONE = "UTC";
+
+export function workflowOccurrenceLabel(
+  status: WorkflowScheduleOccurrence["status"],
+): string {
+  switch (status) {
+    case "cancelled": {
+      return i18n.t(($) => {
+        return $.workflows.automations.schedule.outcome.cancelled;
+      });
+    }
+    case "completed": {
+      return i18n.t(($) => {
+        return $.workflows.automations.schedule.outcome.completed;
+      });
+    }
+    case "failed": {
+      return i18n.t(($) => {
+        return $.workflows.automations.schedule.outcome.failed;
+      });
+    }
+    case "insufficient_credits": {
+      return i18n.t(($) => {
+        return $.workflows.automations.schedule.outcome.insufficientCredits;
+      });
+    }
+    case "queued": {
+      return i18n.t(($) => {
+        return $.workflows.automations.schedule.outcome.queued;
+      });
+    }
+    case "rejected": {
+      return i18n.t(($) => {
+        return $.workflows.automations.schedule.outcome.rejected;
+      });
+    }
+    case "running": {
+      return i18n.t(($) => {
+        return $.workflows.automations.schedule.outcome.running;
+      });
+    }
+  }
+}
 
 /** The user's display zone and the formatters schedule labels render with. */
 export interface ScheduleLabelFormat {
@@ -718,7 +761,7 @@ function textMatcherParts(
   });
 }
 
-function formatGmailMatchSummary(
+export function formatGmailMatchSummary(
   config: GmailNewMessageEventConfig,
   chat: boolean,
 ): string {

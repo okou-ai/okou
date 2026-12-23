@@ -2,6 +2,7 @@ package ai.okou.android.designsystem.catalog
 
 import ai.okou.android.OkouFilterChip
 import ai.okou.android.OkouOutlinedTextField
+import ai.okou.android.OkouSwitch
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.selectionandinput.OkouAddIndicator
@@ -11,14 +12,14 @@ import ai.okou.android.designsystem.components.selectionandinput.OkouChoiceIndic
 import ai.okou.android.designsystem.components.selectionandinput.OkouChoiceRow
 import ai.okou.android.designsystem.components.selectionandinput.OkouSegment
 import ai.okou.android.designsystem.components.selectionandinput.OkouSegmentControl
-import ai.okou.android.designsystem.components.selectionandinput.OkouSwitchDefaults
 import ai.okou.android.designsystem.components.selectionandinput.OkouValuePicker
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +33,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
@@ -104,10 +104,17 @@ private fun TextFieldAndSwitchSamples() {
                 keyboardType = KeyboardType.Email,
             ),
     )
+    val interactions = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = OkouControl.minimumTarget)
-            .toggleable(value = enabled, role = Role.Switch, onValueChange = { enabled = it }),
+            .toggleable(
+                value = enabled,
+                interactionSource = interactions,
+                indication = LocalIndication.current,
+                role = Role.Switch,
+                onValueChange = { enabled = it },
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -115,11 +122,7 @@ private fun TextFieldAndSwitchSamples() {
             Modifier.weight(1f),
             style = MaterialTheme.typography.bodyLarge,
         )
-        Switch(
-            checked = enabled,
-            onCheckedChange = null,
-            colors = OkouSwitchDefaults.colors(),
-        )
+        OkouSwitch(enabled, enabled = true, interactionSource = interactions)
     }
 }
 
@@ -146,11 +149,9 @@ private fun SelectionMark(state: ToggleableState, label: String) {
 private fun ValuePickerSample() {
     var effort by remember { mutableStateOf("High") }
     val tokens = LocalOkouColors.current.tokens
-    // iOS OkouSurfaceStyle: a card-coloured surface with a hairline at the card radius.
+    // The page's tonal card at the card radius.
     Box(
-        Modifier.fillMaxWidth()
-            .background(tokens.card, CardShape)
-            .border(OkouSpace.hairline, tokens.border, CardShape),
+        Modifier.fillMaxWidth().background(LocalOkouColors.current.cardFill, CardShape),
     ) {
         OkouValuePicker(
             label = "Thinking effort",

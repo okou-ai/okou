@@ -18,7 +18,7 @@ explanatory footer:
 
 1. **Build & Feature switches group:**
    - `Build commit` row (no leading icon or reserved icon slot, trailing
-     `open_in_new`, 40-character lowercase monospace commit SHA wrapping without
+     `arrow-up-right`, 40-character lowercase monospace commit SHA wrapping without
      truncation at `320dp` / `200%`), opening the GitHub commit via
      [External links](../shared/layout-and-navigation.md#external-links).
    - `Feature switches` navigation row (no leading icon, standard chevron)
@@ -64,8 +64,9 @@ switches.`).
   regardless of active search/filter (without turning every switch off; do not
   invent per-item reset or scope badges), with a destructive confirm button,
   as iOS confirms an action that cannot be undone.
-  Require confirmation before turning debug access off, exiting cleanly to
-  Settings Overview once confirmed disabled.
+  Before turning off debug access, explain that Developer options will disappear
+  from Settings and cannot be turned back on in the app. Ask for confirmation
+  and return to Settings Overview once access is disabled.
 
 ## Verification
 

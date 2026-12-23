@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_IN_PROJECT
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ConversationShareCreated
 import ai.okou.android.api.generated.ConversationShareVisibility
@@ -9,11 +11,20 @@ import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateConversationShareRequestAudience
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
+import ai.okou.android.auth.clearAndJoin
+import ai.okou.android.testConfirmedChat
+import androidx.lifecycle.ViewModelStore
 import java.net.SocketTimeoutException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -22,6 +33,93 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationSharingTest {
+    @Test
+    fun sharingRequiresAccessAndEligibleHistoryForTheSelectedThread() {
+        val prompt = message(1, HistoryRole.User)
+        val ready = ConversationUiState(testConfirmedChat(), transcript(prompt), HistoryPhase.Ready)
+        val history = MutableStateFlow(ready)
+        var authorized = true
+        val owner =
+            ConversationSharingModel(ShareService(), history, { authorized }, { throw it }, {})
+        assertTrue(owner.canShare(CHAT_PERSONAL))
+        assertFalse(owner.open(CHAT_IN_PROJECT))
+        history.value = ready.copy(phase = HistoryPhase.Missing)
+        assertFalse(owner.open(CHAT_PERSONAL))
+        history.value = ready.copy(transcript = null)
+        assertFalse(owner.open(CHAT_PERSONAL))
+        history.value = ready.copy(transcript = transcript(prompt.copy(sourceSeqId = null)))
+        assertFalse(owner.open(CHAT_PERSONAL))
+        history.value = ready
+        authorized = false
+        assertFalse(owner.canShare(CHAT_PERSONAL))
+        assertFalse(owner.open(CHAT_PERSONAL))
+        assertNull(owner.visit.value)
+    }
+
+    @Test
+    fun switchingThreadsDuringPreparationRetiresTheOpeningSnapshot() = runTest {
+        val prompt = message(1, HistoryRole.User)
+        val answer = message(2, HistoryRole.Assistant)
+        val initial =
+            ConversationUiState(testConfirmedChat(), transcript(prompt, answer), HistoryPhase.Ready)
+        val history = MutableStateFlow(initial)
+        val store = ViewModelStore()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val owner =
+                ConversationSharingModel(ShareService(), history, { true }, { throw it }, {})
+            store.put("sharing", owner)
+            assertTrue(owner.open(CHAT_PERSONAL, answer.id))
+            val first = checkNotNull(owner.visit.value)
+            assertEquals(ConversationShareProgress.Preparing, first.state.value.progress)
+            val nextPrompt = message(3, HistoryRole.User)
+            history.value =
+                initial.copy(
+                    thread = testConfirmedChat(CHAT_IN_PROJECT),
+                    transcript = transcript(nextPrompt),
+                    generation = 1,
+                )
+            runCurrent()
+            assertNull(owner.visit.value)
+            assertTrue(first.state.value.rows.isEmpty())
+            assertTrue(owner.open(CHAT_IN_PROJECT))
+            val current = checkNotNull(owner.visit.value)
+            assertEquals(CHAT_IN_PROJECT, current.threadId)
+            val selection = current.settled()
+            assertEquals(listOf(nextPrompt.id), selection.rows.map { it.message.id })
+            assertTrue(selection.selected.isEmpty())
+        } finally {
+            try {
+                store.clearAndJoin()
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+    }
+
+    @Test
+    fun inlineOptionsKeepTheOriginalShareRequestForBothEntryPoints() = runTest {
+        val prompt = message(1, HistoryRole.User, PlanOptionsFence)
+        val text = "Before\n$PlanOptionsFence\nAfter\n$PlanOptionsFence"
+        val reply = message(2, HistoryRole.Assistant, text)
+        val history = transcript(prompt, reply)
+        val service = ShareService()
+        val picker = createVisit(service) { history }
+        picker.prepare()
+        val _ = picker.settled()
+        picker.toggle(prompt.id)
+        picker.toggle(reply.id)
+        picker.create()
+        assertEquals(ConversationSharePanel.Link, picker.settled().panel)
+        assertEquals(listOf(prompt.id, reply.id), service.attempts.single().eventIds)
+        val direct = createVisit(service, replyId = reply.id) { history }
+        direct.prepare()
+        assertEquals(ConversationSharePanel.Review, direct.settled().panel)
+        direct.create()
+        assertEquals(ConversationSharePanel.Link, direct.settled().panel)
+        assertEquals(listOf(prompt.id, reply.id), service.attempts.last().eventIds)
+    }
+
     @Test
     fun shareReplyIncludesTheSavedWorkflowButThePickerCanShareOnlyTheCard() = runTest {
         val question = message(1, HistoryRole.User)
@@ -37,7 +135,6 @@ class ConversationSharingTest {
         reply.create()
         assertEquals(ConversationSharePanel.Link, reply.settled().panel)
         assertEquals(expected, service.attempts.single().eventIds)
-
         val picker = createVisit(service) { history }
         picker.prepare()
         assertEquals(expected, picker.settled().rows.map { it.message.id })
@@ -90,46 +187,36 @@ class ConversationSharingTest {
     fun unavailableSingleReplyShareDisablesAudienceSelectionAndKeepsItsProblem() = runTest {
         val question = message(1, HistoryRole.User)
         val answer = message(2, HistoryRole.Assistant)
-        var history = transcript(question, answer)
-        val visit = createVisit(ShareService(), replyId = answer.id) { history }
-        visit.prepare()
-        assertTrue(visit.settled().canSelectAudience)
-
-        history = transcript(question)
-        visit.create()
-        val unavailable = visit.settled()
-        assertEquals(ConversationSharePanel.Review, unavailable.panel)
-        assertEquals(ConversationShareProblem.ChangedSelection, unavailable.problem)
-        assertFalse(unavailable.canCreate)
-        assertFalse(unavailable.canSelectAudience)
-
-        visit.selectAudience(ConversationShareVisibilityAudience.PUBLIC)
-        assertEquals(ConversationShareVisibilityAudience.PRIVATE, visit.state.value.audience)
-        assertEquals(ConversationShareProblem.ChangedSelection, visit.state.value.problem)
-    }
-
-    @Test
-    fun missingHistoryBeforeCreateLocksSingleReplyShareWithUnavailable() = runTest {
-        val question = message(1, HistoryRole.User)
-        val answer = message(2, HistoryRole.Assistant)
-        var history: HistoryTranscript? = transcript(question, answer)
-        val visit = createVisit(ShareService(), replyId = answer.id) { history }
-        visit.prepare()
-        assertTrue(visit.settled().canSelectAudience)
-
-        history = null
-        visit.create()
-        val unavailable = visit.settled()
-        assertEquals(ConversationSharePanel.Review, unavailable.panel)
-        assertEquals(ConversationShareProblem.Unavailable, unavailable.problem)
-        assertTrue(unavailable.selected.isEmpty())
-        assertTrue(unavailable.rows.isEmpty())
-        assertFalse(unavailable.canCreate)
-        assertFalse(unavailable.canSelectAudience)
-
-        visit.selectAudience(ConversationShareVisibilityAudience.PUBLIC)
-        assertEquals(ConversationShareVisibilityAudience.PRIVATE, visit.state.value.audience)
-        assertEquals(ConversationShareProblem.Unavailable, visit.state.value.problem)
+        suspend fun assertLocked(
+            updatedHistory: HistoryTranscript?,
+            problem: ConversationShareProblem,
+            expectClearedSelection: Boolean,
+        ) {
+            var history: HistoryTranscript? = transcript(question, answer)
+            val visit = createVisit(ShareService(), replyId = answer.id) { history }
+            visit.prepare()
+            assertTrue(visit.settled().canSelectAudience)
+            history = updatedHistory
+            visit.create()
+            val unavailable = visit.settled()
+            assertEquals(ConversationSharePanel.Review, unavailable.panel)
+            assertEquals(problem, unavailable.problem)
+            if (expectClearedSelection) {
+                assertTrue(unavailable.selected.isEmpty())
+                assertTrue(unavailable.rows.isEmpty())
+            }
+            assertFalse(unavailable.canCreate)
+            assertFalse(unavailable.canSelectAudience)
+            visit.selectAudience(ConversationShareVisibilityAudience.PUBLIC)
+            assertEquals(ConversationShareVisibilityAudience.PRIVATE, visit.state.value.audience)
+            assertEquals(problem, visit.state.value.problem)
+        }
+        assertLocked(
+            transcript(question),
+            ConversationShareProblem.ChangedSelection,
+            expectClearedSelection = false,
+        )
+        assertLocked(null, ConversationShareProblem.Unavailable, expectClearedSelection = true)
     }
 
     @Test
@@ -183,7 +270,6 @@ class ConversationSharingTest {
         assertEquals(CreateConversationShareRequestAudience.PRIVATE, attempt.audience)
         assertEquals(attempt.id, created.id)
         assertEquals(listOf(created.id), service.reads)
-
         visit.manageAccess()
         visit.selectAudience(ConversationShareVisibilityAudience.ORGANIZATION)
         visit.saveAccess()
@@ -225,7 +311,6 @@ class ConversationSharingTest {
         assertNull(oversized.panel)
         assertEquals(2, service.attempts.size)
         assertEquals(service.attempts[0], service.attempts[1])
-
         visit.selectAudience(ConversationShareVisibilityAudience.ORGANIZATION)
         visit.create()
         assertEquals(ConversationShareProblem.TooLarge, visit.settled().problem)
@@ -240,7 +325,6 @@ class ConversationSharingTest {
         val service = ShareService().apply { loseAccessResponse = true }
         val (visit, created) = createSharedLink(service)
         val id = created.id
-
         visit.manageAccess()
         visit.selectAudience(ConversationShareVisibilityAudience.PUBLIC)
         visit.saveAccess()
@@ -250,7 +334,6 @@ class ConversationSharingTest {
         assertFalse(checkNotNull(failed.link).accessConfirmed)
         assertEquals(ConversationShareVisibilityAudience.PUBLIC, failed.audience)
         assertEquals(listOf(id), service.reads)
-
         visit.selectAudience(ConversationShareVisibilityAudience.PRIVATE)
         assertTrue(visit.state.value.canSaveAccess)
         visit.selectAudience(ConversationShareVisibilityAudience.PUBLIC)
@@ -271,7 +354,6 @@ class ConversationSharingTest {
         val service = ShareService()
         val (visit, created) = createSharedLink(service)
         assertEquals(ConversationShareVisibilityAudience.PRIVATE, created.audience)
-
         visit.manageAccess()
         visit.selectAudience(ConversationShareVisibilityAudience.PUBLIC)
         service.changeAccessElsewhere(
@@ -289,7 +371,6 @@ class ConversationSharingTest {
         assertEquals(ConversationShareProblem.AccessChanged, changed.problem)
         assertEquals(ConversationSharePanel.Access, changed.panel)
         assertTrue(changed.canSaveAccess)
-
         visit.saveAccess()
         val saved = visit.settled()
         assertEquals(
@@ -308,10 +389,9 @@ class ConversationSharingTest {
     }
 
     @Test
-    fun rejectedAccessSaveKeepsTheOriginalAudienceAndTheDraft() = runTest {
+    fun rejectedAndRateLimitedAccessSavesKeepTheOriginalAudienceAndTheDraft() = runTest {
         val service = ShareService().apply { accessError = 400 }
         val (visit, initial) = createSharedLink(service)
-
         visit.manageAccess()
         visit.selectAudience(ConversationShareVisibilityAudience.ORGANIZATION)
         visit.saveAccess()
@@ -320,29 +400,23 @@ class ConversationSharingTest {
         assertEquals(ConversationShareProblem.AccessFailed, settled.problem)
         assertEquals(ConversationShareVisibilityAudience.ORGANIZATION, settled.audience)
         assertEquals(1, service.updates.size)
-
         service.accessError = 409
         visit.saveAccess()
         val conflict = visit.settled()
         assertEquals(initial.copy(accessConfirmed = false), conflict.link)
         assertEquals(ConversationShareProblem.AccessFailed, conflict.problem)
         assertEquals(ConversationShareVisibilityAudience.ORGANIZATION, conflict.audience)
-    }
-
-    @Test
-    fun exhaustedRateLimitedAccessSaveRetriesAndKeepsOriginalAudienceConfirmed() = runTest {
-        val service = ShareService().apply { accessError = 429 }
-        val (visit, initial) = createSharedLink(service)
-
-        visit.manageAccess()
-        visit.selectAudience(ConversationShareVisibilityAudience.ORGANIZATION)
-        visit.saveAccess()
-        val settled = visit.settled()
-        assertEquals(3, service.updates.size)
-        assertEquals(initial, settled.link)
-        assertTrue(checkNotNull(settled.link).accessConfirmed)
-        assertEquals(ConversationShareProblem.AccessFailed, settled.problem)
-        assertEquals(ConversationShareVisibilityAudience.ORGANIZATION, settled.audience)
+        val limitedService = ShareService().apply { accessError = 429 }
+        val (limitedVisit, limitedInitial) = createSharedLink(limitedService)
+        limitedVisit.manageAccess()
+        limitedVisit.selectAudience(ConversationShareVisibilityAudience.ORGANIZATION)
+        limitedVisit.saveAccess()
+        val limited = limitedVisit.settled()
+        assertEquals(3, limitedService.updates.size)
+        assertEquals(limitedInitial, limited.link)
+        assertTrue(checkNotNull(limited.link).accessConfirmed)
+        assertEquals(ConversationShareProblem.AccessFailed, limited.problem)
+        assertEquals(ConversationShareVisibilityAudience.ORGANIZATION, limited.audience)
     }
 
     private fun TestScope.createVisit(
@@ -351,7 +425,7 @@ class ConversationSharingTest {
         history: () -> HistoryTranscript?,
     ) =
         ConversationShareVisit(
-            "chat",
+            CHAT_PERSONAL,
             service,
             this,
             history,
@@ -378,12 +452,12 @@ class ConversationSharingTest {
     private fun transcript(vararg messages: HistoryMessage) =
         HistoryTranscript(messages.toList(), HistoryExecution.Completed, workSteps = 0)
 
-    private fun message(sequence: Long, role: HistoryRole) =
+    private fun message(sequence: Long, role: HistoryRole, text: String = "Message $sequence") =
         HistoryMessage(
             sequence.toString(),
             "run",
             role,
-            listOf(HistoryBlock(HistoryBlockKind.Text, "Message $sequence")),
+            listOf(HistoryBlock(HistoryBlockKind.Text, text)),
             sourceSeqId = sequence,
         )
 

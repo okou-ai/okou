@@ -1,3 +1,5 @@
+import { gmailTriggerUrl } from "@okouai/api-contracts/validators/gmail-trigger";
+import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 
@@ -35,7 +37,6 @@ import {
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { connectorAccountRoutes } from "../connector-accounts";
@@ -57,10 +58,18 @@ import { mockGmailConnectorOAuth } from "./helpers/api-bdd-connectors";
 import { secretTemplate } from "./helpers/api-bdd-firewall";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
-import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
+import {
+  createChatEventsFixture,
+  eventBackedContents,
+  okouTokenFromExecution,
+} from "./helpers/chat-events-fixture";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createRouteMocks } from "./helpers/route-test";
 import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
+import {
+  postCreditPurchaseInvoicePaid,
+  postTaskInvoicePaid,
+} from "./helpers/stripe-billing-webhook";
 
 const context = testContext();
 
@@ -442,7 +451,10 @@ async function gmailConnectionId(
   return connection.id;
 }
 
-async function deleteGmailAccount(admin: WorkflowAdmin, connectionId: string) {
+async function deleteGmailAccount(
+  admin: { authenticate: () => { authorization: string } },
+  connectionId: string,
+) {
   const response = await accept(
     accountsApi.delete({
       headers: admin.authenticate(),
@@ -451,7 +463,6 @@ async function deleteGmailAccount(admin: WorkflowAdmin, connectionId: string) {
     }),
     [200],
   );
-  await flushWaitUntilForTest();
   return response.body;
 }
 
@@ -624,7 +635,6 @@ async function switchedLabelAutomation() {
     target: GMAIL_TARGET,
     connectionId: secondId,
   });
-  await flushWaitUntilForTest();
   return {
     admin,
     gmail,
@@ -819,6 +829,429 @@ async function deniedFirstAndDeletedSecondGmail(
   };
 }
 
+describe("confirmed Gmail trigger accounts", () => {
+  const fixture = createGmailDraftFixture(context);
+  const chat = createChatEventsFixture(context);
+  async function review() {
+    configureGmailPubSub();
+    const actor = fixture.bdd.user();
+    await fixture.connectors.updateFeatureSwitches(actor, {
+      _googleOAuthRemediation: true,
+      _gmailMcpConnector: true,
+    });
+    const authenticate = () => {
+      return fixture.as(actor);
+    };
+    const mcp = await fixture.connectGmail(actor, {
+      connectorSlug: "google-gmail-mcp",
+    });
+    const wf = await accept(
+      workflowsApi.create({
+        headers: authenticate(),
+        body: {
+          name: "gmail-" + randomUUID().slice(0, 8),
+          visibility: "private",
+        },
+      }),
+      [201],
+    );
+    const workflowId = wf.body.id;
+    const create = (gmailConnectionId?: string) => {
+      return automationsApi.create({
+        headers: authenticate(),
+        params: { workflowId },
+        query: gmailConnectionId
+          ? { gmailSourceId: mcp.connectionId, gmailConnectionId }
+          : {},
+        body: {
+          kind: "event",
+          eventType: "gmail-new-message",
+          eventConfig: { provider: "gmail", event: "new_message" },
+        },
+      });
+    };
+    return { actor, authenticate, workflowId, mcp, create };
+  }
+
+  it("does not treat an explicit email as permission to use another inbox or the default", async () => {
+    const gmail = mockGmailApi(["100"]);
+    const actor = fixture.bdd.user();
+    configureGmailPubSub();
+    await fixture.connectors.updateFeatureSwitches(actor, {
+      _googleOAuthRemediation: true,
+    });
+    const oauth = await fixture.connectGmail(actor, {
+      email: "other@example.com",
+    });
+    const workflow = await accept(
+      workflowsApi.create({
+        headers: fixture.as(actor),
+        body: { name: "invoice-tracker", visibility: "private" },
+      }),
+      [201],
+    );
+    const eventConfig = {
+      provider: "gmail",
+      event: "new_message",
+      match: { subject: { contains: "Invoice" } },
+    } as const;
+    const create = (mailbox: string) => {
+      return automationsApi.createForMailbox({
+        headers: fixture.as(actor),
+        params: { workflowId: workflow.body.id },
+        body: { mailbox, eventConfig },
+      });
+    };
+    const missing = await accept(create("sender@example.com"), [400]);
+    expect(missing.body.error.code).toBe("GMAIL_MAILBOX_REQUIRED");
+    expect(gmail.watchTokens).toStrictEqual([]);
+    await accept(create("Other@example.com"), [201]);
+    expect(gmail.watchTokens).toStrictEqual([oauth.token]);
+  });
+
+  it.each(["new_message", "label_applied"] as const)(
+    "creates %s from an owned chat only once after matching Gmail consent",
+    async (event) => {
+      configureGmailPubSub();
+      const { actor } = await chat.entitledNativeChatActor();
+      await fixture.connectors.updateFeatureSwitches(actor, {
+        _googleOAuthRemediation: true,
+        _gmailMcpConnector: true,
+      });
+      const mcp = await fixture.connectGmail(actor, {
+        connectorSlug: "google-gmail-mcp",
+      });
+      const other = await fixture.connectGmail(actor, {
+        email: "other@example.com",
+        subject: "other",
+      });
+      const { threadId, runId } = await chat.sendChatRun(actor, {
+        prompt: "Watch invoices",
+        model: "claude-fable-5-1",
+      });
+      const original = await chat.runExecution(runId);
+      const agent = {
+        authorization: `Bearer ${okouTokenFromExecution(original.execution)}`,
+      };
+      const { body: workflow } = await accept(
+        workflowsApi.create({
+          headers: agent,
+          body: { name: "invoice-tracker", visibility: "private" },
+        }),
+        [201],
+      );
+      const workflowId = workflow.id;
+      const eventConfig =
+        event === "new_message"
+          ? ({
+              provider: "gmail",
+              event,
+              match: { subject: { contains: "Invoice" } },
+            } as const)
+          : ({ provider: "gmail", event, labelName: "Invoices" } as const);
+      const mailbox = "sender@example.com";
+      const attempt = await accept(
+        automationsApi.createForMailbox({
+          headers: agent,
+          params: { workflowId },
+          body: { mailbox, eventConfig },
+        }),
+        [400],
+      );
+      expect(attempt.body.error.code).toBe("GMAIL_MAILBOX_REQUIRED");
+      const sourceUrl = gmailTriggerUrl(
+        threadId,
+        workflowId,
+        eventConfig,
+        mailbox,
+      );
+      await chat.webhooks.requestAgentEvents(
+        {
+          runId,
+          events: [
+            {
+              type: "assistant",
+              sequenceNumber: 0,
+              message: {
+                content: [
+                  {
+                    type: "text",
+                    text: `[Review Gmail trigger](${sourceUrl})`,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        original.sandboxHeaders,
+        [200],
+      );
+      const page = await chat.chat.listThreadEvents(actor, threadId);
+      const sourceEventId = eventBackedContents(page.events, runId)[0]!.id;
+      const params = { threadId, sourceEventId };
+      const body = {
+        sourceUrl,
+        gmailSourceId: mcp.connectionId,
+        gmailConnectionId: other.connectionId,
+      };
+      await accept(
+        automationsApi.confirmGmailTrigger({ headers: agent, params, body }),
+        [401, 403],
+      );
+      await chat.completeChatRunOk(runId, original.sandboxHeaders, {
+        lastEventSequence: 0,
+      });
+      const preview = () => {
+        return automationsApi.reviewGmailTrigger({
+          headers: fixture.as(actor),
+          params,
+        });
+      };
+      const { body: review } = await accept(preview(), [200]);
+      expect(review.mailboxes).toStrictEqual([
+        { id: mcp.connectionId, email: mailbox, action: "add" },
+      ]);
+      expect(review.eventConfig).toStrictEqual(eventConfig);
+      expect(review.created).toBeFalsy();
+      await accept(
+        automationsApi.reviewGmailTrigger({
+          params,
+          headers: fixture.as(fixture.bdd.user()),
+        }),
+        [404],
+      );
+      await accept(
+        automationsApi.confirmGmailTrigger({
+          headers: fixture.as(actor),
+          params,
+          body,
+        }),
+        [400],
+      );
+      const oauth = await fixture.connectGmail(actor);
+      const gmail = mockGmailApi(["100"], {
+        [oauth.token]: [{ name: "Invoices", id: "Label_1" }],
+      });
+      const confirm = (link = sourceUrl) => {
+        return automationsApi.confirmGmailTrigger({
+          headers: fixture.as(actor),
+          params,
+          body: {
+            ...body,
+            sourceUrl: link,
+            gmailConnectionId: oauth.connectionId,
+          },
+        });
+      };
+      await accept(confirm(sourceUrl + "x"), [404]);
+      await fixture.connectors.updateFeatureSwitches(actor, {
+        _googleOAuthRemediation: false,
+      });
+      await accept(confirm(), [404]);
+      await fixture.connectors.updateFeatureSwitches(actor, {
+        _googleOAuthRemediation: true,
+      });
+      const list = () => {
+        return accept(
+          automationsApi.list({
+            headers: fixture.as(actor),
+            params: { workflowId },
+          }),
+          [200],
+        );
+      };
+      expect((await list()).body).toHaveLength(0);
+      expect(gmail.watchTokens).toStrictEqual([]);
+      const created = await accept(confirm(), [201]);
+      expect((await accept(preview(), [200])).body.created).toBeTruthy();
+      expect((await accept(confirm(), [201])).body.id).toBe(created.body.id);
+      const saved = await list();
+      expect(saved.body).toHaveLength(1);
+      expect(saved.body[0]).toMatchObject({
+        id: created.body.id,
+        enabled: true,
+        eventConfig,
+      });
+      expect(gmail.watchTokens).toStrictEqual([oauth.token]);
+      expect(gmail.labelTokens).toStrictEqual(
+        event === "label_applied" ? [oauth.token] : [],
+      );
+    },
+  );
+  it("keeps the mailbox picker unavailable without remediation", async () => {
+    const actor = fixture.bdd.user();
+    await fixture.connectors.updateFeatureSwitches(actor, {
+      _googleOAuthRemediation: false,
+    });
+    const unavailable = await accept(
+      automationsApi.gmailMailboxes({ headers: fixture.as(actor) }),
+      [404],
+    );
+    expect(unavailable.body.error.code).toBe("NOT_FOUND");
+  });
+
+  it("pauses a denied mailbox without offering to bypass its account policy", async () => {
+    const gmail = mockGmailApi(["100"]);
+    const { actor, authenticate, create } = await review();
+    const oauth = await fixture.connectGmail(actor);
+    const { body } = await accept(create(oauth.connectionId), [201]);
+    await accept(
+      chatConnectorAccessApi.updateAccountPolicy({
+        headers: authenticate(),
+        params: { connectionId: oauth.connectionId },
+        body: { target: GMAIL_TARGET, policy: "deny" },
+      }),
+      [200],
+    );
+    await accept(
+      automationsApi.gmailMailboxes({ headers: authenticate() }),
+      [403],
+    );
+    const paused = await accept(
+      automationsApi.get({ headers: authenticate(), params: { id: body.id } }),
+      [200],
+    );
+    expect(paused.body.enabled).toBeFalsy();
+    expect(gmail.watchTokens).toStrictEqual([oauth.token]);
+  });
+
+  it("matches the reviewed Google identity on create and enable, even with a different default", async () => {
+    const gmail = mockGmailApi(["100", "200"]);
+    const admin = await review();
+    const { actor, authenticate, mcp, create } = admin;
+    const list = () => {
+      return automationsApi.gmailMailboxes({ headers: authenticate() });
+    };
+    expect((await accept(list(), [200])).body.mailboxes).toStrictEqual([
+      { id: mcp.connectionId, email: "sender@example.com", action: "add" },
+    ]);
+    await accept(create(), [400]);
+    const other = await fixture.connectGmail(actor, {
+      subject: "other",
+      email: "other@example.com",
+    });
+    await accept(create(), [400]);
+    await accept(create(other.connectionId), [400]);
+    const oauth = await fixture.connectGmail(actor);
+    expect((await accept(list(), [200])).body.mailboxes).toContainEqual({
+      id: oauth.connectionId,
+      email: "sender@example.com",
+      action: "use",
+    });
+    await fixture.connectors.updateFeatureSwitches(actor, {
+      _googleOAuthRemediation: false,
+    });
+    await accept(create(oauth.connectionId), [400]);
+    await fixture.connectors.updateFeatureSwitches(actor, {
+      _googleOAuthRemediation: true,
+    });
+    const registered = await accept(create(oauth.connectionId), [201]);
+    const params = { id: registered.body.id };
+    expect(gmail.watchTokens).toStrictEqual([oauth.token]);
+    await accept(
+      automationsApi.disable({
+        headers: authenticate(),
+        params,
+        body: undefined,
+      }),
+      [200],
+    );
+    const enable = (gmailConnectionId: string) => {
+      return automationsApi.enable({
+        headers: authenticate(),
+        params,
+        query: { gmailSourceId: mcp.connectionId, gmailConnectionId },
+        body: undefined,
+      });
+    };
+    await accept(enable(other.connectionId), [400]);
+    await accept(enable(oauth.connectionId), [200]);
+    expect(gmail.watchTokens).toStrictEqual([oauth.token, oauth.token]);
+    await deleteGmailAccount(admin, oauth.connectionId);
+    const paused = await accept(
+      automationsApi.get({ headers: authenticate(), params }),
+      [200],
+    );
+    expect(paused.body.enabled).toBeFalsy();
+    await fixture.connectGmail(actor);
+    await accept(
+      automationsApi.enable({
+        headers: authenticate(),
+        params,
+        body: undefined,
+      }),
+      [400],
+    );
+    expect(gmail.watchTokens).toStrictEqual([oauth.token, oauth.token]);
+  });
+
+  it("keeps label matching on the confirmed account across chat selection changes and edits", async () => {
+    const labels: Record<string, { id: string; name: string }[]> = {};
+    const gmail = mockGmailApi(["100", "200"], labels);
+    const { actor, mcp, authenticate, workflowId } = await review();
+    const other = await fixture.connectGmail(actor, {
+      subject: "other",
+      email: "other@example.com",
+    });
+    const oauth = await fixture.connectGmail(actor);
+    labels[oauth.token] = [
+      { id: "Label_1", name: "Orders" },
+      { id: "Label_2", name: "Trips" },
+    ];
+    const registered = await accept(
+      automationsApi.create({
+        headers: authenticate(),
+        params: { workflowId },
+        query: {
+          gmailSourceId: mcp.connectionId,
+          gmailConnectionId: oauth.connectionId,
+        },
+        body: {
+          kind: "event",
+          eventType: "gmail-label-applied",
+          eventConfig: {
+            provider: "gmail",
+            event: "label_applied",
+            labelName: "Orders",
+          },
+        },
+      }),
+      [201],
+    );
+    if (!registered.body.chatThreadId) {
+      throw new Error("Expected a bound automation thread");
+    }
+    await accept(
+      accountsApi.setDefault({
+        headers: authenticate(),
+        params: { connectionId: other.connectionId },
+        body: { target: GMAIL_TARGET },
+      }),
+      [200],
+    );
+    await runSelections.select(actor, registered.body.chatThreadId, {
+      target: GMAIL_TARGET,
+      connectionId: other.connectionId,
+    });
+    await accept(
+      automationsApi.update({
+        headers: authenticate(),
+        params: { id: registered.body.id },
+        body: {
+          eventConfig: {
+            provider: "gmail",
+            event: "label_applied",
+            labelName: "Trips",
+          },
+        },
+      }),
+      [200],
+    );
+    expect(gmail.labelTokens).toStrictEqual([oauth.token, oauth.token]);
+    expect(gmail.watchTokens).toStrictEqual([oauth.token]);
+  });
+});
+
 describe("POST /api/webhooks/gmail", () => {
   const bdd = createBddApi(context);
   const runsApi = createRunsApi(context);
@@ -940,7 +1373,6 @@ describe("POST /api/webhooks/gmail", () => {
       addStart.body.authorizationUrl,
       `code-${randomUUID()}`,
     );
-    await flushWaitUntilForTest();
     const accounts = await listGmailAccounts(admin);
 
     expect(deleted).toStrictEqual({
@@ -990,7 +1422,6 @@ describe("POST /api/webhooks/gmail", () => {
       }),
       [201],
     );
-    await flushWaitUntilForTest();
 
     expect(created.body.kind).toBe("event");
     if (
@@ -1225,7 +1656,6 @@ describe("POST /api/webhooks/gmail", () => {
         [200],
       );
       completedRunIds.add(runId);
-      await flushWaitUntilForTest();
     }
 
     onTestFinished(async () => {
@@ -1240,7 +1670,6 @@ describe("POST /api/webhooks/gmail", () => {
         },
       );
       const cleaned = await settleIncludingAbort(async () => {
-        await flushWaitUntilForTest();
         for (let pass = 0; pass < 6; pass += 1) {
           const pending = acceptedOrder.filter((runId) => {
             return !completedRunIds.has(runId);
@@ -1492,6 +1921,194 @@ describe("POST /api/webhooks/gmail", () => {
     expect(runner.acceptedOrder).toHaveLength(0);
   });
 
+  async function setupGmailCreditAutomation(
+    periodEndUnix: number,
+    issuedAtMs = now(),
+  ) {
+    configureGmailPubSub();
+    const mailbox = gmailAccount("credit");
+    mockGmailApi(["100"]);
+    const admin = await workflowAdmin(mailbox);
+    const runner = createDirectRunnerForGmail();
+    const { customerId } = await runsApi.grantProEntitlement(
+      bdd.user(admin.actor),
+      {
+        periodEndUnix,
+        stripeTransport: "http",
+      },
+    );
+    await runner.registerRunner();
+    const { chatThreadId, id: automationId } =
+      await createNewMessageAutomation(admin);
+    if (!chatThreadId) {
+      throw new Error("Expected a Gmail automation thread");
+    }
+    const deliver = async (historyId: string) => {
+      const id = `mail-${historyId}`;
+      server.use(
+        http.get(
+          `${GMAIL_API}/history`,
+          () => {
+            return HttpResponse.json({
+              historyId,
+              history: [
+                {
+                  id: historyId,
+                  messagesAdded: [{ message: { id, labelIds: ["INBOX"] } }],
+                },
+              ],
+            });
+          },
+          { once: true },
+        ),
+        http.get(`${GMAIL_API}/messages/${id}`, () => {
+          return HttpResponse.json(
+            gmailFullMessagePayload({
+              id,
+              threadId: id,
+              from: "sender@example.com",
+              to: mailbox.email,
+              subject: `Order ${historyId}`,
+              bodyText: "Please check the order status.",
+            }),
+          );
+        }),
+      );
+      const result = await accept(
+        pushGmail(mailbox.email, historyId, issuedAtMs),
+        [200],
+      );
+      return result.body;
+    };
+    const read = () => {
+      return readProjectedChatEvents(context, {
+        threadId: chatThreadId,
+        headers: admin.authenticate(),
+      });
+    };
+    const runManually = async () => {
+      await accept(
+        automationsApi.run({
+          headers: admin.authenticate(),
+          params: { id: automationId },
+        }),
+        [201],
+      );
+    };
+    return { admin, runner, customerId, deliver, read, runManually };
+  }
+
+  it("resumes Gmail on the next new message after a member credit grant without replaying skipped mail", async () => {
+    const { admin, runner, customerId, deliver, read } =
+      await setupGmailCreditAutomation(Math.floor(now() / 1000) - 90 * 86_400);
+    await expect(deliver("101")).resolves.toMatchObject({ dispatched: 1 });
+    const first = await read();
+    expect(first).toContainEqual(
+      expect.objectContaining({
+        eventType: "output.error",
+        error: "insufficient_credits",
+      }),
+    );
+    await expect(deliver("102")).resolves.toMatchObject({
+      dispatched: 0,
+      duplicates: 0,
+    });
+    await expect(read()).resolves.toStrictEqual(first);
+    await postTaskInvoicePaid(context.signal, {
+      orgId: admin.actor.orgId,
+      userId: admin.actor.userId,
+      customerId,
+    });
+    await expect(deliver("102")).resolves.toMatchObject({
+      duplicates: 1,
+      dispatched: 0,
+    });
+    await expect(deliver("103")).resolves.toMatchObject({ dispatched: 1 });
+    expect(runner.acceptedOrder).toHaveLength(1);
+    const runId = runner.acceptedOrder[0];
+    if (!runId) {
+      throw new Error("Expected a funded Gmail run");
+    }
+    expect(runner.acceptedByRunId.get(runId)?.prompt).toContain("Order 103");
+    await runner.completeRun(runId);
+  });
+
+  it("notifies again after a funded Gmail run and leaves manual requests independent", async () => {
+    const start = now();
+    mockNow(start);
+    const { admin, runner, deliver, read, runManually } =
+      await setupGmailCreditAutomation(Math.floor(start / 1000) - 90 * 86_400);
+    await deliver("101");
+    await runManually();
+    const before = await read();
+    expect(
+      before.filter((event) => {
+        return event.eventType === "output.error";
+      }),
+    ).toMatchObject([
+      { error: "insufficient_credits" },
+      { error: "insufficient_credits" },
+    ]);
+    await expect(deliver("102")).resolves.toMatchObject({ dispatched: 0 });
+    await postCreditPurchaseInvoicePaid(context.signal, {
+      orgId: admin.actor.orgId,
+      credits: 1000,
+      expiresAt: new Date(start + 10_000),
+    });
+    await expect(deliver("103")).resolves.toMatchObject({ dispatched: 1 });
+    const [runId] = runner.acceptedOrder;
+    if (!runId) {
+      throw new Error("Expected the funded Gmail message to start");
+    }
+    await runner.completeRun(runId);
+    mockNow(start + 11_000);
+    await expect(deliver("104")).resolves.toMatchObject({ dispatched: 1 });
+    await expect(deliver("105")).resolves.toMatchObject({ dispatched: 0 });
+    const after = await read();
+    expect(
+      after.slice(before.length).filter((event) => {
+        return event.eventType === "output.error";
+      }),
+    ).toMatchObject([{ error: "insufficient_credits" }]);
+    expect(runner.acceptedOrder).toStrictEqual([runId]);
+  });
+
+  it("shows one notice when two queued Gmail messages lose funding behind an active run", async () => {
+    const issuedAtMs = now();
+    // Invoice credits expire one month after the billing period ends.
+    mockNow(Date.parse("2026-02-01T01:00:00Z"));
+    const { runner, deliver, read, runManually } =
+      await setupGmailCreditAutomation(
+        Date.parse("2026-01-01T01:00:05Z") / 1000,
+        issuedAtMs,
+      );
+    await deliver("101");
+    const [runId] = runner.acceptedOrder;
+    if (!runId) {
+      throw new Error("Expected the first Gmail run to start");
+    }
+    await deliver("102");
+    await deliver("103");
+    mockNow(Date.parse("2026-02-01T01:00:10Z"));
+    await runner.completeRun(runId);
+    // A manual request wakes the next pending message on the same thread.
+    await runManually();
+    const drained = await read();
+    expect(
+      drained.filter((event) => {
+        return event.eventType === "output.error";
+      }),
+    ).toMatchObject([{ error: "insufficient_credits" }]);
+    expect(
+      drained.filter((event) => {
+        return event.eventType === "control.revoke";
+      }),
+    ).toHaveLength(1);
+    await expect(deliver("104")).resolves.toMatchObject({ dispatched: 0 });
+    await expect(read()).resolves.toStrictEqual(drained);
+    expect(runner.acceptedOrder).toStrictEqual([runId]);
+  });
+
   it("acknowledges a failed message read and keeps the cursor ahead of late notifications", async () => {
     const mailbox = gmailAccount("invalid-message");
     const gmail = mockGmailApi(["999"]);
@@ -1642,7 +2259,6 @@ describe("POST /api/webhooks/gmail", () => {
         { target: GMAIL_TARGET, connectionId: secondConn.id },
         { bootstrapOrg: false, model: CLAUDE_MODEL },
       );
-      await flushWaitUntilForTest();
 
       const firstAccountPush = await accept(
         pushGmail(first.email, "101"),
@@ -1654,7 +2270,6 @@ describe("POST /api/webhooks/gmail", () => {
         accept(pushGmail(second.email, "101"), [200]),
         accept(pushGmail(second.email, "101"), [200]),
       ]);
-      await flushWaitUntilForTest();
 
       const sortedBodies = [concurrentA.body, concurrentB.body].sort(
         (left, right) => {
@@ -1746,7 +2361,6 @@ describe("POST /api/webhooks/gmail", () => {
       });
 
       const finalRetry = await accept(pushGmail(second.email, "101"), [200]);
-      await flushWaitUntilForTest();
       expect(finalRetry.body).toStrictEqual({
         success: true,
         watchStates: 1,
@@ -1847,7 +2461,6 @@ describe("POST /api/webhooks/gmail", () => {
         oauthStart.body.authorizationUrl,
         replacementCode,
       );
-      await flushWaitUntilForTest();
 
       const listedAccounts = await listGmailAccounts(admin);
       expect(emailsOf(listedAccounts.connections)).toStrictEqual([
@@ -1857,7 +2470,6 @@ describe("POST /api/webhooks/gmail", () => {
       expect(watchTokens.at(-1)).toBe(replacement.accessToken);
 
       const pushed = await accept(pushGmail(replacement.email, "101"), [200]);
-      await flushWaitUntilForTest();
       expect(pushed.body).toStrictEqual({
         success: true,
         watchStates: 1,
@@ -1984,7 +2596,6 @@ describe("POST /api/webhooks/gmail", () => {
 
       currentLabelId = "Label_support_new";
       const pushed = await accept(pushGmail(mailbox.email, "102"), [200]);
-      await flushWaitUntilForTest();
       expect(pushed.body).toStrictEqual({
         success: true,
         watchStates: 1,
@@ -2109,12 +2720,10 @@ describe("POST /api/webhooks/gmail", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
       expect(runner.acceptedOrder).toHaveLength(1);
       const manualRunId = runner.acceptedOrder[0] ?? "";
 
       const pushed = await accept(pushGmail(mailbox.email, "101"), [200]);
-      await flushWaitUntilForTest();
       expect(pushed.body).toStrictEqual({
         success: true,
         watchStates: 1,

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">Teilt einen Schnappschuss der ausgewählten Nachrichten, Anhänge und verlinkten Artefakte. Neue Nachrichten werden nicht einbezogen.</string>
-    <string name="conversation_share_incomplete">Der Link kann Inhalte enthalten, die in der Vorschau fehlen.</string>
+    <string name="conversation_share_snapshot_hint">Teilt die ausgewählten Nachrichten mit allen Optionen, Anhängen und verlinkten Artefakten als Schnappschuss. Spätere Nachrichten sind ausgeschlossen.</string>
     <string name="conversation_share_all">Alle auswählen</string>
     <string name="conversation_share_clear">Auswahl aufheben</string>
     <string name="conversation_share_preview">Vorschau</string>

@@ -45,7 +45,6 @@ import {
 import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { now, nowDate } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
@@ -214,7 +213,6 @@ async function launchChatRun(
     }),
     [201],
   );
-  await flushWaitUntilForTest();
   const events = await listProjectedEvents(actor, sent.body.threadId);
   const launched = events.find((event) => {
     return (
@@ -437,7 +435,6 @@ describe("conversation history deletion", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
 
       const beforeDeletion = await runs.readThreadRunOutcome(
         actor,
@@ -459,7 +456,6 @@ describe("conversation history deletion", () => {
         [200],
       );
       expect(deletionResponse.status).toBe(200);
-      await flushWaitUntilForTest();
 
       const replayResponse = await accept(
         webhookCompleteClient.complete({
@@ -469,7 +465,6 @@ describe("conversation history deletion", () => {
         [200],
       );
       expect(replayResponse.status).toBe(200);
-      await flushWaitUntilForTest();
     },
   );
 });
@@ -542,7 +537,6 @@ describe("public selection of a retired model for webhook automation", () => {
       const parsedWebhook = webhookResponseSchema.parse(webhookResponse.body);
       expect(parsedWebhook).toStrictEqual({ success: true, duplicate: false });
 
-      await flushWaitUntilForTest();
       const [threadEvents, metadata, feed] = await Promise.all([
         listProjectedEvents(actor, threadId),
         accept(
@@ -669,7 +663,6 @@ describe("chat messages and visible validation", () => {
     expect(firstSend.status).toBe(201);
     const threadId = firstSend.body.threadId;
     expect(threadId).toBeTruthy();
-    await flushWaitUntilForTest();
 
     const [draft, events] = await Promise.all([
       accept(
@@ -740,7 +733,6 @@ describe("chat messages and visible validation", () => {
       ),
     ]);
     const threadId = firstSend.body.threadId;
-    await flushWaitUntilForTest();
 
     const [retrySend, crossThreadReuse, unknownInterrupt] = await Promise.all([
       accept(
@@ -787,7 +779,6 @@ describe("chat messages and visible validation", () => {
     expect(unknownInterrupt.body.error.message).toBe(
       "Only active chat runs can be interrupted",
     );
-    await flushWaitUntilForTest();
 
     const [firstThreadEvents, secondThreadEvents] = await Promise.all([
       listProjectedEvents(member, threadId),
@@ -816,7 +807,6 @@ describe("chat messages and visible validation", () => {
       [201],
     );
     const threadId = sent.body.threadId;
-    await flushWaitUntilForTest();
 
     const initialEvents = await listProjectedEvents(member, threadId);
     const rejectedInput = initialEvents.find((event) => {
@@ -882,7 +872,6 @@ describe("chat messages and visible validation", () => {
       [201],
     );
     expect(secondRecall.status).toBe(201);
-    await flushWaitUntilForTest();
 
     const afterRecalls = await listProjectedEvents(member, threadId);
     const revokers = afterRecalls.filter((event) => {
@@ -908,7 +897,6 @@ describe("chat indicator realtime signal", () => {
       }
       const userOrgChannel = `user-org:${actor.userId}:${actor.orgId}`;
 
-      await flushWaitUntilForTest();
       context.mocks.ably.channelGet.mockClear();
       context.mocks.ably.publish.mockClear();
 
@@ -957,7 +945,6 @@ describe("chat indicator realtime signal", () => {
         [200],
       );
       expect(outputCallback.status).toBe(200);
-      await flushWaitUntilForTest();
 
       expect(
         countPublishedTo(context.mocks, {
@@ -988,7 +975,6 @@ describe("chat indicator realtime signal", () => {
         [200],
       );
       expect(terminalCallback.status).toBe(200);
-      await flushWaitUntilForTest();
 
       expect(
         countPublishedTo(context.mocks, {

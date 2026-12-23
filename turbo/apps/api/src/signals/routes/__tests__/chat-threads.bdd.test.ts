@@ -48,7 +48,6 @@ import {
   postSubscriptionInvoicePaid,
 } from "./helpers/stripe-billing-webhook";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { mockNow, now } from "../../../lib/time";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -400,7 +399,6 @@ describe("CHAT-01 thread detail, create, and delete cascades", () => {
       subscriptionId,
       currentPeriodEnd: new Date(now() + 30 * 86_400_000),
     });
-    await flushWaitUntilForTest();
     const runs = createRunsApi(context);
     const funded = await runs.readBillingStatus(member);
     if (funded.tier !== "pro" || funded.credits <= 0) {
@@ -424,7 +422,6 @@ describe("CHAT-01 thread detail, create, and delete cascades", () => {
       },
       [200],
     );
-    await flushWaitUntilForTest();
     const status = await runs.readBillingStatus(member);
     expect(status).toMatchObject({ tier: "limited-free-1", status: "active" });
     expect(status.credits).toStrictEqual(funded.credits);
@@ -470,7 +467,6 @@ async function complete(run: {
   readonly headers: { readonly authorization: string };
 }) {
   await fixture.completeChatRunOk(run.runId, run.headers);
-  await flushWaitUntilForTest();
 }
 
 function memberChannel(actor: ApiTestUser) {
@@ -524,7 +520,6 @@ describe("CHAT-01 run state and thread read cursors", () => {
         fixture.chat.requestDeleteThread(member, target.threadId, [204]),
         [204],
       );
-      await flushWaitUntilForTest();
       const [
         queue,
         siblingRun,
@@ -615,7 +610,6 @@ describe("CHAT-01 run state and thread read cursors", () => {
       };
       const originalCount = countPublishedTo(context.mocks, readCursorTopic);
       const read = await fixture.chat.markThreadRead(member, active.threadId);
-      await flushWaitUntilForTest();
       expect(read.lastReadAt).toBe(after.unreadAt[active.threadId]);
       expect(countPublishedTo(context.mocks, readCursorTopic)).toBe(
         originalCount + 1,
@@ -627,7 +621,6 @@ describe("CHAT-01 run state and thread read cursors", () => {
       await expect(
         fixture.chat.markThreadRead(member, active.threadId),
       ).resolves.toStrictEqual(read);
-      await flushWaitUntilForTest();
       expect(countPublishedTo(context.mocks, readCursorTopic)).toBe(
         originalCount + 1,
       );
@@ -695,6 +688,40 @@ describe("CHAT-01 run state and thread read cursors", () => {
   );
 
   it(
+    "keeps an active thread's previous unread timestamp only when requested",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const { actor } = owner;
+      const first = await launch(owner, "Summarize the report");
+      await complete(first);
+      const { threadId } = first;
+      const completed = await fixture.chat.listIndicators(actor);
+      const unreadAt = completed.unreadAt[threadId];
+      expect(unreadAt).toBeDefined();
+
+      await owner.sendChatRun(actor, { threadId, prompt: "Add a chart" });
+      await fixture.chat.markThreadUnread(actor, threadId);
+
+      await expect(fixture.chat.listIndicators(actor)).resolves.toStrictEqual({
+        threads: { [threadId]: "active" },
+        unreadAt: {},
+      });
+      const withUnread = await accept(
+        threads(actor).indicators({
+          headers,
+          query: { includeActiveUnread: "true" },
+        }),
+        [200],
+      );
+      expect(withUnread.body).toStrictEqual({
+        threads: { [threadId]: "active" },
+        unreadAt: { [threadId]: unreadAt },
+      });
+    },
+  );
+
+  it(
     "chat-threads.bdd-018 expires week-old unread state while an equally old Run stays active",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
@@ -754,7 +781,6 @@ describe("CHAT-01 run state and thread read cursors", () => {
       };
       const originalCount = countPublishedTo(context.mocks, updated);
       await fixture.chat.requestMarkAllThreadsRead(member, [204]);
-      await flushWaitUntilForTest();
       expect(countPublishedTo(context.mocks, updated)).toBe(originalCount + 1);
       expect(context.mocks.ably.publish).toHaveBeenCalledWith(
         "chatIndicatorsChanged",
@@ -764,7 +790,6 @@ describe("CHAT-01 run state and thread read cursors", () => {
         fixture.chat.listUnreadChatThreadIds(member),
       ).resolves.toStrictEqual([]);
       await fixture.chat.requestMarkAllThreadsRead(member, [204]);
-      await flushWaitUntilForTest();
       expect(countPublishedTo(context.mocks, updated)).toBe(originalCount + 1);
     },
   );
@@ -787,13 +812,11 @@ describe("CHAT-01 run state and thread read cursors", () => {
       [201],
     );
     const { threadId } = first.body;
-    await flushWaitUntilForTest();
     await fixture.chat.requestSendEvent(
       member,
       { threadId, prompt: "Second unfunded prompt", clientEventId: secondId },
       [201],
     );
-    await flushWaitUntilForTest();
 
     const rows = await fixture.chat.listThreadEventRows(member, threadId);
     expect(
@@ -1852,7 +1875,7 @@ describe("Chat artifact fidelity and Drive recovery", () => {
 
 describe("CHAT-01 chat search access", () => {
   it(
-    "chat-threads.bdd-023 rejects search without an org session or the chat-event:read capability",
+    "chat-threads.bdd-023 rejects search with an anonymous request or a sandbox credential",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const search = setupApp({ context, routes: chatThreadRoutes })(
@@ -1878,7 +1901,7 @@ describe("CHAT-01 chat search access", () => {
       );
       expect(sandbox.body.error).toMatchObject({
         code: "FORBIDDEN",
-        message: expect.stringContaining("chat-event:read"),
+        message: expect.stringContaining("not available for sandbox tokens"),
       });
     },
   );
@@ -2499,7 +2522,6 @@ describe("CHAT-01 execution token sync and sort touches", () => {
           );
         });
       };
-      await flushWaitUntilForTest();
       await expect(sortTouches()).resolves.toMatchObject([{ id: sortEventId }]);
       const execution = await runs.nextReceivedExecution(owner.runnerGroup);
       owner.rememberExecution(execution.runId, execution.sandboxToken);

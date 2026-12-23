@@ -3,7 +3,6 @@ package ai.okou.android.settings
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouCategoricalPalette
 import ai.okou.android.OkouMonogramAvatar
-import ai.okou.android.ProvideSystemTimeFormatRevision
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
@@ -20,11 +19,10 @@ import ai.okou.android.feature.settings.R
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberReducedMotion
-import ai.okou.android.rememberSystemTimeFormatRevision
+import ai.okou.android.rememberShortDate
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowClickable
 import ai.okou.android.state.SettingsDestination
-import android.text.format.DateFormat as AndroidDateFormat
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -54,17 +52,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 import kotlin.time.Instant
 
 internal data class CreditBarSegment(
@@ -98,35 +91,33 @@ internal fun CreditBalance(
     val dark = LocalOkouDarkMode.current
     val currentTime = nowMillis()
 
-    ProvideSystemTimeFormatRevision {
-        SettingsDetailStatus(stringResource(R.string.settings_credit_scope, workspace))
+    SettingsDetailStatus(stringResource(R.string.settings_credit_scope, workspace))
 
-        if (member != null) {
-            PersonalUsagePack(
-                member = member,
+    if (member != null) {
+        PersonalUsagePack(
+            member = member,
+            dark = dark,
+            nowMillis = currentTime,
+            showMemberBalances = state.showMemberCreditBalances,
+            onOpenMemberBalances = onOpenMemberBalances,
+            rowFocusModifier = rowFocusModifier,
+        )
+    } else {
+        SettingsSection(stringResource(R.string.settings_credit_member)) {
+            CreditReadState(state.usagePack, waitingForWorkspace)
+        }
+    }
+
+    if (state.showWorkspaceCredits) {
+        if (shared != null) {
+            WorkspaceBalance(
+                summary = shared,
                 dark = dark,
                 nowMillis = currentTime,
-                showMemberBalances = state.showMemberCreditBalances,
-                onOpenMemberBalances = onOpenMemberBalances,
-                rowFocusModifier = rowFocusModifier,
             )
         } else {
-            SettingsSection(stringResource(R.string.settings_credit_member)) {
-                CreditReadState(state.usagePack, waitingForWorkspace)
-            }
-        }
-
-        if (state.showWorkspaceCredits) {
-            if (shared != null) {
-                WorkspaceBalance(
-                    summary = shared,
-                    dark = dark,
-                    nowMillis = currentTime,
-                )
-            } else {
-                SettingsSection(stringResource(R.string.settings_credit_workspace)) {
-                    CreditReadState(state.workspaceCredits, waitingForWorkspace)
-                }
+            SettingsSection(stringResource(R.string.settings_credit_workspace)) {
+                CreditReadState(state.workspaceCredits, waitingForWorkspace)
             }
         }
     }
@@ -144,48 +135,44 @@ internal fun MemberCreditBalancesPage(
     val dark = LocalOkouDarkMode.current
     val currentTime = nowMillis()
 
-    ProvideSystemTimeFormatRevision {
-        SettingsDetailStatus(
-            stringResource(R.string.settings_credit_member_balances_scope, workspace),
-        )
+    SettingsDetailStatus(
+        stringResource(R.string.settings_credit_member_balances_scope, workspace),
+    )
 
-        when {
-            state.orgMembers.initialFailure || state.memberCredits.initialFailure ->
-                SettingsReadError()
-            members == null || memberCredits == null -> {
-                val startedAt =
-                    state.orgMembers.initialReadStartedAt
-                        ?: state.memberCredits.initialReadStartedAt
-                val showSkeleton =
-                    rememberContentPresentationSkeleton(
-                        startedAt,
-                        preparing = waitingForWorkspace || startedAt == null,
+    when {
+        state.orgMembers.initialFailure || state.memberCredits.initialFailure -> SettingsReadError()
+        members == null || memberCredits == null -> {
+            val startedAt =
+                state.orgMembers.initialReadStartedAt ?: state.memberCredits.initialReadStartedAt
+            val showSkeleton =
+                rememberContentPresentationSkeleton(
+                    startedAt,
+                    preparing = waitingForWorkspace || startedAt == null,
+                )
+            repeat(2) { SettingsPlaceholder(visible = showSkeleton) }
+        }
+        else -> {
+            val entries =
+                remember(members, memberCredits) {
+                    mergeMemberCreditBalances(members, memberCredits)
+                }
+            var expandedMembers by remember { mutableStateOf(emptySet<String>()) }
+            entries.forEach { entry ->
+                key(entry.memberId) {
+                    MemberCreditBalanceCard(
+                        entry = entry,
+                        dark = dark,
+                        nowMillis = currentTime,
+                        expanded = entry.memberId in expandedMembers,
+                        onToggleExpanded = {
+                            expandedMembers =
+                                if (entry.memberId in expandedMembers) {
+                                    expandedMembers - entry.memberId
+                                } else {
+                                    expandedMembers + entry.memberId
+                                }
+                        },
                     )
-                repeat(2) { SettingsPlaceholder(visible = showSkeleton) }
-            }
-            else -> {
-                val entries =
-                    remember(members, memberCredits) {
-                        mergeMemberCreditBalances(members, memberCredits)
-                    }
-                var expandedMembers by remember { mutableStateOf(emptySet<String>()) }
-                entries.forEach { entry ->
-                    key(entry.memberId) {
-                        MemberCreditBalanceCard(
-                            entry = entry,
-                            dark = dark,
-                            nowMillis = currentTime,
-                            expanded = entry.memberId in expandedMembers,
-                            onToggleExpanded = {
-                                expandedMembers =
-                                    if (entry.memberId in expandedMembers) {
-                                        expandedMembers - entry.memberId
-                                    } else {
-                                        expandedMembers + entry.memberId
-                                    }
-                            },
-                        )
-                    }
                 }
             }
         }
@@ -255,7 +242,7 @@ private fun PersonalUsagePack(
                             purchasedExpiry?.let {
                                 stringResource(
                                     R.string.settings_credit_earliest_expiry,
-                                    formatShortDate(it),
+                                    rememberShortDate(it.toEpochMilliseconds()),
                                 )
                             },
                         value = formatBalance(member.purchasedCredits),
@@ -267,7 +254,7 @@ private fun PersonalUsagePack(
                             bonusExpiry?.let {
                                 stringResource(
                                     R.string.settings_credit_earliest_expiry,
-                                    formatShortDate(it),
+                                    rememberShortDate(it.toEpochMilliseconds()),
                                 )
                             },
                         value = formatBalance(member.bonusCredits),
@@ -376,7 +363,6 @@ private fun MemberCreditBalanceCard(
     onToggleExpanded: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val reducedMotion = rememberReducedMotion()
     val purchasedColor = usagePackCategoryColor(UsagePackGrantType.PURCHASED, dark)
     val bonusColor = usagePackCategoryColor(UsagePackGrantType.BONUS, dark)
     val segments = buildList {
@@ -463,6 +449,7 @@ private fun MemberCreditBalanceCard(
             }
         }
         if (additions.isNotEmpty()) {
+            val reducedMotion = rememberReducedMotion()
             SettingsDivider(startInset = OkouListDefaults.DividerInset)
             val chevronRotation by
                 animateFloatAsState(
@@ -473,8 +460,7 @@ private fun MemberCreditBalanceCard(
                 )
             val expansionState =
                 stringResource(
-                    if (expanded) R.string.settings_credit_additions_expanded
-                    else R.string.settings_credit_additions_collapsed,
+                    if (expanded) UiR.string.okou_expanded else UiR.string.okou_collapsed,
                 )
             Row(
                 modifier =
@@ -637,12 +623,12 @@ private fun CreditAdditionRows(additions: List<CreditAdditionRowData>) {
 private fun CreditAdditionItemRow(addition: CreditAdditionRowData, stacked: Boolean) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    val createdText = formatShortDate(addition.createdAt)
+    val createdText = creditDate(addition.createdAt)
     val expiryText =
         if (addition.neverExpires) {
             stringResource(R.string.settings_credit_grant_never_expires)
         } else {
-            formatShortDate(addition.expiresAt)?.let {
+            creditDate(addition.expiresAt)?.let {
                 stringResource(R.string.settings_credit_grant_expires, it)
             }
         }
@@ -718,7 +704,8 @@ internal fun MemberMonogramAvatar(
 ) {
     val dark = LocalOkouDarkMode.current
     val colors = MaterialTheme.colorScheme
-    val background = remember(memberId, dark) { memberMonogramColor(memberId, dark) }
+    val background =
+        remember(memberId, dark) { OkouCategoricalPalette.monogramColor(memberId, dark) }
     val foreground = OkouCategoricalPalette.foregroundColor(dark, colors)
     val initial = remember(displayName, email) { memberMonogramInitial(displayName, email) }
     OkouMonogramAvatar(
@@ -785,21 +772,7 @@ private fun workspaceBreakdownDescriptionRes(
 }
 
 @Composable
-internal fun formatShortDate(iso: String): String? {
-    val instant = remember(iso) { parseIsoInstantOrNull(iso) } ?: return null
-    return formatShortDate(instant)
-}
-
-@Composable
-internal fun formatShortDate(instant: Instant): String {
-    val locale = LocalLocale.current.platformLocale
-    val revision = rememberSystemTimeFormatRevision()
-    return remember(instant, locale, revision) {
-        formatShortDateValue(instant.toEpochMilliseconds(), locale, TimeZone.getDefault())
-    }
-}
-
-private fun formatShortDateValue(epochMillis: Long, locale: Locale, zone: TimeZone): String {
-    val pattern = AndroidDateFormat.getBestDateTimePattern(locale, "yMMMd")
-    return SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(Date(epochMillis))
+private fun creditDate(iso: String): String? {
+    val instant = remember(iso) { Instant.parseOrNull(iso) } ?: return null
+    return rememberShortDate(instant.toEpochMilliseconds())
 }

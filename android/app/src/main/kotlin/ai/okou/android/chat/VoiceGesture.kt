@@ -15,7 +15,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
@@ -510,11 +509,6 @@ private fun VoiceBubble(center: Offset, radius: Float, icon: Int, label: Int, se
         Modifier.absoluteOffset { (center - Offset(radius, radius)).round() }
             .size(diameter)
             .background(lerp(okou.floatingControl, colors.primary, highlight), CircleShape)
-            .border(
-                (1f + highlight).dp,
-                lerp(okou.floatingControlEdge, colors.onPrimary, highlight),
-                CircleShape,
-            )
             .padding(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

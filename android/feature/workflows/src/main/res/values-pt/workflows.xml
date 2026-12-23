@@ -100,6 +100,7 @@
     <string name="workflow_scope_filter">Filtrar por escopo do fluxo de trabalho</string>
     <string name="workflow_select">Selecione um fluxo de trabalho para ver os detalhes</string>
     <string name="workflow_shadowed">Um fluxo de trabalho privado usa este comando.</string>
+    <string name="workflow_command_unavailable">Comando indisponível</string>
     <string name="workflow_shared">Compartilhados</string>
     <string name="workflow_shared_manageable">Compartilhado no espaço · Pode gerenciar</string>
     <string name="workflow_shared_usable">Compartilhado no espaço · Pode usar</string>

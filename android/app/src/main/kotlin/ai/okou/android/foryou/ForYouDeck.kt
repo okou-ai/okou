@@ -27,7 +27,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -80,6 +79,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -155,20 +155,19 @@ internal fun forYouCardGround(): Color {
 @ReadOnlyComposable
 private fun forYouDirectionFill(): Color {
     val okou = LocalOkouColors.current
-    return if (okou.dark) okou.tokens.card else okou.tokens.background50
+    return okou.fieldFill.compositeOver(forYouCardGround())
 }
 
 /**
- * The cards still to come, peeking under the card in front: the card's own fill and hairline, each
- * a little narrower, lower and fainter than the one above it. Flat: Android keeps elevation for
- * layers that float over content, so the stack casts no shadow (iOS draws a 6 % one). The stack
- * fades with [composing], as the direction input opens over the card's place.
+ * The cards still to come, peeking under the card in front: the card's own fill, each a little
+ * narrower, lower and fainter than the one above it. Flat: Android keeps elevation for layers that
+ * float over content, so the stack casts no shadow (iOS draws a 6 % one). The stack fades with
+ * [composing], as the direction input opens over the card's place.
  */
 @Composable
 internal fun ForYouDeckLayers(count: Int, composing: () -> Float, modifier: Modifier = Modifier) {
     val reduced = rememberReducedMotion()
     val ground = forYouCardGround()
-    val border = LocalOkouColors.current.tokens.border
     val shape = RoundedCornerShape(OkouRadius.sheet)
     val dropPx = with(LocalDensity.current) { ForYouLayerDrop.toPx() }
     Box(modifier.graphicsLayer { alpha = 1f - composing() }.clearAndSetSemantics {}) {
@@ -188,14 +187,13 @@ internal fun ForYouDeckLayers(count: Int, composing: () -> Float, modifier: Modi
                         transformOrigin = TransformOrigin(0.5f, 1f)
                         alpha = shown * (1f - layer * LayerFade)
                     }
-                    .background(ground, shape)
-                    .border(OkouSpace.hairline, border, shape),
+                    .background(ground, shape),
             )
         }
     }
 }
 
-/** The card in front: white at sheet radius with a hairline, in flow and without a shadow. */
+/** The card in front: white at sheet radius on the grouped ground, in flow and without a shadow. */
 @Composable
 internal fun ForYouCardSurface(
     modifier: Modifier = Modifier,
@@ -205,10 +203,7 @@ internal fun ForYouCardSurface(
     val shape = RoundedCornerShape(OkouRadius.sheet)
     Box(
         if (onCard) {
-            modifier
-                .clip(shape)
-                .background(forYouCardGround(), shape)
-                .border(OkouSpace.hairline, LocalOkouColors.current.tokens.border, shape)
+            modifier.clip(shape).background(forYouCardGround(), shape)
         } else modifier,
         content = content,
     )
@@ -402,9 +397,9 @@ private fun ForYouScrollRegion(
 
 /**
  * A direction's raised button, as the web draws its options: its label and description over a fill
- * a step off the card with a hairline. The press is Material's ripple plus the iOS ease-in to 98 %
- * and a firmer border; while another choice is under way it fades, and the one being chosen shows
- * its progress along its foot.
+ * a step off the card, with no line. The press is Material's ripple plus the iOS ease-in to 98 %;
+ * while another choice is under way it fades, and the one being chosen shows its progress along its
+ * foot.
  */
 @Composable
 internal fun ForYouOptionButton(
@@ -440,7 +435,6 @@ internal fun ForYouOptionButton(
             }
             .clip(shape)
             .background(forYouDirectionFill(), shape)
-            .border(OkouSpace.hairline, if (pressed) tokens.controlBorder else tokens.border, shape)
             .updateFocusOutline(shape, colors.onSurface)
             .clickable(
                 interactionSource = interaction,
@@ -575,7 +569,7 @@ internal fun ForYouSourceChip(
                 disabledLeadingIconContentColor = muted.copy(alpha = 0.5f),
                 disabledTrailingIconContentColor = okou.quietMark.copy(alpha = 0.5f),
             ),
-        border = BorderStroke(OkouSpace.one, okou.floatingControlEdge),
+        border = null,
     )
 }
 
@@ -648,7 +642,6 @@ internal fun ForYouLoadingCard(height: Dp, modifier: Modifier = Modifier) {
                 Column(
                     Modifier.fillMaxWidth()
                         .background(forYouDirectionFill(), shape)
-                        .border(OkouSpace.hairline, LocalOkouColors.current.tokens.border, shape)
                         .padding(OkouSpace.lg),
                     verticalArrangement = Arrangement.spacedBy(OkouSpace.ten),
                 ) {

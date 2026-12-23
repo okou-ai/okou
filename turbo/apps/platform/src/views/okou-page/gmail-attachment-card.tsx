@@ -1,47 +1,200 @@
-import type { Computed } from "ccstate";
-import { useGet } from "ccstate-react";
+import { useLoadableSet } from "ccstate-react/experimental";
+import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@okouai/ui";
-import { Paperclip } from "lucide-react";
-import { ChatNoticeCard } from "./components/chat-notice-card.tsx";
-export function GmailAttachmentCard({
-  input$,
+import { Button, cn } from "@okouai/ui";
+import { Check, Paperclip } from "lucide-react";
+import type { GmailAttachmentSignals } from "../../signals/chat-page/gmail-attachment.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+import { ChatCard } from "./components/chat-card.tsx";
+import {
+  ConnectorIcon,
+  connectorCatalogIcon,
+} from "./components/settings/connector-icons.tsx";
+
+function useAttachmentApproval(signals: GmailAttachmentSignals) {
+  const status = useGet(signals.status$);
+  const pageSignal = useGet(pageSignal$);
+  const cancel = useSet(signals.cancel$);
+  const [operation, approve] = useLoadableSet(signals.approve$);
+  const access = useLoadable(signals.access$);
+  const account = useLastResolved(signals.access$);
+  const busy = status === "busy" || operation.state === "loading";
+  const submitted =
+    status === "submitted" ||
+    (status === "ready" && account?.kind === "submitted");
+  const closed = status === "closed";
+  const done = submitted || closed;
+  const unavailable =
+    account?.kind === "unavailable" ||
+    (operation.state === "hasData" && operation.data === "unavailable");
+  const failed =
+    !done &&
+    !busy &&
+    (unavailable ||
+      operation.state === "hasError" ||
+      access.state === "hasError");
+  const retryCheck =
+    access.state === "hasError" || account?.kind === "unavailable";
+  return {
+    busy,
+    done,
+    submitted,
+    unavailable,
+    failed,
+    cancel,
+    connecting: account?.kind === "connect" ? account.email : null,
+    checking:
+      access.state === "loading" ||
+      (access.state === "hasData" && !access.data),
+    onApprove: () => {
+      detach(approve(retryCheck, pageSignal), Reason.DomCallback);
+    },
+  };
+}
+
+function GmailAttachmentNotice({
+  approval,
 }: {
-  input$: Computed<HTMLInputElement | null>;
+  approval: ReturnType<typeof useAttachmentApproval>;
 }) {
   const { t } = useTranslation();
-  const input = useGet(input$);
+  const { done, failed, connecting, unavailable } = approval;
+  const showConnection = !done && !failed && connecting;
   return (
-    <ChatNoticeCard className="flex min-w-0 flex-col justify-between gap-3 p-3 text-left @[640px]:flex-row @[640px]:items-center">
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40">
-          <Paperclip size={20} aria-hidden="true" />
-        </div>
+    <div className="relative grid min-w-0 wrap-anywhere text-sm leading-5">
+      {/* Reserve one extra line for the account before the lookup enables
+          approval. Long addresses can scroll without moving the buttons. */}
+      <p
+        className={cn(
+          "pb-5 text-muted-foreground",
+          (failed || showConnection) && "invisible",
+        )}
+      >
+        {t(($) => {
+          return $.chat.gmailAttachment.review;
+        })}
+      </p>
+      {showConnection && (
+        <p className="absolute inset-0 overflow-y-auto text-muted-foreground">
+          {t(
+            ($) => {
+              return $.chat.gmailAttachment.connect;
+            },
+            { email: connecting },
+          )}
+        </p>
+      )}
+      {failed && (
+        <p
+          className="absolute inset-0 overflow-y-auto text-destructive"
+          role="alert"
+        >
+          {t(($) => {
+            return unavailable
+              ? $.chat.gmailAttachment.unavailable
+              : $.chat.gmailAttachment.failed;
+          })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function GmailAttachmentCard({
+  signals,
+}: {
+  signals: GmailAttachmentSignals;
+}) {
+  const { t } = useTranslation();
+  const approval = useAttachmentApproval(signals);
+  const mount = useSet(signals.mount$);
+  const { busy, done, submitted } = approval;
+  return (
+    <ChatCard className="flex w-full min-w-0 flex-col gap-3 p-4 text-left">
+      <div ref={mount} className="flex items-center gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background">
+          <ConnectorIcon icon={connectorCatalogIcon("gmail")} size={23} />
+        </span>
         <div className="min-w-0">
-          <div className="truncate text-[0.9375rem] font-medium leading-6 text-foreground">
+          <div className="text-[0.9375rem] font-medium leading-6 text-foreground">
             {t(($) => {
               return $.chat.gmailAttachment.title;
             })}
           </div>
-          <div className="line-clamp-2 text-sm leading-5 text-muted-foreground">
-            {t(($) => {
-              return $.chat.gmailAttachment.hint;
-            })}
-          </div>
+          <bdi className="block break-all text-sm text-muted-foreground">
+            {t(
+              ($) => {
+                return $.chat.mail.batch.fromSender;
+              },
+              { sender: signals.sender },
+            )}
+          </bdi>
         </div>
       </div>
-      <Button
-        type="button"
-        className="h-9 w-full shrink-0 @[640px]:w-auto"
-        disabled={!input}
-        onClick={() => {
-          input?.click();
-        }}
-      >
-        {t(($) => {
-          return $.chat.gmailAttachment.pick;
+      <ul className="flex flex-col gap-2 rounded-lg bg-muted/50 px-3 py-2.5">
+        {signals.filenames.map((filename) => {
+          return (
+            <li
+              key={filename}
+              className="flex items-start gap-2 text-sm leading-5"
+            >
+              <Paperclip
+                className="mt-0.5 shrink-0 text-muted-foreground"
+                size={16}
+                aria-hidden="true"
+              />
+              <bdi className="break-all">{filename}</bdi>
+            </li>
+          );
         })}
-      </Button>
-    </ChatNoticeCard>
+      </ul>
+      <GmailAttachmentNotice approval={approval} />
+      <div className="grid min-h-10 items-center">
+        <div
+          inert={done}
+          className={cn(
+            "col-start-1 row-start-1 flex flex-wrap justify-end gap-2",
+            done && "invisible",
+          )}
+        >
+          <Button
+            type="button"
+            variant="neutral"
+            disabled={busy || done}
+            onClick={() => {
+              approval.cancel();
+            }}
+          >
+            {t(($) => {
+              return $.chat.actions.cancel;
+            })}
+          </Button>
+          <Button
+            type="button"
+            pending={busy}
+            disabled={done || approval.checking}
+            className="h-auto min-h-9 max-w-full whitespace-normal py-2"
+            onClick={approval.onApprove}
+          >
+            {t(($) => {
+              return $.chat.gmailAttachment.approve;
+            })}
+          </Button>
+        </div>
+        <p
+          role="status"
+          className="pointer-events-none col-start-1 row-start-1 flex items-center gap-2 text-sm text-muted-foreground"
+        >
+          {submitted && <Check size={16} aria-hidden="true" />}
+          {done &&
+            t(($) => {
+              return submitted
+                ? $.chat.gmailAttachment.submitted
+                : $.chat.gmailAttachment.closed;
+            })}
+        </p>
+      </div>
+    </ChatCard>
   );
 }

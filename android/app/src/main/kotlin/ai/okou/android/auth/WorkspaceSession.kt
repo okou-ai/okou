@@ -4,6 +4,7 @@ import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.OkouJson
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
@@ -47,6 +48,7 @@ import ai.okou.android.chat.CanonicalVoiceService
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerService
+import ai.okou.android.chat.ChatHistoryWarmingService
 import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ConversationFollowup
 import ai.okou.android.chat.ConversationFollowupKind
@@ -76,12 +78,14 @@ import ai.okou.android.chat.readHistoryNdjson
 import ai.okou.android.chat.saveComposerDraft
 import ai.okou.android.chat.toHistoryBatch
 import ai.okou.android.chat.toHistoryPage
-import ai.okou.android.chat.workspaceSearchMarkdownExcerpt
+import ai.okou.android.chat.workspaceSearchMessageExcerpt
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.instructions.PersonalInstructionsService
 import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesService
 import ai.okou.android.preferences.initialLocale
+import ai.okou.android.remotedevices.AndroidNodeHostController
+import ai.okou.android.remotedevices.AppHostVisibilityTracker
 import ai.okou.android.remotedevices.CanonicalRemoteDeviceDirectoryService
 import ai.okou.android.remotedevices.CloudComputersMemberUsage
 import ai.okou.android.remotedevices.CloudComputersUsage
@@ -93,7 +97,6 @@ import ai.okou.android.settings.CanonicalWorkspaceSettingsService
 import ai.okou.android.settings.ProactivePreferencesService
 import ai.okou.android.settings.WorkspaceMemberProfile
 import ai.okou.android.settings.WorkspaceSettingsService
-import ai.okou.android.workflows.ComposerWorkflowService
 import ai.okou.android.workflows.WorkflowService
 import ai.okou.android.workflows.workflowDisplayTitle
 import java.io.Closeable
@@ -115,6 +118,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 interface WorkspaceSession :
     Closeable,
     ChatListService,
+    ChatHistoryWarmingService,
     PersonalInstructionsService,
     MemberPreferencesService,
     WorkspaceSettingsService,
@@ -137,6 +141,9 @@ interface WorkspaceSession :
         get() = null
 
     val conversationActions: WorkspaceConversationActionService?
+        get() = null
+
+    val gmailAttachments: ai.okou.android.chat.GmailAttachmentService?
         get() = null
 
     val mailDrafts: ai.okou.android.chat.MailDraftService?
@@ -164,6 +171,9 @@ interface WorkspaceSession :
         get() = null
 
     val remoteDeviceDirectory: RemoteDeviceDirectoryService?
+        get() = null
+
+    val androidNodeHost: AndroidNodeHostController?
         get() = null
 
     suspend fun organization(): Organization
@@ -244,6 +254,7 @@ private class WorkspaceSessionCore(
 class CanonicalWorkspaceSession
 private constructor(
     private val core: WorkspaceSessionCore,
+    private val hostVisibility: AppHostVisibilityTracker?,
 ) :
     WorkspaceSession,
     ChatAttachmentService,
@@ -260,6 +271,7 @@ private constructor(
         locale: MemberLocale = initialLocale(Locale.getDefault()),
         timezone: String? = initialTimezone(),
         onUpdateRequired: (RequiredUpdate) -> Unit = {},
+        hostVisibility: AppHostVisibilityTracker? = null,
     ) : this(
         WorkspaceSessionCore.create(
             identity = identity,
@@ -270,6 +282,7 @@ private constructor(
             timezone = timezone,
             onUpdateRequired = onUpdateRequired,
         ),
+        hostVisibility = hostVisibility,
     )
 
     private val identity = core.identity
@@ -297,9 +310,6 @@ private constructor(
 
     override val responseFeedback: ResponseFeedbackService = CanonicalResponseFeedbackService(api)
 
-    override val composerWorkflowService: ComposerWorkflowService
-        get() = workflowService.composer
-
     override val proactivePreferences: ProactivePreferencesService
         get() = settingsService.proactivePreferences
 
@@ -319,6 +329,7 @@ private constructor(
         ai.okou.android.chat.CanonicalBankingActionService(transport, api::reverify)
     override val memberConfirmations =
         ai.okou.android.chat.MemberConfirmationService(connectors.memberConfirmations)
+    override val gmailAttachments = ai.okou.android.chat.GmailAttachmentService(transport)
     override val mailDrafts: ai.okou.android.chat.MailDraftService =
         ai.okou.android.chat.CanonicalMailDraftService(transport)
     override val remoteDevices: RemoteDeviceActionService =
@@ -360,6 +371,15 @@ private constructor(
             reverify = api::reverify,
             workspaceResources = remoteDeviceWorkspaceResources,
         )
+    override val androidNodeHost: AndroidNodeHostController =
+        AndroidNodeHostController.create(
+            contextProvider = imageContext,
+            transport = transport,
+            workspaceStorageKey = identity.workspaceStorageKey(),
+        )
+    private val hostVisibilityRegistration = hostVisibility?.attach {
+        androidNodeHost.requestBackgroundStop()
+    }
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
     override val voiceService: VoiceService = CanonicalVoiceService(api, transfers)
@@ -481,7 +501,7 @@ private constructor(
                         match.role ==
                             ChatMessageSearchResponseResultsItemMatchedMessageRole.ASSISTANT
                     )
-                        workspaceSearchMarkdownExcerpt(match.content, ranges)
+                        workspaceSearchMessageExcerpt(match.content, ranges)
                     else null
                 SearchMessageHit(
                     match.chatThreadId,
@@ -498,8 +518,6 @@ private constructor(
     override suspend fun chatEvents(since: Long?) = api.chatEvents(since)
 
     override suspend fun indicators() = api.indicators()
-
-    override suspend fun draftThreadIds() = api.draftThreadIds()
 
     override suspend fun newChatReady(): Boolean = api.onboardingStatus().hasOrg
 
@@ -691,7 +709,7 @@ private constructor(
 
     @OptIn(ExperimentalSerializationApi::class)
     private suspend inline fun <reified T> archive(url: String): T =
-        downloadArchive(url) { transport.json.decodeFromStream<T>(it) }
+        downloadArchive(url) { OkouJson.decodeFromStream<T>(it) }
 
     private suspend fun <T> downloadArchive(url: String, read: (InputStream) -> T): T =
         withContext(Dispatchers.IO) {
@@ -715,6 +733,8 @@ private constructor(
     }
 
     override fun close() {
+        hostVisibilityRegistration?.close()
+        androidNodeHost.close()
         artifacts.clearUploadedVisuals()
         artifacts.images.close()
         artifacts.pdfs.close()

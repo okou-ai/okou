@@ -97,9 +97,11 @@ final class ComposerDraftSignals {
     update { $0.document = document }
   }
 
-  func resetEditors() {
+  /// Readers can render after any write. Publish the document and its quote editors together.
+  func resetEditors(with document: ChatDraftDocument) {
     update {
-      $0.quoteIDs = $0.document.parts.filter { $0["type"]?.string == "feedback" }.map { _ in UUID()
+      $0.document = document
+      $0.quoteIDs = document.parts.filter { $0["type"]?.string == "feedback" }.map { _ in UUID()
       }
       $0.textIDs = (0...$0.quoteIDs.count).map { _ in UUID() }
       $0.focusRequest = nil

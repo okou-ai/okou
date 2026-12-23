@@ -117,6 +117,7 @@ export const internalChromeCommand = new Command("__chrome")
   .argument("<profile>")
   .argument("<tab>")
   .argument("<key>")
+  .option("--title <title>")
   .action(withErrorHandler(runChromeBridge));
 
 export type ChromeOptions = {
@@ -124,6 +125,7 @@ export type ChromeOptions = {
   profileId?: string;
   tab?: string;
   newTab?: boolean;
+  title?: string;
   json?: boolean;
 };
 
@@ -131,6 +133,11 @@ export async function attachChrome(
   options: ChromeOptions,
   connect: (url: string, session: string) => void,
 ) {
+  if (options.title !== undefined && options.tab !== undefined) {
+    throw new Error(
+      "Use --title only with a new Chrome tab, never with --tab.",
+    );
+  }
   if (
     !options.connectionId ||
     !options.profileId ||
@@ -150,6 +157,7 @@ export async function attachChrome(
     profileId,
     tab,
     key,
+    title: options.title?.trim(),
   });
   try {
     connect(bridge.endpoint, session);
@@ -161,7 +169,7 @@ export async function attachChrome(
   const guidance =
     "Use agent-browser --session " +
     session +
-    " snapshot -i. Use current refs only. Background clicks may be untrusted. Verify page effects, never replay uncertain input. End with agent-browser --session " +
+    " snapshot -i. Use current refs only. Use this session for page reads, fill, check, select, press and screenshot. Verify page effects. Stop on unsupported actions or user takeover. Never replay uncertain input. End with agent-browser --session " +
     session +
     " close to detach without closing the tab.";
   if (options.json)

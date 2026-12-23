@@ -25,6 +25,16 @@ struct ComputerTunnel: Sendable {
   }
 
   func run() async throws {
+    try await Self.withConnection(offer) { connection, close in
+      try await view(connection, close: close)
+    }
+  }
+
+  static func withConnection<Value: Sendable>(
+    _ offer: ComputerOffer,
+    perform:
+      @escaping @Sendable (IrohLib.Connection, @escaping @Sendable () -> Void) async throws -> Value
+  ) async throws -> Value {
     let target = offer.target
     let peer = try EndpointId.fromString(s: target.endpointId)
     let relays = RelayMap.empty()
@@ -39,8 +49,9 @@ struct ComputerTunnel: Sendable {
       relayMode: target.relayUrls.isEmpty ? .disabled() : .custom(map: relays))
     try Task.checkCancellation()
     let endpoint = try await Endpoint.bind(options: options)
+    let result: Value
     do {
-      let connection = try await handshake(
+      let connection = try await Self.handshake(
         abort: { try? await endpoint.close() },
         perform: { try await endpoint.connect(addr: address, alpn: Data("okou/tunnel/3".utf8)) })
       let close: @Sendable () -> Void = { try? connection.close(errorCode: 0, reason: Data()) }
@@ -48,8 +59,8 @@ struct ComputerTunnel: Sendable {
       guard connection.remoteId().toBytes() == peer.toBytes() else {
         throw ComputerConnectionFailure.denied
       }
-      try await withTaskCancellationHandler {
-        try await view(connection, close: close)
+      result = try await withTaskCancellationHandler {
+        try await perform(connection, close)
       } onCancel: {
         close()
       }
@@ -58,12 +69,13 @@ struct ComputerTunnel: Sendable {
       throw error
     }
     try await endpoint.close()
+    return result
   }
 
   private func view(_ connection: IrohLib.Connection, close: @escaping @Sendable () -> Void)
     async throws
   {
-    let (control, welcome) = try await handshake(abort: close) {
+    let (control, welcome) = try await Self.handshake(abort: close) {
       let control = try await ComputerChannel(connection.openBi())
       return try await (control, control.hello(offer, version: version))
     }
@@ -73,7 +85,7 @@ struct ComputerTunnel: Sendable {
     let grant = try await authorize(welcome.sessionId)
     try Task.checkCancellation()
     let switching = welcome.screenFeatures?.contains("displaySwitch") == true
-    let channel = try await handshake(abort: close) {
+    let channel = try await Self.handshake(abort: close) {
       let channel = try await ComputerChannel(connection.openBi())
       try await channel.open(grant, operation: viewer.operation, displaySwitch: switching)
       return channel
@@ -99,7 +111,7 @@ struct ComputerTunnel: Sendable {
         // Bound setup and the first picture. A missing monitor can stay paused indefinitely.
         let next: ComputerDisplays?
         if first {
-          next = try await handshake(abort: close, perform: read)
+          next = try await Self.handshake(abort: close, perform: read)
         } else {
           next = try await read()
         }
@@ -124,7 +136,7 @@ struct ComputerTunnel: Sendable {
     // Linux can show a system screen-sharing consent dialog during capture setup.
     let format: DesktopFormat
     do {
-      format = try await handshake(seconds: 90, abort: close) {
+      format = try await Self.handshake(seconds: 90, abort: close) {
         try await channel.negotiate(
           pixelScroll: welcome.screenFeatures?.contains("pixelScroll") == true)
       }
@@ -138,7 +150,7 @@ struct ComputerTunnel: Sendable {
 
   /// UniFFI reads do not observe Swift cancellation. Close the transport before the
   /// task group waits for a blocked operation, including when the parent is cancelled.
-  private func handshake<Value: Sendable>(
+  static func handshake<Value: Sendable>(
     seconds: Int = 20, abort: @escaping @Sendable () async -> Void,
     perform: @escaping @Sendable () async throws -> Value
   ) async throws -> Value {
@@ -162,7 +174,7 @@ struct ComputerTunnel: Sendable {
 }
 
 extension ComputerChannel {
-  fileprivate init(_ stream: BiStream) {
+  init(_ stream: BiStream) {
     let receiver = stream.recv()
     let sender = stream.send()
     self.init(

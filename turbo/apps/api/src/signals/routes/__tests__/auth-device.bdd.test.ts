@@ -162,11 +162,13 @@ describe("AUTH-02: CLI device authorization", () => {
 describe("AUTH-02: platform realtime token", () => {
   it("auth-device.bdd-005 issues a fresh signed request when the client renews its token", async () => {
     const user = newUser();
+    const issuedAt = now();
+    mockNow(issuedAt);
     const signed = (nonce: string) => {
       return {
         keyName: "app.key",
         ttl: 3_600_000,
-        timestamp: 1_900_000_000_000,
+        timestamp: issuedAt,
         capability: JSON.stringify({ [`user:${user.userId}`]: ["subscribe"] }),
         clientId: user.userId,
         nonce,
@@ -181,6 +183,9 @@ describe("AUTH-02: platform realtime token", () => {
     const renewed = await api.requestPlatformRealtimeToken(user, [200]);
     expect(first.body).toStrictEqual(signed("nonce-first"));
     expect(renewed.body).toStrictEqual(signed("nonce-renewed"));
+    expect(context.mocks.ably.createTokenRequest).toHaveBeenLastCalledWith(
+      expect.objectContaining({ timestamp: issuedAt, clientId: user.userId }),
+    );
   });
 
   it("pf-382 issues signed local Ably JWTs for org and user scopes and rejects unauthenticated or malformed keys", async () => {
@@ -494,7 +499,6 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     });
     const expectedRefreshTokenA = `rt_${accountA}_synthetic_high_entropy`;
     const refreshAttempts: string[] = [];
-    const usageReads: string[] = [];
     server.use(
       codexRefreshHandler(
         [expectedRefreshTokenA, `rt_${accountB}_synthetic_high_entropy`],
@@ -514,19 +518,6 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
           );
         },
       ),
-      http.get("https://chatgpt.com/backend-api/wham/usage", ({ request }) => {
-        usageReads.push(request.headers.get("chatgpt-account-id") ?? "");
-        return HttpResponse.json({
-          plan_type: "plus",
-          rate_limit: {
-            primary_window: {
-              used_percent: 20,
-              limit_window_seconds: 18_000,
-              reset_after_seconds: 3600,
-            },
-          },
-        });
-      }),
     );
 
     await accept(
@@ -550,10 +541,9 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
         return provider.id === b.provider.id;
       });
       expect(listedB?.needsReconnect).toBeFalsy();
-      expect(listedB?.subscriptionUsage?.fiveHour?.usedPercent).toBe(20);
+      expect(listedB?.subscriptionUsage).toBeNull();
     }
     expect(refreshAttempts).toStrictEqual([expectedRefreshTokenA]);
-    expect(usageReads).toStrictEqual([accountB, accountB]);
     await support.deletePersonalModelProvider(user, "codex-oauth-token", [204]);
   });
 
@@ -797,7 +787,7 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
       {
         anthropicBeta: null,
         cacheControl: "no-cache",
-        userAgent: "claude-code/2.1.354",
+        userAgent: "claude-code/2.1.357",
       },
     ]);
     const listed = await support.listPersonalModelProviders(user, [200]);

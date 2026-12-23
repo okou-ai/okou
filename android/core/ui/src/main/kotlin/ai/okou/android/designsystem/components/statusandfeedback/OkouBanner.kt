@@ -8,7 +8,6 @@ import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,10 +45,10 @@ enum class OkouBannerTone {
 
 /**
  * iOS `OkouBanner`: a status line in a screen's flow (sync delayed, a draft that could not be
- * saved, a stop that did not confirm). A hairline card at the chat radius (16), a 16 dp glyph, one
- * 13 sp footnote sentence, at most a couple of footnote-semibold ink text actions
- * ([OkouBannerAction]) and an optional ✕. It is never red and never a tinted fill. Material has no
- * in-flow banner of this weight, so it is ported.
+ * saved, a stop that did not confirm). A `tonalFill` card at the chat radius (16), a 16 dp glyph,
+ * one 13 sp footnote sentence, at most a couple of footnote-semibold ink text actions
+ * ([OkouBannerAction]) and an optional ✕. It is never red and never a coloured fill. Material has
+ * no in-flow banner of this weight, so it is ported.
  */
 @Composable
 fun OkouBanner(
@@ -71,8 +70,7 @@ fun OkouBanner(
     Row(
         modifier
             .fillMaxWidth()
-            .background(tokens.card, shape)
-            .border(OkouSpace.hairline, tokens.border, shape)
+            .background(LocalOkouColors.current.tonalFill, shape)
             .padding(start = OkouSpace.md, end = if (onDismiss == null) OkouSpace.md else 0.dp)
             .padding(vertical = OkouSpace.ten),
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),

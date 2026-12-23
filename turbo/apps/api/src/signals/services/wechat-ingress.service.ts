@@ -1,11 +1,9 @@
+import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
 import { writeDb$ } from "../external/db";
 import { reconcileWechatThreadTyping$ } from "./wechat-thread-typing.service";
 import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
-import {
-  pickEnqueuedChatThread$,
-  notifyRunningChatRunOfPendingInput$,
-} from "./chat-thread-queue-drain.service";
+import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
 import { wechatAttachments } from "../external/wechat-media";
 import { MAX_WECHAT_FILE_SIZE_BYTES } from "@okouai/api-contracts/contracts/integrations-wechat-files";
 import {
@@ -25,7 +23,7 @@ import {
   chatWechatContext,
   wechatMessages,
 } from "@okouai/db/schema/wechat";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import type { WechatMessage } from "@okouai/api-contracts/contracts/wechat-protocol";
 import { monotonicNow, nowDate } from "../../lib/time";
 import { recordWechatDeliveryPhase } from "./wechat-delivery-timing.service";
@@ -378,7 +376,7 @@ export const receiveWechatMessage$ = command(
         durationMs: monotonicNow() - receivedStartedAt,
         success: true,
       });
-      waitUntil(
+      requestIO().hint(
         set(
           reconcileWechatThreadTyping$,
           {

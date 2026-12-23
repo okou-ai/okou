@@ -371,6 +371,8 @@ final class ConversationCollectionController<Content: View>: UIViewController,
         setSharingTrailingSpace(0)
       }
       collection.layoutIfNeeded()
+      // A newer source may still be measuring. Confirm only the applied snapshot.
+      scrolling.presentedReadEventID = rows.last?.readEventID
       loading.update()
       let firstItemID = rows.first(where: { $0.readingContentTopSpacing != nil })?.id
       DispatchQueue.main.async { [weak self] in

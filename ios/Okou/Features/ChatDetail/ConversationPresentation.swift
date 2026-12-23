@@ -23,20 +23,16 @@ final class ConversationPresentation {
   private let isVisible: @MainActor () -> Bool
   private let didMarkRead: @MainActor (Date?) -> Void
   private let didSettle: @MainActor () -> Void
-  private let confirmHistory: @MainActor (ChatHistory?) -> Void
+  private let confirmHistory: @MainActor (ChatHistory, ConversationQuestions) -> Void
   private let replacePending: @MainActor ([PendingMessage]) -> Void
   private let didReconcileProjection: @MainActor () -> Void
-  private let clearStopIssue: @MainActor () -> Void
   private let cancelRecoverySend: @MainActor () -> Void
   private let report: @MainActor (Error) -> Void
   private var closed: Bool { isClosed() }
   private var needsUpgrade: Bool { conversation?.needsUpgrade != false }
   private var items: [ConversationItem] { projection.items }
   private var messages: [ChatMessage] { projection.messages }
-  private var history: ChatHistory? {
-    get { projection.history }
-    set { confirmHistory(newValue) }
-  }
+  private var history: ChatHistory? { projection.history }
   private var pending: [PendingMessage] {
     get { projection.pending }
     set { replacePending(newValue) }
@@ -47,10 +43,9 @@ final class ConversationPresentation {
     liveOutput: ConversationLiveOutput, isClosed: @escaping @MainActor () -> Bool,
     isVisible: @escaping @MainActor () -> Bool, didMarkRead: @escaping @MainActor (Date?) -> Void,
     didSettle: @escaping @MainActor () -> Void,
-    confirmHistory: @escaping @MainActor (ChatHistory?) -> Void,
+    confirmHistory: @escaping @MainActor (ChatHistory, ConversationQuestions) -> Void,
     replacePending: @escaping @MainActor ([PendingMessage]) -> Void,
     reconcileProjection: @escaping @MainActor () -> Void,
-    clearStopIssue: @escaping @MainActor () -> Void,
     cancelRecoverySend: @escaping @MainActor () -> Void,
     report: @escaping @MainActor (Error) -> Void
   ) {
@@ -72,7 +67,6 @@ final class ConversationPresentation {
     self.confirmHistory = confirmHistory
     self.replacePending = replacePending
     didReconcileProjection = reconcileProjection
-    self.clearStopIssue = clearStopIssue
     self.cancelRecoverySend = cancelRecoverySend
     self.report = report
     let readingState = readingState
@@ -130,7 +124,8 @@ final class ConversationPresentation {
   private var preservesRenderWindow = false
   private var suppressAutomaticRead = false
   private var manualUnreadThrough: Date?
-  private var locallyReadThrough: Date?
+  private var displayedReadEventID: String?
+  private var locallyReadThrough: ChatHistory.ReadBoundary?
   var isLoading: Bool { currentSyncStatus.isLoading }
 
   func restoreCached() async {
@@ -141,11 +136,11 @@ final class ConversationPresentation {
     guard let cached = await sync.cachedHistory(threadID: thread.id),
       previousIDs != cached.persistedEventIDs
     else { return }
-    await messageMarkdown.prepareLatest(cached.messages)
+    let questions = await messageMarkdown.prepareTranscript(cached, threadID: thread.id)
     guard !closed, !Task.isCancelled, refreshGeneration == generation,
       history?.persistedEventIDs == previousIDs
     else { return }
-    history = cached
+    confirmHistory(cached, questions)
     pending.removeAll { cached.persistedEventIDs.contains($0.id) }
     reconcileProjection()
   }
@@ -184,15 +179,20 @@ final class ConversationPresentation {
             try await readResources.confirmThreadAvailable()
             throw error
           }
-          await messageMarkdown.prepareLatest(result.messages)
           try Task.checkCancellation()
           guard !closed, refreshGeneration == generation else { return }
-          if history != result { history = result }
+          if history != result {
+            let questions = await messageMarkdown.prepareTranscript(
+              result, threadID: conversation.thread.id, previous: history,
+              questions: projection.questions)
+            try Task.checkCancellation()
+            guard !closed, refreshGeneration == generation else { return }
+            confirmHistory(result, questions)
+          }
           pending.removeAll { result.persistedEventIDs.contains($0.id) }
           reconcileProjection()
           historySyncError = nil
-          if !result.canStop { clearStopIssue() }
-          await markVisibleDeliveryRead()
+          await markVisibleDeliveryRead()?.value
         } catch is CancellationError {
           return
         } catch {
@@ -207,25 +207,29 @@ final class ConversationPresentation {
     await task.value
   }
 
-  /// Revisit an indicator watermark without fetching history again. A resident
-  /// refresh still owns its history confirmation before this decision.
+  /// A cursor notification can arrive before history or before the displayed receipt settles.
   func reconcileReadState() async {
     let generation = refreshGeneration
     if let refreshTask { await refreshTask.value }
     guard !closed, !needsUpgrade, !Task.isCancelled, refreshGeneration == generation,
       readSyncError == nil
     else { return }
-    await markVisibleDeliveryRead()
+    await markVisibleDeliveryRead()?.value
   }
 
-  func markVisibleDeliveryRead() async {
-    guard !closed, !needsUpgrade, !Task.isCancelled, history != nil, historySyncError == nil else {
-      return
-    }
+  func didDisplayLatest(_ eventID: String) {
+    guard !closed, history?.readBoundary?.eventID == eventID else { return }
+    displayedReadEventID = eventID
+    _ = markVisibleDeliveryRead()
+  }
+
+  private func markVisibleDeliveryRead() -> Task<Void, Never>? {
+    guard !closed, !needsUpgrade, !Task.isCancelled, historySyncError == nil,
+      let boundary = history?.readBoundary, boundary.eventID == displayedReadEventID
+    else { return nil }
     if let readTask {
       readAgain = true
-      await readTask.value
-      return
+      return readTask
     }
     let generation = refreshGeneration
     let task = Task { [weak self, weak conversation = conversation] in
@@ -241,24 +245,24 @@ final class ConversationPresentation {
           return
         }
         readAgain = false
-        let unreadThrough = [history?.latestRunFinishAt, thread.unreadAt].compactMap { $0 }.max()
-        if suppressAutomaticRead, let unreadThrough {
+        guard let boundary = history?.readBoundary, boundary.eventID == displayedReadEventID,
+          isVisible()
+        else { return }
+        if suppressAutomaticRead {
           if let manualUnreadThrough {
             // Preserve the explicitly unread delivery; a later delivery can be read normally.
-            if unreadThrough > manualUnreadThrough { suppressAutomaticRead = false }
+            if boundary.watermark > manualUnreadThrough { suppressAutomaticRead = false }
           } else {
-            manualUnreadThrough = unreadThrough
+            manualUnreadThrough = boundary.watermark
           }
         }
-        if isVisible(), !suppressAutomaticRead, let unreadThrough,
-          locallyReadThrough.map({ $0 < unreadThrough }) ?? true
-        {
+        if !suppressAutomaticRead, locallyReadThrough != boundary {
           do {
-            let watermark = try await commands.markRead(threadID: thread.id)
+            let watermark = try await commands.markRead(threadID: thread.id, through: boundary)
             guard !closed, !Task.isCancelled, refreshGeneration == generation else { return }
             readSyncError = nil
             if let watermark {
-              locallyReadThrough = max(locallyReadThrough ?? watermark, watermark)
+              if watermark == boundary.watermark { locallyReadThrough = boundary }
               if suppressAutomaticRead {
                 manualUnreadThrough = max(manualUnreadThrough ?? watermark, watermark)
               }
@@ -268,6 +272,7 @@ final class ConversationPresentation {
             guard !closed, !Task.isCancelled, refreshGeneration == generation,
               !(error is CancellationError)
             else { return }
+            if readAgain, displayedReadEventID != boundary.eventID { continue }
             readSyncError = error.localizedDescription
             report(error)
             return
@@ -279,15 +284,16 @@ final class ConversationPresentation {
     }
     lifecycleTasks.track(task)
     readTask = task
-    await task.value
+    return task
   }
 
   func setAutomaticReadSuppressed(_ suppressed: Bool, resetReadWatermark: Bool = false) {
     guard let thread = conversation?.thread else { return }
     guard !closed else { return }
     if suppressed {
-      manualUnreadThrough = [history?.latestRunFinishAt, thread.unreadAt, locallyReadThrough]
-        .compactMap { $0 }.max()
+      manualUnreadThrough = [
+        history?.readBoundary?.watermark, thread.unreadAt, locallyReadThrough?.watermark
+      ].compactMap { $0 }.max()
     } else {
       if resetReadWatermark { locallyReadThrough = nil }
       manualUnreadThrough = nil
@@ -310,6 +316,7 @@ final class ConversationPresentation {
       // A previous view can disappear after its replacement has already appeared.
       guard detailOwner == owner else { return }
       detailOwner = nil
+      displayedReadEventID = nil
       conversation.attachmentViewer.deactivate()
       conversation.artifacts.deactivate()
       conversation.failureRecoveryActions.deactivate()
@@ -421,7 +428,8 @@ final class ConversationPresentation {
 
   private func publishWindow() {
     let next = Window(
-      items: Array(items[renderWindow.range]), hasEarlierMessages: renderWindow.hasEarlierMessages)
+      items: Array(items[renderWindow.range]), hasEarlierMessages: renderWindow.hasEarlierMessages,
+      readEventID: history?.readBoundary?.eventID)
     updateReading { $0.window = next }
     reconcileRunUsage()
   }
@@ -456,13 +464,17 @@ final class ConversationPresentation {
     readTask?.cancel()
     readTask = nil
     readAgain = false
+    displayedReadEventID = nil
     readResources.pause()
     refreshAgain = false
   }
   func reconcileWindow() {
     let nextItems = items
     let position = renderWindow.rebased(readingPosition, to: nextItems)
-    guard renderWindow.update(nextItems, preservingBoundary: preservesRenderWindow) else {
+    guard
+      renderWindow.update(nextItems, preservingBoundary: preservesRenderWindow)
+        || currentWindow.readEventID != history?.readBoundary?.eventID
+    else {
       reconcileRunUsage()
       return
     }
@@ -477,6 +489,7 @@ extension ConversationPresentation {
   struct Window: Equatable {
     var items: [ConversationItem] = []
     var hasEarlierMessages = false
+    var readEventID: String?
   }
 
   /// What the scroll coordinator follows: the remembered reading row and the latest explicit

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -103,25 +104,30 @@ internal fun ConversationDiagram(
         modifier.fillMaxWidth().padding(vertical = OkouSpace.sm).testTag("conversation_diagram"),
         verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
     ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = OkouControl.codeHeaderHeight),
-            horizontalArrangement = Arrangement.spacedBy(OkouSpace.six),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painterResource(UiR.drawable.okou_ic_account_tree),
-                null,
-                Modifier.size(OkouIconSize.inline),
-                tint = muted,
-            )
-            Text(
-                stringResource(R.string.conversation_mermaid_caption),
-                Modifier.weight(1f),
-                color = muted,
-                style = caption,
-            )
-            if (onCopySource != null)
-                ConversationCodeCopyButton(R.string.conversation_mermaid_copy_source, onCopySource)
+        DisableSelection {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = OkouControl.codeHeaderHeight),
+                horizontalArrangement = Arrangement.spacedBy(OkouSpace.six),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_account_tree),
+                    null,
+                    Modifier.size(OkouIconSize.inline),
+                    tint = muted,
+                )
+                Text(
+                    stringResource(R.string.conversation_mermaid_caption),
+                    Modifier.weight(1f),
+                    color = muted,
+                    style = caption,
+                )
+                if (onCopySource != null)
+                    ConversationCodeCopyButton(
+                        R.string.conversation_mermaid_copy_source,
+                        onCopySource,
+                    )
+            }
         }
         DiagramFrame(bitmap, renderer, request, target, preview)
         Column(
@@ -129,27 +135,30 @@ internal fun ConversationDiagram(
                 animationSpec = if (animateSource) OkouMotion.disclosure() else snap(),
             ),
         ) {
-            Row(
-                Modifier.fillMaxWidth()
-                    .heightIn(min = OkouControl.minimumTarget)
-                    .focusProperties { if (!interactive) canFocus = false }
-                    .clickable(role = Role.Button, onClick = onToggleSource)
-                    .semantics {
-                        val toggle = {
-                            onToggleSource()
-                            true
-                        }
-                        if (sourceExpanded) collapse(action = toggle) else expand(action = toggle)
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.conversation_mermaid_source),
-                    Modifier.weight(1f),
-                    color = muted,
-                    style = caption,
-                )
-                OkouRowChevron(Modifier.okouFoldTurn(sourceExpanded))
+            DisableSelection {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = OkouControl.minimumTarget)
+                        .focusProperties { if (!interactive) canFocus = false }
+                        .clickable(role = Role.Button, onClick = onToggleSource)
+                        .semantics {
+                            val toggle = {
+                                onToggleSource()
+                                true
+                            }
+                            if (sourceExpanded) collapse(action = toggle)
+                            else expand(action = toggle)
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.conversation_mermaid_source),
+                        Modifier.weight(1f),
+                        color = muted,
+                        style = caption,
+                    )
+                    OkouRowChevron(Modifier.okouFoldTurn(sourceExpanded))
+                }
             }
             if (sourceExpanded) source()
         }

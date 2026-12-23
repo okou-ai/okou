@@ -1,5 +1,6 @@
+import { requestIO } from "../context/request-io";
+import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import { syncOrgMemberLimit$ } from "../services/org-member-limit.service";
-import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { acceptGetStartedInvitation$ } from "../services/get-started-invitation-acceptance.service";
 import type { AcceptedGetStartedInvitation } from "../services/get-started-invitation-acceptance";
 import { initializeMemberMemory$ } from "../services/member-memory-initialization.service";
@@ -12,10 +13,9 @@ import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { request$ } from "../context/hono";
 import { type ClerkWebhookEvent, verifyClerkWebhook } from "../external/clerk";
-import { waitUntil } from "../context/wait-until";
 import { writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
-import { settle, tapError } from "../utils";
+import { bestEffort, settle, tapError } from "../utils";
 import { getOrCreateStripeCustomer$ } from "../services/billing-customer.service";
 import { ensureOrgLimitedFreeBootstrap$ } from "../services/org-limited-free-bootstrap.service";
 import { isNull } from "drizzle-orm";
@@ -147,8 +147,8 @@ async function runWelcomeThreadDelivery(
   });
 }
 
-function enqueueWelcomeThreadDelivery(args: WelcomeThreadDelivery): void {
-  waitUntil(
+async function deliverWelcome(args: WelcomeThreadDelivery): Promise<void> {
+  await bestEffort(
     tapError(runWelcomeThreadDelivery(args), (error) => {
       L.error(`${args.trigger} welcome thread delivery failed`, {
         orgId: args.orgId,
@@ -186,40 +186,40 @@ interface UsagePackInvitationAcceptanceIdentity {
   readonly purchaseId?: string;
 }
 
-const enqueueUsagePackInvitationAcceptance$ = command(
-  (
+const activateUsagePackInvitation$ = command(
+  async (
     { set },
     eventType:
       "organizationInvitation.accepted" | "organizationMembership.created",
     identity: UsagePackInvitationAcceptanceIdentity,
     signal: AbortSignal,
-  ): void => {
-    waitUntil(
-      tapError(
-        (async () => {
-          const accepted = await set(
-            handleUsagePackInvitationAccepted$,
-            identity,
-            signal,
-          );
-          if (accepted.getStartedTaskEventId) {
-            await set(
-              refreshGetStartedTask$,
+  ) => {
+    return await runRetryableWebhookStep(
+      (async () => {
+        const accepted = await set(
+          handleUsagePackInvitationAccepted$,
+          identity,
+          signal,
+        );
+        if (accepted.getStartedTaskEventId) {
+          requestIO().join(
+            set(
+              publishGetStartedTaskRefresh$,
               accepted.getStartedTaskEventId,
               signal,
-            );
-          }
-        })(),
-        (error) => {
-          L.error(`${eventType} activation failed`, {
-            orgId: identity.orgId,
-            invitationId: identity.invitationId,
-            purchaseId: identity.purchaseId,
-            userId: identity.userId,
-            error,
-          });
-        },
-      ),
+            ),
+          );
+        }
+      })(),
+      signal,
+      `${eventType} activation failed`,
+      {
+        orgId: identity.orgId,
+        invitationId: identity.invitationId,
+        purchaseId: identity.purchaseId,
+        userId: identity.userId,
+      },
+      "Could not activate invitation",
     );
   },
 );
@@ -316,7 +316,7 @@ const handleOrganizationCreatedWebhook$ = command(
           setWhere: isNull(orgCache.createdBy),
         });
       signal.throwIfAborted();
-      enqueueWelcomeThreadDelivery({
+      await deliverWelcome({
         trigger: "organization.created",
         orgId: identity.orgId,
         userId: identity.userId,
@@ -402,11 +402,12 @@ const handleBannedUserWebhook$ = command(
       return revokeFailure;
     }
 
-    waitUntil(
+    await bestEffort(
       tapError(set(cleanupClerkBannedUser$, userId, signal), (error) => {
         L.error("user.banned cleanup failed", { userId, error });
       }),
     );
+    signal.throwIfAborted();
     return okResponse();
   },
 );
@@ -420,15 +421,11 @@ const acceptInvitationReward$ = command(
     if (!identity) {
       return;
     }
-    const taskEventId = await set(
-      acceptGetStartedInvitation$,
-      identity,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (taskEventId) {
-      waitUntil(set(refreshGetStartedTask$, taskEventId, signal));
+    const eventId = await set(acceptGetStartedInvitation$, identity, signal);
+    if (eventId) {
+      requestIO().join(set(publishGetStartedTaskRefresh$, eventId, signal));
     }
+    signal.throwIfAborted();
   },
 );
 
@@ -452,8 +449,8 @@ const handleOrganizationMembershipCreated$ = command(
     signal.throwIfAborted();
     if (identity.purchaseId) {
       if (identity.createdAt) {
-        set(
-          enqueueUsagePackInvitationAcceptance$,
+        const error = await set(
+          activateUsagePackInvitation$,
           "organizationMembership.created",
           {
             orgId: identity.orgId,
@@ -463,6 +460,9 @@ const handleOrganizationMembershipCreated$ = command(
           },
           signal,
         );
+        if (error) {
+          return error;
+        }
       } else {
         L.error(
           "organizationMembership.created paid invitation missing creation time",
@@ -475,7 +475,7 @@ const handleOrganizationMembershipCreated$ = command(
       }
     }
     // Every new member is owed a welcome, including non-admin invited members.
-    enqueueWelcomeThreadDelivery({
+    await deliverWelcome({
       trigger: "organizationMembership.created",
       orgId: identity.orgId,
       userId: identity.userId,
@@ -485,6 +485,7 @@ const handleOrganizationMembershipCreated$ = command(
         signal,
       ),
     });
+    signal.throwIfAborted();
     return okResponse();
   },
 );
@@ -515,12 +516,15 @@ const postClerkWebhook$ = command(
         return okResponse();
       }
       await set(acceptInvitationReward$, identity, signal);
-      set(
-        enqueueUsagePackInvitationAcceptance$,
+      const error = await set(
+        activateUsagePackInvitation$,
         "organizationInvitation.accepted",
         identity,
         signal,
       );
+      if (error) {
+        return error;
+      }
       return okResponse();
     }
 
@@ -566,7 +570,7 @@ const postClerkWebhook$ = command(
         return okResponse();
       }
 
-      waitUntil(
+      await bestEffort(
         tapError(
           set(cleanupClerkDeletedOrgMembership$, identity, signal),
           (error) => {
@@ -577,6 +581,7 @@ const postClerkWebhook$ = command(
           },
         ),
       );
+      signal.throwIfAborted();
       return okResponse();
     }
 

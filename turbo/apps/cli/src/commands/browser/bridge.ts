@@ -37,6 +37,7 @@ export async function launchBrowserBridge(chrome?: {
   profileId: string;
   tab: string;
   key: string;
+  title?: string;
 }) {
   const entry = process.argv[1];
   if (chrome && !entry) throw new Error("CLI entry point missing");
@@ -51,6 +52,7 @@ export async function launchBrowserBridge(chrome?: {
           chrome.profileId,
           chrome.tab,
           chrome.key,
+          ...(chrome.title ? ["--title=" + chrome.title] : []),
         ]
       : ["browser-bridge", "--ready-fd", "4"],
     {
@@ -75,7 +77,7 @@ export async function launchBrowserBridge(chrome?: {
     await task.stop();
     throw new Error(
       chrome
-        ? "Could not attach Chrome. Check Desktop, Control, profile and tab availability."
+        ? "Could not attach Chrome. Check Desktop, Control, profile and tab availability. Update older Chrome extensions before using agent-browser."
         : "Could not start the managed Browser bridge",
     );
   }

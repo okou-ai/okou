@@ -3,7 +3,6 @@ import {
   userFeatureSwitchRowCondition,
 } from "./feature-switch-scope";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   isFeatureEnabled,
   type FeatureSwitchContext,
@@ -27,8 +26,6 @@ export interface FeishuInstallationConfig {
   readonly orgId: string;
   readonly ownerUserId: string | null;
   readonly appId: string;
-  readonly installationType: "custom" | "official";
-  readonly setupCompletedAt: Date | null;
   readonly platform: FeishuPlatform;
   readonly botOpenId: string | null;
   readonly tenantKey: string | null;
@@ -45,8 +42,6 @@ type FeishuInstallationConfigRow = Pick<
   | "orgId"
   | "ownerUserId"
   | "appId"
-  | "installationType"
-  | "setupCompletedAt"
   | "platform"
   | "botOpenId"
   | "feishuTenantKey"
@@ -64,7 +59,6 @@ function feishuInstallationConfigReadPlan(installationId: string) {
       ownerUserId: feishuOrgInstallations.ownerUserId,
       appId: feishuOrgInstallations.appId,
       installationType: feishuOrgInstallations.installationType,
-      setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
       removedAt: feishuOrgInstallations.removedAt,
       platform: feishuOrgInstallations.platform,
       botOpenId: feishuOrgInstallations.botOpenId,
@@ -89,8 +83,6 @@ export function feishuInstallationConfigFromSecrets(
     orgId: installation.orgId,
     ownerUserId: installation.ownerUserId,
     appId: installation.appId,
-    installationType: installation.installationType,
-    setupCompletedAt: installation.setupCompletedAt,
     platform: installation.platform,
     botOpenId: installation.botOpenId,
     tenantKey: installation.feishuTenantKey,
@@ -178,23 +170,13 @@ export function feishuInstallationAvailabilityReadPlan(installation: {
   readonly platform: FeishuPlatform;
   readonly orgId: string;
   readonly ownerUserId: string | null;
-  readonly installationType: "custom" | "official";
-  readonly setupCompletedAt: Date | null;
   readonly removedAt: Date | null;
+  readonly installationType: "custom" | "official";
 }) {
-  if (installation.removedAt) {
+  if (installation.removedAt || installation.installationType !== "custom") {
     return { kind: "resolved", enabled: false } as const;
   }
-  if (
-    installation.installationType === "official" &&
-    !installation.setupCompletedAt
-  ) {
-    return { kind: "resolved", enabled: false } as const;
-  }
-  if (
-    installation.platform === "feishu" &&
-    installation.installationType !== "official"
-  ) {
+  if (installation.platform === "feishu") {
     return { kind: "resolved", enabled: true } as const;
   }
   if (!installation.ownerUserId) {
@@ -205,7 +187,6 @@ export function feishuInstallationAvailabilityReadPlan(installation: {
     scope: {
       orgId: installation.orgId,
       userId: installation.ownerUserId,
-      installationType: installation.installationType,
     },
     columns: {
       userId: userFeatureSwitches.userId,
@@ -219,15 +200,9 @@ export function feishuInstallationAvailabilityReadPlan(installation: {
 }
 
 export function isFeishuInstallationFeatureEnabled(
-  installationType: "custom" | "official" | undefined,
   context: FeatureSwitchContext,
 ): boolean {
-  return isFeatureEnabled(
-    installationType === "official"
-      ? FeatureSwitchKey.LarkOfficialBot
-      : FEISHU_PLATFORMS.lark.featureSwitch,
-    context,
-  );
+  return isFeatureEnabled(FEISHU_PLATFORMS.lark.featureSwitch, context);
 }
 
 export const isFeishuInstallationEnabled$ = command(
@@ -248,7 +223,6 @@ export const isFeishuInstallationEnabled$ = command(
       .where(plan.condition);
     signal?.throwIfAborted();
     return isFeishuInstallationFeatureEnabled(
-      plan.scope.installationType,
       featureSwitchContextFromRows(plan.scope.orgId, plan.scope.userId, rows),
     );
   },

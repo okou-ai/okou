@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.24.1](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.0...runner-lifecycle-v0.24.1) (2026-12-23)
+
+## [0.24.0](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.23.3...runner-lifecycle-v0.24.0) (2026-12-23)
+
+
+### Features
+
+* **runner:** report local session migration failure reasons ([#58824](https://github.com/okou-ai/okou/issues/58824)) ([d04bd51](https://github.com/okou-ai/okou/commit/d04bd51ed2ea665f1418d06165f7975d715c99c9))
+
+## [0.23.3](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.23.2...runner-lifecycle-v0.23.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **runner:** hand off home when a direct successor arrives before finalization ([#58683](https://github.com/okou-ai/okou/issues/58683)) ([35cf0f6](https://github.com/okou-ai/okou/commit/35cf0f60ba8fb5d581da6d53b1b1bc3eec61f7fc))
+
+## [0.23.2](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.23.1...runner-lifecycle-v0.23.2) (2026-12-22)
+
+
+### Performance Improvements
+
+* **runner:** reclaim temporary shared memory files before sandbox reuse ([#58451](https://github.com/okou-ai/okou/issues/58451)) ([35b1e38](https://github.com/okou-ai/okou/commit/35b1e386d560f99a016be6c119d9f5eed68921df))
+
+## [0.23.1](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.23.0...runner-lifecycle-v0.23.1) (2026-12-22)
+
 ## [0.23.0](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.22.7...runner-lifecycle-v0.23.0) (2026-12-22)
 
 

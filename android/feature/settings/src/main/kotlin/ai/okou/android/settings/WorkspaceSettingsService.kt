@@ -99,6 +99,7 @@ import ai.okou.android.preferences.MemberPreferencesService
 import ai.okou.android.preferences.initialLocale
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlin.time.Instant
 import okhttp3.HttpUrl
 
 interface DefaultModelService {
@@ -313,7 +314,7 @@ private fun UserModels.toDomain(): UserModelCatalog =
 
 private fun UserModelsPreference.toDomain(): DefaultModelPreference =
     DefaultModelPreference(
-        updatedAt = updatedAt?.let(::parseIsoInstantOrNull),
+        updatedAt = updatedAt?.let { Instant.parseOrNull(it) },
         selectedModel = selectedModel,
         serviceTier = serviceTier?.toDomain(),
         modelSettings =
@@ -399,7 +400,7 @@ private fun UserModelsModelsItemTiersItem.toDomain(): ModelTier =
 
 private fun WireDefaultModelPreference.toDomain(): DefaultModelPreference =
     DefaultModelPreference(
-        updatedAt = updatedAt?.let(::parseIsoInstantOrNull),
+        updatedAt = updatedAt?.let { Instant.parseOrNull(it) },
         selectedModel = selectedModel,
         serviceTier = serviceTier?.toDomain(),
         modelSettings =

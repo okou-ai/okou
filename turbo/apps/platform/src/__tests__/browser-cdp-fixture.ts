@@ -9,7 +9,7 @@ export const TEST_BROWSER_EXTENSION = Object.freeze({
   version: "0.3.0",
 });
 
-interface BrowserTarget {
+export interface BrowserTarget {
   readonly targetId: string;
   title: string;
   url: string;
@@ -1018,6 +1018,12 @@ export function mockBrowserCdp(
     failNext(method: string, message: string, code = -32_000) {
       nextResponses.set(method, () => {
         return { error: { code, message } };
+      });
+    },
+    acknowledgeNextCloseBeforeDestruction() {
+      nextResponses.set("Target.closeTarget", () => {
+        // The test delivers Target.targetDestroyed separately.
+        return { result: { success: true } };
       });
     },
     rejectNextNavigation(errorText: string) {

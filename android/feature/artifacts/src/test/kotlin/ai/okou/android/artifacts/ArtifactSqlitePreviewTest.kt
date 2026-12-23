@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalTestApi::class)
+
 package ai.okou.android.artifacts
 
 import ai.okou.android.LocalDestinationInteractive
@@ -7,6 +9,7 @@ import ai.okou.android.feature.artifacts.R
 import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.InputMode
@@ -15,6 +18,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -26,6 +30,8 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -38,6 +44,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -55,7 +62,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
@@ -67,37 +73,62 @@ class ArtifactSqlitePreviewTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
 
+    private fun col(name: String, type: String = "TEXT", primaryKey: Boolean = false) =
+        SqliteColumn(name, type, primaryKey)
+
+    private fun num(value: String) = SqliteCellValue.Number(value)
+
+    private fun txt(value: String) = SqliteCellValue.Text(value)
+
+    private fun tablePage(
+        columns: List<SqliteColumn>,
+        rows: List<List<SqliteCellValue>> = emptyList(),
+        truncatedRows: Boolean = false,
+        truncatedColumns: Boolean = false,
+    ) = SqliteTablePage(columns, rows, truncatedRows, truncatedColumns)
+
     private fun createDatabase(name: String, vararg statements: String): File {
         val file = File(temporary.newFolder(), name)
         BundledSQLiteDriver().open(file.path).use { connection ->
-            for (sql in statements) {
-                connection.execSQL(sql)
-            }
+            for (sql in statements) connection.execSQL(sql)
         }
         return file
     }
-
-    private fun clipboard(): String? =
-        compose.activity
-            .getSystemService(ClipboardManager::class.java)
-            .primaryClip
-            ?.getItemAt(0)
-            ?.text
-            ?.toString()
 
     private fun sampleOverlay(
         file: File,
         schemaObject: SqliteSchemaObject,
         canExport: Boolean = true,
         initiallyExpanded: Boolean = false,
-    ): SqliteTableOverlay =
+    ) =
         SqliteTableOverlay(
-            openerArtifactId = "artifact-1",
-            databaseFile = file,
-            schemaObject = schemaObject,
-            canExport = canExport,
+            "artifact-1",
+            file,
+            schemaObject,
+            canExport,
             initiallyExpanded = initiallyExpanded,
         )
+
+    private fun renderOverview(
+        index: SqliteDatabaseIndex,
+        onOpenObject: (SqliteSchemaObject) -> Unit = {},
+        returnFocusKey: String? = null,
+        onReturnFocusConsumed: () -> Unit = {},
+    ) {
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme(dark = false) {
+                    ArtifactSqliteOverviewBody(
+                        index = index,
+                        active = true,
+                        onOpenObject = onOpenObject,
+                        returnFocusKey = returnFocusKey,
+                        onReturnFocusConsumed = onReturnFocusConsumed,
+                    )
+                }
+            }
+        }
+    }
 
     private fun renderTableDetail(
         overlay: () -> SqliteTableOverlay,
@@ -108,33 +139,29 @@ class ArtifactSqlitePreviewTest {
         readPage: (suspend (File, SqliteSchemaObject) -> SqliteTableReadResult)? = null,
     ) {
         compose.setContent {
-            val locals = buildList {
-                add(LocalDestinationInteractive provides true)
-                if (inputMode != null) add(LocalInputModeManager provides inputMode)
-            }
-            CompositionLocalProvider(*locals.toTypedArray()) {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides true,
+                LocalInputModeManager provides (inputMode ?: LocalInputModeManager.current),
+            ) {
                 OkouTheme(dark = dark) {
                     val current = overlay()
                     if (readPage != null) {
-                        SqliteTableDetailScreen(
-                            overlay = current,
-                            wide = wide,
-                            onBack = onBack,
-                            canExport = current.canExport,
-                            readPage = readPage,
-                        )
+                        SqliteTableDetailScreen(current, wide, onBack, current.canExport, readPage)
                     } else {
-                        SqliteTableDetailScreen(
-                            overlay = current,
-                            wide = wide,
-                            onBack = onBack,
-                            canExport = current.canExport,
-                        )
+                        SqliteTableDetailScreen(current, wide, onBack, current.canExport)
                     }
                 }
             }
         }
     }
+
+    private fun tableSchema(
+        name: String,
+        vararg columns: SqliteColumn,
+        kind: SqliteObjectKind = SqliteObjectKind.Table,
+        rowCount: Int? = null,
+        rowCountCapped: Boolean = false,
+    ) = SqliteSchemaObject(name, kind, columns.toList(), rowCount, rowCountCapped)
 
     private fun renderTableDetail(
         file: File,
@@ -151,63 +178,73 @@ class ArtifactSqlitePreviewTest {
         renderTableDetail({ overlay }, wide, dark, onBack, inputMode, readPage)
     }
 
+    private fun renderTablePage(
+        fileName: String,
+        schemaObject: SqliteSchemaObject,
+        rows: List<List<SqliteCellValue>>,
+        wide: Boolean = false,
+        dark: Boolean = false,
+        initiallyExpanded: Boolean = false,
+        onBack: () -> Unit = {},
+        inputMode: InputModeManager? = null,
+    ) {
+        val page = tablePage(schemaObject.columns, rows)
+        renderTableDetail(
+            file = temporary.newFile(fileName),
+            schemaObject = schemaObject,
+            wide = wide,
+            dark = dark,
+            initiallyExpanded = initiallyExpanded,
+            onBack = onBack,
+            inputMode = inputMode,
+            readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+        )
+    }
+
+    private fun openFind(query: String? = null, barTag: String = "artifact_find_input") {
+        compose.tag("artifact_sqlite_find_button").performClick()
+        compose.awaitTag(barTag)
+        if (query != null) compose.tag("artifact_find_input").performTextInput(query)
+    }
+
+    private fun closeFind() = compose.desc(compose.str(R.string.artifact_find_close)).performClick()
+
+    private fun SemanticsNodeInteraction.assertStateRes(@StringRes id: Int) =
+        assert(hasStateDescription(compose.str(id)))
+
     @Test
     fun overviewRendersSummarySectionsAndDisablesVirtualTables() {
         val opened = mutableListOf<String>()
         val users =
-            SqliteSchemaObject(
-                name = "users",
-                kind = SqliteObjectKind.Table,
-                columns = listOf(SqliteColumn("id", "INTEGER", true)),
+            tableSchema(
+                "users",
+                col("id", "INTEGER", primaryKey = true),
                 rowCount = 1_000,
                 rowCountCapped = true,
             )
         val activeUsers =
-            SqliteSchemaObject(
-                name = "active_users",
-                kind = SqliteObjectKind.View,
-                columns = listOf(SqliteColumn("id", "INTEGER", false)),
-            )
-        val docsFts =
-            SqliteSchemaObject(
-                name = "docs_fts",
-                kind = SqliteObjectKind.VirtualTable,
-                columns = emptyList(),
-            )
-        val index =
-            SqliteDatabaseIndex(
-                fileSizeBytes = 12_288L,
-                objects = listOf(users, activeUsers, docsFts),
-                truncatedObjects = true,
-            )
+            tableSchema("active_users", col("id", "INTEGER"), kind = SqliteObjectKind.View)
+        val docsFts = tableSchema("docs_fts", kind = SqliteObjectKind.VirtualTable)
+        renderOverview(
+            SqliteDatabaseIndex(12_288L, listOf(users, activeUsers, docsFts), true),
+            onOpenObject = { opened += it.name },
+        )
 
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                OkouTheme(dark = false) {
-                    ArtifactSqliteOverviewBody(
-                        index = index,
-                        active = true,
-                        onOpenObject = { opened += it.name },
-                    )
-                }
-            }
-        }
+        listOf(
+                "artifact_sqlite_summary",
+                "artifact_sqlite_truncated_objects",
+                "artifact_sqlite_section_tables",
+                "artifact_sqlite_section_views",
+                "artifact_sqlite_section_unsupported",
+            )
+            .forEach { compose.tag(it).assertIsDisplayed() }
+        compose.text("1 column · 1,000+ rows").assertIsDisplayed()
+        compose.text("1 column · View").assertIsDisplayed()
+        compose.text("Virtual table · Unsupported").assertIsDisplayed()
 
-        compose.onNodeWithTag("artifact_sqlite_summary").assertIsDisplayed()
-        compose.onNodeWithTag("artifact_sqlite_truncated_objects").assertIsDisplayed()
-        compose.onNodeWithTag("artifact_sqlite_section_tables").assertIsDisplayed()
-        compose.onNodeWithTag("artifact_sqlite_section_views").assertIsDisplayed()
-        compose.onNodeWithTag("artifact_sqlite_section_unsupported").assertIsDisplayed()
-        compose.onNodeWithText("1 column · 1,000+ rows").assertIsDisplayed()
-        compose.onNodeWithText("1 column · View").assertIsDisplayed()
-        compose.onNodeWithText("Virtual table · Unsupported").assertIsDisplayed()
-
-        compose.onNodeWithTag("artifact_sqlite_object_docs_fts").assertIsNotEnabled()
-        compose.onNodeWithTag("artifact_sqlite_object_users").assertIsEnabled().performClick()
-        compose
-            .onNodeWithTag("artifact_sqlite_object_active_users")
-            .assertIsEnabled()
-            .performClick()
+        compose.tag("artifact_sqlite_object_docs_fts").assertIsNotEnabled()
+        compose.tag("artifact_sqlite_object_users").assertIsEnabled().performClick()
+        compose.tag("artifact_sqlite_object_active_users").assertIsEnabled().performClick()
 
         assertEquals(listOf("users", "active_users"), opened)
     }
@@ -222,36 +259,26 @@ class ArtifactSqlitePreviewTest {
                 "INSERT INTO items VALUES (2, NULL, 'Beta', NULL)",
             )
         val schemaObject =
-            SqliteSchemaObject(
-                name = "items",
-                kind = SqliteObjectKind.Table,
-                columns =
-                    listOf(
-                        SqliteColumn("id", "INTEGER", true),
-                        SqliteColumn("score", "REAL", false),
-                        SqliteColumn("note", "TEXT", false),
-                        SqliteColumn("raw", "BLOB", false),
-                    ),
+            tableSchema(
+                "items",
+                col("id", "INTEGER", primaryKey = true),
+                col("score", "REAL"),
+                col("note"),
+                col("raw", "BLOB"),
                 rowCount = 2,
             )
 
         renderTableDetail(db, schemaObject)
 
-        compose.waitUntil(5_000) {
-            runCatching {
-                    compose.onNodeWithTag("artifact_sqlite_table_header").assertIsDisplayed()
-                    true
-                }
-                .getOrDefault(false)
-        }
+        compose.waitUntilAsserts { compose.tag("artifact_sqlite_table_header").assertIsDisplayed() }
         val blobSize = Formatter.formatShortFileSize(compose.activity, 4L)
-        compose.onNodeWithText("items").assertIsDisplayed()
-        compose.onNodeWithText("4 columns · 2 rows").assertIsDisplayed()
-        compose.onNodeWithText("Alpha").assertIsDisplayed()
-        compose.onNodeWithText("9.5").assertIsDisplayed()
+        compose.text("items").assertIsDisplayed()
+        compose.text("4 columns · 2 rows").assertIsDisplayed()
+        compose.text("Alpha").assertIsDisplayed()
+        compose.text("9.5").assertIsDisplayed()
         compose.onAllNodesWithText("NULL").assertCountEquals(2)
         compose.onAllNodesWithText("NULL")[0].assertIsDisplayed()
-        compose.onNodeWithText("[BLOB, $blobSize]").assertIsDisplayed()
+        compose.text("[BLOB, $blobSize]").assertIsDisplayed()
     }
 
     @Test
@@ -261,122 +288,53 @@ class ArtifactSqlitePreviewTest {
                 "schema.sqlite",
                 "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)",
             )
-        val schemaObject =
-            SqliteSchemaObject(
-                name = "users",
-                kind = SqliteObjectKind.Table,
-                columns =
-                    listOf(
-                        SqliteColumn("id", "INTEGER", true),
-                        SqliteColumn("name", "TEXT", false),
-                    ),
+        renderTableDetail(
+            db,
+            tableSchema(
+                "users",
+                col("id", "INTEGER", primaryKey = true),
+                col("name"),
                 rowCount = 0,
-            )
+            ),
+        )
 
-        renderTableDetail(db, schemaObject)
-
-        compose.onNodeWithTag("artifact_sqlite_schema_button").performClick()
-        compose.onNodeWithTag("artifact_sqlite_schema_sheet").assertIsDisplayed()
-        compose.onNodeWithText("Schema").assertIsDisplayed()
-        compose.onNodeWithText("INTEGER · Primary key").assertIsDisplayed()
-        compose.onNodeWithText("TEXT").assertIsDisplayed()
+        compose.tag("artifact_sqlite_schema_button").performClick()
+        compose.tag("artifact_sqlite_schema_sheet").assertIsDisplayed()
+        compose.text("Schema").assertIsDisplayed()
+        compose.text("INTEGER · Primary key").assertIsDisplayed()
+        compose.text("TEXT").assertIsDisplayed()
     }
 
     @Test
     fun tableDetailSchemaSheetShowsEmptyMessageWhenNoColumns() {
-        val schemaObject =
-            SqliteSchemaObject(
-                name = "broken_view",
-                kind = SqliteObjectKind.View,
-                columns = emptyList(),
-            )
         renderTableDetail(
             temporary.newFile("missing.sqlite"),
-            schemaObject,
+            tableSchema("broken_view", kind = SqliteObjectKind.View),
             readPage = { _, _ -> SqliteTableReadResult.Failed },
         )
 
-        compose.onNodeWithTag("artifact_sqlite_schema_button").performClick()
-        compose.onNodeWithTag("artifact_sqlite_schema_sheet").assertIsDisplayed()
-        compose.onNodeWithText("No column details available").assertIsDisplayed()
-    }
-
-    @Test
-    fun tableDetailCopiesTableAsTsvAndShowsFeedback() {
-        val schemaObject =
-            SqliteSchemaObject(
-                name = "export_me",
-                kind = SqliteObjectKind.Table,
-                columns =
-                    listOf(
-                        SqliteColumn("id", "INTEGER", true),
-                        SqliteColumn("note", "TEXT", false),
-                        SqliteColumn("raw", "BLOB", false),
-                    ),
-            )
-        val page =
-            SqliteTablePage(
-                columns = schemaObject.columns,
-                rows =
-                    listOf(
-                        listOf(
-                            SqliteCellValue.Number("1"),
-                            SqliteCellValue.Text("Line 1\nLine 2"),
-                            SqliteCellValue.Blob(4L),
-                        ),
-                        listOf(
-                            SqliteCellValue.Number("2"),
-                            SqliteCellValue.Null,
-                            SqliteCellValue.Null,
-                        ),
-                    ),
-                truncatedRows = false,
-                truncatedColumns = false,
-            )
-
-        renderTableDetail(
-            temporary.newFile("copy.sqlite"),
-            schemaObject,
-            readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
-        )
-
-        val blobSize = Formatter.formatShortFileSize(compose.activity, 4L)
-        compose.onNodeWithTag("artifact_sqlite_copy_button").assertIsEnabled().performClick()
-        compose.waitUntil(5_000) { clipboard() != null }
-        assertEquals(
-            "id\tnote\traw\n1\tLine 1 Line 2\t[BLOB, $blobSize]\n2\tNULL\tNULL",
-            clipboard(),
-        )
+        compose.tag("artifact_sqlite_schema_button").performClick()
+        compose.tag("artifact_sqlite_schema_sheet").assertIsDisplayed()
+        compose.text("No column details available").assertIsDisplayed()
     }
 
     @Test
     fun tableDetailTruncationNoticeRespectsCanExportAndGuidance() {
-        val nonExportableSchema =
-            SqliteSchemaObject(
-                name = "wide_table",
-                kind = SqliteObjectKind.Table,
-                columns = listOf(SqliteColumn("c1", "INTEGER", false)),
-            )
-        val exportableSchema =
-            SqliteSchemaObject(
-                name = "wide_table_export",
-                kind = SqliteObjectKind.Table,
-                columns = listOf(SqliteColumn("c1", "INTEGER", false)),
-            )
+        val nonExportableSchema = tableSchema("wide_table", col("c1", "INTEGER"))
+        val exportableSchema = tableSchema("wide_table_export", col("c1", "INTEGER"))
         val pages =
             mapOf(
                 nonExportableSchema.name to
-                    SqliteTablePage(
-                        columns = nonExportableSchema.columns,
-                        rows = listOf(listOf(SqliteCellValue.Number("1"))),
+                    tablePage(
+                        nonExportableSchema.columns,
+                        listOf(listOf(num("1"))),
                         truncatedRows = true,
                         truncatedColumns = true,
                     ),
                 exportableSchema.name to
-                    SqliteTablePage(
-                        columns = exportableSchema.columns,
-                        rows = listOf(listOf(SqliteCellValue.Number("1"))),
-                        truncatedRows = false,
+                    tablePage(
+                        exportableSchema.columns,
+                        listOf(listOf(num("1"))),
                         truncatedColumns = true,
                     ),
             )
@@ -393,7 +351,7 @@ class ArtifactSqlitePreviewTest {
             readPage = { _, schema -> SqliteTableReadResult.Ready(pages.getValue(schema.name)) },
         )
 
-        compose.onNodeWithText("Showing first 1 rows and 1 columns.").assertIsDisplayed()
+        compose.text("Showing first 1 rows and 1 columns.").assertIsDisplayed()
 
         compose.runOnIdle {
             overlay.value =
@@ -404,281 +362,139 @@ class ArtifactSqlitePreviewTest {
                 )
         }
         compose
-            .onNodeWithText(
-                "Showing first 1 columns. Save or open the file for the full table.",
-            )
+            .text("Showing first 1 columns. Save or open the file for the full table.")
             .assertIsDisplayed()
     }
 
     @Test
-    fun tableDetailShowsEmptyStateAndDisablesCopy() {
-        val schemaObject =
-            SqliteSchemaObject(
-                name = "empty_tbl",
-                kind = SqliteObjectKind.Table,
-                columns = listOf(SqliteColumn("id", "INTEGER", true)),
-            )
-        val emptyPage =
-            SqliteTablePage(
-                columns = schemaObject.columns,
-                rows = emptyList(),
-                truncatedRows = false,
-                truncatedColumns = false,
-            )
-
+    fun tableDetailShowsEmptyAndFailureStatesWithoutCopyOrFind() {
+        val emptySchema = tableSchema("empty_tbl", col("id", "INTEGER", primaryKey = true))
+        val failedSchema = tableSchema("broken_tbl", col("id", "INTEGER", primaryKey = true))
+        val overlay =
+            mutableStateOf(sampleOverlay(temporary.newFile("empty_ui.sqlite"), emptySchema))
         renderTableDetail(
-            temporary.newFile("empty_ui.sqlite"),
-            schemaObject,
-            readPage = { _, _ -> SqliteTableReadResult.Ready(emptyPage) },
+            overlay = { overlay.value },
+            readPage = { _, schema ->
+                if (schema.name == emptySchema.name) {
+                    SqliteTableReadResult.Ready(tablePage(schema.columns))
+                } else {
+                    SqliteTableReadResult.Failed
+                }
+            },
         )
 
-        compose
-            .onNodeWithText(compose.activity.getString(R.string.artifact_sqlite_table_empty))
-            .assertIsDisplayed()
-        compose.onNodeWithTag("artifact_sqlite_copy_button").assertIsNotEnabled()
-        compose.onNodeWithTag("artifact_sqlite_find_button").assertDoesNotExist()
-    }
+        compose.text(compose.str(R.string.artifact_sqlite_table_empty)).assertIsDisplayed()
+        compose.tag("artifact_sqlite_copy_button").assertIsNotEnabled()
+        compose.tag("artifact_sqlite_find_button").assertDoesNotExist()
 
-    @Test
-    fun tableDetailShowsFailureStateWithoutRetry() {
-        val schemaObject =
-            SqliteSchemaObject(
-                name = "broken_tbl",
-                kind = SqliteObjectKind.Table,
-                columns = listOf(SqliteColumn("id", "INTEGER", true)),
-            )
-
-        renderTableDetail(
-            temporary.newFile("fail_ui.sqlite"),
-            schemaObject,
-            readPage = { _, _ -> SqliteTableReadResult.Failed },
-        )
-
-        compose
-            .onNodeWithText(compose.activity.getString(R.string.artifact_sqlite_table_load_failed))
-            .assertIsDisplayed()
-        compose.onNodeWithTag("artifact_sqlite_copy_button").assertIsNotEnabled()
-        compose.onNodeWithTag("artifact_sqlite_find_button").assertDoesNotExist()
+        compose.runOnIdle {
+            overlay.value = sampleOverlay(temporary.newFile("fail_ui.sqlite"), failedSchema)
+        }
+        compose.text(compose.str(R.string.artifact_sqlite_table_load_failed)).assertIsDisplayed()
+        compose.tag("artifact_sqlite_copy_button").assertIsNotEnabled()
+        compose.tag("artifact_sqlite_find_button").assertDoesNotExist()
     }
 
     @Test
     fun tableDetailFiltersRowsHighlightsMatchesShowsEmptyStateAndPreservesFullCopy() {
-        val schemaObject =
-            SqliteSchemaObject(
-                name = "events",
-                kind = SqliteObjectKind.Table,
-                columns =
-                    listOf(
-                        SqliteColumn("id", "INTEGER", true),
-                        SqliteColumn("label", "TEXT", false),
-                    ),
-            )
-        val page =
-            SqliteTablePage(
-                columns = schemaObject.columns,
-                rows =
-                    listOf(
-                        listOf(SqliteCellValue.Number("1"), SqliteCellValue.Text("Alpha")),
-                        listOf(SqliteCellValue.Number("2"), SqliteCellValue.Text("Beta")),
-                        listOf(SqliteCellValue.Number("3"), SqliteCellValue.Null),
-                    ),
-                truncatedRows = false,
-                truncatedColumns = false,
-            )
-
-        renderTableDetail(
-            temporary.newFile("find.sqlite"),
-            schemaObject,
-            readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+        renderTablePage(
+            "find.sqlite",
+            tableSchema("events", col("id", "INTEGER", primaryKey = true), col("label")),
+            rows =
+                listOf(
+                    listOf(num("1"), txt("Alpha")),
+                    listOf(num("2"), txt("Beta")),
+                    listOf(num("3"), SqliteCellValue.Null),
+                ),
         )
 
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_find_button"), 5_000)
-        compose.onNodeWithTag("artifact_sqlite_find_button").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar"), 5_000)
+        compose.awaitTag("artifact_sqlite_find_button")
+        openFind(query = "beta", barTag = "artifact_find_bar")
+        compose.awaitText("1 / 3")
+        compose.text("Beta").assertIsDisplayed()
+        compose.text("Alpha").assertDoesNotExist()
 
-        compose.onNodeWithTag("artifact_find_input").performTextInput("beta")
-        compose.waitUntilExactlyOneExists(hasText("1 / 3"), 5_000)
-        compose.onNodeWithText("Beta").assertIsDisplayed()
-        compose.onNodeWithText("Alpha").assertDoesNotExist()
-
-        compose.onNodeWithTag("artifact_find_input").performTextReplacement("missing")
-        compose.waitUntilExactlyOneExists(hasText("0 / 3"), 5_000)
-        compose.onNodeWithTag("artifact_sqlite_table_header").assertIsDisplayed()
-        compose.onNodeWithTag("artifact_sqlite_empty_filter").assertIsDisplayed()
+        compose.tag("artifact_find_input").performTextReplacement("missing")
+        compose.awaitText("0 / 3")
+        compose.tag("artifact_sqlite_table_header").assertIsDisplayed()
+        compose.tag("artifact_sqlite_empty_filter").assertIsDisplayed()
 
         // Close Find, restore rows, and verify Copy table still exports the full previewed table.
-        compose
-            .onNodeWithContentDescription(
-                compose.activity.getString(R.string.artifact_find_close),
-            )
-            .performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_copy_button"), 5_000)
-        compose.onNodeWithText("Alpha").assertIsDisplayed()
-        compose.onNodeWithTag("artifact_sqlite_copy_button").performClick()
-        compose.waitUntil(5_000) { clipboard() != null }
-        assertEquals("id\tlabel\n1\tAlpha\n2\tBeta\n3\tNULL", clipboard())
+        closeFind()
+        compose.awaitTag("artifact_sqlite_copy_button")
+        compose.text("Alpha").assertIsDisplayed()
+        compose.tag("artifact_sqlite_copy_button").performClick()
+        compose.waitUntil(5_000) { compose.clipboardText() != null }
+        assertEquals("id\tlabel\n1\tAlpha\n2\tBeta\n3\tNULL", compose.clipboardText())
     }
 
     @Test
     fun tableDetailSortsColumnsKeepsNullLastAndComposesWithRowFilter() {
-        val schemaObject =
-            SqliteSchemaObject(
-                name = "scores",
-                kind = SqliteObjectKind.Table,
-                columns =
-                    listOf(
-                        SqliteColumn("owner", "TEXT", false),
-                        SqliteColumn("score", "REAL", false),
-                    ),
-            )
-        val page =
-            SqliteTablePage(
-                columns = schemaObject.columns,
-                rows =
-                    listOf(
-                        listOf(SqliteCellValue.Text("Cara"), SqliteCellValue.Number("10")),
-                        listOf(SqliteCellValue.Text("Dan"), SqliteCellValue.Null),
-                        listOf(SqliteCellValue.Text("Ada"), SqliteCellValue.Number("2")),
-                        listOf(SqliteCellValue.Text("Bob"), SqliteCellValue.Number("-5")),
-                    ),
-                truncatedRows = false,
-                truncatedColumns = false,
-            )
-
-        renderTableDetail(
-            temporary.newFile("sort.sqlite"),
-            schemaObject,
-            readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+        renderTablePage(
+            "sort.sqlite",
+            tableSchema("scores", col("owner"), col("score", "REAL")),
+            rows =
+                listOf(
+                    listOf(txt("Cara"), num("10")),
+                    listOf(txt("Dan"), SqliteCellValue.Null),
+                    listOf(txt("Ada"), num("2")),
+                    listOf(txt("Bob"), num("-5")),
+                ),
         )
 
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_header_1"), 5_000)
-        val scoreHeader = compose.onNodeWithTag("artifact_sqlite_header_1")
+        compose.awaitTag("artifact_sqlite_header_1")
+        val scoreHeader = compose.tag("artifact_sqlite_header_1")
 
         // Ascending: Bob (-5), Ada (2), Cara (10), Dan (NULL last).
         scoreHeader.performClick()
-        compose.waitUntil(5_000) {
-            val bobTop = compose.onNodeWithText("Bob").getUnclippedBoundsInRoot().top
-            val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top
-            val caraTop = compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
-            val danTop = compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top
-            bobTop < adaTop && adaTop < caraTop && caraTop < danTop
-        }
-        scoreHeader.assert(
-            hasStateDescription(
-                compose.activity.getString(R.string.artifact_table_sorted_ascending),
-            ),
-        )
+        compose.waitUntilRowOrder("Bob", "Ada", "Cara", "Dan")
+        scoreHeader.assertStateRes(R.string.artifact_table_sorted_ascending)
 
         // Descending: Cara (10), Ada (2), Bob (-5), Dan (NULL still last).
         scoreHeader.performClick()
-        compose.waitUntil(5_000) {
-            val caraTop = compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
-            val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top
-            val bobTop = compose.onNodeWithText("Bob").getUnclippedBoundsInRoot().top
-            val danTop = compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top
-            caraTop < adaTop && adaTop < bobTop && bobTop < danTop
-        }
+        compose.waitUntilRowOrder("Cara", "Ada", "Bob", "Dan")
 
         // Compose with Find ("a" matches Cara, Dan, Ada — ordered Cara, Ada, Dan descending).
-        compose.onNodeWithTag("artifact_sqlite_find_button").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
-        compose.onNodeWithTag("artifact_find_input").performTextInput("a")
-        compose.waitUntilExactlyOneExists(hasText("3 / 4"), 5_000)
-        compose.onNodeWithText("Bob").assertDoesNotExist()
-        assertTrue(
-            compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top <
-                compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top,
-        )
-        assertTrue(
-            compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top <
-                compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top,
-        )
+        openFind(query = "a")
+        compose.awaitText("3 / 4")
+        compose.text("Bob").assertDoesNotExist()
+        compose.waitUntilRowOrder("Cara", "Ada", "Dan")
 
         // Close Find and perform 3rd click on score: clears sort back to original row order.
-        compose
-            .onNodeWithContentDescription(
-                compose.activity.getString(R.string.artifact_find_close),
-            )
-            .performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_table_toolbar"), 5_000)
+        closeFind()
+        compose.awaitTag("artifact_sqlite_table_toolbar")
         scoreHeader.performClick()
-        compose.waitUntil(5_000) {
-            runCatching {
-                    val caraTop = compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
-                    val danTop = compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top
-                    val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top
-                    val bobTop = compose.onNodeWithText("Bob").getUnclippedBoundsInRoot().top
-                    caraTop < danTop && danTop < adaTop && adaTop < bobTop
-                }
-                .getOrDefault(false)
-        }
-        scoreHeader.assert(
-            hasStateDescription(compose.activity.getString(R.string.artifact_table_not_sorted)),
-        )
+        compose.waitUntilRowOrder("Cara", "Dan", "Ada", "Bob")
+        scoreHeader.assertStateRes(R.string.artifact_table_not_sorted)
     }
 
     @Test
     fun tableDetailBackPrecedenceClosesFindBeforeWideFullscreenAndExit() {
-        val schemaObject =
-            SqliteSchemaObject(
-                name = "wide_find",
-                kind = SqliteObjectKind.Table,
-                columns = listOf(SqliteColumn("name", "TEXT", false)),
-            )
-        val page =
-            SqliteTablePage(
-                columns = schemaObject.columns,
-                rows =
-                    listOf(
-                        listOf(SqliteCellValue.Text("Alpha")),
-                        listOf(SqliteCellValue.Text("Beta")),
-                    ),
-                truncatedRows = false,
-                truncatedColumns = false,
-            )
         var exitCount = 0
-
-        renderTableDetail(
-            temporary.newFile("wide_back.sqlite"),
-            schemaObject,
+        renderTablePage(
+            "wide_back.sqlite",
+            tableSchema("wide_find", col("name")),
+            rows = listOf(listOf(txt("Alpha")), listOf(txt("Beta"))),
             wide = true,
             initiallyExpanded = true,
             onBack = { exitCount += 1 },
-            readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
         )
 
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_find_button"), 5_000)
-        compose
-            .onNodeWithContentDescription(
-                compose.activity.getString(MediaR.string.artifact_preview_collapse),
-            )
-            .assertIsDisplayed()
+        compose.awaitTag("artifact_sqlite_find_button")
+        compose.desc(compose.str(MediaR.string.artifact_preview_collapse)).assertIsDisplayed()
 
-        compose.onNodeWithTag("artifact_sqlite_find_button").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar"), 5_000)
+        openFind(barTag = "artifact_find_bar")
 
         // First Back closes Find, leaving wide fullscreen expanded.
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_table_toolbar"), 5_000)
-        compose
-            .onNodeWithContentDescription(
-                compose.activity.getString(MediaR.string.artifact_preview_collapse),
-            )
-            .assertIsDisplayed()
+        compose.pressBack()
+        compose.awaitTag("artifact_sqlite_table_toolbar")
+        compose.desc(compose.str(MediaR.string.artifact_preview_collapse)).assertIsDisplayed()
         assertEquals(0, exitCount)
 
         // Second Back exits wide fullscreen without popping the overlay.
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitUntil(5_000) {
-            runCatching {
-                    compose
-                        .onNodeWithContentDescription(
-                            compose.activity.getString(MediaR.string.artifact_preview_expand),
-                        )
-                        .assertIsDisplayed()
-                    true
-                }
-                .getOrDefault(false)
+        compose.pressBack()
+        compose.waitUntilAsserts {
+            compose.desc(compose.str(MediaR.string.artifact_preview_expand)).assertIsDisplayed()
         }
         assertEquals(0, exitCount)
     }
@@ -686,28 +502,12 @@ class ArtifactSqlitePreviewTest {
     @Test
     fun overviewConsumesReturnFocusKeyWhenActive() {
         var consumed = false
-        val users =
-            SqliteSchemaObject(
-                name = "users",
-                kind = SqliteObjectKind.Table,
-                columns = listOf(SqliteColumn("id", "INTEGER", true)),
-                rowCount = 1,
-            )
-        val index = SqliteDatabaseIndex(fileSizeBytes = 4096L, objects = listOf(users))
-
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                OkouTheme(dark = false) {
-                    ArtifactSqliteOverviewBody(
-                        index = index,
-                        active = true,
-                        onOpenObject = {},
-                        returnFocusKey = users.key,
-                        onReturnFocusConsumed = { consumed = true },
-                    )
-                }
-            }
-        }
+        val users = tableSchema("users", col("id", "INTEGER", primaryKey = true), rowCount = 1)
+        renderOverview(
+            SqliteDatabaseIndex(fileSizeBytes = 4096L, objects = listOf(users)),
+            returnFocusKey = users.key,
+            onReturnFocusConsumed = { consumed = true },
+        )
 
         compose.waitUntil(5_000) { consumed }
         assertTrue(consumed)
@@ -715,102 +515,54 @@ class ArtifactSqlitePreviewTest {
 
     @Test
     fun tableDetailSortFromTopAndScrolledPositionKeepsViewportAtTop() {
-        val schemaObject =
-            SqliteSchemaObject(
-                name = "tall_metrics",
-                kind = SqliteObjectKind.Table,
-                columns =
-                    listOf(
-                        SqliteColumn("name", "TEXT", false),
-                        SqliteColumn("score", "INTEGER", false),
-                    ),
-            )
         val rows =
             List(50) { index ->
-                listOf(
-                    SqliteCellValue.Text("row-${index.toString().padStart(2, '0')}"),
-                    SqliteCellValue.Number(index.toString()),
-                )
+                listOf(txt("row-${index.toString().padStart(2, '0')}"), num(index.toString()))
             }
-        val page =
-            SqliteTablePage(
-                columns = schemaObject.columns,
-                rows = rows,
-                truncatedRows = false,
-                truncatedColumns = false,
-            )
-
-        renderTableDetail(
-            temporary.newFile("tall.sqlite"),
-            schemaObject,
-            readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+        renderTablePage(
+            "tall.sqlite",
+            tableSchema("tall_metrics", col("name"), col("score", "INTEGER")),
+            rows,
         )
 
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_header_1"), 5_000)
-        compose.onNodeWithText("row-00").assertIsDisplayed()
-        compose.onNodeWithText("row-49").assertDoesNotExist()
+        compose.awaitTag("artifact_sqlite_header_1")
+        compose.text("row-00").assertIsDisplayed()
+        compose.text("row-49").assertDoesNotExist()
 
         // Sort ascending, then descending: row-49 moves to index 0 and viewport stays at the top
         // instead of chasing old row-00 to the bottom of the LazyColumn.
-        val scoreHeader = compose.onNodeWithTag("artifact_sqlite_header_1")
+        val scoreHeader = compose.tag("artifact_sqlite_header_1")
         scoreHeader.performClick()
-        compose.waitUntil(5_000) {
-            runCatching {
-                    scoreHeader.assert(
-                        hasStateDescription(
-                            compose.activity.getString(R.string.artifact_table_sorted_ascending),
-                        ),
-                    )
-                    true
-                }
-                .getOrDefault(false)
+        compose.waitUntilAsserts {
+            scoreHeader.assertStateRes(R.string.artifact_table_sorted_ascending)
         }
         scoreHeader.performClick()
-        compose.waitUntilExactlyOneExists(hasText("row-49"), 5_000)
-        compose.onNodeWithText("row-49").assertIsDisplayed()
-        compose.onNodeWithText("row-00").assertDoesNotExist()
+        compose.awaitText("row-49")
+        compose.text("row-49").assertIsDisplayed()
+        compose.text("row-00").assertDoesNotExist()
 
         // Scroll near the bottom, then clear sort: viewport returns to the top (row-00).
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(45)
-        compose.waitUntilExactlyOneExists(hasText("row-04"), 5_000)
-        compose.onNodeWithText("row-49").assertDoesNotExist()
+        compose.awaitText("row-04")
+        compose.text("row-49").assertDoesNotExist()
 
         scoreHeader.performClick()
-        compose.waitUntilExactlyOneExists(hasText("row-00"), 5_000)
-        compose.onNodeWithText("row-00").assertIsDisplayed()
-        compose.onNodeWithText("row-49").assertDoesNotExist()
+        compose.awaitText("row-00")
+        compose.text("row-00").assertIsDisplayed()
+        compose.text("row-49").assertDoesNotExist()
 
         // Scroll down again, then filter: viewport returns to the top matching row (row-00).
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(45)
-        compose.waitUntilExactlyOneExists(hasText("row-45"), 5_000)
-        compose.onNodeWithText("row-00").assertDoesNotExist()
+        compose.awaitText("row-45")
+        compose.text("row-00").assertDoesNotExist()
 
-        compose.onNodeWithTag("artifact_sqlite_find_button").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
-        compose.onNodeWithTag("artifact_find_input").performTextInput("row-0")
-        compose.waitUntilExactlyOneExists(hasText("10 / 50"), 5_000)
-        compose.onNodeWithText("row-00").assertIsDisplayed()
+        openFind(query = "row-0")
+        compose.awaitText("10 / 50")
+        compose.text("row-00").assertIsDisplayed()
     }
 
     @Test
     fun tableDetailFindDismissalRestoresTriggerFocusInKeyboardMode() {
-        val schemaObject =
-            SqliteSchemaObject(
-                name = "focus_tbl",
-                kind = SqliteObjectKind.Table,
-                columns = listOf(SqliteColumn("name", "TEXT", false)),
-            )
-        val page =
-            SqliteTablePage(
-                columns = schemaObject.columns,
-                rows =
-                    listOf(
-                        listOf(SqliteCellValue.Text("Alpha")),
-                        listOf(SqliteCellValue.Text("Beta")),
-                    ),
-                truncatedRows = false,
-                truncatedColumns = false,
-            )
         val keyboardInput =
             object : InputModeManager {
                 override val inputMode = InputMode.Keyboard
@@ -821,37 +573,25 @@ class ArtifactSqlitePreviewTest {
         instrumentation.setInTouchMode(false)
         try {
             compose.activityRule.scenario.recreate()
-            renderTableDetail(
-                temporary.newFile("focus.sqlite"),
-                schemaObject,
+            renderTablePage(
+                "focus.sqlite",
+                tableSchema("focus_tbl", col("name")),
+                rows = listOf(listOf(txt("Alpha")), listOf(txt("Beta"))),
                 inputMode = keyboardInput,
-                readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
             )
 
-            compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_find_button"), 5_000)
-            val findButton = compose.onNodeWithTag("artifact_sqlite_find_button")
+            compose.awaitTag("artifact_sqlite_find_button")
+            val findButton = compose.tag("artifact_sqlite_find_button")
             findButton.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             findButton.performKeyInput { pressKey(Key.Enter) }
 
-            compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
-            val findInput = compose.onNodeWithTag("artifact_find_input")
-            compose.waitUntil(5_000) {
-                runCatching {
-                        findInput.assertIsFocused()
-                        true
-                    }
-                    .getOrDefault(false)
-            }
+            compose.awaitTag("artifact_find_input")
+            val findInput = compose.tag("artifact_find_input")
+            compose.waitUntilAsserts { findInput.assertIsFocused() }
             findInput.performKeyInput { pressKey(Key.Escape) }
 
-            compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_find_button"), 5_000)
-            compose.waitUntil(5_000) {
-                runCatching {
-                        compose.onNodeWithTag("artifact_sqlite_find_button").assertIsFocused()
-                        true
-                    }
-                    .getOrDefault(false)
-            }
+            compose.awaitTag("artifact_sqlite_find_button")
+            compose.waitUntilAsserts { findButton.assertIsFocused() }
         } finally {
             instrumentation.resetInTouchMode()
         }
@@ -860,41 +600,23 @@ class ArtifactSqlitePreviewTest {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi", fontScale = 2f)
     fun tableDetailHeadersKeepStableAndUniformHeightAt320dp200PercentDark() {
-        val schemaObject =
-            SqliteSchemaObject(
-                name = "revenue_metrics",
-                kind = SqliteObjectKind.Table,
-                columns =
-                    listOf(
-                        SqliteColumn("ID", "INTEGER", true),
-                        SqliteColumn("Monthly recurring revenue total", "REAL", false),
-                    ),
-            )
-        val page =
-            SqliteTablePage(
-                columns = schemaObject.columns,
-                rows =
-                    listOf(
-                        listOf(SqliteCellValue.Number("1"), SqliteCellValue.Number("200")),
-                        listOf(SqliteCellValue.Number("2"), SqliteCellValue.Number("100")),
-                    ),
-                truncatedRows = false,
-                truncatedColumns = false,
-            )
-
-        renderTableDetail(
-            temporary.newFile("narrow.sqlite"),
-            schemaObject,
+        renderTablePage(
+            "narrow.sqlite",
+            tableSchema(
+                "revenue_metrics",
+                col("ID", "INTEGER", primaryKey = true),
+                col("Monthly recurring revenue total", "REAL"),
+            ),
+            rows = listOf(listOf(num("1"), num("200")), listOf(num("2"), num("100"))),
             dark = true,
-            readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
         )
 
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_find_button"), 5_000)
-        compose.onNodeWithTag("artifact_sqlite_schema_button").assertIsDisplayed()
-        compose.onNodeWithTag("artifact_sqlite_copy_button").assertIsDisplayed()
+        compose.awaitTag("artifact_sqlite_find_button")
+        compose.tag("artifact_sqlite_schema_button").assertIsDisplayed()
+        compose.tag("artifact_sqlite_copy_button").assertIsDisplayed()
 
-        val header0 = compose.onNodeWithTag("artifact_sqlite_header_0")
-        val header1 = compose.onNodeWithTag("artifact_sqlite_header_1")
+        val header0 = compose.tag("artifact_sqlite_header_0")
+        val header1 = compose.tag("artifact_sqlite_header_1")
         val initial0 = header0.getUnclippedBoundsInRoot()
         val initial1 = header1.getUnclippedBoundsInRoot()
         assertTrue(
@@ -904,23 +626,80 @@ class ArtifactSqlitePreviewTest {
         assertEquals(initial1.height, initial0.height)
 
         header1.performClick()
-        compose.waitUntil(5_000) {
-            runCatching {
-                    header1.assert(
-                        hasStateDescription(
-                            compose.activity.getString(R.string.artifact_table_sorted_ascending),
-                        ),
-                    )
-                    true
-                }
-                .getOrDefault(false)
+        compose.waitUntilAsserts {
+            header1.assertStateRes(R.string.artifact_table_sorted_ascending)
         }
         val sorted1 = header1.getUnclippedBoundsInRoot()
         assertEquals(initial1.width, sorted1.width)
         assertEquals(initial1.height, sorted1.height)
         assertEquals(sorted1.height, header0.getUnclippedBoundsInRoot().height)
 
-        compose.onNodeWithTag("artifact_sqlite_find_button").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar_two_row"), 5_000)
+        openFind(barTag = "artifact_find_bar_two_row")
     }
+}
+
+internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.str(
+    @StringRes id: Int,
+    vararg args: Any,
+): String = activity.getString(id, *args)
+
+internal fun ComposeTestRule.tag(tag: String, useUnmergedTree: Boolean = false) =
+    onNodeWithTag(tag, useUnmergedTree = useUnmergedTree)
+
+internal fun ComposeTestRule.text(
+    label: String,
+    substring: Boolean = false,
+    useUnmergedTree: Boolean = false,
+) = onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
+
+internal fun ComposeTestRule.desc(
+    label: String,
+    substring: Boolean = false,
+    useUnmergedTree: Boolean = false,
+) = onNodeWithContentDescription(label, substring = substring, useUnmergedTree = useUnmergedTree)
+
+internal fun ComposeTestRule.awaitTag(tag: String, timeoutMillis: Long = 5_000) =
+    waitUntilExactlyOneExists(hasTestTag(tag), timeoutMillis)
+
+internal fun ComposeTestRule.awaitText(label: String, timeoutMillis: Long = 5_000) =
+    waitUntilExactlyOneExists(hasText(label), timeoutMillis)
+
+internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.clipboardText(): String? =
+    activity
+        .getSystemService(ClipboardManager::class.java)
+        ?.primaryClip
+        ?.getItemAt(0)
+        ?.text
+        ?.toString()
+
+internal fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
+    val layouts = mutableListOf<TextLayoutResult>()
+    performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+    return layouts.single()
+}
+
+internal fun ComposeTestRule.waitUntilAsserts(timeoutMillis: Long = 5_000, block: () -> Unit) {
+    waitUntil(timeoutMillis) {
+        runCatching {
+                block()
+                true
+            }
+            .getOrDefault(false)
+    }
+}
+
+internal fun ComposeTestRule.waitUntilRowOrder(vararg labels: String, timeoutMillis: Long = 5_000) {
+    waitUntil(timeoutMillis) {
+        runCatching {
+                labels
+                    .map { onNodeWithText(it).getUnclippedBoundsInRoot().top }
+                    .zipWithNext()
+                    .all { (first, second) -> first < second }
+            }
+            .getOrDefault(false)
+    }
+}
+
+internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.pressBack() = runOnUiThread {
+    activity.onBackPressedDispatcher.onBackPressed()
 }

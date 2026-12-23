@@ -15,7 +15,6 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { integrationsSlackUploadInitRoutes } from "../integrations-slack-upload-init";
 import { integrationsSlackUploadMaterializeRoutes } from "../integrations-slack-upload-materialize";
 import { integrationsSlackUploadCompleteRoutes } from "../integrations-slack-upload-complete";
@@ -48,7 +47,6 @@ async function installedUpload() {
   const { actor, slackUserId, slackWorkspaceId } = await slack.installOrg({
     withConnection: true,
   });
-  await flushWaitUntilForTest();
   context.mocks.slack.conversations.open.mockClear();
   const run = await runs.forActor(actor);
   mockSharedSlackConversations();
@@ -109,7 +107,7 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
     expect(response.body.error.code).toBe("UNAUTHORIZED");
   });
   it(
-    "integrations-slack-upload-complete-030 refuses a sandbox token without slack:write",
+    "integrations-slack-upload-complete-030 refuses a sandbox token",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = createBddApi(context).user({ orgRole: "org:admin" });
@@ -123,7 +121,9 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
         [403],
       );
 
-      expect(response.body.error.message).toContain("slack:write");
+      expect(response.body.error.message).toContain(
+        "not available for sandbox tokens",
+      );
     },
   );
 

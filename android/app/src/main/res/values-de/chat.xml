@@ -19,18 +19,13 @@
     <string name="chat_muted">Stumm</string>
     <string name="chat_project_empty">Noch keine Chats</string>
     <string name="chat_empty">Ihre Chats werden hier angezeigt.</string>
-    <string name="chat_empty_inbox">Dein Posteingang ist leer</string>
     <string name="chat_empty_unread">Keine ungelesenen Chats</string>
     <string name="chat_empty_archived">Keine archivierten Chats</string>
     <string name="chat_empty_muted">Keine stummgeschalteten Chats</string>
-    <string name="chat_show_all">Alle Chats anzeigen</string>
-    <string name="chat_show_archived">Archivierte Chats anzeigen</string>
-    <string name="chat_first_load_failed">Ihre Chats konnten nicht geladen werden. Versuchen Sie erneut, sie zu aktualisieren.</string>
-    <string name="chat_sync_failed">Chats können nicht aktualisiert werden</string>
-    <string name="chat_new_message">Neue Nachricht</string>
     <string name="chat_pinned">Angeheftet</string>
     <string name="chat_active">Aktiv</string>
     <string name="chat_actions">Chataktionen</string>
+    <string name="chat_manage">Chat verwalten</string>
     <string name="chat_mark_read">Als gelesen markieren</string>
     <string name="chat_mark_unread">Als ungelesen markieren</string>
     <string name="chat_read_action_pending">Lesestatus wird aktualisiert…</string>
@@ -80,9 +75,6 @@
     <string name="chat_project_rename_pending">Projekt wird umbenannt…</string>
     <string name="chat_move_project">In Projekt verschieben</string>
     <string name="chat_project_outside">Außerhalb von Projekten</string>
-    <string name="chat_project_remove">Aus Projekt entfernen</string>
-    <string name="chat_project_search">Projekte durchsuchen</string>
-    <string name="chat_project_search_empty">Keine Projekte gefunden</string>
     <string name="chat_project_archive">Projekt archivieren</string>
     <string name="chat_project_restore">Projekt wiederherstellen</string>
     <string name="chat_project_move_up">Nach oben verschieben</string>
@@ -94,7 +86,6 @@
     <string name="chat_project_delete_rejected">Das Projekt konnte nicht gelöscht werden.</string>
     <string name="chat_row_action_rejected_named">„%1$s“ konnte nicht abgeschlossen werden.</string>
     <string name="chat_row_action_offline_named">„%1$s“ konnte nicht abgeschlossen werden. Prüfe deine Verbindung und versuche es erneut.</string>
-    <string name="chat_rename_required">Gib einen Namen ein.</string>
     <string name="inline_image_no_thumbnail">Miniaturansicht nicht verfügbar</string>
     <string name="inline_image_view_original">Original ansehen</string>
     <string name="inline_image_open_link">Link öffnen</string>
@@ -103,6 +94,15 @@
     <string name="workflow_creation_prompt">Hilf mir, einen privaten Workflow zu erstellen. Lies zuerst die Anleitung mit okou workflow guide. Frage mich nach der Aufgabe, die ich wiederholen möchte, und zeige mir vor dem Speichern die Anweisungen zur Bestätigung. Erstelle nur auf meine ausdrückliche Bitte eine Automatisierung.</string>
     <string name="workflow_draft_unavailable">Der neue Chatentwurf konnte nicht geöffnet werden. Dein vorhandener Entwurf bleibt erhalten.</string>
     <string name="workflow_history_scheduled">Zeitgesteuerter Auslöser</string>
+    <string name="chat_empty_inbox">Dein Posteingang ist leer</string>
+    <string name="chat_show_all">Alle Chats anzeigen</string>
+    <string name="chat_show_archived">Archivierte Chats anzeigen</string>
+    <string name="chat_first_load_failed">Ihre Chats konnten nicht geladen werden. Versuchen Sie erneut, sie zu aktualisieren.</string>
+    <string name="chat_sync_failed">Chats können nicht aktualisiert werden</string>
+    <string name="chat_new_message">Neue Nachricht</string>
+    <string name="chat_project_remove">Aus Projekt entfernen</string>
+    <string name="chat_project_search">Projekte durchsuchen</string>
+    <string name="chat_project_search_empty">Keine Projekte gefunden</string>
     <string name="chat_options_open">Anhänge und Tools hinzufügen</string>
     <string name="chat_options_clear_draft">Entwurf löschen</string>
 </resources>

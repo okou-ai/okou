@@ -8,11 +8,21 @@ struct MessageActionContext: Hashable, Sendable {
   let threadID: String
   let isStreaming: Bool
   let htmlPreviewEnabled: Bool
+  let mediaGalleryEnabled: Bool
+  let attachmentEventID: String?
+  let separatesQuestions: Bool
 
-  init(threadID: String, isStreaming: Bool = false, htmlPreviewEnabled: Bool = false) {
+  init(
+    threadID: String, isStreaming: Bool = false, htmlPreviewEnabled: Bool = false,
+    mediaGalleryEnabled: Bool = false, attachmentEventID: String? = nil,
+    separatesQuestions: Bool = false
+  ) {
     self.threadID = threadID
     self.isStreaming = isStreaming
     self.htmlPreviewEnabled = htmlPreviewEnabled
+    self.mediaGalleryEnabled = mediaGalleryEnabled
+    self.attachmentEventID = attachmentEventID
+    self.separatesQuestions = separatesQuestions
   }
 }
 
@@ -198,6 +208,13 @@ private struct MessageRenderUnitView: View {
       .padding(.vertical, OkouSpace.md)
       .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
       .modifier(ChatCardSurface())
+    case .gmailAttachment(let request):
+      if let approvals = message.approvals, let connectors = message.connectorActions,
+        let store = approvals.gmailAttachment(request, connectors: connectors)
+      {
+        GmailAttachmentCard(store: store, loadsState: message.loadsActions)
+          .id(ObjectIdentifier(store))
+      }
     case .mailDraft(let id):
       if let approvals = message.approvals {
         MailDraftCard(
@@ -234,13 +251,6 @@ private struct MessageRenderUnitView: View {
         ChatCardSummary(
           title: String(localized: "Loading request…"), icon: "file-text",
           subtitle: nil, status: nil, showsDisclosure: false)
-      } else if let form, let url = form.memberConfirmationURL, message.approvals != nil {
-        let title = form.title ?? String(localized: "Review and answer this form")
-        Link(destination: url) {
-          ChatCardSummary(
-            title: title, icon: "file-text",
-            subtitle: String(localized: "Open in browser"), status: nil, showsDisclosure: true)
-        }
       } else if let form, let store = message.approvals?.elicitation(form) {
         ElicitationCard(store: store, loadsState: message.loadsActions)
           .id(ObjectIdentifier(store))

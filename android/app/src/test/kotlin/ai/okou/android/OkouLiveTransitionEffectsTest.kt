@@ -41,15 +41,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -57,7 +54,6 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.currentStateAsState
 import androidx.navigationevent.NavigationEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -76,37 +72,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
-
-    @Test
-    fun launchedWhenInteractiveRunsOnceAndDoesNotRestartOnInteractivityReversal() {
-        var interactive by mutableStateOf(true)
-        var key by mutableIntStateOf(1)
-        var runs = 0
-        setInteractiveContent({ interactive }) { LaunchedWhenInteractive(key) { runs++ } }
-
-        compose.runOnIdle { assertEquals(1, runs) }
-        setAndWait { interactive = false }
-        setAndWait { interactive = true }
-        compose.runOnIdle { assertEquals(1, runs) }
-        setAndWait { key = 2 }
-        compose.runOnIdle { assertEquals(2, runs) }
-    }
-
-    @Test
-    fun launchedWhenInteractiveDefersOnUnderlayCancelsOnDragCancelAndRunsOnceOnCommit() {
-        var runs = 0
-        renderUnderlay { LaunchedWhenInteractive(Unit) { runs++ } }
-
-        drag()
-        compose.runOnIdle { assertEquals(0, runs) }
-        cancelBack()
-        compose.runOnIdle { assertEquals(0, runs) }
-        drag()
-        compose.runOnIdle { assertEquals(0, runs) }
-        commitBack()
-        compose.runOnIdle { assertEquals(1, runs) }
-    }
-
     @Test
     fun launchedWhenInteractiveDefersUnfinishedWorkUntilInteractiveAgain() {
         var interactive by mutableStateOf(true)
@@ -137,40 +102,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
     }
 
     @Test
-    fun launchedWhileInteractiveCancelsWhenInactiveAndRestartsWhenInteractiveReturns() {
-        var interactive by mutableStateOf(true)
-        var starts = 0
-        var active = false
-        setInteractiveContent({ interactive }) {
-            LaunchedWhileInteractive(Unit) {
-                starts++
-                active = true
-                try {
-                    awaitCancellation()
-                } catch (cancelled: CancellationException) {
-                    active = false
-                    throw cancelled
-                }
-            }
-        }
-
-        compose.runOnIdle {
-            assertEquals(1, starts)
-            assertTrue(active)
-        }
-        setAndWait { interactive = false }
-        compose.runOnIdle {
-            assertEquals(1, starts)
-            assertFalse(active)
-        }
-        setAndWait { interactive = true }
-        compose.runOnIdle {
-            assertEquals(2, starts)
-            assertTrue(active)
-        }
-    }
-
-    @Test
     fun outgoingPageDoesNotHandleReleaseOfAnExistingPress() {
         showingDetail = false
         var clicks = 0
@@ -187,16 +118,16 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             }
         }
 
-        val homeAction = compose.onNodeWithTag("home-action")
+        val homeAction = tag("home-action")
         compose.runWithManualClock {
             homeAction.performTouchInput { down(center) }
             compose.runOnIdle { showingDetail = true }
             advanceFrameAndIdle(48)
-            compose.onNodeWithTag("detail").assertExists()
+            tag("detail").assertExists()
             homeAction.assertDoesNotExist()
             compose.runOnIdle { assertTrue(mounted) }
 
-            compose.onNodeWithTag("viewport").performTouchInput { up() }
+            tag("viewport").performTouchInput { up() }
             compose.runOnIdle { assertEquals(0, clicks) }
         }
 
@@ -218,20 +149,20 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 }
             }
         }
-        compose.onNodeWithTag("detail").performTouchInput { click() }
+        tag("detail").performTouchInput { click() }
         drag(progress = 0.05f)
         compose.runWithManualClock {
             compose.runOnIdle { input.backCompleted() }
             advanceFrameAndIdle(32)
-            compose.onNodeWithTag("detail").assertDoesNotExist()
-            compose.onNodeWithTag("detail", useUnmergedTree = true).assertExists()
-            val home = compose.onNodeWithTag("home-action")
+            tag("detail").assertDoesNotExist()
+            tag("detail", useUnmergedTree = true).assertExists()
+            val home = tag("home-action")
             // Tapping while the exiting page is still drawing must not trigger exiting controls.
             home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail"), actions) }
 
-            compose.mainClock.advanceTimeBy(320)
-            compose.onNodeWithTag("detail", useUnmergedTree = true).assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(480)
+            tag("detail", useUnmergedTree = true).assertDoesNotExist()
             home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail", "home"), actions) }
         }
@@ -262,18 +193,17 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
 
         drag()
         compose.runOnIdle { page = 3 }
-        compose.onNodeWithTag("page-3").assertExists()
+        tag("page-3").assertExists()
         compose.runOnIdle { input.backCompleted() }
-        compose.onNodeWithTag("page-3").assertExists()
+        tag("page-3").assertExists()
 
         drag()
         setAndWait { parent = 2 }
         compose.runOnIdle { input.backCompleted() }
-        compose.onNodeWithTag("page-3").assertExists()
+        tag("page-3").assertExists()
 
-        drag()
-        compose.runOnIdle { input.backCompleted() }
-        compose.onNodeWithTag("page-2").assertExists()
+        dragAndCommit()
+        tag("page-2").assertExists()
     }
 
     @Test
@@ -297,12 +227,12 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             }
         }
 
-        val settledBounds = compose.onNodeWithTag("first-chat").getUnclippedBoundsInRoot()
+        val settledBounds = tag("first-chat").bounds()
         drag()
         compose.runOnIdle { chat = "replacement-chat" }
-        compose.onNodeWithTag("replacement-chat").assertExists()
+        tag("replacement-chat").assertExists()
         compose.runOnIdle { input.backCompleted() }
-        compose.onNodeWithTag("replacement-chat").assertExists()
+        tag("replacement-chat").assertExists()
 
         drag()
         compose.runWithManualClock {
@@ -310,15 +240,11 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             advanceFrameAndIdle()
             compose.runOnIdle { chat = "next-chat" }
             advanceFrameAndIdle(320)
-            assertEquals(
-                settledBounds,
-                compose.onNodeWithTag("next-chat").getUnclippedBoundsInRoot(),
-            )
+            assertEquals(settledBounds, tag("next-chat").bounds())
         }
 
-        drag()
-        compose.runOnIdle { input.backCompleted() }
-        compose.onNodeWithTag("chat-list").assertExists()
+        dragAndCommit()
+        tag("chat-list").assertExists()
     }
 
     @Test
@@ -348,28 +274,26 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             }
         }
 
-        val conversation = compose.onNodeWithTag("conversation")
-        val settled = conversation.getUnclippedBoundsInRoot()
+        val conversation = tag("conversation")
+        val settled = conversation.bounds()
         drag()
-        assertTrue(conversation.getUnclippedBoundsInRoot().left > settled.left)
+        assertTrue(conversation.bounds().left > settled.left)
         compose.runWithManualClock {
             compose.runOnIdle { showingDetail = true }
             advanceFrameAndIdle(48)
-            compose.onNodeWithTag("detail").assertExists()
+            tag("detail").assertExists()
             compose.runOnIdle {
                 assertTrue(workspaceMounted)
                 input.backCompleted()
             }
         }
 
-        drag()
-        compose.runOnIdle { input.backCompleted() }
+        dragAndCommit()
         conversation.assertExists()
-        assertEquals(settled, conversation.getUnclippedBoundsInRoot())
+        assertEquals(settled, conversation.bounds())
 
-        drag()
-        compose.runOnIdle { input.backCompleted() }
-        compose.onNodeWithTag("home").assertExists()
+        dragAndCommit()
+        tag("home").assertExists()
     }
 
     @Test
@@ -386,44 +310,10 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
         setAndWait { interactive = false }
         setAndWait { interactive = true }
         compose.runOnIdle { input.backCompleted() }
-        compose.onNodeWithTag("detail").assertExists()
+        tag("detail").assertExists()
 
-        drag()
-        compose.runOnIdle { input.backCompleted() }
-        compose.onNodeWithTag("home").assertExists()
-    }
-
-    @Test
-    fun lifecycleResumeEffectDefersOnStartedUnderlayAndRunsOnCommit() {
-        var resumes = 0
-        var pauses = 0
-        var active = false
-        renderUnderlay {
-            LifecycleResumeEffect(Unit) {
-                resumes++
-                active = true
-                onPauseOrDispose {
-                    pauses++
-                    active = false
-                }
-            }
-        }
-        fun assertResumeState(expectedResumes: Int, expectedPauses: Int, expectedActive: Boolean) =
-            compose.runOnIdle {
-                assertEquals(expectedResumes, resumes)
-                assertEquals(expectedPauses, pauses)
-                assertEquals(expectedActive, active)
-            }
-
-        drag()
-        assertResumeState(0, 0, false)
-        cancelBack()
-        assertResumeState(0, 0, false)
-        drag()
-        commitBack()
-        assertResumeState(1, 0, true)
-        setAndWait { showingDetail = true }
-        assertResumeState(1, 1, false)
+        dragAndCommit()
+        tag("home").assertExists()
     }
 
     @Test
@@ -484,30 +374,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
         verifyPhase(true, true, 1, 1, true, 1, Lifecycle.State.STARTED)
         verifyPhase(false, true, 1, 1, false, 1, Lifecycle.State.RESUMED)
         verifyPhase(true, true, 1, 2, true)
-    }
-
-    @Test
-    fun scopedEntryLifecycleOwnerExposesInitialStateOnFirstCompositionFrame() {
-        val observedResumed = mutableListOf<Lifecycle.State>()
-        val observedStarted = mutableListOf<Lifecycle.State>()
-        compose.setContent {
-            ScopedEntryLifecycleOwner(Lifecycle.State.RESUMED) {
-                observedResumed += LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
-            }
-            ScopedEntryLifecycleOwner(Lifecycle.State.STARTED) {
-                observedStarted += LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
-            }
-        }
-
-        compose.runOnIdle {
-            assertTrue(observedResumed.isNotEmpty())
-            assertFalse(Lifecycle.State.INITIALIZED in observedResumed)
-            assertEquals(Lifecycle.State.RESUMED, observedResumed.first())
-
-            assertTrue(observedStarted.isNotEmpty())
-            assertFalse(Lifecycle.State.INITIALIZED in observedStarted)
-            assertEquals(Lifecycle.State.STARTED, observedStarted.first())
-        }
     }
 
     @Test
@@ -715,14 +581,12 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     model.state.value.connectLaunch != null
                 }
 
-                compose.setContent {
-                    OkouTheme(dark = false) {
-                        CompositionLocalProvider(
-                            LocalDestinationInteractive provides interactive,
-                            LocalConversationActionCards provides cards,
-                        ) {
-                            BankingConversationCard(bankingBlock, "message")
-                        }
+                compose.setOkouContent {
+                    CompositionLocalProvider(
+                        LocalDestinationInteractive provides interactive,
+                        LocalConversationActionCards provides cards,
+                    ) {
+                        BankingConversationCard(bankingBlock, "message")
                     }
                 }
                 compose.waitForIdle()
@@ -769,7 +633,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             }
         }
 
-        compose.onNodeWithTag("open-trigger").performClick()
+        tag("open-trigger").performClick()
         compose.runOnIdle {
             assertEquals(1, mountCount)
             assertTrue(sheetMounted)
@@ -826,9 +690,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             }
             setAndWait { preserve = true }
 
-            val sibling = compose.onNodeWithTag("sibling")
-            sibling.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            sibling.assertIsFocused()
+            tag("sibling").focus().assertIsFocused()
 
             setAndWait {
                 preserve = false
@@ -837,6 +699,14 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             setAndWait { interactive = true }
             val _ = compose.onNodeWithContentDescription("Clip").assertIsNotFocused()
         }
+    }
+
+    private fun tag(id: String, useUnmergedTree: Boolean = false) =
+        compose.onNodeWithTag(id, useUnmergedTree = useUnmergedTree)
+
+    private fun dragAndCommit() {
+        drag()
+        compose.runOnIdle { input.backCompleted() }
     }
 
     private fun setInteractiveContent(

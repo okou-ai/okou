@@ -25,13 +25,12 @@ final class WorkspaceStore {
   private let lifecycleTasks: LifecycleTasks
   private lazy var conversations = WorkspaceConversations(
     sync: sync, limit: conversationLimit, lifecycleTasks: lifecycleTasks, markdown: messageMarkdown,
-    sleep: historyWarmingSleep, threads: { [weak self] in self?.list.threads ?? [] },
+    threads: { [weak self] in self?.list.threads ?? [] },
     isProtected: { [weak self] in self?.selectedThreadID == $0 || self?.chatLinkThreadID == $0 },
     canWarm: { [weak self] in
       guard let self else { return false }
       return !closed && !needsUpgrade && !refreshSuspended
-    }, generation: { [weak self] in self?.refreshGeneration },
-    didRelease: { [weak self] in self?.sidebarDrafts.noteReleased($0, hasDraft: $1) },
+    },
     didFail: { [weak self] in self?.handle($0) })
   private lazy var navigation = WorkspaceChatActions(
     workspace: self, client: client, sync: sync, commands: commands, lifecycleTasks: lifecycleTasks,
@@ -47,13 +46,12 @@ final class WorkspaceStore {
   private let projectBootstrap: WorkspaceReadBootstrap?
   private let indicatorsBootstrap: WorkspaceReadBootstrap?
   private let createRealtime: RealtimeService.ClientFactory?
-  private let commands: ChatCommands
+  let commands: ChatCommands
   private let conversationLimit: Int
   private let readRetrySleep: @Sendable (Duration) async throws -> Void
   /// The account's answer about sharing with AI services, kept in the session graph. Tests and
   /// previews have none and share freely.
   let aiDataSharingConsent: AIDataSharingConsent?
-  private let historyWarmingSleep: @Sendable (Duration) async throws -> Void
   private let didRefreshReadState: @MainActor () -> Void
   // Change detection for synchronization, not presentation.
   private var notificationReadState: [String: WorkspaceNotificationReadState]?
@@ -104,14 +102,12 @@ final class WorkspaceStore {
     }
   }
   private let draftStorage: ChatDraftStorage?
+  private var restoredFirstInput = false
   private let voiceCapture: (@MainActor (ChatDraftTarget) -> any VoiceAudioCapture)?
   private let measurementScope: ChatCacheScope?
   private let draftRepository: ChatDraftRepository?
   private var composerSyncTask: Task<Void, Never>?
   private var unverifiedDraftThreads = Set<String>()
-  private lazy var sidebarDrafts = SidebarDraftStore(
-    resources: resources, lifecycleTasks: lifecycleTasks,
-    didFail: { [weak self] in self?.handle($0) })
   var connectionStatus: RealtimeConnectionStatus { synchronization.connectionStatus }
 
   var synchronizationState: ChatSynchronizationState? {
@@ -136,17 +132,14 @@ final class WorkspaceStore {
   func retrySynchronization() async {
     guard !closed, !needsUpgrade, !Task.isCancelled else { return }
     realtime?.retry()
-    do { try resources.retrySidebarDrafts() } catch { handle(error) }
-    async let drafts: Void = activateDrafts()
     await refresh()
-    await drafts
   }
 
   lazy var modelStore = ChatModelStore(
     client: client, webURL: webURL, resources: resources, readRetrySleep: readRetrySleep,
     didFail: { [weak self] in self?.handle($0) })
   lazy var composerWorkflows = ComposerWorkflowSource(
-    client: client, storage: draftStorage, didFail: { [weak self] in self?.handle($0) })
+    client: client, didFail: { [weak self] in self?.handle($0) })
   lazy var newModelSelection = ChatModelSelectionStore(
     models: modelStore, lifecycleTasks: lifecycleTasks)
   lazy var search = ChatSearchStore(
@@ -179,8 +172,6 @@ final class WorkspaceStore {
     })
   private var realtime: RealtimeService? { synchronization.realtime }
 
-  private var refreshGeneration: UUID { synchronization.refreshGeneration }
-
   private var refreshSuspended: Bool { synchronization.refreshSuspended }
 
   private var creationTask: Task<ChatThread?, Never>?
@@ -201,9 +192,6 @@ final class WorkspaceStore {
     measurementScope: ChatCacheScope? = nil,
     voiceCapture: (@MainActor (ChatDraftTarget) -> any VoiceAudioCapture)? = nil,
     readRetrySleep: @escaping @Sendable (Duration) async throws -> Void = {
-      try await Task.sleep(for: $0)
-    },
-    historyWarmingSleep: @escaping @Sendable (Duration) async throws -> Void = {
       try await Task.sleep(for: $0)
     },
     modelBootstrap: WorkspaceReadBootstrap? = nil,
@@ -239,7 +227,6 @@ final class WorkspaceStore {
     self.readRetrySleep = readRetrySleep
     let graph = resources.store
     aiDataSharingConsent = aiDataSharing.map { AIDataSharingConsent(storage: $0, graph: graph) }
-    self.historyWarmingSleep = historyWarmingSleep
     self.didRefreshReadState = didRefreshReadState
     self.draftStorage = draftStorage
     self.projectDisclosure = projectDisclosure
@@ -266,9 +253,6 @@ final class WorkspaceStore {
     await synchronization.start(userID: userID, workspaceID: workspaceID)
   }
 
-  /// The chats the API's list marks as having a draft, kept in the workspace session's Store.
-  var listedDraftIDs: Computed<Set<String>> { sidebarDrafts.threadIDsValue }
-
   func conversation(for id: String) -> ConversationStore? {
     guard !closed, let thread = list.threads.first(where: { $0.id == id }) else { return nil }
     return conversations.retain(id) {
@@ -288,8 +272,6 @@ final class WorkspaceStore {
         workflowSource: composerWorkflows,
         draftRepository: draftRepository, draftStorage: draftStorage,
         voiceCapture: voiceCapture?(.thread(id)),
-        didSaveDraft: { [weak self] draft in await self?.sidebarDrafts.didSave(draft, threadID: id)
-        },
         measurementScope: measurementScope,
         didRequestNewChat: { [weak self] in self?.startNewChat() },
         readRetrySleep: readRetrySleep, sharesContent: sharesContent,
@@ -305,7 +287,6 @@ final class WorkspaceStore {
   @discardableResult
   func close() -> Task<Void, Never> {
     navigation.close()
-    sidebarDrafts.close()
     closed = true
     sidebar.close()
     synchronization.cancelRefresh()
@@ -367,7 +348,13 @@ final class WorkspaceStore {
       $0.newComposer = composer
     }
     composer.setScenePhase(synchronization.scenePhase)
-    composerSyncTask = Task { await composer.synchronize() }
+    composerSyncTask = Task { [weak self] in
+      if let self, restoreFirstInput(), shell.firstInput != nil {
+        await checkFirstInput(retry: false)
+      }
+      guard !Task.isCancelled else { return }
+      await composer.synchronize()
+    }
     if let composerSyncTask { lifecycleTasks.track(composerSyncTask) }
   }
 
@@ -417,7 +404,9 @@ final class WorkspaceStore {
   func createChat(composerOptions: ChatComposerOptions? = nil) async
     -> ChatThread?
   {
-    guard creationTask == nil, !needsUpgrade, !closed, !Task.isCancelled else { return nil }
+    guard creationTask == nil, !isCreating, !needsUpgrade, !closed, !Task.isCancelled else {
+      return nil
+    }
     guard newModelSelection.canSend else { return nil }
     let selection = modelStore.configuration.map { _ in
       newModelSelection.captureNewChatSelection()
@@ -455,14 +444,16 @@ final class WorkspaceStore {
     creationTask = task
     return await task.value
   }
+}
 
+extension WorkspaceStore {
   func sendNewChat(
     sendTransition: ConversationSendTransition? = nil, reduceMotion: Bool = false
   ) async {
     let sourceComposer = newComposer
     defer {
       if sourceComposer !== newComposer {
-        if !closed, sourceComposer.hasContent {
+        if !closed, sourceComposer.hasContent, !newComposer.hasContent {
           sourceComposer.move(to: newComposer)
           newComposer.requestSync()
         }
@@ -472,7 +463,7 @@ final class WorkspaceStore {
     let wasAwaitingComposer = !workspaceComposerReady
     guard sourceComposer.hasContent, sourceComposer.canSend, newAttachmentDraft.isReady,
       selectedThreadID == nil, !isCreating, !needsUpgrade, !closed, !Task.isCancelled,
-      newModelSelection.canSend
+      newModelSelection.canSend, restoreFirstInput(), shell.firstInput == nil
     else {
       return
     }
@@ -502,6 +493,11 @@ final class WorkspaceStore {
     defer {
       if newChatSubmission?.message.id == submission.message.id { newChatSubmission = nil }
       submission.close()
+    }
+    if newChatProjectID == nil {
+      await submitFirstInput(submission.message, from: sourceComposer, options: options)
+      if sendTransition != nil { await submission.waitUntilPresented() }
+      return
     }
     guard let created = await createChat(composerOptions: options),
       !closed,
@@ -576,6 +572,7 @@ extension WorkspaceStore {
     var isComposerReady = false
     var isCreating = false
     var newChatSubmission: NewChatSubmission?
+    var firstInput: FirstInputAttempt?
     var newChatProjectID: String?
     var error: String?
     var newComposer: ComposerDraftStore
@@ -584,6 +581,7 @@ extension WorkspaceStore {
       lhs.needsUpgrade == rhs.needsUpgrade && lhs.hasRestoredSidebar == rhs.hasRestoredSidebar
         && lhs.isComposerReady == rhs.isComposerReady && lhs.isCreating == rhs.isCreating
         && lhs.newChatSubmission === rhs.newChatSubmission
+        && lhs.firstInput == rhs.firstInput
         && lhs.newChatProjectID == rhs.newChatProjectID && lhs.error == rhs.error
         && lhs.newComposer === rhs.newComposer
     }
@@ -622,7 +620,7 @@ extension WorkspaceStore {
     set { updateShell { $0.hasRestoredSidebar = newValue } }
   }
   private var workspaceComposerReady: Bool { shell.isComposerReady }
-  private(set) var isCreating: Bool {
+  var isCreating: Bool {
     get { shell.isCreating }
     set { updateShell { $0.isCreating = newValue } }
   }
@@ -648,6 +646,28 @@ extension WorkspaceStore {
     isForeground && shell.isComposerReady && !shell.isCreating && !shell.needsUpgrade && !closed
   }
 
+  // A send can race workspace draft hydration. Both entry points share this read.
+  @discardableResult
+  private func restoreFirstInput() -> Bool {
+    guard !restoredFirstInput else { return true }
+    do {
+      let record = try draftStorage?.load(
+        ChatDraftTarget.workspace.pendingKey, as: FirstInputRecord.self)
+      updateShell { $0.firstInput = record?.attempt }
+      restoredFirstInput = true
+      return true
+    } catch {
+      self.error = error.localizedDescription
+      return false
+    }
+  }
+
+  func saveFirstInput(_ attempt: FirstInputAttempt?) throws {
+    try draftStorage?.save(
+      FirstInputRecord(attempt: attempt), key: ChatDraftTarget.workspace.pendingKey)
+    updateShell { $0.firstInput = attempt }
+  }
+
   private func updateShell(_ change: (inout Shell) -> Void) {
     var next = shell
     change(&next)
@@ -670,12 +690,10 @@ extension WorkspaceStore {
     }
   }
 
-  /// Whether a chat holds text or files the user has not sent. A chat still in memory answers
-  /// from its own composer, so leaving a chat marks it at once; others use the API's list. A
-  /// view passes the list it resolved from `listedDraftIDs`.
-  func hasDraft(_ threadID: String, listed: Set<String>? = nil) -> Bool {
+  /// Prefer local input while a composer is resident, including edits awaiting a save.
+  func hasDraft(_ threadID: String) -> Bool {
     if let composer = residentComposer(threadID) { return composer.hasContent }
-    return (listed ?? sidebarDrafts.threadIDs).contains(threadID)
+    return list.threads.first { $0.id == threadID }?.hasDraft == true
   }
 
   /// The composer of a chat held in memory. Views read its `unsentContent` from the session graph.
@@ -689,9 +707,6 @@ extension WorkspaceStore {
     }
     return conversations[threadID]?.composer
   }
-
-  /// Whether the API's list marks a chat that is not held in memory as having a draft.
-  func hasListedDraft(_ threadID: String) -> Bool { sidebarDrafts.threadIDs.contains(threadID) }
 }
 
 extension WorkspaceStore {
@@ -739,7 +754,6 @@ extension WorkspaceStore {
     conversations.discardDeletedThread(id)
     if wasSelected { selectedThreadID = nil }
     navigation.threadUnavailable(id, wasSelected: wasSelected)
-    sidebarDrafts.noteReleased(id, hasDraft: false)
     guard let draftStorage else { return true }
     do {
       try ComposerDraftStore.removeStoredDraft(id, from: draftStorage)
@@ -754,18 +768,11 @@ extension WorkspaceStore {
 }
 
 extension WorkspaceStore {
-  func refreshDraft(_ id: String) {
+  func refreshDraft(_ id: String, version: DraftVersion?) {
     if id == "new" {
-      newComposer.remoteDraftChanged()
+      newComposer.remoteDraftChanged(version)
     } else {
-      conversations[id]?.composer.remoteDraftChanged()
+      conversations[id]?.composer.remoteDraftChanged(version)
     }
   }
-
-  /// Sidebar activation observes the cached draft resource without invalidating it.
-  func activateDrafts() async {
-    guard !closed, !needsUpgrade, !Task.isCancelled, draftRepository != nil else { return }
-    await sidebarDrafts.activate()
-  }
-
 }

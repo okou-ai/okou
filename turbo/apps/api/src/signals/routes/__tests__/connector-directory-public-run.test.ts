@@ -43,7 +43,6 @@ import {
   createChatEventsFixture,
   okouTokenFromExecution,
 } from "./helpers/chat-events-fixture";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -491,7 +490,6 @@ test("the Inner Voice mechanism combines MCP guidance with suggestions and keeps
     prompt: "Check the release catalog",
   });
   const { sandboxHeaders } = await owner.runExecution(sent.runId);
-  await flushWaitUntilForTest();
   let reply: string | null = JSON.stringify({ slugs: [custom.slug] });
   server.use(
     http.post(OPENROUTER_URL, () => {
@@ -525,7 +523,6 @@ test("an MCP connector without a skill needs no model call and respects Chat acc
   );
   const sent = await owner.sendChatRun(actor, { prompt: "List tools" });
   const { sandboxHeaders } = await owner.runExecution(sent.runId);
-  await flushWaitUntilForTest();
   let requests = 0;
   server.use(
     http.post(OPENROUTER_URL, () => {
@@ -554,7 +551,6 @@ test("the Inner Voice mechanism selects only live connected skills for the authe
   const task = "Check the release catalog for Nintendo Store";
   const sent = await owner.sendChatRun(actor, { prompt: task });
   const { execution, sandboxHeaders } = await owner.runExecution(sent.runId);
-  await flushWaitUntilForTest();
   const requests: string[] = [];
   let reply: string | null = null;
   server.use(

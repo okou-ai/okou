@@ -46,8 +46,10 @@ def context(ios=True, ts=False, event='pull_request', release=False, codeql=None
         'vars.PRODUCTION_RELEASE_FREEZE': '',
         'needs.detect-turbo-ts-checks.outputs.ios-only': str(ios).lower(),
         'needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed': str(ts).lower(),
+        'needs.detect-turbo-ts-checks.outputs.browser-contract': '',
         'needs.detect-native-only.outputs.ios-only': str(ios).lower(),
         'needs.detect-native-only.outputs.codeql-needed': str(codeql).lower(),
+        'needs.detect-native-only.outputs.workflow-script-tests-needed': 'true',
         'needs.prepare.outputs.api-changed': str(api).lower(),
         'needs.prepare.outputs.crates-changed': str(crates).lower(),
         'needs.prepare.outputs.ci-changed': str(ci).lower(),
@@ -139,6 +141,17 @@ for job in ts_jobs:
     assert condition(turbo[job], context(ios=False, ts=True, event='merge_group')), job
     assert not condition(turbo[job], context(ios=False, ts=True, event='push')), job
     assert not condition(turbo[job], context(ios=False, ts=False)), job
+# A template-only runner change still exercises the pinned CLI and must
+# fail the gate if this one browser job is cancelled, failed or skipped.
+for event in ['pull_request', 'merge_group']:
+    runner = context(ios=False, ts=False, crates=True, event=event) | {
+        'needs.detect-turbo-ts-checks.outputs.browser-contract': 'true',
+    }
+    assert condition(turbo['test-browser-extension'], runner)
+    assert not condition(turbo['test-cli'], runner)
+    gate(turbo, 'ci-gate-turbo', runner, True)
+    for result in ['failure', 'cancelled', 'skipped']:
+        gate(turbo, 'ci-gate-turbo', runner | {'needs.test-browser-extension.result': result}, False)
 for job in ['lint-eslint-api', 'lint-eslint-app', 'lint-db-dependencies',
             'test-browser-extension-package', 'test-browser-extension']:
     for result in ['failure', 'cancelled', 'skipped']:
@@ -237,6 +250,18 @@ for job in ['detect-release', 'action-pins', 'detect-native-only', 'pr-title', '
     for failure in ['failure', 'cancelled']:
         gate(security, 'ci-gate-security', native | {f'needs.{job}.result': failure}, False)
 gate(security, 'ci-gate-security', native | {'needs.detect-native-only.result': 'skipped'}, False)
+for event in ['pull_request', 'merge_group']:
+    for needed in ['false', 'true', '']:
+        selection = native | {
+            'github.event_name': event,
+            'needs.detect-native-only.outputs.workflow-script-tests-needed': needed,
+            'needs.workflow-script-tests.result': 'skipped',
+        }
+        assert condition(script_tests, selection) == (needed != 'false')
+        gate(security, 'ci-gate-security', selection, needed == 'false')
+        for job in ['detect-native-only', 'workflow-script-tests']:
+            for result in ['failure', 'cancelled']:
+                gate(security, 'ci-gate-security', selection | {f'needs.{job}.result': result}, False)
 for ios in ['false', '']:
     gate(security, 'ci-gate-security', native | {'needs.detect-native-only.outputs.ios-only': ios}, False)
 for codeql_needed in ['true', '']:
@@ -298,17 +323,20 @@ for event in ['pull_request', 'merge_group', 'push']:
 # Android must publish a result even when detection fails or native work is skipped.
 android = workflow('android')
 android_gate = android['ci-gate-android']
-validation_jobs = ['build', 'lint', 'build-test', 'node', 'instrumentation', 'release-smoke']
+validation_jobs = ['build', 'lint', 'build-test', 'node', 'instrumentation', 'release-smoke', 'play-bundle']
 assert {'detect', *validation_jobs} <= set(android_gate['needs'])
-for needed in ['true', 'false']:
+for needed, play in [(True, True), (True, False), (False, False)]:
+    selected = dict.fromkeys(validation_jobs, needed)
+    selected['play-bundle'] = play
     values = {
         'needs.detect.result': 'success',
         'needs.detect.outputs.skip': 'false',
-        'needs.detect.outputs.needed': needed,
-        **{f'needs.{job}.result': 'success' if needed == 'true' else 'skipped' for job in validation_jobs},
+        'needs.detect.outputs.needed': str(needed).lower(),
+        'needs.detect.outputs.play-needed': str(play).lower(),
+        **{f'needs.{job}.result': 'success' if enabled else 'skipped' for job, enabled in selected.items()},
     }
     for job in validation_jobs:
-        assert condition(android[job], values) == (needed == 'true')
+        assert condition(android[job], values) == selected[job]
     assert condition(android_gate, values, cancelled=True)
     gate(android, 'ci-gate-android', values, True)
     for failure in ['failure', 'cancelled', 'skipped']:
@@ -318,15 +346,16 @@ for needed in ['true', 'false']:
         assert condition(android_gate, blocked)
         gate(android, 'ci-gate-android', blocked, False)
     for job in validation_jobs:
-        for result in ['failure', 'cancelled', 'skipped' if needed == 'true' else 'success']:
+        for result in ['failure', 'cancelled', 'skipped' if selected[job] else 'success']:
             blocked = values | {f'needs.{job}.result': result}
             if job == 'node':
-                for consumer in ['instrumentation', 'release-smoke']:
+                for consumer in ['instrumentation', 'release-smoke', 'play-bundle']:
                     assert not condition(android[consumer], blocked)
             assert condition(android_gate, blocked)
             gate(android, 'ci-gate-android', blocked, False)
     for invalid in ['', 'unknown']:
         gate(android, 'ci-gate-android', values | {'needs.detect.outputs.needed': invalid}, False)
+        gate(android, 'ci-gate-android', values | {'needs.detect.outputs.play-needed': invalid}, False)
 
 print('native-only workflow selection and gates: ok')
 PY

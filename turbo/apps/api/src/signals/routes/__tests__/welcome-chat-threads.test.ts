@@ -21,7 +21,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadModelSelectionRoutes } from "../chat-threads-model-selection";
@@ -237,7 +236,6 @@ describe("POST /api/welcome-chat-threads", () => {
 
   it("welcome-chat-threads-004 (1/4) persists a runless welcome with the default model when Ably rejects delivery", async () => {
     const { member, threadId, rejected } = await lapsedProWelcome();
-    await flushWaitUntilForTest();
     const channel = `user-org:${member.userId}:${member.orgId}`;
     expect(rejected).toContainEqual({ channel, name: "threadListChanged" });
     expect(rejected).toContainEqual({

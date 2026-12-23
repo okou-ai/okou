@@ -1,3 +1,13 @@
+import { cronCheckMailBouncesContract } from "@okouai/api-contracts/contracts/cron";
+import { setupApp } from "../../../__tests__/test-helpers";
+import { mockNow } from "../../../lib/time";
+import { cronCheckMailBouncesRoutes } from "../cron-check-mail-bounces";
+import {
+  CRON_HEADERS,
+  bounceCheck,
+  checked,
+  gmailBounceThread,
+} from "./helpers/mail-bounce";
 import { randomUUID } from "node:crypto";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -16,6 +26,8 @@ const {
   connectors,
   chats,
   accounts,
+  GMAIL,
+  gmailDraftResource,
   mail,
   as,
   connectGmail,
@@ -24,7 +36,7 @@ const {
   draftOf,
   mockGmail,
   gmailJson,
-  gmailDraftResource,
+
   send,
 } = createGmailDraftFixture(context);
 const selections = createRunConnectorSelectionHelper(context);
@@ -63,7 +75,7 @@ function mockGmailMcp(requireApproval = false) {
         id: string;
         params: {
           name: string;
-          arguments: { draftId: string };
+          arguments: { draftId?: string; messageId?: string };
           requestState?: string;
         };
       };
@@ -74,7 +86,7 @@ function mockGmailMcp(requireApproval = false) {
       });
       if (
         requireApproval &&
-        params.name === "send_message" &&
+        (params.name === "send_message" || params.name === "trash_message") &&
         !params.requestState
       ) {
         return HttpResponse.json({
@@ -83,11 +95,24 @@ function mockGmailMcp(requireApproval = false) {
           result: gmailSendApproval(),
         });
       }
+      if (params.name === "trash_message") {
+        return HttpResponse.json({
+          id,
+          jsonrpc: "2.0",
+          result:
+            params.arguments.messageId === messageId &&
+            params.requestState === "google-private-state"
+              ? { resultType: "complete", structuredContent: {} }
+              : { isError: true },
+        });
+      }
       const draft = {
         id: draftId,
         messageId,
         threadId: draftId + "-thread",
         subject: "Attachment review",
+        toRecipients: ["recipient@example.com"],
+        plaintextBody: "Please review the attachment.",
       };
       return HttpResponse.json({
         id,
@@ -126,6 +151,22 @@ test("links from a Run with only Gmail MCP, then reads and sends the same review
         [401, 403],
       );
       await accept(
+        mail.listReviewedGmailAttachments({
+          headers,
+          params: { mailDraftId: response.body.mailDraftId },
+          body: { messageId },
+        }),
+        [401, 403],
+      );
+      await accept(
+        mail.getReviewedGmailAttachment({
+          headers,
+          params: { mailDraftId: response.body.mailDraftId },
+          body: { messageId, file: { filename: "sample.txt" } },
+        }),
+        [401, 403],
+      );
+      await accept(
         mail.sendReviewedDraft({
           headers,
           params: { mailDraftId: response.body.mailDraftId },
@@ -152,33 +193,6 @@ test("links from a Run with only Gmail MCP, then reads and sends the same review
   await accept(linkFrom(mcp.connectionId), [409]);
   expect((await link(actor, threadId, draftId)).status).toBe(409);
 
-  const preview = mockGmail(mcp.token, {
-    [draftId]: () => {
-      const draft = gmailDraftResource(draftId);
-      const { payload } = draft.message;
-      return HttpResponse.json({
-        ...draft,
-        message: {
-          ...draft.message,
-          payload: {
-            ...payload,
-            mimeType: "multipart/mixed",
-            body: { size: 0 },
-            parts: [
-              payload,
-              {
-                partId: "1",
-                mimeType: "text/plain",
-                filename: "review.txt",
-                headers: [],
-                body: { size: 2, data: "T0s" },
-              },
-            ],
-          },
-        },
-      });
-    },
-  });
   await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
     provider: "gmail",
     connectorSlug: target.connectorSlug,
@@ -186,7 +200,9 @@ test("links from a Run with only Gmail MCP, then reads and sends the same review
     subject: "Attachment review",
     gmailMessageId: messageId,
     detailAvailable: true,
-    attachments: [{ filename: "review.txt" }],
+    body: "Please review the attachment.",
+    gmailReview: "ready",
+    attachments: [],
   });
   expect((await send(actor, mailDraftId)).status).toBe(409);
   const sent = await accept(
@@ -204,11 +220,357 @@ test("links from a Run with only Gmail MCP, then reads and sends the same review
     {
       token,
       tool: "get_draft",
+      args: { draftId, messageFormat: "FULL_CONTENT" },
+    },
+    {
+      token,
+      tool: "get_draft",
       args: { draftId, messageFormat: "METADATA_ONLY" },
     },
     { token, tool: "send_message", args: { draftId } },
   ]);
-  expect(preview.sends).toHaveLength(0);
+});
+
+async function linkedMcpAttachment(body?: {
+  size: number;
+  attachmentId: string;
+}) {
+  const { actor, mcp, linkFrom } = await mcpMember();
+  mockGmailMcp();
+  const { mailDraftId } = (await accept(linkFrom(mcp.connectionId), [200]))
+    .body;
+  const tokens: (string | null)[] = [];
+  const draft = gmailDraftResource(draftId);
+  server.use(
+    http.get(GMAIL + "/drafts/" + draftId, ({ request }) => {
+      tokens.push(request.headers.get("authorization"));
+      return HttpResponse.json({
+        ...draft,
+        message: {
+          ...draft.message,
+          payload: {
+            ...draft.message.payload,
+            partId: "1",
+            filename: "sample.txt",
+            body: body ?? draft.message.payload.body,
+          },
+        },
+      });
+    }),
+  );
+  const download = () => {
+    return mail.getAttachment({
+      headers: as(actor),
+      params: { mailDraftId, partId: "1" },
+    });
+  };
+  return { actor, mcp, tokens, download, mailDraftId };
+}
+
+test("a clicked Gmail attachment can resume only with the displayed mailbox and message revision", async () => {
+  const { actor, tokens, mailDraftId } = await linkedMcpAttachment();
+  const params = { mailDraftId };
+  const headers = as(actor);
+  const list = () => {
+    return mail.listReviewedGmailAttachments({
+      headers,
+      params,
+      body: { messageId },
+    });
+  };
+  const file = { filename: "sample.txt", partId: "1" };
+  const read = (authorizedConnectionId?: string) => {
+    return mail.getReviewedGmailAttachment({
+      headers,
+      params,
+      body: { messageId, file, authorizedConnectionId },
+    });
+  };
+  expect((await accept(list(), [409])).body.connection).toMatchObject({
+    account: { intent: "add" },
+  });
+  expect((await accept(read(), [409])).body.connection).toMatchObject({
+    account: { intent: "add" },
+  });
+  const other = await connectGmail(actor, { subject: "other-" + actor.userId });
+  const oauth = await connectGmail(actor);
+  await accept(read(other.connectionId), [404]);
+  await accept(
+    mail.listReviewedGmailAttachments({
+      headers,
+      params,
+      body: { messageId: "old" },
+    }),
+    [404],
+  );
+  expect(tokens).toStrictEqual([]);
+  const listed = await accept(list(), [200]);
+  expect(listed.body.attachments).toMatchObject([file]);
+  const loaded = await accept(read(oauth.connectionId), [200]);
+  await expect(loaded.body.text()).resolves.toBe(
+    "Please review the attachment.",
+  );
+  expect(loaded.headers.get("Cache-Control")).toContain("no-store");
+  expect(tokens).toStrictEqual([
+    "Bearer " + oauth.token,
+    "Bearer " + oauth.token,
+  ]);
+  await connectors.updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: false,
+    _gmailMcpConnector: true,
+  });
+  await accept(read(), [404]);
+  await accept(list(), [404]);
+  expect(tokens).toHaveLength(2);
+});
+
+test("a missing Gmail scope can be reauthorized but an explicit denial cannot", async () => {
+  const { actor, mailDraftId, tokens } = await linkedMcpAttachment();
+  const { connectionId } = await connectGmail(actor, {
+    grantedScope: "openid email",
+  });
+  const list = () => {
+    return mail.listReviewedGmailAttachments({
+      headers: as(actor),
+      params: { mailDraftId },
+      body: { messageId },
+    });
+  };
+  const prompt = await accept(list(), [409]);
+  expect(prompt.body.connection?.account).toStrictEqual({
+    intent: "reconnect",
+    connectionId,
+  });
+  await access.setPolicy(
+    actor,
+    { target: { kind: "builtin", connectorSlug: "gmail" }, connectionId },
+    false,
+  );
+  await accept(list(), [404]);
+  expect(tokens).toStrictEqual([]);
+});
+
+test("an external draft edit cannot substitute a file with the same name and part ID", async () => {
+  const { actor, mailDraftId } = await linkedMcpAttachment();
+  await connectGmail(actor);
+  const draft = gmailDraftResource(draftId);
+  server.use(
+    http.get(GMAIL + "/drafts/" + draftId, () => {
+      return HttpResponse.json({
+        ...draft,
+        message: {
+          ...draft.message,
+          id: "new-revision",
+          payload: {
+            ...draft.message.payload,
+            filename: "sample.txt",
+            partId: "1",
+          },
+        },
+      });
+    }),
+  );
+  const result = await accept(
+    mail.getReviewedGmailAttachment({
+      headers: as(actor),
+      params: { mailDraftId },
+      body: { messageId, file: { filename: "sample.txt", partId: "1" } },
+    }),
+    [404],
+  );
+  expect(result.status).toBe(404);
+});
+
+test("only Gmail authorization failure asks to reconnect the same OAuth account", async () => {
+  const { actor, mailDraftId } = await linkedMcpAttachment({
+    size: 4,
+    attachmentId: "abc",
+  });
+  const oauth = await connectGmail(actor);
+  const read = () => {
+    return mail.getReviewedGmailAttachment({
+      headers: as(actor),
+      params: { mailDraftId },
+      body: { messageId, file: { filename: "sample.txt" } },
+    });
+  };
+  const url = GMAIL + "/messages/" + messageId + "/attachments/abc";
+  server.use(
+    http.get(url, () => {
+      return new HttpResponse(null, { status: 503 });
+    }),
+  );
+  await accept(read(), [503]);
+  server.use(
+    http.get(url, () => {
+      return new HttpResponse(null, { status: 401 });
+    }),
+  );
+  expect((await accept(read(), [409])).body.connection?.account).toStrictEqual({
+    intent: "reconnect",
+    connectionId: oauth.connectionId,
+  });
+});
+
+test("sent previews resolve the selected file against the sent message, including duplicate names", async () => {
+  const { actor, mailDraftId } = await linkedMcpAttachment();
+  const headers = as(actor);
+  const params = { mailDraftId };
+  await accept(
+    mail.sendReviewedDraft({ headers, params, body: { messageId } }),
+    [200],
+  );
+  const oauth = await connectGmail(actor);
+  const calls: string[] = [];
+  server.use(
+    http.get(GMAIL + "/messages/sent", () => {
+      return HttpResponse.json({
+        id: "sent",
+        threadId: draftId + "-thread",
+        payload: {
+          partId: "",
+          mimeType: "multipart/mixed",
+          body: {},
+          parts: ["1", "2"].map((partId) => {
+            return {
+              filename: "scan.pdf",
+              mimeType: "application/pdf",
+              partId,
+              body: { size: 3, attachmentId: "scan-" + partId },
+            };
+          }),
+        },
+      });
+    }),
+    http.get(
+      GMAIL + "/messages/sent/attachments/:id",
+      ({ params: path, request }) => {
+        calls.push(String(path.id));
+        expect(request.headers.get("authorization")).toBe(
+          "Bearer " + oauth.token,
+        );
+        return HttpResponse.json({ size: 3, data: "UERG" });
+      },
+    ),
+  );
+  const read = (partId?: string) => {
+    return mail.getReviewedGmailAttachment({
+      headers,
+      params,
+      body: { messageId: "sent", file: { filename: "scan.pdf", partId } },
+    });
+  };
+  await accept(read(), [404]);
+  const loaded = await accept(read("2"), [200]);
+  await expect(loaded.body.text()).resolves.toBe("PDF");
+  expect(calls).toStrictEqual(["scan-2"]);
+});
+
+test("under remediation the attachment reader uses only the OAuth grant for the MCP draft owner", async () => {
+  const { actor, tokens, download } = await linkedMcpAttachment();
+  await accept(download(), [409]);
+  const other = await connectGmail(actor, { subject: "other-" + actor.userId });
+  await accept(download(), [409]);
+  const oauth = await connectGmail(actor);
+  const result = await accept(download(), [200]);
+  await expect(result.body.text()).resolves.toBe(
+    "Please review the attachment.",
+  );
+  expect(tokens).toStrictEqual(["Bearer " + oauth.token]);
+  expect(other.connectionId).not.toBe(oauth.connectionId);
+});
+
+test("a previously linked draft uses its bound grant for attachment reads only while remediation is off", async () => {
+  const { actor, mcp, tokens, download } = await linkedMcpAttachment({
+    size: 4,
+    attachmentId: "sample",
+  });
+  const oauth = await connectGmail(actor);
+  server.use(
+    http.get(
+      GMAIL + "/messages/" + messageId + "/attachments/sample",
+      ({ request }) => {
+        tokens.push(request.headers.get("authorization"));
+        return HttpResponse.json({
+          size: 4,
+          data: Buffer.from("file").toString("base64url"),
+        });
+      },
+    ),
+  );
+  for (const enabled of [false, true]) {
+    await connectors.updateFeatureSwitches(actor, {
+      _googleOAuthRemediation: enabled,
+      _gmailMcpConnector: true,
+    });
+    const result = await accept(download(), [200]);
+    await expect(result.body.text()).resolves.toBe("file");
+    const token = "Bearer " + (enabled ? oauth.token : mcp.token);
+    expect(tokens.splice(0)).toStrictEqual([token, token]);
+  }
+});
+
+const cron = setupApp({ context, routes: cronCheckMailBouncesRoutes })(
+  cronCheckMailBouncesContract,
+);
+
+test("bounce checks follow the mailbox owner's remediation setting at each scheduled check", async () => {
+  const start = Date.parse("2026-11-04T08:00:00Z");
+  mockNow(start);
+  const { actor, mcp, linkFrom } = await mcpMember();
+  const calls = mockGmailMcp();
+  const { mailDraftId } = (await accept(linkFrom(mcp.connectionId), [200]))
+    .body;
+  await accept(
+    mail.sendReviewedDraft({
+      headers: as(actor),
+      params: { mailDraftId },
+      body: { messageId },
+    }),
+    [200],
+  );
+  expect(calls.at(-1)).toMatchObject({
+    tool: "send_message",
+    token: "Bearer " + mcp.token,
+  });
+  const tokens: (string | null)[] = [];
+  const threadId = draftId + "-thread";
+  const { threadMessage } = gmailBounceThread(threadId);
+  server.use(
+    http.get(GMAIL + "/threads/" + threadId, ({ request }) => {
+      tokens.push(request.headers.get("authorization"));
+      return HttpResponse.json({
+        id: threadId,
+        messages: [
+          threadMessage("sent", ["SENT"], start, {
+            "Message-ID": "<sent@example.com>",
+            To: "recipient@example.com",
+          }),
+        ],
+      });
+    }),
+  );
+  const check = () => {
+    return bounceCheck(cron.check({ headers: CRON_HEADERS }));
+  };
+  mockNow(start + 60_000);
+  await expect(check()).resolves.toStrictEqual(checked({ due: 1, skipped: 1 }));
+  expect(tokens).toStrictEqual([]);
+  mockNow(start + 10 * 60_000);
+  await connectors.updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: false,
+    _gmailMcpConnector: true,
+  });
+  await expect(check()).resolves.toStrictEqual(checked({ due: 1, checked: 1 }));
+  expect(tokens.splice(0)).toStrictEqual(["Bearer " + mcp.token]);
+  mockNow(start + 24 * 60 * 60_000);
+  await connectors.updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: true,
+    _gmailMcpConnector: false,
+  });
+  const oauth = await connectGmail(actor);
+  await expect(check()).resolves.toStrictEqual(checked({ due: 1, checked: 1 }));
+  expect(tokens).toStrictEqual(["Bearer " + oauth.token]);
 });
 
 test("requires the exact Chat connection when Gmail IDs collide across accounts and never probes another grant", async () => {
@@ -264,61 +626,72 @@ test("requires the exact Chat connection when Gmail IDs collide across accounts 
   ]);
 });
 
-test("never transfers a Google approval to a legacy account with identical draft and message IDs", async () => {
-  const { actor, mcp, linkFrom } = await mcpMember();
-  const legacy = await connectGmail(actor, {
-    subject: "legacy-" + actor.userId,
-    email: "legacy@example.com",
-  });
-  const calls = mockGmailMcp(true);
-  const first = await accept(linkFrom(mcp.connectionId), [200]);
-  const other = await accept(linkFrom(legacy.connectionId), [200]);
-  const headers = as(actor);
-  const prompt = await accept(
-    mail.sendReviewedDraft({
-      headers,
-      params: { mailDraftId: first.body.mailDraftId },
-      body: { messageId },
-    }),
-    [202],
-  );
-  const resume = (mailDraftId: string) => {
-    return mail.sendReviewedDraft({
-      headers,
-      params: { mailDraftId },
-      body: {
-        messageId,
-        answer: { requestId: prompt.body.requestId, choice: "ALLOW_ONCE" },
-      },
+test.each(["send_message", "trash_message"] as const)(
+  "never transfers a %s approval to a legacy account with identical draft and message IDs",
+  async (toolName) => {
+    const submit =
+      toolName === "send_message"
+        ? mail.sendReviewedDraft
+        : mail.trashReviewedDraft;
+    const { actor, mcp, linkFrom } = await mcpMember();
+    const legacy = await connectGmail(actor, {
+      subject: "legacy-" + actor.userId,
+      email: "legacy@example.com",
     });
-  };
-  await accept(resume(other.body.mailDraftId), [400]);
-  await accept(resume(first.body.mailDraftId), [200]);
-  await accept(resume(first.body.mailDraftId), [409]);
-  expect(
-    calls.slice(2).map(({ token, tool }) => {
-      return [token, tool];
-    }),
-  ).toStrictEqual([
-    ["Bearer " + mcp.token, "get_draft"],
-    ["Bearer " + mcp.token, "send_message"],
-    ["Bearer " + mcp.token, "get_draft"],
-    ["Bearer " + mcp.token, "send_message"],
-  ]);
-});
+    const calls = mockGmailMcp(true);
+    const first = await accept(linkFrom(mcp.connectionId), [200]);
+    const other = await accept(linkFrom(legacy.connectionId), [200]);
+    const headers = as(actor);
+    const prompt = await accept(
+      submit({
+        headers,
+        params: { mailDraftId: first.body.mailDraftId },
+        body: { messageId },
+      }),
+      [202],
+    );
+    const resume = (mailDraftId: string) => {
+      return submit({
+        headers,
+        params: { mailDraftId },
+        body: {
+          messageId,
+          answer: { requestId: prompt.body.requestId, choice: "ALLOW_ONCE" },
+        },
+      });
+    };
+    await accept(resume(other.body.mailDraftId), [400]);
+    await accept(resume(first.body.mailDraftId), [200]);
+    await accept(resume(first.body.mailDraftId), [409]);
+    expect(
+      calls.slice(2).map(({ token, tool }) => {
+        return [token, tool];
+      }),
+    ).toStrictEqual([
+      ["Bearer " + mcp.token, "get_draft"],
+      ["Bearer " + mcp.token, toolName],
+      ["Bearer " + mcp.token, "get_draft"],
+      ["Bearer " + mcp.token, toolName],
+    ]);
+  },
+);
 
 test("refreshes the standalone Gmail MCP credential for both linking and review", async () => {
   const refreshed = "refreshed-" + randomUUID();
   const { actor, threadId } = await mcpMember({ expiringRefreshTo: refreshed });
   const calls = mockGmailMcp();
   const { mailDraftId } = await linked(actor, threadId, draftId);
-  mockGmail(refreshed, { [draftId]: gmailJson(draftId) });
+
   await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
     connectorSlug: target.connectorSlug,
     accessStatus: "ready",
     detailAvailable: true,
   });
-  expect(calls[0]?.token).toBe("Bearer " + refreshed);
+  expect(
+    calls.map(({ token }) => {
+      return token;
+    }),
+  ).toStrictEqual(["Bearer " + refreshed, "Bearer " + refreshed]);
 });
 
 test("rejects an insufficient MCP grant before reading a draft even when legacy Gmail is available", async () => {
@@ -340,7 +713,7 @@ test("keeps a linked review on its original account when new Gmail MCP connectio
   await accept(linkFrom(mcp.connectionId), [409]);
   const legacy = await connectGmail(actor);
   expect((await link(actor, threadId, draftId)).status).toBe(409);
-  mockGmail(mcp.token, { [draftId]: gmailJson(draftId) });
+
   await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
     connectorSlug: target.connectorSlug,
     detailAvailable: true,
@@ -351,7 +724,11 @@ test("keeps a linked review on its original account when new Gmail MCP connectio
     calls.map((call) => {
       return call.token;
     }),
-  ).toStrictEqual(["Bearer " + mcp.token, "Bearer " + legacy.token]);
+  ).toStrictEqual([
+    "Bearer " + mcp.token,
+    "Bearer " + mcp.token,
+    "Bearer " + legacy.token,
+  ]);
 });
 
 test("does not substitute legacy credentials after the Gmail MCP grant for the same address is disconnected", async () => {
@@ -456,7 +833,13 @@ test("keeps the legacy flow when remediation is off without sending a previously
     _gmailMcpConnector: true,
   });
   mockGmail(legacy.token, { [draftId]: gmailJson(draftId) });
-  const preview = mockGmail(mcp.token, { [draftId]: gmailJson(draftId) });
+  await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
+    gmailReview: "ready",
+  });
+  await accept(
+    mail.deleteDraft({ headers: as(actor), params: { mailDraftId } }),
+    [409],
+  );
   await accept(linkFrom(mcp.connectionId), [409]);
   expect((await link(actor, threadId, draftId)).status).toBe(409);
   const second = await accept(linkFrom(legacy.connectionId), [200]);
@@ -470,6 +853,15 @@ test("keeps the legacy flow when remediation is off without sending a previously
     [200],
   );
   expect(batch.body.results[0]?.outcome).toBe("not_started");
-  expect(preview.sends).toHaveLength(0);
-  expect(calls).toHaveLength(1);
+  expect(calls).toHaveLength(2);
+  await expect(draftOf(actor, second.body.mailDraftId)).resolves.toMatchObject({
+    detailAvailable: true,
+  });
+  await accept(
+    mail.deleteDraft({
+      headers: as(actor),
+      params: { mailDraftId: second.body.mailDraftId },
+    }),
+    [204],
+  );
 });

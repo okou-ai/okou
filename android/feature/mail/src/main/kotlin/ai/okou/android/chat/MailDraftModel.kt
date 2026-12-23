@@ -2,7 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.definitivelyRejectedWrite
-import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceFeatureSwitches
@@ -280,7 +280,8 @@ class MailDraftModel(
     private val batchReviewGenerations = mutableMapOf<String, Long>()
     private val reviewedSend = GmailReviewedSend(service::get, ::submitReviewed)
     internal val gmailReviews = reviewedSend.reviews
-    private val openSends = mutableSetOf<String>()
+    private val pendingReads = mutableSetOf<String>()
+    private val openReviews = mutableSetOf<String>()
     private val batchReservations = mutableSetOf<String>()
     private var checkpoint: GmailBatchSelection? = null
 
@@ -659,13 +660,13 @@ class MailDraftModel(
     }
 
     fun closeDraftReview(id: String) {
-        openSends.remove(id)
+        openReviews.remove(id)
         reviewedSend.close(id)
         mutableDraftReviews.update { if (id in it) it - id else it }
     }
 
     fun closeAllDraftReviews() {
-        openSends.clear()
+        openReviews.clear()
         reviewedSend.close()
         if (mutableDraftReviews.value.isNotEmpty()) mutableDraftReviews.value = emptyMap()
     }
@@ -1590,6 +1591,29 @@ class MailDraftModel(
         report(error)
     }
 
+    internal fun requestRead(id: String, draft: MailDraft) {
+        if (
+            draft.gmailReview != GmailReviewState.APPROVAL ||
+                mutable.value[id]?.draft != draft ||
+                id in unconfirmedWrites ||
+                id in openReviews ||
+                !pendingReads.add(id)
+        )
+            return
+        cancelRead(id)
+        scope.launch {
+            try {
+                val result = reviewedSend.review(id, draft, null, GmailAction.Read)
+                if (result != null && mutable.value[id]?.draft == draft) acceptRead(id, result)
+            } catch (error: ApiFailure) {
+                currentCoroutineContext().ensureActive()
+                readFailure(id, error)
+            } finally {
+                pendingReads.remove(id)
+            }
+        }
+    }
+
     internal fun send(id: String, reviewed: MailDraft) = mutate(id, reviewed, sending = true)
 
     internal fun delete(id: String, reviewed: MailDraft) {
@@ -1715,9 +1739,7 @@ class MailDraftModel(
                                 sendMember(batchId, id, confirmed[id], generation)
                             } catch (error: ApiFailure) {
                                 currentCoroutineContext().ensureActive()
-                                authFailed =
-                                    error.isWorkspaceSessionFailure() ||
-                                        error.isAccessDeniedFailure()
+                                authFailed = error.isAuthorizationLostFailure()
                                 report(error)
                                 when {
                                     error.isMailRateLimited() ->
@@ -1839,8 +1861,7 @@ class MailDraftModel(
                         rateLimited = true
                     }
                     error.isDefinitivelyRejectedMailWrite() -> {
-                        authFailed =
-                            error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()
+                        authFailed = error.isAuthorizationLostFailure()
                         for (id in activeIds) {
                             unconfirmedWrites.remove(id)
                             setMemberError(batchId, id, Error.WriteRejected)
@@ -1916,11 +1937,16 @@ class MailDraftModel(
         id: String,
         messageId: String,
         answer: GmailAnswer?,
+        action: GmailAction,
     ): GmailSendResult {
-        unconfirmedWrites[id] = PendingWrite.Send
-        val result = service.sendReviewed(id, messageId, answer)
-        // A 202 confirms that this step ended at a prompt. Only the next POST can send again.
-        if (result is GmailSendResult.Approval) unconfirmedWrites.remove(id)
+        when (action) {
+            GmailAction.Send -> unconfirmedWrites[id] = PendingWrite.Send
+            GmailAction.Trash -> unconfirmedWrites[id] = PendingWrite.Delete
+            GmailAction.Read -> return service.reviewGmail(id, messageId, answer, action)
+        }
+        val result = service.reviewGmail(id, messageId, answer, action)
+        // Prompts and declines complete without a write.
+        if (result !is GmailSendResult.Updated) unconfirmedWrites.remove(id)
         return result
     }
 
@@ -1936,7 +1962,9 @@ class MailDraftModel(
         generation: Long,
     ): MailDraftBatchSendResult {
         val cached = mutable.value[id]?.draft
-        val fresh = permits.withPermit { service.get(id) }
+        val fresh =
+            cached?.takeIf { it.gmailReview == GmailReviewState.READY }
+                ?: permits.withPermit { service.get(id) }
         currentCoroutineContext().ensureActive()
         val member =
             batchEntries.value[batchId]?.batch?.drafts?.firstOrNull { it.mailDraftId == id }
@@ -1958,7 +1986,8 @@ class MailDraftModel(
             return MailDraftBatchSendResult(id, MailDraftBatchSendOutcome.SKIPPED)
         }
         val result =
-            if (fresh.provider == MailDraftProvider.GMAIL) reviewedSend.send(id, fresh, batchId)
+            if (fresh.provider == MailDraftProvider.GMAIL)
+                reviewedSend.review(id, fresh, batchId, GmailAction.Send)
             else sendDirect(id)
         val outcome =
             when (result?.status) {
@@ -2050,6 +2079,7 @@ class MailDraftModel(
                         total = activeIds.size,
                     ))
         }
+        val generation = batchReviewGeneration(batchId)
         scope.launch {
             var discarded = 0
             var failed = 0
@@ -2082,11 +2112,38 @@ class MailDraftModel(
                         updateBatchProgress(batchId, index, activeIds.size)
                         continue
                     }
-                    unconfirmedWrites[id] = PendingWrite.Delete
                     var stopLoop = false
                     var allowPendingRefresh = true
                     try {
-                        service.delete(id)
+                        if (summary.gmailReview != null) {
+                            val fresh =
+                                mutable.value[id]?.draft ?: permits.withPermit { service.get(id) }
+                            currentCoroutineContext().ensureActive()
+                            if (batchReviewGeneration(batchId) != generation) {
+                                notStarted++
+                                stopLoop = true
+                            } else if (
+                                fresh.toReviewDraft() != (reviewed[id] ?: summary) ||
+                                    fresh.gmailReview != GmailReviewState.READY ||
+                                    !Entry(fresh).canDelete
+                            ) {
+                                acceptRead(id, fresh)
+                                setMemberError(batchId, id, Error.ReviewChanged)
+                                skipped++
+                            } else {
+                                val result =
+                                    reviewedSend.review(id, fresh, batchId, GmailAction.Trash)
+                                if (result != null) acceptRead(id, result)
+                                if (result?.gmailReview == GmailReviewState.TRASHED) discarded++
+                                else skipped++
+                                stopLoop = batchReviewGeneration(batchId) != generation
+                            }
+                            clearedIds += id
+                            allowPendingRefresh = false
+                        } else {
+                            unconfirmedWrites[id] = PendingWrite.Delete
+                            service.delete(id)
+                        }
                         if (summary.provider == MailDraftProvider.OUTLOOK) {
                             unconfirmedWrites[id] = PendingWrite.OutlookDeleteAcknowledged
                             try {
@@ -2122,15 +2179,14 @@ class MailDraftModel(
                                         allowPendingRefresh = false
                                         stopLoop = true
                                     }
-                                    error.isWorkspaceSessionFailure() ||
-                                        error.isAccessDeniedFailure() -> {
+                                    error.isAuthorizationLostFailure() -> {
                                         authStopped = true
                                         allowPendingRefresh = false
                                         stopLoop = true
                                     }
                                 }
                             }
-                        } else {
+                        } else if (summary.gmailReview == null) {
                             unconfirmedWrites.remove(id)
                             val loadedDraft = mutable.value[id]?.draft
                             if (loadedDraft != null) {
@@ -2159,7 +2215,7 @@ class MailDraftModel(
                                 rateLimited = true
                                 stopLoop = true
                             }
-                            error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure() -> {
+                            error.isAuthorizationLostFailure() -> {
                                 unconfirmedWrites.remove(id)
                                 setMemberError(batchId, id, Error.WriteRejected)
                                 allowPendingRefresh = false
@@ -2168,7 +2224,9 @@ class MailDraftModel(
                                 report(error)
                                 stopLoop = true
                             }
-                            error.isDefinitivelyRejectedMailWrite() -> {
+                            (if (summary.gmailReview != null)
+                                id !in unconfirmedWrites || error.rejectsReviewedSend()
+                            else error.isDefinitivelyRejectedMailWrite()) -> {
                                 unconfirmedWrites.remove(id)
                                 setMemberError(batchId, id, Error.WriteRejected)
                                 allowPendingRefresh = false
@@ -2297,7 +2355,7 @@ class MailDraftModel(
                 id in batchReservations
         )
             return
-        if (sending) openSends += id
+        if (sending || reviewed.gmailReview != null) openReviews += id
         val writing = if (sending) Write.Send else Write.Delete
         put(id, current.copy(writing = writing, error = null))
         updateAllBatchMemberReviews(id) { it.copy(writing = writing, error = null) }
@@ -2307,7 +2365,10 @@ class MailDraftModel(
             try {
                 val fresh =
                     try {
-                        permits.withPermit { service.get(id) }
+                        // Google can grant one read. The reviewed endpoints verify this exact
+                        // revision.
+                        if (reviewed.gmailReview == GmailReviewState.READY) reviewed
+                        else permits.withPermit { service.get(id) }
                     } catch (error: ApiFailure) {
                         currentCoroutineContext().ensureActive()
                         readFailure(id, error)
@@ -2325,18 +2386,26 @@ class MailDraftModel(
                     }
                     return@launch
                 }
-                if (sending) {
+                if (sending || fresh.gmailReview != null) {
                     gmailReview =
-                        fresh.provider == MailDraftProvider.GMAIL &&
-                            (featureSwitches.snapshot.value[GoogleRemediation]
-                                ?: (GoogleRemediation in featureSwitches.read()))
-                    if (gmailReview && id !in openSends) return@launch
+                        fresh.gmailReview != null ||
+                            fresh.provider == MailDraftProvider.GMAIL &&
+                                (featureSwitches.snapshot.value[GoogleRemediation]
+                                    ?: (GoogleRemediation in featureSwitches.read()))
+                    if (gmailReview && id !in openReviews) return@launch
                     if (gmailReview && fresh.gmailMessageId.isNullOrBlank()) {
                         put(id, Entry(fresh, Error.ReviewChanged, writing = writing))
                         return@launch
                     }
                     val result =
-                        if (gmailReview) reviewedSend.send(id, fresh, null) else sendDirect(id)
+                        if (gmailReview)
+                            reviewedSend.review(
+                                id,
+                                fresh,
+                                null,
+                                if (sending) GmailAction.Send else GmailAction.Trash,
+                            )
+                        else sendDirect(id)
                     if (result == null) {
                         unconfirmedWrites.remove(id)
                         return@launch
@@ -2403,7 +2472,7 @@ class MailDraftModel(
                         ?: temporaryFailure
                         ?: Error.WriteRejected
                 val sessionFailure = error.isWorkspaceSessionFailure()
-                val clearCached = sessionFailure || error.isAccessDeniedFailure()
+                val clearCached = error.isAuthorizationLostFailure()
                 val forbidden = !sessionFailure && clearCached
                 if (clearCached) drafts.clearPending(id)
                 put(
@@ -2425,7 +2494,7 @@ class MailDraftModel(
                 // A confirmed temporary provider failure doesn't need its own readback.
                 if (temporaryFailure == null && !clearCached) drafts.requestPending(id)
             } finally {
-                openSends.remove(id)
+                openReviews.remove(id)
                 finishWrite(id)
             }
         }

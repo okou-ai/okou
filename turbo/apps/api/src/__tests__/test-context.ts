@@ -17,7 +17,6 @@ import androidClientCompatibilityConfig from "../lib/android-client-compatibilit
 import { updateMaxAutonomyBudgetForTest$ } from "../signals/autonomy-budget-limit";
 import { clearMockListStripeInvoices } from "../signals/external/stripe-client";
 import { clearAllDetached, settleIncludingAbort } from "../signals/utils";
-import { flushWaitUntilForTest } from "../signals/context/wait-until";
 import type { RouteEntry } from "../signals/route-entry";
 import { beginCaseDatabase } from "../test-fixtures/case-database";
 import { getApiTestMocks, type ApiTestMocks } from "./mocks";
@@ -104,9 +103,8 @@ export function testContext(): TestContext {
     onTestFinished(async () => {
       controller.abort(new DOMException("Test case finished", "AbortError"));
       const detached = await settleIncludingAbort(clearAllDetached);
-      const waiting = await settleIncludingAbort(flushWaitUntilForTest);
       const closed = await settleIncludingAbort(closeDatabase);
-      const errors = [detached, waiting, closed].flatMap((result) => {
+      const errors = [detached, closed].flatMap((result) => {
         return result.ok ? [] : [result.error];
       });
       if (errors.length === 1) {

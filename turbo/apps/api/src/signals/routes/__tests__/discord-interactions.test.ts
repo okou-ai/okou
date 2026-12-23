@@ -8,7 +8,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { env, mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { discordInteractionsRoutes } from "../discord-interactions";
 import { configureDiscordApp, uniqueDiscordSnowflake } from "./helpers/discord";
 
@@ -110,7 +109,6 @@ function configureDiscordInteractions() {
       }),
       [202],
     );
-    await flushWaitUntilForTest();
     return response;
   }
 

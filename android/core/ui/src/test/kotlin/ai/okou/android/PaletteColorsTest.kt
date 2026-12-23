@@ -141,8 +141,8 @@ class PaletteColorsTest {
     }
 
     /**
-     * A flat control has no shadow to lift it, so its edge must read on every ground a page can
-     * give it and against its own surface, and that surface must never match the inbox's ground.
+     * A flat control has neither a shadow nor an outline, so its fill alone must read on every
+     * ground a page can give it.
      */
     @Test
     fun floatingControlsKeepAVisibleShapeOnEveryGroundInEveryPalette() {
@@ -156,11 +156,10 @@ class PaletteColorsTest {
                         "surface" to colors.surface,
                         "sidebar" to okou.tokens.sidebar,
                         "grouped" to okou.groupedBackground,
-                        "control" to okou.floatingControl,
                     )
                 for ((name, ground) in grounds) {
-                    val ratio = contrastRatio(okou.floatingControlEdge, ground)
-                    assertTrue("$palette/$dark edge on $name $ratio", ratio >= 1.35f)
+                    val ratio = contrastRatio(okou.floatingControl, ground)
+                    assertTrue("$palette/$dark fill on $name $ratio", ratio >= 1.09f)
                 }
                 assertTrue(
                     "$palette/$dark pressed glyph",

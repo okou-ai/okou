@@ -139,7 +139,6 @@ internal fun ComposerMentionRows(
             key = {
                 when (val target = it.target) {
                     is ComposerMentionTarget.Chat -> "chat:${target.threadId}"
-                    is ComposerMentionTarget.Computer -> "computer:${target.deviceId}"
                     is ComposerMentionTarget.Project -> "project:${target.projectId}"
                 }
             },
@@ -162,7 +161,6 @@ private fun MentionRow(
         stringResource(
             when (target) {
                 is ComposerMentionTarget.Project -> R.string.composer_mention_project_item
-                is ComposerMentionTarget.Computer -> R.string.composer_mention_computer_item
                 is ComposerMentionTarget.Chat -> R.string.composer_mention_chat_item
             },
             target.title,
@@ -213,12 +211,11 @@ private fun MentionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
     ) {
-        // Android also offers projects and computers here; a quiet glyph tells them apart.
+        // Android also offers projects here; a quiet glyph tells them apart.
         Icon(
             painterResource(
                 when (target) {
                     is ComposerMentionTarget.Project -> UiR.drawable.okou_ic_folder
-                    is ComposerMentionTarget.Computer -> UiR.drawable.okou_ic_computer
                     is ComposerMentionTarget.Chat -> UiR.drawable.okou_ic_chat_bubble
                 },
             ),

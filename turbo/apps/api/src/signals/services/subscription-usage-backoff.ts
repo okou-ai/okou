@@ -1,10 +1,25 @@
+import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
+
 import { parseRetryAfterDeadline } from "../../lib/retry-after";
 
 const USAGE_AUTH_RETRY_AFTER_MS = 60 * 60 * 1000;
 const USAGE_RATE_LIMIT_MIN_RETRY_AFTER_MS = 60 * 1000;
 const USAGE_RATE_LIMIT_MAX_RETRY_AFTER_MS = 60 * 60 * 1000;
 
-export function usageAuthRetryAfterMs(nowMs: number): number {
+export function activeUsageBackoff(
+  cache: ModelProviderSubscriptionUsageCache | null,
+  nowMs: number,
+) {
+  const active = (deadline: number | undefined) => {
+    return deadline !== undefined && deadline > nowMs ? deadline : undefined;
+  };
+  return {
+    usageRetryAfterMs: active(cache?.usageRetryAfterMs),
+    usageAuthRetryAfterMs: active(cache?.usageAuthRetryAfterMs),
+  };
+}
+
+export function usageAuthRetryAfterMs(nowMs: number) {
   return nowMs + USAGE_AUTH_RETRY_AFTER_MS;
 }
 

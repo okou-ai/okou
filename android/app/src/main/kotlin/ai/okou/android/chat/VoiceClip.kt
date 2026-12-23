@@ -4,14 +4,10 @@ import ai.okou.android.R
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.components.actions.OkouFloatingControlDefaults
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
-import ai.okou.android.designsystem.foundations.OkouSpace
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -135,13 +131,7 @@ internal fun VoiceClip(
                     .clip(shape)
                     // The composer's clip is a control alone on the page; the message's is content.
                     .background(
-                        if (style == VoiceClipStyle.Full) tokens.muted else okou.floatingControl,
-                    )
-                    .border(
-                        if (style == VoiceClipStyle.Full)
-                            BorderStroke(OkouSpace.hairline, tokens.border)
-                        else OkouFloatingControlDefaults.edge,
-                        shape,
+                        if (style == VoiceClipStyle.Full) okou.cardFill else okou.floatingControl,
                     )
                     .indication(interactions, ripple(focusRingShape = shape))
                     .padding(horizontal = style.inset)

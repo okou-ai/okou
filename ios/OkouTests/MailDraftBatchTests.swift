@@ -108,12 +108,15 @@ final class MailDraftBatchTests: XCTestCase {
   }
 
   func testConfirmedBatchRejectionReportsErrorAndKeepsDraftsRetryable() async throws {
-    for status in [400, 401, 403, 409, 426] {
+    for (status, code) in [
+      (400, "BAD_REQUEST"), (401, "UNAUTHORIZED"), (403, "FORBIDDEN"), (426, "IOS_UPDATE_REQUIRED")
+    ] {
       let rejected = expectation(description: "HTTP \(status) reached the conversation")
       let fixture = Fixture()
       fixture.state.withLock { $0.batchSendErrorOnce = status }
       let scope = try setup(fixture) { error in
         XCTAssertEqual((error as? APIClientError)?.statusCode, status)
+        XCTAssertEqual((error as? APIClientError)?.serverCode, code)
         rejected.fulfill()
       }
       await scope.batch.load()
@@ -165,12 +168,11 @@ final class MailDraftBatchTests: XCTestCase {
   func testUnknownBatchSendCannotRetryAfterDraftReadbackOrReentryThroughSingleOrBatch()
     async throws
   {
-    let cases: [(error: Int?, outcome: String?)] = [(503, nil), (nil, "sending")]
-    for entry in cases {
+    for lostReceipt in [true, false] {
       let fixture = Fixture()
       fixture.state.withLock {
-        $0.batchSendErrorOnce = entry.error
-        $0.drafts[Fixture.ids[0]]?.batchSendOutcomeOnce = entry.outcome
+        $0.dropBatchSendResponseOnce = lostReceipt
+        $0.drafts[Fixture.ids[0]]?.batchSendOutcomeOnce = lostReceipt ? nil : "sending"
       }
       let scope = try setup(fixture)
       await scope.batch.load()
@@ -178,7 +180,7 @@ final class MailDraftBatchTests: XCTestCase {
       XCTAssertEqual(fixture.batchSendPayloads, [[Fixture.ids[0]]])
       XCTAssertEqual(scope.batch.lastResult, MailDraftBatchResult(awaitingConfirmation: 1))
       let initial = try XCTUnwrap(try scope.graph.get(scope.batch.items).first)
-      if entry.error != nil {
+      if lostReceipt {
         XCTAssertNotNil(initial.attempt.error)
       } else {
         XCTAssertEqual(initial.summary?.status, .sending)
@@ -320,6 +322,34 @@ extension MailDraftBatchTests {
       (try? card.stateStore.get(card.review).attempt.gmailReview?.approval.requestID) == requestID
     }
     return try XCTUnwrap(card.stateStore.get(card.review).attempt.gmailReview)
+  }
+
+  func testReviewedReadThenTrashNeverUsesDirectDeleteOrIncrementsSendCount() async throws {
+    let fixture = Fixture()
+    let id = Fixture.ids[0]
+    fixture.state.withLock {
+      $0.drafts[id]?.gmailReview = "approval"
+      $0.drafts[id]?.approvals = [Fixture.extraIDs[0]]
+    }
+    let scope = try reviewedScope(fixture)
+    let card = scope.registry.mailDraft(id)
+    await card.load()
+    let initial = try XCTUnwrap(scope.graph.get(card.review).draft)
+    let preview = Task { await card.requestRead(initial) }
+    cleanUp(preview, in: scope, gates: [])
+    let read = try await prompt(card, requestID: Fixture.extraIDs[0])
+    card.choose(read.approval.allow, for: read)
+    await preview.value
+    XCTAssertTrue(try scope.graph.get(card.review).isDiscardable)
+    fixture.state.withLock { $0.drafts[id]?.approvals = [Fixture.extraIDs[1]] }
+    let discard = Task { await card.discard() }
+    cleanUp(discard, in: scope, gates: [])
+    let trash = try await prompt(card, requestID: Fixture.extraIDs[1])
+    card.choose(trash.approval.allow, for: trash)
+    await discard.value
+    XCTAssertEqual(try scope.graph.get(card.review).draft?.gmailReview, .trashed)
+    XCTAssertEqual(card.sentCount, 0)
+    XCTAssertEqual(fixture.postedIDs, [id, id, id, id])
   }
 
   func testReviewedSendBindsEachAnswerToTheOriginalMessageAndConsumesItOnce() async throws {
@@ -488,7 +518,7 @@ extension MailDraftBatchTests {
     let retry = Task { await card.send() }
     cleanUp(retry, in: scope, gates: [])
     let restored = try await prompt(card, requestID: requestID)
-    fixture.state.withLock { $0.drafts[id]?.sendErrorOnce = 502 }
+    fixture.state.withLock { $0.drafts[id]?.dropSendResponseOnce = true }
     card.choose(original.approval.deny, for: original)
     card.choose(restored.approval.allow, for: restored)
     await retry.value
@@ -510,7 +540,7 @@ extension MailDraftBatchTests {
     await card.send()
     XCTAssertTrue(fixture.postedIDs.isEmpty)
     XCTAssertEqual(try scope.graph.get(card.review).draft?.gmailMessageId, "new-version")
-    fixture.state.withLock { $0.drafts[id]?.sendErrorOnce = 502 }
+    fixture.state.withLock { $0.drafts[id]?.dropSendResponseOnce = true }
     await card.send()
     await card.refresh()
     await card.send()

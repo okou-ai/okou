@@ -1337,11 +1337,11 @@
           "title": "For you sources",
           "whatsNew": "What’s new"
         },
-        "subtitle": "Okou’s picks to handle",
+        "subtitle": "Tasks Okou picked for you",
         "title": "For you"
       },
       "homeCard": {
-        "completeDescription": "Okou will bring the next thing here when there is something worth your time.",
+        "completeDescription": "New suggestions from Okou will appear here.",
         "completeTitle": "All caught up",
         "feedback": "Suggestion actions",
         "reflection": "How Okou sees you"
@@ -1708,7 +1708,7 @@
       "emptyPromptCompact": "What can I help with?",
       "followupAcceptLabel": "Accept",
       "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
+      "followupTouchLabel": "Use",
       "mentionArtifactHint": "Search chats, projects, and artifacts…",
       "mentionComputersHint": "Search chats, projects and computers…",
       "message": "Message",
@@ -1792,36 +1792,59 @@
     "documentTitle": "Chat",
     "elicitation": {
       "addAnswer": "Add another answer",
+      "allowAction": "Always allow “{{action}}”",
       "allowAndContinue": "Allow and continue",
+      "allowFile": "Always allow access to this file",
+      "allowFiles": "Always allow access to these files",
+      "allowForwardRecipient": "Always allow forwarding to this recipient only",
+      "allowForwardRecipients": "Always allow forwarding to these recipients only",
+      "allowInviteRecipient": "Always allow inviting this person only",
+      "allowInviteRecipients": "Always allow inviting these people only",
+      "allowOwner": "Always allow access to items owned by this person",
+      "allowOwners": "Always allow access to items owned by these people",
       "cancelRequest": "Cancel request",
       "clear": "Clear answer",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decisionApproved": "I approved this request.",
+      "decisionDeclined": "I declined this request.",
       "decline": "Decline",
       "declineAnswer": "Decline to answer",
       "gmail": {
         "allowAnyRecipient": "Always allow for any recipient",
+        "allowConversation": "Always allow Okou to read email conversations",
+        "allowDraft": "Always allow Okou to read email drafts",
+        "allowEmail": "Always allow Okou to read individual emails",
+        "allowForward": "Always allow forwarding to any recipient",
         "allowOnce": "Allow once",
         "allowRecipient": "Always allow for this recipient only",
         "allowRecipients": "Always allow for these recipients only",
-        "denySend": "Don't allow",
+        "allowSearch": "Always allow Okou to search email",
+        "createDraft": "Create email drafts",
+        "createFilter": "Create a filter",
+        "createLabel": "Create a label",
         "name": "Gmail",
         "policyReason": "Your organization requires approval before Okou can read these emails.",
         "readConversation": "Read an email conversation",
+        "readDraft": "Read an email draft",
         "readEmail": "Read an email",
         "reviewRequest": "Review this Gmail request",
         "searchEmails": "Search your emails",
-        "sendEmail": "Allow Okou to send this email via Gmail?"
+        "sendEmail": "Allow Okou to send this email via Gmail?",
+        "trashConversation": "Move an email conversation to Trash",
+        "trashEmail": "Move an email to Trash"
       },
-      "grantScope": "Applies to all your accounts and chats in this workspace, including every route with this tool name.",
-      "grantTitle": "Allow {{slug}} to use {{toolName}}?",
+      "grantAnswered": "Request answered",
+      "grantScope": "This covers every action with this name across all your accounts and chats in this workspace.",
+      "grantScopeSummary": "All your accounts and chats",
       "loadFailed": "Could not load this request.",
       "loading": "Loading request…",
       "more": "More options",
       "multi": "Select all that apply",
       "nextQuestion": "Next",
       "no": "No",
-      "notifyApproval": "Send saved approval to chat",
-      "notifyRefusal": "Send saved refusal to chat",
+      "notifyApproval": "Tell Okou I approved",
+      "notifyRefusal": "Tell Okou I declined",
+      "notifyRefusalFailed": "Could not send the saved refusal to chat.",
       "openConversation": "Open conversation",
       "previous": "Back",
       "selectPlaceholder": "Select an option",
@@ -1950,9 +1973,61 @@
       "title": "Forward to"
     },
     "gmailAttachment": {
-      "hint": "Choose a saved file. Review it in chat before sending.",
-      "pick": "Choose file",
-      "title": "Add a Gmail attachment"
+      "approve": "Allow once and continue",
+      "closed": "This request is closed.",
+      "connect": "Connect Gmail for {{email}}. The account stays connected. Only the next run can access these files, for up to 24 hours.",
+      "failed": "Couldn’t confirm submission. Check this chat before trying again.",
+      "review": "Okou will download these files from Gmail and continue in this chat. The private copies are available only to the next run, for up to 24 hours.",
+      "submitted": "Files submitted for one run.",
+      "title": "Read Gmail attachments?",
+      "unavailable": "Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total)."
+    },
+    "gmailTrigger": {
+      "authorize": "Connect and create",
+      "create": "Create trigger",
+      "created": "Gmail trigger created",
+      "followup": "The Gmail trigger is set up. Check that it’s enabled and continue.",
+      "wrongMailbox": "Choose the Gmail account shown here and try again."
+    },
+    "holidayTemplates": {
+      "aurora": {
+        "description": "Turn the mirrors to light every lantern.",
+        "sample": "Make a mirror puzzle for kids. Reveal a different animal as each lantern lights up.",
+        "title": "Aurora mirrors"
+      },
+      "booth": {
+        "description": "Turn four shots into a vintage photo strip.",
+        "sample": "Make a wedding photo booth. Let guests leave a note for the newlyweds and save a photo strip with the wedding date.",
+        "title": "Christmas photo booth"
+      },
+      "cards": "Make a card",
+      "fill": "Use example",
+      "fireworks": {
+        "description": "Launch fireworks with photos and wishes.",
+        "sample": "Make a New Year countdown over the harbor. At midnight, reveal our team photos and wishes in the fireworks.",
+        "title": "Wish fireworks"
+      },
+      "hint": "What would you like to change?",
+      "open": "Open website",
+      "reference": "Create a website based on {{title}} ({{url}}).",
+      "request": "Your request",
+      "title": "Christmas Studio",
+      "together": {
+        "description": "Write in the snow and light the tree with a friend.",
+        "sample": "Make a snowy playground for my sister and me. When we both hold down the button, light up our childhood home.",
+        "title": "Snow together"
+      },
+      "train": {
+        "description": "Print your wish on a ticket to 2027.",
+        "sample": "Make this a birthday train for my best friend. Show a year of photos at each stop and a birthday letter at the end.",
+        "title": "The last train of 2026"
+      },
+      "tree": {
+        "description": "Hang photos on the tree and add a note.",
+        "sample": "Make a family tree with twelve photos, one for each month. Show a short memory when someone taps a photo.",
+        "title": "Starlit tree"
+      },
+      "tryIt": "Try it"
     },
     "homePage": {
       "getStarted": {
@@ -1987,28 +2062,28 @@
           "connector": {
             "confirm": "Browse all connectors",
             "connected": "Connected",
-            "description": "Pick one and {{assistantName}} starts working in it.",
+            "description": "Once connected, {{assistantName}} can work with the permissions you grant.",
             "notConnected": "Not connected",
             "pickerFailed": "Connectors could not be loaded.",
             "pickerLoading": "Loading connectors…",
-            "title": "{{assistantName}} works inside the tools you already use"
+            "title": "Connect your tools to {{assistantName}}"
           },
           "invite": {
             "confirm": "Invite teammates",
             "description": "Invite your teammates to this workspace.",
-            "note": "What you set up once stops being yours alone. Someone who joined this morning can run it this afternoon, without asking you how it works.",
-            "title": "What one person knows, everyone can run"
+            "note": "Teammates can run workflows you share without setting them up again.",
+            "title": "Share workflows with your team"
           },
           "later": "Later",
           "slack": {
             "confirm": "Add to Slack",
             "description": "Add {{assistantName}} to your team's Slack workspace.",
-            "note": "Your teammates stop coming to you first. They ask in the channel, and the work comes back in the thread where everyone can see it.",
-            "title": "Work with {{assistantName}} where your team already talks"
+            "note": "Teammates can ask in a channel and see the reply in the same thread.",
+            "title": "Work with {{assistantName}} in Slack"
           },
           "workflow": {
             "description": "Turn a job you repeat into a workflow the team can run.",
-            "title": "One good run becomes something the team keeps"
+            "title": "Automate a task your team repeats"
           }
         },
         "invite": {
@@ -2063,6 +2138,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Allow and continue",
+      "attachmentsFailed": "Couldn’t load the attachments. Try again or open the message in Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} bounced",
         "bouncedCount_other": "{{count}} bounced",
@@ -2117,11 +2194,22 @@
       "bounceShowLess": "Show less",
       "cc": "cc",
       "closeDetails": "Close email details",
+      "connectedAccountNotice": "{{email}} will stay connected to Okou after you allow access.",
+      "connectForAttachment": "I can’t open “{{filename}}” yet. Can I access Gmail to load it for you?",
+      "connectForAttachments": "I can’t see which files are attached to this email yet. Can I check Gmail for you?",
       "deleted": "This draft was deleted.",
       "deletedEmail": "Deleted email: {{subject}}",
       "details": "Email details",
       "email": "Email",
+      "gmailAttachments": "Open Gmail to check or download attachments.",
+      "gmailRead": "Review access",
+      "gmailReadRequired": "Google needs your approval to show this email.",
       "gmailTimeout": "Gmail took too long to respond.",
+      "gmailTrash": "Move to Trash",
+      "gmailTrashDescription": "Google will ask before moving each Gmail draft to Trash. Other selected drafts will be deleted.",
+      "gmailTrashed": "Moved to Trash",
+      "gmailTrashUnknown": "Check Gmail to see whether this draft moved to Trash. Do not retry.",
+      "loadAttachments": "Load attachments",
       "loadFailed": "Couldn’t load draft",
       "loadingDetails": "Loading email details",
       "manager": {
@@ -2160,6 +2248,7 @@
         "title": "Emails"
       },
       "needReconnect": "Need reconnect",
+      "noAttachments": "No attachments",
       "noMessage": "(No message)",
       "noRecipient": "No recipient",
       "noSubject": "(No subject)",
@@ -2223,6 +2312,11 @@
     "permissions": {
       "actionDescription": "{{action}} {{permissionName}}",
       "allow": "Allow",
+      "allowConversation": "Always allow for this conversation",
+      "allowEmail": "Always allow for this email",
+      "allowFile": "Always allow this file",
+      "allowRecipient": "Always allow for this recipient",
+      "allowTool": "Always allow this tool",
       "alreadyAllowed": "Already allowed",
       "alreadyDenied": "Already denied",
       "checking": "Checking permission status...",
@@ -2237,7 +2331,9 @@
       "expiresInHours_other": "Expires in {{count}} hours",
       "loadFailed": "Couldn't load permission status",
       "memberNotFound": "Workspace member unavailable.",
+      "once": "Just once",
       "otherEndpoints": "other endpoints",
+      "scope": "Permission scope",
       "unknown": "Unknown permission",
       "updated": "Permissions updated",
       "updateFailed": "Couldn't update permissions"
@@ -2342,6 +2438,7 @@
       "keepGoing": "Keep going",
       "keepGoingAt": "Keep going · {{timestamp}}",
       "modelChangedTo": "Model changed to {{model}}",
+      "modelWorkedFor": "{{model}} worked for {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artifact",
       "relatedArtifactCount_other": "{{formattedCount}} artifacts",
       "relatedArtifacts": "Related artifacts",
@@ -2416,10 +2513,10 @@
     },
     "subscriptionReset": {
       "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "This reset request has already been redeemed.",
+      "alreadyRedeemed": "This reset request has already been processed.",
       "confirm_one": "{{count}} reset",
       "confirm_other": "{{count}} resets",
-      "confirmation": "Reset uses one reset credit. Only clicking Reset submits the request.",
+      "confirmation": "Resetting usage costs one reset credit. The request is sent only when you click the button.",
       "confirmUnknown": "— resets",
       "credits_one": "Remaining resets: {{count}}",
       "credits_other": "Remaining resets: {{count}}",
@@ -2429,14 +2526,14 @@
       "loadFailed": "Could not read subscription usage.",
       "loading": "Loading subscription…",
       "noCredit": "No reset credits are available.",
-      "nothingToReset": "There is no exhausted usage window to reset.",
+      "nothingToReset": "You haven’t reached any usage limits yet. There’s nothing to reset.",
       "reconnect": "Reconnect this subscription in Settings > Models.",
       "reset": "Usage reset successfully.",
       "resetting": "Resetting…",
-      "title": "Reset card",
+      "title": "Reset subscription usage",
       "unavailable": "This subscription is unavailable in the current workspace.",
       "unknown": "Unknown",
-      "unsupported": "Manual reset is not supported; usage recovers naturally."
+      "unsupported": "Your allowance recovers automatically. Manual reset is unavailable."
     },
     "taskChips": {
       "colorPlay": "Color Play",
@@ -2462,7 +2559,7 @@
       },
       "visualization": {
         "allCharts": "All charts",
-        "back": "Back to visualization options",
+        "back": "Back to chart options",
         "categories": {
           "all": "All",
           "comparison": "Comparison",
@@ -2543,7 +2640,7 @@
         "chooseCharts": "Choose charts",
         "chooseOne": "Choose one",
         "close": "Close",
-        "description": "Choose only when you have a preference.",
+        "description": "Choose only if you have a preference.",
         "done": "Done",
         "featuredCharts": {
           "bar": "Bar",
@@ -2551,10 +2648,10 @@
           "line": "Line",
           "scatter": "Scatter"
         },
-        "libraryHint": "No chart is selected until you choose it.",
+        "libraryHint": "No charts are selected by default.",
         "libraryResult": "Showing {{visible}} / {{total}} chart types · Preferences, never requirements",
         "messageCharts": "Charts",
-        "methodHint": "Choose at least one · Combine as needed",
+        "methodHint": "Choose one or more",
         "methods": {
           "data-charts": "Data charts",
           "diagrams": "Diagrams",
@@ -2570,11 +2667,11 @@
           "spreadsheet": "Spreadsheet",
           "website": "Website"
         },
-        "panelLabel": "Visualization options",
+        "panelLabel": "Chart options",
         "preferredCharts": "Preferred charts",
-        "recommendedForData": "Matched to your data",
+        "recommendedForData": "Based on your data",
         "recommendedFrom": "Recommended from {{filename}}",
-        "searchCharts": "Search 62 chart types",
+        "searchCharts": "Search charts",
         "selectedCount_one": "{{count}} selected",
         "selectedCount_other": "{{count}} selected",
         "summary": "{{output}} · Methods {{methodCount}} · Charts {{chartCount}}",
@@ -2819,6 +2916,10 @@
       "categoryLabel": "Website purpose",
       "empty": "No matching examples",
       "items": {
+        "beauty-mistgallery": {
+          "prompt": "Create an interactive gallery for my makeup line with themed rooms, shade stories and product details.",
+          "title": "Beauty collection"
+        },
         "beauty-riot": {
           "prompt": "Build a website for an independent fashion label where visitors can explore seasonal collections, discover the brand story and shop limited-edition pieces.",
           "title": "Independent fashion label"
@@ -2839,9 +2940,25 @@
           "prompt": "Build a website for a sparkling beverage brand where customers can explore three flavors, choose a case size and subscribe to recurring deliveries.",
           "title": "Sparkling beverage shop"
         },
+        "consumer-limelight": {
+          "prompt": "Launch my sparkling drinks with a rotating 3D lineup, a flavour guide and ingredient highlights.",
+          "title": "Sparkling drinks"
+        },
+        "creative-driftwall": {
+          "prompt": "Build a website for my photography agency with a flowing image wall, artist profiles and selected commissions.",
+          "title": "Photography agency"
+        },
         "creative-orbit": {
           "prompt": "Build a portfolio website for a creative studio with an interactive globe of projects, detailed case studies and a clear way for clients to start a project.",
           "title": "Creative studio portfolio"
+        },
+        "creative-tearline": {
+          "prompt": "Showcase my design studio with a zoomable project wall, our creative process and service packages.",
+          "title": "Brand design studio"
+        },
+        "creator-posterfield": {
+          "prompt": "Make a home for my interview podcast with draggable episode posters, guest profiles and a player.",
+          "title": "Podcast archive"
         },
         "creator-signature": {
           "prompt": "Build a website for a leadership coach where visitors can discover the coaching philosophy, explore one-on-one programs and book an introductory call.",
@@ -2851,13 +2968,29 @@
           "prompt": "Build a website for an interactive science museum where visitors can explore the exhibits and book timed-entry tickets.",
           "title": "Museum ticket booking"
         },
+        "culture-stillwater": {
+          "prompt": "Build a walkable 3D exhibition for my paintings with artwork notes and an illustrated index.",
+          "title": "Virtual art exhibition"
+        },
+        "culture-understory": {
+          "prompt": "Turn our nonprofit's annual report into a scrollable story with photos, community voices and key figures.",
+          "title": "Community impact report"
+        },
         "dot-matrix": {
           "prompt": "Build a brand studio website that introduces our services and invites potential clients to book a call.",
           "title": "Brand studio consulting"
         },
+        "events-bigtop": {
+          "prompt": "Create a festival site with an interactive stage, artist lineup, daily schedule and ticket options.",
+          "title": "Music festival"
+        },
         "events-cobalt": {
           "prompt": "Build a website for a business conference where attendees can explore speakers, plan their schedule, compare passes and register online.",
           "title": "Conference registration"
+        },
+        "events-frieze": {
+          "prompt": "Design a playful invitation to our team retreat with local illustrations, daily activities and a packing list.",
+          "title": "Team retreat"
         },
         "frame-stack": {
           "prompt": "Create a product site that walks visitors through the key features and leads them to a free trial.",
@@ -2879,6 +3012,10 @@
           "prompt": "Build a website for a boutique dental practice that shares its approach, presents its treatments and practitioners, and takes appointment requests.",
           "title": "Boutique dental practice"
         },
+        "health-nimbus": {
+          "prompt": "Create a site for my dental clinic with a day and night scene, treatment options and consultation requests.",
+          "title": "Dental consultations"
+        },
         "hotel-cumulus": {
           "prompt": "Build a website for a family-run lakeside holiday home where guests can explore the rooms, meet the hosts and book their stay directly.",
           "title": "Holiday home booking"
@@ -2887,9 +3024,17 @@
           "prompt": "Build a website for six host-run design apartments in Ghent where guests can explore the rooms, meet the host and request a direct booking.",
           "title": "Design apartment booking"
         },
+        "professional-casefile": {
+          "prompt": "Introduce our tax law firm with practice areas, attorney profiles and featured insights.",
+          "title": "Tax law firm"
+        },
         "professional-halftone": {
           "prompt": "Build a website for a strategy consultancy where visitors can explore an interactive essay, meet the partners and book an introductory consultation.",
           "title": "Strategy consulting firm"
+        },
+        "professional-tessera": {
+          "prompt": "Present our operations consultancy with an animated office story, a self-assessment and a consultation form.",
+          "title": "Operations consulting"
         },
         "realestate-axon": {
           "prompt": "Build a website for a waterfront apartment development where buyers can explore the building floor by floor, compare available homes and request a viewing.",
@@ -2898,6 +3043,10 @@
         "restaurant-roundel": {
           "prompt": "Build a website for a neighborhood family restaurant where guests can browse daily specials, book a table and order takeout.",
           "title": "Family restaurant booking"
+        },
+        "restaurant-stacker": {
+          "prompt": "Build a site for my bagel bar with a 3D sandwich assembly, signature flavours, opening hours and pickup details.",
+          "title": "Bagel bar"
         },
         "saas-glassline": {
           "prompt": "Build a website for an AI meeting assistant for small teams that shows how it records, transcribes and summarizes meetings, and invites visitors to start a trial or book a demo.",
@@ -3001,8 +3150,9 @@
       "addAccount": "Add account",
       "connected": "Connected",
       "disconnectAccount": "Disconnect account",
-      "disconnectDescription": "This disconnects the account from Okou. Threads using it will return to default inheritance. The provider account will not be deleted.",
-      "disconnectDescriptionWithCount": "This disconnects the account from Okou. {{value}} threads will return to default inheritance. The provider account will not be deleted.",
+      "disconnectDescription": "Disconnecting this account from Okou won’t delete it. Chats using it will switch to the default account if one is available.",
+      "disconnectDescriptionWithCount_one": "Disconnecting this account from Okou won’t delete it. {{count}} chat will switch to the default account if one is available.",
+      "disconnectDescriptionWithCount_other": "Disconnecting this account from Okou won’t delete it. {{count}} chats will switch to the default account if one is available.",
       "disconnectTitle": "Disconnect {{account}}?",
       "fallbackByMethod": {
         "api": "API key",
@@ -3055,7 +3205,7 @@
       "uninstalling": "Uninstalling..."
     },
     "authorizationWindow": {
-      "description": "You're verified. {{connector}} opens in a new window. Sign in and approve access to finish.",
+      "description": "{{connector}} opens in a new window. Sign in and approve access to finish.",
       "open": "Open {{connector}}",
       "titleConnect": "Continue connecting {{connector}}",
       "titleReconnect": "Continue reconnecting {{connector}}"
@@ -3721,11 +3871,7 @@
         "uninstallTitle": "Uninstall {{provider}} bot?"
       },
       "lark": {
-        "guideReference": "The screenshots use the Feishu console as a reference. Follow these steps in the Lark Developer Console.",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Allow pop-ups to connect your Lark account."
-        }
+        "guideReference": "The screenshots use the Feishu console as a reference. Follow these steps in the Lark Developer Console."
       },
       "telegram": {
         "loadError": "Couldn't load Telegram settings.",
@@ -4648,6 +4794,17 @@
         "title": "Choose a format (optional)",
         "tooLong": "Shorten your task to choose another format."
       },
+      "passkey": {
+        "added": "Passkey added",
+        "addedCopy": "You can use it next time you’re asked to verify your identity.",
+        "copy": "Your admin requires you to verify your identity before sensitive actions like granting access. With a passkey, you can use Face ID, your fingerprint, or your device PIN.",
+        "error": "We couldn’t set up your passkey. Try again or choose Maybe later.",
+        "later": "Maybe later",
+        "mobileCopy": "Your admin requires verification for sensitive actions. A passkey lets you use Face ID, your fingerprint, or your PIN.",
+        "privacy": "Your biometric data stays on your device.",
+        "setup": "Set up a passkey",
+        "title": "Verify with a passkey"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} characters (including output instructions)",
         "connectorsDescription": "Connect your apps to help Okou understand your work.",
@@ -4723,7 +4880,7 @@
       },
       "sources": {
         "copy": "Connect one tool for a first task based on your work, or skip and connect it later.",
-        "permissions": "Okou uses a small sample to suggest your first task. You choose what Okou can access and for how long.",
+        "permissions": "Okou uses a small sample to suggest your first task. If suggestions are on, Okou can use the same sample for one card in For you. You choose what Okou can access and for how long.",
         "securityLink": "How Okou protects your data",
         "skipDialog": {
           "connect": "Connect a tool",
@@ -5171,7 +5328,6 @@
     "resourceUnavailable": "This configuration is unavailable or you no longer have access."
   },
   "remoteDesktop": {
-    "automatic": "Automatic",
     "browserRelay": "Browser home relay",
     "clipCopy": "Copy from remote",
     "clipDisconnected": "Clipboard disconnected",
@@ -5211,7 +5367,7 @@
     "resolutionFailed": "Couldn’t connect at the selected resolution.",
     "resolutionHint": "Changing this limit reconnects the desktop.",
     "retry": "Reconnect",
-    "retryAutomatic": "Reconnect with automatic resolution",
+    "retry1080p": "Reconnect at 1080p",
     "sent": "Sent",
     "stats": "Connection stats",
     "title": "Desktop",
@@ -5232,6 +5388,7 @@
     "agentAccess": "Agent permissions",
     "allowDuration": "Allow for {{duration}}",
     "alwaysAllowed": "Always allowed",
+    "androidPhone": "Android phone",
     "applyProfiles": "Apply selection",
     "approval": "Remote device access",
     "approvalReason": "Reason for access",
@@ -5400,10 +5557,12 @@
         "lowUsage": "Subscription usage: less than 20% remaining",
         "modelWeeklyLimit": "{{model}} weekly limit",
         "resetTimeUnavailable": "Reset time unavailable",
+        "updated": "Updated at {{date}}",
         "usage": "{{provider}} usage",
         "usageRemaining": "{{provider}} {{window}} remaining",
         "usageUnavailable": "Usage unavailable",
-        "weeklyLimit": "Weekly limit"
+        "weeklyLimit": "Weekly limit",
+        "weeklyUsageUnavailable": "Weekly usage unavailable"
       },
       "switchAccount": "Switch account",
       "userFallback": "User"
@@ -5609,6 +5768,12 @@
         "codexGroup": "Your ChatGPT plan",
         "codexPlans": "Plus, Pro or Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "Account",
+          "plan": "Plan",
+          "remaining": "Remaining",
+          "resets": "Resets"
+        },
         "connect": "Connect",
         "connectAccount": "Connect account",
         "creditsBalance": "{{value}} {{provider}} credits",
@@ -5705,8 +5870,14 @@
       "description": "These tools use built-in credits, and Okou uses them automatically as it works on your tasks. Turn a tool off and Okou won't use it.",
       "disabledForCreation": "{{tool}} is off for you",
       "imageModel": {
+        "flux": "Product photos and detailed textures",
+        "gptImage": "Complex layouts and detailed prompts",
         "label": "Model",
-        "saveError": "Your image model was not saved."
+        "nanoBanana": "Reference photos and targeted edits",
+        "qwen": "Chinese text, posters and graphics",
+        "recraft": "Editable SVG icons and illustrations",
+        "saveError": "Your image model was not saved.",
+        "seedream": "Lifelike portraits and natural lighting"
       },
       "loadError": "Your tool settings could not be loaded.",
       "loading": "Loading your tool settings…",
@@ -6074,6 +6245,9 @@
         "invitationSent": "Invitation sent to {{email}}",
         "invitationUnavailable": "This invitation is no longer available.",
         "left": "You have left the workspace",
+        "logoDecodeFailed": "Could not read the image. Check if the file is damaged.",
+        "logoRejected": "Image upload failed. Choose another image and try again.",
+        "logoUnsupportedType": "Unsupported image format. Use PNG, JPEG, GIF, or WebP.",
         "memberRemoved": "Removed {{email}}",
         "membershipRequestAccepted": "Membership request accepted",
         "membershipRequestRejected": "Membership request rejected",
@@ -6512,8 +6686,11 @@
         "addMessageTitle": "Add Gmail automation",
         "allInboundMessages": "all inbound messages",
         "anyMessageRule": "When any Gmail message arrives",
+        "authorize": "Allow and continue",
         "conditionField": "Condition {{number}} field",
         "conditionOperator": "Condition {{number}} operator",
+        "confirmMailbox": "Enable for this inbox",
+        "connect": "I need access to Gmail to watch for matching messages. This account will stay connected to Okou.",
         "editLabel": "Edit label",
         "editMatch": "Edit match",
         "enterValue": "Enter a value",
@@ -6531,6 +6708,7 @@
         "labelNotFound": "Label not found in the connected Gmail account. Check the label name and connected account.",
         "labelPlaceholder": "Support",
         "labelSummary": "Label {{label}}",
+        "mailbox": "Which inbox should I watch?",
         "messageMatchesRule": "When Gmail message matches {{summary}}",
         "newMessageDescription": "Run this workflow from matching email.",
         "newMessageTitle": "Gmail new message",
@@ -6540,6 +6718,7 @@
           "doesNotContain": "Does not contain",
           "is": "Is"
         },
+        "reconnect": "Please reconnect this Gmail account so I can watch for matching messages.",
         "removeCondition": "Remove condition {{number}}",
         "saveLabel": "Save label",
         "saveMatch": "Save match",
@@ -6550,6 +6729,7 @@
           "doesNotContainAny": "{{field}} does not contain any of {{value}}",
           "threadId": "Thread ID is {{value}}"
         },
+        "unavailable": "I can’t access this inbox right now. Check your Gmail connection and try again.",
         "updateLabelAria": "Update Gmail label automation",
         "updateMessageAria": "Update Gmail new message automation"
       },
@@ -6650,11 +6830,21 @@
         "frequencyScheduleTitle": "Scheduled time",
         "hour": "Hour",
         "last": "Last",
+        "lastTrigger": "Last trigger",
         "minute": "Minute",
         "next": "Next",
         "noRunsYet": "No runs yet",
         "noUpcomingRun": "No upcoming run",
         "onceOn": "Once on {{date}} at {{time}}",
+        "outcome": {
+          "cancelled": "Cancelled",
+          "completed": "Completed",
+          "failed": "Run failed",
+          "insufficientCredits": "Skipped due to insufficient credits",
+          "queued": "Queued",
+          "rejected": "Did not start",
+          "running": "Running"
+        },
         "repeatEvery": "Every {{interval}}",
         "repeats": "Repeats",
         "runAt": "Run at",

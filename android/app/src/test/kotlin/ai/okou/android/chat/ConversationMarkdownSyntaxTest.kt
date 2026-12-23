@@ -1,8 +1,14 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.node
+import ai.okou.android.tag
+import ai.okou.android.text
+import ai.okou.android.waitExists
+import ai.okou.android.waitTag
 import android.util.AndroidRuntimeException
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Box
@@ -28,8 +34,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -53,8 +57,8 @@ import org.robolectric.annotation.Implements
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
-class ConversationMarkdownSyntaxTest {
-    @get:Rule val compose = createComposeRule()
+internal class ConversationMarkdownSyntaxTest : ComposeRuleFixture {
+    @get:Rule override val compose = createComposeRule()
 
     @Test
     fun doubleTildeStrikethroughRendersLineThroughWhileSingleTildeStaysLiteral() {
@@ -65,19 +69,18 @@ class ConversationMarkdownSyntaxTest {
 
         renderMarkdown(source, "strike-basic")
 
-        val firstText = compose.onNodeWithText("Keep old price", substring = true).annotatedText()
+        val firstText = text("Keep old price", substring = true).annotatedText()
         assertSpan(firstText, "old price") { it.textDecoration.hasStrike() }
         assertSpan(firstText, "bold strike") { it.textDecoration.hasStrike() }
         assertSpan(firstText, "bold strike") { it.fontWeight == FontWeight.SemiBold }
         assertSpan(firstText, "italic strike") { it.textDecoration.hasStrike() }
         assertSpan(firstText, "italic strike") { it.fontStyle == FontStyle.Italic }
 
-        val literalText =
-            compose.onNodeWithText("Range ~100 to ~200", substring = true).annotatedText()
+        val literalText = text("Range ~100 to ~200", substring = true).annotatedText()
         assertEquals("Range ~100 to ~200 stays plain with ~~~.", literalText.text)
         assertTrue(literalText.spanStyles.none { it.item.textDecoration.hasStrike() })
 
-        val cellText = compose.onNodeWithText("$20 $15").annotatedText()
+        val cellText = text("$20 $15").annotatedText()
         assertSpan(cellText, "$20") { it.textDecoration.hasStrike() }
     }
 
@@ -91,14 +94,12 @@ class ConversationMarkdownSyntaxTest {
 
         renderMarkdown(source, "strike-links", links = recordingLinks(opened))
 
-        val firstParagraph =
-            compose.onNodeWithText("Old docs and keep old text.", substring = true).annotatedText()
+        val firstParagraph = text("Old docs and keep old text.", substring = true).annotatedText()
         assertLinkStrike(firstParagraph, "Old docs", struck = true)
         assertLinkStrike(firstParagraph, "keep old text", struck = false)
         assertSpan(firstParagraph, "old") { it.textDecoration.hasStrike() }
 
-        val secondParagraph =
-            compose.onNodeWithText("https://example.com/bare", substring = true).annotatedText()
+        val secondParagraph = text("https://example.com/bare", substring = true).annotatedText()
         assertEquals(
             "https://example.com/bare and https://example.com/~user and https://example.com/~kept.",
             secondParagraph.text,
@@ -108,13 +109,11 @@ class ConversationMarkdownSyntaxTest {
         assertLinkStrike(secondParagraph, "https://example.com/~user", struck = true)
 
         val singleTildeParagraph =
-            compose
-                .onNodeWithText("Literal ~https://example.com/single~ stays plain.")
-                .annotatedText()
+            text("Literal ~https://example.com/single~ stays plain.").annotatedText()
         assertTrue(
             singleTildeParagraph.getLinkAnnotations(0, singleTildeParagraph.length).isEmpty(),
         )
-        compose.onNodeWithText("https://example.com/bare", substring = true).performFirstLinkClick()
+        text("https://example.com/bare", substring = true).performFirstLinkClick()
         assertEquals(1, opened.size)
     }
 
@@ -128,10 +127,10 @@ class ConversationMarkdownSyntaxTest {
             requireUrlTerminator = true,
         )
 
-        val closed = compose.onNodeWithText("https://example.com/done").annotatedText()
+        val closed = text("https://example.com/done").annotatedText()
         assertEquals(1, closed.getLinkAnnotations(0, closed.length).size)
 
-        val pending = compose.onNodeWithText("~~https://example.com/pending").annotatedText()
+        val pending = text("~~https://example.com/pending").annotatedText()
         assertTrue(pending.getLinkAnnotations(0, pending.length).isEmpty())
     }
 
@@ -158,7 +157,7 @@ class ConversationMarkdownSyntaxTest {
                 "First ordered task",
                 "Second ordered task",
             )) {
-            compose.onNodeWithText(label).assertIsDisplayed()
+            text(label).assertIsDisplayed()
         }
         // Unordered task items replace the bullet with the checkbox icon.
         compose.onAllNodes(hasText("•")).assertCountEquals(0)
@@ -196,25 +195,25 @@ class ConversationMarkdownSyntaxTest {
         renderMarkdown(source, "cjk-positive")
 
         for ((_, expectedText, expectedBold) in cases) {
-            val rendered = compose.onNodeWithText(expectedText).annotatedText()
+            val rendered = text(expectedText).annotatedText()
             assertEquals(expectedText, rendered.text)
             assertSpan(rendered, expectedBold) { it.fontWeight == FontWeight.SemiBold }
         }
-        assertSpan(compose.onNodeWithText("甲「一和二」乙").annotatedText(), "二」") {
+        assertSpan(text("甲「一和二」乙").annotatedText(), "二」") {
             it.fontWeight == FontWeight.SemiBold
         }
-        assertSpan(compose.onNodeWithText("开(复核)关").annotatedText(), "(复核)") {
+        assertSpan(text("开(复核)关").annotatedText(), "(复核)") {
             it.fontStyle == FontStyle.Italic
         }
-        val boldItalic = compose.onNodeWithText("前「紧急」后").annotatedText()
+        val boldItalic = text("前「紧急」后").annotatedText()
         assertSpan(boldItalic, "「紧急」") { it.fontWeight == FontWeight.SemiBold }
         assertSpan(boldItalic, "「紧急」") { it.fontStyle == FontStyle.Italic }
 
-        val nested = compose.onNodeWithText("前（外层 内层）乙").annotatedText()
+        val nested = text("前（外层 内层）乙").annotatedText()
         assertSpan(nested, "（外层 内层）") { it.fontWeight == FontWeight.SemiBold }
         assertSpan(nested, "内层") { it.fontStyle == FontStyle.Italic }
 
-        assertSpan(compose.onNodeWithText("前「旧价」后").annotatedText(), "「旧价」") {
+        assertSpan(text("前「旧价」后").annotatedText(), "「旧价」") {
             it.textDecoration.hasStrike()
         }
     }
@@ -233,30 +232,30 @@ class ConversationMarkdownSyntaxTest {
 
         renderMarkdown(source, "cjk-negative", links = recordingLinks(opened))
 
-        val mixed = compose.onNodeWithText("内联 **样例** 及 *字面* 与 file*.csv 和 a*(b)*c").annotatedText()
+        val mixed = text("内联 **样例** 及 *字面* 与 file*.csv 和 a*(b)*c").annotatedText()
         assertSpan(mixed, "**样例**") { it.fontFamily == OkouMonoFontFamily }
         assertTrue(mixed.spanStyles.none { it.item.fontWeight == FontWeight.SemiBold })
         assertTrue(mixed.spanStyles.none { it.item.fontStyle == FontStyle.Italic })
 
-        val urls = compose.onNodeWithText("链接 和 https://example.org/c*d").annotatedText()
+        val urls = text("链接 和 https://example.org/c*d").annotatedText()
         assertEquals(2, urls.getLinkAnnotations(0, urls.length).size)
 
-        val boldUrl = compose.onNodeWithText("https://example.org/bold-url（见下）").annotatedText()
+        val boldUrl = text("https://example.org/bold-url（见下）").annotatedText()
         assertEquals(1, boldUrl.getLinkAnnotations(0, boldUrl.length).size)
         assertSpan(boldUrl, "https://example.org/bold-url") { it.fontWeight == FontWeight.SemiBold }
 
-        val cjkBareUrl = compose.onNodeWithText("前「见 https://example.org/in-cjk」后").annotatedText()
+        val cjkBareUrl = text("前「见 https://example.org/in-cjk」后").annotatedText()
         assertEquals(1, cjkBareUrl.getLinkAnnotations(0, cjkBareUrl.length).size)
         assertSpan(cjkBareUrl, "「见 ") { it.fontWeight == FontWeight.SemiBold }
         assertSpan(cjkBareUrl, "https://example.org/in-cjk") {
             it.fontWeight == FontWeight.SemiBold
         }
 
-        val partial = compose.onNodeWithText("开始**（预算草稿）*").annotatedText()
+        val partial = text("开始**（预算草稿）*").annotatedText()
         assertTrue(partial.spanStyles.none { it.item.fontWeight == FontWeight.SemiBold })
         assertTrue(partial.spanStyles.none { it.item.fontStyle == FontStyle.Italic })
 
-        assertSpan(compose.onNodeWithText("开始（预算草稿）*）后文").annotatedText(), "（预算草稿）*）") {
+        assertSpan(text("开始（预算草稿）*）后文").annotatedText(), "（预算草稿）*）") {
             it.fontWeight == FontWeight.SemiBold
         }
     }
@@ -265,7 +264,7 @@ class ConversationMarkdownSyntaxTest {
     fun htmlPreviewWaitsForItsClosingFenceAndRespectsTheWorkspaceSwitch() {
         val opening = "```html-preview\n<p>Sales</p>"
         val complete = "$opening\n```\n\nMore details"
-        val text = mutableStateOf(opening)
+        val markdown = mutableStateOf(opening)
         val enabled = mutableStateOf(true)
         val streaming = mutableStateOf(true)
         val viewport = ConversationHtmlViewport(LazyListState()) { CompletableDeferred(true) }
@@ -274,7 +273,7 @@ class ConversationMarkdownSyntaxTest {
                 CompositionLocalProvider(LocalHtmlViewport provides viewport) {
                     Box(Modifier.layoutBounds(viewport.bounds)) {
                         HistoryMarkdown(
-                            source = text.value,
+                            source = markdown.value,
                             style = MaterialTheme.typography.bodyLarge,
                             artifacts = null,
                             messageId = "reply",
@@ -294,27 +293,27 @@ class ConversationMarkdownSyntaxTest {
         val preview = "conversation_html_preview"
         val placeholder = "conversation_html_placeholder"
         val code = "conversation_code_card"
-        compose.onNodeWithTag(placeholder).assertIsDisplayed()
-        compose.onNodeWithTag(preview).assertDoesNotExist()
-        compose.onNodeWithTag(code).assertDoesNotExist()
-        compose.runOnIdle { text.value = complete }
-        compose.waitUntilExactlyOneExists(hasTestTag(preview), 5_000)
-        compose.onNodeWithText("More details").assertIsDisplayed()
+        tag(placeholder).assertIsDisplayed()
+        tag(preview).assertDoesNotExist()
+        tag(code).assertDoesNotExist()
+        compose.runOnIdle { markdown.value = complete }
+        waitTag(preview, 5_000)
+        text("More details").assertIsDisplayed()
         compose.runOnIdle { enabled.value = false }
-        compose.waitUntilExactlyOneExists(hasTestTag(code), 5_000)
-        compose.onNodeWithTag(preview).assertDoesNotExist()
+        waitTag(code, 5_000)
+        tag(preview).assertDoesNotExist()
         compose.runOnIdle {
             enabled.value = true
-            text.value = opening
+            markdown.value = opening
         }
-        compose.waitUntilExactlyOneExists(hasTestTag(placeholder), 5_000)
+        waitTag(placeholder, 5_000)
         compose.runOnIdle { streaming.value = false }
-        compose.waitUntilExactlyOneExists(hasTestTag(code), 5_000)
-        compose.onNodeWithTag(placeholder).assertDoesNotExist()
-        compose.runOnIdle { text.value = complete.replace("html-preview", "html") }
-        compose.waitUntilExactlyOneExists(hasText("More details"), 5_000)
-        compose.onNodeWithTag(code).assertIsDisplayed()
-        compose.onNodeWithTag(preview).assertDoesNotExist()
+        waitTag(code, 5_000)
+        tag(placeholder).assertDoesNotExist()
+        compose.runOnIdle { markdown.value = complete.replace("html-preview", "html") }
+        waitExists(hasText("More details"), 5_000)
+        tag(code).assertIsDisplayed()
+        tag(preview).assertDoesNotExist()
     }
 
     @Test
@@ -322,10 +321,10 @@ class ConversationMarkdownSyntaxTest {
         val source = "前**「说明」**后\n\n```kotlin\nval x = 1 * 2\n```"
         renderMarkdown(source, "cjk-code", code = dummyCodeBody("cjk-code"))
 
-        assertSpan(compose.onNodeWithText("前「说明」后").annotatedText(), "「说明」") {
+        assertSpan(text("前「说明」后").annotatedText(), "「说明」") {
             it.fontWeight == FontWeight.SemiBold
         }
-        compose.onNodeWithTag("conversation_code_card").assertIsDisplayed()
+        tag("conversation_code_card").assertIsDisplayed()
 
         val copied = conversationMarkdownForCopy(source, imageLabel = "Image")
         assertTrue(copied.startsWith("前「说明」后"))
@@ -345,10 +344,10 @@ class ConversationMarkdownSyntaxTest {
 
         compose.onAllNodes(hasTestTag("conversation_markdown_quote")).assertCountEquals(2)
         compose.onAllNodes(hasText("│", substring = true)).assertCountEquals(0)
-        compose.onNodeWithText("Quoted heading").assertIsDisplayed()
-        compose.onNodeWithText("First paragraph wrapping", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Quoted task").assertIsDisplayed()
-        compose.onNodeWithText("Nested quote paragraph").assertIsDisplayed()
+        text("Quoted heading").assertIsDisplayed()
+        text("First paragraph wrapping", substring = true).assertIsDisplayed()
+        text("Quoted task").assertIsDisplayed()
+        text("Nested quote paragraph").assertIsDisplayed()
 
         val copied = conversationMarkdownForCopy(source, imageLabel = "Image")
         assertTrue(copied.contains("│ "))
@@ -396,14 +395,10 @@ class ConversationMarkdownSyntaxTest {
             }
         }
 
-        compose.onNodeWithTag("conversation_find_hit").assertIsDisplayed()
-        compose
-            .onNodeWithTag("conversation_markdown_quote", useUnmergedTree = true)
-            .assertIsDisplayed()
-        compose.onNodeWithText("RTL highlighted quote", useUnmergedTree = true).assertIsDisplayed()
-        compose
-            .onNode(hasContentDescription("Completed"), useUnmergedTree = true)
-            .assertIsDisplayed()
+        tag("conversation_find_hit").assertIsDisplayed()
+        tag("conversation_markdown_quote", useUnmergedTree = true).assertIsDisplayed()
+        text("RTL highlighted quote", useUnmergedTree = true).assertIsDisplayed()
+        node(hasContentDescription("Completed"), useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -414,7 +409,7 @@ class ConversationMarkdownSyntaxTest {
         compose.onAllNodes(hasTestTag("conversation_markdown_divider")).assertCountEquals(2)
         compose.onAllNodes(hasText("────────", substring = true)).assertCountEquals(0)
         for (label in listOf("Above", "Middle", "Below")) {
-            compose.onNodeWithText(label).assertIsDisplayed()
+            text(label).assertIsDisplayed()
         }
 
         val copied = conversationMarkdownForCopy(source, imageLabel = "Image")
@@ -455,11 +450,11 @@ class ConversationMarkdownSyntaxTest {
             }
         }
         fun assertSourceOnly() {
-            compose.onNodeWithText("<p>Sales</p>", substring = true).assertIsDisplayed()
-            compose.onNodeWithTag("conversation_html_placeholder").assertDoesNotExist()
-            compose.onNodeWithTag("conversation_html_preview").assertDoesNotExist()
+            text("<p>Sales</p>", substring = true).assertIsDisplayed()
+            tag("conversation_html_placeholder").assertDoesNotExist()
+            tag("conversation_html_preview").assertDoesNotExist()
         }
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_code_card"), 5_000)
+        waitTag("conversation_code_card", 5_000)
         assertSourceOnly()
         // Withdraw the viewport while the previous enabled Markdown layout is still on screen.
         compose.runOnIdle { enabled.value = false }

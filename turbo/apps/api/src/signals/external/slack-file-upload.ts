@@ -17,7 +17,7 @@ export async function uploadSlackFileBytes(
   }
   const response = await fetch(url, {
     method: "POST",
-    body: new Uint8Array(bytes),
+    body: bytes,
     signal,
   });
   if (!response.ok) {

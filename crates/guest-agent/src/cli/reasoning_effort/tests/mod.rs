@@ -1,14 +1,11 @@
 use super::*;
 
 #[test]
-fn rejects_efforts_outside_the_harness_vocabulary() {
+fn rejects_blank_efforts_and_claude_options() {
     for (framework, effort) in [
-        (Framework::Codex, "extra"),
-        (Framework::Codex, "ultracode"),
         (Framework::Codex, ""),
-        (Framework::ClaudeCode, "xhigh"),
-        (Framework::ClaudeCode, "ultra"),
-        (Framework::ClaudeCode, ""),
+        (Framework::ClaudeCode, "--help"),
+        (Framework::Antigravity, " "),
     ] {
         let env = HashMap::from([("OKOU_REASONING_EFFORT".to_string(), effort.to_string())]);
         assert!(resolve(framework, &env).is_err(), "{framework:?}: {effort}");
@@ -16,38 +13,13 @@ fn rejects_efforts_outside_the_harness_vocabulary() {
 }
 
 #[test]
-fn accepts_harness_efforts_for_any_catalog_model() {
-    for (framework, model_key, model, effort, expected) in [
-        (
-            Framework::ClaudeCode,
-            "ANTHROPIC_MODEL",
-            "claude-haiku-5-5",
-            "medium",
-            "medium",
-        ),
-        (
-            Framework::ClaudeCode,
-            "ANTHROPIC_MODEL",
-            "claude-haiku-5-5",
-            "extra",
-            "xhigh",
-        ),
-        (
-            Framework::Codex,
-            "OPENAI_MODEL",
-            "openai/gpt-7",
-            "ultra",
-            "ultra",
-        ),
-    ] {
-        let env = HashMap::from([
-            (model_key.to_string(), model.to_string()),
-            ("OKOU_REASONING_EFFORT".to_string(), effort.to_string()),
-        ]);
-        assert_eq!(
-            resolve(framework, &env).ok().flatten(),
-            Some(expected),
-            "{model}: {effort}"
-        );
-    }
+fn translates_extra_only_for_claude_code() {
+    let env = HashMap::from([("OKOU_REASONING_EFFORT".to_string(), "extra".to_string())]);
+    assert_eq!(resolve(Framework::ClaudeCode, &env).unwrap(), Some("xhigh"));
+    assert_eq!(resolve(Framework::Codex, &env).unwrap(), Some("extra"));
+    assert_eq!(
+        resolve(Framework::Antigravity, &env).unwrap(),
+        Some("extra")
+    );
+    assert_eq!(resolve(Framework::Pi, &env).unwrap(), None);
 }

@@ -21,8 +21,10 @@ import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.chat.AssistantRecoveryService
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatComposerService
+import ai.okou.android.chat.ChatHistoryWarmingService
 import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ConfirmedProject
+import ai.okou.android.chat.ConversationHistoryService
 import ai.okou.android.chat.HistoryBatch
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
@@ -50,8 +52,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
+/** A single external backend for fixtures that simulate a whole workspace. */
+interface TestChatBackend : ChatListService, ConversationHistoryService, ChatHistoryWarmingService
+
 /** Empty external workspace data for shell/preferences tests. */
-open class TestChatService : ChatListService {
+open class TestChatService : TestChatBackend {
     override suspend fun historyCatchUp(cursors: Map<String, HistoryCursor>) =
         HistoryBatch(cursors.mapValues { emptyList() }, emptyList())
 
@@ -141,8 +146,6 @@ open class TestChatService : ChatListService {
     override suspend fun chatEvents(since: Long?) = ChatEvents(emptyList(), false)
 
     override suspend fun indicators() = Indicators(emptyMap(), emptyMap())
-
-    override suspend fun draftThreadIds() = emptyList<String>()
 
     override suspend fun projectSnapshot() =
         Json.decodeFromString<ProjectSnapshot>(

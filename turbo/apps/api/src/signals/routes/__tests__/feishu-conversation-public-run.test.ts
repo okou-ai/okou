@@ -6,7 +6,6 @@ import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createBddApi } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -40,7 +39,6 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
     expect(
       JSON.stringify(inbox.installation.replies(incoming.messageId)),
     ).toContain("/?settings=billing");
@@ -79,13 +77,13 @@ async function chatAndReply(platform: FeishuPlatform) {
     `"kind":"${platform}"`,
   );
   expect(
-    (await inbox.listed()).map(({ id }) => {
+    inbox.listed().map(({ id }) => {
       return id;
     }),
   ).toStrictEqual([execution.runId]);
-  await expect(
-    inbox.listed(platform === "feishu" ? "lark" : "feishu"),
-  ).resolves.toStrictEqual([]);
+  expect(inbox.listed(platform === "feishu" ? "lark" : "feishu")).toStrictEqual(
+    [],
+  );
   expect(inbox.installation.reactionCount(incoming.messageId)).toBe(1);
   const answer = "The approval checklist is ready to review.";
   await inbox.finish(execution, answer);
@@ -153,7 +151,7 @@ async function mentionWithHistory(platform: FeishuPlatform) {
   await incoming.deliver();
   expect(execution.prompt.endsWith("@Nova")).toBeTruthy();
   expect(
-    (await inbox.listed()).map(({ id }) => {
+    inbox.listed().map(({ id }) => {
       return id;
     }),
   ).toStrictEqual([execution.runId]);

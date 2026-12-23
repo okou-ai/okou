@@ -638,8 +638,8 @@ const EVENT_SOURCE_POLICY = {
 } as const;
 const SCHEDULE_POLICY = {
   recordLastRunId: true,
-  // The poller records the fire time during its optimistic schedule claim.
-  // Queue launch must not replace it with a later drain time.
+  // Loop and one-time schedules retain the poller's fire time. Ordinary
+  // calendar schedules record their actual start when the queue drains.
   recordLastRunAt: false,
 } as const;
 const MANUAL_POLICY = {

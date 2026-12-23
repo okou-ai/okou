@@ -6,9 +6,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,31 +17,6 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class CoreUiSavedStateTest {
     @get:Rule val compose = createComposeRule()
-
-    @Test
-    fun settingsFlagAndChoiceFocusSurviveStateRestoration() {
-        val restoration = StateRestorationTester(compose)
-        lateinit var flag: MutableState<Boolean>
-        lateinit var choiceFocus: MutableState<String?>
-        restoration.setContent {
-            flag = rememberSettingsFlag()
-            choiceFocus = rememberSettingsChoiceFocus()
-        }
-
-        compose.runOnIdle {
-            assertFalse(flag.value)
-            assertNull(choiceFocus.value)
-            flag.value = true
-            choiceFocus.value = "model-a"
-        }
-
-        restoration.emulateSavedInstanceStateRestore()
-
-        compose.runOnIdle {
-            assertTrue(flag.value)
-            assertEquals("model-a", choiceFocus.value)
-        }
-    }
 
     @Test
     fun directoryOpeningRowSurvivesStateRestoration() {

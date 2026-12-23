@@ -414,9 +414,7 @@ const collectStep$ = command(
         });
         continue;
       }
-      const head = await get(
-        s3ObjectHead(bucket, sourceKey, undefined, signal),
-      );
+      const head = await get(s3ObjectHead(bucket, sourceKey, signal));
       signal.throwIfAborted();
       if (
         head.kind !== "found" ||
@@ -581,9 +579,7 @@ const stageStagedExportEntry$ = command(
       putS3Object(args.bucket, sourceKey, args.bytes, args.contentType, signal),
     );
     signal.throwIfAborted();
-    const head = await get(
-      s3ObjectHead(args.bucket, sourceKey, undefined, signal),
-    );
+    const head = await get(s3ObjectHead(args.bucket, sourceKey, signal));
     signal.throwIfAborted();
     if (head.kind !== "found" || !head.etag) {
       throw new Error(args.missingError);
@@ -1006,9 +1002,7 @@ const publishStep$ = command(
   async ({ get, set }, runtime: Runtime, signal: AbortSignal) => {
     const db = set(writeDb$);
     const { bucket, job, state } = runtime;
-    const head = await get(
-      s3ObjectHead(bucket, state.resultKey, undefined, signal),
-    );
+    const head = await get(s3ObjectHead(bucket, state.resultKey, signal));
     signal.throwIfAborted();
     if (head.kind === "missing") {
       const parts = await db
@@ -1326,7 +1320,7 @@ const finishUserExportAttempt$ = command(
   },
 );
 
-/** Cron is the durable wakeup; request waitUntil only reduces initial latency. */
+/** Cron scans the durable export queue. */
 export const executeDurableUserExportWork$ = command(
   async (
     { set },

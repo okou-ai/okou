@@ -1,5 +1,6 @@
 import { command, computed, state, type Computed } from "ccstate";
 import { isStaffOrg } from "@okouai/core/staff-org";
+import { SESSION_TOKEN_EXPIRED_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 
 import { providerUnavailable, resourceUnavailable } from "../../lib/error";
 import { logger } from "../../lib/log";
@@ -13,8 +14,7 @@ import {
   verifyClerkOAuthAccessToken,
   type ClerkOAuthIdentity,
 } from "../external/clerk";
-import { settle } from "../utils";
-import { waitUntil } from "../context/wait-until";
+import { bestEffort, joinAll, settle } from "../utils";
 import {
   isPatToken,
   isSandboxToken,
@@ -22,7 +22,7 @@ import {
   verifySandboxToken,
   verifyOkouToken,
 } from "./tokens";
-import { clerkSessionAuth$ } from "./clerk-session";
+import { clerkSessionAuth$, clerkSessionTokenExpired$ } from "./clerk-session";
 import { mcpServerConfig } from "../../lib/mcp-server-config";
 import type { Capability } from "@okouai/api-contracts/contracts/capabilities";
 import { AgentAuthContext, AuthContext, CliAuth } from "../../types/auth";
@@ -47,7 +47,9 @@ export interface AuthOptions {
   readonly debugMcpOAuth?: true;
   /** Accept an organization OAuth grant only for this operation's scope. */
   readonly oauthScope?: string | readonly string[];
-  readonly requiredCapability?: Capability;
+  /** Opt into verified OKOU_TOKEN access, optionally requiring a conditional grant. */
+  readonly agentAccess?: true | Capability;
+  /** Admit both Run and sandbox credentials, subject to the route's credential type filter. */
   readonly acceptAnySandboxCapability?: boolean;
   readonly requireOrganization?: boolean;
   readonly missingOrganizationStatus?: 400 | 401;
@@ -159,14 +161,19 @@ const cliAuth$ = command(
       return null;
     }
 
-    waitUntil(set(updateCliTokenLastUsedAt$, cliAuth.tokenId, signal));
-
-    const membership = await set(
-      getMemberRoleAndUpdateCache$,
-      resolved.orgId,
-      resolved.userId,
-      signal,
-    );
+    const [membership] = await joinAll([
+      set(
+        getMemberRoleAndUpdateCache$,
+        resolved.orgId,
+        resolved.userId,
+        signal,
+      ),
+      bestEffort(
+        set(updateCliTokenLastUsedAt$, cliAuth.tokenId, signal),
+        signal,
+      ),
+    ]);
+    signal.throwIfAborted();
     // A deleted Clerk identity must not degrade into the user-only context a
     // non-member legitimately receives; returning null reaches the existing
     // 401 result instead.
@@ -189,26 +196,19 @@ const cliAuth$ = command(
   },
 );
 
-function resolveSandboxAuth(
-  token: string,
-  options: AuthOptions,
-): AuthContext | null {
+function resolveSandboxAuth(token: string): AuthContext | null {
   const sandboxAuth = verifySandboxToken(token);
   if (!sandboxAuth) {
     return null;
   }
 
-  if (options.acceptAnySandboxCapability) {
-    return {
-      tokenType: "sandbox",
-      userId: sandboxAuth.userId,
-      orgId: sandboxAuth.orgId,
-      runId: sandboxAuth.runId,
-      ...(sandboxAuth.threadId ? { chatThreadId: sandboxAuth.threadId } : {}),
-    };
-  }
-
-  return null;
+  return {
+    tokenType: "sandbox",
+    userId: sandboxAuth.userId,
+    orgId: sandboxAuth.orgId,
+    runId: sandboxAuth.runId,
+    ...(sandboxAuth.threadId ? { chatThreadId: sandboxAuth.threadId } : {}),
+  };
 }
 
 const agentAuth$ = command(
@@ -223,16 +223,15 @@ const agentAuth$ = command(
       return null;
     }
 
-    if (!options.acceptAnySandboxCapability) {
-      if (!options.requiredCapability) {
-        return null;
-      }
-      const hasCapability = agentAuth.capabilities.some((capability) => {
-        return capability === options.requiredCapability;
-      });
-      if (!hasCapability) {
-        return null;
-      }
+    const access = options.agentAccess;
+    if (!access && !options.acceptAnySandboxCapability) {
+      return null;
+    }
+    if (
+      typeof access === "string" &&
+      !agentAuth.capabilities.includes(access)
+    ) {
+      return null;
     }
 
     const result: AgentAuthContext = {
@@ -247,12 +246,6 @@ const agentAuth$ = command(
         ? { nodeAssignment: agentAuth.nodeAssignment }
         : {}),
       capabilities: [...agentAuth.capabilities],
-      ...(agentAuth.customConnectorSourceIds
-        ? { customConnectorSourceIds: agentAuth.customConnectorSourceIds }
-        : {}),
-      ...(agentAuth.builtinConnectorSourceIds
-        ? { builtinConnectorSourceIds: agentAuth.builtinConnectorSourceIds }
-        : {}),
     };
 
     const membership = await set(
@@ -288,16 +281,9 @@ const sandboxTokenAuth$ = command(
       return agentResult;
     }
 
-    if (!options.requiredCapability && !options.acceptAnySandboxCapability) {
-      return null;
-    }
-
-    const sandboxAuth = resolveSandboxAuth(token, options);
-    if (sandboxAuth) {
-      return sandboxAuth;
-    }
-
-    return null;
+    return options.acceptAnySandboxCapability
+      ? resolveSandboxAuth(token)
+      : null;
   },
 );
 
@@ -393,7 +379,14 @@ const resolvedAuthContext$ = command(
       return null;
     }
 
-    return await get(clerkSessionAuth$);
+    const session = await get(clerkSessionAuth$);
+    signal.throwIfAborted();
+    if (!session && token && (await get(clerkSessionTokenExpired$))) {
+      signal.throwIfAborted();
+      set(setResHeader$, SESSION_TOKEN_EXPIRED_HEADER, "1");
+      set(setResHeader$, "Cache-Control", "no-store");
+    }
+    return session;
   },
 );
 
@@ -448,8 +441,8 @@ function sandboxTokenAuthError(
     return null;
   }
 
-  if (options.requiredCapability) {
-    return missingCapabilityError(options.requiredCapability);
+  if (typeof options.agentAccess === "string") {
+    return missingCapabilityError(options.agentAccess);
   }
 
   return {

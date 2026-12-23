@@ -5,7 +5,7 @@ import {
   personalSubscriptionsContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
-import { http, HttpResponse } from "msw";
+import { webhookSubscriptionUsageContract } from "@okouai/api-contracts/contracts/webhooks";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -13,8 +13,8 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { now } from "../../../lib/time";
+import { webhooksSubscriptionUsageRoutes } from "../webhooks-subscription-usage";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import { meThirdPartySubscriptionsListRoutes } from "../me-model-providers-list";
@@ -35,6 +35,7 @@ const endpoints = setupApp({
     ...meModelProvidersDeleteRoutes,
     ...meThirdPartySubscriptionsListRoutes,
     ...meModelProviderAccountRoutes,
+    ...webhooksSubscriptionUsageRoutes,
   ],
 });
 const subscriptions = endpoints(thirdPartySubscriptionsMainContract);
@@ -67,39 +68,6 @@ async function subscriptionScene(addSecond = false) {
     [204],
   );
 
-  let availableCredits = 3;
-  const wham = "https://chatgpt.com/backend-api/wham";
-  const resetAt = Math.floor(Date.parse(windowReset) / 1000);
-  server.use(
-    http.get(`${wham}/usage`, () => {
-      return HttpResponse.json({
-        plan_type: "pro",
-        rate_limit_reset_credits: { available_count: availableCredits },
-        rate_limit: {
-          primary_window: {
-            used_percent: 75,
-            limit_window_seconds: 18_000,
-            reset_at: resetAt,
-          },
-          secondary_window: {
-            used_percent: 40,
-            limit_window_seconds: 604_800,
-            reset_at: resetAt + 86_400,
-          },
-        },
-      });
-    }),
-    http.get(`${wham}/rate-limit-reset-credits`, () => {
-      const credits = Array.from({ length: availableCredits }, () => {
-        return { status: "available", expires_at: null };
-      });
-      return HttpResponse.json({ credits });
-    }),
-    http.post(`${wham}/rate-limit-reset-credits/consume`, () => {
-      availableCredits -= 1;
-      return HttpResponse.json({ outcome: "reset" });
-    }),
-  );
   const first = await fixtures.connectCodexSubscription(actor, {
     accountId: "chatgpt-account-first",
   });
@@ -109,10 +77,40 @@ async function subscriptionScene(addSecond = false) {
       })
     : null;
   const launched = await owner.sendChatRun(actor, {
-    model: null,
+    model: "gpt-6-sol",
     prompt: "Check the connected subscription",
   });
   const execution = await owner.executionInput(launched.runId);
+  const resetAt = Math.floor(Date.parse(windowReset) / 1000);
+  const published = await accept(
+    endpoints(webhookSubscriptionUsageContract).publish({
+      headers: { authorization: `Bearer ${execution.firewallToken}` },
+      body: {
+        accountId: first.accountSourceId,
+        endpoint: "codex_usage",
+        observedAtMs: now(),
+        httpStatus: 200,
+        responseBody: JSON.stringify({
+          plan_type: "pro",
+          rate_limit_reset_credits: { available_count: 3 },
+          rate_limit: {
+            primary_window: {
+              used_percent: 75,
+              limit_window_seconds: 18_000,
+              reset_at: resetAt,
+            },
+            secondary_window: {
+              used_percent: 40,
+              limit_window_seconds: 604_800,
+              reset_at: resetAt + 86_400,
+            },
+          },
+        }),
+      },
+    }),
+    [200],
+  );
+  expect(published.body.status).toBe("published");
   auth.session(actor.userId, actor.orgId, actor.orgRole);
   context.mocks.clerk.authenticateRequest.mockResolvedValue({
     isAuthenticated: false,
@@ -141,13 +139,12 @@ async function subscriptionScene(addSecond = false) {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
     },
   };
 }
 
 test(
-  "subscription-controls-002 reads live usage for each connected Codex account from an executing Run",
+  "subscription-controls-002 reads only the observed Codex account's usage from an executing Run",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const scene = await subscriptionScene(true);
@@ -190,6 +187,7 @@ test(
       id: scene.second,
       modelProviderId: primary.modelProviderId,
       type: "codex-oauth-token",
+      subscriptionUsage: null,
     });
     const again = (await scene.detail(scene.first)).body;
     expect(again).toMatchObject({

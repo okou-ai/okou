@@ -93,11 +93,11 @@ fun followupStatusCopy(
     }
 
 /**
- * A transcript action card, iOS `ChatActionCard` on [ChatCardSurface] (Material `OutlinedCard`: the
- * card fill, a hairline edge, 16 dp corners), 16 × 12 dp inside. The heading is iOS
- * `ChatCardHeader`'s: with an [icon], a 16 dp muted glyph on the title's first line and the
- * description and [details] under the title; without one, the title and its details alone. The
- * [content] (notes, fields, `ConversationActionButtons`) follows at the card's full width.
+ * A transcript action card, iOS `ChatActionCard` on [ChatCardSurface] (Material `Card`: `cardFill`,
+ * 16 dp corners), 16 × 12 dp inside. The heading is iOS `ChatCardHeader`'s: with an [icon], a 16 dp
+ * muted glyph on the title's first line and the description and [details] under the title; without
+ * one, the title and its details alone. The [content] (notes, fields, `ConversationActionButtons`)
+ * follows at the card's full width.
  */
 @Composable
 fun ConversationActionCard(

@@ -1,5 +1,8 @@
 package ai.okou.android
 
+import ai.okou.android.auth.SessionStage
+import ai.okou.android.chat.ChatManagement
+import ai.okou.android.chat.ChatManagementPanel
 import ai.okou.android.chat.ConversationCardOverlayHost
 import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationContent
@@ -8,15 +11,19 @@ import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationMermaidRenderer
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
+import ai.okou.android.chat.LocalWorkflowRecapCatalog
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
+import ai.okou.android.chat.ProjectRename
 import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.observeComposerWorkflowOutsidePress
 import ai.okou.android.chat.startChatWebView
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.settings.OpenSourceLicenseDetail
 import ai.okou.android.settings.OpenSourceLicensesList
 import ai.okou.android.settings.OpenSourceLicensesReadStatus
+import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
 import android.annotation.SuppressLint
@@ -29,6 +36,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -39,9 +47,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -59,7 +69,7 @@ internal fun settingsTitle(destination: SettingsDestination, licenseName: String
             stringResource(SettingsR.string.settings_credit_balance)
         SettingsDestination.MemberCreditBalances ->
             stringResource(SettingsR.string.settings_credit_member_balances)
-        SettingsDestination.CreditUsage -> stringResource(SettingsR.string.settings_credit_usage)
+        SettingsDestination.CreditUsage -> stringResource(UiR.string.okou_credit_usage)
         SettingsDestination.ProactiveServices ->
             stringResource(SettingsR.string.settings_proactive_services)
         SettingsDestination.BuiltInTools -> stringResource(SettingsR.string.settings_built_in_tools)
@@ -118,6 +128,10 @@ internal fun WorkspaceSettingsScreenHost(
         ) -> Unit,
 ) {
     val onBack = { state.actions.back(backStep) }
+    if (destination == SettingsDestination.Account) {
+        AccountSettingsPage(state, onBack)
+        return
+    }
     val visit = retainLivePageContent(state.licensesVisit != null, state.licensesVisit)
     val selectedLicense = visit?.detail
     val scroll =
@@ -167,6 +181,35 @@ internal fun WorkspaceSettingsScreenHost(
                         state.actions::openUsageChat,
                     )
                 }
+        }
+    }
+}
+
+@Composable
+private fun AccountSettingsPage(state: WorkspaceState, onBack: () -> Unit) {
+    // Clerk owns its toolbar and cannot disable editing or account switching during startup.
+    val stage = state.sessionStage
+    if (stage == SessionStage.Ready) {
+        val app = LocalContext.current.applicationContext as OkouApplication
+        app.accountProfile {
+            if (state.navigation.settings == SettingsDestination.Account) onBack()
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        WorkspaceSettingsTopBar(SettingsDestination.Account, null, state, onBack) {}
+        SettingsPage(rememberScrollState()) { viewport ->
+            if (stage == SessionStage.Unavailable) {
+                ContentReadFailure(
+                    UiR.string.chat_list_first_load_failed,
+                    Modifier.fillMaxWidth().heightIn(min = viewport),
+                )
+            } else {
+                SettingsPlaceholder(
+                    loadingLabel = stringResource(R.string.auth_preparing_workspace),
+                    visible = rememberPreparationSkeleton(preparing = true),
+                )
+            }
         }
     }
 }
@@ -324,6 +367,7 @@ internal fun WorkspaceScaffoldHost(
     CompositionLocalProvider(
         LocalConversationMermaidRenderer provides models.mermaidRenderer,
         LocalMarkdownHtmlPreview provides markdownHtmlPreview,
+        LocalWorkflowRecapCatalog provides models.connectors?.uiState,
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize().observeComposerWorkflowOutsidePress(workflowOverlay),
@@ -419,6 +463,45 @@ internal fun WorkspaceOverlayHost(
     )
     // Workflow pages also show feedback from chat operations.
     if (chats != null) {
+        val names = models.namePresentation
+        val editor = names?.editor
+        if (names != null && editor != null)
+            key(editor) {
+                when (editor) {
+                    is ProjectRename ->
+                        WorkspaceProjectRenameForm(chats, models.listState.value, editor) {
+                            names.dismiss(editor)
+                        }
+                    is ChatManagement -> {
+                        val target = editor.target
+                        ChatManagementPanel(
+                            management = editor,
+                            list = models.listState.value,
+                            dismiss = { names.dismiss(editor) },
+                            perform = { actions.rowAction(target.id, it, target.fromConversation) },
+                            rename = { chats.renameThread(target.id, it, target.fromConversation) },
+                            setStatus = {
+                                chats.setChatStatus(target.id, it, target.fromConversation)
+                            },
+                            clearFailure = chats::dismissRowActionFailure,
+                            move = { destination ->
+                                val focusingProject = actions.moveChat(target, destination)
+                                names.dismiss(
+                                    editor,
+                                    restoreFocus = editor.restoreFocus && !focusingProject,
+                                )
+                            },
+                            nameProject = {
+                                names.dismiss(editor, restoreFocus = false)
+                                names.openProjectCreation(
+                                    restoreFocus = false,
+                                    fromThreadId = target.id,
+                                )
+                            },
+                        )
+                    }
+                }
+            }
         WorkspaceChatFeedback(
             chats,
             models.listState,
@@ -461,26 +544,7 @@ internal fun WorkspaceOverlayHost(
                     actions::handOffRecoveredProjectDraft,
                 )
             },
-            renameEditor = models.namePresentation?.editor,
-            dismissRename = { models.namePresentation?.dismiss(it) },
-        )
-    }
-    chrome.moveTarget?.let { from ->
-        WorkspaceChatMovePicker(
-            from.threadId,
-            models.listState,
-            dismiss = { chrome.moveTarget = null },
-            move = { destination ->
-                chrome.moveTarget = null
-                actions.moveChat(from, destination)
-            },
-            nameProject = {
-                chrome.moveTarget = null
-                models.namePresentation?.openProjectCreation(
-                    restoreFocus = false,
-                    fromThreadId = from.threadId,
-                )
-            },
+            openRenameId = (editor as? ChatManagement)?.openRenameId,
         )
     }
 }

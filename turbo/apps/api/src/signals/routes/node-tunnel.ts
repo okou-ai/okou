@@ -1,6 +1,6 @@
 import type { NodeAccessVersion } from "../services/node-access-versions";
 import { checkReverification$ } from "../auth/reverification";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { db$, writeDb$ } from "../external/db";
 import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
@@ -306,6 +306,7 @@ const verifiedBridgeNonce$ = computed(async (get) => {
     .where(
       and(
         eq(computerUseHosts.id, bridge.hostId),
+        ne(computerUseHosts.hostKind, "android"),
         eq(computerUseHosts.orgId, auth.orgId),
         eq(computerUseHosts.userId, auth.userId),
         isNull(computerUseHosts.revokedAt),
@@ -471,6 +472,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     userId: auth.userId,
     scope: body.data.services,
     service,
+    chromeRunId: access.runId,
     ownerSession: access.ownerSession === true,
     maxTtlSeconds: access.maxTtlSeconds,
     accessDeadline: access.accessDeadline,
@@ -599,7 +601,7 @@ const nodeTunnelAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
   accept: ["session", "agent"],
-  requiredCapability: "computer-use:shell:write",
+  agentAccess: "computer-use:shell:write",
 } as const;
 
 const sessionTunnelAuth = {
@@ -614,7 +616,7 @@ const connectThread$ = authRoute(
     requireOrganization: true,
     missingOrganizationStatus: 401,
     accept: ["session", "agent"],
-    requiredCapability: "sandbox-node:publish",
+    agentAccess: "sandbox-node:publish",
   },
   command(async ({ get, set }, signal: AbortSignal) => {
     set(setResHeader$, "Cache-Control", "private, no-store");

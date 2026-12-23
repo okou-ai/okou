@@ -1,4 +1,5 @@
 import { command } from "ccstate";
+import { isPersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-providers";
 import {
   runWebhookContract,
   webhookHeartbeatContract,
@@ -11,19 +12,20 @@ import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { authorization$, request$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import { writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import {
   RUN_TIME_BUDGET_STEER_AT_MS,
   steerRunNearTimeBudget$,
 } from "../services/cron-steer-run-time-budget.service";
-import { settle, tapError } from "../utils";
+import { bestEffort, settle, tapError } from "../utils";
 import { recordRunnerUsageBatch$ } from "../services/provider-usage-publication.service";
+import { claimRunSubscriptionUsage$ } from "../services/runner-subscription-usage.service";
 import {
   getSandboxAuthForRun,
   unauthorizedRunMismatch,
 } from "./agent-webhook-auth";
+import { acceptDataRouterReceipt$ } from "../services/data-router-receipt.service";
 import { readUsageEventBody } from "./webhooks-usage-body";
 import { ingestXResourceUsage$ } from "../services/x-resource-usage.service";
 import { XResourceUsageError } from "../services/x-resource-usage-values";
@@ -60,6 +62,11 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
     )
     .returning({
       status: activeAgentRuns.status,
+      orgId: activeAgentRuns.orgId,
+      modelProvider: activeAgentRuns.modelProvider,
+      modelProviderId: activeAgentRuns.modelProviderId,
+      modelProviderCredentialScope:
+        activeAgentRuns.modelProviderCredentialScope,
       triggerSource: activeAgentRuns.triggerSource,
       chatThreadId: activeAgentRuns.chatThreadId,
       startedAt: activeAgentRuns.startedAt,
@@ -78,7 +85,7 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
   ) {
     // A healthy Run should receive its warning even when the fleet cron is late.
     // Eligibility and the deterministic event ID are rechecked by the append.
-    waitUntil(
+    await bestEffort(
       tapError(
         set(
           steerRunNearTimeBudget$,
@@ -95,10 +102,42 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
 
-  return {
-    status: 200 as const,
-    body: { ok: true },
-  };
+  if (
+    body.checkSubscriptionUsage &&
+    run.status === "running" &&
+    run.orgId === auth.orgId &&
+    run.modelProviderCredentialScope === "member" &&
+    run.modelProviderId &&
+    isPersonalSubscriptionProviderType(run.modelProvider)
+  ) {
+    const claimed = await tapError(
+      set(
+        claimRunSubscriptionUsage$,
+        {
+          orgId: auth.orgId,
+          userId: auth.userId,
+          accountId: run.modelProviderId,
+          providerType: run.modelProvider,
+        },
+        heartbeatAt.getTime(),
+        signal,
+      ),
+      (error) => {
+        L.warn("Run heartbeat subscription usage claim failed", {
+          runId: body.runId,
+          error,
+        });
+      },
+    );
+    signal.throwIfAborted();
+    if (claimed) {
+      return {
+        status: 200 as const,
+        body: { ok: true, fetchSubscriptionUsage: true },
+      };
+    }
+  }
+  return { status: 200 as const, body: { ok: true } };
 });
 
 const usageEvent$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -109,6 +148,28 @@ const usageEvent$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const body = bodyResult.data;
+  if ("dataRouterReceipt" in body) {
+    if (
+      body.runId !== undefined &&
+      !getSandboxAuthForRun(body.runId, get(authorization$))
+    ) {
+      return unauthorizedRunMismatch;
+    }
+    const result = await set(
+      acceptDataRouterReceipt$,
+      body.dataRouterReceipt,
+      body.runId,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (result === "unauthorized") {
+      return unauthorizedRunMismatch;
+    }
+    if (result === "conflict") {
+      return conflict("Conflicting Data Router receipt");
+    }
+    return { status: 200 as const, body: { success: true } };
+  }
   const auth = getSandboxAuthForRun(body.runId, get(authorization$));
   if (!auth) {
     return unauthorizedRunMismatch;

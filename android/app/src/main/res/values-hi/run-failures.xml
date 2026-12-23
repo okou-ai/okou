@@ -43,7 +43,7 @@
     <string name="run_failure_usage_limit_title">मॉडल प्रदाता की सीमा पूरी हो गई</string>
     <string name="run_failure_usage_limit_description">उपयोग सीमा रीसेट होने पर आप जारी रख सकते हैं, या अभी मॉडल बदलें।</string>
     <string name="run_failure_unknown_title">यह रन पूरा नहीं हो सका</string>
-    <string name="run_failure_unknown_description">विवरण के लिए Okou वेबसाइट पर यह चैट खोलें।</string>
+    <string name="run_failure_unknown_description">यहाँ “जारी रखें” भेजकर Okou से काम आगे बढ़ाने को कह सकते हैं।</string>
     <string name="run_failure_guest_memory_oom_killed_title">इस रन की मेमोरी खत्म हो गई</string>
     <string name="run_failure_guest_memory_oom_killed_description">अब तक बनी सामग्री उपलब्ध है।</string>
     <string name="run_failure_provider_image_too_large_title">इमेज बहुत बड़ी है</string>

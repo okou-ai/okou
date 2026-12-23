@@ -15,7 +15,6 @@ import ai.okou.android.designsystem.foundations.OkouAvatarSize
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,7 +33,7 @@ import androidx.compose.ui.Modifier
 @Composable
 internal fun CatalogSignInAndAccount() {
     OkouCatalogPage(CatalogPage.SignInAndAccount) {
-        OkouCatalogSection("Choose a workspace", source = "Material 3 · OutlinedButton") {
+        OkouCatalogSection("Choose a workspace", source = "Material 3 · FilledTonalButton") {
             WorkspaceChoices()
         }
         OkouCatalogSection("Settings account", source = "Okou") {
@@ -63,21 +62,18 @@ private fun WorkspaceChoices() {
 }
 
 /**
- * The account at the top of Settings and the workspace under it on the flat card surface (`card`,
- * hairline `border`, 20 dp corners), divided across the rows' text.
+ * The account at the top of Settings and the workspace under it on the flat card surface
+ * (`cardFill`, 20 dp corners), divided across the rows' text.
  */
 @Composable
 private fun AccountCard() {
-    val tokens = LocalOkouColors.current.tokens
     val shape = RoundedCornerShape(OkouRadius.card)
     Column(
-        Modifier.fillMaxWidth()
-            .background(tokens.card, shape)
-            .border(OkouSpace.hairline, tokens.border, shape),
+        Modifier.fillMaxWidth().background(LocalOkouColors.current.cardFill, shape),
     ) {
-        OkouAccountRow("Tong Xing", detail = "tong@example.com") {
+        OkouAccountRow("Alex Chen", detail = "alex@example.com") {
             OkouProfileAvatar(
-                okouAccountInitial("Tong", "tong@example.com"),
+                okouAccountInitial("Tong", "alex@example.com"),
                 OkouAvatarSize.account,
             )
         }

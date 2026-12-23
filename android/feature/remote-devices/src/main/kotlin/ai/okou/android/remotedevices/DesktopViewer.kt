@@ -11,9 +11,9 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.AndroidEmbeddedExternalSurface
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -67,6 +67,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -205,7 +206,6 @@ internal fun DesktopViewer(
                             shape = OkouFloatingControlDefaults.shape,
                             color = OkouFloatingControlDefaults.containerColor,
                             contentColor = MaterialTheme.colorScheme.onSurface,
-                            border = OkouFloatingControlDefaults.edge,
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (catalog?.showChoices == true)
@@ -235,7 +235,7 @@ internal fun DesktopViewer(
                             { zoom.toggle(controls.pointer) },
                         )
                         ViewerTool(
-                            R.drawable.ic_keyboard,
+                            R.drawable.okou_ic_keyboard,
                             R.string.computer_viewer_keyboard,
                             { keyboard = !keyboard },
                             enabled = controlling,
@@ -249,7 +249,7 @@ internal fun DesktopViewer(
                         )
                         ViewerTool(
                             if (controlling) UiR.drawable.okou_ic_lock
-                            else R.drawable.ic_desktop_windows,
+                            else R.drawable.okou_ic_desktop_windows,
                             if (controlling) R.string.computer_viewer_watching
                             else R.string.computer_viewer_take,
                             { session.setControl(!controlling) },
@@ -257,8 +257,10 @@ internal fun DesktopViewer(
                     }
                 }
                 if (portrait && !fullscreen && controls != null && controlling && !keyboard) {
+                    val mac by session.isMac.collectAsStateWithLifecycle()
                     DesktopTouchpad(
                         controls,
+                        mac,
                         Modifier.fillMaxWidth()
                             .padding(horizontal = OkouSpace.lg, vertical = OkouSpace.sm)
                             .height(touchpadHeight),
@@ -349,16 +351,18 @@ internal fun DesktopSurface(
 }
 
 @Composable
-private fun DesktopTouchpad(input: DesktopInput, modifier: Modifier) {
+internal fun DesktopTouchpad(input: DesktopInput, isMac: Boolean, modifier: Modifier) {
     val label = stringResource(R.string.computer_viewer_touchpad)
-    val help = stringResource(R.string.computer_viewer_touchpad_help)
-    // iOS `ComputerTrackpad`: a nested-fill pad at the card radius with a quiet glyph and help. The
-    // fill is close to the ground, so a 1 dp edge shows where the pad ends.
+    val help =
+        stringResource(
+            if (isMac) R.string.computer_viewer_mac_touchpad_help
+            else R.string.computer_viewer_touchpad_help,
+        )
+    // iOS `ComputerTrackpad`: a tonal pad at the card radius with a quiet glyph and help.
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         modifier
-            .background(LocalOkouColors.current.tokens.nestedFill, MaterialTheme.shapes.large)
-            .border(OkouFloatingControlDefaults.edge, MaterialTheme.shapes.large)
+            .background(LocalOkouColors.current.tonalFill, MaterialTheme.shapes.large)
             .clearAndSetSemantics {
                 contentDescription = "$label. $help"
                 onClick {
@@ -370,13 +374,15 @@ private fun DesktopTouchpad(input: DesktopInput, modifier: Modifier) {
                     true
                 }
             }
-            .pointerInput(input) {
+            .pointerInput(input, isMac) {
+                if (isMac) return@pointerInput
                 detectTapGestures(
                     onTap = { input.click(false) },
                     onLongPress = { input.click(true) },
                 )
             }
-            .pointerInput(input) {
+            .pointerInput(input, isMac) {
+                if (isMac) return@pointerInput detectMacTouchpad(input)
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     val gesture =
@@ -395,7 +401,7 @@ private fun DesktopTouchpad(input: DesktopInput, modifier: Modifier) {
         verticalArrangement = Arrangement.spacedBy(OkouSpace.sm, Alignment.CenterVertically),
     ) {
         Icon(
-            painterResource(R.drawable.ic_desktop_windows),
+            painterResource(R.drawable.okou_ic_desktop_windows),
             contentDescription = null,
             modifier = Modifier.size(OkouIconSize.large),
             tint = muted,
@@ -407,6 +413,58 @@ private fun DesktopTouchpad(input: DesktopInput, modifier: Modifier) {
             style = MaterialTheme.typography.bodySmall,
             color = muted,
         )
+    }
+}
+
+private suspend fun PointerInputScope.detectMacTouchpad(input: DesktopInput) {
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        down.consume()
+        val deadline = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+        val gesture = MacTouchpadGesture(input, density, viewConfiguration.touchSlop)
+        val origins = mutableMapOf(down.id to down.position)
+        var tap = true
+        try {
+            while (true) {
+                val event =
+                    if (gesture.canHold) {
+                        val remaining = deadline - currentEvent.changes.first().uptimeMillis
+                        withTimeoutOrNull(remaining) { awaitPointerEvent() }
+                    } else awaitPointerEvent()
+                if (event == null) {
+                    gesture.hold()
+                    continue
+                }
+                if (event.changes.any { it.isConsumed }) break
+                // Input can be batched across the long-press deadline.
+                val held = event.changes.first().uptimeMillis >= deadline
+                if (held && gesture.canHold) gesture.hold()
+                val pressed = event.changes.count { it.pressed }
+                // A twist can move both fingers without changing the centroid or the radius.
+                tap =
+                    tap &&
+                        !held &&
+                        pressed <= 2 &&
+                        event.changes.all { change ->
+                            val start = origins.getOrPut(change.id) { change.position }
+                            (change.position - start).getDistance() <= viewConfiguration.touchSlop
+                        }
+                event.changes.forEach { it.consume() }
+                if (pressed == 0) {
+                    if (tap) gesture.finish()
+                    break
+                }
+                val delta = event.calculatePan()
+                val spread =
+                    if (pressed == 2)
+                        event.calculateCentroidSize() -
+                            event.calculateCentroidSize(useCurrent = false)
+                    else 0f
+                gesture.pan(delta.x, delta.y, pressed, spread)
+            }
+        } finally {
+            gesture.cancel()
+        }
     }
 }
 

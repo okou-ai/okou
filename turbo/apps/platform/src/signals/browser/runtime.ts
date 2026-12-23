@@ -45,7 +45,6 @@ import { createFrameRateSignals } from "./frame-rate.ts";
 import {
   createViewerRecovery,
   sameRecoveryBinding,
-  type RecoveryIntent,
   type RecoveryTarget,
   type RecoveryView,
 } from "./recovery.ts";
@@ -191,6 +190,37 @@ function createFrameRateSource(
   });
 }
 
+function createRecoveryIntent(model: ReturnType<typeof createViewerSignals>) {
+  const resetAutomatic$ = resetSignal();
+  const recoveryTarget$ = state<RecoveryTarget | null>(null);
+  // Cancelling a pending operation retires the current fault. It does not
+  // start a new acquisition when a tab action leaves the selection intact.
+  const retiredFailure$ = state<object | null>(null);
+  const cancelAutomatic$ = command(({ get, set }) => {
+    set(
+      retiredFailure$,
+      get(model.imageRecovery$)?.owner ?? get(model.snapshot$).error,
+    );
+    set(resetAutomatic$);
+    set(recoveryTarget$, null);
+  });
+  // A visibility retry or an endpoint refresh can rebuild the viewer without
+  // a new tab selection, explicit reload or transport change.
+  const acquisition$ = state<object>({});
+  const beginAcquisition$ = command(({ set }) => {
+    set(acquisition$, {});
+    set(cancelAutomatic$);
+  });
+  return {
+    resetAutomatic$,
+    recoveryTarget$,
+    retiredFailure$,
+    acquisition$,
+    beginAcquisition$,
+    cancelAutomatic$,
+  };
+}
+
 function createRuntimeState(
   connection$: Computed<Promise<BrowserConnection | null>>,
 ) {
@@ -198,14 +228,10 @@ function createRuntimeState(
   const addressConnection$ = state<BrowserConnection | null>(null);
   const presentedFrame$ = state<PresentedFrame | null>(null);
   const retiring$ = state<ReadonlySet<NativeLease>>(new Set());
-  const recoveryNotification$ = state<(() => void) | null>(null);
+  const recoveryObserver$ = state<(() => void) | null>(null);
   const recoveryChanged$ = command(({ get }) => {
-    get(recoveryNotification$)?.();
+    get(recoveryObserver$)?.();
   });
-  const resetAutomatic$ = resetSignal();
-  const recoveryTarget$ = state<RecoveryTarget | null>(null);
-  // Bootstrap's own selections must not renew a spent recovery episode.
-  const recoveryIntent$ = state<RecoveryIntent>({ retiredFailure: null });
   const remoteNavigation$ = computed((get) => {
     const lease = get(installed$);
     return lease ? get(lease.controller.navigation$) : null;
@@ -236,15 +262,6 @@ function createRuntimeState(
     connectedSource$,
     { changed$: recoveryChanged$, toolbarChanged$ },
   );
-  const cancelAutomatic$ = command(({ get, set }) => {
-    // Intent replacement and old-fault retirement are one publication.
-    set(recoveryIntent$, {
-      retiredFailure:
-        get(model.imageRecovery$)?.owner ?? get(model.snapshot$).error,
-    });
-    set(resetAutomatic$);
-    set(recoveryTarget$, null);
-  });
   const confirmedRequest$ = state<
     Promise<BrowserConnection | null> | undefined
   >(undefined);
@@ -296,13 +313,10 @@ function createRuntimeState(
     observer$,
     recovery$,
     resetRecovery$,
-    recoveryNotification$,
+    recoveryObserver$,
     recoveryChanged$,
     toolbarNotification$,
-    resetAutomatic$,
-    recoveryTarget$,
-    recoveryIntent$,
-    cancelAutomatic$,
+    ...createRecoveryIntent(model),
     installed$,
     addressConnection$,
     presentedFrame$,
@@ -440,7 +454,7 @@ function createControllerGraph(
             {
               authority$,
               nativeHost: native,
-              selectionChanged$: context.cancelAutomatic$,
+              selectionChanged$: context.beginAcquisition$,
               ...createFrameObservations(context, identity),
               preferredTargetId:
                 restoration &&
@@ -890,6 +904,9 @@ function createConnectionPublication(
       }
       const existing = get(installed$);
       if (existing && sameIdentity(existing.identity, get(identity$))) {
+        // Keeping the same controller may leave the snapshot unchanged.
+        // Reconsider failures that were waiting for descriptor confirmation.
+        set(context.recoveryChanged$);
         await set(existing.controller.refreshAuthority$, signal);
       } else {
         await set(lifecycle.install$, signal);
@@ -910,7 +927,7 @@ function createConnectionObservers(
   context: RuntimeState,
   graph: RuntimeGraph,
   lifecycle: NativeLifecycle,
-  watchRecovery$: Command<Promise<void>, [AbortSignal]>,
+  mountRecovery$: Command<void, [AbortSignal]>,
 ) {
   const {
     connection$,
@@ -983,7 +1000,7 @@ function createConnectionObservers(
   );
   const attempt$ = createConnectionAttempt(context, graph, observeConnection$);
   return {
-    root$: createRootObservation(context, graph, attempt$, watchRecovery$),
+    root$: createRootObservation(context, graph, attempt$, mountRecovery$),
   };
 }
 
@@ -1121,7 +1138,7 @@ function createRootObservation(
   context: RuntimeState,
   graph: RuntimeGraph,
   observeConnection$: ConnectionObservation,
-  watchRecovery$: Command<Promise<void>, [AbortSignal]>,
+  mountRecovery$: Command<void, [AbortSignal]>,
 ) {
   const { installed$, observer$, connection$ } = context;
   const { nodes$, retireLease$ } = graph;
@@ -1137,9 +1154,9 @@ function createRootObservation(
       }
       if (paused) {
         set(context.cancelAutomatic$);
-      } else {
-        // Resuming explicitly permits retrying the retained failure.
-        set(context.recoveryIntent$, { retiredFailure: null });
+      } else if (get(context.model.snapshot$).error?.transient) {
+        // Only a retryable failure needs to be reconsidered on resume.
+        set(context.retiredFailure$, null);
       }
       // Suspend the request observation, not the native owner or the caller's
       // recovery receipt. Resume rejoins that same root's readiness work.
@@ -1194,14 +1211,13 @@ function createRootObservation(
             if (lease && root.contains(lease.identity.nodes.surface.node)) {
               set(retireLease$, lease);
             }
+            // A reopened viewer starts watching before its native connection
+            // mounts. It must not observe the previous viewer's last failure.
+            set(context.model.transition$, { type: "reset" });
           },
           { once: true },
         );
-        detachBrowser(
-          set(watchRecovery$, signal),
-          Reason.Daemon,
-          "browser recovery owner",
-        );
+        set(mountRecovery$, signal);
         // Only actual mount and semantic publishers wake reconciliation. Registration
         // precedes the snapshot so notifications cannot fall between read and wait.
         while (!signal.aborted) {
@@ -1294,7 +1310,7 @@ function createTabActions(context: RuntimeState, graph: RuntimeGraph) {
   const closeTab$ = command(
     async ({ set }, targetId: string, signal: AbortSignal) => {
       const lease = set(requireController$, signal);
-      set(context.cancelAutomatic$);
+      // Selecting a successor cancels recovery. A close can leave the selection intact.
       const token = set(focus.beginClose$, targetId, lease, signal);
       const [closed] = await Promise.allSettled([
         (async () => {
@@ -1492,7 +1508,7 @@ function createConfigurationActions(
       if (transport === get(model.transport$)) {
         return;
       }
-      set(context.cancelAutomatic$);
+      set(context.beginAcquisition$);
       set(model.setTransport$, transport);
       set(generation$, (value) => {
         return value + 1;
@@ -1615,7 +1631,8 @@ function createPresentation(context: RuntimeState, graph: RuntimeGraph) {
       tabsDisabled: !authorized || controls.tabsDisabled,
       canSyncDisplay:
         authorized && controls.canSyncDisplay && get(display$).ready,
-      canReload: authorized && !get(pending$) && controls.canReload,
+      canReload:
+        authorized && !get(pending$) && get(lease.controller.canReload$),
       showImageRetry: !get(pending$) && controls.showImageRetry,
       canRetryImage: authorized && controls.canRetryImage,
     };
@@ -1730,7 +1747,8 @@ function createRuntimeRecovery(
       pending: get(context.pending$),
       nodes: get(graph.nodes$),
       binding: get(context.liveConnection$),
-      intent: get(context.recoveryIntent$),
+      retiredFailure: get(context.retiredFailure$),
+      acquisition: get(context.acquisition$),
       targetId: intent.targetId,
       authorized,
       connected: lease !== null && get(lease.controller.connected$),
@@ -1745,7 +1763,7 @@ function createRuntimeRecovery(
   return createViewerRecovery({
     view$,
     reset$: context.resetAutomatic$,
-    notification$: context.recoveryNotification$,
+    observer$: context.recoveryObserver$,
     notify$: context.recoveryChanged$,
     restoration$: context.recoveryTarget$,
     reconnect$: actions.reconnect$,
@@ -1796,7 +1814,7 @@ export function createBrowserRuntime(
     context,
     graph,
     lifecycle,
-    recovery.watch$,
+    recovery.mount$,
   );
   const presentation = createPresentation(context, graph);
   const { model } = context;

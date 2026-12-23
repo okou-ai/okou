@@ -15,16 +15,12 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.core.content.IntentCompat
@@ -55,7 +51,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(sdk = [32, 35])
     fun previewOnlyImageCopiesTheOwnerLinkWhileAnotherArtifactsPolicyIsPending() {
-        grantApi32ReceiverPermission()
+        prepareTestApplicationPermissions(app)
         val fixture = installFixture(imageDownloadAllowed = false)
         val reads = CopyOnWriteArrayList<String>()
         val releaseChecklist = CountDownLatch(1)
@@ -80,7 +76,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             closeArtifactActions()
             desc("Back to artifacts").performClick()
             clickAfter(fixture.image.title)
-            compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
+            waitDesc("Image actions")
             awaitText("Preview only")
             desc("Image actions").performClick()
             awaitText("Copy link")
@@ -91,9 +87,9 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             assertEquals(ownerLink, clipboardText(clipboard))
             val confirmation = "Link copied. Only you and invited people can open it."
             if (Build.VERSION.SDK_INT == 32) {
-                compose.waitUntilExactlyOneExists(hasText(confirmation), 5_000)
-                val notice = text("Preview only").getUnclippedBoundsInRoot()
-                val feedback = tag("artifact_action_feedback").getUnclippedBoundsInRoot()
+                waitExists(hasText(confirmation), 5_000)
+                val notice = text("Preview only").bounds()
+                val feedback = tag("artifact_action_feedback").bounds()
                 assertTrue(
                     "Image status must remain above the Snackbar",
                     notice.bottom < feedback.top,
@@ -107,7 +103,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(sdk = [32], shadows = [ConversationClipboardShadow::class])
     fun overflowCopyFailurePreemptsConfirmationAndCanBeRetried() {
-        grantApi32ReceiverPermission()
+        prepareTestApplicationPermissions(app)
         val fixture = installFixture()
         interceptVisibility(fixture.checklist.id) { policy(fixture.checklist.id, "public") }
         openArtifact(fixture, fixture.checklist.title)
@@ -139,7 +135,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         error.assertIsDisplayed()
         confirmation.assertDoesNotExist()
         assertEquals("previous", clipboardText(clipboard))
-        compose.mainClock.advanceTimeBy(5_500)
+        advance(5_500)
         error.assertDoesNotExist()
         confirmation.assertDoesNotExist()
         compose.runOnIdle { shadow.rejection = null }
@@ -167,22 +163,17 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             releaseLatches(respond) {
                 openAccess(fixture)
                 val save = text("Save").assertIsNotEnabled()
-                val idleBounds = save.getUnclippedBoundsInRoot()
+                val idleBounds = save.bounds()
                 val invited = text(INVITED)
                 val workspace = text(MEMBERS)
                 listOf(
                         INVITED to "Only you and invited people can open this link.",
-                        MEMBERS to
-                            "Members of Launch team and invited people can open this link. The previous workspace role may allow editing.",
+                        MEMBERS to "Members of Launch team and invited people can open this link.",
                         ANYONE to "Anyone with this link can open it.",
                     )
                     .forEach { (title, subtitle) -> option(title, subtitle).assertIsDisplayed() }
-                invited.assertIsSelected().assertIsFocused().performKeyInput {
-                    pressKey(Key.DirectionDown)
-                }
-                workspace.assertIsFocused().assertIsNotSelected().performKeyInput {
-                    pressKey(Key.Enter)
-                }
+                invited.assertIsSelected().assertIsFocused().press(Key.DirectionDown)
+                workspace.assertIsFocused().assertIsNotSelected().press(Key.Enter)
                 workspace.assertIsSelected()
                 text("Workspace role").assertDoesNotExist()
                 invited.assertIsNotSelected()
@@ -552,8 +543,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         }
 
     private fun openMenu(action: String, awaitButton: Boolean = false) {
-        if (awaitButton)
-            compose.waitUntilExactlyOneExists(hasContentDescription("More actions"), 10_000)
+        if (awaitButton) waitDesc("More actions")
         desc("More actions").performClick()
         clickAfter(action)
     }
@@ -590,17 +580,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         awaitText(current)
     }
 
-    private fun grantApi32ReceiverPermission() {
-        if (Build.VERSION.SDK_INT == 32) {
-            // Robolectric does not grant Core's manifest-declared receiver permission on API 32.
-            shadowOf(app)
-                .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
-        }
-    }
-
-    private fun testClipboard() = compose.runOnIdle {
-        checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
-    }
+    private fun testClipboard() = compose.runOnIdle { compose.activity.clipboardManager() }
 
     private fun clipboardText(clipboard: ClipboardManager) = compose.runOnIdle {
         clipboard.primaryClip?.getItemAt(0)?.text?.toString()

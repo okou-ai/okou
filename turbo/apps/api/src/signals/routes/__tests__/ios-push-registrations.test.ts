@@ -3,7 +3,7 @@ import { iosPushRegistrationsContract } from "@okouai/api-contracts/contracts/io
 import { describe, expect, it } from "vitest";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { mockNow, now } from "../../../lib/time";
 import { iosPushRegistrationsRoutes } from "../ios-push-registrations";
 import { captureAblyPublications } from "./helpers/ably-publications";
 import { createBddApi } from "./helpers/api-bdd";
@@ -190,13 +190,11 @@ describe("native iOS push registration", () => {
     );
 
     await chat.requestSetThreadArchived(actor, thread.id, true, [204]);
-    await flushWaitUntilForTest();
     expect(apns.requests).toHaveLength(0);
     expect(context.mocks.clerk.sessions.getSession).toHaveBeenCalledTimes(3);
 
     authenticateIosSession(context, actor.userId, actor.orgId);
     await chat.requestSetThreadArchived(actor, thread.id, false, [204]);
-    await flushWaitUntilForTest();
     expect(apns.requests).toHaveLength(1);
     expect(apns.requests[0]?.path).toBe(`/3/device/${device.deviceToken}`);
     expect(apns.requests[0]?.payload).toStrictEqual({ aps: { badge: 0 } });
@@ -228,7 +226,6 @@ describe("native iOS push registration", () => {
 
     for (const archived of [true, false, true, false, true, false]) {
       await chat.requestSetThreadArchived(actor, thread.id, archived, [204]);
-      await flushWaitUntilForTest();
     }
     expect(apns.requests).toHaveLength(6);
     for (const request of apns.requests) {
@@ -239,11 +236,56 @@ describe("native iOS push registration", () => {
 
     const beforeArchive = publications.length;
     await chat.requestSetThreadArchived(actor, thread.id, true, [204]);
-    await flushWaitUntilForTest();
     expect(apns.requests).toHaveLength(6);
     expect(publications.slice(beforeArchive)).toContainEqual({
       channel: `user-org:${actor.userId}:${actor.orgId}`,
       name: "threadListChanged",
     });
+  });
+
+  it("ios-push-registrations-006 shares one Apple authorization across concurrent badge deliveries and rotates it after expiry", async () => {
+    const apns = createApnsFixture(context);
+    context.mocks.ably.publish.mockResolvedValue(undefined);
+    const user = bdd.user();
+    if (!user.orgId) {
+      throw new Error("Expected a user with an organization");
+    }
+    const actor = { ...user, orgId: user.orgId };
+    const first = await chat.createThread(actor, {
+      title: "First",
+      model: null,
+    });
+    const second = await chat.createThread(actor, {
+      title: "Second",
+      model: null,
+    });
+    await registerIosPush(context, actor);
+
+    const archiveBoth = async (archived: boolean) => {
+      await Promise.all([
+        chat.requestSetThreadArchived(actor, first.id, archived, [204]),
+        chat.requestSetThreadArchived(actor, second.id, archived, [204]),
+      ]);
+    };
+
+    const start = now();
+    mockNow(start);
+    await archiveBoth(true);
+    mockNow(start + 10 * 60_000);
+    apns.responses.push({ status: 429, reason: "TooManyProviderTokenUpdates" });
+    await archiveBoth(false);
+    mockNow(start + 51 * 60_000);
+    await archiveBoth(true);
+
+    const authorizations = apns.requests.map(({ headers }) => {
+      return headers.authorization;
+    });
+    expect(authorizations).toHaveLength(6);
+    for (const authorization of authorizations) {
+      expect(authorization).toMatch(/^bearer .+/u);
+    }
+    expect(new Set(authorizations.slice(0, 4)).size).toBe(1);
+    expect(new Set(authorizations.slice(4)).size).toBe(1);
+    expect(new Set(authorizations).size).toBe(2);
   });
 });

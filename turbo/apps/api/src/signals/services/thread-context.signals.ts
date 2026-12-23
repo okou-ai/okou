@@ -1,5 +1,4 @@
 import { createProactiveInput } from "./proactive-run-context.service";
-import { createEmailMailboxConnections } from "./email-mailbox-context.service";
 import { createEmailThreadContext } from "./email-queued-launch-context.service";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
@@ -54,9 +53,6 @@ export interface ThreadContext {
   readonly teamsContext$: ReturnType<typeof createTeamsThreadContext>;
   readonly telegramContext$: ReturnType<typeof createTelegramThreadContext>;
   readonly emailContext$: ReturnType<typeof createEmailThreadContext>;
-  readonly emailMailboxConnections$: ReturnType<
-    typeof createEmailMailboxConnections
-  >;
   readonly agentPhoneContext$: ReturnType<typeof createAgentPhoneThreadContext>;
   readonly wechatContext$: ReturnType<typeof createWechatThreadContext>;
   readonly discordContext$: ReturnType<
@@ -101,14 +97,8 @@ export function createThreadContext(
     pickedEvent$,
     bootstrap,
     sourceSettings.featureSwitches$,
-    dispatchTiming$,
   );
-  const model = createThreadModelContext(
-    bootstrap,
-    chatThreadId,
-    pickedEvent$,
-    dispatchTiming$,
-  );
+  const model = createThreadModelContext(bootstrap, chatThreadId, pickedEvent$);
   const discord = createDiscordThreadContext(
     pickedEvent$,
     orgId,
@@ -127,25 +117,18 @@ export function createThreadContext(
   const connectedAccounts = createConnectedAccountsSignals(
     bootstrap,
     pickedEvent$,
-    dispatchTiming$,
-  );
-  const emailMailboxConnections$ = createEmailMailboxConnections(
-    pickedEvent$,
-    connectedAccounts.selectedStoredConnectorAccounts$,
   );
   const inputSources = {
     connectorSelection$: connectedAccounts.connectorSelection$,
     modelRoute$: model.modelRoute$,
     threadContinuation$,
     discordResources$: discord.resources$,
-    emailMailboxConnections$,
     executionPackageSources$: integrations.executionPackageSources$,
   };
   const resources = createThreadInputResources(
     pickedEvent$,
     integrations,
     inputSources,
-    dispatchTiming$,
   );
   return {
     proactiveInput$: model.proactiveInput$,
@@ -158,7 +141,6 @@ export function createThreadContext(
     teamsContext$: integrations.teamsContext$,
     telegramContext$: integrations.telegramContext$,
     emailContext$: integrations.emailContext$,
-    emailMailboxConnections$,
     agentPhoneContext$: integrations.agentPhoneContext$,
     wechatContext$: integrations.wechatContext$,
     discordContext$: discord.context$,
@@ -184,7 +166,6 @@ function createThreadModelContext(
   bootstrap: AgentRunContextSignals,
   chatThreadId: string,
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
-  dispatchTiming$: ThreadContext["dispatchTiming$"],
 ) {
   const proactiveInput$ = createProactiveInput(bootstrap, pickedEvent$);
   const effectiveSelection$ = computed(async (get) => {
@@ -208,7 +189,6 @@ function createThreadModelContext(
     chatThreadId,
     effectiveSelection$,
     isProactiveRun$,
-    dispatchTiming$,
   );
   return {
     proactiveInput$,
@@ -228,22 +208,11 @@ function createThreadInputResources(
     | "connectorSelection$"
     | "modelRoute$"
     | "threadContinuation$"
-    | "emailMailboxConnections$"
     | "executionPackageSources$"
   > & { readonly discordResources$: Computed<Promise<void>> },
-  dispatchTiming$: ThreadContext["dispatchTiming$"],
 ) {
   const projectContext$ = createThreadProjectContext(pickedEvent$);
-  const incompleteContext$ = createIncompletePrompt(
-    pickedEvent$,
-    dispatchTiming$,
-  );
-  const emailResources$ = computed(async (get) => {
-    await Promise.allSettled([
-      get(integrations.emailContext$),
-      get(context.emailMailboxConnections$),
-    ]);
-  });
+  const incompleteContext$ = createIncompletePrompt(pickedEvent$);
   const integrationSources: Readonly<
     Record<
       Exclude<PickedThreadInputEvent["contextType"], "automation" | null>,
@@ -257,7 +226,7 @@ function createThreadInputResources(
     feishu: integrations.feishuContext$,
     teams: integrations.teamsContext$,
     telegram: integrations.telegramContext$,
-    email: emailResources$,
+    email: integrations.emailContext$,
     agentphone: integrations.agentPhoneContext$,
     wechat: integrations.wechatContext$,
     discord: context.discordResources$,
@@ -298,7 +267,6 @@ function createThreadIntegrationContexts(
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
   bootstrap: AgentRunContextSignals,
   featureSwitches$: AgentRunContextSignals["featureSwitches$"],
-  dispatchTiming$: ThreadContext["dispatchTiming$"],
 ) {
   const orgId = bootstrap.orgId;
   const slackContext$ = createSlackThreadContext(pickedEvent$, orgId);
@@ -319,7 +287,6 @@ function createThreadIntegrationContexts(
   const automationSnapshot$ = createThreadAutomationSnapshot(
     pickedEvent$,
     bootstrap,
-    dispatchTiming$,
   );
   const automationPayload$ = createThreadAutomationPayload(automationSnapshot$);
   const automationTarget$ = computed(async (get) => {
@@ -329,7 +296,6 @@ function createThreadIntegrationContexts(
     bootstrap,
     pickedEvent$,
     automationTarget$,
-    dispatchTiming$,
   );
   return {
     slackContext$,
@@ -350,7 +316,6 @@ function createThreadExecutionPackageSources(
   bootstrap: AgentRunContextSignals,
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
   automationTarget$: Computed<Promise<ThreadAutomationTarget | null>>,
-  dispatchTiming$: ThreadContext["dispatchTiming$"],
 ) {
   return computed(async (get) => {
     const event = await get(pickedEvent$);
@@ -361,15 +326,8 @@ function createThreadExecutionPackageSources(
       const target = await get(automationTarget$);
       return target?.packageSources ?? null;
     }
-    const { result, durationMs, finishedAt } = await get(
-      bootstrap.executionPackageSources$,
-    );
-    get(dispatchTiming$).recordDuration(
-      "api_dispatch_prepare_execution_package_sources",
-      "nested",
-      durationMs,
-      finishedAt,
-    );
+    const { result } = await get(bootstrap.executionPackageSources$);
+
     if (!result.ok) {
       throw result.error;
     }

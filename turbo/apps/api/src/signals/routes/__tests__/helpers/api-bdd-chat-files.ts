@@ -66,7 +66,6 @@ import type {
   ServerInferRequest,
 } from "@okouai/api-contracts/contracts/trpc-contract";
 import { setupAppWithRoutes } from "../../../../__tests__/test-app";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import {
   buildArtifactKey,
@@ -1277,7 +1276,7 @@ export function createChatFilesBddApi(context: TestContext) {
     },
 
     /**
-     * Send a prompt and return the run its background pick launched. A send
+     * Send a prompt and return the run its pick launched. A send
      * only enqueues; the launched run is read from the input's run-bound
      * replacement once background work has finished.
      */
@@ -1300,7 +1299,6 @@ export function createChatFilesBddApi(context: TestContext) {
       if (sent.status !== 201) {
         throw new Error("Expected the chat send to be accepted");
       }
-      await flushWaitUntilForTest();
       const { events } = await this.listThreadEvents(actor, sent.body.threadId);
       const launched = events.find((event) => {
         return (

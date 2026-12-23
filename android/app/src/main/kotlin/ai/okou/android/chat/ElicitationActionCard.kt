@@ -12,6 +12,8 @@ import ai.okou.android.designsystem.components.content.ChatCardHeader
 import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.connectors.R as ConnectorsR
+import ai.okou.android.feature.mail.R as MailR
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -44,6 +46,7 @@ internal fun ElicitationActionCard(
         ConversationUnavailableActionCard(modifier)
         return
     }
+    val questionLabels = chatAnswerLabels()
     val memberState = state.memberConfirmation
     val payload =
         when (memberState) {
@@ -53,6 +56,7 @@ internal fun ElicitationActionCard(
             else -> null
         }
     val grant = request.payload.grant
+    val approval = state.workspaceApproval
     val sending = entry == FollowupState.Sending
     val savedDecision =
         (memberState as? MemberConfirmationState.Answered)?.takeUnless {
@@ -61,9 +65,10 @@ internal fun ElicitationActionCard(
     val showSavedDecision = savedDecision != null
     val showInput = !entry.isReceipt && !state.isCheckingStatus && !showSavedDecision
     val title =
-        grant?.let { grantTitle(it) }
-            ?: payload?.title
-            ?: stringResource(R.string.elicitation_answer)
+        when {
+            grant != null -> grantTitle(grant)
+            else -> payload?.title ?: stringResource(R.string.elicitation_answer)
+        }
     val actionsEnabled = state.editor == null && entry.canSend && !state.isCheckingStatus
     val note =
         if (entry == FollowupState.Idle && state.readStatus == ElicitationReadStatus.LoadFailed)
@@ -71,6 +76,7 @@ internal fun ElicitationActionCard(
         else elicitationNote(entry, savedDecision = showSavedDecision)
     val formPayload = payload?.takeIf {
         grant == null &&
+            approval == null &&
             !showSavedDecision &&
             it.schema.fields.isNotEmpty() &&
             it.schema.inlineChoice == null
@@ -94,6 +100,20 @@ internal fun ElicitationActionCard(
             actionsEnabled,
             modifier,
         )
+        return
+    }
+    if (approval != null && payload != null) {
+        WorkspaceApprovalCard(
+            payload,
+            approval,
+            state,
+            showInput = showInput,
+            enabled = actionsEnabled,
+            note = note.takeUnless { sending },
+            modifier = modifier,
+        ) {
+            model.chooseApproval(request, it, questionLabels)
+        }
         return
     }
     ChatActionCard(
@@ -120,6 +140,7 @@ internal fun ElicitationActionCard(
                         field = choice.value,
                         value = state.inlineDraft[choice.key],
                         text = null,
+                        writeIn = state.inlineWriteIn,
                         required = true,
                         enabled = actionsEnabled,
                         issue = null,
@@ -141,25 +162,26 @@ internal fun ElicitationActionCard(
         },
         actions = {
             when {
-                payload == null ->
-                    if (!entry.isReceipt && memberState == MemberConfirmationState.LoadFailed)
-                        ChatCardActions(Modifier.fillMaxWidth()) {
-                            OkouActionButton(
-                                label = stringResource(UiR.string.okou_retry),
-                                onClick = { model.loadMemberConfirmation(request) },
-                            )
-                        }
-                state.isCheckingStatus || entry.isReceipt -> Unit
+                payload == null || state.isCheckingStatus || entry.isReceipt -> Unit
                 savedDecision != null ->
                     NotifySavedDecision(
                         request,
                         model,
                         savedDecision,
                         state,
+                        questionLabels,
                         actionsEnabled,
                         Modifier.focusRequester(focus.requester),
                     )
-                else -> InlineElicitationActions(request, payload, model, state, actionsEnabled)
+                else ->
+                    InlineElicitationActions(
+                        request,
+                        payload,
+                        model,
+                        state,
+                        questionLabels,
+                        actionsEnabled,
+                    )
             }
         },
     )
@@ -214,7 +236,7 @@ internal fun ElicitationQuestion(payload: McpElicitationPayload) {
         listOfNotNull(payload.source, payload.toolContext)
             .joinToString(" · ")
             .takeIf { it.isNotEmpty() }
-            ?.let { OkouApprovalDetailRow(stringResource(R.string.approval_service), it) }
+            ?.let { OkouApprovalDetailRow(stringResource(ConnectorsR.string.approval_service), it) }
         ConversationApprovalText(payload.message)
     }
 }
@@ -233,6 +255,7 @@ private fun NotifySavedDecision(
     model: ElicitationActionModel,
     savedDecision: MemberConfirmationState.Answered,
     state: ElicitationCardState,
+    labels: ChatQuestionAnswerLabels,
     enabled: Boolean,
     modifier: Modifier,
 ) {
@@ -248,7 +271,7 @@ private fun NotifySavedDecision(
     ChatCardActions(Modifier.fillMaxWidth()) {
         OkouActionButton(
             label = if (pending) sendingLabel else notifyLabel,
-            onClick = { model.notifySavedDecision(request) },
+            onClick = { model.notifySavedDecision(request, labels) },
             modifier = modifier,
             enabled = enabled,
             layoutLabels = listOf(notifyLabel, sendingLabel),
@@ -263,6 +286,7 @@ private fun InlineElicitationActions(
     payload: McpElicitationPayload,
     model: ElicitationActionModel,
     state: ElicitationCardState,
+    labels: ChatQuestionAnswerLabels,
     enabled: Boolean,
 ) {
     val grant = request.payload.grant
@@ -270,7 +294,6 @@ private fun InlineElicitationActions(
     val submitPending = sending && state.pendingAction == ElicitationPendingAction.Submit
     val declinePending = sending && state.pendingAction == ElicitationPendingAction.Decline
     val cancelPending = sending && state.pendingAction == ElicitationPendingAction.Cancel
-    val labels = elicitationAnswerLabels()
     val submittingLabel = stringResource(UiR.string.okou_action_submitting)
     val primaryLabel =
         stringResource(
@@ -278,9 +301,11 @@ private fun InlineElicitationActions(
         )
     val declineLabel =
         stringResource(
-            if (payload.schema.fields.isNotEmpty() && grant == null)
-                R.string.elicitation_decline_answer
-            else R.string.elicitation_decline,
+            when {
+                grant != null -> MailR.string.mail_review_deny_send
+                payload.schema.fields.isNotEmpty() -> R.string.elicitation_decline_answer
+                else -> R.string.elicitation_decline
+            },
         )
     val cancelLabel = stringResource(UiR.string.conversation_action_cancel_request)
     ChatCardActions(Modifier.fillMaxWidth()) {
@@ -291,7 +316,8 @@ private fun InlineElicitationActions(
                 enabled &&
                     (grant != null ||
                         payload.schema.inlineChoice == null ||
-                        state.inlineDraft.isNotEmpty()),
+                        state.inlineDraft.isNotEmpty() ||
+                        state.inlineWriteIn?.hasAnswer == true),
             layoutLabels = listOf(primaryLabel, submittingLabel),
             pending = submitPending,
         )
@@ -306,7 +332,7 @@ private fun InlineElicitationActions(
         if (grant == null)
             OkouActionButton(
                 label = if (cancelPending) submittingLabel else cancelLabel,
-                onClick = { model.cancelRequest(request) },
+                onClick = { model.cancelRequest(request, labels) },
                 enabled = enabled,
                 treatment = OkouActionTreatment.Text,
                 layoutLabels = listOf(cancelLabel, submittingLabel),
@@ -316,16 +342,22 @@ private fun InlineElicitationActions(
 }
 
 @Composable
-internal fun elicitationAnswerLabels() =
+internal fun chatAnswerLabels() =
     ChatQuestionAnswerLabels(
         yes = stringResource(R.string.elicitation_yes),
         no = stringResource(R.string.elicitation_no),
         skipped = stringResource(R.string.elicitation_skipped),
+        approved = stringResource(R.string.elicitation_decision_approved),
+        declined = stringResource(R.string.elicitation_decision_declined),
     )
 
 @Composable
-private fun grantTitle(grant: MemberToolGrant) =
-    stringResource(R.string.elicitation_grant_title, grant.slug, grant.toolName)
+private fun grantTitle(grant: MemberToolGrant): String {
+    val gmail = grant.slug.isGmailConnector()
+    val app = if (gmail) stringResource(MailR.string.mail_review_gmail) else grant.slug
+    val action = if (gmail) gmailActionName(grant.toolName) ?: grant.toolName else grant.toolName
+    return stringResource(R.string.elicitation_grant_title, action, app)
+}
 
 @Composable
 private fun GrantDuration(

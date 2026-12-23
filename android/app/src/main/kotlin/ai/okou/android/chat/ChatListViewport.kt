@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -21,9 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.text
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,6 +48,7 @@ internal fun ChatListViewport(
     contentChangeKey: Any?,
     newChatEnabled: Boolean,
     newChat: () -> Unit,
+    openProjectCreation: (() -> Unit)?,
     feedback: @Composable () -> Unit,
     barLeading: (@Composable () -> Unit)? = null,
     barTrailing: (@Composable () -> Unit)? = null,
@@ -75,6 +74,7 @@ internal fun ChatListViewport(
                             Modifier.zIndex(1f).fillMaxWidth().padding(horizontal = contentInset),
                             newChatEnabled,
                             newChat,
+                            openProjectCreation,
                             barLeading,
                             barTrailing,
                         )
@@ -97,6 +97,7 @@ internal fun ChatListViewport(
                         Modifier.fillMaxWidth().padding(vertical = 8.dp),
                         newChatEnabled,
                         newChat,
+                        openProjectCreation,
                         barLeading,
                         barTrailing,
                     )
@@ -151,10 +152,10 @@ internal fun ChatListBottomBar(
     modifier: Modifier,
     enabled: Boolean,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
     leading: (@Composable () -> Unit)?,
     trailing: (@Composable () -> Unit)?,
 ) {
-    val title = stringResource(R.string.chat_new_message)
     Row(
         modifier,
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.md),
@@ -163,13 +164,12 @@ internal fun ChatListBottomBar(
         leading?.invoke()
         OkouFloatingCapsule(
             icon = R.drawable.ic_edit_square,
-            label = title,
+            label = stringResource(R.string.chat_new_message),
             onClick = onClick,
             enabled = enabled,
-            modifier =
-                Modifier.weight(1f).testTag("chat_list_new_chat").semantics {
-                    text = AnnotatedString(title)
-                },
+            onLongClick = onLongClick,
+            onLongClickLabel = stringResource(R.string.chat_project_create),
+            modifier = Modifier.weight(1f).testTag("chat_list_new_chat"),
         )
         trailing?.invoke()
     }

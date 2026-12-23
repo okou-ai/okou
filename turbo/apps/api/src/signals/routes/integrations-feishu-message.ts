@@ -1,5 +1,4 @@
 import { feishuRunSource } from "../services/feishu-run-source.service";
-import { defaultFeishuInstallationFilter } from "../services/feishu-installation-selection";
 import { feishuRequestPlatform$ } from "../context/feishu-platform";
 import { FEISHU_PLATFORMS } from "@okouai/core/feishu-platform";
 import { command, computed } from "ccstate";
@@ -68,14 +67,10 @@ const messageInstallations$ = computed(async (get) => {
         eq(feishuOrgInstallations.orgId, auth.orgId),
         eq(feishuOrgInstallations.platform, get(feishuRequestPlatform$)),
         isNotNull(feishuOrgInstallations.setupCompletedAt),
-        ...(body.installationId
-          ? [eq(feishuOrgInstallations.id, body.installationId)]
-          : [
-              defaultFeishuInstallationFilter(
-                auth.orgId,
-                get(feishuRequestPlatform$),
-              ),
-            ]),
+        eq(feishuOrgInstallations.installationType, "custom"),
+        body.installationId
+          ? eq(feishuOrgInstallations.id, body.installationId)
+          : undefined,
       ),
     )
     .limit(2);
@@ -218,7 +213,7 @@ export const integrationsFeishuMessageRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "feishu:write",
+        agentAccess: true,
       },
       sendMessage$,
     ),
@@ -229,7 +224,7 @@ export const integrationsFeishuMessageRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "lark:write",
+        agentAccess: "lark:write",
       },
       sendMessage$,
     ),

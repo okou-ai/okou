@@ -1,4 +1,5 @@
-import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
+import { requestIO } from "../context/request-io";
+import { publishGetStartedTaskRefresh$ } from "./get-started-task-facts.service";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { connectSlackWorkspace$ } from "./slack-workspace-write.service";
 import { randomBytes } from "node:crypto";
@@ -22,8 +23,7 @@ import {
   exchangeSlackOAuthCodeForConnector,
   fetchSlackConnectorUserInfo,
 } from "../external/slack-oauth-client";
-import { waitUntil } from "../context/wait-until";
-import { safeJsonParse, tapError } from "../utils";
+import { bestEffort, safeJsonParse, tapError } from "../utils";
 import { connectorActionResolver } from "./connector-action-resolver.service";
 import {
   connectorConnectionWriteFailureMessage,
@@ -557,7 +557,7 @@ const finishSlackAccountConnection$ = command(
       signal,
     );
     if (context.sourceWorkspaceId && context.channelId) {
-      waitUntil(
+      await bestEffort(
         tapError(
           set(notifySlackAccountConnected$, context, signal),
           (error) => {
@@ -566,7 +566,7 @@ const finishSlackAccountConnection$ = command(
         ),
       );
     }
-    waitUntil(
+    await bestEffort(
       set(
         notifyPendingSlackConnectWelcomes$,
         {
@@ -577,6 +577,7 @@ const finishSlackAccountConnection$ = command(
         signal,
       ),
     );
+    signal.throwIfAborted();
     return slackConnectionSuccess(context, oauth);
   },
 );
@@ -689,7 +690,9 @@ const finishSlackConnectorOAuth$ = command(
         signal,
       );
       if (getStartedTaskEventId) {
-        waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
+        requestIO().join(
+          set(publishGetStartedTaskRefresh$, getStartedTaskEventId, signal),
+        );
       }
     }
     const connector = await set(
@@ -718,8 +721,12 @@ const finishSlackConnectorOAuth$ = command(
       );
     }
     if (connector.getStartedTaskEventId) {
-      waitUntil(
-        set(refreshGetStartedTask$, connector.getStartedTaskEventId, signal),
+      requestIO().join(
+        set(
+          publishGetStartedTaskRefresh$,
+          connector.getStartedTaskEventId,
+          signal,
+        ),
       );
     }
     if (context.accountConnection) {
@@ -737,7 +744,7 @@ const finishSlackConnectorOAuth$ = command(
     if (connection instanceof Response) {
       return connection;
     }
-    waitUntil(
+    await bestEffort(
       tapError(
         set(
           notifySlackInstallationConnect$,
@@ -758,6 +765,7 @@ const finishSlackConnectorOAuth$ = command(
         },
       ),
     );
+    signal.throwIfAborted();
     return slackConnectionSuccess(context, oauth);
   },
 );

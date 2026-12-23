@@ -1,19 +1,17 @@
 package ai.okou.android.updates
 
-import ai.okou.android.EntryHeading
-import ai.okou.android.EntryPage
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormLayout
+import ai.okou.android.RequiredUpdateLayout
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.WithButtonFocusOutline
-import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.OkouButtonDefaults
 import ai.okou.android.designsystem.components.actions.OkouFloatingSurface
@@ -128,8 +126,8 @@ private val UpdateUiState.requiresNewerAndroid
 @Composable
 fun updateToolbarAction(
     state: UpdateUiState,
-    download: (AndroidUpdatesRelease) -> Unit,
-    install: (AndroidUpdatesRelease) -> Unit,
+    download: (UpdateRelease) -> Unit,
+    install: (UpdateRelease) -> Unit,
     @StringRes installProgress: Int?,
     openDetails: () -> Unit,
 ): UpdateToolbarAction? {
@@ -173,7 +171,7 @@ fun updateToolbarAction(
             UpdateToolbarAction(
                 stringResource(
                     if (state.requiresNewerAndroid) R.string.updates_android_unsupported
-                    else R.string.updates_toolbar,
+                    else UiR.string.updates_toolbar,
                 ),
                 openDetails,
                 opensDetails = true,
@@ -188,7 +186,7 @@ fun updateToolbarAction(
 @Composable
 fun UpdateToolbarButton(action: UpdateToolbarAction, height: Dp) {
     val focus = rememberUpdateControlFocus(away = action.activate == null || action.detailsOpen)
-    val detailsLabel = stringResource(R.string.updates_title)
+    val detailsLabel = stringResource(UiR.string.updates_title)
     val inputMode = LocalInputModeManager.current
     val maxTextSize = with(LocalDensity.current) { 16.dp.toSp() }
     val enabled = action.activate != null
@@ -245,8 +243,8 @@ private fun UpdateToolbarContent(action: UpdateToolbarAction, maxTextSize: TextU
 fun UpdateHost(
     state: UpdateUiState,
     check: () -> Unit,
-    download: (AndroidUpdatesRelease) -> Unit,
-    install: (AndroidUpdatesRelease) -> Unit,
+    download: (UpdateRelease) -> Unit,
+    install: (UpdateRelease) -> Unit,
     @StringRes installProgress: Int?,
     detailsOpen: MutableState<Boolean>,
     content: @Composable (openUpdates: () -> Unit) -> Unit,
@@ -311,7 +309,7 @@ fun AppUpdateSettings(
         }
     }
     SettingsRow(
-        stringResource(R.string.updates_title),
+        stringResource(UiR.string.updates_title),
         leading = { SettingsIcon(UiR.drawable.okou_ic_update) },
         modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
         value = status?.let { stringResource(it) },
@@ -338,13 +336,13 @@ fun AppUpdateSettings(
 fun UpdateSheet(
     state: UpdateUiState,
     check: () -> Unit,
-    download: (AndroidUpdatesRelease) -> Unit,
-    install: (AndroidUpdatesRelease) -> Unit,
+    download: (UpdateRelease) -> Unit,
+    install: (UpdateRelease) -> Unit,
     @StringRes installProgress: Int?,
     close: () -> Unit,
 ) {
     SettingsSheet(
-        title = stringResource(R.string.updates_title),
+        title = stringResource(UiR.string.updates_title),
         onDismiss = close,
         modifier = Modifier.testTag("update-sheet"),
         actions = {
@@ -385,13 +383,23 @@ fun UpdateSheet(
 private fun RequiredUpdateScreen(
     state: UpdateUiState,
     check: () -> Unit,
-    download: (AndroidUpdatesRelease) -> Unit,
-    install: (AndroidUpdatesRelease) -> Unit,
+    download: (UpdateRelease) -> Unit,
+    install: (UpdateRelease) -> Unit,
     @StringRes installProgress: Int?,
 ) {
     val incompatible = state.requiresNewerAndroid
-    EntryPage(
-        footer = {
+    RequiredUpdateLayout(
+        title =
+            stringResource(
+                if (incompatible) R.string.updates_required_incompatible
+                else UiR.string.updates_required,
+            ),
+        description =
+            stringResource(
+                if (incompatible) R.string.updates_required_incompatible_description
+                else UiR.string.updates_required_description,
+            ),
+        action = {
             UpdateAction(
                 state,
                 check,
@@ -402,20 +410,8 @@ private fun RequiredUpdateScreen(
             )
         },
     ) {
-        EntryHeading(
-            stringResource(
-                if (incompatible) R.string.updates_required_incompatible
-                else R.string.updates_required,
-            ),
-            stringResource(
-                if (incompatible) R.string.updates_required_incompatible_description
-                else R.string.updates_required_description,
-            ),
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
-            OkouSurfaceCard { UpdateFacts(state) }
-            UpdateStatus(state, Modifier.padding(horizontal = OkouListDefaults.RowEdge))
-        }
+        OkouSurfaceCard { UpdateFacts(state) }
+        UpdateStatus(state, Modifier.padding(horizontal = OkouListDefaults.RowEdge))
     }
 }
 
@@ -521,8 +517,8 @@ private fun UpdateStatusText(@StringRes message: Int) {
 private fun UpdateAction(
     state: UpdateUiState,
     check: () -> Unit,
-    download: (AndroidUpdatesRelease) -> Unit,
-    install: (AndroidUpdatesRelease) -> Unit,
+    download: (UpdateRelease) -> Unit,
+    install: (UpdateRelease) -> Unit,
     @StringRes installProgress: Int?,
     modifier: Modifier = Modifier,
 ) {

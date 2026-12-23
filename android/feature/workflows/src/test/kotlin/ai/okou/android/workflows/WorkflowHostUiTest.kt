@@ -3,6 +3,9 @@ package ai.okou.android.workflows
 import ai.okou.android.OkouTheme
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.api.generated.workflows.WorkflowAccess
+import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole
+import ai.okou.android.api.generated.workflows.WorkflowAccessVisibility
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfig
@@ -11,22 +14,37 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventCo
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventType
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3Kind
 import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
+import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.WorkflowTab
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.time.LocalDate
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlinx.serialization.json.JsonNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -75,28 +93,74 @@ internal fun testWorkflowDetail(
 @Config(sdk = [35], qualifiers = "en-rUS-w440dp-h800dp")
 class WorkflowHostUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val gmailRule =
+        WorkflowAutomationVariant3(
+            id = "rule-1",
+            ownerUserId = "user-1",
+            enabled = true,
+            chatThreadId = null,
+            nextRunAt = null,
+            lastRunAt = null,
+            official = null,
+            kind = WorkflowAutomationVariant3Kind.EVENT,
+            eventType = WorkflowAutomationVariant3EventType.GMAIL_NEW_MESSAGE,
+            eventConfig =
+                WorkflowAutomationVariant3EventConfig(
+                    provider = WorkflowAutomationVariant3EventConfigProvider.GMAIL,
+                    event = WorkflowAutomationVariant3EventConfigEvent.NEW_MESSAGE,
+                ),
+            schedule = JsonNull,
+            scheduleSummary = JsonNull,
+        )
+
+    @Test
+    fun touchReturnCompletesWithoutFocusingTheConnectionOrItsFallback() {
+        val touch =
+            object : InputModeManager {
+                override val inputMode = InputMode.Touch
+
+                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
+            }
+        val pending = mutableStateOf(true)
+        val connected = mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides touch) {
+                OkouTheme {
+                    WorkflowRuleRow(
+                        rule = gmailRule,
+                        namedSource = null,
+                        state =
+                            WorkflowState()
+                                .copy(
+                                    connections =
+                                        if (connected.value) setOf("gmail") else emptySet(),
+                                ),
+                        actionsEnabled = true,
+                        timezone = "UTC",
+                        onEdit = { _, _ -> },
+                        restoreEditorFocus = false,
+                        onEditorFocusRestored = {},
+                        onToggle = {},
+                        onDelete = {},
+                        onViewConnection = { _, _ -> },
+                        restoreConnectionFocus = pending.value,
+                        onConnectionFocusRestored = { pending.value = false },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("View connections").assertIsNotFocused()
+        compose.runOnIdle {
+            assertFalse(pending.value)
+            connected.value = true
+            pending.value = true
+        }
+        compose.onNodeWithTag("workflow_toggle_rule-1").assertIsNotFocused()
+        compose.runOnIdle { assertFalse(pending.value) }
+    }
 
     @Test
     fun workflowDetailHostRetiresConnectionNoticeOnScopeExitAndResetsSnackbarOnAnnouncementsChange() {
-        val gmailRule =
-            WorkflowAutomationVariant3(
-                id = "rule-1",
-                ownerUserId = "user-1",
-                enabled = true,
-                chatThreadId = null,
-                nextRunAt = null,
-                lastRunAt = null,
-                official = null,
-                kind = WorkflowAutomationVariant3Kind.EVENT,
-                eventType = WorkflowAutomationVariant3EventType.GMAIL_NEW_MESSAGE,
-                eventConfig =
-                    WorkflowAutomationVariant3EventConfig(
-                        provider = WorkflowAutomationVariant3EventConfigProvider.GMAIL,
-                        event = WorkflowAutomationVariant3EventConfigEvent.NEW_MESSAGE,
-                    ),
-                schedule = JsonNull,
-                scheduleSummary = JsonNull,
-            )
         val detail =
             testWorkflowDetail(
                 description = "Check releases",
@@ -106,9 +170,7 @@ class WorkflowHostUiTest {
             )
         val firstFailure = WorkflowReadFailure.Failed(1L)
         val state =
-            mutableStateOf(
-                WorkflowState().copy(detail = detail, connectionsFailure = firstFailure),
-            )
+            mutableStateOf(WorkflowState().copy(detail = detail, connectionsFailure = firstFailure))
         val tab = mutableStateOf(WorkflowTab.Automations)
         val announcements = mutableStateOf(PaneReadAnnouncements())
         val observedSnackbars = mutableListOf<SnackbarHostState>()
@@ -144,20 +206,15 @@ class WorkflowHostUiTest {
             }
         }
         val connectionError =
-            compose.onNodeWithText(
-                compose.activity.getString(UiR.string.connector_accounts_failed),
-            )
+            compose.onNodeWithText(compose.activity.getString(UiR.string.connector_accounts_failed))
         connectionError.assertIsDisplayed()
         assertFalse(announcements.value.contains(firstFailure.feedbackOrder))
-
         // Leaving Automations (connectionReadApplies -> false) retires the connection notice.
         compose.runOnIdle { tab.value = WorkflowTab.Instructions }
         compose.runOnIdle { assertTrue(announcements.value.contains(firstFailure.feedbackOrder)) }
-
         // Returning to Automations must not re-announce the retired round.
         compose.runOnIdle { tab.value = WorkflowTab.Automations }
         connectionError.assertDoesNotExist()
-
         // Replacing detailReadAnnouncements for the same workflowId resets detailSnackbar and
         // replays.
         val firstSnackbar = observedSnackbars.last()
@@ -166,19 +223,9 @@ class WorkflowHostUiTest {
         assertNotSame(firstSnackbar, observedSnackbars.last())
     }
 
-    @Test
-    fun workflowTimePickerClosesWithoutReopeningWhenEditorBecomesDisabled() {
+    private fun withModel(test: (WorkflowModel) -> Unit) {
         val store = ViewModelStore()
         try {
-            val detail =
-                testWorkflowDetail(
-                    id = "33333333-3333-4333-8333-333333333333",
-                    name = "daily-check",
-                    displayName = "Daily check",
-                    ownerUserId = "user-a",
-                    createdAt = "2026-12-06T00:00:00.000Z",
-                    canPublish = true,
-                )
             val model =
                 ViewModelProvider(
                     store,
@@ -192,40 +239,237 @@ class WorkflowHostUiTest {
                         }
                     },
                 )[WorkflowModel::class.java]
-            val editing =
-                WorkflowEditSession.Rule(
-                    WorkflowEdit.Rule(id = null, original = RuleFields(timezone = "UTC")),
-                )
-            val writing = mutableStateOf(false)
-            compose.setContent {
-                OkouTheme {
-                    WorkflowEditor(
-                        detail = detail,
-                        editing = editing,
-                        state = WorkflowState().copy(writing = writing.value),
-                        model = model,
-                        wide = false,
-                        feedback = {},
-                        discarding = false,
-                        onCancel = {},
-                        onViewConnection = null,
-                        restoreConnectionFocus = false,
-                        onConnectionFocusRestored = {},
-                    )
-                }
-            }
-
-            compose.onNodeWithText("09:00").performClick()
-            val picker = compose.onNode(isDialog())
-            picker.assertIsDisplayed()
-
-            compose.runOnIdle { writing.value = true }
-            picker.assertDoesNotExist()
-
-            compose.runOnIdle { writing.value = false }
-            picker.assertDoesNotExist()
+            test(model)
         } finally {
             store.clear()
         }
+    }
+
+    @Test
+    fun sharingPreservesLocalChoiceUntilConfirmedThenFollowsNewReads() = withModel { model ->
+        val privateDetail = testWorkflowDetail()
+        val shared = privateDetail.copy(visibility = WorkflowDetailVisibility.PUBLIC)
+        val viewers =
+            WorkflowAccess(
+                WorkflowAccessVisibility.ORGANIZATION,
+                WorkflowAccessOrganizationRole.VIEWER,
+                true,
+                true,
+            )
+        val initial =
+            WorkflowState().copy(detail = privateDetail, sharing = WorkflowSharing.Private)
+        val state = mutableStateOf(initial)
+        compose.setContent {
+            OkouTheme {
+                WorkflowOwnerActions(model, state.value, checkNotNull(state.value.detail), true)
+            }
+        }
+        compose.onNodeWithContentDescription("Actions for Release Check").performClick()
+        compose.onNodeWithText("Sharing").performClick()
+        val save = compose.onNodeWithText("Save")
+        save.assertIsNotEnabled()
+        val editors = compose.onNodeWithText("Workspace members can edit")
+        editors.performClick()
+        // A lost receipt leaves the previous private detail visible during readback.
+        compose.runOnIdle { state.value = state.value.copy(sharing = null) }
+        editors.assertIsSelected().assertIsNotEnabled()
+        save.assertIsNotEnabled()
+        // The refreshed workflow can be shared before the separate role read completes.
+        compose.runOnIdle { state.value = state.value.copy(detail = shared) }
+        editors.assertIsSelected().assertIsNotEnabled()
+        save.assertIsNotEnabled()
+        compose.runOnIdle {
+            state.value = state.value.copy(sharing = WorkflowSharing.Shared(viewers))
+        }
+        editors.assertIsSelected()
+        save.assertIsEnabled()
+        compose.runOnIdle {
+            state.value =
+                state.value.copy(
+                    sharing =
+                        WorkflowSharing.Shared(
+                            viewers.copy(organizationRole = WorkflowAccessOrganizationRole.EDITOR),
+                        ),
+                )
+        }
+        save.assertIsNotEnabled()
+        compose.runOnIdle { state.value = initial }
+        compose.onNodeWithText("Only me").assertIsSelected()
+        save.assertIsNotEnabled()
+    }
+
+    @Test
+    fun openFileFollowsTheSharedRoleWithoutReopening() = withModel { model ->
+        val file = WorkflowDetailFileContentsItem("notes.txt", "one")
+        val detail =
+            testWorkflowDetail()
+                .copy(
+                    visibility = WorkflowDetailVisibility.PUBLIC,
+                    canManage = false,
+                    files = listOf(WorkflowDetailFilesItem(file.path, 3.0)),
+                    fileContents = listOf(file),
+                )
+        val editing = WorkflowEditSession.File(WorkflowEdit.File(file))
+        val pending = WorkflowState().copy(detail = detail, editing = editing)
+        val state = mutableStateOf(pending)
+        compose.setContent {
+            OkouTheme {
+                WorkflowEditor(
+                    detail = detail,
+                    editing = editing,
+                    state = state.value,
+                    model = model,
+                    wide = false,
+                    feedback = {},
+                    discarding = false,
+                    onCancel = {},
+                    onViewConnection = null,
+                    restoreConnectionFocus = false,
+                    onConnectionFocusRestored = {},
+                )
+            }
+        }
+        val save = compose.onNodeWithTag("workflow_save")
+        val field = compose.onNodeWithContentDescription("File content")
+        compose.onNodeWithText(file.content).assertIsDisplayed()
+        field.assertDoesNotExist()
+        save.assertDoesNotExist()
+        val editor =
+            WorkflowAccess(
+                WorkflowAccessVisibility.ORGANIZATION,
+                WorkflowAccessOrganizationRole.EDITOR,
+                true,
+                false,
+            )
+        compose.runOnIdle { state.value = pending.copy(sharing = WorkflowSharing.Shared(editor)) }
+        field.assertIsEnabled()
+        save.assertIsNotEnabled()
+        val viewer =
+            editor.copy(organizationRole = WorkflowAccessOrganizationRole.VIEWER, canEdit = false)
+        compose.runOnIdle { state.value = pending.copy(sharing = WorkflowSharing.Shared(viewer)) }
+        field.assertDoesNotExist()
+        save.assertDoesNotExist()
+        compose.onNodeWithText(file.content).assertIsDisplayed()
+    }
+
+    @Test
+    fun deletingAFileRequiresNewConfirmationOnlyWhenItsOwnContentsChange() = withModel { model ->
+        val path = "notes.txt"
+        fun detail(notes: String, other: String) =
+            testWorkflowDetail()
+                .copy(
+                    files =
+                        listOf(
+                            WorkflowDetailFilesItem(path, 3.0),
+                            WorkflowDetailFilesItem("other.txt", 3.0),
+                        ),
+                    fileContents =
+                        listOf(
+                            WorkflowDetailFileContentsItem(path, notes),
+                            WorkflowDetailFileContentsItem("other.txt", other),
+                        ),
+                )
+        val current = mutableStateOf(detail("one", "one"))
+        compose.setContent {
+            OkouTheme {
+                val workflow = current.value
+                val state = WorkflowState().copy(detail = workflow)
+                WorkflowFileRow(model, state, workflow, path, enabled = true)
+            }
+        }
+        compose.onNodeWithContentDescription("Actions for $path").performClick()
+        compose.onNodeWithText("Delete").performClick()
+        val dialog = compose.onNodeWithText("Delete file")
+        dialog.assertExists()
+        compose.runOnIdle { current.value = detail("one", "two") }
+        dialog.assertExists()
+        compose.runOnIdle { current.value = detail("two", "two") }
+        dialog.assertDoesNotExist()
+        compose.onNodeWithText(path).assertIsEnabled()
+    }
+
+    @Test
+    fun onceDisablesSaveAtTheDeadlineWithoutAnotherEdit() = withModel { model ->
+        val deadline = Instant.parse("2099-04-01T09:00:00Z")
+        var now = deadline - 2.seconds
+        val fields =
+            ScheduleFields(
+                timezone = "UTC",
+                frequency = RuleFrequency.Once,
+                date = LocalDate.of(2099, 4, 1),
+            )
+        val editing = WorkflowEditSession.Rule(WorkflowEdit.Rule(null, RuleFields(fields)))
+        val detail = testWorkflowDetail()
+        compose.setContent {
+            OkouTheme {
+                WorkflowEditor(
+                    detail = detail,
+                    editing = editing,
+                    state = WorkflowState(),
+                    model = model,
+                    wide = false,
+                    feedback = {},
+                    discarding = false,
+                    onCancel = {},
+                    onViewConnection = null,
+                    restoreConnectionFocus = false,
+                    onConnectionFocusRestored = {},
+                    now = { now },
+                )
+            }
+        }
+        val save = compose.onNodeWithTag("workflow_save")
+        save.assertIsEnabled()
+        now = deadline
+        compose.mainClock.advanceTimeBy(2_100L)
+        save.assertIsNotEnabled()
+        compose.onNodeWithText("Choose a valid future date and time.").assertExists()
+        compose.runOnIdle {
+            editing.editSchedule { it.copy(time = "09:01") }
+        }
+        save.assertIsEnabled()
+        compose.onNodeWithText("Choose a valid future date and time.").assertDoesNotExist()
+    }
+
+    @Test
+    fun workflowTimePickerClosesWithoutReopeningWhenEditorBecomesDisabled() = withModel { model ->
+        val detail =
+            testWorkflowDetail(
+                id = "33333333-3333-4333-8333-333333333333",
+                name = "daily-check",
+                displayName = "Daily check",
+                ownerUserId = "user-a",
+                createdAt = "2026-12-06T00:00:00.000Z",
+                canPublish = true,
+            )
+        val editing =
+            WorkflowEditSession.Rule(
+                WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC"))),
+            )
+        val writing = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme {
+                WorkflowEditor(
+                    detail = detail,
+                    editing = editing,
+                    state = WorkflowState().copy(writing = writing.value),
+                    model = model,
+                    wide = false,
+                    feedback = {},
+                    discarding = false,
+                    onCancel = {},
+                    onViewConnection = null,
+                    restoreConnectionFocus = false,
+                    onConnectionFocusRestored = {},
+                )
+            }
+        }
+        compose.onNodeWithText("09:00").performClick()
+        val picker = compose.onNode(isDialog())
+        picker.assertIsDisplayed()
+        compose.runOnIdle { writing.value = true }
+        picker.assertDoesNotExist()
+        compose.runOnIdle { writing.value = false }
+        picker.assertDoesNotExist()
     }
 }

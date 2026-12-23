@@ -22,7 +22,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
@@ -187,7 +186,6 @@ function prepareRunEnvironment() {
           }),
         );
       }
-      await flushWaitUntilForTest();
     });
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", previousRunnerGroup);
     clearMockNow();
@@ -315,7 +313,6 @@ function prepareRunEnvironment() {
     );
 
     await sendPrompt(threadId, queuedPrompt);
-    await flushWaitUntilForTest();
     expect(runs.unobservedDispatches(runnerGroup)).toStrictEqual([]);
 
     return {

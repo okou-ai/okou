@@ -1,10 +1,5 @@
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
-import {
-  settle,
-  safeSync,
-  settleIncludingAbort,
-  startUntrackedBestEffortCleanup,
-} from "../utils";
+import { settle, safeSync } from "../utils";
 // Tencent iLink's AES-128-ECB wire format; see wechat-MIT.txt for upstream license.
 import {
   createCipheriv,
@@ -168,6 +163,16 @@ export async function downloadWechatMedia(
   item: Item,
   signal: AbortSignal,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  const body = await downloadWechatMediaStream(item, signal);
+  const bytes = await new Response(body).arrayBuffer();
+  signal.throwIfAborted();
+  return new Uint8Array(bytes);
+}
+
+export async function downloadWechatMediaStream(
+  item: Item,
+  signal: AbortSignal,
+): Promise<ReadableStream<Uint8Array>> {
   const source = safeSync(() => {
     const { media, key } = downloadSource(item);
     return {
@@ -214,72 +219,71 @@ export async function downloadWechatMedia(
       response.status,
     );
   }
-  const reader = response.body.getReader();
-  const result = await settleIncludingAbort(readMediaBody(reader, signal));
-  controller.abort();
-  if (!result.ok) {
-    startUntrackedBestEffortCleanup(reader.cancel());
-  }
-  reader.releaseLock();
-  signal.throwIfAborted();
-  if (!result.ok) {
-    throw result.error;
-  }
-  let bytes = result.value;
-  if (key) {
-    const decrypted = safeSync(() => {
-      const decipher = createDecipheriv("aes-128-ecb", key, null);
-      return Buffer.concat([decipher.update(bytes), decipher.final()]);
-    });
-    if ("error" in decrypted) {
+  // ECB has no IV. Workers requires an explicit empty byte array here.
+  const decipher = key
+    ? createDecipheriv("aes-128-ecb", key, Buffer.alloc(0))
+    : null;
+  let received = 0;
+  let size = 0;
+  function emit(
+    read: () => Uint8Array,
+    output: TransformStreamDefaultController<Uint8Array>,
+  ) {
+    const bytes = safeSync(read);
+    if ("error" in bytes) {
       throw new WechatMediaDownloadError(
         "invalid-media",
         "Invalid WeChat encrypted media",
       );
     }
-    bytes = decrypted.ok;
-  }
-  if (bytes.byteLength > MAX_WECHAT_FILE_SIZE_BYTES) {
-    throw new WechatMediaDownloadError(
-      "too-large",
-      "WeChat attachment exceeds 10 MiB",
-    );
-  }
-  if (
-    item.type === 4 &&
-    item.file_item?.len !== undefined &&
-    String(bytes.byteLength) !== item.file_item.len
-  ) {
-    throw new WechatMediaDownloadError(
-      "invalid-media",
-      "WeChat attachment size does not match its metadata",
-    );
-  }
-  return new Uint8Array(bytes);
-}
-async function readMediaBody(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  signal: AbortSignal,
-) {
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  while (true) {
-    const chunk = await reader.read();
-    signal.throwIfAborted();
-    if (chunk.done) {
-      break;
-    }
-    size += chunk.value.byteLength;
-    if (size > MAX_WECHAT_FILE_SIZE_BYTES + 16) {
+    size += bytes.ok.byteLength;
+    if (size > MAX_WECHAT_FILE_SIZE_BYTES) {
       throw new WechatMediaDownloadError(
         "too-large",
         "WeChat attachment exceeds 10 MiB",
       );
     }
-    chunks.push(chunk.value);
+    if (bytes.ok.byteLength > 0) {
+      output.enqueue(bytes.ok);
+    }
   }
-  return Buffer.concat(chunks);
+  return response.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, output) {
+        // iLink's padded ciphertext may be up to one block larger.
+        received += chunk.byteLength;
+        if (received > MAX_WECHAT_FILE_SIZE_BYTES + 16) {
+          throw new WechatMediaDownloadError(
+            "too-large",
+            "WeChat attachment exceeds 10 MiB",
+          );
+        }
+        emit(() => {
+          return decipher ? decipher.update(chunk) : chunk;
+        }, output);
+      },
+      flush(output) {
+        if (decipher) {
+          emit(() => {
+            return decipher.final();
+          }, output);
+        }
+        if (
+          item.type === 4 &&
+          item.file_item?.len !== undefined &&
+          String(size) !== item.file_item.len
+        ) {
+          throw new WechatMediaDownloadError(
+            "invalid-media",
+            "WeChat attachment size does not match its metadata",
+          );
+        }
+      },
+    }),
+    { signal },
+  );
 }
+
 export async function uploadWechatMedia(
   args: {
     baseUrl: string;
@@ -299,7 +303,7 @@ export async function uploadWechatMedia(
   }
   const key = randomBytes(16);
   const filekey = randomBytes(16).toString("hex");
-  const cipher = createCipheriv("aes-128-ecb", key, null);
+  const cipher = createCipheriv("aes-128-ecb", key, Buffer.alloc(0));
   const encrypted = Buffer.concat([cipher.update(args.bytes), cipher.final()]);
   const image = args.contentType.startsWith("image/");
   const video = args.contentType.startsWith("video/");

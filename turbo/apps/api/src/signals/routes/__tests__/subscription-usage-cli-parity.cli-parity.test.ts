@@ -9,6 +9,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
+import guestRequests from "../../../../../../../crates/guest-agent/src/heartbeat/subscription_usage/requests.json";
 import {
   captureShippedCliUsageRequests,
   createCodexUsageBody,
@@ -134,11 +135,37 @@ describe("subscription usage CLI wire parity", () => {
   });
 
   it(
-    "sends API route subscription usage requests matching shipped Codex, Claude Code, and Antigravity CLIs on the wire",
+    "matches Guest usage and API profile and consume requests to the shipped CLIs and makes no API quota reads",
     { timeout: 60_000 },
     async () => {
-      const { codexCliRaw, claudeCliRaw, agyCliRaw } =
+      const { pinned, codexCliRaw, codexGuestRaw, claudeCliRaw, agyCliRaw } =
         await captureShippedCliUsageRequests(context.signal);
+
+      // The Guest HTTP test compares its loopback capture to the same five
+      // records. Include every matching CLI request, even repeated AGY calls.
+      const guestCliRecords = [...claudeCliRaw, ...codexGuestRaw, ...agyCliRaw];
+      for (const request of guestRequests) {
+        const expected = {
+          ...request,
+          headers: {
+            ...request.headers,
+            "user-agent": request.headers["user-agent"]
+              .replace("parity-claude-version", pinned.claudeCodeVersion)
+              .replace("parity-codex-version", pinned.codexCliVersion)
+              .replace("parity-agy-version", pinned.agyVersion),
+          },
+        };
+        const matches = findCaptured(
+          guestCliRecords,
+          expected.method,
+          expected.url,
+          "Guest CLI",
+          expected.method === "POST",
+        );
+        for (const match of matches) {
+          expect(normalizeWireRequest(match)).toStrictEqual(expected);
+        }
+      }
 
       mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", "parity-agy-client");
       mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", "parity-agy-secret");
@@ -250,7 +277,7 @@ describe("subscription usage CLI wire parity", () => {
 
       const app = setupApp({ context, routes });
 
-      // 1. Codex connect (GET /wham/usage + GET /wham/rate-limit-reset-credits)
+      // 1. Codex connect from ID token
       const codexCreated = await accept(
         app(personalModelProvidersMainContract).upsert({
           headers,
@@ -297,7 +324,7 @@ describe("subscription usage CLI wire parity", () => {
       );
       expect(claudeCreated.body.provider.planType).toBe("max");
 
-      // 4. Antigravity connect (POST /v1internal:loadCodeAssist + retrieveUserQuotaSummary)
+      // 4. Antigravity connect from Google identity
       const agyStarted = await accept(
         app(antigravityDeviceAuthContract).start({
           headers,
@@ -336,11 +363,7 @@ describe("subscription usage CLI wire parity", () => {
           expect.objectContaining({
             id: codexCreated.body.provider.id,
             planType: "plus",
-            subscriptionResetCredits: 2,
-            subscriptionResetCreditsNextExpiresAt: "2099-01-01T00:00:00.000Z",
-            subscriptionUsage: expect.objectContaining({
-              fiveHour: expect.objectContaining({ usedPercent: 12 }),
-            }),
+            subscriptionUsage: null,
           }),
           expect.objectContaining({
             id: claudeCreated.body.provider.id,
@@ -349,31 +372,13 @@ describe("subscription usage CLI wire parity", () => {
           }),
           expect.objectContaining({
             type: "antigravity",
-            planType: "pro",
-            subscriptionUsage: expect.objectContaining({
-              fiveHour: expect.objectContaining({ usedPercent: 25 }),
-            }),
+            planType: null,
+            subscriptionUsage: null,
           }),
         ]),
       );
 
       const endpoints = [
-        {
-          label: "Codex usage",
-          method: "GET",
-          url: "https://chatgpt.com/backend-api/wham/usage",
-          cliRecords: codexCliRaw,
-          allowMultipleCli: false,
-          allowMultipleApi: true,
-        },
-        {
-          label: "Codex reset credits",
-          method: "GET",
-          url: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
-          cliRecords: codexCliRaw,
-          allowMultipleCli: false,
-          allowMultipleApi: true,
-        },
         {
           label: "Codex reset credit consume",
           method: "POST",
@@ -389,22 +394,6 @@ describe("subscription usage CLI wire parity", () => {
           cliRecords: claudeCliRaw,
           allowMultipleCli: false,
           allowMultipleApi: false,
-        },
-        {
-          label: "Antigravity loadCodeAssist",
-          method: "POST",
-          url: "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
-          cliRecords: agyCliRaw,
-          allowMultipleCli: true,
-          allowMultipleApi: true,
-        },
-        {
-          label: "Antigravity retrieveUserQuotaSummary",
-          method: "POST",
-          url: "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
-          cliRecords: agyCliRaw,
-          allowMultipleCli: true,
-          allowMultipleApi: true,
         },
       ] as const;
 
@@ -436,6 +425,7 @@ describe("subscription usage CLI wire parity", () => {
         }
       }
 
+      // The remaining handlers capture any accidental usage calls on import or refresh.
       expect(apiRaw).toHaveLength(matchedApiCount);
     },
   );

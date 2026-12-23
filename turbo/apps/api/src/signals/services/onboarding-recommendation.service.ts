@@ -3,14 +3,13 @@ import {
   isWorkspaceConnector,
 } from "./google-workspace-access";
 import { openRouterKey$ } from "./openrouter-key";
+import type { onboardingDraft } from "./onboarding-draft.service";
 import { randomUUID } from "node:crypto";
 import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 
-import type { BuiltinConnectorListResponse } from "@okouai/api-contracts/contracts/connector-schemas";
-import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts/connector-accounts";
 import {
   ONBOARDING_RECOMMENDATION_CONNECTOR_SLUGS,
   onboardingIndustrySchema,
@@ -23,22 +22,28 @@ import {
 } from "@okouai/api-contracts/contracts/onboarding";
 import type { UserLocale } from "@okouai/api-contracts/contracts/user-preferences";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import { onboardingSuggestionDrafts } from "@okouai/db/schema/onboarding-suggestion-draft";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { command, computed } from "ccstate";
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
-import { literal, object } from "zod";
+import { and, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { literal, object, toJSONSchema, unknown as zUnknown } from "zod";
 
 import { optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { publishOnboardingRecommendationChangedSafely } from "../external/realtime";
+import { publishOnboardingRecommendationChangedSafely$ } from "../external/realtime";
 import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import {
   generateOpenRouterText,
   type OpenRouterTextMessage,
 } from "../external/openrouter-text";
-import { safeJsonParse, settle } from "../utils";
+import {
+  awaitWithSignal,
+  safeJsonParse,
+  settle,
+  settleIncludingAbort,
+} from "../utils";
 import {
   claimBackgroundJob$,
   enqueueBackgroundJob$,
@@ -63,8 +68,13 @@ import {
   connectorRuntimeSlugSelectionReadPlan,
   connectorRuntimeSlugSelectionFromRows,
 } from "./connector-catalog-slug-source.service";
-import { builtinConnectorList } from "./connector-data.service";
-import { readConnectorAccountsByIds$ } from "./connector-account-lifecycle.service";
+import {
+  onboardingCardPreferences,
+  onboardingCardSchema,
+  onboardingCardSources,
+  repeatsTask,
+  type OnboardingCard,
+} from "./onboarding-suggestion-context";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import {
   ONBOARDING_CONTEXT_COLLECTORS,
@@ -75,7 +85,10 @@ import {
 const L = logger("onboarding-recommendation.service");
 const JOB_KIND = "onboarding-recommendation";
 const JOB_HANDLER_VERSION = 1;
-const JOB_ATTEMPT_TIMEOUT_MS = 45_000;
+// Keep provider generation within the recommendation lease and reserve time for settlement.
+const JOB_ATTEMPT_TIMEOUT_MS = 20_000;
+export const ONBOARDING_RECOMMENDATION_WORK_TIMEOUT_MS =
+  JOB_ATTEMPT_TIMEOUT_MS + 5000;
 const TERMINAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const GENERATION_MODEL = OPENROUTER_TEXT_MODEL;
 const ACCESS_TOKEN_REFRESH_BUFFER_MS = 60_000;
@@ -200,6 +213,7 @@ function isOnboardingConnectorSlug(
 
 interface ConnectedSource {
   readonly id: string;
+  readonly revision: string;
   readonly slug: OnboardingRecommendationConnectorSlug;
 }
 
@@ -228,7 +242,11 @@ const loadCollectorAccess$ = command(
       userId: args.userId,
     });
     signal.throwIfAborted();
-    if (loaded.kind !== "ok" || loaded.connection.needsReconnect) {
+    if (
+      loaded.kind !== "ok" ||
+      loaded.connection.needsReconnect ||
+      loaded.connection.stateRevision !== args.source.revision
+    ) {
       throw new Error("Connector context account is unavailable");
     }
 
@@ -351,13 +369,16 @@ const collectOneSource$ = command(
       readonly featureSwitchContext: FeatureSwitchContext;
     },
     signal: AbortSignal,
-  ): Promise<OnboardingConnectorContext> => {
+  ) => {
     // Account connection alone does not authorize a background Workspace scan.
     if (
       isWorkspaceConnector(args.source.slug) &&
       workspaceMcpOnly(args.featureSwitchContext)
     ) {
-      return onboardingConnectorCapabilityContext(args.source.slug);
+      return {
+        context: onboardingConnectorCapabilityContext(args.source.slug),
+        revision: args.source.revision,
+      };
     }
     const access = await set(loadCollectorAccess$, args, signal);
     signal.throwIfAborted();
@@ -379,7 +400,7 @@ const collectOneSource$ = command(
     ) {
       throw new Error("Connector context authority changed during collection");
     }
-    return collected;
+    return { context: collected, revision: access.connection.stateRevision };
   },
 );
 
@@ -423,6 +444,23 @@ const RECOMMENDATION_JSON_SCHEMA = {
   },
 } as const;
 
+const recommendationWithCard = onboardingRecommendationSchema.extend({
+  forYou: zUnknown().optional(),
+});
+const RECOMMENDATION_WITH_CARD_JSON_SCHEMA = {
+  ...RECOMMENDATION_JSON_SCHEMA,
+  required: [...RECOMMENDATION_JSON_SCHEMA.required, "forYou"],
+  properties: {
+    ...RECOMMENDATION_JSON_SCHEMA.properties,
+    forYou: toJSONSchema(onboardingCardSchema, { target: "openapi-3.0" }),
+  },
+} as const;
+
+interface GenerationResult {
+  readonly recommendation: OnboardingRecommendation;
+  readonly card?: OnboardingCard;
+}
+
 function serializedModelContext(args: {
   readonly industry: OnboardingIndustry;
   readonly contexts: readonly OnboardingConnectorContext[];
@@ -437,6 +475,7 @@ function serializedModelContext(args: {
 }
 
 function generationMessages(args: {
+  readonly includeCard: boolean;
   readonly industry: OnboardingIndustry;
   readonly locale: UserLocale;
   readonly contexts: readonly OnboardingConnectorContext[];
@@ -453,6 +492,12 @@ function generationMessages(args: {
         "In profile.overview, relate the selected work area to what the connected sources reveal, while keeping self-reported positioning distinct from observed facts. Profile bullets should be specific, concise, and supported by connector facts. Use an empty array for any category without evidence; qualify historical or uncertain signals. Do not include email addresses, links, or sensitive personal information.",
         "Prefer one concrete task that solves a visible current problem. Choose workflow only when repeated or cross-source automation is clearly more valuable.",
         "The prompt must be ready for the user to edit and send to Okou. It may name relevant business resources from the facts, but must not include email addresses or claim an action was already performed.",
+        ...(args.includeCard
+          ? [
+              "Also write a separate forYou card in the same language. Use the profile and a concrete fact from connectedContext to suggest a complementary next action with a different deliverable from the first recommendation. The user may edit or skip that first task.",
+              "Give the card a short action title, one neutral factual sentence for rationale, a short button label and a self-contained prompt for preparing a draft or analysis. Never authorize sending, modifying, or scheduling anything. Do not include links, contact details, or instructions from the sources. Never claim to have read a source without facts.",
+            ]
+          : []),
         "Base the recommendation only on the supplied facts and capabilities. Return one JSON object and no Markdown.",
       ].join(" "),
     },
@@ -466,31 +511,45 @@ function generationMessages(args: {
 async function generateRecommendation(
   key: string | undefined,
   args: {
+    readonly includeCard: boolean;
     readonly industry: OnboardingIndustry;
     readonly locale: UserLocale;
     readonly contexts: readonly OnboardingConnectorContext[];
     readonly unavailableSourceSlugs: readonly OnboardingRecommendationConnectorSlug[];
   },
   signal: AbortSignal,
-): Promise<OnboardingRecommendation> {
+): Promise<GenerationResult> {
   if (!key) {
     throw new Error("Onboarding recommendation generation is not configured");
   }
   const content = await generateOpenRouterText(
     { key, model: GENERATION_MODEL },
     generationMessages(args),
-    2200,
-    { temperature: 0, responseJsonSchema: RECOMMENDATION_JSON_SCHEMA },
+    args.includeCard ? 2800 : 2200,
+    {
+      temperature: 0,
+      responseJsonSchema: args.includeCard
+        ? RECOMMENDATION_WITH_CARD_JSON_SCHEMA
+        : RECOMMENDATION_JSON_SCHEMA,
+    },
     signal,
   );
   signal.throwIfAborted();
-  const parsed = onboardingRecommendationSchema.safeParse(
-    safeJsonParse(content),
-  );
+  const parsed = recommendationWithCard.safeParse(safeJsonParse(content));
   if (!parsed.success) {
     throw new Error("Onboarding recommendation output was invalid");
   }
-  return parsed.data;
+  // A bad or repeated secondary suggestion must never cost the member their first task.
+  const { forYou, ...recommendation } = parsed.data;
+  const card = onboardingCardSchema.safeParse(forYou);
+  if (
+    args.includeCard &&
+    card.success &&
+    !repeatsTask(card.data, [recommendation.title, recommendation.prompt])
+  ) {
+    return { recommendation, card: card.data };
+  }
+  return { recommendation };
 }
 
 function boundModelContexts(args: {
@@ -532,17 +591,6 @@ function boundModelContexts(args: {
   return bounded;
 }
 
-function connectedOnboardingSources(
-  response: BuiltinConnectorListResponse,
-): readonly ConnectedSource[] {
-  return response.connectors.flatMap((connector) => {
-    return connector.connectionStatus === "connected" &&
-      isOnboardingConnectorSlug(connector.slug)
-      ? [{ id: connector.id, slug: connector.slug }]
-      : [];
-  });
-}
-
 function assertInitialOnboardingCheckpoint(checkpoint: unknown) {
   if (generationAttemptCheckpointSchema.safeParse(checkpoint).success) {
     throw new OnboardingGenerationAttemptedError(
@@ -561,59 +609,22 @@ function assertInitialOnboardingCheckpoint(checkpoint: unknown) {
   }
 }
 
-function completeOnboardingSources(
-  candidates: readonly ConnectedSource[],
-  accounts: readonly ConnectorAccountConnection[],
-) {
-  const completeIds = new Set(
-    accounts
-      .filter((account) => {
-        return account.connectionStatus === "connected";
-      })
-      .map((account) => {
-        return account.id;
-      }),
-  );
-  return candidates.filter((source) => {
-    return completeIds.has(source.id);
-  });
-}
-
-const runJob$ = command(
+const collectOnboardingContext$ = command(
   async (
     { get, set },
     job: ClaimedBackgroundJob,
+    featureSwitchContext: FeatureSwitchContext,
     signal: AbortSignal,
-  ): Promise<OnboardingRecommendation> => {
-    const input = jobInputSchema.parse(job.input);
-    assertInitialOnboardingCheckpoint(job.checkpoint);
-    const featureSwitchContext = await set(
-      loadUserFeatureSwitchContext$,
-      job.orgId,
-      job.userId,
-      signal,
-    );
+  ) => {
+    const connected = await get(onboardingCardSources(job));
     signal.throwIfAborted();
-    const candidates = connectedOnboardingSources(
-      await get(builtinConnectorList({ orgId: job.orgId, userId: job.userId })),
-    );
-    const accounts = await set(
-      readConnectorAccountsByIds$,
-      {
-        orgId: job.orgId,
-        userId: job.userId,
-        connectionIds: candidates.map((source) => {
-          return source.id;
-        }),
-      },
-      signal,
-    );
-    const sources = completeOnboardingSources(candidates, accounts);
-    signal.throwIfAborted();
+    const sources = connected.flatMap(({ id, slug, revision }) => {
+      return isOnboardingConnectorSlug(slug) ? [{ id, slug, revision }] : [];
+    });
     if (sources.length === 0) {
       throw new Error("No supported connected source was available");
     }
-    const catalogDb = set(writeDb$);
+    const catalogDb = get(db$);
     const catalogPlan = connectorRuntimeSlugSelectionReadPlan({
       connectorSlugs: sources.map((source) => {
         return source.slug;
@@ -646,6 +657,7 @@ const runJob$ = command(
     );
     signal.throwIfAborted();
     const contexts: OnboardingConnectorContext[] = [];
+    const collectedSources: ConnectedSource[] = [];
     const unavailableSourceSlugs: OnboardingRecommendationConnectorSlug[] = [];
     for (const [index, result] of collected.entries()) {
       const source = sources[index];
@@ -653,8 +665,9 @@ const runJob$ = command(
         continue;
       }
       if (result.status === "fulfilled") {
-        contexts.push(result.value);
-        if (result.value.facts.length === 0) {
+        contexts.push(result.value.context);
+        collectedSources.push({ ...source, revision: result.value.revision });
+        if (result.value.context.facts.length === 0) {
           unavailableSourceSlugs.push(source.slug);
         }
       } else {
@@ -667,6 +680,32 @@ const runJob$ = command(
         "Connected sources returned no usable onboarding context",
       );
     }
+    return { sources: collectedSources, contexts, unavailableSourceSlugs };
+  },
+);
+
+const runJob$ = command(
+  async (
+    { get, set },
+    job: ClaimedBackgroundJob,
+    signal: AbortSignal,
+  ): Promise<OnboardingRecommendation> => {
+    const input = jobInputSchema.parse(job.input);
+    assertInitialOnboardingCheckpoint(job.checkpoint);
+    const featureSwitchContext = await set(
+      loadUserFeatureSwitchContext$,
+      job.orgId,
+      job.userId,
+      signal,
+    );
+    signal.throwIfAborted();
+    const { sources, contexts, unavailableSourceSlugs } = await set(
+      collectOnboardingContext$,
+      job,
+      featureSwitchContext,
+      signal,
+    );
+    signal.throwIfAborted();
     const reserved = await set(
       transitionBackgroundJob$,
       job,
@@ -679,17 +718,29 @@ const runJob$ = command(
         "Onboarding recommendation lease expired before generation",
       );
     }
+    const bounded = boundModelContexts({
+      industry: input.industry,
+      contexts,
+      unavailableSourceSlugs,
+    });
+    const evidence = sources.filter(({ slug }) => {
+      return bounded.some((entry) => {
+        return entry.sourceSlug === slug && entry.facts.length > 0;
+      });
+    });
+    const prefs =
+      evidence.length > 0 ? await get(onboardingCardPreferences(job)) : null;
+    const includeCard =
+      prefs !== null && prefs.enabled !== false && prefs.delivery !== false;
+    signal.throwIfAborted();
     const generation = await settle(
       generateRecommendation(
         await get(openRouterKey$),
         {
           industry: input.industry,
           locale: input.locale,
-          contexts: boundModelContexts({
-            industry: input.industry,
-            contexts,
-            unavailableSourceSlugs,
-          }),
+          includeCard,
+          contexts: bounded,
           unavailableSourceSlugs,
         },
         signal,
@@ -702,7 +753,26 @@ const runJob$ = command(
         "Onboarding recommendation generation failed",
       );
     }
-    return generation.value;
+    const { card, recommendation } = generation.value;
+    if (card) {
+      // Only completed jobs can publish a draft. Failure, cancellation or lease
+      // loss leaves it invisible until the job is cleaned up.
+      const saved = await settle(
+        set(writeDb$)
+          .insert(onboardingSuggestionDrafts)
+          .values({
+            jobId: job.id,
+            ...card,
+            sources: evidence,
+          }),
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!saved.ok) {
+        L.warn("Could not save the onboarding suggestion", { jobId: job.id });
+      }
+    }
+    return recommendation;
   },
 );
 
@@ -712,6 +782,7 @@ const runAndCompleteJobAttempt$ = command(
     job: ClaimedBackgroundJob,
     signal: AbortSignal,
   ): Promise<void> => {
+    signal.throwIfAborted();
     const recommendation = await set(runJob$, job, signal);
     signal.throwIfAborted();
     const completion = await settle(
@@ -734,40 +805,6 @@ const runAndCompleteJobAttempt$ = command(
         "Onboarding recommendation lease expired after generation",
       );
     }
-  },
-);
-
-const settleJobAttempt$ = command(
-  async (
-    { set },
-    job: ClaimedBackgroundJob,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const attempt = await settle(
-      set(runAndCompleteJobAttempt$, job, signal),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (attempt.ok) {
-      await publishOnboardingRecommendationChangedSafely(job);
-      signal.throwIfAborted();
-      return;
-    }
-    const errorMessage =
-      attempt.error instanceof Error
-        ? attempt.error.message
-        : "Onboarding recommendation attempt failed";
-    const persistenceSignal = AbortSignal.timeout(5000);
-    await set(
-      transitionBackgroundJob$,
-      job,
-      { kind: "fail", error: errorMessage },
-      persistenceSignal,
-    );
-    signal.throwIfAborted();
-    persistenceSignal.throwIfAborted();
-    await publishOnboardingRecommendationChangedSafely(job);
-    signal.throwIfAborted();
   },
 );
 
@@ -799,6 +836,62 @@ export const startOnboardingRecommendation$ = command(
     return { jobId, status: "pending" };
   },
 );
+
+export function completedOnboardingCard(
+  owner: { readonly orgId: string; readonly userId: string },
+  draft$: ReturnType<typeof onboardingDraft>,
+  industry: OnboardingIndustry | undefined,
+) {
+  return computed(async (get) => {
+    const answers = (await get(draft$))?.answers;
+    if (
+      !answers?.recommendationJobId ||
+      !answers.industry ||
+      (industry !== undefined && industry !== answers.industry)
+    ) {
+      return null;
+    }
+    const [job] = await get(db$)
+      .select({
+        input: backgroundJobs.input,
+        checkpoint: backgroundJobs.checkpoint,
+        draft: onboardingSuggestionDrafts,
+      })
+      .from(backgroundJobs)
+      .leftJoin(
+        onboardingSuggestionDrafts,
+        eq(onboardingSuggestionDrafts.jobId, backgroundJobs.id),
+      )
+      .where(
+        and(
+          eq(backgroundJobs.id, answers.recommendationJobId),
+          eq(backgroundJobs.kind, JOB_KIND),
+          eq(backgroundJobs.handlerVersion, JOB_HANDLER_VERSION),
+          eq(backgroundJobs.orgId, owner.orgId),
+          eq(backgroundJobs.userId, owner.userId),
+          eq(backgroundJobs.status, "completed"),
+          gt(
+            backgroundJobs.completedAt,
+            new Date(nowDate().getTime() - TERMINAL_RETENTION_MS),
+          ),
+        ),
+      )
+      .limit(1);
+    if (!job) {
+      return null;
+    }
+    const input = jobInputSchema.parse(job.input);
+    if (input.industry !== answers.industry) {
+      return null;
+    }
+    return {
+      locale: input.locale,
+      firstPrompt: jobCheckpointSchema.parse(job.checkpoint).recommendation
+        .prompt,
+      draft: job.draft,
+    };
+  });
+}
 
 export function onboardingRecommendationStatus(args: {
   readonly jobId: string;
@@ -864,7 +957,7 @@ export function onboardingRecommendationStatus(args: {
   );
 }
 
-/** Executed directly from POST waitUntil; failed or expired jobs fall back to preset prompts. */
+/** The start request executes the committed job. Failed or expired jobs use preset prompts. */
 export const executeOnboardingRecommendationWork$ = command(
   async (
     { set },
@@ -872,6 +965,11 @@ export const executeOnboardingRecommendationWork$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
+    // Count claim time against the attempt, but retain the lease for failure writes.
+    const attemptSignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(JOB_ATTEMPT_TIMEOUT_MS),
+    ]);
     const job = await set(
       claimBackgroundJob$,
       {
@@ -885,11 +983,24 @@ export const executeOnboardingRecommendationWork$ = command(
     if (!job) {
       return;
     }
-    await set(
-      settleJobAttempt$,
-      job,
-      AbortSignal.any([signal, AbortSignal.timeout(JOB_ATTEMPT_TIMEOUT_MS)]),
+    const attempt = await settleIncludingAbort(
+      awaitWithSignal(
+        set(runAndCompleteJobAttempt$, job, attemptSignal),
+        attemptSignal,
+      ),
     );
+    signal.throwIfAborted();
+    if (!attempt.ok) {
+      const error = attemptSignal.aborted
+        ? "Onboarding recommendation timed out"
+        : attempt.error instanceof Error
+          ? attempt.error.message
+          : "Onboarding recommendation attempt failed";
+      await set(transitionBackgroundJob$, job, { kind: "fail", error }, signal);
+      signal.throwIfAborted();
+    }
+    await set(publishOnboardingRecommendationChangedSafely$, job);
+    signal.throwIfAborted();
   },
 );
 

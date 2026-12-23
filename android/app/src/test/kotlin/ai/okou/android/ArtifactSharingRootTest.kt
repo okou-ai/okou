@@ -12,7 +12,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onAllNodesWithText
@@ -49,10 +48,9 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         fixture.beforeDownload = { finishDownload.waitOrFail() }
         fixture.install()
         openFile(fixture.checklist.title)
-        val (destination, uri) = saveDestination()
 
-        val saved = compose.onNodeWithText("File saved")
-        try {
+        val saved = text("File saved")
+        withSaveDestination(finishDownload) { destination, uri ->
             pickDocument(Activity.RESULT_CANCELED, null)
             saved.assertDoesNotExist()
             assertTrue(fixture.requestedDownloads.isEmpty())
@@ -62,18 +60,15 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             assertEquals(0L, destination.length())
 
             finishDownload.countDown()
-            compose.waitUntilExactlyOneExists(hasText("File saved"), 10_000)
-            compose.onNodeWithTag("artifact_action_feedback").assertIsDisplayed()
+            waitExists(hasText("File saved"))
+            tag("artifact_action_feedback").assertIsDisplayed()
             assertEquals(fixture.checklistBody, destination.readText())
-            compose.mainClock.advanceTimeBy(5_600)
+            advance(5_600)
             saved.assertDoesNotExist()
-            compose.onNodeWithContentDescription("Back to artifacts").performClick()
-            compose.onNodeWithText(fixture.checklist.title).performClick()
+            desc("Back to artifacts").performClick()
+            text(fixture.checklist.title).performClick()
             fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
             saved.assertDoesNotExist()
-        } finally {
-            finishDownload.countDown()
-            destination.delete()
         }
     }
 
@@ -255,28 +250,22 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         val downloadStarted = CountDownLatch(1)
         val finishDownload = CountDownLatch(1)
         holdPath("/chat-file/download", finishDownload) { downloadStarted.countDown() }
-        val (destination, uri) = saveDestination()
-        try {
+        withSaveDestination(finishDownload) { destination, uri ->
             pickDocument(Activity.RESULT_OK, Intent().setData(uri))
             compose.waitUntil(10_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 downloadStarted.count == 0L
             }
             compose.openChatListSettings()
-            compose.onNodeWithText("Settings").assertIsDisplayed()
+            text("Settings").assertIsDisplayed()
             finishDownload.countDown()
-            compose.waitUntil(10_000) {
-                compose.runOnIdle { ready.chatArtifacts.saveResult.value == null }
-            }
-            compose.onNodeWithContentDescription("Back").performClick()
+            waitIdle { ready.chatArtifacts.saveResult.value == null }
+            desc("Back").performClick()
             awaitText(fixture.preview)
             awaitFileAction("Save file")
-            compose.onNodeWithText("Save file").assertIsEnabled()
+            text("Save file").assertIsEnabled()
             assertEquals(fixture.original, destination.readText())
-            compose.onNodeWithText("File saved").assertDoesNotExist()
-        } finally {
-            finishDownload.countDown()
-            destination.delete()
+            text("File saved").assertDoesNotExist()
         }
     }
 
@@ -366,16 +355,14 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         val cache = shareCacheDir()
         val priorCopies = shareCacheFiles(cache)
         releaseLatches(release) {
-            compose.onNodeWithTag("artifact_open_with_button").assertIsEnabled().performClick()
+            tag("artifact_open_with_button").assertIsEnabled().performClick()
             compose.waitUntil(10_000) { started.count == 0L }
             awaitText("Preparing to open…")
-            compose.onNodeWithTag("artifact_open_with_button").assertIsNotEnabled()
+            tag("artifact_open_with_button").assertIsNotEnabled()
             assertNotNull(shareCacheFiles(cache).firstOrNull { it !in priorCopies })
             // Trigger toolbar Back while the clock holds the preview in composition.
             awaitCancelledBeforeDisposal(activity, cache, priorCopies, release) {
-                compose
-                    .onNodeWithContentDescription("Back to artifacts")
-                    .performSemanticsAction(SemanticsActions.OnClick)
+                desc("Back to artifacts").performSemanticsAction(SemanticsActions.OnClick)
             }
         }
         awaitShareCacheClean(priorCopies, cache)
@@ -468,10 +455,10 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         )
 
         openFile(fixture.checklist.title)
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_text_truncation_notice"), 10_000)
-        compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
+        waitTag("artifact_text_truncation_notice")
+        tag("artifact_open_with_button").assertDoesNotExist()
         awaitFileAction("Open with")
-        compose.onNodeWithText("Open with").performClick()
+        text("Open with").performClick()
 
         val view = awaitLaunchedIntent()
         assertEquals(Intent.ACTION_VIEW, view.action)
@@ -630,21 +617,37 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         clickAfter(title)
     }
 
+    private fun withSaveDestination(
+        vararg latches: CountDownLatch,
+        block: (File, Uri) -> Unit,
+    ) {
+        val activity = compose.activity
+        val authority = "${activity.packageName}.chat-attachments"
+        val directory = File(activity.cacheDir, "chat-attachments").apply { mkdirs() }
+        val file = File.createTempFile("saved-artifact", ".md", directory)
+        try {
+            val uri = FileProvider.getUriForFile(activity, authority, file)
+            releaseLatches(*latches) { block(file, uri) }
+        } finally {
+            file.delete()
+        }
+    }
+
+    private fun pickDocument(code: Int, result: Intent?) {
+        awaitFileAction("Save file")
+        text("Save file").performClick()
+        val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
+        compose.activityRule.scenario.onActivity {
+            assertTrue(it.activityResultRegistry.dispatchResult(launch.requestCode, code, result))
+        }
+    }
+
     private fun saveDestination(): Pair<File, Uri> {
         val activity = compose.activity
         val authority = "${activity.packageName}.chat-attachments"
         val directory = File(activity.cacheDir, "chat-attachments").apply { mkdirs() }
         val file = File.createTempFile("saved-artifact", ".md", directory)
         return file to FileProvider.getUriForFile(activity, authority, file)
-    }
-
-    private fun pickDocument(code: Int, result: Intent?) {
-        awaitFileAction("Save file")
-        compose.onNodeWithText("Save file").performClick()
-        val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
-        assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
-        compose.activityRule.scenario.onActivity {
-            assertTrue(it.activityResultRegistry.dispatchResult(launch.requestCode, code, result))
-        }
     }
 }

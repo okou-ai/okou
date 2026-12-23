@@ -1,6 +1,5 @@
 package ai.okou.android.designsystem.catalog
 
-import ai.okou.android.R
 import ai.okou.android.SettingsRow
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouActionRow
@@ -23,7 +22,6 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.settings.R as SettingsR
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,9 +75,9 @@ internal fun CatalogListsAndRows() {
 }
 
 /**
- * The iOS sample card on the page canvas: `OkouSurfaceStyle`, the card colour at the card radius
- * with a hairline border (on the grouped ground the product drops the border and uses 26 dp
- * corners, [OkouInsetGroup]'s defaults).
+ * The iOS sample card on the page canvas: `OkouSurfaceStyle`, `cardFill` at the card radius with no
+ * border (on the grouped ground the product uses `groupedRow` and 26 dp corners, [OkouInsetGroup]'s
+ * defaults).
  */
 @Composable
 private fun CatalogCard(
@@ -89,9 +87,8 @@ private fun CatalogCard(
     val okou = LocalOkouColors.current
     OkouInsetGroup(
         modifier,
-        color = okou.tokens.card,
+        color = okou.cardFill,
         shape = RoundedCornerShape(OkouRadius.card),
-        border = BorderStroke(OkouSpace.hairline, okou.tokens.border),
         content = content,
     )
 }
@@ -109,7 +106,7 @@ private fun GroupedRowsSample() {
         SettingsRow(
             title = "Language",
             value = "English",
-            leading = { OkouRowIcon(SettingsR.drawable.ic_translate) },
+            leading = { OkouRowIcon(SettingsR.drawable.okou_ic_translate) },
         )
         OkouInsetDivider()
         SettingsRow(
@@ -237,7 +234,7 @@ private fun ActionRowsSample() {
                 )
             },
         )
-        OkouActionRow("Clear draft", R.drawable.ic_delete, onClick = {}, destructive = true)
+        OkouActionRow("Clear draft", UiR.drawable.okou_ic_delete, onClick = {}, destructive = true)
     }
 }
 

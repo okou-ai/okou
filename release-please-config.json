@@ -47,6 +47,13 @@
       "release-type": "node",
       "skip-changelog": true
     },
+    "turbo/apps/desktop-browser-extension": {
+      "release-type": "node",
+      "component": "desktop-browser-extension",
+      "extra-files": [
+        { "type": "json", "path": "manifest.json", "jsonpath": "$.version" }
+      ]
+    },
     "turbo/apps/platform": {
       "release-type": "node"
     },
@@ -243,6 +250,11 @@
         },
         {
           "source": "crates/okou-node",
+          "dependent": "desktop",
+          "minimumBump": "patch"
+        },
+        {
+          "source": "turbo/apps/desktop-browser-extension",
           "dependent": "desktop",
           "minimumBump": "patch"
         },

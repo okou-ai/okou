@@ -10,6 +10,7 @@ import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.committedSearchText
 import ai.okou.android.contentFade
+import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R
@@ -86,10 +87,12 @@ import androidx.pdf.PdfPoint
 import androidx.pdf.PdfRect
 import androidx.pdf.content.PageMatchBounds
 import java.text.NumberFormat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
 
 const val MAX_PREVIEW_TEXT_MATCHES = 1_000
 const val PREVIEW_FIND_DEBOUNCE_MS = 150L
@@ -269,7 +272,7 @@ fun pdfSearchChunks(pageCount: Int, chunkSize: Int = PDF_SEARCH_CHUNK_SIZE): Lis
     }
 }
 
-fun collectPdfSearchChunkMatches(
+internal fun collectPdfSearchChunkMatches(
     pageRange: IntRange,
     results: SparseArray<List<PageMatchBounds>>,
 ): List<PdfSearchMatch> {
@@ -286,7 +289,7 @@ fun collectPdfSearchChunkMatches(
     }
 }
 
-fun buildScopedPdfHighlights(
+internal fun buildScopedPdfHighlights(
     matches: List<PdfSearchMatch>,
     activeIndex: Int,
     firstVisiblePage: Int,
@@ -312,7 +315,7 @@ fun buildScopedPdfHighlights(
     }
 }
 
-fun pdfMatchCenterPoint(match: PdfSearchMatch): PdfPoint? {
+internal fun pdfMatchCenterPoint(match: PdfSearchMatch): PdfPoint? {
     val rect = match.bounds.firstOrNull() ?: return null
     return PdfPoint(match.pageNum, rect.centerX(), rect.centerY())
 }
@@ -548,6 +551,97 @@ fun BindPreviewFindMode(
     }
 }
 
+internal data class SingleTextFindResult(
+    val shownText: AnnotatedString,
+    val activeRange: IntRange?,
+    val navigationKey: Any,
+)
+
+private data class SingleTextFindState(
+    val text: String,
+    val query: String,
+    val matches: TextFindMatches,
+)
+
+@Composable
+internal fun rememberSingleTextFind(
+    searchText: String,
+    baseText: AnnotatedString,
+    active: Boolean,
+    find: PreviewFindController?,
+    enabled: Boolean = searchText.isNotEmpty(),
+    fallbackHighlights: List<IntRange> = emptyList(),
+): SingleTextFindResult {
+    val colors = MaterialTheme.colorScheme
+    val okou = LocalOkouColors.current
+    BindPreviewFindMode(
+        find = find,
+        enabled = active && find != null && enabled,
+        mode = PreviewFindMode.NavigateMatches,
+    )
+    val activeFind = find?.takeIf { active && it.isOpen }
+    val findQuery = activeFind?.debouncedQuery.orEmpty()
+    var findState by
+        remember(searchText) {
+            mutableStateOf(SingleTextFindState(searchText, "", TextFindMatches(emptyList())))
+        }
+    LaunchedEffect(searchText, activeFind, findQuery) {
+        if (activeFind == null || findQuery.isBlank()) {
+            findState = SingleTextFindState(searchText, "", TextFindMatches(emptyList()))
+            activeFind?.updateStatus(PreviewFindStatus.Idle)
+            return@LaunchedEffect
+        }
+        val found =
+            withContext(Dispatchers.Default) { findTextMatchesSuspend(searchText, findQuery) }
+        if (!activeFind.isOpen || activeFind.debouncedQuery != findQuery) return@LaunchedEffect
+        findState = SingleTextFindState(searchText, findQuery, found)
+        val activeIdx =
+            if (found.ranges.isEmpty()) 0
+            else activeFind.activeMatchIndex.coerceIn(0, found.ranges.lastIndex)
+        activeFind.updateStatus(
+            PreviewFindStatus.Matches(
+                activeIndex = activeIdx,
+                count = found.ranges.size,
+                hasMore = found.hasMore,
+            ),
+        )
+    }
+    val currentMatches =
+        when {
+            activeFind != null && findState.text == searchText && findState.query == findQuery ->
+                findState.matches.ranges
+            activeFind == null -> fallbackHighlights
+            else -> emptyList()
+        }
+    val activeMatchIndex = if (activeFind != null) activeFind.activeMatchIndex else -1
+    val shownText =
+        remember(baseText, currentMatches, activeMatchIndex, colors, okou) {
+            if (currentMatches.isEmpty()) {
+                baseText
+            } else {
+                applyTextFindHighlights(
+                    base = baseText,
+                    matches = currentMatches,
+                    activeIndex = activeMatchIndex,
+                    matchBackground = colors.secondaryContainer,
+                    matchForeground = colors.onSecondaryContainer,
+                    activeBackground = okou.primaryAction,
+                    activeForeground = okou.onPrimaryAction,
+                )
+            }
+        }
+    val activeRange =
+        if (activeFind != null && currentMatches.isNotEmpty()) {
+            currentMatches.getOrNull(activeMatchIndex.coerceIn(0, currentMatches.lastIndex))
+        } else null
+    val navigationKey: Any = Triple(findQuery, activeMatchIndex, activeFind?.navigationEpoch ?: 0)
+    return SingleTextFindResult(
+        shownText = shownText,
+        activeRange = activeRange,
+        navigationKey = navigationKey,
+    )
+}
+
 @Composable
 fun BringTextRangeIntoView(
     bringIntoView: BringIntoViewRequester,
@@ -779,18 +873,21 @@ fun PreviewFindBar(
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val searchingSample = stringResource(R.string.artifact_find_searching)
+    val maxCountSamples =
+        if (isNavigateMode) {
+            val maxMatch = numberFormat.format(MAX_PREVIEW_TEXT_MATCHES)
+            listOf(
+                stringResource(R.string.artifact_find_count, maxMatch, maxMatch),
+                stringResource(R.string.artifact_find_count_capped, maxMatch, maxMatch),
+                searchingSample,
+            )
+        } else {
+            val maxFiltered = numberFormat.format(MAX_ZIP_ENTRIES)
+            listOf(stringResource(R.string.artifact_find_count, maxFiltered, maxFiltered))
+        }
     val reservedCounterWidth =
-        remember(measurer, counterStyle, density, isNavigateMode, searchingSample, numberFormat) {
-            val samples =
-                if (isNavigateMode) {
-                    listOf(
-                        "${numberFormat.format(99)} / ${numberFormat.format(999)}",
-                        searchingSample,
-                    )
-                } else {
-                    listOf("${numberFormat.format(2000)} / ${numberFormat.format(2000)}")
-                }
-            val maxPx = samples.maxOf { measurer.measure(it, counterStyle).size.width }
+        remember(measurer, counterStyle, density, maxCountSamples) {
+            val maxPx = maxCountSamples.maxOf { measurer.measure(it, counterStyle).size.width }
             with(density) { maxPx.toDp() }
         }
 
@@ -874,14 +971,14 @@ fun PreviewFindBar(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         FindNavigationButton(
-                            icon = R.drawable.ic_keyboard_arrow_up,
+                            icon = R.drawable.okou_ic_keyboard_arrow_up,
                             label = R.string.artifact_find_previous,
                             enabled = navEnabled,
                             tag = "artifact_find_prev",
                             onClick = { controller.navigateMatch(forward = false) },
                         )
                         FindNavigationButton(
-                            icon = R.drawable.ic_keyboard_arrow_down,
+                            icon = R.drawable.okou_ic_keyboard_arrow_down,
                             label = R.string.artifact_find_next,
                             enabled = navEnabled,
                             tag = "artifact_find_next",

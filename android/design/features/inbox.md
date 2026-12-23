@@ -28,10 +28,10 @@ padding, the shared app-bar side padding) and holds one control at each edge:
   with the unread dot on its glyph. Amber waits for `Install` in the sheet.
 - The header has no Settings, search, or More control, and no divider.
 - Place [For You](for-you.md#inbox-entry) at the top of the scrolling list in
-  every filter, loaded or not, above Projects and chats. Do not add separate Home shortcut bars or
-  Settings entries for Workflows, Connectors, Computers, or Artifacts—all four live inside
-  the unified [Workspace search](workspace-search.md) hub alongside their
-  contextual entries.
+  every filter, loaded or not, above Projects and chats. Do not add separate
+  Home shortcut bars or Settings entries for Workflows, Connectors, Computers,
+  or Artifacts—all four live inside the unified [Workspace
+  search](workspace-search.md) hub alongside their contextual entries.
 
 ### Bottom bar
 
@@ -42,15 +42,20 @@ flat: no shadow, divider, or background behind it. All three stand inside the
 same `1dp` `FloatingControlEdge`, so they read as one set on the `sidebar`
 ground.
 
-- **Account (start):** The signed-in person's uploaded photo (or their initial in
-  Medium `MutedForeground` at `36%` of the circle on the `muted` fill, also when the
-  photo cannot load), inside the shared edge, filling its own `48dp` target, with no floating circle behind it, as on
-  iOS. It opens Settings (accessible name `Settings`).
+- **Account (start):** The account's picture, as Web shows it: the uploaded
+  photo, or the coloured one the account came with (or, when neither loads, the
+  initial in Medium `BrandText` at `36%` of the circle on `BrandSubtle`),
+  filling its own `48dp` target, with no floating circle behind it, as on iOS.
+  It opens Settings (accessible name `Settings`).
 - **New Message (middle):** A prompt capsule filling the remaining width: the
   `square-pen` glyph and `New Message` in `bodyLarge`, both in `Placeholder`. It
   opens the workspace's new-chat draft; disabled it draws at `38%`.
+  Tap starts a chat outside Projects. Long press opens the same `New project`
+  form as the Filter menu, with platform long-press haptics; releasing leaves
+  the form open. Expose `New project` as the accessible long-click action when
+  available. A disabled capsule accepts neither gesture.
 - **Search (end):** A `48dp` floating circle with the `search` glyph
-  (accessible name `Search workspace`), opening
+  (accessible name `Search`), opening
   [Workspace search](workspace-search.md) in place over the header.
 
 Placement:
@@ -79,12 +84,12 @@ the scroll position and, for keyboard navigation, list focus.
 
 Open the shared anchored menu from the list menu: the four filters (`inbox`,
 `mail`, `archive`, `bell-off`, with a trailing check on the active filter) →
-divider → `Mark all as read` (`check-check`) → divider → `New project` (`folder-plus`). During workspace
-preparation, allow opening the menu when `New project` is ready while keeping
-filter items disabled until list readiness. Enable `Mark all as read` whenever
-any eligible unread chat exists (including inside collapsed Projects), disable
-while submitting, refresh indicators on completion, and show `No unread chats`
-if `Unread` becomes empty.
+divider → `Mark all as read` (`check-check`) → divider → `New project`
+(`folder-plus`). During workspace preparation, allow opening the menu when
+`New project` is ready while keeping filter items disabled until list readiness.
+Enable `Mark all as read` whenever any eligible unread chat exists (including
+inside collapsed Projects), disable while submitting, refresh indicators on
+completion, and show `No unread chats` if `Unread` becomes empty.
 
 ## Chat and Project rows
 
@@ -93,14 +98,14 @@ if `Unread` becomes empty.
 Each state is one quiet line on the titles' edge under For You, with no
 illustration:
 
-| State                         | Line                                                                                                      | Below it                  |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------- |
-| First read, after the delay   | The shared loading row: a small spinner in the status column and `Loading chats…`                         | —                         |
-| First read failed             | `Your chats could not be loaded. Try updating again.` with `Retry` on its baseline                        | —                         |
-| No chats at all               | `Your chats will appear here.`                                                                            | —                         |
-| Only archived chats           | `Your inbox is empty`                                                                                     | `Show archived chats` row |
-| Open Project without chats    | `No chats yet` in `bodySmall`, indented with the Project's children                                       | `Show archived chats` row when it holds some |
-| `Unread`, `Archived`, `Muted` | `No unread chats`, `No archived chats`, `No muted chats`                                                  | `Show all chats` row      |
+| State                         | Line                                                                               | Below it                                     |
+| ----------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------- |
+| First read, after the delay   | The shared loading row: a small spinner in the status column and `Loading chats…`  | —                                            |
+| First read failed             | `Your chats could not be loaded. Try updating again.` with `Retry` on its baseline | —                                            |
+| No chats at all               | `Your chats will appear here.`                                                     | —                                            |
+| Only archived chats           | `Your inbox is empty`                                                              | `Show archived chats` row                    |
+| Open Project without chats    | `No chats yet` in `bodySmall`, indented with the Project's children                | `Show archived chats` row when it holds some |
+| `Unread`, `Archived`, `Muted` | `No unread chats`, `No archived chats`, `No muted chats`                           | `Show all chats` row                         |
 
 ### Rows
 
@@ -116,15 +121,16 @@ header's edge (`12dp` list inset on large phones, `4dp` otherwise, plus the
 row's own padding). Every row lays out as the iOS sidebar draws it: a `22dp`
 status column, one single-line `bodyLarge` title (`New chat` when untitled or
 provisional), and one trailing mark in a `20dp` column, `10dp` apart. Every
-leading glyph is centered in its column and grows with the text. Titles
-are weight `400`, rising to Medium (`500`) while unread. Live same-chat title
-updates use the [200ms vertical title crossfade](../shared/motion.md#in-place-transitions).
-Current two-pane chats use `SecondaryContainer` / `OnSecondaryContainer`.
+leading glyph is centered in its column and grows with the text. Titles are
+weight `400`, rising to Medium (`500`) while unread. Live same-chat title
+updates use the [200ms vertical title
+crossfade](../shared/motion.md#in-place-transitions). Current two-pane chats use
+`SecondaryContainer` / `OnSecondaryContainer`.
 
 | Slot or state     | Specification                                                                                                                                                                                                                                                                                                                                        |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Status column     | The chat's [status emoji](#chat-status) (split off the title, `18sp`), or a quiet `20dp` `message-circle` without one, so every title shares one edge. A Project shows its `20dp` folder here; For You its `hand-heart`.                                                                                                                             |
-| Project children  | Indented so their status column starts on the Project title’s edge, with no guide line, sharing the same end edge as top-level chats. |
+| Project children  | Indented so their status column starts on the Project title’s edge, with no guide line, sharing the same end edge as top-level chats.                                                                                                                                                                                                                |
 | Trailing          | One mark, the first that applies in Web order: **working** (`14dp` spinner, below), **muted** (`bell-off`), **unread** (`8dp` solid `Running` dot), **draft** (`pencil`), **pinned** (`pin`). Glyphs are `20dp` in `QuietMark`; selected or disabled rows tint them with the row's content color. Projects end with a `20dp` `chevron-down` instead. |
 | Muting            | Excludes the chat from `Unread` and bulk read and omits its swipe read toggle. Unmuting acknowledges the latest message at that time.                                                                                                                                                                                                                |
 | Collapsed Project | Badges its folder at the top end, cut out by a surface ring: the `8dp` `Running` dot when a child is unread, else a `10dp` spinner when one is working (unread wins). Announces nonzero unmuted unread/running child counts within the active filter. The name turns Medium while a child is unread.                                                 |
@@ -134,12 +140,13 @@ The row's state description names its status (`Active`, `Unread`, or
 `Muted`), `Has draft`, and `Pinned`, whichever apply, since the marks are
 decorative.
 
-Use the [shared Project expansion timing](../shared/motion.md#timing-curves-and-reduced-motion)
-for the child list height and both header icons. As the list opens, the folder's
-front cover folds out from the stationary tab and the chevron turns from the
-reading direction to down. Both return with the list on collapse. Keep the
-folder strokes the same width throughout, allowing the edges to overlap. Show
-restored Projects in their saved state immediately.
+Use the [shared Project expansion
+timing](../shared/motion.md#timing-curves-and-reduced-motion) for the child list
+height and both header icons. As the list opens, the folder's front cover folds
+out from the stationary tab and the chevron turns from the reading direction to
+down. Both return with the list on collapse. Keep the folder strokes the same
+width throughout, allowing the edges to overlap. Show restored Projects in their
+saved state immediately.
 
 An expanded Project without chats (after list confirmation, counting provisional
 children as content) says so in its [empty line](#loading-and-empty-states). Its
@@ -160,10 +167,10 @@ visible.
   (native timing/haptics), right-click, or keyboard context key opens the
   anchored menu headed by the row's name, directly on the first action.
   Separators divide its groups:
-  - _Chat actions:_ Pin/unpin, pin order, `Rename`, `Move to project`,
-    [`Status`](#chat-status), mute/unmute, eligible read/unread | archive/restore
-    | `Delete chat`. An open conversation's `⋮` menu keeps this order and adds
-    its own tools between.
+  - _Chat actions:_ Pin/unpin, pin order, mute/unmute, eligible read/unread,
+    [`Manage chat`](#manage-chat) for the other actions | archive/restore. An
+    open conversation's `⋮` menu keeps this order and adds its own tools
+    before archive.
   - _Project actions:_ `New chat` (active Projects only), move up/down,
     archive/restore, `Rename` | `Delete project`.
 - **Horizontal row swipes (mirrored in RTL), as iOS `swipeActions`:**
@@ -210,16 +217,47 @@ visible.
   `250ms` ease-in-out. The first list shown and reduced motion update at once;
   a Project folds on the `disclosure` spring.
 
+### Manage chat
+
+Both the row menu and [conversation More](conversation.md#transcript-and-app-bar)
+offer `Manage chat` (`sliders-horizontal`) after their quick actions when there
+are actions to manage. Close the menu and open the shared
+[adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+titled `Manage chat`. Identify the target with its current chat title below
+the heading. Start at the top even when the originating menu was scrolled.
+
+- **Conversation only:** Put eligible unpin, read/unread, mute/unmute and
+  archive/restore actions first. Pair each icon with its own visible label
+  underneath, with one touch and focus target per action. Use equal-width
+  columns when all `labelMedium` labels fit on one line, otherwise use regular
+  panel rows. Apply the [management colors](../shared/foundations.md#color-exceptions).
+  Separate these actions from editing with a divider. The list already
+  exposes these commands directly, so omit this group there.
+- **Both origins:** Show eligible `Rename chat`, [`Chat status`](#chat-status),
+  `Move chat` and `Delete chat` rows in order. Separate delete with a divider
+  and require the [shared confirmation
+  dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).
+- When sync adds or removes actions, keep keyboard focus on the same
+  available action even if its label changes or the group switches layouts.
+- Rename, status and move use [nested
+  pages](../shared/motion.md#adaptive-panel-transitions) in this panel. Back
+  steps out to management. Back at the root, outside dismissal or a downward
+  dismissal gesture closes the panel without reopening the menu. Restore
+  keyboard focus to the origin on dismissal. A completed action closes the
+  panel. Keep the existing feedback and Undo behavior. Dismiss management if its
+  target disappears.
+
 ### Chat status
 
-- Show `Status` (`circle-check`) after `Move to project` in the row menu and
-  the conversation's `⋮` menu when the chat can be renamed and has a nonblank
+- Show `Status` (`circle-check`) after `Rename` in
+  [`Manage chat`](#manage-chat) when the chat can be renamed and has a nonblank
   title. Leave untitled chats eligible for automatic naming.
-- Open the [adaptive single-choice panel](../shared/components.md#switches-and-single-choices)
-  titled `Status`. Pair each emoji with its label in order — ✅ `Done`,
-  🔥 `Urgent`, ❌ `No`, ⚠️ `Risk`, 💡 `Idea`, ❓ `Question`, ⏳ `Waiting`,
-  👀 `Watching`, 🚀 `Shipped`. Show a different existing emoji first as
-  `Current status`. Selecting the current status closes without writing.
+- Open the [adaptive single-choice
+  panel](../shared/components.md#switches-and-single-choices) titled `Status`.
+  Pair each emoji with its label in order — ✅ `Done`, 🔥 `Urgent`, ❌ `No`, ⚠️
+  `Risk`, 💡 `Idea`, ❓ `Question`, ⏳ `Waiting`, 👀 `Watching`, 🚀 `Shipped`. Show a
+  different existing emoji first as `Current status`. Selecting the current
+  status closes without writing.
 - A status is one emoji at the start of the trimmed title, followed by a
   space or the end of the title. Use the device's Unicode emoji presentation
   and grapheme rules. Recognition of newer emoji can vary by Android version.
@@ -228,7 +266,7 @@ visible.
   `🚀Launch 🇯🇵` produces `🔥 🚀Launch 🇯🇵`. Treat pasted byte order marks
   (`U+FEFF`) as whitespace at title and separator boundaries.
   Run, mute and unread indicators remain independent.
-- End with `Clear status` (`close`) when removal leaves a nonempty title.
+- End with `Clear status` (`x`) when removal leaves a nonempty title.
   If another emoji would become the status, label the action
   `Remove first emoji`. A single emoji can be replaced or edited through
   `Rename`.
@@ -254,11 +292,12 @@ workspace (defaulting to `Inbox` with collapsed Projects); local persistence
 errors stay silent while preserving in-memory state.
 
 A refresh shows no progress over the list. On the third consecutive recoverable
-failure, or at once on a terminal one, one pane notice says what is stale over the
-rows it keeps (`Unable to update chats`, or `Couldn’t refresh unread status. Showing
-the last loaded status.` in `Unread`) with `Retry` and a close button. It stays until the next success, a
-filter change, or its own dismissal; `Retry` reads again immediately, and a
-further failure brings the notice back.
+failure, or at once on a terminal one, one pane notice says what is stale over
+the rows it keeps (`Unable to update chats`, or
+`Couldn’t refresh unread status. Showing the last loaded status.` in `Unread`)
+with `Retry` and a close button. It stays until the next success, a filter
+change, or its own dismissal; `Retry` reads again immediately, and a further
+failure brings the notice back.
 
 ## Project management
 
@@ -285,13 +324,13 @@ further failure brings the notice back.
   result, and on confirmation switches to `Inbox`, expands the new Project,
   scrolls to it, and restores keyboard focus to its header. Rename shows `Saving…` and
   `Couldn’t save. Your changes are kept.` on failure.
-- **Delete Project:** Uses the
-  [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
-  (`Your chats will be kept and moved out of this project.`).
-  Optimistically hides the group and moves chats outside Projects (preserving
-  messages, drafts, global pin order, active runs, and recovering unsent
-  Project new-chat drafts to `Outside projects`); restores the group with
-  `Couldn’t delete the project.` on failure.
+- **Delete Project:** Uses the [shared confirmation
+  dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  (`Your chats will be kept and moved out of this project.`). Optimistically
+  hides the group and moves chats outside Projects (preserving messages, drafts,
+  global pin order, active runs, and recovering unsent Project new-chat drafts
+  to `Outside projects`); restores the group with `Couldn’t delete the project.`
+  on failure.
 
 ## List writes and Undo
 
@@ -307,10 +346,10 @@ with one pane Snackbar.
 - **Move to project:** Opens the shared adaptive panel listing the active
   Projects in order on one card with a check on the chat's own, headed by
   `Search projects` above eight Projects, then a card with `New project` and,
-  inside a Project, `Remove from project`. `Create and move` creates the Project and moves the chat atomically
-  with idempotent retry on uncertain outcomes. Moving into a collapsed Project
-  focuses its header; global pin order stays intact across moves and Project
-  deletions.
+  inside a Project, `Remove from project`. `Create and move` creates the Project
+  and moves the chat atomically with idempotent retry on uncertain outcomes.
+  Moving into a collapsed Project focuses its header; global pin order stays
+  intact across moves and Project deletions.
 - **Delete chat:** Ends menus with destructive confirmation (`Delete`) saying that
   running tasks stop, linked automations pause, and it cannot be undone. Leaves an
   open deleted chat for the list; reports `Couldn’t delete the chat.` on
@@ -321,31 +360,38 @@ with one pane Snackbar.
 - Verify the header: the workspace switcher (logo in a `48dp` floating circle
   and the name) opens the switcher and reads `Switch workspace, <name>`; the
   list menu is a circle on `Chats` and names `Unread`, `Archived`, or `Muted`
-  otherwise; Update is a neutral control with a dot beside the menu; no Settings or search
-  control remains in the header.
-- Verify menu order (four filters with a check on the active one, divider,
-  `Mark all as read`, divider, `New project`), For You first and `Show all chats`
-  last in each filter, and bulk read.
-- Verify the loading row, the failed first read and its `Retry`, each empty state,
-  and the refresh notice after three failures with its `Retry` and close.
+  otherwise; Update is a neutral control with a dot beside the menu; no Settings
+  or search control remains in the header.
+- Verify menu order (four filters with a check on the active one, divider, `Mark
+all as read`, divider, `New project`), For You first and `Show all chats` last
+  in each filter, and bulk read.
+- Verify the loading row, the failed first read and its `Retry`, each empty
+  state, and the refresh notice after three failures with its `Retry` and close.
 - Verify the bottom bar: the avatar opens Settings, the `New Message` capsule
   fills the middle in `Placeholder` grey, the search circle opens Workspace
   search in place and gets focus back on return; regular vs. short-height
   placement, Snackbars `8dp` above the bar, and the last row clearing the bar.
-- Verify Inbox rows: status emoji or quiet `message-circle` in the `22dp`
-  column with titles on one edge; Medium titles only while unread; one trailing
-  mark in Web order (working → muted → unread → draft → pinned) in `QuietMark`;
-  the sky unread dot; TalkBack reading status, `Has draft`, and `Pinned`.
+- Verify Inbox rows: status emoji or quiet `message-circle` in the `22dp` column
+  with titles on one edge; Medium titles only while unread; one trailing mark in
+  Web order (working → muted → unread → draft → pinned) in `QuietMark`; the sky
+  unread dot; TalkBack reading status, `Has draft`, and `Pinned`.
+- Verify that a tap on `New Message` opens a chat and a long press opens only
+  `New project`. Cancel and check that the list stays in place. Check the
+  accessible action label and disabled behavior.
+- Check menu and panel eligibility for pinned, muted and untitled chats. Verify
+  the target, order and absence of duplicate actions from both origins. Check
+  keyboard focus, nested Back, outside dismissal and access to the last action
+  in short windows with large text.
 - Verify For You's `hand-heart`, Medium title, and sky dot while unread, and
   that row content starts on the header's edge in LTR and RTL.
 - Verify Project rows: the folder in the status column with the unread dot or
-  working badge while folded (unread wins), and the chevron pointing toward
-  the reading direction while folded and down while open.
+  working badge while folded (unread wins), and the chevron pointing toward the
+  reading direction while folded and down while open.
 - Verify the working spinner turns once per second and holds a still `70%` arc
   with reduced motion.
 - Verify LTR/RTL swipes: sky fill for read/unread, brand dark gray for archive,
-  restore, and Project `New chat`, a white glyph with no label growing to
-  `112%` at the threshold, haptics, and Undo rollback.
+  restore, and Project `New chat`, a white glyph with no label growing to `112%`
+  at the threshold, haptics, and Undo rollback.
 - Check that the folder, chevron and child list move together in LTR and RTL,
   reverse smoothly on a second tap, and settle immediately with reduced motion.
 - Verify Project create/rename/reorder/archive/delete and `Create and move`

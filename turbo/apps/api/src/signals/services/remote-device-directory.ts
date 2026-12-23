@@ -4,7 +4,6 @@ import {
   remoteMemberGrants,
 } from "@okouai/db/schema/remote-sharing";
 import { audience, mayUseSharedHost$ } from "./remote-sharing";
-import { isNodeHostSessionId } from "./computer-use-host-auth.service";
 import { remoteServiceGrants } from "@okouai/db/schema/remote-service-grant";
 import { servicePolicies } from "./remote-service-access";
 import {
@@ -22,6 +21,7 @@ import {
   computerUseHostAvailability$,
   hostAvailabilityFields,
 } from "./computer-use.service";
+import type { ComputerUseHostKind } from "@okouai/api-contracts/contracts/computer-use";
 import {
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
@@ -124,8 +124,10 @@ const sharedDevices$ = command(
           id: host.id,
           displayName: host.displayName,
           sharedWithMe: true,
-          ...sessionFeatures(host.capabilities),
-          ...(!runActive ? softwareFields(host.appVersion, true, false) : {}),
+          ...sessionFeatures(host.capabilities, "standalone"),
+          ...(!runActive
+            ? softwareFields(host.appVersion, "standalone", false)
+            : {}),
           ...(!runActive ? browserFeatures(host.capabilities) : {}),
           managed: true,
           services,
@@ -138,6 +140,7 @@ const sharedDevices$ = command(
               id: host.id,
               displayName: host.displayName,
               kind: "desktop",
+              hostKind: "standalone",
               lastSeenAt: host.lastSeenAt.toISOString(),
               supportsRemoteDesktop:
                 !runActive &&
@@ -154,10 +157,13 @@ const sharedDevices$ = command(
   },
 );
 
-function sessionFeatures(capabilities: readonly string[]) {
+function sessionFeatures(
+  capabilities: readonly string[],
+  hostKind: ComputerUseHostKind,
+) {
   return {
     supportsTunnelV3: supportsTunnelV3(capabilities),
-    serviceSessions: supportsV3ServiceSessions(capabilities),
+    serviceSessions: supportsV3ServiceSessions(capabilities, hostKind),
   };
 }
 
@@ -213,15 +219,15 @@ function directoryAccess(services: RemoteServicePolicy[], batch: boolean) {
 
 function softwareFields(
   version: string,
-  node: boolean | string | null,
+  hostKind: Exclude<ComputerUseHostKind, "android">,
   supportsRemoteUpdate: boolean,
 ): Pick<RemoteDeviceDirectoryItem, "software"> {
-  if (!version || typeof node !== "boolean") {
+  if (!version) {
     return {};
   }
   return {
     software: {
-      product: node ? "node" : "desktop",
+      product: hostKind === "standalone" ? "node" : "desktop",
       version,
       supportsRemoteUpdate,
     },
@@ -231,9 +237,8 @@ function softwareFields(
 function directoryDevice(
   row: Pick<
     typeof computerUseHosts.$inferSelect,
-    "id" | "displayName" | "accessAllowed" | "accessExpiresAt"
+    "id" | "displayName" | "accessAllowed" | "accessExpiresAt" | "hostKind"
   > & {
-    sessionId: string | null;
     appVersion: string;
     capabilities: readonly string[];
   },
@@ -252,13 +257,36 @@ function directoryDevice(
     share: typeof remoteShares.$inferSelect | undefined;
   },
 ): RemoteDeviceDirectoryItem {
+  const connection = {
+    id: row.id,
+    displayName: row.displayName,
+    kind: "desktop" as const,
+    lastSeenAt: lastSeenAt.toISOString(),
+    sshDependencyIds: [],
+  };
+  if (row.hostKind === "android") {
+    const services = servicePolicies(
+      false,
+      saved ?? [],
+      { accessAllowed: false, accessExpiresAt: null },
+      nowDate(),
+    );
+    return {
+      id: row.id,
+      displayName: row.displayName,
+      ...sessionFeatures(row.capabilities, row.hostKind),
+      ...directoryAccess(services, false),
+      connections: [{ ...connection, hostKind: "android" }],
+    };
+  }
   const supported = supportsTunnelV3(row.capabilities);
   const supportsRemoteDesktop =
     supported && row.capabilities.includes(NODE_SCREEN_CAPABILITY);
-  const node = row.sessionId && isNodeHostSessionId(row.sessionId);
-  const managed = node && row.capabilities.includes(REMOTE_SHARE_CAPABILITY);
+  const managed =
+    row.hostKind === "standalone" &&
+    row.capabilities.includes(REMOTE_SHARE_CAPABILITY);
   const features = browserFeatures(row.capabilities);
-  const batch = node === false;
+  const batch = row.hostKind === "desktop";
   const services = supported
     ? servicePolicies(supportsRemoteDesktop, saved ?? [], row, nowDate(), {
         resources: features.supportsResources,
@@ -267,12 +295,12 @@ function directoryDevice(
   return {
     id: row.id,
     displayName: row.displayName,
-    ...sessionFeatures(row.capabilities),
+    ...sessionFeatures(row.capabilities, row.hostKind),
     ...(!runActive ? features : {}),
     ...(includeDetails && includeSoftware
       ? softwareFields(
           row.appVersion,
-          node,
+          row.hostKind,
           row.capabilities.includes(REMOTE_UPDATE_CAPABILITY),
         )
       : {}),
@@ -283,13 +311,10 @@ function directoryDevice(
     ...directoryAccess(services, batch),
     connections: [
       {
-        id: row.id,
-        displayName: row.displayName,
-        kind: "desktop",
-        lastSeenAt: lastSeenAt.toISOString(),
+        ...connection,
+        hostKind: row.hostKind,
         supportsRemoteDesktop,
         ...terminalFeatures(row.capabilities, runActive),
-        sshDependencyIds: [],
       },
     ],
   };
@@ -298,8 +323,8 @@ function directoryDevice(
 function directoryFields(includeStatus: boolean) {
   return {
     ...connectionFields(),
+    hostKind: computerUseHosts.hostKind,
     lastSeenAt: computerUseHosts.lastSeenAt,
-    sessionId: computerUseHosts.sessionId,
     appVersion: computerUseHosts.appVersion,
     capabilities: computerUseHosts.supportedCapabilities,
     ...(includeStatus ? { host: hostAvailabilityFields } : {}),

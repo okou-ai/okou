@@ -15,7 +15,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
-import { flushWaitUntilForTest } from "../../context/wait-until";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -121,7 +120,6 @@ async function completeClaudeRun(runId: string): Promise<void> {
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
   );
-  await flushWaitUntilForTest();
 }
 
 function registerRunCleanup(
@@ -129,7 +127,6 @@ function registerRunCleanup(
   runnerGroup: () => string,
 ) {
   onTestFinished(async () => {
-    await flushWaitUntilForTest();
     const cleanedRunIds = new Set<string>();
     for (let round = 0; round < 5; round++) {
       const dispatches = runsApi.receivedDispatches(runnerGroup());
@@ -154,7 +151,6 @@ function registerRunCleanup(
               { authorization: `Bearer ${sandboxToken}` },
               [200],
             );
-            await flushWaitUntilForTest();
             cleanedAny = true;
           }
           cleanedRunIds.add(runId);
@@ -201,7 +197,7 @@ describe("workflow execution distribution", () => {
 
       const held = holdDownloadSigning(context);
       const firstClientEventId = randomUUID();
-      const sent = await chatApi.requestSendEvent(
+      const sending = chatApi.requestSendEvent(
         admin,
         {
           prompt: "Run while sharing is withdrawn",
@@ -209,10 +205,6 @@ describe("workflow execution distribution", () => {
         },
         [201],
       );
-      if (sent.status !== 201) {
-        throw new Error("Expected prompt to be accepted");
-      }
-      const threadId = sent.body.threadId;
       await held.waitForPending();
 
       await accept(
@@ -224,7 +216,11 @@ describe("workflow execution distribution", () => {
         [200],
       );
       held.release();
-      await flushWaitUntilForTest();
+      const sent = await sending;
+      if (sent.status !== 201) {
+        throw new Error("Expected prompt to be accepted");
+      }
+      const threadId = sent.body.threadId;
 
       asUser(admin);
       const firstEvents = await workflowsBdd.readThreadEvents(threadId);
@@ -294,7 +290,7 @@ describe("workflow execution distribution", () => {
 
       const held = holdDownloadSigning(context);
       const firstClientEventId = randomUUID();
-      const sent = await chatApi.requestSendEvent(
+      const sending = chatApi.requestSendEvent(
         viewer,
         {
           prompt: "Run while workflow is renamed",
@@ -302,10 +298,6 @@ describe("workflow execution distribution", () => {
         },
         [201],
       );
-      if (sent.status !== 201) {
-        throw new Error("Expected prompt to be accepted");
-      }
-      const threadId = sent.body.threadId;
       await held.waitForPending();
 
       await accept(
@@ -324,7 +316,11 @@ describe("workflow execution distribution", () => {
         "Updated personal Instructions",
       );
       held.release();
-      await flushWaitUntilForTest();
+      const sent = await sending;
+      if (sent.status !== 201) {
+        throw new Error("Expected prompt to be accepted");
+      }
+      const threadId = sent.body.threadId;
 
       const firstEvents = await workflowsBdd.readThreadEvents(threadId);
       const firstRunId = firstEvents.find((event) => {
@@ -471,7 +467,6 @@ describe("workflow execution distribution", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
       const threadId = firstTrigger.body.chatThreadId;
 
       const eventsAfterShadowed = await workflowsBdd.readThreadEvents(threadId);
@@ -504,7 +499,6 @@ describe("workflow execution distribution", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
       expect(secondTrigger.body.chatThreadId).toBe(threadId);
 
       const eventsAfterSecond = await workflowsBdd.readThreadEvents(threadId);
@@ -528,7 +522,6 @@ describe("workflow execution distribution", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
       expect(thirdTrigger.body.chatThreadId).toBe(threadId);
 
       const renamedSlug = slug("bound-renamed");
@@ -610,7 +603,6 @@ describe("workflow execution distribution", () => {
         },
         [201],
       );
-      await flushWaitUntilForTest();
 
       await accept(
         workflowDetailApi.delete({

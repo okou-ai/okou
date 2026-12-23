@@ -3,6 +3,9 @@ package ai.okou.android
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.ReadyWorkspace
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.feature.updates.R as UpdatesR
 import android.app.Instrumentation
@@ -11,7 +14,10 @@ import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Point
+import android.graphics.Rect
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -31,12 +37,16 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicReference
+import java.util.regex.Pattern
 import kotlin.math.roundToInt
+import kotlin.reflect.KMutableProperty0
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -114,7 +124,7 @@ class NativeShellTest {
     @Test
     fun paletteAndLanguageChangesRecreateTheListAndReloadMemberPreferences() =
         onIsolatedDevice("member-preferences") {
-            val minChoiceHeight = (56 * app.resources.displayMetrics.density).roundToInt()
+            val minChoiceHeight = (48 * app.resources.displayMetrics.density).roundToInt()
             fun button(id: Int) =
                 reveal(
                     app.pkgSelector()
@@ -124,8 +134,8 @@ class NativeShellTest {
                         .hasDescendant(label(id)),
                     app.getString(id),
                 )
-            fun option(id: Int, firstChoice: Int) =
-                reveal(appearanceOption(id).enabled(true), app.getString(id), firstChoice)
+            fun option(id: Int) =
+                reveal(appearanceOption(id).enabled(true), app.getString(id), inPicker = true)
             fun openPicker(row: Int, selected: Int) {
                 button(row).click()
                 await(
@@ -143,21 +153,21 @@ class NativeShellTest {
             }
             launch()
             device.openChatListSettings(app)
-            button(UpdatesR.string.updates_title).click()
+            button(UiR.string.updates_title).click()
             text(UpdatesR.string.updates_check)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             await("Update details are dismissed") {
                 findCurrent(label(UpdatesR.string.updates_check)) == null
             }
             openPicker(SettingsR.string.preference_color_theme, SettingsR.string.palette_default)
-            option(SettingsR.string.palette_blue_horizon, SettingsR.string.palette_default).click()
+            option(SettingsR.string.palette_blue_horizon).click()
             openPicker(
                 SettingsR.string.preference_color_theme,
                 SettingsR.string.palette_blue_horizon,
             )
             dismissPicker(SettingsR.string.palette_blue_horizon)
             openPicker(SettingsR.string.language_en_us, SettingsR.string.language_en_us)
-            option(SettingsR.string.language_zh_hant, SettingsR.string.language_en_us).click()
+            option(SettingsR.string.language_zh_hant).click()
             awaitActivity("Traditional Chinese is applied by Android") {
                 it.resources.configuration.locales[0].toLanguageTag() == "zh-Hant"
             }
@@ -333,20 +343,49 @@ class NativeShellTest {
         return device.findObject(target)
     }
 
-    private fun reveal(target: BySelector, value: String, firstChoice: Int? = null): UiObject2 {
-        if (findCurrent(target) == null) {
-            val selector = app.pkgSelector().scrollable(true)
-            if (firstChoice != null) selector.hasDescendant(appearanceOption(firstChoice))
-            fun container() = requireNotNull(device.waitObject(selector))
-            val visible = Condition<UiObject2, Boolean> { _ -> findCurrent(target) != null }
-            // The sheet starts at the first choice. The overview can retain a scroll.
-            if (firstChoice != null || !container().scrollUntil(Direction.UP, visible)) {
-                container().scrollUntil(Direction.DOWN, visible)
-            }
+    private fun reveal(target: BySelector, value: String, inPicker: Boolean = false): UiObject2 {
+        val selector = app.pkgSelector().scrollable(true)
+        // The first choice can leave the lazy list after a swipe.
+        if (inPicker) selector.hasDescendant(app.pkgSelector().checkable(true))
+        val scroll = SettingsScroll(device)
+        val barTop = navigationBarTop()
+        var direction = if (inPicker) Direction.DOWN else Direction.UP
+        return requireNotNull(
+            device.waitFor {
+                try {
+                    val item = findCurrent(target)
+                    val container = findObject(selector)
+                    if (item != null && !item.visibleBounds.isEmpty) {
+                        // The page draws under the navigation bar, which takes the taps there.
+                        val clear = item.visibleBounds.centerY() < barTop
+                        if (clear || container?.canScroll(Direction.DOWN) != true) {
+                            return@waitFor item
+                        }
+                        direction = Direction.DOWN
+                    }
+                    if (container == null) return@waitFor null
+                    // The overview can retain a scroll. Search back to the top first.
+                    if (direction == Direction.UP && !container.canScroll(Direction.UP)) {
+                        direction = Direction.DOWN
+                    }
+                    if (container.canScroll(direction)) scroll.swipe(container, direction, 0.8f)
+                } catch (_: StaleObjectException) {
+                    // Re-read the current window within the same deadline.
+                }
+                null
+            },
+        ) {
+            "Native preference control not reachable: $value (direction=$direction)"
         }
-        return requireNotNull(device.waitFor { findCurrent(target) }) {
-            "Native preference control not reachable: $value"
+    }
+
+    private fun navigationBarTop(): Int {
+        var bar = 0
+        requireNotNull(scenario).onActivity { activity ->
+            val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
+            bar = insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
         }
+        return device.displayHeight - bar
     }
 
     // Compose exposes the label as a child of the native checkable option.
@@ -400,59 +439,39 @@ class NativeShellTest {
 
     private fun awaitActivity(description: String, check: (MainActivity) -> Boolean) =
         await(description) {
-            var matches = false
-            instrumentation.runOnMainSync {
-                val activity =
-                    ActivityLifecycleMonitorRegistry.getInstance()
-                        .getActivitiesInStage(Stage.RESUMED)
-                        .filterIsInstance<MainActivity>()
-                        .singleOrNull()
-                matches = activity?.let(check) == true
+            instrumentation.onMain {
+                ActivityLifecycleMonitorRegistry.getInstance()
+                    .getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<MainActivity>()
+                    .singleOrNull()
+                    ?.let(check) == true
             }
-            matches
         }
 
-    private fun activitiesInStage(stage: Stage): List<android.app.Activity> {
-        var result: List<android.app.Activity> = emptyList()
-        instrumentation.runOnMainSync {
-            result =
-                ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(stage).toList()
+    private fun activitiesInStage(stage: Stage): List<android.app.Activity> =
+        instrumentation.onMain {
+            ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(stage).toList()
         }
-        return result
+
+    private fun resumedChildWithWindowFocus(): ComponentActivity? = instrumentation.onMain {
+        ActivityLifecycleMonitorRegistry.getInstance()
+            .getActivitiesInStage(Stage.RESUMED)
+            .filterIsInstance<ComponentActivity>()
+            .firstOrNull { it !is MainActivity && it.hasWindowFocus() }
     }
 
-    private fun resumedChildWithWindowFocus(): ComponentActivity? {
-        var result: ComponentActivity? = null
-        instrumentation.runOnMainSync {
-            result =
-                ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED)
-                    .filterIsInstance<ComponentActivity>()
-                    .firstOrNull { it !is MainActivity && it.hasWindowFocus() }
+    private fun isResumedWithWindowFocus(activity: android.app.Activity): Boolean =
+        instrumentation.onMain {
+            ActivityLifecycleMonitorRegistry.getInstance()
+                .getActivitiesInStage(Stage.RESUMED)
+                .contains(activity) && activity.hasWindowFocus()
         }
-        return result
-    }
 
-    private fun isResumedWithWindowFocus(activity: android.app.Activity): Boolean {
-        var focused = false
-        instrumentation.runOnMainSync {
-            focused =
-                ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED)
-                    .contains(activity) && activity.hasWindowFocus()
+    private fun activeActivities(): List<android.app.Activity> = instrumentation.onMain {
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        listOf(Stage.CREATED, Stage.STARTED, Stage.RESUMED, Stage.PAUSED, Stage.STOPPED).flatMap {
+            monitor.getActivitiesInStage(it)
         }
-        return focused
-    }
-
-    private fun activeActivities(): List<android.app.Activity> {
-        var result: List<android.app.Activity> = emptyList()
-        instrumentation.runOnMainSync {
-            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
-            result =
-                listOf(Stage.CREATED, Stage.STARTED, Stage.RESUMED, Stage.PAUSED, Stage.STOPPED)
-                    .flatMap { monitor.getActivitiesInStage(it) }
-        }
-        return result
     }
 
     private fun activeMainActivities(): List<MainActivity> =
@@ -507,6 +526,24 @@ internal class NativeCaseScope(
         cleanups += action
     }
 
+    fun <T> replace(property: KMutableProperty0<T>, value: T) {
+        val previous = property.get()
+        onCleanup { property.set(previous) }
+        property.set(value)
+    }
+
+    fun <T : AutoCloseable> autoClose(resource: T): T {
+        onCleanup { resource.close() }
+        return resource
+    }
+
+    fun createJournal(prefix: String): ComposerJournalStore {
+        val directory = tempCacheDir(prefix)
+        val journal = ComposerJournalStore(app, directory)
+        onCleanup { runBlocking { journal.close() } }
+        return journal
+    }
+
     fun onFailure(action: (Throwable) -> Unit) {
         failureDiagnostic = action
     }
@@ -544,7 +581,24 @@ internal class NativeCaseScope(
             listOf(it.chats.viewModelScope.coroutineContext[Job])
         },
         releaseBeforeClose: () -> Unit = {},
-    ): ActivityScenario<MainActivity> {
+    ): ActivityScenario<MainActivity> = startTrackedMain(readyJobs, releaseBeforeClose).first
+
+    fun withTrackedMain(
+        readyJobs: (ReadyWorkspace) -> List<Job?> = {
+            listOf(it.chats.viewModelScope.coroutineContext[Job])
+        },
+        releaseBeforeClose: () -> Unit = {},
+        block: (ActivityScenario<MainActivity>) -> Unit,
+    ) {
+        val (scenario, closeAndDrain) = startTrackedMain(readyJobs, releaseBeforeClose)
+        block(scenario)
+        closeAndDrain()
+    }
+
+    private fun startTrackedMain(
+        readyJobs: (ReadyWorkspace) -> List<Job?>,
+        releaseBeforeClose: () -> Unit,
+    ): Pair<ActivityScenario<MainActivity>, () -> Unit> {
         val tracked = LinkedHashSet<Job>()
         fun captureJobs(scenario: ActivityScenario<MainActivity>) {
             scenario.onActivity { activity ->
@@ -569,24 +623,150 @@ internal class NativeCaseScope(
                 }
             }
         }
-        // Registered in reverse of execution order (LIFO):
-        // releaseBeforeClose() -> captureJobs() -> scenario.close() -> join tracked jobs.
         var scenario: ActivityScenario<MainActivity>? = null
-        onCleanup { runBlocking { withTimeout(NATIVE_WAIT_MS) { tracked.forEach { it.join() } } } }
-        onCleanup { scenario?.close() }
-        onCleanup {
+        var closed = false
+        fun closeAndDrain() {
+            if (closed) return
+            closed = true
+            val stepFailures = mutableListOf<Throwable>()
+            fun runStep(step: () -> Unit) {
+                try {
+                    step()
+                } catch (error: Throwable) {
+                    stepFailures += error
+                }
+            }
+            // LIFO teardown: releaseBeforeClose() -> captureJobs() -> scenario.close() -> join.
+            runStep(releaseBeforeClose)
             scenario?.let { launched ->
                 try {
                     captureJobs(launched)
                 } catch (_: Throwable) {}
+                runStep { launched.close() }
             }
+            runStep {
+                runBlocking { withTimeout(NATIVE_WAIT_MS) { tracked.forEach { it.join() } } }
+            }
+            MultipleFailureException.assertEmpty(stepFailures)
         }
-        onCleanup { releaseBeforeClose() }
+        onCleanup(::closeAndDrain)
         val launched = ActivityScenario.launch(MainActivity::class.java)
         scenario = launched
         device.awaitChatList(app)
         captureJobs(launched)
-        return launched
+        return launched to ::closeAndDrain
+    }
+
+    fun editText(enabled: Boolean = false): BySelector =
+        app.pkgSelector().clazz("android.widget.EditText").apply { if (enabled) enabled(true) }
+
+    fun editor(
+        enabled: Boolean = false,
+        requireFocus: Boolean = false,
+        expectedText: String? = null,
+    ): UiObject2 =
+        checkNotNull(
+            device.waitObject(
+                editText(enabled).apply {
+                    if (requireFocus) focused(true)
+                    if (expectedText != null) text(expectedText)
+                },
+            ),
+        ) {
+            "Editor did not match enabled=$enabled focus=$requireFocus text=$expectedText"
+        }
+
+    /** The types stand on one scrolling line, so a later one can start past the window's edge. */
+    fun chooseSearchType(id: Int) {
+        val type = app.pkgText(id)
+        val first = app.pkgText(UiR.string.chat_search_all)
+        val choice =
+            checkNotNull(
+                device.waitFor {
+                    try {
+                        val current = findObject(type)
+                        if (current != null && current.visibleBounds.right < displayWidth) {
+                            return@waitFor current
+                        }
+                        val row =
+                            generateSequence(findObject(first)) { it.parent }
+                                .firstOrNull { it.isScrollable }
+                        val _ = row?.scroll(Direction.RIGHT, 0.5f)
+                    } catch (_: StaleObjectException) {
+                        // Read the row again in its new position.
+                    }
+                    null
+                },
+            ) {
+                "Search type not reachable: ${app.getString(id)}"
+            }
+        choice.click()
+    }
+
+    fun openArtifactFile(title: String) {
+        desc(R.string.chat_search_short).click()
+        chooseSearchType(R.string.chat_search_artifacts)
+        desc(ArtifactsR.string.artifact_type_filter).click()
+        text(ArtifactsR.string.artifact_filter_files).click()
+        text(title).click()
+    }
+
+    fun withDisplayOverrides(
+        size: String? = null,
+        density: Int? = null,
+        fontScale: String? = null,
+        block: () -> Unit,
+    ) {
+        val originalSize = size?.let {
+            val current = device.executeShellCommand("wm size")
+            check(current.contains("Physical size:"))
+            Regex("Override size: (\\d+x\\d+)").find(current)?.groupValues?.get(1)
+        }
+        val originalDensity = density?.let {
+            val current = device.executeShellCommand("wm density")
+            check(current.contains("Physical density:"))
+            Regex("Override density: (\\d+)").find(current)?.groupValues?.get(1)
+        }
+        val originalFontScale = fontScale?.let {
+            device.executeShellCommand("settings get system font_scale").trim()
+        }
+        var primaryError: Throwable? = null
+        try {
+            if (size != null) device.executeShellCommand("wm size $size")
+            if (density != null) device.executeShellCommand("wm density $density")
+            if (fontScale != null) {
+                device.executeShellCommand("settings put system font_scale $fontScale")
+            }
+            block()
+        } catch (error: Throwable) {
+            primaryError = error
+            throw error
+        } finally {
+            val restoreFailures = mutableListOf<Throwable>()
+            fun restore(command: String) {
+                try {
+                    device.executeShellCommand(command)
+                } catch (error: Throwable) {
+                    restoreFailures += error
+                }
+            }
+            if (originalFontScale != null) {
+                restore(
+                    if (originalFontScale.toFloatOrNull() == null) {
+                        "settings delete system font_scale"
+                    } else {
+                        "settings put system font_scale $originalFontScale"
+                    },
+                )
+            }
+            if (size != null) restore("wm size ${originalSize ?: "reset"}")
+            if (density != null) restore("wm density ${originalDensity ?: "reset"}")
+            if (primaryError != null) {
+                restoreFailures.forEach(primaryError::addSuppressed)
+            } else {
+                MultipleFailureException.assertEmpty(restoreFailures)
+            }
+        }
     }
 
     fun text(value: String): UiObject2 =
@@ -670,6 +850,40 @@ internal fun Context.pkgDesc(desc: String): BySelector = By.pkg(packageName).des
 
 internal fun Context.pkgDesc(id: Int): BySelector = pkgDesc(getString(id))
 
+internal fun UiObject2.canScroll(direction: Direction): Boolean {
+    val actionId =
+        if (direction == Direction.DOWN) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+    return accessibilityNodeInfo.actionList.any { it.id == actionId }
+}
+
+/** One search in the Settings overview or a choice sheet. Callers refresh the tree each pass. */
+internal class SettingsScroll(private val device: UiDevice) {
+    private val label = By.text(Pattern.compile(".+"))
+    private var previousPosition: Pair<String?, Rect>? = null
+
+    fun swipe(container: UiObject2, direction: Direction, fraction: Float): Boolean {
+        // Compose can move without the event UiObject2.scroll waits for. Only send another
+        // gesture once the first visible label or its bounds have changed.
+        val first = container.findObject(label) ?: return false
+        val position = first.text to first.visibleBounds
+        if (position == previousPosition) return false
+        val bounds = container.visibleBounds
+        if (bounds.isEmpty) return false
+        // Center the drag within the same 10% top and bottom margins as UiObject2.scroll.
+        val offset = (bounds.height() * 0.4f * fraction).roundToInt()
+        val top = Point(bounds.centerX(), bounds.centerY() - offset)
+        val bottom = Point(bounds.centerX(), bounds.centerY() + offset)
+        val (start, end) = if (direction == Direction.DOWN) bottom to top else top to bottom
+        // Finish the same touch in place to avoid flinging past the row.
+        check(device.swipe(arrayOf(start, end, end), 10)) {
+            "Settings swipe failed: $start to $end in $bounds"
+        }
+        previousPosition = position
+        return true
+    }
+}
+
 internal fun UiDevice.waitCondition(
     timeoutMs: Long = NATIVE_WAIT_MS,
     predicate: UiDevice.() -> Boolean,
@@ -689,6 +903,12 @@ internal fun UiDevice.waitGone(
     selector: BySelector,
     timeoutMs: Long = NATIVE_WAIT_MS,
 ): Boolean = wait(Until.gone(selector), timeoutMs) == true
+
+internal fun <T> Instrumentation.onMain(block: () -> T): T {
+    val result = AtomicReference<T>()
+    runOnMainSync { result.set(block()) }
+    return result.get()
+}
 
 internal fun ActivityScenario<MainActivity>.isImeVisible(): Boolean {
     var visible = false

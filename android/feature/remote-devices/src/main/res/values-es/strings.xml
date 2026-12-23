@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_action_allow_hour">Permitir durante 1 hora</string>
     <string name="chat_remote_access">Acceso a dispositivo remoto</string>
     <string name="chat_remote_approval_failed">No se pudo permitir el acceso.</string>
     <string name="chat_remote_allowed">Acceso permitido</string>
@@ -66,7 +65,6 @@
     <string name="computers_cloud_busy_notice">Todos los equipos en la nube están ocupados. Los mensajes nuevos esperarán a que se libere un espacio.</string>
     <string name="computers_cloud_active_chats">Mis chats activos</string>
     <string name="computers_cloud_no_active_chats">No hay chats activos en este momento.</string>
-    <string name="computers_cloud_scope_hint">Algunas ejecuciones activas pueden pertenecer a tareas en segundo plano o chats archivados.</string>
     <string name="computers_cloud_load_failed">No se pudo cargar el estado de los equipos en la nube</string>
     <string name="computers_cloud_refresh_failed">No se pudo actualizar el estado de los equipos en la nube. Se muestra el último estado cargado.</string>
     <string name="computers_cloud_loading">Cargando el estado de los equipos en la nube</string>
@@ -86,11 +84,7 @@
     <string name="computers_update_manual_desktop">Actualiza Okou Desktop directamente desde la aplicación en este equipo.</string>
     <string name="computers_update_manual_node">Actualiza Okou Node directamente en este equipo.</string>
     <string name="computers_agent_access">Acceso del agente</string>
-    <string name="computers_policy_ask">Preguntar cada vez</string>
     <string name="computers_policy_stop_and_ask">Detener el acceso y preguntar cada vez</string>
-    <string name="computers_policy_allow_always">Permitir siempre</string>
-    <string name="computers_policy_allow_24h">Permitir durante 24 horas</string>
-    <string name="computers_policy_allow_7d">Permitir durante 7 días</string>
     <string name="computers_policy_allow_14d">Permitir durante 14 días</string>
     <string name="computers_policy_allow_30d">Permitir durante 30 días</string>
     <string name="computers_policy_active">Acceso parcial</string>
@@ -98,7 +92,6 @@
     <string name="computers_policy_block">Bloquear acceso</string>
     <string name="computers_policy_stop_network">Detener acceso de red</string>
     <string name="computers_sharing">Uso compartido</string>
-    <string name="computers_sharing_only_me">Solo yo</string>
     <string name="computers_sharing_organization">Espacio de trabajo</string>
     <string name="computers_sharing_specific_members">Miembros seleccionados</string>
     <string name="computers_sharing_choose_members">Elegir miembros</string>
@@ -107,13 +100,10 @@
     <string name="computers_sharing_loading_members">Cargando miembros</string>
     <string name="computers_rename">Cambiar nombre del equipo</string>
     <string name="computers_rename_label">Nombre del equipo</string>
-    <string name="computers_rename_required">Introduce un nombre.</string>
     <string name="computers_rename_too_long">El nombre es demasiado largo.</string>
     <string name="computers_delete">Eliminar equipo</string>
     <string name="computers_delete_title">¿Eliminar %1$s?</string>
     <string name="computers_delete_body">El equipo y todas sus conexiones se eliminarán de forma permanente.</string>
-    <string name="computers_delete_confirm">Eliminar</string>
-    <string name="computers_deleting">Eliminando…</string>
     <string name="computers_feedback_access_limit">Elige una duración de acceso más corta.</string>
     <string name="computers_feedback_revocation_pending">Todavía se está cerrando el acceso anterior. Inténtalo de nuevo en breve.</string>
     <string name="computers_feedback_policy_failed">No se pudo guardar el cambio de política de acceso.</string>
@@ -154,6 +144,7 @@
     <string name="computer_viewer_keyboard">Teclado</string>
     <string name="computer_viewer_touchpad">Trackpad</string>
     <string name="computer_viewer_touchpad_help">Desliza para mover, toca para hacer clic y mantén pulsado para el clic derecho.</string>
+    <string name="computer_viewer_mac_touchpad_help">Mantén pulsado para arrastrar. Toca con dos dedos para hacer clic derecho. Desliza tres dedos para cambiar de escritorio.</string>
     <string name="computers_empty_detail">Mira tu escritorio, usa un terminal o deja que tu agente trabaje en tu equipo.</string>
     <string name="computers_no_connection">Sin conexión establecida</string>
     <string name="computers_status_unavailable">Estado no disponible</string>

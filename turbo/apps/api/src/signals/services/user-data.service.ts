@@ -7,19 +7,14 @@ import { command, computed, type Computed } from "ccstate";
 import {
   colorThemeSchema,
   SUPPORTED_USER_LOCALES,
-  type ColorTheme,
   type SendMode,
-  type ThemePreference,
   themePreferenceSchema,
   userLocaleSchema,
   type UpdateUserPreferencesRequest,
   type UserPreferencesResponse,
   updateUserPreferencesRequestSchema,
 } from "@okouai/api-contracts/contracts/user-preferences";
-import {
-  presentationOutputFormatSchema,
-  type PresentationOutputFormat,
-} from "@okouai/api-contracts/validators/presentation-output-format";
+import { presentationOutputFormatSchema } from "@okouai/api-contracts/validators/presentation-output-format";
 import type {
   ImageModelPreference,
   UpdateUserModelPreferenceRequest,
@@ -45,10 +40,6 @@ interface UserScopedQuery {
   readonly userId: string;
 }
 
-type MemberPreferences = UserPreferencesResponse & {
-  readonly presentationFormat: PresentationOutputFormat | null;
-};
-
 function serializeDeadline(deadline: Date | null | undefined): string | null {
   return deadline?.toISOString() ?? null;
 }
@@ -72,8 +63,8 @@ const RETIRED_CHAT_RESOURCES_PREFERENCE = false;
 export function userPreferences({
   orgId,
   userId,
-}: UserScopedQuery): Computed<Promise<MemberPreferences>> {
-  return computed(async (get): Promise<MemberPreferences> => {
+}: UserScopedQuery): Computed<Promise<UserPreferencesResponse>> {
+  return computed(async (get): Promise<UserPreferencesResponse> => {
     const db = get(db$);
     const [joined] = await db
       .select({
@@ -179,18 +170,13 @@ interface UpdateUserPreferencesArgs extends UserScopedQuery {
 }
 
 type UpdateUserPreferencesResult =
-  | { readonly ok: true; readonly data: MemberPreferences }
+  | { readonly ok: true; readonly data: UserPreferencesResponse }
   | { readonly ok: false; readonly message: string };
 
-type StoredUserPreferences = Omit<MemberPreferences, "theme" | "colorTheme"> & {
-  readonly theme: ThemePreference | null;
-  readonly colorTheme: ColorTheme | null;
-};
-
 function mergeUserPreferences(
-  existing: MemberPreferences,
+  existing: UserPreferencesResponse,
   preferences: UpdateUserPreferencesRequest,
-): StoredUserPreferences {
+): Omit<UserPreferencesResponse, "debugRunUntil"> {
   return {
     timezone: preferences.timezone ?? existing.timezone,
     locale: preferences.locale ?? existing.locale,
@@ -198,8 +184,8 @@ function mergeUserPreferences(
     sendMode: preferences.sendMode ?? existing.sendMode,
     cloudBrowserEnabledByDefault: true,
     chatResourcesEnabledByDefault: RETIRED_CHAT_RESOURCES_PREFERENCE,
-    theme: preferences.theme ?? existing.theme ?? null,
-    colorTheme: preferences.colorTheme ?? existing.colorTheme ?? null,
+    theme: preferences.theme ?? existing.theme,
+    colorTheme: preferences.colorTheme ?? existing.colorTheme,
     forYouCoverId:
       preferences.forYouCoverId === undefined
         ? existing.forYouCoverId

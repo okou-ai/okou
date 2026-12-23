@@ -18,7 +18,7 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import {
-  hasPaidMemberUsagePack,
+  meetsUsagePackRequirement,
   PAID_USAGE_PACK_REQUIRED_MESSAGE,
   usagePackUsdSchema,
 } from "../validators/billing";
@@ -156,13 +156,17 @@ const purchasePromotionSchema = object({
   months: number().int().positive().nullable(),
 });
 
+const purchaseDiscountFields = {
+  promotionCodesEnabled: literal(true).optional(),
+  promotion: purchasePromotionSchema.optional(),
+  appliedDiscounts: array(appliedDiscountSchema).optional(),
+  subtotalCents: number().int().optional(),
+};
+
 const usagePackPurchasePreviewResponseSchema =
   subscriptionPurchasePreviewBaseSchema.extend({
     purchaseType: literal("usage_pack"),
-    promotionCodesEnabled: literal(true).optional(),
-    promotion: purchasePromotionSchema.optional(),
-    appliedDiscounts: array(appliedDiscountSchema).optional(),
-    subtotalCents: number().int().optional(),
+    ...purchaseDiscountFields,
   });
 
 const billingPurchaseConfirmResponseSchema = discriminatedUnion("status", [
@@ -410,11 +414,13 @@ const usagePackMigrationStateResponseSchema = object({
 
 const usagePackMigrationPreviewRequestSchema = object({
   targetTier: zEnum(["pro", "team"]),
-  memberUsagePacks: array(memberUsagePackSchema)
-    .min(1)
-    .max(1000)
-    .refine(hasPaidMemberUsagePack, PAID_USAGE_PACK_REQUIRED_MESSAGE),
-});
+  memberUsagePacks: array(memberUsagePackSchema).min(1).max(1000),
+}).refine(
+  ({ targetTier, memberUsagePacks }) => {
+    return meetsUsagePackRequirement(targetTier, memberUsagePacks);
+  },
+  { message: PAID_USAGE_PACK_REQUIRED_MESSAGE, path: ["memberUsagePacks"] },
+);
 
 const usagePackMigrationPreviewResponseSchema = object({
   migrationId: uuid(),
@@ -443,7 +449,7 @@ const usagePackMigrationRevisionPreviewResponseSchema =
   });
 
 const usagePackMigrationRevisionConfirmRequestSchema =
-  usagePackMigrationPreviewRequestSchema.extend({
+  usagePackMigrationPreviewRequestSchema.safeExtend({
     previewToken: string().min(1),
   });
 
@@ -541,6 +547,7 @@ const concurrencySubscriptionRestoreResponseSchema = object({
 const creditCheckoutRequestSchema = object({
   credits: number().int().min(1000).max(10_000_000),
   customAmount: boolean().optional(),
+  promotionCode: string().trim().min(1).max(100).optional(),
   previewExistingBilling: boolean().optional(),
   supportsInAppPreview: boolean().optional(),
   successUrl: stripeRedirectUrlSchema,
@@ -575,6 +582,7 @@ const portalRequestSchema = object({
 
 const creditPurchasePreviewResponseSchema = object({
   status: literal("preview"),
+  ...purchaseDiscountFields,
   credits: number().int().positive(),
   amountCents: number().int().nonnegative(),
   currency: string().length(3),

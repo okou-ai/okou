@@ -5,42 +5,45 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.chat.ConversationCodeSource
 import ai.okou.android.chat.ConversationCodeTarget
+import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.text.TextStyle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.pdf.view.PdfView
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
-import java.util.concurrent.TimeUnit
+import java.lang.reflect.Field
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
 import okio.ByteString
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.rules.TemporaryFolder
@@ -52,6 +55,7 @@ import retrofit2.http.Query
 
 internal const val TEST_CHAT_PERSONAL = "11111111-1111-4111-8111-111111111111"
 internal const val TEST_CHAT_IN_PROJECT = "55555555-5555-4555-8555-555555555555"
+private const val TEST_WEB_ORIGIN = "https://app.okou.ai"
 
 internal fun TemporaryFolder.tempPdf(name: String, content: String = "%PDF-1.7"): File =
     newFile(name).apply { writeText(content) }
@@ -62,6 +66,26 @@ internal fun artifactJsonResponse(body: String): MockResponse =
 internal fun singleArtifactCatalogJson(id: String): String =
     """{"artifacts":[{"id":"$id","title":"Artifact $id","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":null}"""
 
+internal class ArtifactCatalogOwners {
+    private val store = ViewModelStore()
+    private val jobs = mutableListOf<Job>()
+
+    fun put(key: String, model: ArtifactCatalogModel, owner: ViewModelStore = store) {
+        owner.put(key, model)
+        jobs += model.viewModelScope.coroutineContext.job
+    }
+
+    fun clear() = store.clear()
+
+    suspend fun close() {
+        try {
+            clear()
+        } finally {
+            cancelAndJoinFixtureJobs(jobs)
+        }
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun withArtifactCatalogModel(
     wallMillis: () -> Long = System::currentTimeMillis,
@@ -71,15 +95,16 @@ internal fun withArtifactCatalogModel(
     cache: ArtifactCatalogCache? = null,
     authorized: () -> Boolean = { true },
     configureApi: (ArtifactsTestApi) -> Unit = {},
-    block: suspend TestScope.(ArtifactsTestApi, ArtifactCatalogModel, ViewModelStore) -> Unit,
+    webOrigin: String = TEST_WEB_ORIGIN,
+    block:
+        suspend TestScope.(ArtifactsTestApi, ArtifactCatalogModel, ArtifactCatalogOwners) -> Unit,
 ) =
     runTest(timeout = 15.seconds) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val owners = ViewModelStore()
-        var scopeJob: Job? = null
         try {
-            ArtifactsTestApi().use { api ->
+            ArtifactsTestApi(webOrigin).use { api ->
                 configureApi(api)
+                val owners = ArtifactCatalogOwners()
                 val model =
                     ArtifactCatalogModel(
                         service = api.artifacts,
@@ -92,29 +117,18 @@ internal fun withArtifactCatalogModel(
                         sessionFailure = { throw AssertionError("Unexpected session failure", it) },
                     )
                 owners.put("artifactCatalog", model)
-                scopeJob = model.viewModelScope.coroutineContext[Job]
                 try {
                     block(api, model, owners)
                 } finally {
-                    model.setActive(false)
-                    owners.clear()
+                    try {
+                        model.setActive(false)
+                    } finally {
+                        owners.close()
+                    }
                 }
             }
         } finally {
-            try {
-                scopeJob?.let { job ->
-                    withContext(NonCancellable) {
-                        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-                        while (!job.isCompleted && System.nanoTime() < deadline) {
-                            runCurrent()
-                            if (!job.isCompleted) withContext(Dispatchers.Default) { delay(10) }
-                        }
-                        runCurrent()
-                    }
-                }
-            } finally {
-                Dispatchers.resetMain()
-            }
+            Dispatchers.resetMain()
         }
     }
 
@@ -130,12 +144,46 @@ internal fun ArtifactsTestApi.onVisibility(id: String, handler: (RecordedRequest
 
 internal fun siteUrlResponse(
     siteId: String,
-    url: String = "https://fixture.okou.app/",
+    publicSlug: String = "fixture",
     effectiveUrl: String = "https://launch.example.com/",
 ) =
     artifactJsonResponse(
-        """{"siteId":"$siteId","publicSlug":"fixture","url":"$url","isActive":true,"effectiveUrl":"$effectiveUrl"}""",
+        """{"siteId":"$siteId","publicSlug":"$publicSlug","url":"https://$publicSlug.okou.app/","isActive":true,"effectiveUrl":"$effectiveUrl"}""",
     )
+
+internal fun pngResponse(bytes: ByteArray): MockResponse =
+    MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(bytes))
+
+internal fun fileUrlResponse(url: String, downloadUrl: String = url): MockResponse =
+    artifactJsonResponse(
+        """{"url":"$url","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$downloadUrl","publicUrl":null,"previewImageUrl":null}""",
+    )
+
+internal fun sitePreviewResponse(
+    url: String,
+    expiresAt: String? = null,
+    previewImageUrl: String? = null,
+): MockResponse {
+    val exp = expiresAt?.let { """"$it"""" } ?: "null"
+    val preview = previewImageUrl?.let { """"$it"""" } ?: "null"
+    return artifactJsonResponse("""{"url":"$url","expiresAt":$exp,"previewImageUrl":$preview}""")
+}
+
+internal fun websiteDetail(
+    id: String,
+    title: String,
+    slug: String,
+    sourceChatId: String? = null,
+    thumbnailUrl: String? = null,
+    kind: String = "hosted-site",
+    siteUrl: String = "https://$slug.okou.app/",
+): MockResponse {
+    val source = sourceChatId?.let { """"$it"""" } ?: "null"
+    val thumb = thumbnailUrl?.let { """{"url":"$it"}""" } ?: "null"
+    return artifactJsonResponse(
+        """{"id":"$id","title":"$title","kind":"$kind","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":$thumb,"sourceChatThreadId":$source,"site":{"id":"$id","slug":"$slug","publicSlug":"$slug","url":"$siteUrl","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
+    )
+}
 
 internal fun filePolicy(
     id: String,
@@ -170,7 +218,7 @@ private fun visibilityPolicy(
     )
 }
 
-internal class ArtifactsTestApi : Closeable {
+internal class ArtifactsTestApi(webOrigin: String = TEST_WEB_ORIGIN) : Closeable {
     private val https = FixtureHttpsServer()
     val server: MockWebServer
         get() = https.server
@@ -273,8 +321,8 @@ internal class ArtifactsTestApi : Closeable {
             transfers = transfers,
             apiOrigin = server.url("/").toString().removeSuffix("/"),
             context = ::artifactsTestContext,
-            webOrigin = "https://app.okou.ai",
-            parseMarkdown = ::TestArtifactMarkdownContent,
+            webOrigin = webOrigin,
+            parseMarkdown = { TestArtifactMarkdownContent(it) },
         )
 
     override fun close() {
@@ -353,7 +401,10 @@ private interface ArtifactsTestCrossDomainApi {
     ): Response<TestChatUploadedFile>
 }
 
-internal class TestArtifactMarkdownContent(val text: String) : ArtifactMarkdownContent {
+internal class TestArtifactMarkdownContent(
+    val text: String,
+    private val render: @Composable (TextStyle) -> Unit = {},
+) : ArtifactMarkdownContent {
     override val revision: ByteString = text.encodeUtf8().sha256()
     override val images: List<Pair<String, ArtifactPreviewEntry>> = emptyList()
     override val hasInlineMedia: Boolean = false
@@ -361,7 +412,21 @@ internal class TestArtifactMarkdownContent(val text: String) : ArtifactMarkdownC
 
     override fun codeAt(target: ConversationCodeTarget): ConversationCodeSource? = null
 
-    @Composable override fun Content(style: TextStyle, actions: ArtifactDocumentActions?) = Unit
+    @Composable
+    override fun Content(style: TextStyle, actions: ArtifactDocumentActions?) {
+        render(style)
+    }
+}
+
+internal fun samplePng(size: Int = 16, color: Int? = null): ByteArray {
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    if (color != null) bitmap.eraseColor(color)
+    return ByteArrayOutputStream()
+        .also {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            bitmap.recycle()
+        }
+        .toByteArray()
 }
 
 internal class ArtifactsTestClipboard : Clipboard {
@@ -390,3 +455,11 @@ internal fun findPdfView(view: View): PdfView? {
     }
     return null
 }
+
+internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.requirePdfView(): PdfView =
+    checkNotNull(runOnIdle { findPdfView(activity.window.decorView) }) {
+        "Expected PdfView in hierarchy"
+    }
+
+internal fun readField(target: Any, match: (Field) -> Boolean): Any? =
+    target.javaClass.declaredFields.firstOrNull(match)?.apply { isAccessible = true }?.get(target)

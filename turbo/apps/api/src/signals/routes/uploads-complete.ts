@@ -1,3 +1,4 @@
+import { bestEffort } from "../utils";
 import { command } from "ccstate";
 import type { LinkLayout } from "@okouai/api-contracts/contracts/link-layout";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
@@ -5,6 +6,7 @@ import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { badRequestMessage } from "../../lib/error";
 import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
+import { setArtifactUploadLog$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import {
   isDeviceVoiceUpload,
@@ -61,7 +63,7 @@ const completePublicFile$ = command(
       return;
     }
 
-    await set(writeDb$)
+    const [stored] = await set(writeDb$)
       .insert(files)
       .values({
         id,
@@ -76,10 +78,11 @@ const completePublicFile$ = command(
       .onConflictDoUpdate({
         target: files.id,
         set: { contentType, sizeBytes: size },
-      });
+      })
+      .returning({ origin: files.origin });
     signal.throwIfAborted();
     if (runId) {
-      await set(
+      const createdArtifactId = await set(
         upsertFileArtifact$,
         {
           fileId: id,
@@ -93,6 +96,7 @@ const completePublicFile$ = command(
         },
         signal,
       );
+      return stored?.origin === "agent" ? createdArtifactId : undefined;
     }
   },
 );
@@ -155,28 +159,37 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const chatThreadId =
     "chatThreadId" in auth ? (auth.chatThreadId ?? undefined) : undefined;
 
-  if (s3Object.isPrivate) {
-    await set(
-      completePrivateArtifact$,
-      { id, url, contentType, size, runId, chatThreadId },
-      signal,
-    );
-  } else {
-    await set(
-      completePublicFile$,
-      {
-        ...s3Object,
-        id,
-        contentType,
-        runId,
-        chatThreadId,
-        orgId: auth.orgId,
-        userId: auth.userId,
-      },
-      signal,
+  const createdArtifactId = s3Object.isPrivate
+    ? await set(
+        completePrivateArtifact$,
+        { id, url, contentType, size, runId, chatThreadId },
+        signal,
+      )
+    : await set(
+        completePublicFile$,
+        {
+          ...s3Object,
+          id,
+          contentType,
+          runId,
+          chatThreadId,
+          orgId: auth.orgId,
+          userId: auth.userId,
+        },
+        signal,
+      );
+  signal.throwIfAborted();
+  if (createdArtifactId) {
+    await bestEffort(
+      set(
+        setArtifactUploadLog$,
+        auth,
+        createdArtifactId,
+        { filename, contentType },
+        signal,
+      ),
     );
   }
-  signal.throwIfAborted();
 
   return {
     status: 200 as const,
@@ -188,7 +201,7 @@ export const uploadsCompleteRoutes: readonly RouteEntry[] = [
   {
     route: uploadsContract.complete,
     handler: authRoute(
-      { requiredCapability: "file:write", oauthScope: "okou:chat:send" },
+      { agentAccess: true, oauthScope: "okou:chat:send" },
       completeInner$,
     ),
   },

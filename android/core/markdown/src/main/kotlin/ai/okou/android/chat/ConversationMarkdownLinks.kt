@@ -36,40 +36,47 @@ internal class ConversationMarkdownLinks(
     private val completeRelativePaths: List<String> = emptyList(),
     readMarkdown: () -> Node,
 ) : InlineContentParserFactory {
-    // Only consult CommonMark's delimiter pairs for candidates ending in a Markdown mark.
+    // Only consult the ordinary parse for ambiguous Markdown inside a bare URL.
+    private val markdown by lazy(LazyThreadSafetyMode.NONE, readMarkdown)
+    private val footnoteStarts by
+        lazy(LazyThreadSafetyMode.NONE) {
+            markdown
+                .footnoteReferences()
+                .mapNotNull { it.sourceSpans.firstOrNull()?.inputIndex }
+                .toSet()
+        }
     private val emphasisClosings by
         lazy(LazyThreadSafetyMode.NONE) {
             buildMap {
-                readMarkdown()
-                    .accept(
-                        object : AbstractVisitor() {
-                            override fun visit(node: Emphasis) {
+                markdown.accept(
+                    object : AbstractVisitor() {
+                        override fun visit(node: Emphasis) {
+                            recordClosing(node, node.closingDelimiter)
+                            visitChildren(node)
+                        }
+
+                        override fun visit(node: StrongEmphasis) {
+                            recordClosing(node, node.closingDelimiter)
+                            visitChildren(node)
+                        }
+
+                        override fun visit(node: CustomNode) {
+                            if (node is Strikethrough) {
                                 recordClosing(node, node.closingDelimiter)
-                                visitChildren(node)
                             }
+                            visitChildren(node)
+                        }
 
-                            override fun visit(node: StrongEmphasis) {
-                                recordClosing(node, node.closingDelimiter)
-                                visitChildren(node)
-                            }
-
-                            override fun visit(node: CustomNode) {
-                                if (node is Strikethrough) {
-                                    recordClosing(node, node.closingDelimiter)
-                                }
-                                visitChildren(node)
-                            }
-
-                            private fun recordClosing(node: Node, delimiter: String) {
-                                val first = node.sourceSpans.firstOrNull() ?: return
-                                val last = node.sourceSpans.last()
-                                put(
-                                    last.inputIndex + last.length,
-                                    EmphasisClosing(first.inputIndex, delimiter),
-                                )
-                            }
-                        },
-                    )
+                        private fun recordClosing(node: Node, delimiter: String) {
+                            val first = node.sourceSpans.firstOrNull() ?: return
+                            val last = node.sourceSpans.last()
+                            put(
+                                last.inputIndex + last.length,
+                                EmphasisClosing(first.inputIndex, delimiter),
+                            )
+                        }
+                    },
+                )
             }
         }
 
@@ -113,18 +120,30 @@ internal class ConversationMarkdownLinks(
         }
         val scanned = scanner.getSource(start, scanner.position())
         val raw = scanned.content
-        val label = trimUrl(raw, scanned, openingEmphasis)
+        val end = footnoteBoundary(raw, scanned)
+        val label = trimUrl(raw.substring(0, end), scanned, openingEmphasis)
         if (label.isEmpty()) return ParsedInline.none()
         val destination =
             if (prefix == UrlPrefix.Www) wwwDestination(label) ?: return ParsedInline.none()
             else label
-        val terminated = hasTrailingBoundary(scanner, start, scanned, raw)
+        val terminated = end < raw.length || hasTrailingBoundary(scanner, start, scanned, raw)
         scanner.setPosition(start)
         if (!scanner.next(label)) return ParsedInline.none()
         return ParsedInline.of(
             BareConversationLink(destination, terminated, label),
             scanner.position(),
         )
+    }
+
+    private fun footnoteBoundary(raw: String, scanned: SourceLines): Int {
+        var marker = raw.indexOf("[^")
+        if (marker < 0) return raw.length
+        val start = scanned.sourceSpans.firstOrNull()?.inputIndex ?: return raw.length
+        while (marker >= 0) {
+            if (start + marker in footnoteStarts) return marker
+            marker = raw.indexOf("[^", marker + 2)
+        }
+        return raw.length
     }
 
     private fun trimUrl(raw: String, scanned: SourceLines, openingEmphasis: String): String {

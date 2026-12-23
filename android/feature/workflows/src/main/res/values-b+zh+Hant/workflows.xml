@@ -100,6 +100,7 @@
     <string name="workflow_scope_filter">按工作流範圍篩選</string>
     <string name="workflow_select">選擇工作流查看詳細資料</string>
     <string name="workflow_shadowed">此命令對應你的私人工作流。</string>
+    <string name="workflow_command_unavailable">此命令無法使用</string>
     <string name="workflow_shared">工作區共享</string>
     <string name="workflow_shared_manageable">工作區共享 · 可管理</string>
     <string name="workflow_shared_usable">工作區共享 · 可使用</string>
