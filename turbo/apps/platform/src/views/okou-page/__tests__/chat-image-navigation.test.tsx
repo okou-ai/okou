@@ -1,8 +1,4 @@
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  mockChatEventRows,
-  normalizeMockChatEvents,
-} from "./chat-event-test-helpers.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import userEvent from "@testing-library/user-event";
@@ -95,9 +91,9 @@ test("opens an uploaded photo and switches to its neighbor on browsers without U
 
 function watchGalleryReads() {
   const requests: string[] = [];
-  context.mocks.http.get("*/api/chat-threads/:id/event-rows", () => {
-    requests.push("events");
-    return Response.json({
+  context.mocks.api(chatThreadEventsContract.rows, ({ params, respond }) => {
+    requests.push(params.threadId);
+    return respond(200, {
       rows: [],
       cursor: { lastEventId: null, lastSeqId: 0 },
       hasMore: false,
@@ -154,6 +150,39 @@ test("the selected upload reopens on the artifact library from a fresh runtime w
   expect(location.search).toBe("");
 });
 
+test("the gallery link keeps the original input identity when a run claims the upload", async () => {
+  const original = {
+    role: "user" as const,
+    content: "Inspect the station",
+    id: crypto.randomUUID(),
+    runId: undefined,
+    createdAt: "2026-03-10T01:00:00Z",
+    fileParts: [
+      {
+        type: "file" as const,
+        filenameSnapshot: "quay.png",
+        fileId: "quay.png",
+        contentType: "image/png",
+      },
+    ],
+  };
+  mockAttachmentChat(context, {
+    chatEvents: [
+      original,
+      {
+        ...original,
+        id: crypto.randomUUID(),
+        runId: ATTACHMENT_RUN_ID,
+        revokesEventId: original.id,
+        createdAt: "2026-03-10T01:00:01Z",
+      },
+    ],
+  });
+  const gallery = await openFirstPhoto();
+  await within(gallery).findByRole("group", { name: "quay.png preview" });
+  expect(new URLSearchParams(location.search).get("groupId")).toBe(original.id);
+});
+
 test("an open gallery keeps its turn snapshot until reopened after a new reply image arrives", async () => {
   const first = artifactFile("opening.png", { contentType: "image/png" });
   const later = artifactFile("later.png", { contentType: "image/png" });
@@ -169,22 +198,15 @@ test("an open gallery keeps its turn snapshot until reopened after a new reply i
       createdAt: "2026-03-10T00:00:0" + String(index) + "Z",
     };
   });
+  const chatEvents = events.slice(0, 1);
   mockAttachmentChat(context, {
-    chatEvents: events.slice(0, 1),
+    chatEvents,
     artifacts: [first, later],
   });
   await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
   click(await findNamedLink(first.filename));
   const initial = await screen.findByTestId("artifact-sidebar");
-  const rows = mockChatEventRows(
-    normalizeMockChatEvents(events, ATTACHMENT_THREAD_ID),
-  );
-  context.mocks.api(chatThreadEventsContract.catchUp, ({ respond }) => {
-    return respond(200, {
-      events: { [ATTACHMENT_THREAD_ID]: rows.slice(1) },
-      notFoundThreads: [],
-    });
-  });
+  chatEvents.push(events[1]!);
   context.mocks.ably.trigger(
     "chatThreadMessageCreated:" + ATTACHMENT_THREAD_ID,
     { threadId: ATTACHMENT_THREAD_ID },
