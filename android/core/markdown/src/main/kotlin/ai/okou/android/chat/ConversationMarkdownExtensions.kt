@@ -163,11 +163,12 @@ fun parseConversationMarkdownDocumentWithLinks(
     relativePrefixes: List<String> = emptyList(),
     completeRelativePaths: List<String> = emptyList(),
     normalizeInlineHtml: Boolean = true,
+    allowUrlAfterIdeograph: Boolean = false,
 ): Node {
     val parsers =
         if (normalizeInlineHtml) workspaceSearchMarkdownParsers else optionsPreviewMarkdownParsers
     val links =
-        ConversationMarkdownLinks(source, relativePrefixes, completeRelativePaths) {
+        ConversationMarkdownLinks(source, relativePrefixes, completeRelativePaths, allowUrlAfterIdeograph) {
             parsers.parse(source)
         }
     return parsers.parse(source, links)

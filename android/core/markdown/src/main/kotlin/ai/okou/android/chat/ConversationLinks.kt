@@ -608,42 +608,14 @@ private fun ConversationFormattedText(
         } else Modifier
     Text(
         shown,
-        finalModifier
-            .then(returnModifier)
-            .focusRequester(focus)
-            .focusProperties {
-                canFocus = false
-                if (!interactive) onEnter = { cancelFocusChange() }
-            }
-            .focusGroup()
-            .drawWithCache {
-                val measured = layout ?: return@drawWithCache onDrawWithContent { drawContent() }
-                val corner = CornerRadius(4.dp.toPx())
-                val focusContentHeight = style.fontSize.toPx() + 4.dp.toPx()
-                val focusInset = 2.dp.toPx()
-                val focusStroke = Stroke(focusInset)
-                // Compose reports the active link style on the measured text.
-                val outlines = buildList {
-                    for (span in measured.layoutInput.text.spanStyles) {
-                        if (span.item.background != focusFill) continue
-                        measured.forEachLinkFragment(span.start, span.end) { bounds ->
-                            add(bounds.limitHeight(focusContentHeight).inflate(focusInset))
-                        }
-                    }
-                }
-                onDrawWithContent {
-                    drawContent()
-                    for (outline in outlines) {
-                        drawRoundRect(
-                            onSurface,
-                            outline.topLeft,
-                            outline.size,
-                            corner,
-                            style = focusStroke,
-                        )
-                    }
-                }
-            },
+        finalModifier.then(returnModifier).conversationLinkFocus(
+            focus,
+            interactive,
+            style,
+            onSurface,
+        ) {
+            layout
+        },
         style = style,
         textAlign = alignment,
         inlineContent = inlineContent,
@@ -653,6 +625,50 @@ private fun ConversationFormattedText(
             match?.onTextLayout?.invoke(it)
         },
     )
+}
+
+fun Modifier.conversationLinkFocus(
+    focus: FocusRequester,
+    interactive: Boolean,
+    style: TextStyle,
+    onSurface: Color,
+    layout: () -> TextLayoutResult?,
+): Modifier {
+    val focusFill = onSurface.copy(alpha = 0.16f)
+    return this.focusRequester(focus)
+        .focusProperties {
+            canFocus = false
+            if (!interactive) onEnter = { cancelFocusChange() }
+        }
+        .focusGroup()
+        .drawWithCache {
+            val measured = layout() ?: return@drawWithCache onDrawWithContent { drawContent() }
+            val corner = CornerRadius(4.dp.toPx())
+            val focusContentHeight = style.fontSize.toPx() + 4.dp.toPx()
+            val focusInset = 2.dp.toPx()
+            val focusStroke = Stroke(focusInset)
+            // Compose reports the active link style on the measured text.
+            val outlines = buildList {
+                for (span in measured.layoutInput.text.spanStyles) {
+                    if (span.item.background != focusFill) continue
+                    measured.forEachLinkFragment(span.start, span.end) { bounds ->
+                        add(bounds.limitHeight(focusContentHeight).inflate(focusInset))
+                    }
+                }
+            }
+            onDrawWithContent {
+                drawContent()
+                for (outline in outlines) {
+                    drawRoundRect(
+                        onSurface,
+                        outline.topLeft,
+                        outline.size,
+                        corner,
+                        style = focusStroke,
+                    )
+                }
+            }
+        }
 }
 
 private fun mathInlineId(range: AnnotatedString.Range<String>): String = "math/" + range.start

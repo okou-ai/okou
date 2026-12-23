@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
-import androidx.compose.ui.text.buildAnnotatedString
+import ai.okou.android.CHAT_PROJECT
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,22 +36,24 @@ class ConversationUserTextTest {
     }
 
     @Test
-    fun aNamedChatOrProjectOpensAndOtherReferencesDoNot() {
-        fun path(reference: HistoryInlineReference) =
-            HistoryBlock(HistoryBlockKind.Reference, "", "Name", inlineReference = reference)
-                .referencePath()
-        assertEquals("/chats/$CHAT_PERSONAL", path(HistoryInlineReference.Chat(CHAT_PERSONAL)))
-        assertEquals("/projects/p", path(HistoryInlineReference.Project("p")))
-        assertEquals(null, path(HistoryInlineReference.Artifact("a")))
+    fun onlyBoundReferencesWithAnAvailableHostOpen() {
+        val opened = mutableListOf<ConversationLink>()
+        val host = UserMessageActions(
+            ConversationActionContext(CHAT_PERSONAL),
+            ConversationLinkActions({ link, _ -> opened += link }, null, {}),
+            artifacts = null,
+        ) { true }
+        fun open(item: HistoryInlineReference) = host.open(UserMessageLink.Reference("item", item))
+        open(HistoryInlineReference.Chat(CHAT_PERSONAL))
+        open(HistoryInlineReference.Project(CHAT_PROJECT))
+        open(HistoryInlineReference.Artifact(CHAT_PERSONAL))
+        assertEquals(2, opened.size)
+        assertEquals(ConversationLink.Chat(CHAT_PERSONAL, null), opened[0])
+        assertEquals("/projects/$CHAT_PROJECT", (opened[1] as ConversationLink.Web).url.encodedPath)
     }
 
-    private fun links(text: String): List<String> = buildAnnotatedString {
-        appendTyped(text)
-    }
-        .let {
-            assertEquals(text, it.text)
-            it.getStringAnnotations(ConversationLinkAnnotation, 0, it.length).map { link ->
-                link.item
-            }
+    private fun links(text: String): List<String> =
+        userMessageUrls(text, "body", ConversationActionContext(CHAT_PERSONAL)).map {
+            text.substring(it.start, it.end)
         }
 }

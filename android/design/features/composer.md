@@ -406,6 +406,9 @@ editable text without the display prefix.
 Arrow keys cross the token in one press, taps snap to boundaries, Backspace at
 end deletes the whole reference, partial IME edits convert safely to plain
 text, and reference-only messages are sendable.
+Tapping a reference or URL in an editor places the caret. Open it from the
+[sent message or note](conversation.md#structured-feedback-and-inline-references)
+when the destination is available.
 
 ## Attachments
 

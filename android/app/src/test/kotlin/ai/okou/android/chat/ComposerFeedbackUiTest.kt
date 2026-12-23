@@ -526,7 +526,25 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                     HistoryBlock(HistoryBlockKind.Text, " before launch."),
                 ),
             )
-        val (provider, items) = openReplyMenu(message, "Check Chat Weekly 周报 before launch.")
+        val opened = mutableListOf<ConversationLink>()
+        val actions =
+            UserMessageActions(
+                ConversationActionContext(CHAT_PERSONAL),
+                ConversationLinkActions({ link, _ -> opened += link }, null, {}),
+                artifacts = null,
+            ) {
+                true
+            }
+        val provider = renderWithContextMenu {
+            ConversationMessageRow(ConversationMessage(message), userActions = actions)
+        }
+        val paragraph = text("Check Chat Weekly 周报 before launch.")
+        val layout = paragraph.textLayoutResult()
+        val point = layout.getBoundingBox(layout.layoutInput.text.text.indexOf("Weekly")).center
+        paragraph.performTouchInput { longClick(point) }
+        waitMainIdle(5_000) { provider.dataProvider != null }
+        assertTrue(opened.isEmpty())
+        val items = readMenuItems(provider)
         assertNativeOnlyMenu(items)
         val (_, expanded) = selectAll(provider, items, TextContextMenuKeys.SelectAllKey)
         resetClipboard()

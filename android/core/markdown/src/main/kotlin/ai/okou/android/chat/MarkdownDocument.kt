@@ -543,11 +543,12 @@ private fun MarkdownContent.findPassages(
     if (start < text.length) yield(MarkdownFindPassage(index, visibleFindSlice(start, text.length)))
 }
 
-fun parseConversationMarkdownWithLinks(source: String): Node =
+fun parseConversationMarkdownWithLinks(source: String, allowUrlAfterIdeograph: Boolean = false): Node =
     parseConversationMarkdownDocumentWithLinks(
         source,
         relativePrefixes = TrustedPlatformUrls.relativePrefixes,
         completeRelativePaths = listOf(BankingAccessPath),
+        allowUrlAfterIdeograph = allowUrlAfterIdeograph,
     )
 
 fun parseSearchMarkdown(source: String): Node =

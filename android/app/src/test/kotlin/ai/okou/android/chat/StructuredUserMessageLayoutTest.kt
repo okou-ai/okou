@@ -13,7 +13,6 @@ import ai.okou.android.assertColorClose
 import ai.okou.android.bounds
 import ai.okou.android.containsColor
 import ai.okou.android.designsystem.foundations.OkouLightColors
-import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
 import ai.okou.android.focus
 import ai.okou.android.historyEventWire
 import ai.okou.android.resolvePalette
@@ -56,6 +55,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -153,8 +153,9 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun forwardedChatQuoteAndInlineReferencesMergeWithoutClickActions() {
+    fun forwardedNoteExposesItsOwnLinksAndKeepsTheUrlTitleBoundUnderFind() {
         val urlTitle = "https://example.test/spec"
+        val url = "https://example.org/docs"
         val entry =
             entry(
                 """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","runId":"$originRunId","titleSnapshot":"Release review"}""",
@@ -162,7 +163,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
                     "Ship checklist",
                     noteParts =
                         listOf(
-                                textPart("Check "),
+                                textPart("Check $url。"),
                                 artifactPart(urlTitle),
                                 textPart(" with "),
                                 """{"type":"project","projectId":"$projectId","nameSnapshot":"Android"}""",
@@ -178,13 +179,45 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
                 ConversationFindTarget(entry.message.id, null, initiallyHighlighted = true),
                 reveal = null,
             )
-        setMessage(entry, findHighlight = highlight)
-        assertDisplayedTexts("Forwarded from “Release review”", "Ship checklist")
-        assertLiteralTexts(
-            "Check Artifact $urlTitle with Project Android",
-            "Follow up on Chat Triage",
+        val opened = mutableListOf<ConversationLink>()
+        val artifacts = mutableListOf<String>()
+        val actions =
+            UserMessageActions(
+                ConversationActionContext(CHAT_PERSONAL),
+                triggerLinks({ true }) { opened += it },
+                ChatArtifactActions({ id, _ -> artifacts += id }, null, {}),
+            ) {
+                true
+            }
+        compose.setOkouContent {
+            ConversationMessageRow(entry, findHighlight = highlight, userActions = actions)
+        }
+
+        assertDisplayedTexts(
+            "Forwarded from “Release review”",
+            "Ship checklist",
         )
         unmergedTag("voice-clip").assertIsDisplayed()
+        val note = rawText("Check $url。Artifact $urlTitle with Project Android").assertIsDisplayed()
+        val spoken = note.fetchSemanticsNode().config[SemanticsProperties.Text].first()
+        val links = spoken.getLinkAnnotations(0, spoken.length)
+        assertEquals(
+            listOf(url, "Artifact $urlTitle", "Project Android"),
+            links.map { spoken.text.substring(it.start, it.end) },
+        )
+        assertTrue(opened.isEmpty() && artifacts.isEmpty())
+        compose.runOnIdle {
+            for (range in links) checkNotNull(range.item.linkInteractionListener)
+                .onClick(range.item)
+        }
+        assertEquals(listOf(artifactId), artifacts)
+        assertEquals(conversationLink(url), opened.first())
+        assertEquals("/projects/$projectId", (opened[1] as ConversationLink.Web).url.encodedPath)
+        val body = rawText("Follow up on Chat Triage")
+        val layout = body.textLayoutResult()
+        val point = layout.getBoundingBox(layout.layoutInput.text.text.indexOf("Triage")).center
+        body.performTouchInput { click(point) }
+        assertEquals(ConversationLink.Chat(CHAT_IN_PROJECT, null), opened.last())
     }
 
     @Test
@@ -296,8 +329,8 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val note = rawText("Artifact Weekly").textLayoutResult()
         val excerpt = rawText("Excerpt").textLayoutResult()
         assertEquals(15.sp, excerpt.layoutInput.style.fontSize)
-        assertEquals(17.sp, note.layoutInput.style.fontSize)
-        assertEquals((17 * OkouLineHeightRatio).sp, note.layoutInput.style.lineHeight)
+        assertEquals(16.sp, note.layoutInput.style.fontSize)
+        assertEquals(24.sp, note.layoutInput.style.lineHeight)
         assertEquals(1, note.lineCount)
         assertEquals(prose.size.height, note.size.height)
         assertEquals(prose.firstBaseline, note.firstBaseline)
@@ -443,14 +476,27 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun bodyAndFeedbackArtifactTitlesRenderLiterallyWithoutNavigation() {
+    fun bodyAndFeedbackArtifactTitlesStayLiteralWithoutAPreviewHost() {
         val title = "https://example.test/report"
         val noteTitle = "**Report** [final](https://example.test/final)"
-        setMessage(
-            artifactPart(title),
-            feedbackPart("Quoted passage", noteParts = artifactPart(noteTitle)),
-        )
-        assertLiteralTexts("Artifact $title", "Quoted passage", "Artifact $noteTitle")
+        val entry =
+            entry(
+                artifactPart(title),
+                feedbackPart("Quoted passage", noteParts = artifactPart(noteTitle)),
+            )
+        val actions =
+            UserMessageActions(
+                ConversationActionContext(CHAT_PERSONAL),
+                triggerLinks({ true }),
+                artifacts = null,
+            ) {
+                true
+            }
+        compose.setOkouContent { ConversationMessageRow(entry, userActions = actions) }
+        for (label in listOf("Artifact $title", "Quoted passage", "Artifact $noteTitle")) {
+            val text = rawText(label).assertIsDisplayed().textLayoutResult().layoutInput.text
+            assertTrue(text.getLinkAnnotations(0, text.length).isEmpty())
+        }
     }
 
     @Test
@@ -699,10 +745,6 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
 
     private fun assertDisplayedTexts(vararg labels: String) = labels.forEach {
         rawText(it).assertIsDisplayed()
-    }
-
-    private fun assertLiteralTexts(vararg labels: String) = labels.forEach {
-        rawText(it).assertIsDisplayed().assertHasNoClickAction()
     }
 
     private fun triggerLinks(available: () -> Boolean, onOpen: (ConversationLink) -> Unit = {}) =

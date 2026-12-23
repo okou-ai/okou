@@ -70,8 +70,9 @@ titles.
 In [composer text](../features/composer.md#at-sign-mention-suggestions) and
 [user messages](../features/conversation.md#structured-feedback-and-inline-references),
 keep the localized type and name on the surrounding baseline in Medium weight.
-Use the surrounding role throughout the sentence, normally `bodyLarge`
-(`16/24sp`), including in comments on quotes. Preserve smaller roles in compact
+Use the surrounding role throughout the sentence. Sent user messages and their
+notes on quotes use `bodyLarge` at `16/24sp` to preserve inline spacing.
+Editors retain the theme's `bodyLarge`. Preserve smaller roles in compact
 previews. Center a decorative outlined symbol at 1.125 times the actual scaled
 local font size (`18dp` at default `16sp`) within the existing line. At default
 size leave about `3dp` on each side of the symbol and `6dp` on each side of
@@ -86,8 +87,8 @@ the rounded fill free of an outer stroke.
 At default size use a `21dp` band within the `24sp` line and `4dp` corners.
 Scale the band with the text and keep the space between lines clear. Draw
 the native selection above it. Decorations never increase line height or
-add an accessibility stop. In a sent message, an address, chat or project opens
-when tapped.
+add an accessibility stop. In a sent message or note, taps open addresses
+and available chats, projects, artifacts and computers by their bound identity.
 
 Move short references to a fresh line together when possible. Keep the type
 with the start of a longer name and let the full name or path wrap. Allow a

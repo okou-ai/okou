@@ -41,6 +41,7 @@ import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationToolbarActionsButton
 import ai.okou.android.chat.ConversationTopEdge
 import ai.okou.android.chat.ConversationUiState as HistoryConversationUiState
+import ai.okou.android.chat.HistoryInlineReference
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.LocalConversationComposerLink
 import ai.okou.android.chat.LocalSendMotion
@@ -1158,6 +1159,7 @@ private fun WorkspaceConversationTranscriptHost(
                             it.destination?.isRun == true
                     }
                 val history = checkNotNull(models.history)
+                val directory = models.computers?.uiState?.collectAsStateWithLifecycle()
                 val sharing = models.sharing
                 val hasArtifactActions = chatTarget == null || pageThread != null
                 val chatArtifacts = models.chatArtifacts
@@ -1325,6 +1327,22 @@ private fun WorkspaceConversationTranscriptHost(
                             { link, source -> actions.openMessageLink(link, source) }
                         } else null,
                     onBrowserUnavailable = actions::reportBrowserUnavailable,
+                    canOpenUserReference = { item ->
+                        state.workspaceReady &&
+                            state.models.authorizedHistory === history &&
+                            when (item) {
+                                is HistoryInlineReference.Project ->
+                                    models.projectsState.value.any {
+                                        it.id.equals(item.projectId, ignoreCase = true)
+                                    }
+                                is HistoryInlineReference.Computer ->
+                                    directory != null &&
+                                        directory.value.devices?.any {
+                                            it.id.equals(item.deviceId, ignoreCase = true)
+                                        } != false
+                                else -> true
+                            }
+                    },
                     onCopyFeedback = { chrome.copyFeedback.report(threadId, it) },
                     canOpenTriggerLink = { link ->
                         link !in chrome.unavailableTriggerLinks &&
