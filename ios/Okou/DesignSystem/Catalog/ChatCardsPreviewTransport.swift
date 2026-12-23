@@ -88,12 +88,14 @@
           let range = NSRange(match, in: message)
           return #"{"start":\#(range.location),"end":\#(NSMaxRange(range))}"#
         }
-        guard !ranges.isEmpty, let data = try? JSONEncoder().encode(message) else { continue }
+        guard !ranges.isEmpty, let data = try? JSONEncoder().encode(message),
+          let content = String(bytes: data, encoding: .utf8)
+        else { continue }
         results.append(
           """
           {"chatThreadId":"\(Self.threadID)","matchedMessage":{"chatThreadId":"\(Self.threadID)",
           "seqId":\(index + 1),"role":"assistant","createdAt":"2026-12-01T08:00:00Z",
-          "content":\(String(decoding: data, as: UTF8.self))},"matchedRanges":[\(ranges.joined(separator: ","))]}
+          "content":\(content)},"matchedRanges":[\(ranges.joined(separator: ","))]}
           """)
       }
       return #"{"results":[\#(results.joined(separator: ","))]}"#

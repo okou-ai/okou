@@ -28,6 +28,9 @@ final class ChatSearchTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(String(result.snippet.characters), "… 🗞️ 晨间简报 daily Fetch changes 汇总简报 …")
     XCTAssertEqual(highlights(result.snippet), ["简报", "简报"])
 
+    let emoji = try await search("🗞️", in: source)
+    XCTAssertEqual(highlights(emoji.snippet), ["🗞️"])
+
     let hidden = try await search("flowchart", in: source)
     XCTAssertEqual(String(hidden.snippet.characters), String(result.snippet.characters))
     XCTAssertTrue(highlights(hidden.snippet).isEmpty)
