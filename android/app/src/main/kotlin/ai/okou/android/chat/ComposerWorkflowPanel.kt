@@ -519,11 +519,12 @@ internal fun ComposerWorkflowRows(
             snapshot.workflows.isEmpty() -> R.string.composer_workflow_empty
             else -> R.string.composer_workflow_no_match
         }
-    // A second source can insert matches before the first visible key. Keep the top
-    // visible on initial load without moving a reader who has scrolled or selected a row.
+    // Read the old viewport before LazyColumn remeasures. A late result can move
+    // the former first key below the fold even if the reader has never scrolled.
     val first = if (hasSkills) candidates.rows.firstOrNull()?.id else null
+    val atTop = remember(position, first) { !position.canScrollBackward }
     LaunchedEffect(position, first) {
-        if (interactive && first != null && highlighted == null && !position.canScrollBackward) {
+        if (interactive && first != null && highlighted == null && atTop) {
             position.requestScrollToItem(0)
         }
     }
