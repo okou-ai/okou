@@ -59,6 +59,17 @@ must use those same paths. The SSH action exports this owner directory for recov
 helpers; guarded SSH/SCP/SFTP operations remain single-shot. Lifecycle commands
 retain shared lock identities and cancellation/cleanup ownership.
 
+Runner Image runs `python3 .github/scripts/runner/runner-binary-build/guest-cache.py`
+with `restore` before compilation and `publish` after Runner validation. Both
+need Python 3.11+, Git, zstd, the AWS CLI with CI credentials, `R2_ACCOUNT_ID`,
+`R2_BUCKET_NAME`, `TARGET_TRIPLE`, `RUNNER_BINARY_GIT_REVISION` and
+`RUNNER_BINARY_ACTUAL_TOOLCHAIN_IMAGE`. Restore emits `hits` and a fresh
+`directory` under `RUNNER_TEMP` through `GITHUB_OUTPUT`. Pass only that
+directory as `RUNNER_GUEST_CACHE_DIR` to the build and publisher. Publish
+also needs `COMPILED_RUNNER_PATH` and `FRESH_METADATA_PATH`. Invalid build
+inputs fail the command. Per-object transfer failures are logged and allow
+compilation to proceed. See [Guest binary reuse](../../../docs/runner/runner-multi-architecture.md#guest-binary-reuse).
+
 Run the retained affected suites in `../tests/` through their shell entry points.
 The shard manifest registers those suites; native/image execution remains in the
 PR pipeline. Follow the [GitHub scripts standard](../../../docs/github-scripts.md)

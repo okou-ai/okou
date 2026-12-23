@@ -39,6 +39,12 @@ pub type TokenFuture = Pin<Box<dyn Future<Output = Result<TokenRequest, BoxError
 /// A boxed error type for the token callback.
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
+/// HTTP failure from a token callback that does not return a reqwest error.
+/// An explicit HTTP 403 ends the subscription (Ably RSA4d).
+#[derive(Debug, thiserror::Error)]
+#[error("Token request returned HTTP {0}")]
+pub struct TokenRequestStatus(pub u16);
+
 /// Ably TokenRequest — a signed request obtained from your server.
 ///
 /// Your server creates this using `client.auth.createTokenRequest()` and
@@ -172,8 +178,8 @@ pub enum Event {
         /// Ably-style error code associated with the terminal failure.
         ///
         /// The code may come from an Ably protocol `ERROR` message or be
-        /// generated locally by this crate for failures such as token renewal
-        /// exhaustion.
+        /// generated locally when the token provider rejects authentication
+        /// with HTTP 403 (code 80019).
         code: i32,
         /// Diagnostic error text for the terminal failure.
         ///
@@ -248,8 +254,6 @@ pub struct TimingConfig {
     pub token_renewal_margin: Duration,
     /// Delay before retrying a failed token renewal.
     pub token_renewal_retry_delay: Duration,
-    /// Number of consecutive token renewal failures before emitting a fatal error.
-    pub max_token_renewal_failures: u32,
 }
 
 impl Default for TimingConfig {
@@ -272,7 +276,6 @@ impl Default for TimingConfig {
             // Token renewal
             token_renewal_margin: Duration::from_secs(300),
             token_renewal_retry_delay: Duration::from_secs(30),
-            max_token_renewal_failures: 3,
         }
     }
 }
@@ -281,6 +284,8 @@ impl Default for TimingConfig {
 #[non_exhaustive]
 pub struct SubscribeConfig {
     /// Callback that returns a fresh [`TokenRequest`] from your server.
+    /// Return a [`TokenRequestStatus`] or [`reqwest::Error`] to preserve HTTP
+    /// status. During renewal and reconnect, only HTTP 403 is terminal.
     pub get_token: Box<dyn Fn() -> TokenFuture + Send + Sync>,
     /// Channel name to subscribe to (e.g. `"runner-group:my-group"`).
     pub channel: String,
@@ -405,6 +410,23 @@ pub enum Error {
     /// or authentication material in token request fields.
     #[error("URL parse error: {0}")]
     Url(#[from] url::ParseError),
+}
+
+impl Error {
+    pub(crate) fn is_auth_forbidden(&self) -> bool {
+        match self {
+            Self::Http(error) => error.status() == Some(reqwest::StatusCode::FORBIDDEN),
+            Self::TokenFetch(error) => {
+                matches!(
+                    error.downcast_ref::<TokenRequestStatus>(),
+                    Some(TokenRequestStatus(403))
+                ) || error
+                    .downcast_ref::<reqwest::Error>()
+                    .is_some_and(|e| e.status() == Some(reqwest::StatusCode::FORBIDDEN))
+            }
+            _ => false,
+        }
+    }
 }
 
 impl fmt::Debug for Error {

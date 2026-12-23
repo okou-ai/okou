@@ -199,6 +199,35 @@ async fn antigravity_reconnect_ignores_subsequent_denied_refresh_and_unlisted_pa
 }
 
 #[tokio::test]
+async fn antigravity_late_retry_row_preserves_the_reconnect_from_the_next_attempt() {
+    let http = test_executor_http_client();
+    let url = "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent";
+    let mut bytes = jsonl(&reconnect_entry("POST", url));
+    // The first request can finish draining after AGY has already retried.
+    bytes.extend_from_slice(&jsonl(&json!({
+        "type": "http",
+        "action": "ALLOW",
+        "method": "POST",
+        "url": url,
+        "status": 401,
+        "firewall_name": "model-provider:antigravity",
+        "firewall_error": "antigravity_oauth_retry",
+    })));
+    let failure = run_antigravity_failure(
+        &http,
+        Some(&bytes),
+        AgentFramework::Antigravity,
+        None,
+        "Antigravity reported an execution error",
+    )
+    .await;
+    assert_eq!(
+        failure.diagnostic.unwrap().failure_reason,
+        Some(FailureReason::ReconnectRequired)
+    );
+}
+
+#[tokio::test]
 async fn antigravity_reconnect_requires_managed_auth_evidence() {
     let http = test_executor_http_client();
     let original = load_code_assist_reconnect();
@@ -279,6 +308,14 @@ async fn antigravity_reconnect_preserves_unrelated_confirmed_reasons_and_other_f
 async fn antigravity_reconnect_discards_evidence_superseded_by_later_provider_response() {
     let http = test_executor_http_client();
     for latest in [
+        json!({
+            "type": "http",
+            "action": "ALLOW",
+            "method": "POST",
+            "url": "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent",
+            "status": 401,
+            "firewall_name": "model-provider:antigravity",
+        }),
         json!({
             "type": "http",
             "action": "ALLOW",

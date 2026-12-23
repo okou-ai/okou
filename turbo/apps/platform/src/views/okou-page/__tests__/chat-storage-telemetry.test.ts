@@ -1,5 +1,11 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
+import {
+  CLIENT_REQUEST_ID_HEADER,
+  SESSION_TOKEN_EXPIRED_HEADER,
+} from "@okouai/api-contracts/contracts/client-headers";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { openDB } from "idb";
 import { HttpResponse } from "msw";
 import { screen, waitFor } from "@testing-library/react";
@@ -106,6 +112,49 @@ test("indexeddb-client-006 Opening a private chat reports its event-rows route w
   for (const value of [RUN_THREAD_ID, "test-token", "sinceSeqId"]) {
     expect(JSON.stringify(events)).not.toContain(value);
   }
+});
+
+test("a recovered indicator read links both HTTP timings without session credentials", async () => {
+  mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
+  sink.mockClear();
+  const ids: (string | null)[] = [];
+  context.mocks.http.get(
+    "*" + chatThreadsContract.indicators.path,
+    ({ request }) => {
+      ids.push(request.headers.get(CLIENT_REQUEST_ID_HEADER));
+      if (ids.length === 1) {
+        mockedClerk.sessionGetToken.mockResolvedValue("rotated-token");
+        return HttpResponse.json(
+          { error: { code: "UNAUTHORIZED", message: "Not authenticated" } },
+          { status: 401, headers: { [SESSION_TOKEN_EXPIRED_HEADER]: "1" } },
+        );
+      }
+      return HttpResponse.json({ threads: {}, unreadAt: {} });
+    },
+  );
+  await setupPage({ ...settings, path: RUN_PATH });
+  await screen.findByRole("textbox", { name: "Message" });
+  const events = reports("GET " + chatThreadsContract.indicators.path);
+  expect(ids).toHaveLength(2);
+  expect(ids[0]).not.toBe(ids[1]);
+  expect(events).toMatchObject([
+    {
+      duration: expect.any(Number),
+      "attributes.http.response.status_code": 401,
+      "attributes.custom": { "okou.client.request_id": ids[0] },
+    },
+    {
+      duration: expect.any(Number),
+      "attributes.http.response.status_code": 200,
+      "attributes.custom": {
+        "okou.client.request_id": ids[1],
+        "okou.client.retry_of": ids[0],
+      },
+    },
+  ]);
+  expect(JSON.stringify(events)).not.toMatch(
+    /test-token|rotated-token|chat-list-(?:user|org)-789/u,
+  );
 });
 
 test("chat-idb-002 A returning workspace keeps the previous generation's records and receives its later upgrade notification", async () => {

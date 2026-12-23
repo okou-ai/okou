@@ -89,6 +89,7 @@ if args[2] == "put-object":
         sys.exit(os.environ["AWS_SECRET_ACCESS_KEY"])
     assert base64.b64encode(hashlib.md5(obj.read_bytes()).digest()).decode() == args[args.index("--content-md5") + 1]
 elif args[2] == "get-object":
+    (root / f"{obj.parent.name}.downloaded").touch()
     shutil.copyfile(obj, args[-1])
 else:
     assert args[2] == "head-object"
@@ -220,6 +221,33 @@ print(json.dumps({"ContentLength": obj.stat().st_size, "ETag": hashlib.md5(obj.r
         self.assertEqual(hits["dependencies-hit"], "false")
         self.assertEqual(hits["compilation-hit"], "true")
         self.assertFalse(Path(self.env["COMPILATION_PATH"]).exists())
+
+    def test_release_warmer_limits_inherited_history_before_download(self):
+        self.env.update(IOS_CACHE_TARGET="archive", SKIP_RESTORE_ON_HIT="true")
+        self.seed("dependencies", "compilation")
+        receipt = self.root / "ios-r2-archive-compilation.json"
+        entry = json.loads(receipt.read_text())
+        # Advertise the transfer size without creating a large object. Observe
+        # the GET itself so a failed download cannot masquerade as a size limit.
+        entry["size"] = 768 * 1024**2 + 1
+        receipt.write_text(json.dumps(entry))
+        downloaded = self.root / "bucket/archive-compilation.downloaded"
+        hits = self.restore(COMPILATION_KEY="compiler-toolchain-next")
+        self.assertFalse(downloaded.exists())
+        self.assertEqual(hits["compilation-matched-key"], "")
+        self.assertEqual(hits["compilation-hit"], "false")
+        self.assertEqual(hits["dependencies-hit"], "true")
+        sources = Path(self.env["DEPENDENCIES_PATH"]) / "payload"
+        self.assertEqual(sources.read_text(), "contents")
+        self.assertEqual(json.loads(receipt.read_text()), entry)
+
+        entry["size"] -= 1
+        receipt.write_text(json.dumps(entry))
+        self.restore(
+            COMPILATION_KEY="compiler-toolchain-next",
+            DEPENDENCIES_PATH=str(self.root / "next-sources"),
+        )
+        self.assertTrue(downloaded.exists())
 
     def age(self, kind, days):
         receipt = self.root / f"ios-r2-{self.env['IOS_CACHE_TARGET']}-{kind}.json"
