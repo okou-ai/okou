@@ -14,6 +14,19 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1352.0](https://github.com/okou-ai/okou/compare/app-v0.1351.0...app-v0.1352.0) (2026-12-23)
+
+
+### Features
+
+* **app:** align christmas studio cards with the website and add customization ([#59019](https://github.com/okou-ai/okou/issues/59019)) ([d27a104](https://github.com/okou-ai/okou/commit/d27a104e1a97a4034fd0cd3d4a362eec0e46a189))
+
+
+### Bug Fixes
+
+* **app:** open chat emails independently of the current panel ([#59005](https://github.com/okou-ai/okou/issues/59005)) ([f8fcf00](https://github.com/okou-ai/okou/commit/f8fcf00eb0d4582ab7b4f80dc6dc2c3fafebe8d4))
+* **chat:** keep media galleries stable while previews load ([#59007](https://github.com/okou-ai/okou/issues/59007)) ([ffaed2b](https://github.com/okou-ai/okou/commit/ffaed2b381f91064e22fa18d7108de56d3e823a6))
+
 ## [0.1351.0](https://github.com/okou-ai/okou/compare/app-v0.1350.0...app-v0.1351.0) (2026-12-23)
 
 
