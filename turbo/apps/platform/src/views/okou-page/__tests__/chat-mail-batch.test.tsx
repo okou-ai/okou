@@ -1561,9 +1561,7 @@ async function openRestoredChat(view: "batch" | "detail") {
     [second, batchGmailDraft(2)],
   ]);
   installCapabilityChat({
-    events: completedConversation(
-      `${url}\n\nRestored review response complete.`,
-    ),
+    events: completedConversation(`${url}\n\n${singleMailUrl(second)}`),
   });
   const params = new URLSearchParams({
     pnl_type: view === "batch" ? "mail-batch" : "mail",
@@ -1604,6 +1602,25 @@ async function expectRestoredBatch({
 test("A reloaded chat restores its batch review from the batch ID in the URL", async () => {
   await expectRestoredBatch(await openRestoredChat("batch"));
   expect(screen.queryByTestId("mail-draft-sidebar")).toBeNull();
+});
+
+test("A chat card opens a standalone email and browser Back restores the batch", async () => {
+  const restored = await openRestoredChat("batch");
+  await expectRestoredBatch(restored);
+
+  click(await findMailButton("Open draft email: Proposal 2"));
+  const detail = await screen.findByTestId("mail-draft-sidebar");
+  await within(detail).findByText("Message contents 2");
+  expect(
+    Object.fromEntries(new URLSearchParams(location.search)),
+  ).toStrictEqual({
+    pnl_type: "mail",
+    pnl_threadId: RUN_THREAD_ID,
+    pnl_mailId: restored.second,
+  });
+
+  window.history.back();
+  await expectRestoredBatch(restored);
 });
 
 test("A reloaded chat restores a draft opened from its batch and returns to that batch", async () => {

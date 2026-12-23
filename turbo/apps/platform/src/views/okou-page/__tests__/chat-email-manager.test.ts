@@ -214,6 +214,28 @@ test("thread-mail-009 The left chat opens its own unfiltered email manager after
   expect(params().get("pnl_mailFilter")).toBeNull();
   expect(params().get("pnl_mailQuery")).toBeNull();
 });
+test("A transcript link opens a standalone email over a filtered mail list", async () => {
+  await mount();
+  await manage();
+  await fill(query(), "Proposal 12");
+  await press("Sent", list());
+  await findFastControl("link", "Open email: Proposal 12", list());
+
+  click(await findFastControl("link", "email proposal"));
+  await screen.findByText("Message contents 1");
+  expect(Object.fromEntries(params())).toStrictEqual({
+    pnl_type: "mail",
+    pnl_threadId: left,
+    pnl_mailId: id(1),
+  });
+
+  window.history.back();
+  await screen.findByRole("complementary", { name: "Emails" });
+  expect(query()).toHaveValue("Proposal 12");
+  await expect(
+    findFastControl("button", "Sent", list()),
+  ).resolves.toHaveAttribute("aria-pressed", "true");
+});
 test("thread-mail-004 Opening a sent proposal keeps the list scroll and search, while returning to a transcript email has no list backlink", async () => {
   await mount();
   const transcript = await findFastControl(
