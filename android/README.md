@@ -1155,7 +1155,7 @@ cannot install or upgrade to the APK, even on a 64-bit processor. Earlier
 clients may still offer the update because discovery checks the app version
 and minimum SDK.
 
-Release Please, the manual APK workflow and the PR smoke test use the
+Release Please, manual builds and the PR smoke test use the
 [shared native build](#ci-and-distribution). Local builds without prepared
 libraries run `:app:buildReleaseNode` as part of `:app:assembleRelease`.
 Before signing, the shared APK builder runs `scripts/check-release-node.py`
@@ -1220,6 +1220,40 @@ or conflicting mappings block update discovery. The job then uploads
 `okou-android-X.Y.Z.apk` to that release. The compatibility gate recognizes
 publication only after the APK upload completes. Store processing is not part
 of this distribution path.
+
+### Google Play internal testing
+
+For each Android release, `publish-android-play` runs in parallel with
+`publish-android`. Both jobs use the tagged commit, full Git history and the
+same native libraries. The Play job builds and signs `:app:bundlePlay` and
+uploads its own verified R8 mapping to Sentry. The website APK and rollback
+dashboard can finish independently if the Play job fails.
+
+Each job posts its own message to the Slack release channel and updates it
+with the result and elapsed time. A successful AAB job confirms that Google
+Play accepted the internal release. Processing can continue afterward.
+
+Set `GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER` and `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL`
+in the GitHub `production` environment. Use Workload Identity Federation for
+main pushes to Release Please and a service account with app read and test
+track release access for `ai.okou.android`. Google Play requires an initial
+manual upload before [API edits](https://developers.google.com/android-publisher/edits).
+
+The job verifies the uploaded bundle's version code and SHA-256, then commits
+a `completed` release directly to all eligible internal testers. No manual
+rollout is needed. Tester membership and other tracks stay unchanged.
+An existing draft, an unfinished rollout, an equal or newer version code
+on the internal track, or an active review blocks publication.
+
+In Play Console, open **Testing → Internal testing** and check the active
+version against the release tag and job's version code. Verify the update
+with an enrolled account once Google Play finishes processing the release.
+
+If the job fails, check the internal track and App Bundle Explorer before
+rerunning it. Play may have published the release even if the commit response
+was lost. If the code already exists, inspect that bundle in the Console.
+Otherwise resolve the conflict and rerun only the failed Play job. To fix
+a build that testers already installed, ship a higher version code.
 
 ### Manual website APK or Play AAB
 
