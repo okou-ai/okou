@@ -7,7 +7,7 @@ import type {
   AuditEvent,
   AuditType,
 } from "@okouai/api-contracts/contracts/audit-events";
-import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
+import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { uuid } from "zod";
 
 export type AuditTypeFilter = "all" | AuditType;
@@ -307,7 +307,7 @@ export function mergeObservedResources(
 
 export function combineResourceOptions(
   observed: ReadonlyMap<string, AuditResourceOption>,
-  devices: readonly RemoteDeviceDirectoryItem[],
+  devices: readonly RemoteDirectoryDevice[],
   type: AuditTypeFilter,
 ): readonly AuditResourceOption[] {
   const merged = new Map(observed);

@@ -3,12 +3,12 @@ import Foundation
 
 public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
   public struct Connection: Decodable, Sendable, Identifiable, Equatable {
-    public enum Kind: String, Decodable, Sendable { case desktop }
-    public enum HostKind: String, Decodable, Sendable { case desktop, standalone, android }
+    public enum Kind: String, Decodable, Sendable { case desktop, standalone, android }
 
     public let id: UUID
     public let kind: Kind
-    public let hostKind: HostKind?
+    public let hostKind: Kind?
+    public var resolvedKind: Kind { hostKind ?? kind }
     public let displayName: String
     public let lastSeenAt: Date?
     public let supportsTerminal: Bool?

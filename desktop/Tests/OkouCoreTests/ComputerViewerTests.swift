@@ -38,8 +38,8 @@ final class ComputerViewerTests: XCTestCase {
       id: "computer", displayName: "Studio", accessAllowed: false, accessExpiresAt: nil,
       connections: [
         .init(
-          supportsTerminal: true, supportsRemoteDesktop: true, id: host, kind: .desktop,
-          hostKind: .desktop, displayName: "Studio", lastSeenAt: nil, sshDependencyIds: [])
+          supportsTerminal: true, supportsRemoteDesktop: true, id: host,
+          kind: shared ? .standalone : .desktop, displayName: "Studio", lastSeenAt: nil)
       ], sharedWithMe: shared, supportsTunnelV3: v3, serviceSessions: true)
   }
 
