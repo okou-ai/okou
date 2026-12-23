@@ -27,7 +27,7 @@ _SECRET = "ANTIGRAVITY_ACCESS_TOKEN"
 
 
 def _antigravity_registry(
-    tmp_path, *, cli="antigravity", firewall_name="model-provider:antigravity"
+    tmp_path, *, cli="antigravity", firewall_name="model-provider:antigravity", accounts=None
 ):
     return write_registry_with_cache(
         tmp_path,
@@ -40,6 +40,7 @@ def _antigravity_registry(
                 "networkLogPath": str(tmp_path / "network.jsonl"),
                 "proxyLogPath": str(tmp_path / "proxy.jsonl"),
                 "billableFirewalls": [],
+                "secretConnectorMetadataMap": accounts,
                 "subscriptionUsageIdentity": {
                     "userId": "user",
                     "orgId": "org",
@@ -393,20 +394,30 @@ async def test_renewal_returning_the_rejected_credential_is_refreshed(auth_endpo
     ]
 
 
-async def test_late_401_cannot_spend_retry_after_owner_eviction(tmp_path, auth_endpoint, inference):
+@pytest.mark.parametrize("evicted", [False, True])
+async def test_late_401_after_identity_change_keeps_the_new_retry(
+    tmp_path, auth_endpoint, inference, evicted
+):
     auth_endpoint.queue_json_response(_grant("old"))
     auth_endpoint.queue_json_response(_grant("new"))
     old = inference()
     assert await _upload(old) == "Bearer old"
 
-    path = tmp_path / "registry.json"
-    write_multi_sandbox_registry(path, {})
-    registry.load_registry_state(str(path))
-    _antigravity_registry(tmp_path)
+    if evicted:
+        path = tmp_path / "registry.json"
+        write_multi_sandbox_registry(path, {})
+        registry.load_registry_state(str(path))
+        _antigravity_registry(tmp_path)
+    else:
+        # Switching any connector account changes the auth identity of the whole Run.
+        account = {"sourceType": "connector", "sourceId": "second-account"}
+        _antigravity_registry(tmp_path, accounts={"SLACK_TOKEN": account})
+    assert await _upload(inference()) == "Bearer new"
+
+    _reject(old)
+    mitm_addon.response(old)
     current = inference()
     assert await _upload(current) == "Bearer new"
-
-    _pass_401(old)
     _reject(current)
     mitm_addon.response(current)
     assert auth_endpoint.request_count == 2

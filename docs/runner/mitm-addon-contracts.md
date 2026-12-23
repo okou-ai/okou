@@ -1000,10 +1000,11 @@ there can still end the Run. The addon never retains a request for replay or
 interprets an error inside an already-started stream as a retry signal.
 
 Concurrent rejections of the same entry share that decision and the existing
-auth fetch. They cannot invalidate its replacement or consume a new owner's
-retry after eviction. A rejected replacement passes through even after the
-refresh cooldown. The next auth fetch can then refresh it again, but AGY gets
-no second retry.
+auth fetch. They cannot invalidate its replacement. Switching a connector
+account changes the auth identity of the whole Run. A late rejection from the
+previous identity is still hidden and does not consume the new identity's
+retry. A rejected replacement passes through even after the refresh cooldown.
+The next auth fetch can then refresh it again, but AGY gets no second retry.
 
 For inference, a confirmed reconnect from the auth API reaches AGY as 424
 because AGY retries 502.
