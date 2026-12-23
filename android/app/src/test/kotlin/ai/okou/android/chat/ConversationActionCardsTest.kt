@@ -640,6 +640,46 @@ class ConversationActionCardsTest {
         }
 
     @Test
+    fun gmailVerificationCannotContinueWithANewDefaultWithoutConfirmation() =
+        runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
+            val connector = harness.connectorModel("shared", fixture)
+            val overlay = harness.connectorAuthorization(connector)
+            val composer = RecordingChatComposerService()
+            val model = harness.connectorAuthStore(fixture, overlay, composer = composer)
+            val id = "30000000-0000-4000-8000-000000000033"
+            val other = "10000000-0000-4000-8000-000000000099"
+            val request =
+                ConnectorConversationRequest(
+                    threadId,
+                    "Continue",
+                    ConnectorConversationAction.Authorize("gmail", null),
+                )
+            model.activate(id, request)
+            val ready = model.entries.awaitConnectorPhase(id, ConnectorCardPhase.Ready)
+            assertTrue(model.openAuthorization(id, ready))
+            connector.startGmailAuthorization()
+            fixture.authorizeGmail()
+            fixture.addAccount("gmail", other, "Work")
+            fixture.selectDefaultAccount(other)
+            model.onChatChanges(ChatChanges(connectorSlugs = setOf("gmail")))
+            val refreshed = model.entries.awaitConnectorPhase(id, ConnectorCardPhase.Ready)
+            assertEquals(other, refreshed.account?.id)
+
+            connector.checkAuthorization()
+            model.authorizing.first { it == null }
+            val current =
+                model.entries.awaitConnectorEntry(id) { it.phase != ConnectorCardPhase.Reading }
+            runCurrent()
+            assertTrue(composer.writes.isEmpty())
+            assertNull(overlay.owner.value)
+            assertEquals(other, current.account?.id)
+            assertTrue(model.currentCard(id).reuseAccount)
+            repeat(2) { model.openAuthorization(id, current) }
+            model.entries.awaitConnectorFollowup(id, FollowupState.Sent)
+            assertEquals(id, composer.writes.single().clientEventId)
+        }
+
+    @Test
     fun lateAuthorizationCannotRestoreACardAfterAccessLoss() =
         runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
             val connector = harness.connectorModel("shared", fixture)

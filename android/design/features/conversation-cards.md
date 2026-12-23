@@ -233,7 +233,10 @@ the directory loads to keep card layout stable.
   healthy default. Wait for verification before sending the follow-up.
   If the panel closes without verification, check any default seen during
   authorization again before offering `Continue` or showing `Connected`.
-  A late verification cannot reactivate an unavailable card.
+  A late verification cannot reactivate an unavailable card. If the card
+  observes a different default while verification is pending, show the new
+  account and wait for the user to continue or authorize it. Explicit
+  reconnects stay bound to the requested account.
   Unhealthy accounts open the connector authorization panel (supporting OAuth,
   automatic, manual with protected secret entry and in-memory cleanup on
   dismissal, and no-sign-in modes). Integration-managed connectors whose

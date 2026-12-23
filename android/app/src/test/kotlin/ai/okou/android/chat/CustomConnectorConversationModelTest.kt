@@ -613,6 +613,42 @@ class CustomConnectorConversationModelTest {
         }
 
     @Test
+    fun lateCustomVerificationCannotApproveADifferentUnhealthyDefault() =
+        runCustomTest(
+            CustomConnectorTestApi(
+                initialAccounts =
+                    unhealthyAccounts("Original").apply {
+                        add(CustomAccountFixture(secondConnectionId, "Other", connected = false))
+                    },
+                defaultConnectionId = connectionId,
+            ),
+        ) {
+            val id = "custom-default-changed"
+            openCustomAuth(id, connectRequest("Continue"))
+            customAuth.pause()
+            api.failConnectionsReadStatus = 503
+            customAuth.submitValues(mapOf("api_token" to "tok"))
+            awaitReceiptIdle()
+            model.hideAuthorizationForNavigation()
+
+            api.failConnectionsReadStatus = null
+            api.defaultConnectionId = secondConnectionId
+            model.onChatChanges(ChatChanges(connectorSlugs = setOf("_crm")))
+            assertEquals(secondConnectionId, awaitPhase(id, Phase.Ready).customAccount?.id)
+            customAuth.checkAuthorization()
+            model.authorizing.first { it == null }
+            scope.runCurrent()
+            assertTrue(sent.isEmpty())
+            assertEquals(1, api.valuesWriteBodies.size)
+            assertNull(overlay.owner.value)
+            assertFalse(model.currentCard(id).reuseAccount)
+            assertTrue(model.openAuthorization(id, model.currentEntry(id)))
+            assertEquals(secondConnectionId, customAuth.state.value?.connectionId)
+            model.closeAuthorization()
+            assertEquals(1, api.valuesWriteBodies.size)
+        }
+
+    @Test
     fun deniedVerificationCannotReuseADefaultSeenDuringAuthorization() =
         runCustomTest(CustomConnectorTestApi()) {
             val id = "custom-verification-denied"
