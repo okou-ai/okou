@@ -227,7 +227,7 @@ export function createPromptAndPackageSignals(
     pickedEvent$,
     threadContext,
   );
-  const userPrompt$ = createUserPrompt(memberMetadata$);
+  const userPrompt$ = createUserPrompt(memberMetadata$, pickedEvent$);
   const deviceUsePrompt$ = createComputerUsePrompt(
     pickedEvent$,
     featureSwitches$,

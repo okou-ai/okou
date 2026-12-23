@@ -1,12 +1,18 @@
 import { computed, type Computed } from "ccstate";
 import type { ExecutionMemberMetadata } from "../execution-member-metadata.service";
 import type { RunPrompt } from "../run-prompt-and-skills";
+import { buyerPersonaGuidance } from "./buyer-persona";
+import type { PickedThreadInputEvent } from "./types";
 
 export function createUserPrompt(
   memberMetadata$: Computed<Promise<ExecutionMemberMetadata>>,
+  pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
 ): Computed<Promise<RunPrompt>> {
   return computed(async (get): Promise<RunPrompt> => {
-    const member = await get(memberMetadata$);
+    const [member, event] = await Promise.all([
+      get(memberMetadata$),
+      get(pickedEvent$),
+    ]);
     return {
       systemPromptVariables: {
         userIdentity: userIdentity(
@@ -15,7 +21,7 @@ export function createUserPrompt(
           member.preferences?.timezone,
         ),
       },
-      userPromptVariables: {},
+      userPromptVariables: { buyerPersona: buyerPersonaGuidance(event) },
     };
   });
 }

@@ -31,6 +31,7 @@ export interface UserPromptVariables {
   readonly generationTemplatePrompt?: string;
   readonly suggestionFeedback?: string;
   readonly presentationPreference?: string;
+  readonly buyerPersona?: string;
   readonly message?: string;
 }
 
@@ -129,7 +130,8 @@ export function renderRunPrompts(
       user.generationTemplatePrompt,
       user.suggestionFeedback,
       user.presentationPreference,
-      user.channelHistory && user.message
+      user.buyerPersona,
+      (user.channelHistory || user.buyerPersona) && user.message
         ? `# Current message\n${user.message}`
         : user.message,
     ]
