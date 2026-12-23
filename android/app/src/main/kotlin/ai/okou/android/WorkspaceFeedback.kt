@@ -26,9 +26,7 @@ import ai.okou.android.chat.recoversInBackground
 import ai.okou.android.chat.renamePage
 import ai.okou.android.chat.runIdsFor
 import ai.okou.android.chat.visibleQueueIds
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -94,13 +92,6 @@ private fun rememberChatUndoFeedback(
 
 internal class ConversationNavigationError(val threadId: String, val message: String) {
     val feedbackOrder = nextPaneFeedbackOrder()
-}
-
-internal class ControlFailureSnackbar(override val message: String, val kind: RunControlKind) :
-    SnackbarVisuals {
-    override val actionLabel: String? = null
-    override val withDismissAction = false
-    override val duration = SnackbarDuration.Indefinite
 }
 
 @Composable
@@ -285,13 +276,12 @@ internal fun WorkspaceChatFeedback(
                 },
                 controlError?.let { (receipt, messageId) ->
                     PaneFeedbackError(receipt.order) {
-                        val message = stringResource(messageId)
-                        val model = checkNotNull(runControls)
-                        LaunchedEffect(model, conversationSnackbar, receipt, message) {
-                            conversationSnackbar.showFeedbackVisuals(
-                                ControlFailureSnackbar(message, receipt.value.kind),
-                            )
-                            model.consumeActionFailure(receipt)
+                        PaneFeedbackFailure(
+                            conversationSnackbar,
+                            receipt,
+                            stringResource(messageId),
+                        ) {
+                            checkNotNull(runControls).consumeActionFailure(receipt)
                         }
                     }
                 },
