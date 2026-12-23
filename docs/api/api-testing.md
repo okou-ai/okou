@@ -398,14 +398,19 @@ does not switch an individual case to PGlite.
   the snapshot into separate memory and writable filesystem copies and closes
   its own engine during disposal. Cases do not repeat archive decoding.
 
-Worker setup only records the descriptor path. Isolated databases are normally
-created on demand. The connector catalog preparation suite uses
-`beforeAll(prepareIsolatedBaseline)` to prepare one unbound copy of the fixed
-baseline during suite setup. The first case that awaits
-`setupApp({ context, routes, isolatePg: true })` claims that copy and owns
-its disposal. Later isolated cases get fresh databases. Suite teardown closes
-an unclaimed copy. Keep all business setup, requests and assertions inside the
-timed test body. Cases that never select isolation still use shared PostgreSQL.
+Worker setup only records the descriptor path. The global cron file prepares
+one fresh, unbound copy of the fixed baseline in `beforeEach`. Each restored
+PGlite session loads relation metadata for the public schema. On first PGlite
+use in that worker, zero-row queries also exercise the driver used by requests.
+Ordinary API files do no such preparation.
+
+Only an awaited `setupApp({ context, routes, isolatePg: true })` in the timed
+test body claims the copy. Keep all business setup, requests and assertions in
+that body. Case teardown closes the claimed database after cleanup. A finished
+callback closes an unclaimed copy even if setup failed before selection.
+Cases that never select isolation still use shared PostgreSQL. Vitest includes
+hook time in reported case duration, so compare the timed body separately when
+diagnosing a timeout.
 
 Neither isolated backend copies mutable business state from shared PostgreSQL,
 replays migrations, or reseeds the baseline per case. Restoring or cloning the

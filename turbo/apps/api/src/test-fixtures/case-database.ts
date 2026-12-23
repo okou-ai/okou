@@ -26,7 +26,7 @@ export function configureCaseDatabase(snapshotPath: string): void {
   state().snapshotPath = snapshotPath;
 }
 
-/** Prepare one unbound copy of the baseline for the first isolated case. */
+/** Prepare an unbound baseline and release it if this case never claims it. */
 export async function prepareIsolatedBaseline() {
   const scope = state();
   scope.prepared = await createIsolatedDatabase(scope.snapshotPath);
