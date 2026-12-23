@@ -4,6 +4,7 @@ import { ArrowRight, Gift } from "lucide-react";
 import { Button } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
+import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { HolidayCards, holidayAsset } from "./holiday-cards.tsx";
@@ -22,6 +23,27 @@ const studioSites = [
   { slug: "aurora" },
   { slug: "together", iframeAllow: "clipboard-write 'src'" },
 ] as const;
+
+// Each WebP is the first decoded frame of the same clip. Playground calls
+// Snow Together "snow" and features a different game in place of Aurora.
+function studioPreview(slug: (typeof studioSites)[number]["slug"]) {
+  const previewUrl = holidayAsset(`${slug}/index.html`);
+  const name = slug === "together" ? "snow" : slug;
+  const base =
+    slug === "aurora"
+      ? platformStaticAssetUrl(
+          "views/okou-page/assets/christmas-aurora-9922a8411213/aurora",
+        )
+      : new URL(
+          `/web/assets/christmas/playground-373236ac6646/${name}`,
+          previewUrl,
+        ).href;
+  return {
+    previewUrl,
+    previewImageUrl: `${base}.webp`,
+    previewVideoUrl: `${base}.mp4`,
+  };
+}
 
 export function useHolidayTemplates() {
   return (
@@ -84,8 +106,7 @@ export function HolidayTemplatePage({
       return {
         ...site,
         ...copy[site.slug],
-        previewImageUrl: holidayAsset(`${site.slug}.webp`),
-        previewUrl: holidayAsset(`${site.slug}/index.html`),
+        ...studioPreview(site.slug),
         item: undefined,
       };
     }),
