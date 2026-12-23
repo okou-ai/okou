@@ -208,8 +208,16 @@ const noticed = await settle(sendWaitNoticeIfNeeded(/* ... */));
 
 #### waitUntil lint
 
-`api/no-wait-until` rejects new `waitUntil` calls in production API code,
-including the shared helper and Worker runtime methods. Await work that belongs
+`api/no-wait-until` permits one Worker lifetime extension in
+`publishPreparedNormalSend$`. Both lint and CI match the file, the owner,
+and the full publication call, including its arguments.
+After Web chat input and its queue row commit together, the sending invocation
+can start the pick with its existing signal graph. The pick owns a separate
+I/O drain for its follow-ups. An interrupted pick leaves unconsumed input
+eligible for the queue scan after lease expiry. This recovery covers launch
+only. Do not rely on the lifetime extension for guaranteed delivery.
+
+The rule rejects other `waitUntil` calls. Await work that belongs
 to the request. For work that must survive the response, persist an idempotent
 task in PostgreSQL (`api_tasks`) and let `ApiTaskWorkflow` drive bounded retries.
 Preserve ordering and check for independent work, such as notifying a running

@@ -1,4 +1,4 @@
-import { createLocalTask } from "./api-task-host";
+import { createLocalTask, webChatHost } from "./api-task-host";
 import { captureException } from "@sentry/node";
 import {
   initClient,
@@ -89,6 +89,7 @@ function cachedApp({
   if (!app) {
     app = createAppWithRoutes({
       wakeApiTask: createLocalTask,
+      webChatHost,
       signal,
       routes,
       captureException,
@@ -140,6 +141,7 @@ export function setupRawAppRequestWithRoutes({
   }> => {
     const app = createAppWithRoutes({
       wakeApiTask: createLocalTask,
+      webChatHost,
       captureException,
       signal: signal ?? context.signal,
       routes,

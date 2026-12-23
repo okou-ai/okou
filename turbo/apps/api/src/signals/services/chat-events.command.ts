@@ -116,7 +116,7 @@ import {
 import { now, nowDate } from "../../lib/time";
 import type { AuthContext } from "../../types/auth";
 import type { ProjectFirstInputDestination } from "@okouai/api-contracts/contracts/chat-event-send";
-import { requestIO } from "../context/request-io";
+import { requestIO, runInvocation } from "../context/request-io";
 import { publishThreadListChanged$ } from "../external/realtime";
 import {
   bestEffort,
@@ -2059,8 +2059,15 @@ const appendNormalSendInput$ = command(
 );
 
 type CommittedSend = Extract<ApiContinuation, { kind: "normal-send" }>;
+type PublishedSend = Omit<CommittedSend, "kind" | "sources" | "lease">;
+interface WebSend extends PublishedSend {
+  readonly context: AgentRunContextSignals;
+  readonly requestInput: EnqueuedChatInputFacts;
+  readonly publishedLease?: PublishedChatThreadLease;
+}
+
 const normalSendThreadTouch$ = command(
-  async ({ set }, args: CommittedSend, signal: AbortSignal): Promise<void> => {
+  async ({ set }, args: PublishedSend, signal: AbortSignal): Promise<void> => {
     if (!args.touch) {
       return;
     }
@@ -2087,33 +2094,32 @@ const normalSendThreadTouch$ = command(
     );
   },
 );
+function normalSendPick(input: CommittedSend | WebSend) {
+  if ("requestInput" in input) {
+    return input;
+  }
+  // Only lease identity crosses requests. Older queued sends also enter here.
+  const { orgId, chatThreadId, userId, lease, sources, enqueueCommit } = input;
+  return {
+    orgId,
+    chatThreadId,
+    enqueueCommit,
+    publishedLease: lease
+      ? { ...lease, orgId, userId, chatThreadId }
+      : undefined,
+    context: sources ? createAcceptedSendContext(input, sources) : undefined,
+  };
+}
+
 export const publishEnqueuedNormalSend$ = command(
-  async ({ set }, input: CommittedSend, signal: AbortSignal): Promise<void> => {
-    const { syncThroughSeqId, enqueueCommit } = input;
-    // Only lease identity crosses requests. Re-read the head and permissions
-    // from the database rather than serializing a caller's execution graph.
-    const publishedLease = input.lease
-      ? {
-          ...input.lease,
-          orgId: input.orgId,
-          userId: input.userId,
-          chatThreadId: input.chatThreadId,
-        }
-      : undefined;
+  async (
+    { set },
+    input: CommittedSend | WebSend,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const { syncThroughSeqId } = input;
     const picked = await settle(
-      set(
-        pickEnqueuedChatThread$,
-        {
-          orgId: input.orgId,
-          chatThreadId: input.chatThreadId,
-          ...(enqueueCommit ? { enqueueCommit } : {}),
-          ...(publishedLease ? { publishedLease } : {}),
-          ...(input.sources
-            ? { context: createAcceptedSendContext(input, input.sources) }
-            : {}),
-        },
-        signal,
-      ),
+      set(pickEnqueuedChatThread$, normalSendPick(input), signal),
     );
     signal.throwIfAborted();
     // The pick reobserves active Runs after publication. A busy thread returns
@@ -2668,15 +2674,22 @@ const publishPreparedNormalSend$ = command(
         ? null
         : publication.input.sourceAutonomyBudget,
     );
-    // The send owns the selected package revisions. A later edit must
-    // affect only later sends, even when dispatch runs on another Worker.
-    const [{ providers, rows }, { result: packages }] = await Promise.all([
-      get(context.memberModels$),
-      get(context.executionPackageSources$),
-    ]);
-    signal.throwIfAborted();
-    if (!packages.ok) {
-      throw packages.error;
+    const io = requestIO();
+    const webChat =
+      normalSendTriggerSource(args.auth) === "web" ? io.webChat : undefined;
+    // Only cross-invocation sends need a serializable snapshot. The direct
+    // pick reuses the model graph and the environment captured at enqueue.
+    let sources: CommittedSend["sources"];
+    if (!webChat) {
+      const [{ providers, rows }, { result: packages }] = await Promise.all([
+        get(context.memberModels$),
+        get(context.executionPackageSources$),
+      ]);
+      signal.throwIfAborted();
+      if (!packages.ok) {
+        throw packages.error;
+      }
+      sources = { providers, rows, packages: packages.value };
     }
     const committed = await set(
       appendNormalSendInput$,
@@ -2696,9 +2709,7 @@ const publishPreparedNormalSend$ = command(
       committed;
     // Schedule before observing abort; touch, realtime and the running-run
     // notice follow this pick's outcome.
-    requestIO().enqueue({
-      kind: "normal-send",
-      sources: { providers, rows, packages: packages.value },
+    const send: PublishedSend = {
       orgId: args.orgId,
       userId: args.userId,
       chatThreadId: thread.threadId,
@@ -2709,14 +2720,37 @@ const publishPreparedNormalSend$ = command(
       clientEventId: args.body.clientEventId,
       syncThroughSeqId,
       enqueueCommit,
-      lease: publishedLease
-        ? {
-            claimId: publishedLease.claimId,
-            queuedAt: publishedLease.queuedAt,
-            claimExpiresAt: publishedLease.claimExpiresAt,
-          }
-        : undefined,
-    });
+    };
+    if (webChat) {
+      // Keep the request graph and pool, but drain launch follow-ups separately
+      // because the HTTP response can finish before they are enqueued.
+      webChat.host.waitUntil(
+        runInvocation(
+          () => {
+            return set(
+              publishEnqueuedNormalSend$,
+              { ...send, context, requestInput, publishedLease },
+              signal,
+            );
+          },
+          webChat.admit,
+          io.wake,
+        ),
+      );
+    } else {
+      io.enqueue({
+        ...send,
+        kind: "normal-send",
+        sources,
+        lease: publishedLease
+          ? {
+              claimId: publishedLease.claimId,
+              queuedAt: publishedLease.queuedAt,
+              claimExpiresAt: publishedLease.claimExpiresAt,
+            }
+          : undefined,
+      });
+    }
     return { createdAt };
   },
 );

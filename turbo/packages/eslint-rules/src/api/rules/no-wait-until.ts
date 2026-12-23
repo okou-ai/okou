@@ -55,7 +55,7 @@ export const noWaitUntil = createRule<[Options], "newCall" | "stale">({
     if (!isWaitUntilSource(file)) return {};
     const remaining = new Set(sites[file]);
     return {
-      ...waitUntilVisitors(context.sourceCode, (node, key) => {
+      ...waitUntilVisitors(context.sourceCode, file, (node, key) => {
         if (!remaining.delete(key))
           context.report({ node, messageId: "newCall" });
       }),

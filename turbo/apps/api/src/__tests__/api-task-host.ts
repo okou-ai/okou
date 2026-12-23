@@ -1,11 +1,16 @@
 import { singleton } from "../lib/singleton";
 import { settleIncludingAbort } from "../signals/utils";
 
-// Local equivalent of accepting a Workflow.create call. The API supplies the
-// real entry point and the fresh consumer graph. Keep every outcome until
-// test teardown, including tasks scheduled by another task.
+// Track both Worker lifetime extensions and Workflow deliveries, including
+// any children they schedule after the HTTP response.
 const pending = singleton(() => {
   return new Set<Promise<Awaited<ReturnType<typeof settleIncludingAbort>>>>();
+});
+
+export const webChatHost = Object.freeze({
+  waitUntil(publication: Promise<unknown>) {
+    pending().add(settleIncludingAbort(publication));
+  },
 });
 
 export function createLocalTask(
@@ -20,8 +25,12 @@ export async function flushApiTasksForTest(): Promise<void> {
   const errors: unknown[] = [];
   while (pending().size) {
     const current = [...pending()];
-    pending().clear();
+    // Concurrent sends can drain the same batch. Keep it visible to every
+    // caller until it settles, and leave newly scheduled children for the loop.
     const results = await Promise.all(current);
+    for (const task of current) {
+      pending().delete(task);
+    }
     for (const result of results) {
       if (!result.ok) {
         errors.push(result.error);

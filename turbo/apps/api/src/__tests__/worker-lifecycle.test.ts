@@ -9,6 +9,7 @@ import { server } from "../mocks/server";
 import { captureAblyPublications } from "../signals/routes/__tests__/helpers/ably-publications";
 import { createBddApi } from "../signals/routes/__tests__/helpers/api-bdd";
 import { createChatFilesBddApi } from "../signals/routes/__tests__/helpers/api-bdd-chat-files";
+import { createChatEventsFixture } from "../signals/routes/__tests__/helpers/chat-events-fixture";
 import {
   createApnsProvider,
   registerIosPush,
@@ -221,6 +222,67 @@ function captureTerminalSignals() {
   });
   return signals;
 }
+
+test("a Web send reaches the Runner once across retries when Workflow wakes fail", async () => {
+  const fixture = createChatEventsFixture(context);
+  const { actor } = await fixture.entitledNativeChatActor();
+  const thread = await fixture.chat.createThread(actor, {
+    title: "Direct Web launch",
+    model: "claude-fable-5-1",
+  });
+  const clientEventId = randomUUID();
+  const prompt = "Launch before a Workflow can claim the send";
+  const body = JSON.stringify({
+    threadId: thread.id,
+    clientEventId,
+    prompt,
+    hasTextContent: true,
+    userMessage: { version: 1, parts: [{ type: "text", text: prompt }] },
+  });
+  async function send() {
+    const host = workerHost({ taskBinding: "reject" });
+    const response = await host.request("/api/chat/events", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer clerk-session",
+        "content-type": "application/json",
+      },
+      body,
+    });
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({
+      threadId: thread.id,
+    });
+    return host;
+  }
+
+  const first = await send();
+  await send();
+  await flushApiTasksForTest();
+  const { events } = await fixture.chat.listThreadEvents(actor, thread.id);
+  const claimed = events.filter((event) => {
+    return (
+      event.eventType === "input.prompt" &&
+      event.revokesEventId === clientEventId
+    );
+  });
+  expect(claimed).toHaveLength(1);
+  const runId = claimed[0]?.runId;
+  if (!runId) {
+    throw new Error("Expected the committed Web input to launch");
+  }
+  const { execution, sandboxHeaders } = await fixture.runExecution(runId);
+  expect(execution.prompt).toContain(prompt);
+  // The launch follow-up remains durable even after the HTTP response ends.
+  const [key] = first.workflowKeys;
+  expect(first.workflowKeys).toHaveLength(1);
+  const recovery = workerHost();
+  await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe(
+    "completed",
+  );
+  await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe("idle");
+  await fixture.completeChatRunOk(runId, sandboxHeaders);
+});
 
 test("worker-lifecycle-009 leaves delivery and settlement for fresh Workers when the Guest disconnects and wakes fail", async () => {
   const { setupNativeRunMember } = createRunCompletionFixture(context);
