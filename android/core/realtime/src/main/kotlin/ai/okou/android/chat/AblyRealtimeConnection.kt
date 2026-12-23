@@ -268,6 +268,8 @@ internal class AblyRealtimeConnection(
                 channel.subscribe { message ->
                     val changes =
                         when (message.name) {
+                            "skillImportChanged" ->
+                                if (name == memberChannel) ChatChanges(skillImport = true) else null
                             "personalInstructionsChanged" ->
                                 if (name == memberChannel) ChatChanges(personalInstructions = true)
                                 else null

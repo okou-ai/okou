@@ -23,6 +23,7 @@ import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.WorkflowTab
 import android.app.TimePickerDialog
+import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,6 +48,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import java.time.LocalDate
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -161,6 +163,55 @@ class WorkflowHostUiTest {
         }
         compose.onNodeWithTag("workflow_toggle_rule-1").assertIsNotFocused()
         compose.runOnIdle { assertFalse(pending.value) }
+    }
+
+    @Test
+    fun importCopiesSensitiveInstructionsAndRetriesResultsWithoutACreate() {
+        val service = WorkflowModelTestFixture.Service()
+        val imports = WorkflowImports(service, { true }, { throw it }, {})
+        service.startImport = { importSession("clip") }
+        service.results = { error("offline") }
+        imports.open()
+        compose.setContent { OkouTheme { WorkflowImportDialog(imports) } }
+        compose.onNodeWithText("Codex").performClick()
+        compose.onNodeWithText("Copy instructions").performClick()
+        compose.onNodeWithText("Couldn’t refresh imported skills.").assertExists()
+        compose.runOnIdle {
+            val clip =
+                checkNotNull(
+                    compose.activity.getSystemService(ClipboardManager::class.java).primaryClip,
+                )
+            assertTrue(
+                clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true,
+            )
+            val text = clip.getItemAt(0).text.toString()
+            assertTrue(text.contains("temporary-clip"))
+            assertTrue(text.contains("~/.codex/skills/"))
+            service.startImport = { throw AssertionError("unexpected renewal") }
+            service.results = { listOf(service.summary) }
+        }
+        compose.onNodeWithText("temporary-clip", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithText("Release review").assertExists()
+        compose.onNodeWithText("Copy again").assertIsEnabled()
+    }
+
+    @Test
+    fun resumedImportDialogShowsCompletedSkillsEvenAfterUploadExpiry() {
+        val service = WorkflowModelTestFixture.Service()
+        var now = java.time.Instant.parse("2026-10-01T09:00:00Z")
+        val imports = WorkflowImports(service, { true }, { throw it }, {}, { now })
+        service.startImport = { importSession("expired", now) }
+        service.results = { listOf(service.summary) }
+        imports.open()
+        runBlocking {
+            imports.copy {}
+            now = now.plusSeconds(61)
+        }
+        compose.setContent { OkouTheme { WorkflowImportDialog(imports) } }
+        compose.onNodeWithText("Session expired. Copy new instructions to continue.").assertExists()
+        compose.onNodeWithText("Release review").assertExists()
+        compose.onNodeWithText("Copy instructions").assertIsEnabled()
     }
 
     @Test

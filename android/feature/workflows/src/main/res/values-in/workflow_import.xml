@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_import">Impor skill</string>
+    <string name="workflow_copy_prompt">Salin petunjuk</string>
+    <string name="workflow_copy_again">Salin lagi</string>
+    <string name="workflow_import_help">Tempel petunjuk di alat yang dipilih pada komputer Anda. Petunjuk berisi kredensial sementara. Gunakan hanya di sesi Anda sendiri.</string>
+    <string name="workflow_waiting">Petunjuk disalin. Menunggu skill…</string>
+    <string name="workflow_session_expired">Sesi berakhir. Salin petunjuk baru untuk melanjutkan.</string>
+    <string name="workflow_imported">Diimpor sebagai alur kerja pribadi</string>
+    <string name="workflow_copy_failed">Petunjuk tidak dapat disalin. Coba lagi.</string>
+    <string name="workflow_import_results_failed">Skill yang diimpor tidak dapat dimuat ulang.</string>
+</resources>
