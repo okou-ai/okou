@@ -517,13 +517,16 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         compose.runOnIdle { model.open(target) }
         awaitConversation { model.uiState.value.mentions(target) == listOf(binding) }
         waitGone(mentionPopup, 8_000)
-        input.assertIsFocused().assertTextContains(draft)
+        input.assertIsFocused().assertRawDraft(draft)
+        input
+            .assertTextContains("Artifact", substring = true)
+            .assertTextContains("Report", substring = true)
         input.performTextInputSelection(TextRange(binding.start))
         input.performTextInput("/rel")
         awaitClick("/release-check")
         input.performTextInput("this ")
         val inserted = "/release-check this "
-        input.assertTextContains("Compare ${inserted}Report")
+        input.assertRawDraft("Compare ${inserted}Report")
         assertEquals(
             listOf(binding.shiftedBy(inserted.length)),
             model.uiState.value.mentions(target),
@@ -552,7 +555,10 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         awaitConversation { model.uiState.value.mentions(target) == listOf(binding) }
         waitGone(mentionSearch, 8_000)
         input.assertIsFocused().performTextInput("!")
-        input.assertTextContains("$label!")
+        input.assertRawDraft("$label!")
+        input
+            .assertTextContains("Folder", substring = true)
+            .assertTextContains(label, substring = true)
         assertEquals(listOf(binding), model.uiState.value.mentions(target))
     }
 

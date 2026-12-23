@@ -298,7 +298,6 @@ internal class ComposerTextController(
     }
 }
 
-
 private data class AttachmentSendConfirmation(
     val skip: AttachmentSkip,
     val restoreKeyboard: Boolean,

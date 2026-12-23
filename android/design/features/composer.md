@@ -156,7 +156,9 @@ Back, and returns.
 
 ### References from another device
 
-Restore references in place in the message and in each quote note. Show
+Restore references in place in the message and in each quote note. Use the
+same [icon and type](../shared/foundations.md#inline-references) as in the sent
+message, including separate file and folder labels. Follow the type with
 artifacts and templates by their saved title, workspace files and folders as
 `@path`, and skills as `/name`. Use the [inline mention](#at-sign-mention-suggestions)
 highlight, selection and deletion behavior. A bound skill does not open workflow
@@ -167,7 +169,7 @@ When inserting a workflow command or follow-up, only matching
 plain text counts as already inserted. Spaces in a reference title do not
 separate a command from that reference. Keep any same-label reference intact.
 Typing the same label as ordinary text does not select a resource. If a
-refresh binds that text to a reference without changing the visible text,
+refresh binds that text to a reference without changing the underlying text,
 keep focus in the current editor and snap the caret or selection to the
 reference boundaries. If the user picks a workflow from `+` during that
 refresh, insert the command at the same boundary, keeping the reference

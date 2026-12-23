@@ -51,6 +51,11 @@ private val ComposerMentionTarget.kind: ReferenceKind
             is ComposerMentionTarget.Chat -> ReferenceKind.Chat
             is ComposerMentionTarget.Project -> ReferenceKind.Project
             is ComposerMentionTarget.Computer -> ReferenceKind.Computer
+            is ComposerMentionTarget.Template -> ReferenceKind.Template
+            is ComposerMentionTarget.Artifact -> ReferenceKind.Artifact
+            is ComposerMentionTarget.WorkspaceFile ->
+                if (entryKind == "directory") ReferenceKind.Folder else ReferenceKind.File
+            is ComposerMentionTarget.WorkspaceSkill -> ReferenceKind.Skill
         }
 
 @Composable
@@ -77,7 +82,14 @@ internal fun ComposerReferenceField(
         rememberUpdatedState(
             remember(targets, marks) {
                 targets.associateWith { target ->
-                    marks.getValue(target.kind).display(target.displayToken().drop(1))
+                    val token = target.displayToken()
+                    val name =
+                        when (target) {
+                            is ComposerMentionTarget.Suggestion,
+                            is ComposerMentionTarget.Computer -> token.drop(1)
+                            else -> token
+                        }
+                    marks.getValue(target.kind).display(name)
                 }
             },
         )
@@ -186,7 +198,7 @@ private fun Modifier.referenceSelection(
     val cut = stringResource(android.R.string.cut)
     fun hasReference(): Boolean {
         val range = editor.selection
-        return !range.collapsed && mentions.any { it.start < range.max && it.end > range.min }
+        return !range.collapsed && mentions.overlaps(range.min, range.max)
     }
     fun transfer(remove: Boolean, collapse: Boolean = true): Boolean {
         if (!hasReference()) return false

@@ -102,7 +102,7 @@ internal class ComposerMentionDocumentTest {
         val saved = checkNotNull(plainDraftDocument(text, mentions = updated).editableContent())
         assertEquals(updated, saved.mentions)
         assertEquals(text, saved.text)
-        assertEquals(parts, inlineTextAndMentionParts(text, saved.mentions, trimEdges = false))
+        assertEquals(parts, ComposerInlineContent(saved.text, saved.mentions).parts())
     }
 
     @Test
