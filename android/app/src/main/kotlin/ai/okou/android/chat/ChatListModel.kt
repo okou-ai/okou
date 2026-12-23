@@ -653,7 +653,6 @@ internal constructor(
             selected = { history.uiState.value.thread?.id },
             onFailure,
             dispatcher,
-            monotonicMillis,
             wallMillis,
             onUnavailable = history::forgetWarmedHistory,
         )
@@ -694,7 +693,6 @@ internal constructor(
                     changes.detailThreads.forEach { history.invalidateDetail(it) }
                     changes.usageThreads.forEach { history.invalidateUsage(it) }
                 }
-                if (changes.resync || changes.messageThreads.isNotEmpty()) warming.invalidate()
             }
         }
 

@@ -1510,12 +1510,11 @@ full resynchronization request both resources.
 Drafts retain their durable journal ownership. Pending ordinary sends belong to
 the in-process composer.
 
-Foreground message/recovery signals also request independent confirmed-history
-warming. Detail-only notifications do not request warming. Like Web, the
-cohort combines the 100 most recent non-hidden conversations
-with indicator thread IDs. The selected conversation keeps its own reader. A
-one-second serialized trailing worker reads lightweight Room cursors and uses the
-canonical batch catch-up endpoint. Missing cursors rebuild in at most two
+Each foreground entry starts one independent history warm-up. Realtime messages
+and reconnects keep using the selected conversation's own reader. The batch
+combines the 100 most recent non-hidden conversations with indicator thread IDs,
+excluding the selected conversation. It reads lightweight Room cursors and uses
+the canonical batch catch-up endpoint. Missing cursors rebuild in at most two
 concurrent jobs. Each job holds its slot until cache persistence or recovery
 cleanup completes, so the bound also covers decoded checkpoints waiting to be
 written. The selected conversation reads independently of those slots. A

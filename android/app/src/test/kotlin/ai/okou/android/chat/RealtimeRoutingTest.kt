@@ -99,13 +99,8 @@ class RealtimeRoutingTest {
             it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
         }
 
-    private suspend fun ChatListModel.awaitWarmed(after: Long) =
-        warming.state.first { it.phase == ChatReadPhase.Ready && it.revision > after }
-
     private fun assertOnlyThreadPaths(paths: Collection<String>) =
-        assertTrue(
-            paths.all { it == "/api/chat/events/catch-up" || it.startsWith(threadPath) },
-        )
+        assertTrue(paths.all { it.startsWith(threadPath) })
 
     private fun withReadyModel(
         block: suspend TestScope.(ChatListApiFixture, ChatListModel, TestRealtimeService) -> Unit,
@@ -197,7 +192,6 @@ class RealtimeRoutingTest {
             assertEquals(List(3) { threadPath }, paths.toList())
             paths.clear()
 
-            val warmed = model.warming.state.value.revision
             persisted.set(true)
             realtime.invalidate(messageChanges())
             val saved =
@@ -205,7 +199,6 @@ class RealtimeRoutingTest {
                     it.phase == HistoryPhase.Ready &&
                         it.transcript?.messages?.any { message -> message.id == eventId } == true
                 }
-            model.awaitWarmed(warmed)
             runCurrent()
             val messages =
                 checkNotNull(saved.transcript)
@@ -214,7 +207,6 @@ class RealtimeRoutingTest {
             assertEquals("Saved routed answer", messages.single().blocks.single().text)
             assertTrue(history.output.state.value.messages.isEmpty())
             assertEquals(1, paths.count { it.endsWith("/event-rows") })
-            assertEquals(1, paths.count { it == "/api/chat/events/catch-up" })
             assertOnlyThreadPaths(paths)
         }
 
@@ -250,12 +242,10 @@ class RealtimeRoutingTest {
                     it.detailPhase == ChatReadPhase.Ready &&
                     it.detail?.lastReadAt == null
             }
-            model.awaitWarmed(warmed.revision)
             runCurrent()
-            assertEquals(1, paths.count { it == "/api/chat/events/catch-up" })
             assertEquals(1, paths.count { it == threadPath })
             assertEquals(1, paths.count { it == "$threadPath/event-rows" })
-            assertEquals(3, paths.size)
+            assertEquals(2, paths.size)
         }
 
     @Test
@@ -341,15 +331,12 @@ class RealtimeRoutingTest {
         withReadyModel { api, model, realtime ->
             val paths = record(api)
             val confirmation = model.history.uiState.value.confirmation
-            val warmed = model.warming.state.value.revision
             realtime.invalidate(messageChanges(CHAT_IN_PROJECT))
             advanceTimeBy(1_000)
             runCurrent()
-            model.awaitWarmed(warmed)
             assertEquals(confirmation, model.history.uiState.value.confirmation)
             assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)
-            assertEquals(listOf("/api/chat/events/catch-up"), paths.toList())
-            paths.clear()
+            assertTrue(paths.isEmpty())
 
             deliverIndicators(api, model, realtime, "2026-11-13T00:00:01Z", readCursorChange)
             assertEquals(listOf("/api/indicators"), paths.toList())
