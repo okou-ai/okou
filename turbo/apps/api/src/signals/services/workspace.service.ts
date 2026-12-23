@@ -416,14 +416,12 @@ export const getProjectSkills$ = command(
       // still resolve to the workspace override.
       skills: params.includeShadowed
         ? [
-            ...row.workspaceSkills.map((skill) => ({
-              ...skill,
-              scope: "workspace" as const,
-            })),
-            ...row.personalSkills.map((skill) => ({
-              ...skill,
-              scope: "personal" as const,
-            })),
+            ...row.workspaceSkills.map((skill) => {
+              return { ...skill, scope: "workspace" as const };
+            }),
+            ...row.personalSkills.map((skill) => {
+              return { ...skill, scope: "personal" as const };
+            }),
           ]
         : mergeWorkspaceSkills(row.workspaceSkills, row.personalSkills),
     };

@@ -279,7 +279,9 @@ describe("local-folder projects, skills sync, and local connections", () => {
     );
     expect(workspace.body.workspaceId).toBe(created.body.id);
     expect(
-      workspace.body.skills.filter((skill) => skill.name === "deploy"),
+      workspace.body.skills.filter((skill) => {
+        return skill.name === "deploy";
+      }),
     ).toMatchObject([
       { scope: "workspace", path: ".claude/skills/deploy/SKILL.md" },
       { scope: "personal", path: "~/.claude/skills/deploy/SKILL.md" },

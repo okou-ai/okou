@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,6 +49,8 @@ class CaptureScenario {
             automation.adoptShellPermissionIdentity("android.permission.MODIFY_DAY_NIGHT_MODE")
             mode.nightMode = if (dark) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO
             ComposerWorkflowApiFixture(fixture)
+            val skillReads = AtomicInteger()
+            val longLabel = "review-季度报表-analytics-team-documentation"
             fixture.chats.projects = {
                 jsonResponse(
                     """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","connectionId":"$CHAT_EVENT","path":"/project"}],"latestEventId":null,"latestSeqId":0}""",
@@ -59,6 +62,7 @@ class CaptureScenario {
                 )
             }
             fixture.chats.interceptCommandPath("/api/workspaces/$CHAT_PROJECT/skills") {
+                skillReads.incrementAndGet()
                 jsonResponse(
                     """{"workspaceId":"$CHAT_PROJECT","revision":"1:1","skills":[
                     {"name":"review","scope":"workspace","path":"team/SKILL.md","argumentHint":null,"description":null},
@@ -88,7 +92,7 @@ class CaptureScenario {
                         device.waitForIdle()
                         ScreenCapture.takeScreenshot("$name-$tag.png")
                     }
-                    text(UiR.string.composer_new).click()
+                    text(R.string.chat_new_message).click()
                     editor(enabled = true)
                     lateinit var model: ChatComposerModel
                     scenario.onActivity { activity ->
@@ -116,9 +120,17 @@ class CaptureScenario {
                     editor(enabled = true).click()
                     awaitIme(scenario, true)
                     editor(enabled = true).text = "请用 /rev"
-                    val choice = app.pkgSelector().textContains("Workspace skill")
-                    checkNotNull(device.waitObject(choice)) { "Missing skill choice" }
-                    checkNotNull(device.waitObject(app.pkgSelector().textContains("Workflow"))) {
+                    check(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END))
+                    fun label(value: String) =
+                        app.pkgSelector().text(Regex("(?s).*$value.*").toPattern())
+                    val choice = label("Workspace skill")
+                    checkNotNull(device.waitObject(choice)) {
+                        snap("diagnostic")
+                        val texts =
+                            device.findObjects(app.pkgSelector()).mapNotNull { it.text }.take(24)
+                        "Skill reads ${skillReads.get()}, workflow ${model.workflowCatalog?.state?.value?.snapshot?.workflows?.size}, active ${model.currentSkillWorkspace(target)}, labels $texts"
+                    }
+                    checkNotNull(device.waitObject(label("Workflow"))) {
                         "No workflow choice"
                     }
                     snap("choices")
@@ -164,9 +176,10 @@ class CaptureScenario {
                                 true
                         },
                     )
-                    checkNotNull(device.waitObject(app.pkgSelector().textContains("请用")))
+                    checkNotNull(device.waitObject(label("请用")))
                     snap("sent")
                     val chat = ComposerTarget(sent.getValue("threadId").jsonPrimitive.content)
+                    val note = "确认 /$longLabel"
                     scenario.onActivity {
                         check(
                             model.addFeedback(
@@ -179,30 +192,67 @@ class CaptureScenario {
                         val skill =
                             ComposerMentionTarget.WorkspaceSkill(
                                 CHAT_PROJECT,
-                                "review",
+                                longLabel,
                                 "mine/SKILL.md",
                                 "personal",
                             )
                         model.edit(
                             chat,
                             ComposerInlineContent(
-                                "确认 /review",
-                                listOf(ComposerInlineMention(3, 10, skill)),
+                                note,
+                                listOf(ComposerInlineMention(3, note.length, skill)),
                             ),
                             block.id,
                         )
                     }
-                    checkNotNull(device.waitObject(editText(true).textContains("Skill"))).click()
+                    checkNotNull(
+                            device.waitObject(
+                                editText(true).text(Regex("(?s).*Skill.*").toPattern()),
+                            ),
+                        )
+                        .click()
                     awaitIme(scenario, true)
                     checkNotNull(device.waitObject(send))
                     snap("note")
-                    check(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
-                    awaitIme(scenario, false)
-                    val longLabel = "review-季度报表-analytics-team-documentation"
+                    checkNotNull(device.waitObject(send)).click()
+                    check(device.waitCondition { fixture.inputs.size == 2 }) {
+                        "No quote submission"
+                    }
                     val extra =
-                        Json.parseToJsonElement(
-                            """{"version":1,"parts":[{"type":"feedback","quote":"核对数据","note":[{"type":"text","text":"确认 "},{"type":"workspace_skill","workspaceId":"$CHAT_PROJECT","name":"$longLabel","path":"mine/SKILL.md","scope":"personal"}]}]}""",
-                        )
+                        fixture.inputs.values
+                            .single { it != sent }
+                            .getValue("userMessage")
+                            .jsonObject
+                    val noteParts =
+                        extra
+                            .getValue("parts")
+                            .jsonArray
+                            .single { it.jsonObject.stringField("type") == "feedback" }
+                            .jsonObject
+                            .getValue("note")
+                            .jsonArray
+                    val selected =
+                        noteParts
+                            .single { it.jsonObject.stringField("type") == "workspace_skill" }
+                            .jsonObject
+                    check(
+                        selected.stringField("scope") == "personal" &&
+                            selected.stringField("name") == longLabel &&
+                            selected.stringField("workspaceId") == CHAT_PROJECT &&
+                            selected.stringField("path") == "mine/SKILL.md",
+                    )
+                    if (scenario.isImeVisible()) {
+                        check(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+                        awaitIme(scenario, false)
+                    }
+                    check(
+                        device.waitCondition {
+                            findObject(editText(true))?.let { it.text?.contains("季度报表") != true } ==
+                                true
+                        },
+                    )
+                    checkNotNull(device.waitObject(label("季度报表")))
+                    snap("long")
                     scenario.onActivity { activity ->
                         val config = Configuration(activity.resources.configuration)
                         config.setLocale(java.util.Locale.SIMPLIFIED_CHINESE)
@@ -237,7 +287,7 @@ class CaptureScenario {
                             }
                         }
                     }
-                    checkNotNull(device.waitObject(app.pkgSelector().textContains("季度报表")))
+                    checkNotNull(device.waitObject(label("季度报表")))
                     snap("zh")
                 }
             }

@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.chat.ComposerFeedbackSelection
 import ai.okou.android.chat.ComposerMentionTarget
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.DraftSendDestination
@@ -12,15 +13,20 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -101,6 +107,8 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         input().assertIsFocused().assertTextContains("Skill", substring = true)
         tag("composer-workflow-popup").assertDoesNotExist()
         assertTrue(fixture.inputs.isEmpty())
+        // Delete the insert separator so the actual request contains only the reference.
+        input().performKeyInput { pressKey(Key.Backspace) }
         assertEquals(personal, model.uiState.value.mentions(target).single().target)
         sendButton().assertIsEnabled().performClick()
         app.sendGate.countDown()
@@ -112,7 +120,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         unmergedNode(retry).performClick()
         awaitConversation { fixture.inputs.isNotEmpty() }
         val document = fixture.inputs.values.single().getValue("userMessage").jsonObject
-        assertEquals(personal.messagePart(), document.getValue("parts").jsonArray.first())
+        assertEquals(personal.messagePart(), document.getValue("parts").jsonArray.single())
         assertEquals(
             HistoryInlineReference.Skill(CHAT_PROJECT, personal.path, "personal"),
             projectUserMessageBlocks(document).first().inlineReference,
@@ -141,6 +149,59 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         }
         input().assertTextEquals("请  ")
         assertTrue(model.uiState.value.mentions(target).isEmpty())
+    }
+
+    @Test
+    fun theActiveNoteAndGapKeepTheirOwnChoicesWhenSwitchingEditors() {
+        openProjectChat()
+        val model = checkNotNull(editor)
+        compose.runOnIdle {
+            assertTrue(model.addFeedback(target, ComposerFeedbackSelection("Quoted")))
+        }
+        val draft = checkNotNull(model.uiState.value.draft(target))
+        val note = "composer_quote_note_${draft.feedbackBlocks.single().id}"
+        val gap = "composer_gap_${draft.textGaps.last().id}"
+        waitTag(note)
+        tag(note).performClick().performTextInput("Note /rev")
+        waitExists(hasText("Personal skill"))
+        text("Personal skill").performClick()
+        tag(note).assertIsFocused()
+        tag(gap).performClick().performTextInput("After /rev")
+        waitExists(hasText("Workspace skill"))
+        text("Workspace skill").performClick()
+        tag(gap).assertIsFocused()
+        val edited = checkNotNull(model.uiState.value.draft(target))
+        val block = edited.feedbackBlocks.single()
+        assertEquals("Note /review ", block.noteText)
+        assertEquals(personal, block.noteMentions.single().target)
+        assertEquals(workspace, edited.textGaps.last().mentions.single().target)
+        assertTrue(app.fixture.inputs.isEmpty())
+    }
+
+    @Test
+    fun compactSearchFiltersTheSameChoicesAndRestoresTheOriginatingEditor() {
+        openProjectChat()
+        input().performClick()
+        compose.runOnIdle {
+            val decor = compose.activity.window.decorView
+            val height = decor.height - with(compose.density) { 200.dp.roundToPx() }
+            dispatchImeInsets(decor, height, visible = true)
+        }
+        input().performTextInput("Use /rev")
+        val search = "composer-workflow-search"
+        waitTag(search)
+        tag(search).performClick().performTextReplacement("missing")
+        waitExists(hasText("No matching workflows or skills"))
+        text("Workspace skill").assertDoesNotExist()
+        tag(search).performTextReplacement("review")
+        waitExists(hasText("Workflow"))
+        val list = hasScrollToIndexAction() and hasAnyAncestor(isDialog())
+        node(list).performScrollToNode(hasText("Personal skill"))
+        text("Personal skill").performClick()
+        tag(search).assertDoesNotExist()
+        input().assertIsFocused()
+        assertEquals(personal, checkNotNull(editor).uiState.value.mentions(target).single().target)
+        assertTrue(app.fixture.inputs.isEmpty())
     }
 
     @Test

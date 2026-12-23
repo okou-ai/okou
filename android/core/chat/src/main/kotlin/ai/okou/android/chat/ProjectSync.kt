@@ -236,6 +236,8 @@ class ProjectSync(
                                 it.sortOrder,
                                 it.archived,
                                 it.lastArchivedAt,
+                                it.connectionId,
+                                it.path,
                             )
                         },
                         descriptor.latestEventId,
