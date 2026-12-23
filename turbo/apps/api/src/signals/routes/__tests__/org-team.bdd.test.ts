@@ -309,32 +309,54 @@ describe("org-team.bdd", () => {
     expect(uploadForbidden.body.error.message).toBe("Access denied");
   });
 
-  it("asks the admin to replace a rejected logo without exposing Clerk details", async () => {
-    const api = createAuthOrgBddApi(context);
-    const admin = api.user({ orgRole: "org:admin" });
-    context.mocks.clerk.organizations.updateOrganizationLogo.mockRejectedValue(
-      new ClerkTransportTestError(400, [
-        { code: "request_body_invalid", message: "Rejected private-logo.png" },
-      ]),
-    );
+  it.each([
+    {
+      clerkMessage: "Image decode error",
+      code: "WORKSPACE_LOGO_DECODE_FAILED",
+      message: "Could not read the image. Check if the file is damaged.",
+    },
+    {
+      clerkMessage: "Unsupported image type",
+      code: "WORKSPACE_LOGO_UNSUPPORTED_TYPE",
+      message: "Unsupported image format. Use PNG, JPEG, GIF, or WebP.",
+    },
+    {
+      clerkMessage: "Request body invalid",
+      code: "WORKSPACE_LOGO_REJECTED",
+      message: "Image upload failed. Choose another image and try again.",
+    },
+    {
+      clerkMessage: "Rejected private-logo.png",
+      code: "WORKSPACE_LOGO_REJECTED",
+      message: "Image upload failed. Choose another image and try again.",
+    },
+  ])(
+    "explains a logo rejection safely for $clerkMessage",
+    async ({ clerkMessage, code, message }) => {
+      const api = createAuthOrgBddApi(context);
+      const admin = api.user({ orgRole: "org:admin" });
+      context.mocks.clerk.organizations.updateOrganizationLogo.mockRejectedValue(
+        new ClerkTransportTestError(400, [
+          {
+            code: "request_body_invalid",
+            message: clerkMessage,
+            longMessage: "Provider details about private-logo.png",
+          },
+        ]),
+      );
 
-    const response = await api.requestUploadOrgLogo(
-      admin,
-      logoFormData(
-        new Uint8Array([137, 80, 78, 71]),
-        "private-logo.png",
-        "image/png",
-      ),
-      [400],
-    );
-    expect(response.body).toStrictEqual({
-      error: {
-        code: "WORKSPACE_LOGO_REJECTED",
-        message:
-          "This image cannot be used as a workspace logo. Choose another image.",
-      },
-    });
-  });
+      const response = await api.requestUploadOrgLogo(
+        admin,
+        logoFormData(
+          new Uint8Array([137, 80, 78, 71]),
+          "private-logo.png",
+          "image/png",
+        ),
+        [400],
+      );
+      expect(response.body).toStrictEqual({ error: { code, message } });
+    },
+  );
 
   it.each([
     [400, "unexpected_error"],

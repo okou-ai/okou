@@ -468,7 +468,15 @@ const uploadOrgLogo$ = command(
       }),
       [200],
       signal,
-      { expectedErrors: { 400: ["WORKSPACE_LOGO_REJECTED"] } },
+      {
+        expectedErrors: {
+          400: [
+            "WORKSPACE_LOGO_DECODE_FAILED",
+            "WORKSPACE_LOGO_UNSUPPORTED_TYPE",
+            "WORKSPACE_LOGO_REJECTED",
+          ],
+        },
+      },
     );
     signal.throwIfAborted();
   },
