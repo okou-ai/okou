@@ -26,14 +26,14 @@ condition = job['if'].removeprefix('${{').removesuffix('}}').strip()
 for value, expected in [('true', True), ('false', False), ('', False)]:
     expression = condition.replace('needs.release-please.outputs.android_release_created', repr(value))
     assert eval(expression, {'__builtins__': {}}, {}) is expected
-checkout = next(step for step in job['steps'] if step.get('uses', '').startswith('actions/checkout'))
-assert checkout['with']['ref'] == '${{ needs.release-please.outputs.release_target }}'
-assert checkout['with']['persist-credentials'] is False
-assert checkout['with']['fetch-depth'] == 1
-assert job['env']['ANDROID_RELEASE_SOURCE_SHA'] == checkout['with']['ref']
+release_checkout = next(step for step in job['steps'] if step.get('uses', '').startswith('actions/checkout'))
+assert release_checkout['with']['ref'] == '${{ needs.release-please.outputs.release_target }}'
+assert release_checkout['with']['persist-credentials'] is False
+assert release_checkout['with']['fetch-depth'] == 1
+assert job['env']['ANDROID_RELEASE_SOURCE_SHA'] == release_checkout['with']['ref']
 history, = (step for step in job['steps'] if step.get('name') == 'Fetch complete history for the release source')
 publisher, = (step for step in job['steps'] if 'SENTRY_DSN_ANDROID' in step.get('env', {}))
-assert job['steps'].index(checkout) < job['steps'].index(history) < job['steps'].index(publisher)
+assert job['steps'].index(release_checkout) < job['steps'].index(history) < job['steps'].index(publisher)
 
 with tempfile.TemporaryDirectory() as temp:
     origin = Path(temp) / 'origin'
@@ -122,7 +122,7 @@ assert play_job['permissions'] == {'contents': 'read', 'id-token': 'write'}
 for key in ('ANDROID_VERSION', 'ANDROID_TAG', 'ANDROID_RELEASE_SOURCE_SHA'):
     assert play_job['env'][key] == job['env'][key]
 play_steps = play_job['steps']
-assert checkout in play_steps and history in play_steps and release_download in play_steps
+assert release_checkout in play_steps and history in play_steps and release_download in play_steps
 assert 'OKOU_ANDROID_CI_VERSION_CODE' not in json.dumps(play_job)
 auth, = (s for s in play_steps if s.get('uses', '').startswith('google-github-actions/auth@'))
 assert auth['with']['workload_identity_provider'] == '${{ vars.GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER }}'
@@ -1051,7 +1051,7 @@ assert 'channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}' in post['with']['payload'
 capture_node = capture_workflow['jobs']['android-node']
 for call, consumer, sha in [
     (android['node'], android['release-smoke'], '${{ github.sha }}'),
-    (release_node, job, checkout['with']['ref']),
+    (release_node, job, release_checkout['with']['ref']),
     (manual_node, manual_job, '${{ github.sha }}'),
 ]:
     assert call['if'] == consumer['if']
@@ -2209,7 +2209,7 @@ assert not publish.get('continue-on-error', False)
 for release_job, upload, package in [(job, publish, 'APK'), (play_job, play_upload, 'AAB')]:
     steps = release_job['steps']
     start, *updates = (s for s in steps if s.get('uses', '').startswith('slackapi/slack-github-action@'))
-    assert steps.index(start) < steps.index(checkout)
+    assert steps.index(start) < steps.index(release_checkout)
     assert start['with']['method'] == 'chat.postMessage'
     for status, icon in [('success()', '✅'), ('failure()', '❌')]:
         update, = (s for s in updates if status in s['if'])
