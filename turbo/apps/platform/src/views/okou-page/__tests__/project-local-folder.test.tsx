@@ -723,6 +723,134 @@ function showProjectRows() {
   );
 }
 
+async function openGitReview(status: { status: number; body: unknown }) {
+  showProjectRows();
+  installDesktopDevice();
+  const local = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/site",
+  };
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path, query }) {
+      if (path === "/v1/fs/git/status") {
+        return status;
+      }
+      if (path === "/v1/fs/git/diff") {
+        return {
+          status: 200,
+          body: { text: query.get("kind") === "staged" ? "Index edit" : "" },
+        };
+      }
+      if (path === "/v1/fs/git/file") {
+        return {
+          status: 200,
+          body: {
+            text: query.get("file") === "literal.txt" ? "Empty file" : "",
+          },
+        };
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+  });
+  const panel = "?pnl_type=git&pnl_projectId=" + local.id;
+  await projectEditor(context, [local], {
+    path: "/projects/" + local.id + panel,
+  });
+  return panel;
+}
+
+test("a clean repository before the first commit explains where changes will appear", async () => {
+  await openGitReview({
+    status: 200,
+    body: { branch: "main", oid: null, files: [] },
+  });
+  await screen.findByText("Edits in this folder will appear here.");
+  expect(screen.getByText("No commits yet")).toBeInTheDocument();
+  expect(screen.getByText("No changes")).toBeInTheDocument();
+});
+
+test("a failed status read explains how to choose a repository", async () => {
+  await openGitReview({
+    status: 422,
+    body: { error: { code: "not_repository" } },
+  });
+  await screen.findByText("Choose a folder in a Git repository.");
+  expect(screen.getByText("Not a Git repository")).toBeInTheDocument();
+});
+
+test("a partially staged path stays reviewable when the other group is collapsed", async () => {
+  const panel = await openGitReview({
+    status: 200,
+    body: {
+      branch: null,
+      oid: "abcd1234",
+      files: [
+        { path: "src/main.ts", xy: "MM" },
+        { path: "conflict.ts", xy: "UU" },
+        { path: "empty.txt", xy: "??" },
+      ],
+    },
+  });
+  const group = await findFastControl("button", "Unstaged 2");
+  expect(screen.getByText("abcd1234")).toBeInTheDocument();
+  expect(screen.getByText("Files · 3")).toBeInTheDocument();
+  await expect(
+    findFastControl("button", "Unstaged · conflict.ts · UU"),
+  ).resolves.toBeInTheDocument();
+  click(group);
+  expect(group).toHaveAttribute("aria-expanded", "false");
+  const staged = await findFastControl("button", "Staged · src/main.ts · M");
+  click(staged);
+  await screen.findByText("Index edit");
+  const close = await findFastControl("button", "Close preview");
+  close.focus();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => {
+    expect(location.search).toBe(panel);
+  });
+  expect(staged).toHaveFocus();
+  expect(group).toHaveAttribute("aria-expanded", "false");
+  click(staged);
+  const stagedGroup = await findFastControl("button", "Staged 2");
+  click(stagedGroup);
+  click(await findFastControl("button", "Close preview"));
+  expect(stagedGroup).toHaveFocus();
+  click(group);
+  await expect(
+    findFastControl("button", "Unstaged · src/main.ts · M"),
+  ).resolves.toBeInTheDocument();
+});
+
+test("an empty untracked file distinguishes an empty patch from empty file contents", async () => {
+  await openGitReview({
+    status: 200,
+    body: {
+      branch: "main",
+      oid: "abcd1234",
+      files: [
+        { path: "empty.txt", xy: "??" },
+        { path: "literal.txt", xy: "??" },
+      ],
+    },
+  });
+  click(await findFastControl("button", /empty\.txt/));
+  await screen.findByText("No text changes");
+  click(await findFastControl("radio", "File"));
+  await expect(screen.findByText("Empty file")).resolves.toHaveAttribute(
+    "role",
+    "status",
+  );
+  click(await findFastControl("radio", "Diff"));
+  await screen.findByText("No text changes");
+  click(await findFastControl("button", /literal\.txt/));
+  click(await findFastControl("radio", "File"));
+  await expect(screen.findByRole("code")).resolves.toHaveTextContent(
+    "Empty file",
+  );
+});
+
 test("a Git link over the artifact library resolves the project binding without a chat", async () => {
   showProjectRows();
   installDesktopDevice();
@@ -858,7 +986,7 @@ test("opens an independent Git panel connection and reuses it for the patch and 
   expect(selection.get("pnl_gitFile")).toBe("src/find.ts");
   expect(selection.get("pnl_gitKind")).toBe("unstaged");
   expect(selection.get("pnl_gitView")).toBe("diff");
-  click(await findFastControl("button", "File"));
+  click(await findFastControl("radio", "File"));
   expect(new URLSearchParams(location.search).get("pnl_gitView")).toBe("file");
   expect(screen.queryByText(/-oldLine/)).toBeNull();
   fileResponse.resolve();
