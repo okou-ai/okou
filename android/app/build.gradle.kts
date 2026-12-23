@@ -1,8 +1,12 @@
+import com.android.build.api.artifact.SingleArtifact
+import com.android.bundle.Config.BundleConfig
+import com.android.bundle.Config.SplitDimension.Value as Split
 import groovy.json.JsonOutput
 import java.io.File
 import java.net.URI
 import java.util.Base64
 import java.util.Locale
+import java.util.zip.ZipFile
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 import org.gradle.api.artifacts.ArtifactCollection
@@ -142,6 +146,8 @@ android {
                 "zh-rHK",
             )
     }
+    // A workspace can select a language that is absent from the device preferences.
+    bundle.language.enableSplit = false
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -510,8 +516,40 @@ abstract class BuildAndroidNode : DefaultTask() {
     }
 }
 
+abstract class CheckPlayBundleSplits : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val bundle: RegularFileProperty
+
+    @TaskAction
+    fun verify() {
+        val config =
+            ZipFile(bundle.get().asFile).use { archive ->
+                val entry =
+                    checkNotNull(archive.getEntry("BundleConfig.pb")) { "Missing BundleConfig.pb" }
+                archive.getInputStream(entry).use { BundleConfig.parseFrom(it) }
+            }
+        val disabled =
+            config.optimizations.splitsConfig.splitDimensionList
+                .filter { it.negate }
+                .map { it.value }
+        check(
+            Split.LANGUAGE in disabled &&
+                Split.ABI !in disabled &&
+                Split.SCREEN_DENSITY !in disabled,
+        ) {
+            "Expected all languages together with ABI and density splits enabled. Disabled splits: $disabled"
+        }
+    }
+}
+
 androidComponents.onVariants { variant ->
     variant.outputs.forEach { it.versionCode.set(appVersionCode) }
+    if (variant.buildType == "play") {
+        val checkSplits = tasks.register<CheckPlayBundleSplits>("checkPlayBundleSplits")
+        variant.artifacts
+            .use(checkSplits)
+            .wiredWith(CheckPlayBundleSplits::bundle)
+            .toListenTo(SingleArtifact.BUNDLE)
+    }
     // The shared publishing builder consumes this unsigned APK filename.
     if (variant.buildType == "release") {
         variant.outputs.single().outputFileName.set("app-release.apk")
@@ -595,8 +633,7 @@ androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(generateOpenSourceLicenses) {
         it.outputDirectory
     }
-    val manifest =
-        variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST)
+    val manifest = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
     val applicationId = variant.applicationId
     val buildType = checkNotNull(variant.buildType)
     runtime.afterResolve {
