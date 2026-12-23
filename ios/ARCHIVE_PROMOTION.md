@@ -75,11 +75,11 @@ accepts those skips for no other reason. The title only selects the attempt: the
 classifier still examines the **whole group's diff**, not its branch name or
 last commit. Other merge groups never start the resolver or wait for it.
 
-A missing record selects the complete native path in the same run, where
-simulator tests can still reuse a matching test record. When the queue entry that
-introduced these inputs is still validating ahead of the group, the resolver
-waits for its publication instead of repeating its build and tests; the group
-cannot merge before that entry. A failed or undecided resolver starts nothing.
+The resolver checks readiness once. If the archive is missing, the group starts
+native validation immediately, even if an earlier queue entry is building the
+same inputs. Simulator tests can still reuse matching test evidence. Concurrent
+builders preserve the first published archive for those inputs. A failed or
+undecided resolver starts nothing.
 
 The classifier's conservative allowlist accepts release manifest versions, configured package changelogs,
 simple version files, package.json top-level versions, configured JSON extra-files
@@ -280,9 +280,9 @@ node --test ios/scripts/testflight.test.mjs
 
 Promotion tests invoke the real CLI with temporary Git repositories and files;
 only external R2/GitHub commands are replaced. They cover differing builder/main
-SHAs, release reuse of a prior archive and its tests, waiting for a queued
-builder, missing evidence/full tests, mixed groups, input
-invalidation, independent native-job provenance and input agreement, bounded
+SHAs, release reuse of a prior archive and its tests, immediate rebuilds when a
+concurrent builder has yet to publish, full tests on missing evidence, mixed
+groups, input invalidation, native-job provenance and input agreement, bounded
 queue ancestry, immutable readiness, checksums, missing objects, and safe
 extraction. Generated archive placeholders test the protocol, not native
 compilation, signing, or TestFlight availability.

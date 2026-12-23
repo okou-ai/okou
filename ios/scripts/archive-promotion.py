@@ -580,47 +580,8 @@ def resolve_tests(work):
     )
 
 
-def queued_producer():
-    """Oldest fetched ancestor that already carried these native inputs."""
-    target = inputs("HEAD", {})["testInputSha256"]
-    producer = None
-    for sha in command("git", "rev-list", "--first-parent", "HEAD").splitlines()[1:]:
-        if not same_native_sources(sha):
-            break
-        producer = sha
-    if producer and inputs(producer, {})["testInputSha256"] == target:
-        return producer
-    return None
-
-
-def validating(sha):
-    """Whether a main merge group for this commit can still publish."""
-    repository = os.environ["GITHUB_REPOSITORY"]
-    runs = json.loads(
-        command(
-            "gh",
-            "api",
-            f"repos/{repository}/actions/workflows/ios.yml/runs"
-            f"?head_sha={sha}&event=merge_group&per_page=100",
-        )
-    )["workflow_runs"]
-    return any(
-        run["head_sha"] == sha
-        and run["event"] == "merge_group"
-        and run["path"] == ".github/workflows/ios.yml"
-        and run["status"] != "completed"
-        for run in runs
-    )
-
-
-def resolve_release(work, wait_seconds):
-    """Select reuse only for release metadata with a verified archive and tests.
-
-    A queue entry ahead of this group may still be validating the same native
-    inputs. This group cannot merge before it, so wait for its publication
-    instead of repeating its build and tests. A missing record selects the
-    complete native path; corrupt or unverifiable records fail.
-    """
+def resolve_release(work):
+    """Reuse a verified archive only if it is already published at lookup time."""
     target = read_json(work / "inputs.json")
     reuse = False
     if os.environ["GITHUB_EVENT_NAME"] == "merge_group" and release_only(
@@ -629,24 +590,10 @@ def resolve_release(work, wait_seconds):
         store = Store()
         key = f"okou-ios/inputs/{target['archiveInputSha256']}/ready.json"
         probe = work / "ready-probe.json"
-        published = store.get(key, probe)
-        if not published:
-            producer = queued_producer()
-            deadline = time.monotonic() + wait_seconds
-            while (
-                not published
-                and producer
-                and time.monotonic() < deadline
-                and validating(producer)
-            ):
-                time.sleep(min(15, max(0, deadline - time.monotonic())))
-                published = store.get(key, probe)
-            # Readiness is written last and before its builder run completes.
-            published = published or store.get(key, probe)
-        if published:
+        if store.get(key, probe):
             existing = work / "release-reuse"
             existing.mkdir()
-            download_archive(existing, store, target, 0)
+            download_ready_archive(existing, store, target, read_json(probe))
             reuse = True
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         output.write(f"reuse={str(reuse).lower()}\n")
@@ -740,7 +687,10 @@ def download_archive(work, store, target, wait_seconds):
         if time.monotonic() >= deadline:
             raise ValueError("Exact-input archive is not ready; no rebuild fallback")
         time.sleep(min(10, max(0, deadline - time.monotonic())))
-    ready = read_json(ready_file)
+    return download_ready_archive(work, store, target, read_json(ready_file))
+
+
+def download_ready_archive(work, store, target, ready):
     if (
         ready["version"] != 1
         or ready["archiveInputSha256"] != target["archiveInputSha256"]
@@ -907,17 +857,11 @@ def main():
     release.add_argument("--base", required=True)
     release_pr = sub.add_parser("release-pr-tests")
     release_pr.add_argument("--base", required=True)
-    for operation, wait in (
-        ("resolve-tests", None),
-        ("resolve-release", 1500),
-        ("verify-mini", None),
-        ("publish", None),
-        ("consume", 600),
-    ):
-        part = sub.add_parser(operation)
-        part.add_argument("work", type=Path)
-        if wait is not None:
-            part.add_argument("--wait-seconds", type=int, default=wait)
+    for operation in ("resolve-tests", "resolve-release", "verify-mini", "publish"):
+        sub.add_parser(operation).add_argument("work", type=Path)
+    consumer = sub.add_parser("consume")
+    consumer.add_argument("work", type=Path)
+    consumer.add_argument("--wait-seconds", type=int, default=600)
     args = parser.parse_args()
     if args.operation == "toolchain":
         write_json(args.output, toolchain())
@@ -935,7 +879,7 @@ def main():
     elif args.operation == "resolve-tests":
         resolve_tests(args.work)
     elif args.operation == "resolve-release":
-        resolve_release(args.work, args.wait_seconds)
+        resolve_release(args.work)
     elif args.operation == "verify-mini":
         verify_mini(args.work)
     elif args.operation == "publish":

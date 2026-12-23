@@ -25,6 +25,8 @@ if operation == 'get-object':
         print('An error occurred (AccessDenied)', file=sys.stderr)
         sys.exit(1)
     if not path.is_file():
+        if path.name == 'ready.json' and 'PUBLISH_AFTER_MISS' in os.environ:
+            os.rename(os.environ['PUBLISH_AFTER_MISS'], path)
         print('An error occurred (NoSuchKey)', file=sys.stderr)
         sys.exit(1)
     shutil.copyfile(path, args[-1])
@@ -58,15 +60,6 @@ if '/actions/workflows/ios.yml/runs?' in route:
     print(json.dumps({'workflow_runs': [r['run'] for r in records.values()
         if r['run']['head_sha'] == query['head_sha'][0]
         and status in (None, r['run'].get('conclusion'))]}))
-    # A validating queue entry finishes, and may publish, after one observation.
-    finished = [r for r in records.values() if 'nextRun' in r]
-    for record in finished:
-        record['run'] = record.pop('nextRun')
-        if 'publishes' in record:
-            os.rename(record.pop('publishes'), os.environ['STORE'])
-    if finished:
-        with open(os.environ['GITHUB_RECORDS'], 'w') as output:
-            json.dump(records, output)
     sys.exit(0)
 run_id = route.split('/runs/')[1].split('/')[0]
 record = records[run_id]
@@ -406,7 +399,7 @@ class PromotionTest(unittest.TestCase):
         # Only the release version changed, so neither identity moves.
         self.assertEqual(old, self.capture())
         self.cli("resolve-tests", self.work)
-        self.cli("resolve-release", self.work, "--wait-seconds", 60)
+        self.cli("resolve-release", self.work)
         output = Path(self.env["GITHUB_OUTPUT"]).read_text()
         self.assertIn("run_tests=false", output)
         self.assertIn("reuse=true", output)
@@ -420,10 +413,9 @@ class PromotionTest(unittest.TestCase):
         self.assertEqual(mapping["iosVersion"], "1.0.1")
 
     def test_only_published_release_metadata_skips_native_validation(self):
-        # Nothing published yet: no queue entry is validating, so do not wait.
         self.release()
         self.capture()
-        self.cli("resolve-release", self.work, "--wait-seconds", 60)
+        self.cli("resolve-release", self.work)
         output = Path(self.env["GITHUB_OUTPUT"])
         self.assertEqual(output.read_text(), "reuse=false\n")
         # Published inputs still require native validation for a mixed group.
@@ -433,7 +425,7 @@ class PromotionTest(unittest.TestCase):
         self.commit()
         self.capture()
         output.unlink()
-        self.cli("resolve-release", self.work, "--wait-seconds", 60)
+        self.cli("resolve-release", self.work)
         self.assertEqual(output.read_text(), "reuse=false\n")
 
     def test_release_without_a_ready_archive_rebuilds_it_with_prior_tests(self):
@@ -443,7 +435,7 @@ class PromotionTest(unittest.TestCase):
         self.ready().unlink()
         self.release()
         self.capture()
-        self.cli("resolve-release", self.work, "--wait-seconds", 60)
+        self.cli("resolve-release", self.work)
         self.cli("resolve-tests", self.work)
         self.assertEqual(
             Path(self.env["GITHUB_OUTPUT"]).read_text(),
@@ -463,38 +455,24 @@ class PromotionTest(unittest.TestCase):
         self.assertEqual(mapping["testEvidence"]["runId"], 123)
         self.assertEqual(mapping["archiveVersion"], "1.0.1")
 
-    def test_release_metadata_waits_for_the_queue_entry_validating_its_inputs(self):
+    def test_release_rebuilds_on_miss_even_if_another_builder_publishes_next(self):
         self.cli("publish", self.work)
-        staged = self.root / "staged-store"
-        for publishes, decision in ((True, "reuse=true"), (False, "reuse=false")):
-            with self.subTest(publishes=publishes):
-                # The entry ahead is observed in progress, then finishes.
-                Path(self.env["STORE"]).rename(staged)
-                self.record()
-                queued = self.records["123"]
-                queued["nextRun"] = dict(queued["run"])
-                queued["run"] = queued["run"] | {
-                    "status": "in_progress",
-                    "conclusion": None,
-                }
-                if publishes:
-                    queued["publishes"] = str(staged)
-                else:
-                    queued["nextRun"]["conclusion"] = "failure"
-                self.save_records()
-                self.git("reset", "--hard", self.base)
-                self.release()
-                self.capture()
-                output = Path(self.env["GITHUB_OUTPUT"])
-                output.unlink(missing_ok=True)
-                self.cli("resolve-release", self.work, "--wait-seconds", 1)
-                self.assertEqual(output.read_text(), decision + "\n")
-                self.assertNotIn(
-                    "nextRun",
-                    json.loads(Path(self.env["GITHUB_RECORDS"]).read_text())["123"],
-                )
-                if not publishes:
-                    staged.rename(self.env["STORE"])
+        # The previous builder publishes just after the first readiness lookup.
+        pending = self.ready().rename(self.root / "pending-ready.json")
+        self.env["PUBLISH_AFTER_MISS"] = str(pending)
+        self.records["123"]["run"].update(status="in_progress", conclusion=None)
+        self.save_records()
+        self.release()
+        self.capture()
+
+        output = Path(self.env["GITHUB_OUTPUT"])
+        self.cli("resolve-release", self.work)
+        self.assertEqual(output.read_text(), "reuse=false\n")
+
+        # A subsequent resolution can use the newly published archive.
+        output.unlink()
+        self.cli("resolve-release", self.work)
+        self.assertEqual(output.read_text(), "reuse=true\n")
 
     def test_missing_test_evidence_runs_tests(self):
         self.release()
@@ -580,13 +558,7 @@ class PromotionTest(unittest.TestCase):
                 )
             else:
                 self.capture()
-                self.cli(
-                    "resolve-release",
-                    self.work,
-                    "--wait-seconds",
-                    0,
-                    error="Builder did not pass",
-                )
+                self.cli("resolve-release", self.work, error="Builder did not pass")
             job["conclusion"] = "skipped"
         receipt["conclusion"] = "failure"
         self.save_records()
@@ -1050,6 +1022,7 @@ class PromotionTest(unittest.TestCase):
         self.capture()
         self.env["DENY_STORE"] = "true"
         self.cli("resolve-tests", self.work, error="AccessDenied")
+        self.cli("resolve-release", self.work, error="AccessDenied")
 
     def test_checksum_and_missing_archive_fail_closed(self):
         self.cli("publish", self.work)
