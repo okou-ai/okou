@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.chat.ReplyPhase.*
-import ai.okou.android.testHistoryEvent
 import androidx.annotation.StringRes
 import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.test.runTest

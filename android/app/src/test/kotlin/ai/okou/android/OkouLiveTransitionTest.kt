@@ -6,7 +6,6 @@ import ai.okou.android.artifacts.*
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
-import ai.okou.android.chat.testMailDraftService
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.browser.R as BrowserR

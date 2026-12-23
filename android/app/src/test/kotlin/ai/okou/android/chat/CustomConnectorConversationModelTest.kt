@@ -8,8 +8,6 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.connectors.ConnectorProblem
 import ai.okou.android.connectors.CustomConnectorAuthorizationStep
-import ai.okou.android.releaseLatches
-import ai.okou.android.str
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit

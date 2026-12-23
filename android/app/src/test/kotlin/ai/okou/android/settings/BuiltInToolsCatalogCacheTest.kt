@@ -8,11 +8,7 @@ import ai.okou.android.api.HttpRejection
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.completeOnExit
-import ai.okou.android.releaseLatches
-import ai.okou.android.runStep
 import ai.okou.android.state.SettingsDestination as Dest
-import ai.okou.android.withFixtureScope
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
@@ -376,7 +372,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
                 val _ = m.state.first { it.options != null }
                 if (checkNotUnavailable) assertFalse(m.ui.catalogUnavailable)
                 catalogError = httpError(code)
-                step(trigger)
+                runStep(trigger)
                 assertEquals(expectedAuth, auth.ok)
                 assertNull(m.ui.options)
                 assertEquals(unavailable, m.ui.catalogUnavailable)

@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.chat.ConnectorCardPhase as Phase
-import ai.okou.android.completeOnExit
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice
 import ai.okou.android.connectors.PermissionDuration
 import kotlin.time.Clock

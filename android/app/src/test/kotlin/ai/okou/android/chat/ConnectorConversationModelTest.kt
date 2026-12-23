@@ -1,22 +1,17 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.ConnectorCardPhase as Phase
-import ai.okou.android.completeOnExit
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.connectors.PermissionDuration
-import ai.okou.android.releaseLatches
-import ai.okou.android.runStep
-import ai.okou.android.withTestMain
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.CountDownLatch
@@ -361,7 +356,8 @@ class ConnectorConversationModelTest {
             model.confirmPolicy("single", first)
             val saved = model.entries.awaitConnectorPhase("single", Phase.Applied)
             val expiry = checkNotNull(saved.permissions.single().grant?.expiresAt)
-            advanceAndRun(expiry - start + 1.seconds)
+            advanceTimeBy(expiry - start + 1.seconds)
+            runCurrent()
             val expired = checkNotNull(model.currentEntry("single"))
             assertEquals(Phase.Ready, expired.phase)
             assertEquals(setOf(calendarPermission), expired.permissionsNeedingChange)

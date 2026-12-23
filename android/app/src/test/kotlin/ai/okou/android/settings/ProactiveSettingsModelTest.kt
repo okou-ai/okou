@@ -4,7 +4,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.releaseLatches
 import ai.okou.android.settings.ProactiveSetting as Setting
 import ai.okou.android.settings.SettingsNotice as Notice
 import java.util.concurrent.CountDownLatch

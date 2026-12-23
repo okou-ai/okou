@@ -431,7 +431,7 @@ class ChatActionContinuationTest {
                 },
             )
         withCodexResetModel(blockingService) { model ->
-            activateReady(loading)
+            runStep { model.activate(loading) }
             readStarted.await()
             assertEquals(Phase.Reading, model.state.value[loading]?.phase)
             runStep { model.deactivate(loading) }
@@ -448,7 +448,7 @@ class ChatActionContinuationTest {
                 onReset = { _, _ -> throw httpError(503) },
             )
         withCodexResetModel(service) { model ->
-            activateReady(uncertain)
+            runStep { model.activate(uncertain) }
             val account = requireNotNull(model.state.value[uncertain]?.account)
             runStep { model.reset(uncertain, account) }
             assertEquals(Phase.RetryApply, model.state.value[uncertain]?.phase)

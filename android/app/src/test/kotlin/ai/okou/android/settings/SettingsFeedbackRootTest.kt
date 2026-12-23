@@ -1,15 +1,10 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
-import ai.okou.android.MainActivityFixture
-import ai.okou.android.assertExists
-import ai.okou.android.assertMissing
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.isAutoDefaultModel
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.setChatHistory
 import ai.okou.android.state.SettingsDestination
-import ai.okou.android.waitMainIdle
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Box

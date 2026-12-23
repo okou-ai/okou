@@ -8,8 +8,6 @@ import ai.okou.android.api.generated.CanonicalOptional.Present
 import ai.okou.android.api.generated.ProjectEventsEventsItemKind.*
 import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier as Tier
 import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort as Effort
-import ai.okou.android.runStep
-import ai.okou.android.testHistoryEvent
 import java.net.SocketTimeoutException
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred

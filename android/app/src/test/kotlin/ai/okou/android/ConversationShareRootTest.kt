@@ -235,12 +235,16 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         ConversationShareApiFixture(app.fixture)
         val prompt = RecoveryApiFixture.input(1)
         val card = recapEvent(2)
-        app.fixture.setChatHistory(prompt, card.archiveJson()) +
-            (3L..18L).map { RecoveryApiFixture.input(it) } +
-            listOf(
-                recapEvent(19, SHARE_ANSWER).archiveJson(),
-                completedEventWire(HISTORY_LAST_EVENT, 20),
-            )
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            buildList {
+                add(prompt)
+                add(card.archiveJson())
+                for (seq in 3L..18L) add(RecoveryApiFixture.input(seq))
+                add(recapEvent(19, SHARE_ANSWER).archiveJson())
+                add(completedEventWire(HISTORY_LAST_EVENT, 20))
+            },
+        )
         openConversation()
         tag("conversation").performScrollToKey(HistoryEvent.decode(prompt).id)
         val title = text("Morning digest").assertIsDisplayed()

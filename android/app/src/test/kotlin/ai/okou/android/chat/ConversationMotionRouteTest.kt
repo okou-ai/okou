@@ -8,9 +8,6 @@ import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.artifactProblem
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.bounds
-import ai.okou.android.setOkouContent
-import ai.okou.android.testHistoryEvent
 import android.content.Context
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Looper
