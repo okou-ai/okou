@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LiveTransitionVisibility
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouMotion
@@ -13,6 +14,7 @@ import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -209,12 +211,16 @@ private fun GalleryPager(
                     },
             )
             val scope = rememberCoroutineScope()
-            if (expanded) {
+            LiveTransitionVisibility(
+                transition = updateTransition(!expanded, label = "Gallery strip hidden"),
+                enterMillis = OkouMotion.Short3,
+                enterDelayMillis = 0,
+                exitMillis = OkouMotion.Short3,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp),
+                liveVisible = expanded,
+            ) {
                 val reducedMotion = rememberReducedMotion()
-                Surface(
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp),
-                    shape = MaterialTheme.shapes.medium,
-                ) {
+                Surface(shape = MaterialTheme.shapes.medium) {
                     GalleryStrip(items, current, artifacts, reducedMotion) { index ->
                         scope.launch {
                             if (reducedMotion) pager.scrollToPage(index)

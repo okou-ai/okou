@@ -125,8 +125,11 @@ Personal Instructions, and workflow editors.
   in the same group keep the frame and surrounding text in place.
 - **Gallery interaction.** A single item has no paging controls. For multiple
   items, swipe to change pages. The top-end filled button (`1/5`)
-  toggles a horizontal thumbnail strip over the
-  bottom of the image, initially hidden. Inset both controls by `8dp`.
+  toggles a horizontal thumbnail strip over the bottom of the image,
+  initially hidden. Inset both controls by `8dp`. Fade the strip in and out
+  in place over `150ms` each, with decelerating entry and accelerating exit.
+  On dismissal, release input and accessibility focus immediately. Reverse
+  from the current opacity if interrupted and skip fades under reduced motion.
   Announce the button as `Media thumbnails, 1 of 5` with its expanded or
   collapsed state. Tap a thumbnail to change pages. Keep the current
   thumbnail visible and announce its label and selection. Use `56dp` buttons
@@ -264,9 +267,9 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
 - Verify table column sizing, horizontal scroll, Copy table, inline image/video
   loading/unavailable states, and instant Play launch into the video viewer.
 - Verify mixed media stay grouped and nearby text stays in place as previews
-  arrive out of order, items stream in, the strip toggles and pages change.
-  Check the counter, selection, viewer order, return focus and individual
-  tiles with galleries disabled.
+  arrive out of order, items stream in and pages change. Check both strip
+  fades, rapid toggles, reduced motion, the counter, selection, viewer order,
+  return focus and individual tiles with galleries disabled.
 - Verify 12-line code truncation, Full Code expand/collapse and Back focus,
   Mermaid rendering/PNG export/error fallback, and `html-preview` lazy loading
   with immediate code fallback when disabled. Verify Copy reply preserves
