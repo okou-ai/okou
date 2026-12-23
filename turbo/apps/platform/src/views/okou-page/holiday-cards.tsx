@@ -13,37 +13,36 @@ import { TEMPLATE_CARD } from "./template-card.tsx";
 
 export function holidayAsset(file: string) {
   return platformStaticAssetUrl(
-    `views/okou-page/assets/christmas-studio-4a07ef8449fc/${file}`,
+    `views/okou-page/assets/christmas-studio-ac28cb8274e0/${file}`,
   );
 }
 
 // North Pole Post design IDs, in display order.
 const designs = [
-  [8, "The Holiday Issue", "圣诞杂志封面"],
-  [2, "A Little Snow", "飘雪水晶球"],
-  [3, "Bear Hugs", "小熊的拥抱"],
-  [21, "Kitten Post", "小猫来信"],
-  [11, "On the Tree", "树上的照片"],
-  [0, "The Tree Incident", "圣诞树疑案"],
-  [5, "Jingle Disco", "圣诞舞会"],
-  [4, "After Dark", "平安夜邀请函"],
-  [6, "The Bookshop", "冬日书店"],
-  [16, "Christmas Express", "北极列车票"],
-  [10, "Sleigh Bells", "雪橇铃声"],
-  [12, "Gingerbread Duo", "姜饼搭档"],
-  [19, "Elf of the Year", "年度小精灵"],
-  [14, "Stocking Stuffers", "圣诞袜"],
-  [15, "Reindeer Cam", "驯鹿合影"],
-  [17, "The Nutcracker", "胡桃夹子"],
-  [1, "Santa’s IOU", "圣诞兑换券"],
-  [9, "Santa’s Secret", "圣诞老人的秘密"],
-  [7, "Sweater Weather", "圣诞毛衣"],
+  [8, "The Holiday Issue"],
+  [2, "A Little Snow"],
+  [3, "Bear Hugs"],
+  [21, "Kitten Post"],
+  [11, "On the Tree"],
+  [0, "The Tree Incident"],
+  [5, "Jingle Disco"],
+  [4, "After Dark"],
+  [6, "The Bookshop"],
+  [16, "Christmas Express"],
+  [10, "Sleigh Bells"],
+  [12, "Gingerbread Duo"],
+  [19, "Elf of the Year"],
+  [14, "Stocking Stuffers"],
+  [15, "Reindeer Cam"],
+  [17, "The Nutcracker"],
+  [1, "Santa’s IOU"],
+  [9, "Santa’s Secret"],
+  [7, "Sweater Weather"],
 ] as const;
 
 export function HolidayCards() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const desktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
-  const chinese = i18n.language.startsWith("zh");
   const make = t(($) => {
     return $.chat.holidayTemplates.cards;
   });
@@ -51,8 +50,7 @@ export function HolidayCards() {
     <section aria-label={make} className="mt-3">
       <h3 className="mb-3 text-base font-medium">{make}</h3>
       <div className="grid grid-cols-3 gap-2 @md:gap-4">
-        {designs.map(([id, name, localized]) => {
-          const title = chinese ? localized : name;
+        {designs.map(([id, title]) => {
           return (
             <div key={id}>
               <Dialog>
@@ -95,9 +93,7 @@ export function HolidayCards() {
                   </DialogTitle>
                   <iframe
                     title={title}
-                    src={holidayAsset(
-                      `post/index.html?card=${String(id)}&lang=${chinese ? "zh" : "en"}`,
-                    )}
+                    src={holidayAsset(`post/index.html?card=${String(id)}`)}
                     sandbox="allow-scripts allow-same-origin allow-downloads"
                     referrerPolicy="no-referrer"
                     className="min-h-0 w-full flex-1 border-0"
