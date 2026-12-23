@@ -54,8 +54,8 @@ import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { countPublishedTo } from "./helpers/realtime-publications";
 
 const context = testContext();
-const previousDesktopVersion = "1.36.6";
-const supportedDesktopVersion = "1.37.0";
+const previousDesktopVersion = "1.49.0";
+const supportedDesktopVersion = "1.50.0";
 const previousNodeVersion = "1.33.0";
 const supportedNodeVersion = "1.33.3";
 const sessionHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -2146,7 +2146,28 @@ describe("Native Computer Use session authentication", () => {
     }
   });
 
-  it("keeps installed iOS and Desktop readers compatible while Web and Android receive the Node kind", async () => {
+  it("requires an already-open Desktop to upgrade before refreshing the directory", async () => {
+    desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
+    const request = setupRawAppRequest({
+      context,
+      routes: remoteDevicesRoutes,
+    });
+    const response = await request(remoteDevicesContract.list.path, {
+      headers: {
+        "X-Client-Type": "Desktop",
+        "X-Client-Version": previousDesktopVersion,
+      },
+    });
+    expect(response.status).toBe(426);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.body).toMatchObject({
+      error: { code: "DESKTOP_UPDATE_REQUIRED" },
+      minimumSupportedVersion: supportedDesktopVersion,
+    });
+  });
+
+  it("serves the Node kind to supported Desktop, Web and Android clients and preserves the installed iOS format", async () => {
+    desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
     const { owner, oauthHeaders } = standaloneOwner();
     const id = await registerShareableNode(oauthHeaders);
     signInDesktop(owner);
@@ -2179,26 +2200,27 @@ describe("Native Computer Use session authentication", () => {
         "X-Client-Version": androidCompatibility.minimumSupportedVersion,
       }),
     ).resolves.toStrictEqual(current);
-    for (const headers of [
-      installedIOS,
-      { "X-Client-Type": "Desktop", "X-Client-Version": "1.49.0" },
-    ]) {
-      await expect(list(headers)).resolves.toStrictEqual({
-        devices: [
-          {
-            ...current.devices[0],
-            connections: [
-              {
-                ...current.devices[0]?.connections[0],
-                kind: "desktop",
-                hostKind: "standalone",
-                sshDependencyIds: [],
-              },
-            ],
-          },
-        ],
-      });
-    }
+    await expect(
+      list({
+        "X-Client-Type": "Desktop",
+        "X-Client-Version": supportedDesktopVersion,
+      }),
+    ).resolves.toStrictEqual(current);
+    await expect(list(installedIOS)).resolves.toStrictEqual({
+      devices: [
+        {
+          ...current.devices[0],
+          connections: [
+            {
+              ...current.devices[0]?.connections[0],
+              kind: "desktop",
+              hostKind: "standalone",
+              sshDependencyIds: [],
+            },
+          ],
+        },
+      ],
+    });
   });
 
   async function approvalFor(deviceId: string) {
