@@ -7,7 +7,16 @@
     static let threadID = "75000000-0000-4000-8000-000000000000"
     private static let states = Mutex<[String: [String: String]]>([:])
 
-    static func retire(host: String) { _ = states.withLock { $0.removeValue(forKey: host) } }
+    private static let pictures = Mutex<[String: [String: Data]]>([:])
+
+    static func install(images: [String: Data], host: String) {
+      pictures.withLock { $0[host] = images }
+    }
+
+    static func retire(host: String) {
+      _ = states.withLock { $0.removeValue(forKey: host) }
+      _ = pictures.withLock { $0.removeValue(forKey: host) }
+    }
 
     override static func canInit(with request: URLRequest) -> Bool {
       request.url?.host()?.hasSuffix(".chat-cards.invalid") == true
@@ -20,6 +29,7 @@
         client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
         return
       }
+      if respondToPicture(url: url, host: host) { return }
       if url.path == "/artifacts/previewzip.zip" || url.path == "/download/previewzip.zip" {
         sendBinary(url: url, contentType: "application/zip", data: Self.sampleZipData())
         return
@@ -29,6 +39,32 @@
     }
 
     override func stopLoading() {}
+
+    private func respondToPicture(url: URL, host: String) -> Bool {
+      let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+      let link = query?.first { $0.name == "url" }?.value
+      let name = link.flatMap { URL(string: $0)?.lastPathComponent } ?? url.lastPathComponent
+      guard let data = Self.pictures.withLock({ $0[host]?[name] }) else { return false }
+      if url.path == "/api/artifacts/by-url" {
+        sendJSON(
+          url: url,
+          body: """
+            {"filename":"\(name)","contentType":"image/png","size":\(data.count),
+            "preview":{"kind":"image","imageUrl":null}}
+            """)
+      } else if url.path.hasPrefix("/api/artifact-references/") {
+        let address = "https://\(host)/download/\(name)"
+        sendJSON(
+          url: url,
+          body: """
+            {"url":"\(address)","downloadUrl":"\(address)","filename":"\(name)","contentType":"image/png",
+            "previewImageUrl":null,"expiresAt":null,"target":null}
+            """)
+      } else {
+        sendBinary(url: url, contentType: "image/png", data: data)
+      }
+      return true
+    }
 
     private func responseJSON(for url: URL, host: String) -> String {
       let parts = url.path.split(separator: "/").map(String.init)

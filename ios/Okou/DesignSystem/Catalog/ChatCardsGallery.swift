@@ -21,7 +21,8 @@
                   .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
                 MessageBodyView(
                   text: preview.cardsMessage, baseURL: preview.origin, markdown: preview.markdown,
-                  actionContext: MessageActionContext(threadID: preview.thread.id),
+                  actionContext: MessageActionContext(
+                    threadID: preview.thread.id, mediaGalleryEnabled: preview.mediaGallery),
                   connectorActions: preview.connectors, permissionActions: preview.permissions,
                   approvals: preview.approvals, artifacts: preview.artifacts, loadsActions: true
                 )
@@ -74,6 +75,7 @@
     let markdown: MessageMarkdownCache
     let tailMessages: [String]
     let cardsMessage: String
+    let mediaGallery = ProcessInfo.processInfo.arguments.contains("--media-gallery")
     private let remoteDevices: RemoteDeviceResources
     private let remoteLifetime = CCState.State(true)
     private let lifecycleTasks = LifecycleTasks()
@@ -124,12 +126,41 @@
       artifacts = MessageArtifactStore(
         service: commands.artifacts, webURL: origin, markdown: markdown, graph: graph,
         didFail: { _ in })
-      tailMessages = (1...3).map { index in
-        "Follow-up note \(index): Transcript content below the cards should stay anchored after closing a sheet."
+      if mediaGallery {
+        tailMessages = []
+        cardsMessage = Self.mediaMessage(host: host)
+      } else {
+        tailMessages = (1...3).map { index in
+          "Follow-up note \(index): Transcript content below the cards should stay anchored after closing a sheet."
+        }
+        cardsMessage = Self.previewLinks(base: origin.absoluteString).joined(separator: "\n\n")
       }
-      cardsMessage = Self.previewLinks(base: origin.absoluteString).joined(separator: "\n\n")
       permissions.activate(owner: UUID())
       approvals.activate()
+    }
+
+    /// Launch with --chat-cards --media-gallery to exercise both inline links and a single image
+    /// through the real Markdown parser, artifact reader and full-screen viewer, all offline.
+    private static func mediaMessage(host: String) -> String {
+      let assets = ["ForYouCover"] + (0..<8).map { "WorkspaceDefault-\($0)" } + ["ComputerSetup"]
+      var images: [String: Data] = [:]
+      let links = assets.enumerated().map { index, asset in
+        let name = "gallery00\(index).png"
+        images[name] = UIImage(named: asset)?.pngData()
+        return "[\(index + 1)](https://\(host)/artifacts/\(name))"
+      }
+      ChatCardsPreviewTransport.install(images: images, host: host)
+      return """
+        **Nine cover options**
+
+        Try the coastal train for a wide header, or pick a square design for your profile.
+
+        \(links.dropLast().joined(separator: " · "))
+
+        For the setup guide, I’d use this illustration.
+
+        !\(links[9])
+        """
     }
 
     private static func previewLinks(base: String) -> [String] {

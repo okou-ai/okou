@@ -14,10 +14,8 @@ extension MessageArtifactBody.Card {
   }
 }
 
-/// A result in the transcript. Pictures and videos are fixed tiles; a website, slides or a
-/// document is a card with its title over a cover; anything else is the card's header alone.
-/// The shape comes from the resource as written in the message, never from loaded metadata,
-/// so the row's height is known before anything loads.
+/// A result in the transcript. Galleries resize to match the selected preview. Legacy tiles,
+/// document covers and file headers keep the height determined from the original message.
 struct MessageArtifactCard: View {
   let resource: ChatArtifact
   let label: String
