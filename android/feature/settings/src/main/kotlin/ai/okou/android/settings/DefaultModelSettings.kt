@@ -145,7 +145,7 @@ class DefaultModelSettings(
     private var readJob: Job? = null
     private var readSource = ReadSource.Scheduled
     private var refreshPending = false
-    private var preferencePending = false
+    private var pendingPreference: Any? = null
     private var confirmedSaves = 0L
     private var presented = false
     private var foreground = false
@@ -272,7 +272,7 @@ class DefaultModelSettings(
 
     fun invalidateRealtime(preferenceChanged: Boolean = false) {
         // A combined notice may arrive while another settings page hides the default.
-        if (preferenceChanged) preferencePending = true
+        if (preferenceChanged) pendingPreference = Any()
         if (!foreground || !authorized()) return
         when {
             controlsVisible || conversationVisible || (presented && destination == null) ->
@@ -283,7 +283,7 @@ class DefaultModelSettings(
     }
 
     internal fun invalidatePreference() {
-        preferencePending = true
+        pendingPreference = Any()
         if (controlsVisible || conversationVisible) synchronizeReads()
     }
 
@@ -304,7 +304,7 @@ class DefaultModelSettings(
                 destination == SettingsDestination.ModelAccounts -> null
                 refreshPage ||
                     (page &&
-                        (preferencePending ||
+                        (pendingPreference != null ||
                             current.options == null && !current.catalogUnavailable)) ->
                     ReadSource.Page
                 periodicEnabled -> ReadSource.Scheduled
@@ -348,7 +348,7 @@ class DefaultModelSettings(
             readModels()
             currentCoroutineContext().ensureActive()
             if (readSource == ReadSource.AccountChange) refreshPending = false
-            if (preferencePending && (controlsVisible || conversationVisible)) continue
+            if (pendingPreference != null && (controlsVisible || conversationVisible)) continue
             if (!periodicEnabled) return
             readSource = ReadSource.Scheduled
             delay(ContentReadFreshnessMillis)
@@ -367,11 +367,12 @@ class DefaultModelSettings(
     }
 
     private suspend fun readModels() {
+        var requestedPreference: Any? = null
         val failure =
             retryBoundedRead(canRead = authorized) {
                 if (readSource == ReadSource.Scheduled) state.first { it.save == null }
                 val savesAtStart = confirmedSaves
-                preferencePending = false
+                requestedPreference = pendingPreference
                 try {
                     val response = service.userModels()
                     // Let the network start alongside cache restore, but only publish after it.
@@ -401,6 +402,8 @@ class DefaultModelSettings(
                 }
             }
         currentCoroutineContext().ensureActive()
+        // Navigating away can cancel the read. Only settle notices covered by the last attempt.
+        if (pendingPreference === requestedPreference) pendingPreference = null
         if (failure == null) return
         val current = mutable.value
         mutable.value =
@@ -554,7 +557,7 @@ class DefaultModelSettings(
         if (evictRecord) {
             restore.cancel()
             refreshPending = false
-            preferencePending = false
+            pendingPreference = null
             saving?.cancel()
             store.clear(identity)
         }

@@ -746,6 +746,45 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
     }
 
     @Test
+    fun returningToChatResumesAPreferenceReadCancelledByCreditBalance() =
+        withSettingsSession { api ->
+            val fixture = DefaultModelApiFixture(api)
+            val initial = api.service.userModels()
+            fixture.selectAutoElsewhere()
+            val updated = api.service.userModels()
+            var reads = 0
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun userModels(): UserModelCatalog =
+                        when (++reads) {
+                            1 -> initial
+                            2 -> awaitCancellation()
+                            else -> updated
+                        }
+                }
+            val notices = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val defaults =
+                settings(api, service = service, realtimeInvalidations = notices).defaultModel
+            defaults.foreground(true)
+            defaults.showSettings(null)
+            defaults.showConversation(true)
+            assertEquals("gpt-test", defaults.state.first { it.options != null }.selectedModel)
+            notices.emit(WorkspaceSettingsRealtimeInvalidation(defaultModel = true))
+            runCurrent()
+            assertEquals(2, reads)
+
+            defaults.showConversation(false)
+            defaults.showSettings(Dest.CreditBalance)
+            runCurrent()
+            assertEquals(2, reads)
+            defaults.showSettings(null)
+            defaults.showConversation(true)
+            runCurrent()
+            assertEquals("auto", defaults.state.value.selectedModel)
+            assertEquals(3, reads)
+        }
+
+    @Test
     fun activateAndResetCancelInFlightAccountsReadWithoutConcurrentRereadOnImmediateDispatcher() =
         withSettingsApi(
             immediateMain = true,
