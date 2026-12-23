@@ -170,8 +170,7 @@ function createMyOkouSignals(
 
 export const myOkouSignals$ = computed(async (get) => {
   const sessionKey = get(authenticatedSessionKey$);
-  // Clerk mutates organization in place; authenticatedIdentity$ can retain its
-  // earlier snapshot. Re-read the live owners when the stable session key moves.
+  // Read the live workspace, member and session together when the key changes.
   const clerk = await get(clerk$);
   const orgId = clerk.organization?.id;
   const userId = clerk.user?.id;
