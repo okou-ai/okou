@@ -235,11 +235,13 @@ test.each(errors)(
     await pending.promise;
     const retry = await findFastControl("button", "Try again", card);
     expect(retry).toBeDisabled();
+    expect(within(card).queryByRole("combobox")).toBeNull();
     expect(sent).toStrictEqual([]);
     release.resolve();
     await waitFor(() => {
       return expect(retry).toBeEnabled();
     });
+    await expect(within(card).findByRole("combobox")).resolves.toBeEnabled();
     click(retry);
     await expect(screen.findByText("continue")).resolves.toBeVisible();
     expect(sent).toStrictEqual([

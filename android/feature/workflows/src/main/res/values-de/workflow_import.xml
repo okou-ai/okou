@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_import">Skills importieren</string>
+    <string name="workflow_copy_prompt">Anleitung kopieren</string>
+    <string name="workflow_copy_again">Erneut kopieren</string>
+    <string name="workflow_import_help">Füge die kopierte Anleitung auf deinem Computer in das gewählte Tool ein. Sie enthält temporäre Zugangsdaten. Verwende sie nur in deiner eigenen Sitzung.</string>
+    <string name="workflow_waiting">Anleitung kopiert. Warte auf Skills…</string>
+    <string name="workflow_session_expired">Sitzung abgelaufen. Kopiere eine neue Anleitung.</string>
+    <string name="workflow_imported">Als private Workflows importiert</string>
+    <string name="workflow_copy_failed">Anweisungen konnten nicht kopiert werden. Versuche es erneut.</string>
+    <string name="workflow_import_results_failed">Importierte Skills konnten nicht aktualisiert werden.</string>
+</resources>
