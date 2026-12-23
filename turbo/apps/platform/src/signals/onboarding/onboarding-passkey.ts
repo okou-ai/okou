@@ -8,7 +8,6 @@ import {
   isWebAuthnSupported,
 } from "@clerk/shared/webauthn";
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command, computed, state } from "ccstate";
 import { delay } from "signal-timers";
 import { i18n } from "../../i18n/index.ts";
@@ -21,7 +20,6 @@ import {
   ensureClerkUiLoaded$,
 } from "../auth.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { onboardingStatus$ } from "../okou-page/onboarding.ts";
 import { pageVersion$ } from "../page-signal.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
@@ -54,10 +52,6 @@ export const onboardingPasskeyEligible$ = computed(async (get) => {
   }
   const status = await get(onboardingStatus$);
   if (!status.needsOnboarding || !status.hasOrg || status.isAdmin) {
-    return false;
-  }
-  const switches = await get(featureSwitches$);
-  if (!switches[FeatureSwitchKey.OnboardingPasskey]) {
     return false;
   }
   const clerk = await get(clerk$);

@@ -1,6 +1,5 @@
 import { ClerkWebAuthnError } from "@clerk/shared/error";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -23,7 +22,6 @@ async function finishCapabilities({
   existing = false,
   supported = true,
   webAuthn = true,
-  rollout = true,
   createPasskey = () => {
     return Promise.resolve({ id: "new-key" });
   },
@@ -57,7 +55,6 @@ async function finishCapabilities({
   await setupPage({
     context,
     path: "/onboarding/capabilities",
-    featureSwitches: { [FeatureSwitchKey.OnboardingPasskey]: rollout },
     auth: {
       user: {
         id: "new-member",
@@ -80,7 +77,6 @@ test.each([
   ["the member already has a passkey", { existing: true }],
   ["the device has no platform authenticator", { supported: false }],
   ["the user is an administrator", { admin: true }],
-  ["the rollout is disabled", { rollout: false }],
 ] as const)(
   "goes directly to the first task when %s",
   async (_name, options) => {
@@ -189,7 +185,6 @@ test("an onboarded member cannot reopen the setup step by visiting capabilities"
   await setupPage({
     context,
     path: "/onboarding/capabilities",
-    featureSwitches: { [FeatureSwitchKey.OnboardingPasskey]: true },
   });
   await screen.findByRole("textbox", { name: "Message" });
   expect(location.pathname).toBe("/");
