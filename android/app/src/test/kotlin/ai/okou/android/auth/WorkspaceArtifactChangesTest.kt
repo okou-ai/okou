@@ -8,6 +8,7 @@ import ai.okou.android.ConversationShareApiFixture
 import ai.okou.android.SHARE_ANSWER_ID
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.TestRealtimeService
+import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatReadPhase
@@ -39,6 +40,40 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
     private val targeted = ChatChanges(artifactThreads = setOf(CHAT_PERSONAL))
     private val sources = mutableListOf<TestRealtimeService>()
     private val jobs = mutableListOf<Job>()
+
+    @Test
+    fun workspaceDirectoryFollowsAnyChatAndReconnectOnlyInItsOwnWorkspace() =
+        workspaceTest { session, _, fixture, _ ->
+            val files = ArtifactQuery(ArtifactFilter.Files, keyword = "summary")
+            suspend fun openDirectory(ready: ReadyWorkspace) = ready.run {
+                startRealtime(ready)
+                artifacts.setActive(true, files)
+                artifacts.observeCatalog(files).also { it.first { state -> state.page != null } }
+            }
+
+            val directory = openDirectory(session.readyWorkspace())
+            assertEquals(fixture.summary.id, directory.value.page?.items?.single()?.id)
+            val source = sources.single()
+            fixture.removedCatalogIds = setOf(fixture.summary.id)
+            source.invalidate(ChatChanges(list = true, messageThreads = setOf(CHAT_PERSONAL)))
+            runCurrent()
+            assertNull(directory.value.reading)
+            source.invalidate(ChatChanges(artifactThreads = setOf(CHAT_IN_PROJECT)))
+            directory.first { it.page?.items?.isEmpty() == true }
+
+            session.chooseWorkspace("org-b", session.uiState.value.generation)
+            runCurrent()
+            val next = openDirectory(session.readyWorkspace())
+            assertTrue(checkNotNull(next.value.page).items.isEmpty())
+            fixture.removedCatalogIds = emptySet()
+            source.invalidate(targeted)
+            runCurrent()
+            assertNull(next.value.reading)
+            sources.last().invalidate()
+            next.first { it.page?.items?.singleOrNull()?.id == fixture.summary.id }
+            assertEquals(List(4) { "file" to "summary" }, fixture.catalogQueries)
+            assertTrue(fixture.catalogScopes.all { it.first == null })
+        }
 
     @Test
     fun catalogFollowsItsThreadAndOnlyTheCurrentWorkspace() =
@@ -149,12 +184,17 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             )
         }
 
-    private suspend fun TestScope.openCatalog(ready: ReadyWorkspace) = ready.run {
+    private fun TestScope.startRealtime(ready: ReadyWorkspace) = ready.run {
         jobs += chats.viewModelScope.coroutineContext.job
         jobs += chatArtifacts.viewModelScope.coroutineContext.job
+        jobs += artifacts.viewModelScope.coroutineContext.job
         chats.activityForegroundChanged(true)
         chats.updates.foreground(true)
         runCurrent()
+    }
+
+    private suspend fun TestScope.openCatalog(ready: ReadyWorkspace) = ready.run {
+        startRealtime(ready)
         val list = chats.uiState.first { it.listPhase == ChatReadPhase.Ready }
         chats.history.open(list.threads.single { it.id == CHAT_PERSONAL })
         chats.history.uiState.first { it.phase == HistoryPhase.Ready }
