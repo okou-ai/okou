@@ -96,7 +96,10 @@ class CaptureScenario {
                         )
                     text(R.string.chat_new_message).click()
                     if (draft.isNotEmpty()) {
-                        nav.await(editText(true)) { it.text?.contains(draft.trim()) == true }
+                        // The editor uses word joiners to keep short CJK reference names together.
+                        nav.await(editText(true)) {
+                            it.text?.replace("\u2060", "")?.contains(draft.trim()) == true
+                        }
                     }
                     editor(enabled = true).click()
                     awaitIme(scenario, true)
