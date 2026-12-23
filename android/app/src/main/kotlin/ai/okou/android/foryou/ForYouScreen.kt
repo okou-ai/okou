@@ -258,6 +258,7 @@ internal fun ForYouScreen(
     cardPositions: RecentPageState,
     editorState: RecentPageState,
     wide: Boolean,
+    compactEditor: Boolean,
     scene: ForYouScene,
     isCurrentDestination: () -> Boolean,
     hasDirectionInput: (String) -> Boolean,
@@ -498,6 +499,7 @@ internal fun ForYouScreen(
                                 direction != null,
                                 inset,
                                 Modifier.heightIn(max = editorHeight),
+                                compact = compactEditor,
                             ) { modifier ->
                                 directionEditor(
                                     written,
@@ -1302,6 +1304,7 @@ private fun ForYouDirectionEditor(
     open: Boolean,
     inset: Dp,
     modifier: Modifier,
+    compact: Boolean,
     editor: @Composable (Modifier) -> Unit,
 ) {
     val files =
