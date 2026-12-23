@@ -32,7 +32,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -360,8 +359,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val pixels = node.captureToImage().toPixelMap()
         val scheme = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val bubble = scheme.surfaceContainerHigh
-        val fill = scheme.primary.copy(alpha = .12f).compositeOver(scheme.surfaceContainer)
-        assertColorClose(pixels[sample.x.toInt(), sample.y.toInt()], fill, .01f)
+        assertColorClose(pixels[sample.x.toInt(), sample.y.toInt()], scheme.primaryContainer, .01f)
         val bottom = layout.getLineBottom(line).toInt() - 1
         assertColorClose(pixels[sample.x.toInt(), bottom], bubble, .01f)
         val prose = layout.getBoundingBox(text.indexOf(" text")).center
@@ -369,7 +367,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun findKeepsTheReferenceTintWhenTheWorkspacePaletteChanges() {
+    fun findKeepsTheReferenceColorsWhenTheWorkspacePaletteChanges() {
         val message = entry(textPart("See "), artifactPart("Weekly"))
         val highlight =
             ConversationFindHighlight(
@@ -386,12 +384,11 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         for (choice in listOf(OkouColorPalette.DEEP_LAGOON, OkouColorPalette.BERRY_BLUSH)) {
             compose.runOnIdle { palette.value = choice }
             val colors = resolvePalette(choice, dark = true)
-            val fill = colors.primary.copy(alpha = .12f).compositeOver(colors.surfaceContainer)
             val pixels = label.captureToImage().toPixelMap()
             assertTrue(pixels.containsColor(colors.secondaryContainer))
-            assertTrue(pixels.containsColor(fill, tolerance = .01f))
+            assertTrue(pixels.containsColor(colors.primaryContainer, tolerance = .01f))
             assertEquals(
-                colors.onSurface,
+                colors.onPrimaryContainer,
                 label.textLayoutResult().layoutInput.text.spanStyles.single().item.color,
             )
         }

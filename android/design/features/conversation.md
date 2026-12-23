@@ -114,7 +114,7 @@ creates no transcript notice.
   selected browser profile names), `Artifact` (`description`), `Template`
   (`slideshow`), workspace `File` (`description`) or `Folder` (`folder_open`)
   with the full path, and `Skill` (`extension`) with its slash name.
-  Match the editor’s tinted background, accented symbol and body text color.
+  Match the editor’s `PrimaryContainer` fill and `OnPrimaryContainer` symbol and text.
   Leave line spacing and adjacent prose clear when a long label wraps. Keep
   the editor’s normal line breaking so a short label can move with its symbol.
   Keep references read-only and visible on their own. Keep originating turns

@@ -27,8 +27,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
@@ -125,19 +123,17 @@ internal fun referenceMarks(kinds: List<ReferenceKind>): Map<ReferenceKind, Refe
 internal val ColorScheme.referenceStyle: SpanStyle
     // The icon and divider already reserve their own spacing. Extra tracking on every
     // spacer can push a closing punctuation mark onto a line of its own at 200% scale.
-    get() = SpanStyle(color = onSurface, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
-
-// Use the same base under the tint even when Find changes the surrounding surface.
-private val ColorScheme.referenceFill: Color
-    get() = primary.copy(alpha = .12f).compositeOver(surfaceContainer)
+    get() =
+        SpanStyle(color = onPrimaryContainer, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
 
 @Composable
 internal fun WithReferenceSelectionColors(hasReferences: Boolean, content: @Composable () -> Unit) {
     val native = LocalTextSelectionColors.current
-    // In dark mode the default selection over the tint makes the background too light.
+    // The default selection over PrimaryContainer drops text contrast below 4.5:1.
     val selection =
-        if (hasReferences && LocalOkouDarkMode.current) {
-            TextSelectionColors(native.handleColor, native.backgroundColor.copy(alpha = .28f))
+        if (hasReferences) {
+            val alpha = if (LocalOkouDarkMode.current) .20f else .30f
+            TextSelectionColors(native.handleColor, native.backgroundColor.copy(alpha = alpha))
         } else native
     CompositionLocalProvider(LocalTextSelectionColors provides selection, content = content)
 }
@@ -190,9 +186,7 @@ internal fun Modifier.referenceDecoration(
         val fillHeight = em * (21f / 16f)
         val corner = CornerRadius(4.dp.toPx())
         val tint = ColorFilter.tint(colors.onPrimaryContainer)
-        val fill = colors.referenceFill
-        val border = colors.primary.copy(alpha = .16f)
-        val hairline = Stroke()
+        val fill = colors.primaryContainer
         val separator = colors.primary.copy(alpha = .32f)
         val decorations =
             input.text.spanStyles.mapNotNull { span ->
@@ -225,7 +219,6 @@ internal fun Modifier.referenceDecoration(
                     for (item in decorations) {
                         for (line in item.lines) {
                             drawRoundRect(fill, line.topLeft, line.size, corner)
-                            drawRoundRect(border, line.topLeft, line.size, corner, style = hairline)
                         }
                         translate(
                             item.iconCenter.x - iconSize / 2,
