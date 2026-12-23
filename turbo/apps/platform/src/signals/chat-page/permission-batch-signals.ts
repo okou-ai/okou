@@ -272,30 +272,30 @@ export function createPermissionBatchSignals(
   const resources = createBatchResources(descriptor);
   const local = createBatchState(descriptor);
   const save$ = createBatchSaveCommand(descriptor, resources, local);
-  const dialog$ = state<symbol | null>(null);
-  const setDialogOpen$ = command(({ set }, open: boolean) => {
-    set(dialog$, open ? Symbol() : null);
+  // Repeated links share the action, but each trigger owns its own dialog.
+  // Only the session that submitted a save may close on its completion.
+  const dialogSession$ = state<symbol | null>(null);
+  const onDialogOpenChange$ = command(({ set }, open: boolean) => {
+    set(dialogSession$, open ? Symbol() : null);
   });
   const confirm$ = command(
     async (
       { get, set },
       metadata: readonly PlatformConnectorPermissionMetadata[],
+      closeDialog: (() => void) | undefined,
       signal: AbortSignal,
     ) => {
-      const dialog = get(dialog$);
+      const session = get(dialogSession$);
       const allowed = await set(save$, metadata, signal);
       signal.throwIfAborted();
-      if (allowed && dialog && get(dialog$) === dialog) {
-        set(setDialogOpen$, false);
+      if (allowed && session && get(dialogSession$) === session) {
+        closeDialog?.();
       }
       return allowed;
     },
   );
   return {
-    dialogOpen$: computed((get) => {
-      return get(dialog$) !== null;
-    }),
-    setDialogOpen$,
+    onDialogOpenChange$,
     ...descriptor,
     descriptor,
     ...resources,

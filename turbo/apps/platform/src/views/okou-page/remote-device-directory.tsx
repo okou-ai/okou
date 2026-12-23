@@ -974,7 +974,7 @@ function RemoteDeviceDetails({
               })}
             </span>
           ) : (
-            <InlineDeviceNameForm key={device.displayName} device={device} />
+            <InlineDeviceNameForm device={device} />
           )}
           <div className="grid gap-1.5">
             <span className="text-sm font-medium text-foreground">
