@@ -326,12 +326,14 @@ export function OnboardingExperiencePage() {
       <OnboardingStepLayout
         currentStep={flow.currentStep}
         totalSteps={flow.totalSteps}
-        showProgress={flow.showProgress}
+        showProgress={!flow.developer}
         title={t(($) => {
           return $.onboarding.sourcesFirst.experience.title;
         })}
         description={t(($) => {
-          return $.onboarding.sourcesFirst.experience.copy;
+          return flow.developer
+            ? $.onboarding.sourcesFirst.experience.developerCopy
+            : $.onboarding.sourcesFirst.experience.copy;
         })}
         mobileTitle={t(($) => {
           return $.onboarding.sourcesFirst.mobile.experienceTitle;
@@ -347,12 +349,16 @@ export function OnboardingExperiencePage() {
         // The connect is its own action: answering the question is what this
         // step asks for, so the way on never waits on the plan.
         onPrimary={flow.goNext}
-        primaryDisabled={experienced === null}
+        primaryDisabled={
+          flow.developer ? provider === null : experienced === null
+        }
         onBack={flow.goBack}
       >
         <div className="flex flex-col gap-6 max-sm:gap-3">
           <RadioGroup
-            value={experienced === false ? "no" : (provider ?? "")}
+            value={
+              !flow.developer && experienced === false ? "no" : (provider ?? "")
+            }
             onValueChange={(value) => {
               answerExperience(
                 value === "no"
@@ -363,25 +369,30 @@ export function OnboardingExperiencePage() {
                     },
               );
             }}
-            className="grid gap-3 sm:grid-cols-3 sm:gap-4"
+            className={cn(
+              "grid gap-3 sm:gap-4",
+              flow.developer ? "sm:grid-cols-2" : "sm:grid-cols-3",
+            )}
           >
-            <OnboardingPosterCard
-              value="no"
-              selected={experienced === false}
-              mark={<OnboardingIllustration />}
-              title={t(($) => {
-                return $.onboarding.sourcesFirst.experience.no;
-              })}
-              description={t(($) => {
-                return $.onboarding.sourcesFirst.experience.noCopy;
-              })}
-              mobileTitle={t(($) => {
-                return $.onboarding.sourcesFirst.mobile.newTitle;
-              })}
-              mobileDescription={t(($) => {
-                return $.onboarding.sourcesFirst.mobile.newCopy;
-              })}
-            />
+            {flow.developer ? null : (
+              <OnboardingPosterCard
+                value="no"
+                selected={experienced === false}
+                mark={<OnboardingIllustration />}
+                title={t(($) => {
+                  return $.onboarding.sourcesFirst.experience.no;
+                })}
+                description={t(($) => {
+                  return $.onboarding.sourcesFirst.experience.noCopy;
+                })}
+                mobileTitle={t(($) => {
+                  return $.onboarding.sourcesFirst.mobile.newTitle;
+                })}
+                mobileDescription={t(($) => {
+                  return $.onboarding.sourcesFirst.mobile.newCopy;
+                })}
+              />
+            )}
             <SubscriptionPlanCard
               provider="codex"
               selected={experienced === true && provider === "codex"}

@@ -4485,6 +4485,7 @@
       },
       "experience": {
         "copy": "Okou로 바로 시작하거나 기존 Codex 또는 Claude Code 요금제를 연결하세요.",
+        "developerCopy": "사용하는 도구를 선택하세요. 다음 단계에서 스킬을 가져올 수 있어요.",
         "no": "Okou로 시작하기",
         "noCopy": "첫 작업을 Okou의 도움으로 시작하세요.",
         "title": "Okou를 어떻게 시작하고 싶으신가요?",

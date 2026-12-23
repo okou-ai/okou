@@ -4510,6 +4510,7 @@
       },
       "experience": {
         "copy": "Starte direkt mit Okou oder verbinde dein bestehendes Codex- oder Claude-Code-Abo.",
+        "developerCopy": "Wähle das Tool, das du nutzt. Im nächsten Schritt kannst du deine Skills importieren.",
         "no": "Mit Okou starten",
         "noCopy": "Hol dir Hilfe bei deiner ersten Aufgabe.",
         "title": "Wie möchtest du mit Okou starten?",

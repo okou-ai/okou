@@ -4485,6 +4485,7 @@
       },
       "experience": {
         "copy": "Langsung mulai dengan Okou, atau hubungkan paket Codex atau Claude Code yang sudah Anda miliki.",
+        "developerCopy": "Pilih alat yang Anda gunakan. Anda bisa mengimpor keterampilan di langkah berikutnya.",
         "no": "Mulai dengan Okou",
         "noCopy": "Dapatkan bantuan untuk tugas pertama Anda.",
         "title": "Bagaimana Anda ingin memulai dengan Okou?",

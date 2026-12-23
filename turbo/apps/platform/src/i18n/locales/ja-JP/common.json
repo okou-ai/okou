@@ -4485,6 +4485,7 @@
       },
       "experience": {
         "copy": "Okou ですぐに始めるか、お持ちの Codex または Claude Code のプランを接続できます。",
+        "developerCopy": "お使いのツールを選択してください。次のステップでスキルをインポートできます。",
         "no": "Okou で始める",
         "noCopy": "最初のタスクを Okou がお手伝いします。",
         "title": "Okou をどう使い始めますか？",

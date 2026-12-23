@@ -19,7 +19,7 @@ interface SourcesFirstFlowState {
   /** 1-based index for the progress bar. */
   readonly currentStep: number;
   readonly totalSteps: number;
-  readonly showProgress: boolean;
+  readonly developer: boolean;
   readonly goBack: (() => void) | undefined;
   /** Moves to the next step; the last step's action is its own. */
   readonly goNext: () => void;
@@ -55,7 +55,7 @@ export function useSourcesFirstFlow(
     const next = steps[index + 1];
     if (next) {
       goTo(next);
-    } else if (step === "experience" || step === "skills") {
+    } else if (developer && step === "skills") {
       // Finish through the existing completion and retry page, without a task.
       navigate(ROUTES.onboarding, {
         searchParams: new URLSearchParams({
@@ -71,7 +71,7 @@ export function useSourcesFirstFlow(
     draft,
     currentStep: index + 1,
     totalSteps: steps.length,
-    showProgress: !developer,
+    developer,
     goBack: previous
       ? () => {
           captureBack(step);

@@ -49,6 +49,7 @@ import {
   saveSourcesFirstStep$,
   setSourcesFirstFlow$,
   SOURCES_FIRST_STEP_ROUTES,
+  sourcesFirstDraft$,
   sourcesFirstSteps$,
   type SourcesFirstStep,
 } from "./onboarding-sources-first-state.ts";
@@ -117,18 +118,22 @@ function createSourcesFirstPageSetup(
       (await get(featureSwitches$))[FeatureSwitchKey.DeveloperOnboarding];
     signal.throwIfAborted();
     set(setSourcesFirstFlow$, { isOwner: status.isAdmin, developer });
-    const steps = get(sourcesFirstSteps$);
+    // The developer plan always includes import, but it needs a selected tool
+    // before either a saved draft or a direct link can open that screen.
+    const steps = new Set(get(sourcesFirstSteps$));
+    if (get(sourcesFirstDraft$).provider === null) {
+      steps.delete("skills");
+    }
     if (
       config.step === "industry" &&
       resumeStep !== null &&
       resumeStep !== "industry" &&
-      steps.includes(resumeStep)
+      steps.has(resumeStep)
     ) {
       set(redirectTo$, SOURCES_FIRST_STEP_ROUTES[resumeStep]);
       return;
     }
-    if (!steps.includes(config.step)) {
-      // Developer links start with plan selection. Skills require a provider.
+    if (!steps.has(config.step)) {
       set(redirectTo$, ROUTES.onboardingExperience);
       return;
     }

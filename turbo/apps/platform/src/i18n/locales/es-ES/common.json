@@ -4560,6 +4560,7 @@
       },
       "experience": {
         "copy": "Empieza directamente con Okou o conecta un plan de Codex o Claude Code que ya tengas.",
+        "developerCopy": "Elige la herramienta que usas. En el siguiente paso podrás importar tus habilidades.",
         "no": "Empezar con Okou",
         "noCopy": "Recibe ayuda con tu primera tarea.",
         "title": "¿Cómo quieres empezar con Okou?",

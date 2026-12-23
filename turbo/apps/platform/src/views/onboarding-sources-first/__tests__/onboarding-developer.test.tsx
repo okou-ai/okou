@@ -20,13 +20,13 @@ function newcomer() {
   });
 }
 
-test("developer onboarding opens Home after choosing Okou, even with an unfinished standard draft", async () => {
+test("developer onboarding requires a provider even with a saved beginner choice", async () => {
   newcomer();
   mockOnboardingDraft(context, {
     step: "slack",
     answers: {
       industry: null,
-      experienced: null,
+      experienced: false,
       provider: null,
       startingPromptDraft: "",
       startingPromptKey: "",
@@ -36,13 +36,35 @@ test("developer onboarding opens Home after choosing Okou, even with an unfinish
     },
   });
   await setupPage({ context, path });
-  click(await screen.findByText("Start with Okou"));
+  await screen.findByRole("radio", { name: /Codex/ });
+  expect(screen.getAllByRole("radio")).toHaveLength(2);
+  expect(screen.getByRole("radio", { name: /Claude Code/ })).not.toBeChecked();
+  expect(screen.queryByText(/Start with Okou/)).not.toBeInTheDocument();
+  await expect(findAction("button", "Continue")).resolves.toBeDisabled();
   expect(screen.queryAllByRole("progressbar", { hidden: true })).toHaveLength(
     0,
   );
+  click(screen.getByRole("radio", { name: /Codex/ }));
   click(await findAction("button", "Continue"));
+  await screen.findByLabelText("Skill import prompt");
+  click(await findAction("button", "Not now"));
   await screen.findByRole("textbox", { name: "Message" });
   expect(location.pathname + location.search).toBe("/");
+});
+
+test("a mobile developer skills link without a provider returns to the two tools", async () => {
+  newcomer();
+  context.mocks.browser.matchMedia((q) => {
+    return q === "(width < 640px)";
+  });
+  await setupPage({ context, path: "/onboarding/skills?flow=developer" });
+  await screen.findByRole("radio", { name: /Use my Codex plan/ });
+  expect(
+    screen.getByRole("radio", { name: /Use my Claude Code plan/ }),
+  ).toBeInTheDocument();
+  expect(screen.getAllByRole("radio")).toHaveLength(2);
+  expect(location.pathname).toBe("/onboarding/experience");
+  expect(location.search).toBe("?flow=developer");
 });
 
 test("developer onboarding keeps the optional Claude Code import through Back and refresh", async () => {

@@ -310,11 +310,12 @@ export const selectStartingPromptOutput$ = command(
 /** Navigation, progress and telemetry all follow the selected plan. */
 export const sourcesFirstSteps$ = computed(
   (get): readonly SourcesFirstStep[] => {
+    if (get(sourcesFirstFlow$).developer) {
+      return ["experience", "skills"];
+    }
     const { provider } = get(sourcesFirstDraft$);
     const plan: SourcesFirstStep[] =
       provider === null ? ["experience"] : ["experience", "skills"];
-    return get(sourcesFirstFlow$).developer
-      ? plan
-      : ["industry", "sources", ...plan, "slack", "capabilities", "ready"];
+    return ["industry", "sources", ...plan, "slack", "capabilities", "ready"];
   },
 );

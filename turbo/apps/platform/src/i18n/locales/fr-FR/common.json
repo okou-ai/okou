@@ -4560,6 +4560,7 @@
       },
       "experience": {
         "copy": "Commencez directement avec Okou ou connectez votre abonnement Codex ou Claude Code existant.",
+        "developerCopy": "Choisissez votre outil. Vous pourrez importer vos compétences à l’étape suivante.",
         "no": "Commencer avec Okou",
         "noCopy": "Obtenez de l’aide pour votre première tâche.",
         "title": "Comment souhaitez-vous commencer avec Okou ?",
