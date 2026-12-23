@@ -67,12 +67,52 @@ class WorkspaceSearchModelTest {
     private val identity = WorkspaceIdentity("https://api.okou.ai/", "user", "session", "org")
 
     @Test
+    fun sameQueryUsesTheCurrentPreviewSettingWithoutRestartingArtifacts() = runTest {
+        val html = "<p id='Roadmap'>Roadmap</p>"
+        val source = "```html-preview\n$html\n```"
+        val matches = Regex("Roadmap").findAll(source).map { it.range }.toList()
+        withModel(
+            messages = { _, enabled ->
+                val excerpt = workspaceSearchMessageExcerpt(source, matches, enabled)
+                listOf(
+                    SearchMessageHit(
+                        "thread",
+                        23,
+                        excerpt.text,
+                        excerpt.ranges,
+                        excerpt.sourceRange,
+                    ),
+                )
+            },
+        ) { model ->
+            model.update("Roadmap", WorkspaceSearchType.All, artifactsAvailable = true)
+            advanceAndRun(300)
+            val artifacts = model.artifacts
+            val code = (model.messages as SearchRead.Ready).rows.single()
+            assertEquals(html, code.content)
+            assertEquals(matches.first(), code.sourceRange)
+
+            model.update(
+                "Roadmap",
+                WorkspaceSearchType.All,
+                artifactsAvailable = true,
+                htmlPreviewEnabled = true,
+            )
+            advanceAndRun(300)
+            val preview = (model.messages as SearchRead.Ready).rows.single()
+            assertEquals("Roadmap", preview.content)
+            assertEquals(matches.last(), preview.sourceRange)
+            assertSame(artifacts, model.artifacts)
+        }
+    }
+
+    @Test
     fun obsoleteMessagesCannotPublishAndReturningToScopeRechecksOnlyTheCurrentKeyword() = runTest {
         val requests = mutableListOf<String>()
         val pending = mutableMapOf<String, Continuation<List<SearchMessageHit>>>()
         val hit = messageHit("current")
         withModel(
-            messages = { keyword ->
+            messages = { keyword, _ ->
                 // Hold a response independently of cancellation to exercise the consumer's fence.
                 suspendCoroutine {
                     requests.add(keyword)
@@ -127,7 +167,7 @@ class WorkspaceSearchModelTest {
         val requests = mutableListOf<String>()
         val hit = messageHit()
         withModel(
-            messages = { keyword ->
+            messages = { keyword, _ ->
                 requests.add(keyword)
                 when (requests.size) {
                     1 -> throw httpError(503, retryAfter = 1L)
@@ -167,7 +207,7 @@ class WorkspaceSearchModelTest {
         val hit = messageHit()
         var requests = 0
         withModel(
-            messages = {
+            messages = { _, _ ->
                 when (++requests) {
                     1 -> listOf(hit)
                     in 2..4 -> throw httpError(503)
@@ -254,7 +294,7 @@ class WorkspaceSearchModelTest {
         val fresh = SearchArtifactHit("new", "Launch notes", ArtifactKind.File)
         var pending: Continuation<SearchArtifactPage>? = null
         withModel(
-            messages = { listOf(message) },
+            messages = { _, _ -> listOf(message) },
             artifacts = { suspendCoroutine { pending = it } },
         ) { model ->
             try {
@@ -468,7 +508,7 @@ class WorkspaceSearchModelTest {
         var messageCalls = 0
         var artifactCalls = 0
         withModel(
-            messages = {
+            messages = { _, _ ->
                 when (++messageCalls) {
                     1 -> throw httpError(401)
                     else -> throw ApiFailure.UpdateRequired(RequiredUpdate("2.0.0"))
@@ -579,9 +619,8 @@ class WorkspaceSearchModelTest {
         get() = results.value.messagesReadStartedAt
 
     private suspend fun TestScope.withModel(
-        messages: suspend (String) -> List<SearchMessageHit> = {
-            EmptyWorkspaceSearchService.searchMessages(it)
-        },
+        messages: suspend (String, Boolean) -> List<SearchMessageHit> =
+            EmptyWorkspaceSearchService::searchMessages,
         artifacts: suspend (String) -> SearchArtifactPage = {
             EmptyWorkspaceSearchService.searchArtifacts(it)
         },
@@ -592,7 +631,8 @@ class WorkspaceSearchModelTest {
     ) {
         val service =
             object : WorkspaceSearchService {
-                override suspend fun searchMessages(keyword: String) = messages(keyword)
+                override suspend fun searchMessages(keyword: String, htmlPreviewEnabled: Boolean) =
+                    messages(keyword, htmlPreviewEnabled)
 
                 override suspend fun searchArtifacts(keyword: String) = artifacts(keyword)
             }
