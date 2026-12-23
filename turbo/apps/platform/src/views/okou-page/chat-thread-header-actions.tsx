@@ -1,6 +1,8 @@
 import { gitProjectId$ } from "../../signals/projects/project-git.ts";
 import { threadProjects$ } from "../../signals/projects/project-git-workspace.ts";
-import { useGet, useSet } from "ccstate-react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
@@ -144,11 +146,12 @@ export function ProjectGitAction({
   readonly mobile?: boolean;
 }) {
   const { t } = useTranslation();
+  const features = useLastResolved(featureSwitches$);
   const project = useGet(threadProjects$).get(thread.threadId);
   const git = useGet(gitProjectId$);
   const open = useSet(openProjectGit$);
   const close = useSet(closeWorkspacePanel$);
-  if (!project) {
+  if (!features?.[FeatureSwitchKey.ProjectGitStatus] || !project) {
     return null;
   }
   const label = t(

@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import {
   chatThreadsContract,
@@ -754,10 +755,40 @@ test("a Git link over the artifact library resolves the project binding without 
     },
   });
   await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: false },
     path: "/artifacts?pnl_type=git&pnl_projectId=" + local.id,
   });
   await findFastControl("button", /find\.ts/);
   expect(location.pathname).toBe("/artifacts");
+});
+
+test("with Git shortcuts off an expanded local project still shows its chats without fetching a summary", async () => {
+  showProjectRows();
+  installDesktopDevice();
+  const local = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/site",
+  };
+  const thread = chatListThread(905, "Change the page", {
+    projectId: local.id,
+  });
+  mockChatLifecycle(context, { threadId: thread.id });
+  const node = mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path }) {
+      throw new Error("Unexpected filesystem request " + path);
+    },
+  });
+  await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: false },
+    threads: [thread],
+    path: "/chats/" + thread.id,
+  });
+  await findFastControl("link", "Change the page");
+  expect(queryFastControl("link", "Review changes in Website")).toBeNull();
+  expect(queryFastControl("button", "Website changes")).toBeNull();
+  expect(node.fsSessionTickets()).toHaveLength(0);
 });
 
 test("opens an independent Git panel connection and reuses it for the patch and file", async () => {
@@ -810,6 +841,7 @@ test("opens an independent Git panel connection and reuses it for the patch and 
     },
   });
   await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
     threads: [thread],
     path: "/chats/" + thread.id,
   });
@@ -884,7 +916,9 @@ test("limits sidebar Git reads to visible folders and releases the computer afte
       return { status: 404, body: { error: { code: "not_found" } } };
     },
   });
-  await projectEditor(context, folders);
+  await projectEditor(context, folders, {
+    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
+  });
   for (const index of [0, 1, 2]) {
     const header = await findFastControl(
       "button",
@@ -929,7 +963,10 @@ test("refreshes one summary for the threads that start and finish together in a 
       return { status: 404, body: { error: { code: "not_found" } } };
     },
   });
-  await projectEditor(context, [local], { threads });
+  await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
+    threads,
+  });
   click(await findFastControl("button", "Show or hide chats in Docs"));
   const summary = within(
     await findFastControl("link", "Review changes in Docs"),
@@ -1015,6 +1052,7 @@ test("visible message sync refreshes the open project and reads only the selecte
     },
   ];
   await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
     threads: [thread],
     path: "/chats/" + thread.id,
     chat: { threadId: thread.id, chatEvents },
@@ -1087,6 +1125,7 @@ test("opening Git from Side Chat replaces it with its own Project while the main
     },
   });
   await projectEditor(context, [website, docs], {
+    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
     threads: [main, side],
     path: "/chats/" + main.id + "?pnl_type=chat&pnl_threadId=" + side.id,
   });

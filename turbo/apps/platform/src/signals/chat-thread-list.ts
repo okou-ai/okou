@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "./external/feature-switch.ts";
 import { pathParams$ } from "./route.ts";
 import { activeRoute$ } from "./active-route.ts";
 import { chatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
@@ -110,13 +112,16 @@ function createChatThreadListView({
       projectThreads,
       projectIdsWithHiddenArchivedThreads,
       threadIds,
+      features,
     ] = await Promise.all([
       get(includeArchivedProjects ? projects$ : unarchivedProjects$),
       get(projectThreads$),
       get(projectIdsWithHiddenArchivedThreads$),
       get(threadIds$),
+      get(featureSwitches$),
     ]);
     return buildChatThreadListRows({
+      showProjectGit: features[FeatureSwitchKey.ProjectGitStatus],
       projects,
       expandedProjectIds,
       projectThreads,
