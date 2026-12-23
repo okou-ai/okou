@@ -106,7 +106,10 @@ cannot restore an old ticket. Removing a recipient retires the member ID,
 including for interactive sessions. Interactive access is independent of
 agent service grants. Sandbox streams require a live local publication.
 
-Interactive streams require `streamGrants: true`. The browser sends
+Interactive streams require `streamGrants: true`. The host advertises this
+only for a `web` viewer with a versioned owner Control ticket allowing
+Terminal or Desktop. Native viewers also identify as `web`. CLI, agent and
+Sandbox sessions cannot use interactive streams. The browser sends
 `connectionId`, `sessionId` and `operation` (`terminal` or `desktop`) to
 `POST /api/node-tunnel/v3/authorize-stream`. The API checks the signed-in
 user's access and organization reverification policy and audits the result.
@@ -603,10 +606,12 @@ and excludes file transfers.
 
 ## HTTP services
 
-With `sessionHttp: true`, a stream carries one request under the session's
-signed operation. The host checks that the route matches that operation and
-the ticket is still valid when the request arrives. A request header cannot
-grant a different operation. `X-Okou-Reason`, `X-Okou-Thread-Id` and
+Each HTTP stream carries one request under the session's signed operation.
+The host advertises `sessionHttp: true` so older clients omit per-request
+Bearer tokens. Current clients always rely on the session. The host checks
+that the route matches the operation and the ticket is still valid when the
+request arrives. A request header cannot grant a different operation.
+`X-Okou-Reason`, `X-Okou-Thread-Id` and
 `X-Okou-Thread-Title` label the Desktop Logs record (see Activity Log);
 `traceparent` is propagated to logs. Errors use
 `{"error":{"code":string,"message":string}}` with codes `bad_request`,
