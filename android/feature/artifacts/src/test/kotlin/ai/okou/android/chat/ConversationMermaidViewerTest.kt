@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
+import ai.okou.android.artifacts.ArtifactPreviewFixture
 import android.app.Activity
 import android.content.Intent
 import android.graphics.BitmapFactory
