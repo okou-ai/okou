@@ -1426,6 +1426,23 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
     ) = draftThreadIdsFromFlags(confirmed, uiState.value.listDraftFlags(), readOrder)
 
     @Test
+    fun emptyFirstReadSupersedesAStaleMarkerEvenAfterARejectedSend() = check { service, _, create ->
+        // Web cleared the draft. The first unversioned read is empty before any local edit.
+        val stale = SavedDraftMarker.currentOrder()
+        val model = openModel(create)
+        val other = setOf(CHAT_IN_PROJECT)
+        assertEquals(other, model.markers(readOrder = stale))
+
+        model.edit(existing, "Quick reply")
+        assertEquals(marked, model.markers(other, stale))
+        service.failFirstWrite({ httpError(422) })
+        runStep { model.send(existing) }
+        assertEquals(Disposition.Rejected, model.entry().receipt?.disposition)
+        assertEquals(other, model.markers(readOrder = stale))
+        assertEquals(marked, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+    }
+
+    @Test
     fun backToListNeverShowsTheSentDraftWhileDeliveryResetAndListCatchUp() =
         check { service, _, create ->
             service.drafts[existingRemote] = plainDraftDocument("Send this")

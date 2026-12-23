@@ -102,12 +102,12 @@ internal fun rememberChatDraftIds(
     val flags =
         remember(composer) {
             derivedStateOf(structuralEqualityPolicy()) {
-                composer?.value?.listDraftFlags().orEmpty()
+                composer?.value?.listDraftFlags()
             }
         }
     return remember(confirmed, flags, listReadOrder) {
         derivedStateOf(structuralEqualityPolicy()) {
-            draftThreadIdsFromFlags(confirmed, flags.value, listReadOrder)
+            flags.value?.let { draftThreadIdsFromFlags(confirmed, it, listReadOrder) } ?: confirmed
         }
     }
 }

@@ -321,37 +321,30 @@ internal class SavedDraftMarker(val hasContent: Boolean, val order: Long = nextO
     }
 }
 
-internal data class ThreadDraftFlag(
-    val overridesConfirmed: Boolean,
-    val hasContent: Boolean,
-    val saved: SavedDraftMarker? = null,
+internal data class ThreadDraftFlags(
+    val cachedIds: Set<String>,
+    val overrides: Map<String, Boolean>,
+    val saved: Map<String, SavedDraftMarker>,
 )
 
-internal fun ComposerState.listDraftFlags(): Map<String, ThreadDraftFlag> =
+internal fun ComposerState.listDraftFlags(): ThreadDraftFlags =
     threadDraftFlags(journal?.drafts.orEmpty(), journal?.entries.orEmpty(), savedDraftMarkers)
 
 internal fun threadDraftFlags(
     localDrafts: Map<String, EditableComposerDraft>,
     entries: Map<String, ComposerEntry> = emptyMap(),
     savedMarkers: Map<String, SavedDraftMarker> = emptyMap(),
-): Map<String, ThreadDraftFlag> {
-    if (localDrafts.isEmpty()) return emptyMap()
-    return buildMap {
-        for ((key, draft) in localDrafts) {
-            if (!key.startsWith("thread:")) continue
-            // An open editor can lag a newer list read or be empty after a rejected send.
-            // Only local intent takes precedence over both sources of confirmed state.
-            put(
-                key.removePrefix("thread:"),
-                ThreadDraftFlag(
-                    overridesConfirmed =
-                        draft.needsSave || entries[key]?.pending?.submitsDraft == true,
-                    hasContent = draft.hasContent,
-                    saved = savedMarkers[key],
-                ),
-            )
-        }
+): ThreadDraftFlags {
+    val cached = mutableSetOf<String>()
+    val overrides = mutableMapOf<String, Boolean>()
+    for ((key, draft) in localDrafts) {
+        if (!key.startsWith("thread:")) continue
+        val id = key.removePrefix("thread:")
+        if (draft.needsSave || entries[key]?.pending?.submitsDraft == true)
+            overrides[id] = draft.hasContent
+        else if (draft.hasContent) cached.add(id)
     }
+    return ThreadDraftFlags(cached, overrides, savedMarkers)
 }
 
 internal fun List<ConfirmedChat>.confirmedDraftIds(): Set<String> =
@@ -359,18 +352,18 @@ internal fun List<ConfirmedChat>.confirmedDraftIds(): Set<String> =
 
 internal fun draftThreadIdsFromFlags(
     confirmedIds: Set<String>?,
-    localThreadDrafts: Map<String, ThreadDraftFlag>,
+    flags: ThreadDraftFlags,
     listReadOrder: Long = 0,
 ): Set<String> = buildSet {
-    addAll(confirmedIds.orEmpty())
-    for ((threadId, draft) in localThreadDrafts) {
-        val hasContent =
-            when {
-                draft.overridesConfirmed || confirmedIds == null -> draft.hasContent
-                draft.saved != null && draft.saved.order > listReadOrder -> draft.saved.hasContent
-                else -> continue
-            }
-        if (hasContent) add(threadId) else remove(threadId)
+    addAll(confirmedIds ?: flags.cachedIds)
+    for ((key, saved) in flags.saved) {
+        if (saved.order <= listReadOrder) continue
+        val id = key.removePrefix("thread:")
+        if (saved.hasContent) add(id) else remove(id)
+    }
+    // Edits and submitted drafts take precedence over both sources of confirmed state.
+    for ((id, hasContent) in flags.overrides) {
+        if (hasContent) add(id) else remove(id)
     }
 }
 

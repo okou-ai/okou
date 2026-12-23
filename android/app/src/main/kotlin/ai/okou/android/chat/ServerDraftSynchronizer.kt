@@ -139,12 +139,9 @@ internal class ServerDraftSynchronizer(
                                 ))
                 journal.copy(drafts = journal.drafts + (target.key to updated), entries = entries)
             }
-        if (changed != null || target.key in journal.drafts) {
-            // The validated document may already be ahead of the list. The editor can
-            // be empty during a send or contain a different follow-up.
-            val hasDraft = read.document.getValue("draftUserMessage") != JsonNull
-            publish(changed, target.savedMarkers(SavedDraftMarker(hasDraft, read.order)))
-        }
+        // An empty server draft can supersede an older list without creating a journal entry.
+        val hasDraft = read.document.getValue("draftUserMessage") != JsonNull
+        publish(changed, target.savedMarkers(SavedDraftMarker(hasDraft, read.order)))
         if (changed != null)
             (local.attachments - updated.attachments.toSet()).forEach { discardAttachment(it.key) }
         if (
