@@ -29,7 +29,7 @@ public struct ChatComputer: Sendable, Identifiable, Equatable {
   public var shared: Bool { device.sharedWithMe == true }
   public var connection: ChatRemoteDevice.Connection? { device.connections.first }
   public var lastSeen: Date? { host?.lastSeenAt ?? connection?.lastSeenAt }
-  public var isAndroid: Bool { connection?.hostKind == .android }
+  public var isAndroid: Bool { connection?.resolvedKind == .android }
   public var isMac: Bool { device.software?.product == "desktop" }
   public var needsUpdate: Bool {
     device.supportsTunnelV3 == false || device.serviceSessions == false

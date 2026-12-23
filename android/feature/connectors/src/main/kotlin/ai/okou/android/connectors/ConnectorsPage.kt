@@ -444,13 +444,15 @@ fun ConnectorDetailHost(
             ) { page ->
                 when (page) {
                     ConnectorDetailSubpage.Permissions -> {
+                        // Discard clears the draft before the slide ends. Access loss still wins.
+                        val showLive = showingPermissions || !current.canEditPermissions
                         val displayedTime = retainLivePageContent(showingPermissions, now)
                         ConnectorPermissionsScreen(
                             model,
-                            current,
+                            retainLivePageContent(showLive, current),
                             actionsEnabled,
                             now = checkNotNull(displayedTime),
-                            canApply = canApply,
+                            canApply = retainLivePageContent(showLive, canApply),
                             onClose = ::closePermissions,
                             pendingExit = pendingPermissionExit,
                             onDismissPendingExit = dismissPermissionExit,

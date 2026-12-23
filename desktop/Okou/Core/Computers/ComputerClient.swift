@@ -1,5 +1,11 @@
 import Foundation
 
+extension RemoteDeviceDirectory.DevicesElement.ConnectionsElement {
+  var isComputer: Bool {
+    (kind == .desktop || kind == .standalone) && hostKind != .android
+  }
+}
+
 /// Agent access policy is independent of the signed-in person's stream authorization.
 public struct RemoteComputer: Identifiable, Sendable, Equatable {
   public let device: RemoteDeviceDirectory.DevicesElement
@@ -20,7 +26,7 @@ public struct RemoteComputer: Identifiable, Sendable, Equatable {
   public init?(_ device: RemoteDeviceDirectory.DevicesElement, excluding host: String?) {
     guard !device.connections.contains(where: { $0.id == host }),
       let connection = device.connections.first(where: {
-        $0.kind == .desktop && $0.hostKind != .android && UUID(uuidString: $0.id) != nil
+        $0.isComputer && UUID(uuidString: $0.id) != nil
       })
     else { return nil }
     self.device = device

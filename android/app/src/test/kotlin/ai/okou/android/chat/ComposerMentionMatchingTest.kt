@@ -142,15 +142,14 @@ internal class ComposerMentionMatchingTest {
     fun insertionKeepsTextAndStepsPastAnExistingSpace() {
         val text = "Read @resXX next"
         val result =
-            insertMention(
-                text,
-                emptyList(),
-                checkNotNull(activeMentionToken(text, TextRange(9), emptyList())),
-                project,
-            )
-        assertEquals("Read @Research next", result.text)
+            ComposerInlineContent(text)
+                .insertMention(
+                    checkNotNull(activeMentionToken(text, TextRange(9), emptyList())),
+                    project,
+                )
+        assertEquals("Read @Research next", result.content.text)
         assertEquals(TextRange(15), result.selection)
-        assertEquals(listOf(ComposerInlineMention(5, 14, project)), result.mentions)
+        assertEquals(listOf(ComposerInlineMention(5, 14, project)), result.content.mentions)
     }
 
     @Test
@@ -158,17 +157,16 @@ internal class ComposerMentionMatchingTest {
         val text = "@re\n@Personal chat"
         val original = listOf(ComposerInlineMention(4, text.length, chat))
         val result =
-            insertMention(
-                text,
-                original,
-                checkNotNull(activeMentionToken(text, TextRange(3), original)),
-                project,
-            )
-        assertEquals("@Research\n@Personal chat", result.text)
+            ComposerInlineContent(text, original)
+                .insertMention(
+                    checkNotNull(activeMentionToken(text, TextRange(3), original)),
+                    project,
+                )
+        assertEquals("@Research\n@Personal chat", result.content.text)
         assertEquals(TextRange(9), result.selection)
         assertEquals(
             listOf(ComposerInlineMention(0, 9, project), original.single().shiftedBy(6)),
-            result.mentions,
+            result.content.mentions,
         )
     }
 
@@ -203,11 +201,87 @@ internal class ComposerMentionMatchingTest {
             assertNull(activeWorkflowToken(text, TextRange(text.length)))
         }
         assertNull(activeWorkflowToken("/draft", TextRange(1, 4)))
+        val field = TextFieldState("/draft", TextRange(6))
         assertEquals(
             WorkflowToken(TextRange(0, 6), "draft"),
-            TextFieldState("/draft", TextRange(6)).activeWorkflowToken(),
+            field.activeWorkflowToken(emptyList()),
         )
+        val skill =
+            ComposerMentionTarget.WorkspaceSkill(
+                CHAT_PROJECT,
+                "draft",
+                "draft/SKILL.md",
+                "workspace",
+            )
+        assertNull(field.activeWorkflowToken(listOf(ComposerInlineMention(0, 6, skill))))
         assertNull(activeWorkflowToken("/usr/bin", TextRange(2)))
+    }
+
+    @Test
+    fun aWorkflowQueryStopsAtTheNextReferenceEvenWhenItLooksLikePartOfTheCommandOrPath() {
+        for (title in listOf("Report", "报告", ".txt", "/review")) {
+            val text = "/draft$title"
+            val artifact = ComposerMentionTarget.Artifact(CHAT_PROJECT, title)
+            val span = ComposerInlineMention(6, text.length, artifact)
+            val field = TextFieldState(text, TextRange(3))
+            val token = checkNotNull(field.activeWorkflowToken(listOf(span)))
+            assertEquals(WorkflowToken(TextRange(0, 6), "dr"), token)
+            val edit =
+                ComposerInlineContent(text, listOf(span))
+                    .atSelection(field.selection)
+                    .insertWorkflow("run", token)
+            assertEquals("/run $title", edit.content.text)
+            assertEquals(TextRange(5), edit.selection)
+            assertEquals(listOf(span.shiftedBy(-1)), edit.content.mentions)
+        }
+    }
+
+    @Test
+    fun completingAMentionKeepsTheCaretOutsideWhitespaceInAnArtifactTitle() {
+        val artifact = ComposerMentionTarget.Artifact(CHAT_PROJECT, " Budget")
+        val text = "@re Budget"
+        val span = ComposerInlineMention(3, text.length, artifact)
+        val content = ComposerInlineContent(text, listOf(span))
+        val token = checkNotNull(activeMentionToken(text, TextRange(3), content.mentions))
+        val edit = content.insertMention(token, project)
+        assertEquals("@Research  Budget", edit.content.text)
+        assertEquals(TextRange(10), edit.selection)
+        assertEquals(
+            listOf(project.messagePart(), textDraftPart(" "), artifact.messagePart()),
+            edit.content.parts(),
+        )
+    }
+
+    @Test
+    fun choosingAWorkflowBeforeTheCaretSnapsKeepsTheRefreshedSkill() {
+        val skill =
+            ComposerMentionTarget.WorkspaceSkill(CHAT_PROJECT, "plan", "plan/SKILL.md", "personal")
+        val content = ComposerInlineContent("/plan", listOf(ComposerInlineMention(0, 5, skill)))
+
+        val before = content.atSelection(TextRange(1)).insertWorkflow("run", null)
+        assertEquals(listOf(textDraftPart("/run "), skill.messagePart()), before.content.parts())
+        assertEquals(TextRange(5), before.selection)
+
+        val after = content.atSelection(TextRange(2, 0)).insertWorkflow("run", null)
+        assertEquals(listOf(skill.messagePart(), textDraftPart(" /run ")), after.content.parts())
+        assertEquals(TextRange(11), after.selection)
+    }
+
+    @Test
+    fun choosingAWorkflowBetweenTwoReferencesAddsItsOwnSpaces() {
+        val left = ComposerMentionTarget.Artifact(CHAT_PERSONAL, "Left ")
+        val right = ComposerMentionTarget.Artifact(CHAT_PROJECT, " Right")
+        val content =
+            ComposerInlineContent(
+                "Left  Right",
+                listOf(ComposerInlineMention(0, 5, left), ComposerInlineMention(5, 11, right)),
+            )
+        val edit = content.atSelection(TextRange(5)).insertWorkflow("run", null)
+        assertEquals(TextRange(11), edit.selection)
+        assertEquals(
+            listOf(left.messagePart(), textDraftPart(" /run "), right.messagePart()),
+            edit.content.parts(),
+        )
     }
 
     @Test
@@ -215,28 +289,28 @@ internal class ComposerMentionMatchingTest {
         val draftText = "run /drftp now"
         val draftSelection = TextRange(7)
         val replacement =
-            insertWorkflow(
-                draftText,
-                draftSelection,
-                "draft",
-                activeWorkflowToken(draftText, draftSelection),
-            )
-        assertEquals("run /draft now", replacement.text)
+            ComposerInlineContent(draftText)
+                .atSelection(draftSelection)
+                .insertWorkflow(
+                    "draft",
+                    activeWorkflowToken(draftText, draftSelection),
+                )
+        assertEquals("run /draft now", replacement.content.text)
         assertEquals(TextRange(11), replacement.selection)
         val newlineText = "/dr\nnext"
         val newlineSelection = TextRange(3)
         assertEquals(
-            ComposerDraftText("/draft\nnext", TextRange(6)),
-            insertWorkflow(
-                newlineText,
-                newlineSelection,
-                "draft",
-                activeWorkflowToken(newlineText, newlineSelection),
-            ),
+            ComposerTextEdit(ComposerInlineContent("/draft\nnext"), TextRange(6)),
+            ComposerInlineContent(newlineText)
+                .atSelection(newlineSelection)
+                .insertWorkflow(
+                    "draft",
+                    activeWorkflowToken(newlineText, newlineSelection),
+                ),
         )
         assertEquals(
-            ComposerDraftText("run /draft ", TextRange(11)),
-            insertWorkflow("run ", TextRange(3), "draft", null),
+            ComposerTextEdit(ComposerInlineContent("run /draft "), TextRange(11)),
+            ComposerInlineContent("run ").atSelection(TextRange(3)).insertWorkflow("draft", null),
         )
     }
 

@@ -19,7 +19,7 @@ import {
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
 import type {
   RemoteDeviceConnection,
-  RemoteDeviceDirectoryItem,
+  RemoteDirectoryDevice,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   Button,
@@ -54,18 +54,16 @@ import {
 import { detach, Reason } from "../../signals/utils.ts";
 
 interface DesktopDeviceOption {
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
   readonly connection: RemoteDeviceConnection;
 }
 
 function desktopDeviceOptions(
-  devices: readonly RemoteDeviceDirectoryItem[],
+  devices: readonly RemoteDirectoryDevice[],
 ): readonly DesktopDeviceOption[] {
   const options: DesktopDeviceOption[] = [];
   for (const device of devices) {
-    const connection = device.connections.find((item) => {
-      return item.kind === "desktop";
-    });
+    const connection = device.connections[0];
     if (!connection) {
       continue;
     }
