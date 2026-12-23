@@ -3,6 +3,7 @@ package ai.okou.android
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -30,6 +32,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -81,16 +84,23 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
         fun change(removing: Boolean) {
             val before = if (removing) isOn() else isOff()
             val after = if (removing) isOff() else isOn()
+            val started = CountDownLatch(1)
             val release = CountDownLatch(1)
-            holdPath(target, release)
+            holdPath(target, release) { started.countDown() }
             releaseLatches(release) {
-                compose.onNode(good and before and isEnabled()).performClick()
+                // A touch ripple can still tint the fill when the saving announcement appears.
+                compose
+                    .onNode(good and before and isEnabled())
+                    .assertIsDisplayed()
+                    .performSemanticsAction(SemanticsActions.OnClick)
+                waitUntilMainIdle { started.count == 0L }
                 compose.waitUntilExactlyOneExists(good and saving and polite, 10_000)
                 val toggle = compose.onNode(good and before).assertIsNotEnabled()
                 // Sample inside the checked circle, above the progress indicator.
                 val pixels = toggle.captureToImage().toPixelMap()
-                val fill = pixels[pixels.width / 2, pixels.height / 8]
-                assertEquals(removing, fill.toArgb() == selected.toArgb())
+                val fill = pixels[pixels.width / 2, pixels.height / 8].toArgb()
+                if (removing) assertEquals(selected.toArgb(), fill)
+                else assertNotEquals(selected.toArgb(), fill)
                 compose.onNode(bad and saving).assertDoesNotExist()
             }
             compose.waitUntilExactlyOneExists(good and after and isEnabled(), 10_000)
