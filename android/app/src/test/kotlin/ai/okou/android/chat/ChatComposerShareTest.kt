@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.CreateThreadRequest
+import ai.okou.android.runStep
+import ai.okou.android.settleAfter
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.Intent
@@ -21,13 +23,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -86,52 +82,12 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
 
     @Test
     fun coldStartDraftComposerStagesLocallyAndAutoUploadsWhenReadyAttaches() =
-        check { service, store, _ ->
-            val uploaded = mutableListOf<String>()
-            service.enableAttachments { uploaded += it.filename }
-            val uri = Uri.parse("content://com.external.gallery/cold.png")
-            shadowOf(store.contentResolver).registerInputStream(uri, ByteArray(128).inputStream())
-
-            val startupOwner = ViewModelStore()
-            val readyOwner = ViewModelStore()
-            try {
-                val draftComposer = createComposer(startupOwner, null, store)
-
-                draftComposer.receiveShare("Cold start share", listOf(uri))
-                val stagedState =
-                    draftComposer.uiState.first {
-                        it.attachments(ComposerTarget()).singleOrNull()?.staged == true
-                    }
-                assertEquals("Cold start share", stagedState.entry(ComposerTarget()).text)
-                val staged = stagedState.attachments(ComposerTarget()).single()
-                assertTrue(staged.staged)
-                assertNull(staged.reference)
-                assertNull(staged.failure)
-                assertTrue(draftComposer.attachmentFile(staged.key).isFile)
-                assertTrue(uploaded.isEmpty())
-
-                val readyComposer = createComposer(readyOwner, service, store)
-                readyComposer.open(ComposerTarget())
-                val uploadedState =
-                    readyComposer.uiState.first {
-                        it.attachments(ComposerTarget()).singleOrNull()?.reference != null &&
-                            service.drafts[ServerDraftTarget()]?.editableContent()?.text ==
-                                "Cold start share"
-                    }
-                advanceUntilIdle()
-
-                val uploadedAttachment = uploadedState.attachments(ComposerTarget()).single()
-                assertNotNull(uploadedAttachment.reference)
-                assertNull(uploadedAttachment.failure)
-                assertEquals(listOf("cold.png"), uploaded)
-                assertEquals(
-                    "Cold start share",
-                    service.drafts[ServerDraftTarget()]?.editableContent()?.text,
-                )
-            } finally {
-                readyOwner.clear()
-                startupOwner.clear()
-            }
+        checkStagedUpload(
+            Uri.parse("content://com.external.gallery/cold.png"),
+            ByteArray(128),
+            sharedText = "Cold start share",
+        ) { composer, uri ->
+            composer.receiveShare("Cold start share", listOf(uri))
         }
 
     @Test
@@ -143,10 +99,8 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
         }
         val composer = openModel(model, ComposerTarget())
 
-        composer.receiveShare("Fresh local share", emptyList())
-        advanceUntilIdle()
-        remoteReadGate.complete(Unit)
-        advanceUntilIdle()
+        settleAfter { composer.receiveShare("Fresh local share", emptyList()) }
+        settleAfter { remoteReadGate.complete(Unit) }
 
         assertEquals("Fresh local share", composer.uiState.value.entry(ComposerTarget()).text)
         assertEquals("Fresh local share", service.drafts[ServerDraftTarget()]?.plainText())
@@ -198,15 +152,12 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
     fun clearsStaleCreatedThreadIdBeforeApplyingShare() = check { service, _, model ->
         val composer = openIdle(model, ComposerTarget())
 
-        composer.edit(ComposerTarget(), "First chat")
-        advanceUntilIdle()
-        composer.send(ComposerTarget())
-        advanceUntilIdle()
+        settleAfter { composer.edit(ComposerTarget(), "First chat") }
+        settleAfter { composer.send(ComposerTarget()) }
         val createdThreadId =
             checkNotNull(composer.uiState.value.entry(ComposerTarget()).createdThreadId)
 
-        composer.receiveShare("Second shared chat", emptyList())
-        advanceUntilIdle()
+        settleAfter { composer.receiveShare("Second shared chat", emptyList()) }
 
         val state = composer.uiState.value
         assertNull(state.entry(ComposerTarget()).createdThreadId)
@@ -233,18 +184,14 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
                     AcceptedInput(request.clientThreadId)
                 }
                 val composer = openIdle(model, target)
-                composer.edit(target, "First prompt")
-                advanceUntilIdle()
-                composer.send(target)
-                runCurrent()
+                settleAfter { composer.edit(target, "First prompt") }
+                runStep { composer.send(target) }
 
                 assertFalse(composer.uiState.value.canReceiveShare)
-                composer.receiveShare("Should wait", emptyList())
-                runCurrent()
+                runStep { composer.receiveShare("Should wait", emptyList()) }
                 assertEquals("", composer.uiState.value.entry(ComposerTarget()).text)
 
-                sendGate.complete(Unit)
-                advanceUntilIdle()
+                settleAfter { sendGate.complete(Unit) }
                 val createdId = checkNotNull(composer.uiState.value.entry(target).createdThreadId)
                 assertEquals(
                     "",
@@ -253,8 +200,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
                 assertTrue(composer.uiState.value.canReceiveShare)
 
                 if (target.projectId != null) {
-                    composer.receiveShare("After project send", emptyList())
-                    advanceUntilIdle()
+                    settleAfter { composer.receiveShare("After project send", emptyList()) }
                     assertEquals(
                         "After project send",
                         composer.uiState.value.entry(ComposerTarget()).text,
@@ -295,8 +241,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
                 val draftComposer = createComposer(startupOwner, null, store)
 
                 draftComposer.receiveShare("Retained across retirement", listOf(uri))
-                startupOwner.clear()
-                advanceUntilIdle()
+                settleAfter { startupOwner.clear() }
                 assertTrue(enteredRead.await(5, TimeUnit.SECONDS))
 
                 val readyComposer = createComposer(readyOwner, service, store)
@@ -338,7 +283,6 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
         for ((name, mime) in types) {
             val uri = Uri.parse("content://$authority/$name")
             val partition = partitionReceivedClipData(app, clip(mime, ClipData.Item(uri)), retainer)
-            assertEquals(1, partition.attachments.size)
             assertEquals(uri, partition.attachments.single().uri)
             assertEquals(mime, partition.attachments.single().clipMimeHint)
             assertSame(retainer, partition.attachments.single().permissionRetainer)

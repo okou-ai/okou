@@ -152,7 +152,7 @@ class OkouFirebaseMessagingServiceTest {
     fun waitsForColdStartAuthAndDropsSignedOutOrMismatchedUserPayloads() = runTest {
         val (app, nm) = setupSignedInApp(signedIn = false)
         val auth = app.fakeAuthentication
-        auth.state.value = AuthenticationState(initialized = false)
+        auth.state.value = AuthenticationState()
 
         val job = launch {
             delay(50)
@@ -169,12 +169,12 @@ class OkouFirebaseMessagingServiceTest {
         assertEquals(1, shadowOf(nm).allNotifications.size)
 
         // Signed-out session must be dropped.
-        auth.state.value = AuthenticationState(initialized = true, session = null, complete = false)
+        auth.state.value = AuthenticationState(initialized = true)
         assertFalse(app.handleRun("run-3"))
         assertEquals(1, shadowOf(nm).allNotifications.size)
 
         // Cold-start initialization timeout and failed auth states fail closed without posting.
-        auth.state.value = AuthenticationState(initialized = false)
+        auth.state.value = AuthenticationState()
         assertFalse(app.handleRun("run-4", authReadyTimeoutMillis = 20L))
         auth.state.value =
             AuthenticationState(
@@ -188,16 +188,14 @@ class OkouFirebaseMessagingServiceTest {
 
         // When a prior cold-start attempt failed (initialized = false, failed = true),
         // awaitInitialized() clears failed inside initialize() before waiting for restoration.
-        auth.state.value = AuthenticationState(initialized = false, failed = true)
-        auth.initializeAction = { auth.state.value = AuthenticationState(initialized = false) }
+        auth.state.value = AuthenticationState(failed = true)
+        auth.initializeAction = { auth.state.value = AuthenticationState() }
         try {
             val reinitJob = launch {
                 delay(20)
                 auth.state.value =
                     testPushAuthState(
-                        user = "user-a",
                         session = "sess-a",
-                        workspace = "org-a",
                     )
             }
             assertTrue(app.handleRun("run-6"))
@@ -405,8 +403,7 @@ class OkouFirebaseMessagingServiceTest {
                         .putExtra("token", "rotated-fcm-token"),
                 )
             }
-            assertEquals(1, uploaded.size)
-            assertEquals("rotated-fcm-token", uploaded[0].fcmToken)
+            assertEquals("rotated-fcm-token", uploaded.single().fcmToken)
             assertEquals("install-rot", uploaded[0].installationId)
         } finally {
             app.pushRegistrarOverride = null

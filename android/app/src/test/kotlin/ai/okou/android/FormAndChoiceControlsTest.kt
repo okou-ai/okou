@@ -170,7 +170,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
         for ((tagName, label) in
             listOf("primary_button" to "Primary", "outline_button" to "Outline")) {
             val buttonBounds = tag(tagName).assertMaterialActionButton().bounds()
-            val textBounds = text(label, useUnmergedTree = true).bounds()
+            val textBounds = unmergedText(label).bounds()
             // iOS full-width button padding: 20 dp at each side of the title.
             assertEquals(20.dp, textBounds.left - buttonBounds.left)
             assertEquals(20.dp, buttonBounds.right - textBounds.right)
@@ -376,7 +376,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                 .assertIsNotFocused()
             // As on iOS the chosen row has no fill: its checkmark alone carries the choice.
             assertSameRowGround(row, dialogText("New project"))
-            val labelLayout = text(longProjectName, useUnmergedTree = true).textLayoutResult()
+            val labelLayout = unmergedText(longProjectName).textLayoutResult()
             assertTrue(labelLayout.lineCount > 1)
             assertFalse(labelLayout.hasVisualOverflow)
             dialogText("New project").performClick()
@@ -409,7 +409,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
         val current = dialogText("Operations").assertIsDisplayed()
         current.assertRadioButton(selected = true).assertIsFocused()
         val rowBounds = current.bounds()
-        val label = text("Operations", useUnmergedTree = true).bounds()
+        val label = unmergedText("Operations").bounds()
         // iOS row: 16 dp edge, the 28 dp leading slot and a 12 dp gap before the title.
         assertEquals(56f, (label.left - rowBounds.left).value, 1f)
         // Every row sits on one card: the check alone marks the project it is in.
@@ -482,7 +482,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                 }
             }
             fun assertStatusStyle(label: String) {
-                val style = text(label, useUnmergedTree = true).textLayoutResult().layoutInput.style
+                val style = unmergedText(label).textLayoutResult().layoutInput.style
                 // The plan is a quiet caption capsule under the email.
                 assertEquals(OkouTypography.labelMedium.fontSize, style.fontSize)
                 assertEquals(OkouTypography.labelMedium.lineHeight, style.lineHeight)
@@ -517,8 +517,8 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                     }
                 },
             )
-            assertEquals(1, text(activeEmail, useUnmergedTree = true).textLayoutResult().lineCount)
-            val activeEmailBounds = text(activeEmail, useUnmergedTree = true).bounds()
+            assertEquals(1, unmergedText(activeEmail).textLayoutResult().lineCount)
+            val activeEmailBounds = unmergedText(activeEmail).bounds()
             val quotaBounds = compose.onAllNodesWithText("Usage unavailable")[0].bounds()
             assertEquals(activeEmailBounds.left, quotaBounds.left)
             assertTrue(quotaBounds.top >= activeRow.bounds().bottom)
@@ -528,7 +528,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                     .assertTextEquals("expired@example.test")
             // iOS: an expired sign-in has no usage to show; one red body row under the account
             // says what to do and carries Reconnect.
-            val reconnectStatus = text("Reconnect required", useUnmergedTree = true)
+            val reconnectStatus = unmergedText("Reconnect required")
             val reconnectStyle = reconnectStatus.textLayoutResult().layoutInput.style
             assertEquals(OkouTypography.bodyLarge.fontSize, reconnectStyle.fontSize)
             assertEquals(colors.error, textColor("Reconnect required"))
@@ -536,7 +536,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
             text("Reconnect").assertIsEnabled()
             standbyRow.focus(assertSuccess = false).assertIsFocused()
             val standbyBoundsBefore = standbyRow.bounds()
-            val standbyEmailBefore = text("other@example.test", useUnmergedTree = true).bounds()
+            val standbyEmailBefore = unmergedText("other@example.test").bounds()
             standbyRow
                 .performClick()
                 .assertIsFocused()
@@ -557,7 +557,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
             assertEquals(standbyBoundsBefore.height, standbyRow.bounds().height)
             assertEquals(
                 standbyEmailBefore.width,
-                text("other@example.test", useUnmergedTree = true).bounds().width,
+                unmergedText("other@example.test").bounds().width,
             )
             switchingIndicator.pixels().assertHasColor(colors.primary, "switching indicator")
             standbyRow.performSemanticsAction(SemanticsActions.OnClick)
@@ -857,67 +857,70 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun pendingConfirmationKeepsItsFocusAndSizeAndBlocksRepeatActivation() = withTouchModeDisabled {
-        val colors = defaultLightPalette()
-        val pending = mutableStateOf(false)
-        var calls = 0
-        compose.setOkouContent {
-            OkouConfirmationDialog(
-                title = "Disconnect account?",
-                confirm = "Disconnect",
-                onDismiss = {},
-                onConfirm = {
-                    calls++
-                    pending.value = true
-                },
-                dismissEnabled = !pending.value,
-                destructive = true,
-                pendingConfirmLabel = "Disconnecting…",
-                confirmPending = pending.value,
-            ) {
-                Text("This account is used by a workflow.")
+    fun pendingConfirmationKeepsItsFocusAndSizeAndBlocksRepeatActivation() =
+        withTouchMode(false) {
+            val colors = defaultLightPalette()
+            val pending = mutableStateOf(false)
+            var calls = 0
+            compose.setOkouContent {
+                OkouConfirmationDialog(
+                    title = "Disconnect account?",
+                    confirm = "Disconnect",
+                    onDismiss = {},
+                    onConfirm = {
+                        calls++
+                        pending.value = true
+                    },
+                    dismissEnabled = !pending.value,
+                    destructive = true,
+                    pendingConfirmLabel = "Disconnecting…",
+                    confirmPending = pending.value,
+                ) {
+                    Text("This account is used by a workflow.")
+                }
             }
+            val confirm = text("Disconnect").focus(assertSuccess = false).assertIsFocused()
+            val original = confirm.bounds()
+            val enabledAppearance = confirm.bitmap()
+            // A pointer press starts the platform press ripple, whose fade runs on wall-clock time
+            // in
+            // Robolectric, outside the test clock, so it would leak into the bitmaps compared
+            // below.
+            // The semantics click activates without one; the pointer click is covered at the end.
+            confirm.performSemanticsAction(SemanticsActions.OnClick)
+            val progress = text("Disconnecting…").assertIsFocused().assertIsNotEnabled()
+            assertEquals(original, progress.bounds())
+            val pendingImage = progress.captureToImage()
+            pendingImage.toPixelMap().assertHasColor(colors.onBackground, "focus ring")
+            val pendingAppearance = pendingImage.asAndroidBitmap()
+            progress.performMouseInput { moveTo(center) }
+            assertTrue(
+                "Pending confirmation should keep focus appearance on hover",
+                pendingAppearance.sameAs(progress.bitmap()),
+            )
+            progress.performMouseInput { press() }
+            advance(150)
+            assertTrue(
+                "Pending confirmation should keep focus appearance during press",
+                pendingAppearance.sameAs(progress.bitmap()),
+            )
+            progress.performMouseInput {
+                release()
+                moveTo(Offset(-4f, center.y))
+            }
+            progress.performSemanticsAction(SemanticsActions.OnClick)
+            compose.runOnIdle {
+                assertEquals(1, calls)
+                pending.value = false
+            }
+            confirm.assertIsEnabled().assertIsFocused()
+            assertTrue(enabledAppearance.sameAs(confirm.bitmap()))
+            confirm.performMouseInput { moveTo(center) }
+            assertFalse(enabledAppearance.sameAs(confirm.bitmap()))
+            confirm.performClick()
+            compose.runOnIdle { assertEquals(2, calls) }
+            text("Disconnecting…").assertIsFocused().assertIsNotEnabled()
         }
-        val confirm = text("Disconnect").focus(assertSuccess = false).assertIsFocused()
-        val original = confirm.bounds()
-        val enabledAppearance = confirm.bitmap()
-        // A pointer press starts the platform press ripple, whose fade runs on wall-clock time in
-        // Robolectric, outside the test clock, so it would leak into the bitmaps compared below.
-        // The semantics click activates without one; the pointer click is covered at the end.
-        confirm.performSemanticsAction(SemanticsActions.OnClick)
-        val progress = text("Disconnecting…").assertIsFocused().assertIsNotEnabled()
-        assertEquals(original, progress.bounds())
-        val pendingImage = progress.captureToImage()
-        pendingImage.toPixelMap().assertHasColor(colors.onBackground, "focus ring")
-        val pendingAppearance = pendingImage.asAndroidBitmap()
-        progress.performMouseInput { moveTo(center) }
-        assertTrue(
-            "Pending confirmation should keep focus appearance on hover",
-            pendingAppearance.sameAs(progress.bitmap()),
-        )
-        progress.performMouseInput { press() }
-        advance(150)
-        assertTrue(
-            "Pending confirmation should keep focus appearance during press",
-            pendingAppearance.sameAs(progress.bitmap()),
-        )
-        progress.performMouseInput {
-            release()
-            moveTo(Offset(-4f, center.y))
-        }
-        progress.performSemanticsAction(SemanticsActions.OnClick)
-        compose.runOnIdle {
-            assertEquals(1, calls)
-            pending.value = false
-        }
-        confirm.assertIsEnabled().assertIsFocused()
-        assertTrue(enabledAppearance.sameAs(confirm.bitmap()))
-        confirm.performMouseInput { moveTo(center) }
-        assertFalse(enabledAppearance.sameAs(confirm.bitmap()))
-        confirm.performClick()
-        compose.runOnIdle { assertEquals(2, calls) }
-        text("Disconnecting…").assertIsFocused().assertIsNotEnabled()
-    }
 
     @Test
     fun okouOutlineActionButtonRetainsDisabledFocusAndSupportsDestructiveColor() =
@@ -1027,5 +1030,5 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
         assertTrue("Expected $target in $label", containsColor(target, COLOR_TOLERANCE))
 
     private fun textColor(label: String): Color =
-        text(label, useUnmergedTree = true).textLayoutResult().layoutInput.style.color
+        unmergedText(label).textLayoutResult().layoutInput.style.color
 }

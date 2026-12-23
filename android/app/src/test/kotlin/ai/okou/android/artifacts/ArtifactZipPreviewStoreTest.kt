@@ -1,13 +1,14 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.AppFilesFixture
 import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouApplication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.isAttachmentSqlite
 import ai.okou.android.chat.normalizeAttachmentFilename
 import ai.okou.android.jsonResponse
+import ai.okou.android.runChatApiTest
 import ai.okou.android.testImageContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -18,26 +19,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Rule
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-class ArtifactZipPreviewStoreTest {
-    @get:Rule val temporary = TemporaryFolder()
+class ArtifactZipPreviewStoreTest : AppFilesFixture() {
 
     class ZipCleanupApplication : TestOkouApplication() {
         val dispatcher = StandardTestDispatcher()
@@ -408,8 +396,8 @@ class ArtifactZipPreviewStoreTest {
     }
 
     @Test
-    fun skipsThumbnailFetchForDirectZipUrlsAndNormalizesOctetStreamSaveType() = runTest {
-        ChatListApiFixture().use { api ->
+    fun skipsThumbnailFetchForDirectZipUrlsAndNormalizesOctetStreamSaveType() =
+        runChatApiTest { api ->
             val zipFetches = AtomicInteger()
             val dl = api.server.url("/artifact-bytes/direct.zip")
             val previous = api.commandResponse
@@ -440,7 +428,6 @@ class ArtifactZipPreviewStoreTest {
             assertEquals(ArtifactKind.Zip, info.item.kind)
             assertEquals("application/zip", info.resolvedAccess?.save?.contentType)
         }
-    }
 
     @Test
     fun marksNonSaveableZipOverlayPreviewOnlyAndInvalidatesLocalZipOnRevocation() {

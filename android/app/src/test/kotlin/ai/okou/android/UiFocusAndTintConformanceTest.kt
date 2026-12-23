@@ -97,11 +97,7 @@ private val TINT_VARIANT_BLUE = Color(0xFF1565C0)
 private val TINT_SELECTED_RED = Color(0xFFB71C1C)
 
 @RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp-mdpi",
-    application = TestOkouApplication::class,
-)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
     @get:Rule
@@ -332,8 +328,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val diameter = with(compose.density) { size.toPx() }
         for (initial in initials) {
             text(initial).assertDoesNotExist()
-            val layout =
-                text(initial, useUnmergedTree = true).assertIsDisplayed().textLayoutResult()
+            val layout = unmergedText(initial).assertIsDisplayed().textLayoutResult()
             assertFalse(layout.didOverflowHeight)
             assertTrue(layout.size.height < diameter)
             assertTrue(layout.getLineRight(0) - layout.getLineLeft(0) < diameter)
@@ -440,7 +435,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val project = text("Research")
         assertEquals(LayoutDirection.Rtl, project.fetchSemanticsNode().layoutInfo.layoutDirection)
         val header = project.bounds()
-        val title = text("Research", useUnmergedTree = true).bounds()
+        val title = unmergedText("Research").bounds()
         // Sample just the two icon slots, independent of the title and trailing activity: in RTL
         // the folder's 22dp status column sits 10dp right of the title, and the 20dp chevron
         // ends the row inside its 12dp padding on the left.
@@ -522,38 +517,39 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
     }
 
     @Test
-    fun filterRowUsesQuietTextAndHoverWithItsKeyboardFocusInBothModes() = withTouchModeDisabled {
-        compose.activityRule.scenario.recreate()
-        val dark = mutableStateOf(false)
-        val filters = mutableListOf<ChatListFilter>()
-        val archived =
-            chat(ACTION_COLOR_CHAT_A, "Child")
-                .copy(projectId = ACTION_COLOR_PROJECT, archived = true)
-        renderChatListScreen(
-            dark = { dark.value },
-            state = { projectList(archived, chat(ACTION_COLOR_CHAT_B, "Next")) },
-            expandProjects = { setOf(ACTION_COLOR_PROJECT) },
-            selectFilter = { filters += it },
-        )
-        val action = compose.onNodeWithText("Show archived chats")
-        val label = compose.onNodeWithText("Show archived chats", useUnmergedTree = true)
-        for (isDark in listOf(false, true)) {
-            compose.runOnIdle { dark.value = isDark }
-            val tokens = okouColors(isDark).tokens
-            val quiet = tokens.mutedForeground
-            compose.onNodeWithText("No chats yet").assertIsDisplayed()
-            action.assertIsDisplayed().assertIsEnabled()
-            assertEquals(quiet, label.textLayoutResult().layoutInput.style.color)
-            action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            assertFocusOutline(action, tokens.sidebar, quiet)
-            val hover = tokens.sidebarForeground.copy(alpha = 0.08f)
-            action.performMouseInput { moveTo(center) }
-            assertFocusOutline(action, hover.compositeOver(tokens.sidebar), quiet)
-            action.performMouseInput { exit() }
+    fun filterRowUsesQuietTextAndHoverWithItsKeyboardFocusInBothModes() =
+        withTouchMode(false) {
+            compose.activityRule.scenario.recreate()
+            val dark = mutableStateOf(false)
+            val filters = mutableListOf<ChatListFilter>()
+            val archived =
+                chat(ACTION_COLOR_CHAT_A, "Child")
+                    .copy(projectId = ACTION_COLOR_PROJECT, archived = true)
+            renderChatListScreen(
+                dark = { dark.value },
+                state = { projectList(archived, chat(ACTION_COLOR_CHAT_B, "Next")) },
+                expandProjects = { setOf(ACTION_COLOR_PROJECT) },
+                selectFilter = { filters += it },
+            )
+            val action = compose.onNodeWithText("Show archived chats")
+            val label = compose.onNodeWithText("Show archived chats", useUnmergedTree = true)
+            for (isDark in listOf(false, true)) {
+                compose.runOnIdle { dark.value = isDark }
+                val tokens = okouColors(isDark).tokens
+                val quiet = tokens.mutedForeground
+                compose.onNodeWithText("No chats yet").assertIsDisplayed()
+                action.assertIsDisplayed().assertIsEnabled()
+                assertEquals(quiet, label.textLayoutResult().layoutInput.style.color)
+                action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+                assertFocusOutline(action, tokens.sidebar, quiet)
+                val hover = tokens.sidebarForeground.copy(alpha = 0.08f)
+                action.performMouseInput { moveTo(center) }
+                assertFocusOutline(action, hover.compositeOver(tokens.sidebar), quiet)
+                action.performMouseInput { exit() }
+            }
+            action.performClick()
+            compose.runOnIdle { assertEquals(listOf(ChatListFilter.Archived), filters) }
         }
-        action.performClick()
-        compose.runOnIdle { assertEquals(listOf(ChatListFilter.Archived), filters) }
-    }
 
     @Test
     fun anEmptyProjectOffersNoNewChatWhileChatsCannotStart() {
@@ -699,7 +695,6 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
 
     private fun projectList(vararg threads: ConfirmedChat) =
         ChatListUiState(
-            filter = ChatListFilter.Inbox,
             threads = threads.toList(),
             confirmedAt = 100L,
             source = ChatListSource.Network,

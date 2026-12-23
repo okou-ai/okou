@@ -79,7 +79,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h840dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h840dp")
 internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture() {
     private val notices = mutableListOf<CopyFeedbackNotice>()
 
@@ -129,12 +129,11 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
                 Reply(source, links = linkActions { opened += it })
             }
         }
-        text("At 18:30").assertIsDisplayed()
+        assertDisplayed("At 18:30")
         compose.runOnIdle {
             format = MarkdownTimeFormat(Locale.US, "America/Los_Angeles", "h:mm a")
         }
-        waitExists(hasText("At 10:30 AM"), 5_000)
-        text("At 10:30 AM").performFirstLinkClick()
+        awaitLabel("At 10:30 AM", 5_000).performFirstLinkClick()
         assertEquals("https://example.org/", opened.single().webUrl())
     }
 
@@ -162,7 +161,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
                 "```\n#fefefe\n```"
         val opened = mutableListOf<ConversationLink>()
         setReply(source, onOpen = { opened += it })
-        val paragraph = text("Color #ffffff", substring = true)
+        val paragraph = partialText("Color #ffffff")
         assertEquals(2, paragraph.textLayoutResult().placeholderRects.filterNotNull().size)
         assertEquals("#123456", paragraph.singleLinkLabel())
         paragraph.performFirstLinkClick()
@@ -236,16 +235,14 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
                 "www.foo. Then www.example.org<b>now</b>.\n\n" +
                 """<time datetime="bad">$fallback."""
         val promotedWeb = hasText("Open $web\nNext line.")
-        waitExists(promotedWeb, 5_000)
-        node(promotedWeb).performFirstLinkClick()
+        awaitMatch(promotedWeb, 5_000).performFirstLinkClick()
         val domains = text("www.foo. Then www.example.orgnow.")
         assertEquals("www.example.org", domains.singleLinkLabel())
         domains.performFirstLinkClick()
-        text(fallback, substring = true).assertNoLinks()
+        partialText(fallback).assertNoLinks()
         source += "</time>"
         val promotedFallback = hasText("$fallback.")
-        waitExists(promotedFallback, 5_000)
-        node(promotedFallback).performFirstLinkClick()
+        awaitMatch(promotedFallback, 5_000).performFirstLinkClick()
         assertEquals(
             listOf("$web/", "https://www.example.org/", "$fallback/"),
             opened.map { it.webUrl() },
@@ -282,14 +279,12 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         val artifactCard = hasText(artifactName) and hasClickAction()
         node(artifactCard).assertDoesNotExist()
         source = "$artifact<br>Summary.\n\n$action<b"
-        waitExists(artifactCard, 5_000)
-        node(artifactCard).performClick()
-        assertDisplayed(text("Summary.", substring = true), text("$action<b"))
+        awaitMatch(artifactCard, 5_000).performClick()
+        assertDisplayed(partialText("Summary."), text("$action<b"))
         tag("browser-session-card").assertDoesNotExist()
         source += ">Proceed</b>"
         val actionCard = hasTestTag("browser-session-card") and hasClickAction()
-        waitExists(actionCard, 5_000)
-        node(actionCard).performClick()
+        awaitMatch(actionCard, 5_000).performClick()
         assertEquals(listOf(artifact), openedArtifacts)
         assertTrue(openedLinks.isEmpty())
         assertEquals(
@@ -349,8 +344,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
             }
         }
         val focused = hasTestTag("conversation_find_hit") and isFocused()
-        waitExists(focused, 5_000)
-        node(focused).assertIsDisplayed().assertTextEquals(match)
+        awaitMatch(focused, 5_000).assertIsDisplayed().assertTextEquals(match)
         text(sibling).assertIsDisplayed()
     }
 

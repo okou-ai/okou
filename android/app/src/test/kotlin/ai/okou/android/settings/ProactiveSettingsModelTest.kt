@@ -4,6 +4,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.runChatApiTest
 import ai.okou.android.settings.ProactiveSetting as Setting
 import ai.okou.android.settings.SettingsNotice as Notice
 import java.util.concurrent.CountDownLatch
@@ -33,10 +34,8 @@ private class BlockingGate(startedCount: Int = 1) {
 private fun withProactive(
     configure: ProactiveSettingsApiFixture.() -> Unit = {},
     block: suspend TestScope.(ChatListApiFixture, ProactiveSettingsApiFixture) -> Unit,
-) = runTest {
-    ChatListApiFixture().use { api ->
-        block(api, ProactiveSettingsApiFixture(api).apply(configure))
-    }
+) = runChatApiTest { api ->
+    block(api, ProactiveSettingsApiFixture(api).apply(configure))
 }
 
 private suspend fun withGate(

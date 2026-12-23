@@ -10,7 +10,6 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -97,7 +96,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                 )
             },
         ) {
-            desc("Back").performClick()
+            clickBack()
         }
         query.assertTextContains("checklist")
         checkSlideOverInMotion(
@@ -108,7 +107,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             list = chatList,
             listBounds = listBounds,
         ) {
-            desc("Back").performClick()
+            clickBack()
         }
         assertEquals(listBounds, chatList.bounds())
     }
@@ -121,10 +120,10 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         val listBounds = chatList.bounds()
         val conversation = tag("conversation")
         val paneStart = conversation.bounds().left
-        val detailTitle = !hasAnyAncestor(hasTestTag("chat_list"))
+        val detailTitle = !inTag("chat_list")
 
         compose.runWithManualClock {
-            text("Project update", substring = true).performFirstLinkClick()
+            partialText("Project update").performFirstLinkClick()
             advance(140)
             val enteringLeft = conversation.bounds().left
             assertTrue(
@@ -202,12 +201,12 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         }
 
         checkConversationSlide(push = true) {
-            text("Open project chat", substring = true).performFirstLinkClick()
+            partialText("Open project chat").performFirstLinkClick()
         }
         awaitText("Return to personal", partial = true)
 
         checkConversationSlide(push = true) {
-            text("Return to personal", substring = true).performFirstLinkClick()
+            partialText("Return to personal").performFirstLinkClick()
         }
         awaitText("Open project chat", partial = true)
 
@@ -217,9 +216,9 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
 
         // Enter cyclic Chat A again, then click Chat A directly in the sidebar so the link stack
         // clears onto the same thread without colliding in SaveableStateHolder.
-        text("Return to personal", substring = true).performFirstLinkClick()
+        partialText("Return to personal").performFirstLinkClick()
         awaitText("Open project chat", partial = true)
-        node(hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_list"))).performClick()
+        node(hasText("Personal chat") and inTag("chat_list")).performClick()
         awaitText("Open project chat", partial = true)
         desc("Back").assertDoesNotExist()
         assertEquals(listBounds, chatList.bounds())
@@ -244,7 +243,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             try {
                 compose.waitUntil("clickable Find result", 5_000) {
                     advanceFrame()
-                    compose.onAllNodes(match).fetchSemanticsNodes().size == 1
+                    nodeCount(match) == 1
                 }
             } finally {
                 motion.scaleFactor = 1f
@@ -253,10 +252,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             // match and then immediately into Chat resources without letting transitions settle.
             assertEquals(
                 1,
-                compose
-                    .onAllNodesWithTag("conversation", useUnmergedTree = true)
-                    .fetchSemanticsNodes()
-                    .size,
+                nodeCount(hasTestTag("conversation"), useUnmergedTree = true),
             )
             node(match).performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
@@ -293,19 +289,15 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             thread = CHAT_IN_PROJECT,
         )
         openPersonalChat("Project update", partial = true)
-        text("Project update", substring = true).performFirstLinkClick()
+        partialText("Project update").performFirstLinkClick()
         awaitText("Peer transcript")
 
         duringExit(trigger = { desc("Back").performClick() }) {
             compose.runOnIdle { assertTrue(ready.sharing.open(CHAT_PERSONAL)) }
-            advanceFrame()
-            compose.waitForIdle()
+            nextFrameAndSettle()
             assertEquals(
                 1,
-                compose
-                    .onAllNodesWithTag("conversation_share_create", useUnmergedTree = true)
-                    .fetchSemanticsNodes()
-                    .size,
+                nodeCount(hasTestTag("conversation_share_create"), useUnmergedTree = true),
             )
         }
         tag("conversation_share_create").assertIsDisplayed()
@@ -370,8 +362,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
 
     private fun openPersonalChat(expectedText: String, partial: Boolean = false) {
         app.responseGate.countDown()
-        awaitText("Personal chat")
-        text("Personal chat").performClick()
+        awaitAnyMatch(hasText("Personal chat")).performClick()
         awaitText(expectedText, partial = partial)
     }
 
@@ -424,7 +415,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                 advanceFrame()
             }
             val targetLeft = target.bounds().left
-            val exitingLeft = tag(exitingTag, useUnmergedTree = true).bounds().left
+            val exitingLeft = unmergedTag(exitingTag).bounds().left
             if (push) {
                 assertTrue(
                     "Expected pushed page to enter right of $settledStart, saw $targetLeft",

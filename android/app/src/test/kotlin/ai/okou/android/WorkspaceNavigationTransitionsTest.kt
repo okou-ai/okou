@@ -507,7 +507,6 @@ internal class WorkspaceNavigationTransitionsTest {
             ConnectorDirectoryState(
                 target = ConnectorTarget.Builtin("github"),
                 category = "dev",
-                scope = ConnectorDirectoryScope.All,
             )
         fun vis(
             nav: WorkspaceNavigation = WorkspaceNavigation(search = SearchRoute.Open),

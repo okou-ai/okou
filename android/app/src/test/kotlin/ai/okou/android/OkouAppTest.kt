@@ -119,12 +119,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.serialization.json.Json
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -406,8 +401,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
                 }
             }
         val history = render(chatService = service).history
-        waitExists(hasText("Personal chat"), 5_000)
-        text("Personal chat").performClick()
+        awaitLabel("Personal chat", 5_000).performClick()
         waitIdle("the conversation to share the opening detail read", 5_000) {
             history.readSessionFor(CHAT_PERSONAL) != null
         }
@@ -476,8 +470,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
             }
         var workspaceCompositions = 0
         val models = render(chatService = service, onWorkspaceApplied = { workspaceCompositions++ })
-        waitExists(hasText("Personal chat"), 5_000)
-        text("Personal chat").performClick()
+        awaitLabel("Personal chat", 5_000).performClick()
         val chats = models.chats
         val output = models.history.output
         waitExists(hasText("Stream the reply"), 5_000)
@@ -540,7 +533,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         val bounds = action.bounds()
         assertTrue(bounds.bottom - bounds.top > 48.dp)
         action.assertMinTouchTarget()
-        val layout = text(percent, useUnmergedTree = true).textLayoutResult()
+        val layout = unmergedText(percent).textLayoutResult()
         assertEquals(1, layout.lineCount)
         assertEquals(percent.length, layout.getLineEnd(0, visibleEnd = true))
         assertFalse(layout.didOverflowHeight || layout.isLineEllipsized(0))
@@ -1002,17 +995,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
     fun narrowLocalizedHubKeepsAllCategoryChipsReachableAtLargeFontScale() {
         render(fontScale = 2f)
         tag("workspace_search_entry").assertIsDisplayed().performClick()
-        for (chipTag in
-            listOf(
-                "search_type_All",
-                "search_type_Chats",
-                "search_type_Messages",
-                "search_type_Artifacts",
-                "search_type_Workflows",
-                "search_type_Connectors",
-            )) {
-            tag(chipTag).performScrollTo().assertIsDisplayed()
-        }
+        assertSearchCategoriesDisplayed()
     }
 
     @Test
@@ -1087,12 +1070,9 @@ internal class OkouAppTest : ActivityComposeFixture() {
     @Test
     fun unreadyWorkspaceConversationOmitsOpenBrowserMenuAction() {
         render(chatService = SingleChatTestService(), sessionStage = SessionStage.LoadingWorkspace)
-        waitExists(hasText("Personal chat"), 5_000)
-        text("Personal chat").performClick()
-        waitDesc("Chat actions", 5_000)
-        desc("Chat actions").performClick()
-        waitExists(hasText("Find messages"), 5_000)
-        text("Find messages").assertIsDisplayed()
-        text("Open browser").assertDoesNotExist()
+        awaitLabel("Personal chat", 5_000).performClick()
+        awaitDescription("Chat actions", 5_000).performClick()
+        awaitLabel("Find messages", 5_000).assertIsDisplayed()
+        assertMissing("Open browser")
     }
 }

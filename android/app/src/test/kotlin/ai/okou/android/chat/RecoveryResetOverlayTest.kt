@@ -4,11 +4,10 @@ import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.RecoveryApiFixture
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.assertMissing
 import ai.okou.android.bounds
-import ai.okou.android.historyEventWire
+import ai.okou.android.errorResponse
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonBody
 import ai.okou.android.jsonResponse
@@ -66,7 +65,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
 internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
 
     private fun button(label: String) = hasText(label) and hasClickAction()
@@ -233,14 +232,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                 remote.set(
                     RecoveryApiFixture.input(),
                     RecoveryApiFixture.failure(),
-                    historyEventWire(
-                        "33333333-3333-4333-8333-333333333333",
-                        3,
-                        type = "input.automation",
-                        payload =
-                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Queued work"}]}}""",
-                        run = null,
-                    ),
+                    RecoveryApiFixture.queuedAutomation(),
                 )
             },
         ) { harness ->
@@ -265,8 +257,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                     var count = 0
                     remote.reset = {
                         if (++count == 1) {
-                            jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost"}}""")
-                                .setResponseCode(503)
+                            errorResponse("UNKNOWN", "Lost", 503)
                         } else {
                             retry()
                         }
@@ -277,7 +268,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                 focusAndClick(button("Check original reset"))
                 waitIdle { enteredRetry.count == 0L }
                 awaitDisabledFocused(button("Checking the original request…"))
-                text("The original reset is still unconfirmed.").assertDoesNotExist()
+                assertMissing("The original reset is still unconfirmed.")
                 compose.onAllNodesWithText("Checking the original request…").assertCountEquals(1)
                 releaseRetry.countDown()
                 waitIdle { harness.remote.inputs.size == 1 }

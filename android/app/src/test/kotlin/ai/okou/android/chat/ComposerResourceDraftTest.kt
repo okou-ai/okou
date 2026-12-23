@@ -41,6 +41,13 @@ internal class ComposerResourceDraftTest {
             )
             .jsonObject
 
+    private fun assertSentMessage(expected: JsonObject, draft: EditableComposerDraft) {
+        assertEquals(
+            expected["draftUserMessage"],
+            Json.encodeToJsonElement(wireMessage(draft.sendMessageParts())),
+        )
+    }
+
     private fun JsonObject.restore(): EditableComposerDraft {
         val content = checkNotNull(editableContent())
         return EditableComposerDraft(
@@ -72,10 +79,7 @@ internal class ComposerResourceDraftTest {
             expected,
             Json.encodeToJsonElement(Json.decodeFromJsonElement<SaveThreadDraft>(saved)),
         )
-        assertEquals(
-            expected["draftUserMessage"],
-            Json.encodeToJsonElement(wireMessage(draft.sendMessageParts())),
-        )
+        assertSentMessage(expected, draft)
         assertEquals(
             "看看 Report🚀 @src/main.kt @docs/设计 notes /review Select Style presentation template",
             composerPromptText(draft.text, draft.mentions),
@@ -105,10 +109,7 @@ internal class ComposerResourceDraftTest {
         assertEquals("Report🚀@docs/设计 notes/reviewStyle", block.noteText)
         assertEquals(4, block.noteMentions.size)
         assertEquals(original, draft.draftDocument())
-        assertEquals(
-            original["draftUserMessage"],
-            Json.encodeToJsonElement(wireMessage(draft.sendMessageParts())),
-        )
+        assertSentMessage(original, draft)
         val removed = block.noteMentions[2]
         val edited =
             checkNotNull(
@@ -152,10 +153,7 @@ internal class ComposerResourceDraftTest {
             val edited = draft.editedText(draft.inlineContent.replaceRange(0, 3, ""))
             val expected = document("$context,$ref")
             assertEquals(expected, edited.draftDocument())
-            assertEquals(
-                expected["draftUserMessage"],
-                Json.encodeToJsonElement(wireMessage(edited.sendMessageParts())),
-            )
+            assertSentMessage(expected, edited)
             assertEquals(
                 document(context),
                 edited.editedText(ComposerInlineContent(" ")).draftDocument(),
@@ -181,10 +179,7 @@ internal class ComposerResourceDraftTest {
             val saved = edited.draftDocument()
             assertEquals(document(expected[index]), saved)
             val reopened = edited.refreshed(checkNotNull(saved.structuredContent()), null)
-            assertEquals(
-                saved["draftUserMessage"],
-                Json.encodeToJsonElement(wireMessage(reopened.sendMessageParts())),
-            )
+            assertSentMessage(saved, reopened)
         }
     }
 
@@ -230,10 +225,7 @@ internal class ComposerResourceDraftTest {
                     draft.editedText(draft.inlineContent.replaceRange(item.start, item.end, ""))
                 val saved = edited.draftDocument()
                 assertEquals(document(expected[index]), saved)
-                assertEquals(
-                    saved["draftUserMessage"],
-                    Json.encodeToJsonElement(wireMessage(saved.restore().sendMessageParts())),
-                )
+                assertSentMessage(saved, saved.restore())
             }
         }
     }
@@ -272,10 +264,7 @@ internal class ComposerResourceDraftTest {
         val edited = checkNotNull(draft.withEditedBlock(block.id, dictated.content))
         val expected = note("/review 再看 ")
         assertEquals(expected, edited.draftDocument())
-        assertEquals(
-            expected["draftUserMessage"],
-            Json.encodeToJsonElement(wireMessage(edited.sendMessageParts())),
-        )
+        assertSentMessage(expected, edited)
     }
 
     @Test
@@ -290,10 +279,7 @@ internal class ComposerResourceDraftTest {
                 """$artifact,{"type":"text","text":"\n"},$directory,{"type":"text","text":"\n\n"},$skill,$deck""",
             )
         assertEquals(expected, recovered.draftDocument())
-        assertEquals(
-            expected["draftUserMessage"],
-            Json.encodeToJsonElement(wireMessage(recovered.sendMessageParts())),
-        )
+        assertSentMessage(expected, recovered)
     }
 
     @Test
@@ -312,10 +298,7 @@ internal class ComposerResourceDraftTest {
             assertTrue(draft.hasContent)
             assertEquals("Style", draft.text)
             assertEquals(snapshot, draft.draftDocument())
-            assertEquals(
-                snapshot["draftUserMessage"],
-                Json.encodeToJsonElement(wireMessage(draft.sendMessageParts())),
-            )
+            assertSentMessage(snapshot, draft)
         }
     }
 
@@ -470,10 +453,7 @@ internal class ComposerResourceDraftTest {
             val draft =
                 checkNotNull(EditableComposerDraft().prependSuggestion(original, null, null))
             assertEquals(original, draft.draftDocument())
-            assertEquals(
-                original["draftUserMessage"],
-                Json.encodeToJsonElement(wireMessage(draft.sendMessageParts())),
-            )
+            assertSentMessage(original, draft)
         }
     }
 
@@ -499,9 +479,6 @@ internal class ComposerResourceDraftTest {
                     ),
             )
         assertEquals(expected, updated.draftDocument())
-        assertEquals(
-            expected["draftUserMessage"],
-            Json.encodeToJsonElement(wireMessage(updated.sendMessageParts())),
-        )
+        assertSentMessage(expected, updated)
     }
 }

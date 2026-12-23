@@ -1,12 +1,14 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.web.AuthenticatedWebOpener
+import ai.okou.android.recordingWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +57,23 @@ class ArtifactBrowserReturnTest {
             ArtifactInfo(item, null, ArtifactResource.Site(url), browserUrl = url),
             content = ArtifactContent.WebsiteCover(null),
         )
+
+    @Composable
+    private fun ShowPreview(state: ArtifactPreviewState) {
+        MaterialTheme {
+            ArtifactPreview(
+                source = ViewerMediaSource.Artifact(state, model = null),
+                position = rememberScrollState(),
+                wide = false,
+                sourceChat = null,
+                restoreSourceFocus = false,
+                onSourceFocusRestored = {},
+                onSource = {},
+                chrome = ViewerPageChrome(shareSnackbar = remember { SnackbarHostState() }),
+                onBrowserLaunchFailure = null,
+            )
+        }
+    }
 
     @Test
     fun browserReturnFocusWaitsForTheAuthorizedAction() {
@@ -107,11 +126,7 @@ class ArtifactBrowserReturnTest {
             )
         val preview = mutableStateOf(shareState)
         val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
-        val opener =
-            AuthenticatedWebOpener(
-                canOpen = { it.host == "app.okou.ai" },
-                open = { target, title -> openedInApp += target to title },
-            )
+        val opener = recordingWebOpener(openedInApp)
         compose.setContent {
             val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
             CompositionLocalProvider(

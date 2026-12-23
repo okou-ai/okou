@@ -25,7 +25,6 @@ import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
@@ -45,13 +44,10 @@ class NativeInstructionsTest {
             val fixture = autoClose(InstructionsApiFixture())
             val drafts = PersonalInstructionsDraftStore(app, directory)
             onCleanup { runBlocking { drafts.close() } }
-            val held = CountDownLatch(1)
-            val entered = CountDownLatch(1)
-            val refreshHeld = CountDownLatch(1)
-            val refreshEntered = CountDownLatch(1)
+            val requestGate = LatchGate()
+            val refreshGate = LatchGate()
             fixture.beforeRead = {
-                entered.countDown()
-                held.await()
+                requestGate.hold()
             }
             replace(app::instructionsService, fixture.service)
             replace(app::instructionsStore, drafts)
@@ -60,8 +56,8 @@ class NativeInstructionsTest {
             var editorJob: Job? = null
             onCleanup { runBlocking { withTimeout(NATIVE_WAIT_MS) { editorJob?.join() } } }
             onCleanup {
-                held.countDown()
-                refreshHeld.countDown()
+                requestGate.release.countDown()
+                refreshGate.release.countDown()
             }
 
             val scenario = launchMain()
@@ -96,7 +92,7 @@ class NativeInstructionsTest {
             device.openChatListSettings(app)
             reveal(app.getString(SettingsR.string.appearance))
             click(SettingsR.string.instructions_title)
-            assertTrue(entered.await(10, TimeUnit.SECONDS))
+            assertTrue(requestGate.started.await(10, TimeUnit.SECONDS))
             scenario.onActivity {
                 model =
                     checkNotNull(
@@ -108,7 +104,7 @@ class NativeInstructionsTest {
             }
             // The host Compose test covers pending Instructions feedback. Release the actual HTTP
             // response after native first-display proof, before gestures can exhaust its deadline.
-            held.countDown()
+            requestGate.release.countDown()
             editor().click()
             awaitIme(true)
             editor().text = "Native **instructions** 👋"
@@ -144,15 +140,14 @@ class NativeInstructionsTest {
             assertTrue(fixture.saved.content.contains("Native **instructions** 👋"))
             reveal(app.getString(SettingsR.string.appearance))
             fixture.beforeRead = {
-                refreshEntered.countDown()
-                refreshHeld.await()
+                refreshGate.hold()
             }
             click(SettingsR.string.instructions_title)
-            assertTrue(refreshEntered.await(10, TimeUnit.SECONDS))
+            assertTrue(refreshGate.started.await(10, TimeUnit.SECONDS))
             assertTrue(editor().text.contains("Native **instructions** 👋"))
             val localDraft = "Keep this local draft"
             editor().text = localDraft
-            refreshHeld.countDown()
+            refreshGate.release.countDown()
             assertTrue(device.waitCondition { !model.uiState.value.busy })
             editor().click()
             editor(requireFocus = true)

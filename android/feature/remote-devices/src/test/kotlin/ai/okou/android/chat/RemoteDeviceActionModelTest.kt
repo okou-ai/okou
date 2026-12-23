@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.RemoteDeviceActionModel.ApprovalState
@@ -9,6 +10,7 @@ import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
+import ai.okou.android.remotedevices.runStep
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
 import java.io.IOException
@@ -650,7 +652,7 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
         reverify: suspend () -> Unit = {},
         block: suspend (MockWebServer, CanonicalRemoteDeviceActionService) -> Unit,
     ) = runTest {
-        withMockApiTransport(tokens = { token }, version = "0.1.0") { server, transport ->
+        withMockApiTransport(tokens = { token }) { server, transport ->
             responses.forEach(server::enqueue)
             block(server, CanonicalRemoteDeviceActionService(transport, reverify))
         }
@@ -879,8 +881,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         var calls = 0
         val firstStarted = CompletableDeferred<Unit>()
         val releaseFirst = CompletableDeferred<Unit>()
-        val secondStarted = CompletableDeferred<Unit>()
-        val releaseSecond = CompletableDeferred<Unit>()
+        val secondGate = SuspendGate()
         fixture.readDirectory = {
             when (++calls) {
                 1 -> fixture.directory("Desktop", granted = false)
@@ -892,8 +893,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
                     }
                 }
                 else -> {
-                    secondStarted.complete(Unit)
-                    releaseSecond.await()
+                    secondGate.hold()
                     fixture.directory("Desktop Fresh", granted = false)
                 }
             }
@@ -911,13 +911,13 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
 
         // Reactivate to start refresh #3, then let cancelled refresh #2 throw ApiFailure.
         fixture.activate(request)
-        secondStarted.await()
+        secondGate.started.await()
         assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
 
         runStep { releaseFirst.complete(Unit) }
         assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
 
-        runStep { releaseSecond.complete(Unit) }
+        runStep { secondGate.release.complete(Unit) }
         assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
         assertEquals("Desktop Fresh", fixture.state(request).deviceName)
     }
@@ -1132,10 +1132,6 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal abstract class RemoteDeviceActionFixture {
-    protected inline fun TestScope.runStep(action: () -> Unit) {
-        action()
-        runCurrent()
-    }
 
     protected val request =
         RemoteDeviceRequest(

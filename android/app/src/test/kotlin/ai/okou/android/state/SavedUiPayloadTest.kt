@@ -1,7 +1,6 @@
 package ai.okou.android.state
 
 import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
@@ -45,7 +44,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextRange
@@ -53,16 +51,11 @@ import androidx.compose.ui.unit.dp
 import okio.ByteString
 import okio.ByteString.Companion.decodeHex
 import okio.ByteString.Companion.encodeUtf8
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], application = TestOkouApplication::class)
+@Config(sdk = [35])
 internal class SavedUiPayloadTest : ActivityComposeFixture() {
 
     private inner class ParcelHarness<T : Any>(
@@ -308,8 +301,6 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 assertEquals(
                     ArtifactDocumentChatOrigin(
                         artifactId = "art-keep",
-                        revision = null,
-                        openingFocus = null,
                     ),
                     links.value[2].documentOrigin,
                 )
@@ -746,13 +737,13 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
             }
         }
         text("Preview 0").performClick()
-        text("Preview 1").assertIsDisplayed()
+        assertDisplayed("Preview 1")
 
         // Removing state while mounted must not orphan the live provider if the visit stays open.
         compose.runOnIdle { navigation.active.previews.removeState("art-1") }
         compose.runOnIdle { mounted = false }
         compose.runOnIdle { mounted = true }
-        text("Preview 1").assertIsDisplayed()
+        assertDisplayed("Preview 1")
 
         // Detaching once unretained evicts saved state for future visits.
         compose.runOnIdle {
@@ -763,7 +754,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
             retained = true
             mounted = true
         }
-        text("Preview 0").assertIsDisplayed()
+        assertDisplayed("Preview 0")
     }
 
     @Test
@@ -828,7 +819,6 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
             assertNull(searchHost.visit.returnFocus.pending)
             assertEquals("wf-1", observedRoute.id)
             assertNull(observedRoute.triggerSource)
-            assertEquals(1, observedReturns.size)
             assertEquals("", observedReturns.single().source.key)
             assertEquals(ConversationAnchor("event-2", 4f), observedReturns.single().source.anchor)
         }

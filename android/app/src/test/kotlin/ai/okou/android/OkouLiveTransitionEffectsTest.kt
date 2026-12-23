@@ -7,11 +7,9 @@ import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.VideoViewerPage
 import ai.okou.android.artifacts.ViewerMediaSource
 import ai.okou.android.artifacts.ViewerPagingFocus
-import ai.okou.android.chat.BankingActionModel
 import ai.okou.android.chat.BankingApiFixture
 import ai.okou.android.chat.BankingCardKey
 import ai.okou.android.chat.BankingConversationCard
-import ai.okou.android.chat.ChatActionContinuation
 import ai.okou.android.chat.ConversationActionCardStores
 import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ConversationRoute
@@ -55,11 +53,7 @@ import androidx.navigationevent.NavigationEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 
@@ -143,13 +137,13 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             compose.runOnIdle { input.backCompleted() }
             advanceFrameAndIdle(32)
             tag("detail").assertDoesNotExist()
-            tag("detail", useUnmergedTree = true).assertExists()
+            unmergedTag("detail").assertExists()
             val home = tag("home-action")
             // Tapping while the exiting page is still drawing must not trigger exiting controls.
             home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail"), actions) }
             advance(480)
-            tag("detail", useUnmergedTree = true).assertDoesNotExist()
+            unmergedTag("detail").assertDoesNotExist()
             home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail", "home"), actions) }
         }
@@ -183,7 +177,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
         compose.runOnIdle { input.backCompleted() }
         tag("page-3").assertExists()
         drag()
-        setAndWait { parent = 2 }
+        updateAndSettle { parent = 2 }
         compose.runOnIdle { input.backCompleted() }
         tag("page-3").assertExists()
         dragAndCommit()
@@ -284,8 +278,8 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             Box(Modifier.fillMaxSize().testTag(if (detail) "detail" else "home"))
         }
         drag()
-        setAndWait { interactive = false }
-        setAndWait { interactive = true }
+        updateAndSettle { interactive = false }
+        updateAndSettle { interactive = true }
         compose.runOnIdle { input.backCompleted() }
         tag("detail").assertExists()
         dragAndCommit()
@@ -434,7 +428,8 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 }
             }
         }
-        setAndWait {
+
+        updateAndSettle {
             assertFalse(insideResumedOuter)
             assertTrue(insideStartedOuter)
             startedOverride.lifecycle.currentState = Lifecycle.State.RESUMED
@@ -494,12 +489,12 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 assertEquals(0, resumedCount)
                 assertFalse(active)
             }
-            setAndWait { routeVisible = true }
+            updateAndSettle { routeVisible = true }
             compose.runOnIdle {
                 assertEquals(1, resumedCount)
                 assertTrue(active)
             }
-            setAndWait { routeVisible = false }
+            updateAndSettle { routeVisible = false }
             compose.runOnIdle {
                 assertEquals(1, resumedCount)
                 assertFalse(active)
@@ -515,14 +510,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 val cards = compose.runOnUiThread {
                     ConversationActionCards.forTesting { scope ->
                             ConversationActionCardStores(
-                                bankingActions =
-                                    BankingActionModel(
-                                        api.service,
-                                        ChatActionContinuation(api.composer.service),
-                                        {},
-                                        { throw it },
-                                        scope,
-                                    ),
+                                bankingActions = api.actionModel(scope),
                             )
                         }
                         .also { store.put("cards", it) }
@@ -552,7 +540,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     assertNotNull(model.state.value.connectLaunch)
                     assertNull(shadowOf(compose.activity).nextStartedActivity)
                 }
-                setAndWait { interactive = true }
+                updateAndSettle { interactive = true }
                 compose.runOnIdle {
                     assertNull(model.state.value.connectLaunch)
                     assertEquals(
@@ -594,9 +582,9 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             assertEquals(1, mountCount)
             assertTrue(sheetMounted)
         }
-        setAndWait { interactive = false }
+        updateAndSettle { interactive = false }
         compose.runOnIdle { assertFalse(sheetMounted) }
-        setAndWait { interactive = true }
+        updateAndSettle { interactive = true }
         compose.runOnIdle {
             assertEquals(2, mountCount)
             assertTrue(sheetMounted)
@@ -644,13 +632,14 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     )
                 }
             }
-            setAndWait { preserve = true }
+            updateAndSettle { preserve = true }
             tag("sibling").focus().assertIsFocused()
-            setAndWait {
+
+            updateAndSettle {
                 preserve = false
                 interactive = false
             }
-            setAndWait { interactive = true }
+            updateAndSettle { interactive = true }
             val _ = desc("Clip").assertIsNotFocused()
         }
 

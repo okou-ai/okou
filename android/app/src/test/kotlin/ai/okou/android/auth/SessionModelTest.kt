@@ -2,6 +2,7 @@
 
 package ai.okou.android.auth
 
+import ai.okou.android.AppFilesFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
@@ -12,13 +13,13 @@ import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.SuspendGate
 import ai.okou.android.TEST_APP_VERSION
 import ai.okou.android.TestAndroidPushService
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestChatBackend
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestChatService
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
@@ -68,6 +69,7 @@ import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.WorkspaceConversationActionService
 import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.chat.useCache
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorResult
 import ai.okou.android.connectors.ConnectorTarget
@@ -96,6 +98,7 @@ import ai.okou.android.push.PushTokenResult
 import ai.okou.android.push.PushUnregistrationRequest
 import ai.okou.android.releaseLatches
 import ai.okou.android.remotedevices.RemoteDeviceDuration
+import ai.okou.android.runStep
 import ai.okou.android.settings.DefaultModelPreferenceUpdate
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.EnabledFeatureSwitches
@@ -145,18 +148,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-abstract class SessionModelTestFixture {
-    @get:Rule val temporary = TemporaryFolder()
+abstract class SessionModelTestFixture : AppFilesFixture() {
 
     protected class Resource(
         val identity: WorkspaceIdentity,
@@ -294,8 +289,7 @@ abstract class SessionModelTestFixture {
             val drafts = PersonalInstructionsDraftStore(context, temporary.newFolder(), dispatcher)
             try {
                 val cacheDirectory = temporary.newFolder()
-                val cache = ChatCacheStore(context, cacheDirectory, dispatcher)
-                try {
+                ChatCacheStore(context, cacheDirectory, dispatcher).useCache { cache ->
                     val journal =
                         ComposerJournalStore(
                             context,
@@ -363,8 +357,6 @@ abstract class SessionModelTestFixture {
                     } finally {
                         withContext(NonCancellable) { journal.close() }
                     }
-                } finally {
-                    withContext(NonCancellable) { cache.close() }
                 }
             } finally {
                 withContext(NonCancellable) { drafts.close() }
@@ -386,7 +378,6 @@ abstract class SessionModelTestFixture {
         AuthenticationState(
             initialized = true,
             session = NativeSession("user-a", "session-a", null, false, choosingWorkspace),
-            complete = false,
         )
 
     protected fun notificationTap(
@@ -657,8 +648,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                     actions.reset(codexResetRequest, requireNotNull(actions.readAccount().account))
                     submissionStarted.await()
 
-                    original.preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON)
-                    runCurrent()
+                    runStep { original.preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON) }
                     assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
                     step { model.retry() }
                     val ready = model.readyWorkspace()
@@ -1224,29 +1214,24 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 }
             },
         ) { model, resources ->
-            model.foregroundChanged(true)
-            runCurrent()
+            runStep { model.foregroundChanged(true) }
             val ready = model.readyWorkspace()
-            ready.updates.foreground(true)
-            runCurrent()
+            runStep { ready.updates.foreground(true) }
             val beforeUsage = organizationReads
             val changes = ChatChanges(usageThreads = setOf(CHAT_PERSONAL, CHAT_IN_PROJECT))
             val realtime = resources.single().realtime
             val balance = ready.settings.creditBalance.state
-            ready.settings.visible(SettingsDestination.CreditBalance)
-            runCurrent()
+            runStep { ready.settings.visible(SettingsDestination.CreditBalance) }
             assertEquals(50L, balance.value.usagePack.value?.totalCredits)
             assertFalse(balance.value.showWorkspaceCredits)
             credits = 35L
-            realtime.invalidate(changes)
-            runCurrent()
+            runStep { realtime.invalidate(changes) }
             assertEquals(35L, balance.value.usagePack.value?.totalCredits)
             assertEquals(2, packReads)
             assertEquals(beforeUsage, organizationReads)
 
             ready.settings.visible(null)
-            realtime.invalidate(changes)
-            runCurrent()
+            runStep { realtime.invalidate(changes) }
             assertEquals(2, packReads)
         }
     }
@@ -1295,8 +1280,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             assertEquals(OrganizationRole.MEMBER, model.readyWorkspace().organization.role)
             orgAComputerLimit = 6L
             heldRefresh = null
-            firstRefresh.complete(model.readyWorkspace().organization)
-            runCurrent()
+            runStep { firstRefresh.complete(model.readyWorkspace().organization) }
             assertEquals(3, orgAReads)
             assertEquals(6L, model.readyWorkspace().organization.computerLimit)
 
@@ -1311,8 +1295,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             // billing:changed -> ChatChanges(billing = true) refreshes role/plan metadata
             orgAComputerLimit = 25L
             orgARole = OrganizationRole.ADMIN
-            realtime.invalidate(ChatChanges(billing = true))
-            runCurrent()
+            runStep { realtime.invalidate(ChatChanges(billing = true)) }
             assertEquals(5, orgAReads)
             assertEquals(25L, model.readyWorkspace().organization.computerLimit)
             assertEquals(OrganizationRole.ADMIN, model.readyWorkspace().organization.role)
@@ -1332,8 +1315,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             // In-flight organization refresh is cancelled and ignored when switching workspaces
             val staleRefresh = CompletableDeferred<Organization>()
             heldRefresh = staleRefresh
-            realtime.invalidate(ChatChanges(organization = true))
-            runCurrent()
+            runStep { realtime.invalidate(ChatChanges(organization = true)) }
             assertEquals(7, orgAReads)
 
             step { model.chooseWorkspace("org-b", model.uiState.value.generation) }
@@ -1540,16 +1522,14 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             // Hold Clerk sign-out open after DELETE completes: while signingOut is true,
             // foreground suppression and warmers are detached, and concurrent onForeground /
             // onNewToken calls must not re-register over the sign-out DELETE tombstone.
-            val signOutEntered = CompletableDeferred<Unit>()
-            val releaseSignOut = CompletableDeferred<Unit>()
+            val signOutGate = SuspendGate()
             auth.signOutAction = {
                 events += "auth-signout"
-                signOutEntered.complete(Unit)
-                releaseSignOut.await()
+                signOutGate.hold()
                 auth.state.value = signedOut()
             }
             step { model.signOut() }
-            assertTrue(signOutEntered.isCompleted)
+            assertTrue(signOutGate.started.isCompleted)
             assertTrue(model.uiState.value.signingOut)
             assertFalse(foreground.shouldSuppress("user-a", "org-a"))
             assertNull(foreground.warmerFor("user-a", "org-a"))
@@ -1558,7 +1538,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             step { registrar.onNewToken("tok-during-signout") }
             assertEquals(1, service.registered.size)
 
-            step { releaseSignOut.complete(Unit) }
+            step { signOutGate.release.complete(Unit) }
             assertEquals(SessionStage.SignIn, model.uiState.value.stage)
             assertEquals(listOf("delete:2", "auth-signout"), events)
             assertNull(store.read().confirmed)
@@ -1724,7 +1704,6 @@ class SessionEntryModelTest : SessionModelTestFixture() {
                             true,
                             false,
                         ),
-                    complete = false,
                 )
             val _ = enteredIntermediate.complete(Unit)
             publishComplete.await()
@@ -2122,8 +2101,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
         check(memberAuth(), updatesRequired = required) { model, resources ->
             runCurrent()
             assertEquals(Stage.Restoring, model.stage)
-            required.value = true
-            runCurrent()
+            runStep { required.value = true }
             assertEquals(Stage.UpdateRequired, model.stage)
             assertTrue(resources.isEmpty())
         }
@@ -2135,11 +2113,9 @@ class SessionEntryModelTest : SessionModelTestFixture() {
         check(memberAuth(), updatesRequired = required) { model, resources ->
             runCurrent()
             assertEquals(Stage.Restoring, model.stage)
-            required.value = false
-            runCurrent()
+            runStep { required.value = false }
             assertEquals(Stage.Ready, model.stage)
-            required.value = true
-            runCurrent()
+            runStep { required.value = true }
             assertEquals(Stage.UpdateRequired, model.stage)
             assertTrue(resources.single().closed)
         }

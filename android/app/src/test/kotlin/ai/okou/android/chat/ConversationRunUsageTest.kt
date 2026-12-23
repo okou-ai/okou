@@ -11,12 +11,12 @@ import ai.okou.android.api.httpError
 import ai.okou.android.runStep
 import ai.okou.android.settings.CreditUsageDisplayLabel
 import ai.okou.android.settings.CreditUsageManagedLabel
+import ai.okou.android.settleAfter
 import ai.okou.android.testHistoryEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -147,19 +147,16 @@ class ConversationRunUsageTest {
         }
         val viewport = Any()
         store.historyChanged("thread", terminated + "out-of-view")
-        store.show("thread", viewport, visible + "active")
-        advanceUntilIdle()
+        settleAfter { store.show("thread", viewport, visible + "active") }
         assertEquals(visible.chunked(CHAT_THREAD_USAGE_RUN_LIMIT).map { "thread" to it }, requests)
         assertEquals(0L, store.state.value.results.getValue(visible.first()).usage?.totalCredits)
 
         store.hide(viewport)
-        store.show("thread", Any(), visible.take(1))
-        advanceUntilIdle()
+        settleAfter { store.show("thread", Any(), visible.take(1)) }
         assertEquals(2, requests.size)
 
         store.historyChanged("another", terminated)
-        store.show("another", Any(), visible.take(1))
-        advanceUntilIdle()
+        settleAfter { store.show("another", Any(), visible.take(1)) }
         assertEquals("another" to visible.take(1), requests.last())
         store.historyChanged("thread", terminated)
         assertEquals(0L, store.state.value.results.getValue(visible.first()).usage?.totalCredits)
@@ -244,13 +241,11 @@ class ConversationRunUsageTest {
                 mapOf("run" to usage(4))
             }
         store.historyChanged("thread", setOf("run"))
-        store.show("thread", Any(), listOf("run"))
-        advanceUntilIdle()
+        settleAfter { store.show("thread", Any(), listOf("run")) }
         assertEquals(3, calls)
         assertEquals(RunUsageResult(0L, null), store.state.value.results["run"])
 
-        store.invalidate("thread")
-        advanceUntilIdle()
+        settleAfter { store.invalidate("thread") }
         assertEquals(RunUsageResult(1L, usage(4)), store.state.value.results["run"])
         store.close()
     }
@@ -280,8 +275,7 @@ class ConversationRunUsageTest {
         runStep { store.show("thread", Any(), listOf("run")) }
         assertEquals(3, calls)
         store.close()
-        release.complete(Unit)
-        advanceUntilIdle()
+        settleAfter { release.complete(Unit) }
         assertEquals(ConversationUsageSnapshot(), store.state.value)
     }
 

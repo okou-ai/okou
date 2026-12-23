@@ -6,6 +6,7 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.DefaultModelApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.SettingsApiFixture.Companion as Acct
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
@@ -320,16 +321,13 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
 
     @Test
     fun aRefreshRequestedDuringSwitchRunsAfterTheSwitchSettles() = withSettingsApi { api, fixture ->
-        val activationStarted = gate()
-        val continueActivation = gate()
-        val rereadStarted = gate()
-        val continueRead = gate()
+        val activationGate = SuspendGate()
+        val rereadGate = SuspendGate()
         val service =
             object : WorkspaceSession by api.service {
                 override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
                     if (fixture.accountReads.get() != 0) {
-                        rereadStarted.complete(Unit)
-                        continueRead.await()
+                        rereadGate.hold()
                     }
                     return api.service.recoverySubscriptions()
                 }
@@ -337,8 +335,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                 override suspend fun activateModelAccount(
                     accountId: String,
                 ): ModelAccountActivation {
-                    activationStarted.complete(Unit)
-                    continueActivation.await()
+                    activationGate.hold()
                     return api.service.activateModelAccount(accountId)
                 }
             }
@@ -346,19 +343,19 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         val confirmed = m.openAccounts().accounts.value
         fixture.activationStatus = 500
         m.activate(Acct.alternateAccount)
-        activationStarted.await()
+        activationGate.started.await()
         runStep { m.reopen(Dest.ModelAccounts) }
-        assertFalse(rereadStarted.isCompleted)
-        continueActivation.complete(Unit)
+        assertFalse(rereadGate.started.isCompleted)
+        activationGate.release.complete(Unit)
         val failed = m.await { it.actionFailures.isNotEmpty() }
         val notice = failed.actionFailures.single()
         assertEquals(Notice.ModelAccountSwitchFailed, notice.value)
         assertTrue(failed.switching.isEmpty())
         assertEquals(confirmed, failed.accounts.value)
         assertNull(failed.accounts.refreshFailure)
-        rereadStarted.await()
+        rereadGate.started.await()
         advanceTimeBy(1)
-        continueRead.complete(Unit)
+        rereadGate.release.complete(Unit)
         val reconciled = m.await { it.accounts.readAt != failed.accounts.readAt }
         assertEquals(confirmed, reconciled.accounts.value)
         assertEquals(listOf(notice), m.ui.actionFailures)
@@ -477,8 +474,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         withSettingsApi { api, fixture ->
             val releaseOldBilling = gate()
             val nextPackStarted = gate()
-            val nextBillingStarted = gate()
-            val releaseNextRefresh = gate()
+            val nextBillingGate = SuspendGate()
             var packReads = 0
             var billingReads = 0
             val service =
@@ -486,7 +482,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                     override suspend fun usagePackCredits(): UsagePackCreditsResponse {
                         if (++packReads == 3) {
                             nextPackStarted.complete(Unit)
-                            releaseNextRefresh.await()
+                            nextBillingGate.release.await()
                         }
                         return api.service.usagePackCredits()
                     }
@@ -495,8 +491,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         when (++billingReads) {
                             2 -> releaseOldBilling.await()
                             3 -> {
-                                nextBillingStarted.complete(Unit)
-                                releaseNextRefresh.await()
+                                nextBillingGate.hold()
                             }
                         }
                         return api.service.recoveryBilling()
@@ -528,11 +523,11 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             invalidations.emit(billing)
             nextPackStarted.await()
             releaseOldBilling.complete(Unit)
-            nextBillingStarted.await()
+            nextBillingGate.started.await()
             assertNull(balance.state.value.refreshFailure)
             assertFalse(balance.state.value.workspaceCredits.unavailable)
 
-            releaseNextRefresh.complete(Unit)
+            nextBillingGate.release.complete(Unit)
             val next = balance.state.first { it.refreshFailure != null }
             assertNotSame(first, next.refreshFailure)
         }
@@ -774,12 +769,10 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             assertEquals(2, reads)
 
             defaults.showConversation(false)
-            defaults.showSettings(Dest.CreditBalance)
-            runCurrent()
+            runStep { defaults.showSettings(Dest.CreditBalance) }
             assertEquals(2, reads)
             defaults.showSettings(null)
-            defaults.showConversation(true)
-            runCurrent()
+            runStep { defaults.showConversation(true) }
             assertEquals("auto", defaults.state.value.selectedModel)
             assertEquals(3, reads)
         }
@@ -791,26 +784,20 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             configure = { resetCreditsByAccount[Acct.primaryAccount] = 2L },
         ) { api, _ ->
             var accountReads = 0
-            val read2Started = gate()
-            val holdRead2 = gate()
+            val read2Gate = SuspendGate()
             val read3Completed = gate()
-            val read4Started = gate()
-            val holdRead4 = gate()
+            val read4Gate = SuspendGate()
             val read5Completed = gate()
-            val activateStarted = gate()
-            val holdActivate = gate()
-            val resetStarted = gate()
-            val holdReset = gate()
+            val activateGate = SuspendGate()
+            val resetGate = SuspendGate()
             val service =
                 object : WorkspaceSession by api.service {
                     override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
                         val read = ++accountReads
                         if (read == 2) {
-                            read2Started.complete(Unit)
-                            holdRead2.await()
+                            read2Gate.hold()
                         } else if (read == 4) {
-                            read4Started.complete(Unit)
-                            holdRead4.await()
+                            read4Gate.hold()
                         }
                         return api.service.recoverySubscriptions().also {
                             if (read == 3) read3Completed.complete(Unit)
@@ -821,8 +808,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                     override suspend fun activateModelAccount(
                         accountId: String,
                     ): ModelAccountActivation {
-                        activateStarted.complete(Unit)
-                        holdActivate.await()
+                        activateGate.hold()
                         return api.service.activateModelAccount(accountId)
                     }
 
@@ -830,8 +816,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         accountId: String,
                         idempotencyKey: String,
                     ): SubscriptionResetResult {
-                        resetStarted.complete(Unit)
-                        holdReset.await()
+                        resetGate.hold()
                         return api.service.resetSubscription(accountId, idempotencyKey)
                     }
                 }
@@ -842,32 +827,32 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             assertEquals(1, accountReads)
 
             invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
-            read2Started.await()
+            read2Gate.started.await()
             assertEquals(2, accountReads)
 
             m.activate(Acct.alternateAccount)
-            activateStarted.await()
+            activateGate.started.await()
             assertEquals(
                 Acct.alternateAccount,
                 m.ui.switching[ModelAccountProvider.ChatGPT],
             )
             assertEquals(2, accountReads)
 
-            holdActivate.complete(Unit)
+            activateGate.release.complete(Unit)
             read3Completed.await()
             val _ = m.await { it.switching.isEmpty() }
             assertEquals(3, accountReads)
 
             invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
-            read4Started.await()
+            read4Gate.started.await()
             assertEquals(4, accountReads)
 
             m.reset(Acct.primaryAccount)
-            resetStarted.await()
+            resetGate.started.await()
             assertEquals(setOf(Acct.primaryAccount), m.ui.resetting)
             assertEquals(4, accountReads)
 
-            holdReset.complete(Unit)
+            resetGate.release.complete(Unit)
             read5Completed.await()
             val afterReset = m.await { state ->
                 state.resetting.isEmpty() &&

@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.artifactPreviewTransition
-import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ConversationShareChrome
@@ -56,11 +55,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -72,7 +67,7 @@ private const val TITLE_TEST_DATE = "2026-12-14T00:00:00.000Z"
 private const val TITLE_CHAT_A = "11111111-1111-4111-8111-111111111111"
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkspacePageMotionTest : ComposeRuleFixture {
     private val motion = TestMotionDurationScale()
@@ -111,10 +106,10 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             text("Sent email").assertExists()
             show(Page(0, "Batch"))
             advance(32)
-            text("Sent email", useUnmergedTree = true).assertExists()
-            text("Draft", useUnmergedTree = true).assertDoesNotExist()
+            unmergedText("Sent email").assertExists()
+            unmergedText("Draft").assertDoesNotExist()
             advance(480)
-            text("Sent email", useUnmergedTree = true).assertDoesNotExist()
+            unmergedText("Sent email").assertDoesNotExist()
             val _ = text("Batch").assertExists()
         }
     }
@@ -148,7 +143,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             pumpFrames(1)
             advance(48)
             text("Outer Detail").assertExists()
-            assertMissing(text("Child A"), text("Child B"))
+            assertMissing("Child A", "Child B")
             assertEquals(0, innerTransitions)
             advance(480)
             text("Outer Detail").assertExists()
@@ -190,7 +185,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             // Reversible navigation retains saved state across mid-flight and settled return.
             toggle.performClick()
             advance(48)
-            text("Count 1").assertDoesNotExist()
+            assertMissing("Count 1")
             toggle.performClick()
             advance(480)
             text("Count 1").assertExists()
@@ -247,8 +242,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             navigate(toDetail = true)
             advanceFrame()
             assertSettled(isDetail = true)
-            compose.runOnIdle { hostEnabled.value = true }
-            compose.waitForIdle()
+
+            updateAndSettle { hostEnabled.value = true }
             pumpFrames(1)
             assertEquals(Marker(settled.center, 1f), marker(detail = true))
             navigate(toDetail = false)
@@ -428,7 +423,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         compose.runWithManualClock {
             compose.runOnIdle { title.value = "Release notes" }
             advanceUntil("top bar switches to Release notes") { hasAny(hasText("Release notes")) }
-            text("New chat").assertDoesNotExist()
+            assertMissing("New chat")
             text("Release notes")
                 .assertIsDisplayed()
                 .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
@@ -443,17 +438,14 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             assertEquals(start, text("Release notes").bounds().left)
             compose.runOnIdle { title.value = "Draft title" }
             advanceUntil("top bar switches to Draft title") { hasAny(hasText("Draft title")) }
-            advance(48)
-            compose.waitForIdle()
+            advanceAndSettle(48)
             compose.runOnIdle { title.value = "Release notes" }
             advanceUntil("top bar reverses to Release notes") { hasAny(hasText("Release notes")) }
-            text("Draft title").assertDoesNotExist()
-            text("Release notes").assertIsDisplayed()
+            assertMissing("Draft title")
+            assertDisplayed("Release notes")
             // Reversing mid-exit uses Compose's default spring, which settles past 350ms.
-            advance(600)
-            compose.waitForIdle()
-            advanceFrame()
-            compose.waitForIdle()
+            advanceAndSettle(600)
+            nextFrameAndSettle()
             val reversed = bitmap("bar")
             assertTrue(
                 "Expected reversed top bar pixels to match settled",
@@ -596,8 +588,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
 
     private fun pumpFrames(count: Int) =
         repeat(count) {
-            advanceFrame()
-            compose.waitForIdle()
+            nextFrameAndSettle()
         }
 
     private data class Marker(val center: Float, val strength: Float)
@@ -633,7 +624,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
 
     private fun titleListState(title: String?) =
         ChatListUiState(
-            filter = ChatListFilter.Inbox,
             threads =
                 listOf(testConfirmedChat(TITLE_CHAT_A, title = title, sortAt = TITLE_TEST_DATE)),
             confirmedAt = 100L,
@@ -642,8 +632,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
 
     private fun advanceUntil(description: String, maxFrames: Int = 6, ready: () -> Boolean) {
         repeat(maxFrames) {
-            advanceFrame()
-            compose.waitForIdle()
+            nextFrameAndSettle()
             if (ready()) return
         }
         error("Condition not reached within $maxFrames frames: $description")

@@ -1,8 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.web.AuthenticatedWebActivity
-import ai.okou.android.web.AuthenticatedWebLaunchRequest
-import ai.okou.android.web.AuthenticatedWebSessionScope
+import ai.okou.android.web.assertAuthenticatedWebLaunched
+import ai.okou.android.web.assertCustomTabLaunched
 import android.content.ClipData
 import android.content.Intent
 import androidx.activity.ComponentDialog
@@ -29,7 +28,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -113,14 +111,12 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         compose.waitForIdle()
         withCheckedActivities(app) {
             trigger()
-            waitExists(hasText("Couldn’t open a browser."))
-            text("Couldn’t open a browser.").assertIsDisplayed()
+            awaitLabel("Couldn’t open a browser.").assertIsDisplayed()
         }
     }
 
     private fun awaitAndClickText(label: String, scroll: Boolean = false) {
-        waitExists(hasText(label))
-        val target = text(label)
+        val target = awaitLabel(label)
         if (scroll) target.performScrollTo().performClick() else target.performClick()
     }
 
@@ -248,7 +244,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         assertEquals(original, toolbarBounds())
         more.performClick()
         text("Fork from here").performClick()
-        text("Fork chat").assertIsDisplayed()
+        assertDisplayed("Fork chat")
     }
 
     @Test
@@ -257,8 +253,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         openPersonalChat(hasContentDescription("Credit usage"))
         waitExists(moreButtonMatcher)
         val downvote = hasContentDescription("Bad response") and isEnabled() and isOff()
-        waitExists(downvote)
-        val bad = node(downvote)
+        val bad = awaitMatch(downvote)
         val form = tag("response_feedback_sheet")
         val sharePanel = tag("conversation_share_panel")
         val usagePanel = tag("conversation_credit_usage_panel")
@@ -267,7 +262,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         val more = node(moreButtonMatcher)
         val usage = desc("Credit usage")
         clickBeforeNextFrame(usage, more, share, bad)
-        text("Total credits").assertIsDisplayed()
+        assertDisplayed("Total credits")
         assertMissing(form, forkTitle, sharePanel)
         val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
         compose.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
@@ -295,7 +290,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         desc("Close").performClick()
         waitExists(moreButtonMatcher)
         // Turning off _debug in Developer options -> Feature switches updates the conversation.
-        desc("Back").performClick()
+        clickBack()
         waitDesc("Settings")
         compose.openChatListSettings()
         awaitAndClickText("Developer options", scroll = true)
@@ -306,7 +301,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
             ready().settings.uiState.value.conversationOptions.value?.debug == false
         }
         waitExists(hasText("Default model"))
-        desc("Back").performClick()
+        clickBack()
         openPersonalChat(hasText("Native history reply"))
         waitExists(moreButtonMatcher)
         more.performClick()
@@ -446,35 +441,14 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
             .map { text(it).bounds().top }
             .zipWithNext()
             .forEach { (above, below) -> assertTrue(above < below) }
-        assertMissing(text("Rename"), text("Delete chat"))
+        assertMissing("Rename", "Delete chat")
+
         text("Open browser").performClick()
         assertEquals(1, app.capabilityChecks.get())
-        assertMissing(text("Open browser"))
-        val launched = shadowOf(compose.activity).nextStartedActivity
-        assertNotNull(launched)
-        assertEquals(AuthenticatedWebActivity::class.java.name, launched.component?.className)
-        val request =
-            AuthenticatedWebActivity.extractLaunchRequest(
-                intent = launched,
-                policy = app.authenticatedWebPolicy,
-                expectedLaunchToken = app.authenticatedWebLaunchToken,
-                expectedApiOrigin = BuildConfig.API_ORIGIN,
-            )
-        assertEquals(
-            AuthenticatedWebLaunchRequest(
-                url = conversationBrowserSessionUrl(CHAT_PERSONAL),
-                title = "Cloud Browser",
-                sessionScope =
-                    AuthenticatedWebSessionScope(
-                        apiOrigin = BuildConfig.API_ORIGIN,
-                        userId = "user-a",
-                        sessionId = "session-a",
-                        workspaceId = "org-a",
-                    ),
-                themeMode = OkouThemeMode.SYSTEM,
-                colorPalette = OkouColorPalette.DEFAULT,
-            ),
-            request,
+        assertMissing("Open browser")
+        assertAuthenticatedWebLaunched(
+            conversationBrowserSessionUrl(CHAT_PERSONAL),
+            "Cloud Browser",
         )
     }
 
@@ -485,10 +459,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         desc("Chat actions").performClick()
         awaitAndClickText("Open browser")
         assertEquals(1, app.capabilityChecks.get())
-        val launched = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
-        assertEquals(Intent.ACTION_VIEW, launched.action)
-        assertTrue(launched.hasExtra(CustomTabsIntent.EXTRA_SESSION))
-        assertEquals(conversationBrowserSessionUrl(CHAT_PERSONAL).toString(), launched.dataString)
+        assertCustomTabLaunched(conversationBrowserSessionUrl(CHAT_PERSONAL).toString())
     }
 
     @Test
@@ -502,11 +473,9 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
             compose.waitForIdle()
             withCheckedActivities(app) {
                 text("Open browser").focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-                val notice =
-                    hasText("Couldn’t open a browser.") and
-                        hasAnyAncestor(hasTestTag("conversation_feedback"))
-                waitExists(notice)
-                node(notice).assertIsDisplayed()
+
+                val notice = hasText("Couldn’t open a browser.") and inTag("conversation_feedback")
+                awaitMatch(notice).assertIsDisplayed()
                 chatActions.assertIsFocused()
             }
         }

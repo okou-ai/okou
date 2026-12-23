@@ -7,11 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BrowserApiModelsTest {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = true
-        encodeDefaults = false
-    }
+    private val json = Json { ignoreUnknownKeys = true }
 
     @Test
     fun browserUserActionApplyRequestVariantsRoundTrip() {

@@ -25,6 +25,7 @@ import ai.okou.android.connectors.CustomConnectorKind
 import ai.okou.android.connectors.connectorDirectorySections
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.own
+import ai.okou.android.runStep
 import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.testConfirmedChat
 import ai.okou.android.withTestMain
@@ -51,11 +52,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -131,8 +128,7 @@ class WorkspaceSearchModelTest {
                 assertEquals(SearchRead.Scheduled, model.messages)
                 assertTrue(requests.isEmpty())
 
-                model.update("older", WorkspaceSearchType.Messages)
-                runCurrent()
+                runStep { model.update("older", WorkspaceSearchType.Messages) }
                 assertEquals(SearchRead.Loading, model.messages)
                 val earlierStart = checkNotNull(model.messagesStartedAt)
                 model.update("older", WorkspaceSearchType.All)
@@ -152,8 +148,7 @@ class WorkspaceSearchModelTest {
                 assertEquals(listOf("older", "current"), requests)
                 model.update("current", WorkspaceSearchType.Messages)
                 advanceAndRun(300)
-                pending.remove("current")!!.resume(listOf(hit))
-                runCurrent()
+                runStep { pending.remove("current")!!.resume(listOf(hit)) }
                 assertEquals(listOf("older", "current", "current"), requests)
                 assertEquals(SearchRead.Ready(listOf(hit)), model.messages)
             } finally {
@@ -195,8 +190,7 @@ class WorkspaceSearchModelTest {
             assertEquals(2, requests.size)
             assertEquals(SearchRead.Retrying, model.messages)
 
-            model.update("launch", WorkspaceSearchType.Messages)
-            runCurrent()
+            runStep { model.update("launch", WorkspaceSearchType.Messages) }
             assertEquals(listOf("launch", "launch", "launch"), requests)
             assertEquals(SearchRead.Ready(listOf(hit)), model.messages)
         }
@@ -358,8 +352,7 @@ class WorkspaceSearchModelTest {
             withModel(recents = store) { model ->
                 val chat =
                     testConfirmedChat(id = "archived", title = "Archived chat", archived = true)
-                model.opened(chat)
-                runCurrent()
+                runStep { model.opened(chat) }
                 assertEquals(expected, store.observe(identity).first())
 
                 model.opened(chat.copy(archived = false))
@@ -526,7 +519,6 @@ class WorkspaceSearchModelTest {
             assertEquals(1, messageCalls)
             assertEquals(1, artifactCalls)
             assertEquals(1, catalogDenied)
-            assertEquals(1, reported.size)
             assertTrue(reported.single() is ApiFailure.Http)
             assertEquals(SearchRead.AccessLost, model.messages)
             assertNull(model.messagesStartedAt)

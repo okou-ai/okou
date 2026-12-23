@@ -60,7 +60,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
     private val motion = TestMotionDurationScale()
@@ -233,8 +233,7 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
         drag(0.55f)
         assertTrue(queryBounds().width < expanded.width)
 
-        compose.runOnIdle { covered = true }
-        compose.waitForIdle()
+        updateAndSettle { covered = true }
         back { backCompleted() }
         compose.runOnIdle { covered = false }
         query.assertIsDisplayed()

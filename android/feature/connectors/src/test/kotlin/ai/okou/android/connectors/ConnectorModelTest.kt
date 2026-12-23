@@ -13,6 +13,7 @@ import ai.okou.android.CONNECTOR_OAUTH_ATTEMPT
 import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureConnectorIcon
+import ai.okou.android.LatchGate
 import ai.okou.android.releaseLatches
 import ai.okou.android.state.ConnectorDirectoryScope
 import androidx.lifecycle.ViewModelProvider
@@ -281,45 +282,41 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             model.await { it.browse.data != null && it.connected.data != null }
             val query = ConnectorBrowseFilter("calendar", null)
             val next = ConnectorBrowseFilter("no matching service", null)
-            val initial = CountDownLatch(1)
-            val initialReply = CountDownLatch(1)
-            val retry = CountDownLatch(1)
-            val retryReply = CountDownLatch(1)
+            val initialGate = LatchGate()
+            val retryGate = LatchGate()
             val attempts = AtomicInteger()
             fixture.discoveryRetryAfterSeconds = 0
             fixture.failDiscoveryForKeyword = { keyword ->
                 when {
                     keyword != query.keyword -> false
                     attempts.incrementAndGet() == 1 -> {
-                        initial.countDown()
-                        initialReply.await()
+                        initialGate.hold()
                         true
                     }
                     else -> {
-                        retry.countDown()
-                        retryReply.await()
+                        retryGate.hold()
                         false
                     }
                 }
             }
-            releaseLatches(initialReply, retryReply) {
+            releaseLatches(initialGate.release, retryGate.release) {
                 model.setFilter(query)
                 assertNull(model.uiState.value.matches?.entries?.startedAt)
                 clock += 1.seconds
-                initial.awaitReady()
+                initialGate.started.awaitReady()
                 val dispatch = checkNotNull(model.uiState.value.matches?.entries?.startedAt)
                 assertEquals(Duration.ZERO, dispatch.elapsedNow())
 
                 clock += 1.seconds
-                initialReply.countDown()
-                retry.awaitReady()
+                initialGate.release.countDown()
+                retryGate.started.awaitReady()
                 assertEquals(dispatch, model.uiState.value.matches?.entries?.startedAt)
                 assertEquals(1.seconds, dispatch.elapsedNow())
 
                 model.setFilter(next)
                 assertEquals(next, model.uiState.value.matches?.filter)
                 assertNull(model.uiState.value.matches?.entries?.startedAt)
-                retryReply.countDown()
+                retryGate.release.countDown()
                 val result = model.await { it.matches?.entries?.data != null }.matches
                 assertEquals(next, result?.filter)
                 assertTrue(result?.entries?.data?.entries?.isEmpty() == true)

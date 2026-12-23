@@ -1,12 +1,12 @@
 package ai.okou.android.chat
 
+import ai.okou.android.AppFilesFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.ChatCacheSnapshot
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.ChatArchive
@@ -47,19 +47,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 private const val SECOND_EVENT = "77777777-7777-4777-8777-777777777777"
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-class ChatCacheStoreTest {
-    @get:Rule val temporary = TemporaryFolder()
+class ChatCacheStoreTest : AppFilesFixture() {
     private val identity =
         WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
     private val json = Json { ignoreUnknownKeys = true }

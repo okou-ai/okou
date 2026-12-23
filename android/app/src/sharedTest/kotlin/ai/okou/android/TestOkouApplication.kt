@@ -130,7 +130,6 @@ open class TestOkouApplication : OkouApplication() {
         widgetSnapshotStoreOverride = null
         widgetSnapshotPublisherOverride = null
         pushRegistrarOverride = null
-        notificationReconcilerOverride = null
         testPushScope?.cancel()
         testPushScope = null
         releaseMediaCacheIfInitialized()
@@ -179,10 +178,6 @@ open class TestOkouApplication : OkouApplication() {
     var widgetSnapshotPublisherOverride: StatusChatsWidgetPublisher? = null
     override val widgetSnapshotPublisher: StatusChatsWidgetPublisher
         get() = widgetSnapshotPublisherOverride ?: super.widgetSnapshotPublisher
-
-    var notificationReconcilerOverride: AndroidNotificationReconciler? = null
-    override val notificationReconciler: AndroidNotificationReconciler
-        get() = notificationReconcilerOverride ?: super.notificationReconciler
 
     private val testPushService = TestAndroidPushService()
 
@@ -467,7 +462,6 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
     }
     var cachedMembership: (NativeSession) -> WorkspaceMembership? = { null }
     var canCreateWorkspaceValue = false
-    var canCreateWorkspaceAction: (NativeSession) -> Boolean = { canCreateWorkspaceValue }
     var membershipsAction: suspend () -> List<WorkspaceMembership> = { available }
     var pendingInvitationsList = emptyList<WorkspaceInvitation>()
     var pendingInvitationsAction: suspend (NativeSession) -> List<WorkspaceInvitation> = {
@@ -532,8 +526,7 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
 
     override fun cachedWorkspaceMembership(expected: NativeSession) = cachedMembership(expected)
 
-    override fun canCreateWorkspace(expected: NativeSession): Boolean =
-        canCreateWorkspaceAction(expected)
+    override fun canCreateWorkspace(expected: NativeSession): Boolean = canCreateWorkspaceValue
 
     override suspend fun memberships(expected: NativeSession) = membershipsAction()
 

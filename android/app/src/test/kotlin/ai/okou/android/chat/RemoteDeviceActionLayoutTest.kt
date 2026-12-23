@@ -4,7 +4,6 @@ import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestMotionDurationScale
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
@@ -67,7 +66,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
+@Config(sdk = [35])
 internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
     private val animationScale = mutableFloatStateOf(1f)
     @get:Rule
@@ -206,7 +205,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             source = "Before. $approval After.",
             messageId = "remote-device",
         )
-        text("Before.", substring = true).assertIsDisplayed()
+        partialText("Before.").assertIsDisplayed()
         text("After.", substring = true).performScrollTo().assertIsDisplayed()
         openCard()
         scrollToText(deviceName)
@@ -336,18 +335,18 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         assertCards(0, 2)
         compose.onAllNodesWithText("Action unavailable").assertCountEquals(2)
         compose.onAllNodesWithText(retiredMessage).assertCountEquals(2)
-        text("Continue authorization").assertDoesNotExist()
+        assertMissing("Continue authorization")
         assertDisplayed(
-            text("Previous request: Old approval"),
-            text("Table shell"),
-            text("Table computer use"),
-            text(computerUsePath),
+            "Previous request: Old approval",
+            "Table shell",
+            "Table computer use",
+            computerUsePath,
         )
         compose.onAllNodes(hasClickAction()).assertCountEquals(0)
         assertTrue(opened.isEmpty())
         compose.runOnIdle { markdown = "legacy-remote" to legacyUrl }
         assertCards(0, 1)
-        text("Action unavailable").assertIsDisplayed()
+        assertDisplayed("Action unavailable")
         compose.onAllNodes(hasClickAction()).assertCountEquals(0)
         compose.runOnIdle {
             markdown =
@@ -356,7 +355,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         }
         assertCards(0, 2)
         compose.onAllNodesWithText(retiredMessage).assertCountEquals(2)
-        text("Continue authorization").assertDoesNotExist()
+        assertMissing("Continue authorization")
         text("Table approval").performFirstLinkClick()
         assertEquals(listOf(conversationLink(approval)), opened)
     }

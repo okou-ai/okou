@@ -53,18 +53,12 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.up
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -215,7 +209,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         waitForSyntaxHighlight(sourceText)
 
         compose.onNodeWithContentDescription("Wrap lines").performClick()
-        assertTrue(textLayoutOf(sourceText).layoutInput.softWrap)
+        assertTrue(sourceText.textLayout().layoutInput.softWrap)
         copyButton(UiR.string.conversation_code_copy).performClick()
         compose.waitUntil(5_000) { clipboard() == structured.formatted }
     }
@@ -440,8 +434,8 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
             }
         }
 
-        assertEquals("tnum", textLayoutOf(text("10")).layoutInput.style.fontFeatureSettings)
-        assertNull(textLayoutOf(text("Cara")).layoutInput.style.fontFeatureSettings)
+        assertEquals("tnum", text("10").textLayout().layoutInput.style.fontFeatureSettings)
+        assertNull(text("Cara").textLayout().layoutInput.style.fontFeatureSettings)
 
         // Filter to "Core" (Cara=10, Ada=2), then sort ascending by Score -> Ada above Cara.
         compose.runOnIdle { find.open() }
@@ -461,15 +455,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
                 compose.activity.getString(R.string.artifact_find_close),
             )
             .performClick()
-        compose.waitUntil(5_000) {
-            runCatching {
-                    val adaTop = text("Ada").getUnclippedBoundsInRoot().top
-                    val caraTop = text("Cara").getUnclippedBoundsInRoot().top
-                    val bobTop = text("Bob").getUnclippedBoundsInRoot().top
-                    adaTop < caraTop && caraTop < bobTop
-                }
-                .getOrDefault(false)
-        }
+        compose.waitUntilRowOrder("Ada", "Cara", "Bob")
     }
 
     @Test
@@ -482,32 +468,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
             structured = parseStructured(ArtifactDocumentFormat.Csv, raw),
             dark = true,
         )
-        val header0 = tag("artifact_csv_header_0")
-        val header1 = tag("artifact_csv_header_1")
-        val initial0 = header0.getUnclippedBoundsInRoot()
-        val initial1 = header1.getUnclippedBoundsInRoot()
-        assertTrue(
-            "Expected >= 48dp header height, got ${initial0.height}",
-            initial0.height >= 48.dp,
-        )
-        assertEquals(initial1.height, initial0.height)
-
-        header1.performClick()
-        compose.waitUntil(5_000) {
-            runCatching {
-                    header1.assert(
-                        hasStateDescription(
-                            compose.activity.getString(R.string.artifact_table_sorted_ascending),
-                        ),
-                    )
-                    true
-                }
-                .getOrDefault(false)
-        }
-        val sorted1 = header1.getUnclippedBoundsInRoot()
-        assertEquals(initial1.width, sorted1.width)
-        assertEquals(initial1.height, sorted1.height)
-        assertEquals(sorted1.height, header0.getUnclippedBoundsInRoot().height)
+        compose.assertStableSortableHeaders("artifact_csv_header")
     }
 
     @Test
@@ -538,7 +499,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         assertTrue("Expected RTL header with label right of copy button", label.left >= copy.right)
 
         val sourceNode = text("\"k\": 1", substring = true).assertIsDisplayed()
-        assertEquals(ResolvedTextDirection.Ltr, textLayoutOf(sourceNode).getParagraphDirection(0))
+        assertEquals(ResolvedTextDirection.Ltr, sourceNode.textLayout().getParagraphDirection(0))
     }
 
     @Test
@@ -627,10 +588,10 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         val toggle = compose.onNodeWithContentDescription("Wrap lines").assertIsDisplayed()
         val copy = copyButton(UiR.string.conversation_code_copy).assertIsDisplayed()
         assertTrue(toggle.getUnclippedBoundsInRoot().right <= copy.getUnclippedBoundsInRoot().left)
-        val original = textLayoutOf(text)
+        val original = text.textLayout()
         assertTrue(horizontalRange(source).maxValue() > 0f)
         toggle.performClick()
-        val wrapped = textLayoutOf(text)
+        val wrapped = text.textLayout()
         assertTrue(wrapped.lineCount > original.lineCount)
         assertEquals(original.layoutInput.text.text, wrapped.layoutInput.text.text)
         assertFalse(
@@ -639,7 +600,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         copy.performClick()
         compose.waitUntil(5_000) { clipboard() == raw }
         toggle.performClick()
-        assertEquals(original.lineCount, textLayoutOf(text).lineCount)
+        assertEquals(original.lineCount, text.textLayout().lineCount)
         assertTrue(horizontalRange(source).maxValue() > 0f)
     }
 
@@ -680,13 +641,13 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         text("enabled: true", substring = true).assertDoesNotExist()
         waitForSyntaxHighlight(updated)
         val lightColors =
-            textLayoutOf(updated).layoutInput.text.spanStyles.map { it.item.color }.distinct()
+            updated.textLayout().layoutInput.text.spanStyles.map { it.item.color }.distinct()
 
         // Toggling light -> dark re-highlights with dark-mode palette colors.
         compose.runOnIdle { darkTheme.value = true }
         compose.waitUntil(5_000) {
             val currentColors =
-                textLayoutOf(updated).layoutInput.text.spanStyles.map { it.item.color }.distinct()
+                updated.textLayout().layoutInput.text.spanStyles.map { it.item.color }.distinct()
             currentColors.size >= 3 && currentColors != lightColors
         }
 
@@ -701,14 +662,14 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         compose.runOnIdle { activeStructured.value = sameTextYaml }
         val sameNode = text("enabled: true").assertIsDisplayed()
         compose.waitUntil(5_000) {
-            val annotated = textLayoutOf(sameNode).layoutInput.text
+            val annotated = sameNode.textLayout().layoutInput.text
             annotated.spanStyles.map { annotated.text.substring(it.start, it.end) } ==
                 listOf("enabled", "true")
         }
         compose.runOnIdle { activeStructured.value = sameTextPython }
         text("Python").assertIsDisplayed()
         compose.waitUntil(5_000) {
-            textLayoutOf(sameNode).layoutInput.text.spanStyles.isEmpty()
+            sameNode.textLayout().layoutInput.text.spanStyles.isEmpty()
         }
     }
 
@@ -837,18 +798,9 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         node.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(dx, 0f)) }
     }
 
-    private fun textLayoutOf(node: SemanticsNodeInteraction): TextLayoutResult {
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue(it(layouts))
-        }
-        return layouts.single()
-    }
-
     private fun waitForSyntaxHighlight(node: SemanticsNodeInteraction) =
         compose.waitUntil(5_000) {
-            textLayoutOf(node).layoutInput.text.spanStyles.map { it.item.color }.distinct().size >=
-                3
+            node.textLayout().layoutInput.text.spanStyles.map { it.item.color }.distinct().size >= 3
         }
 
     private fun truncatedTextState(
@@ -950,19 +902,15 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         text: String,
         structured: ArtifactStructuredText?,
         active: Boolean = true,
-        id: String = "doc-$title",
         dark: Boolean = false,
-        rtl: Boolean = false,
-        onFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
     ) {
-        setThemedContent(dark = dark, rtl = rtl) {
+        setThemedContent(dark = dark) {
             StructuredPreview(
-                id = id,
+                id = "doc-$title",
                 title = title,
                 text = text,
                 structured = structured,
                 active = active,
-                onFeedback = onFeedback,
             )
         }
     }

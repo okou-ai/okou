@@ -68,18 +68,14 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.tls.HeldCertificate
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS")
 internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
     private val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val policy =
@@ -254,42 +250,41 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
         colorPalette: OkouColorPalette = OkouColorPalette.DEFAULT,
         api: ChatListApiFixture? = null,
         owner: ViewModelStoreOwner? = null,
-    ) =
-        compose.setOkouContent(dark = false) {
-            val cards =
-                if (api != null && owner != null) {
-                    androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = owner) {
-                        ConversationActionCards.forTesting(changes = emptyFlow()) { scope ->
-                            ConversationActionCardStores(
-                                browserSessions =
-                                    BrowserSessionModel(
-                                        checkNotNull(api.service.browserSessions),
-                                        { throw it },
-                                        scope,
-                                    ),
-                            )
-                        }
+    ) = compose.setOkouContent {
+        val cards =
+            if (api != null && owner != null) {
+                androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = owner) {
+                    ConversationActionCards.forTesting(changes = emptyFlow()) { scope ->
+                        ConversationActionCardStores(
+                            browserSessions =
+                                BrowserSessionModel(
+                                    checkNotNull(api.service.browserSessions),
+                                    { throw it },
+                                    scope,
+                                ),
+                        )
                     }
-                } else null
-            val opener =
-                rememberAuthenticatedWebOpener(
-                    cardSessionScope,
-                    { themeMode },
-                    { colorPalette },
-                    supportedOverride = true,
-                )
-            val locals =
-                listOfNotNull(
-                        cards?.let { LocalConversationActionCards provides it },
-                        LocalAuthenticatedWebOpener provides opener,
-                    )
-                    .toTypedArray()
-            CompositionLocalProvider(*locals) {
-                Box(Modifier.fillMaxWidth()) {
-                    BrowserSessionCard(originalUrl, CHAT_PERSONAL, model = cards?.browserSessions)
                 }
+            } else null
+        val opener =
+            rememberAuthenticatedWebOpener(
+                cardSessionScope,
+                { themeMode },
+                { colorPalette },
+                supportedOverride = true,
+            )
+        val locals =
+            listOfNotNull(
+                    cards?.let { LocalConversationActionCards provides it },
+                    LocalAuthenticatedWebOpener provides opener,
+                )
+                .toTypedArray()
+        CompositionLocalProvider(*locals) {
+            Box(Modifier.fillMaxWidth()) {
+                BrowserSessionCard(originalUrl, CHAT_PERSONAL, model = cards?.browserSessions)
             }
         }
+    }
 
     private fun renderScreen(
         backend: FakeProfileBackend = FakeProfileBackend(),
@@ -314,7 +309,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
         val sessionTransfer = AuthenticatedWebSessionTransfer { _, webView, url ->
             onTransfer(transferAttempts.incrementAndGet(), webView, url)
         }
-        compose.setOkouContent(dark = false) {
+        compose.setOkouContent {
             val body: @Composable () -> Unit = {
                 AuthenticatedWebScreen(
                     destinationUrl = destination,
@@ -434,7 +429,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
             )
         }
         waitError()
-        text("Couldn’t load page").assertIsDisplayed()
+        assertDisplayed("Couldn’t load page")
         // Retry creates a fresh WebView, clears profile storage again, and starts a new transfer.
         val secondView = screen.retryAndAwaitView(2)
         assertTrue(firstView.destroyed)
@@ -550,7 +545,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
         }
         assertMinTouch(desc("Close"))
         assertMinTouch(tag("authenticated-web-more-actions"))
-        text("Couldn’t load page").assertIsDisplayed()
+        assertDisplayed("Couldn’t load page")
         assertMinTouch(tag("authenticated-web-retry"), checkWidth = false)
     }
 
@@ -761,13 +756,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
                     launched.component?.className,
                 )
                 val app = compose.activity.application as TestOkouApplication
-                val request =
-                    AuthenticatedWebActivity.extractLaunchRequest(
-                        intent = launched,
-                        policy = app.authenticatedWebPolicy,
-                        expectedLaunchToken = app.authenticatedWebLaunchToken,
-                        expectedApiOrigin = BuildConfig.API_ORIGIN,
-                    )
+                val request = app.extractTestLaunchRequest(launched)
                 assertEquals(
                     AuthenticatedWebLaunchRequest(
                         url = "${BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL".toHttpUrl(),

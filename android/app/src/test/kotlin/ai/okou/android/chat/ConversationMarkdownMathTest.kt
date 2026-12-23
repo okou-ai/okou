@@ -13,7 +13,6 @@ import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.StrongEmphasis
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -327,7 +326,6 @@ class ConversationMarkdownMathTest {
         assertTrue(copied.contains("1. [x] Ordered step"))
 
         val code = conversationMarkdownCode(source, "0/0/1")
-        assertNotNull(code)
         assertEquals("kotlin", code?.language)
         assertEquals("println(\"ok\")", code?.text?.trim())
 

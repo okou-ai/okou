@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.ConversationCopyFeedback
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
 import android.os.Build
@@ -12,18 +11,14 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
+@Config(sdk = [35])
 class ConversationClipboardFeedbackTest {
     @Test
     @Config(sdk = [32, 35])

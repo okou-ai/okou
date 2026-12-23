@@ -19,11 +19,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class StructuredUserMessageTest {
@@ -599,14 +595,7 @@ class StructuredUserMessageTest {
                 seq = 3,
             )
         val rows = listOf(suggestionEvent, inlineEvent, legacyRefOnly)
-        val transcript =
-            projectHistory(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    rows,
-                    HistoryCursor(legacyRefOnly.id, legacyRefOnly.seqId),
-                ),
-            )
+        val transcript = projectEvents(rows)
         assertEquals(
             "Fix save permission\nAvoid restoring denied access.\nApply Design Spec",
             transcript.messages[0].blocks.userSummaryText(),
@@ -755,14 +744,5 @@ class StructuredUserMessageTest {
             payload = """{"userMessage":$userMessageJson}""",
         )
 
-    private fun message(event: HistoryEvent) =
-        projectHistory(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    listOf(event),
-                    HistoryCursor(event.id, event.seqId),
-                ),
-            )
-            .messages
-            .single()
+    private fun message(event: HistoryEvent) = projectEvents(event).messages.single()
 }

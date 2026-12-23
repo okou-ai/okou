@@ -5,10 +5,8 @@ import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.core.ui.R as UiR
 import android.view.KeyEvent
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.CountDownLatch
-import kotlinx.coroutines.Job
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,12 +40,7 @@ class NativeTextSendTest {
             authentication.state.value = testAuthenticationState()
             val scenario =
                 launchMainAndTrackReadyJobs(
-                    readyJobs = { ready ->
-                        listOf(
-                            ready.composer.viewModelScope.coroutineContext[Job],
-                            ready.chats.viewModelScope.coroutineContext[Job],
-                        )
-                    },
+                    readyJobs = ::composerJobs,
                     releaseBeforeClose = {
                         held.countDown()
                         create.countDown()

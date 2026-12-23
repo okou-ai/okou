@@ -14,6 +14,7 @@ import ai.okou.android.CONNECTOR_STRAVA_MOBILE_URL
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.withFixtureScope
+import ai.okou.android.withTouchMode
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.ActivityNotFoundException
@@ -70,7 +71,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -112,7 +112,6 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
             model.completeGoogleNativeAuthorization(step.attemptId, CONNECTOR_GOOGLE_NATIVE_CODE)
             val authorized = model.awaitAuthorized()
             assertEquals(CONNECTOR_GMAIL_ACCOUNT, authorized.action?.target?.connectionId)
-            assertEquals(1, fixture.googleNativeCallbackRequests.size)
             val (slug, query) = fixture.googleNativeCallbackRequests.single()
             assertEquals("gmail", slug)
             assertEquals("json", query["responseMode"])
@@ -640,9 +639,7 @@ internal class NativeAuthorizationSheetTest {
     }
 
     private fun withBasicAuthSheet(id: String, block: ((Boolean) -> Unit) -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
+        withTouchMode(false) {
             compose.activityRule.scenario.recreate()
             ConnectorApiFixture().use { fixture ->
                 withFixtureScope(SupervisorJob() + Dispatchers.Main.immediate) { scope ->
@@ -666,12 +663,10 @@ internal class NativeAuthorizationSheetTest {
                                         label = "Basic auth token",
                                         kind = CustomConnectorFieldKind.Secret,
                                         required = true,
-                                        description = null,
                                     ),
                                 ),
                             integrationManaged = false,
                             managedStatus = null,
-                            kind = CustomConnectorKind.Http,
                             headerInjections =
                                 listOf(
                                     CustomConnectorHeaderInjection(
@@ -703,8 +698,6 @@ internal class NativeAuthorizationSheetTest {
                     block { visible = it }
                 }
             }
-        } finally {
-            instrumentation.resetInTouchMode()
         }
     }
 

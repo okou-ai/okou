@@ -3,11 +3,11 @@ package ai.okou.android.chat
 import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.inTag
 import ai.okou.android.politeLiveRegion
 import ai.okou.android.releaseLatches
 import androidx.compose.foundation.layout.Column
@@ -17,7 +17,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -37,14 +36,14 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
 internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     private val customId = CUSTOM_TEST_CONNECTOR_ID
     private val secondCustomId = CUSTOM_TEST_SECOND_CONNECTOR_ID
     private val connectionId = CUSTOM_TEST_CONNECTION_ID
     private val secondConnectionId = CUSTOM_TEST_SECOND_CONNECTION_ID
-    private val onSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
+    private val onSheet = inTag("connector-sheet")
     private val card = hasTestTag("connector-conversation-card") and hasClickAction()
     private val connectButton = hasText("Connect account") and hasClickAction()
     private val tokenInput =
@@ -148,10 +147,8 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
         compose.withConnectorServer(
             customApi(
                 authMode = "manual",
-                iconDataUrl = null,
                 fieldsJson =
                     """[{"key":"api_token","label":"API Token","kind":"secret","required":true},{"key":"base_url","label":"Base URL","description":"Service endpoint","kind":"variable","required":true}]""",
-                initialConnected = false,
                 initialAccountExists = true,
                 missingRequiredFields = listOf("api_token"),
                 configuredFieldKeys = listOf("base_url"),
@@ -187,11 +184,9 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
     fun noneAuthModeWithNoFieldsEnablesConnectImmediatelyAndSettlesConnected() =
         compose.withConnectorServer(customApi(authMode = "none", fieldsJson = "[]")) {
             renderCard(connectBlock())
-            waitAny(connectButton)
-            node(connectButton).performClick()
+            awaitAnyMatch(connectButton).performClick()
             val sheetSubmit = connectButton and onSheet
-            waitAny(sheetSubmit)
-            node(sheetSubmit).assertIsEnabled().performClick()
+            awaitAnyMatch(sheetSubmit).assertIsEnabled().performClick()
             waitAny(hasText("Connected", substring = true))
         }
 
@@ -201,12 +196,14 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
         compose.withConnectorServer(
             customApi(authMode = "oauth", fieldsJson = "[]", oauthStartResult = "authorization"),
         ) {
-            renderCard(connectBlock("Continue OAuth", "Continue%20OAuth"), send = recordSends(sent))
-            waitAny(connectButton)
-            node(connectButton).performClick()
+            renderCard(
+                connectBlock("Continue OAuth", "Continue%20OAuth"),
+                send = recordSends(sent),
+            )
+            awaitAnyMatch(connectButton).performClick()
+
             val continueToProvider = hasText("Continue to provider") and hasClickAction()
-            waitAny(continueToProvider)
-            node(continueToProvider).performClick()
+            awaitAnyMatch(continueToProvider).performClick()
             val check = hasText("Check authorization") and hasClickAction()
             waitAny(check)
             text("Open provider page").assertIsDisplayed().assertIsEnabled()
@@ -255,7 +252,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             compose.closeApproval()
             compose.onAllNodes(card)[0].performClick()
             waitAny(hasText("Internal CRM") and inApprovalSheet)
-            text("Allow for 1 hour").assertDoesNotExist()
+            assertMissing("Allow for 1 hour")
             node(hasText("Allow") and hasClickAction() and inApprovalSheet).performClick()
             waitAny(hasText("Follow-up sent", substring = true))
             assertTrue(
@@ -281,10 +278,8 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
     fun cancellingManualSheetClearsSecretInputOnReopen() =
         compose.withConnectorServer(customApi(authMode = "manual")) {
             renderCard(connectBlock())
-            waitAny(connectButton)
-            node(connectButton).performClick()
-            waitAny(tokenInput)
-            node(tokenInput).performTextReplacement("temporary-secret")
+            awaitAnyMatch(connectButton).performClick()
+            awaitAnyMatch(tokenInput).performTextReplacement("temporary-secret")
             node(connectButton and onSheet).assertIsEnabled()
             node(hasText("Cancel") and onSheet).performClick()
             waitGone(hasTestTag("connector-sheet"), 5_000)
@@ -298,10 +293,9 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
     fun narrowHighFontScaleDarkThemeKeepsCardAndSheetActionsReachable() =
         compose.withConnectorServer(customApi(authMode = "manual", iconDataUrl = VALID_ICON)) {
             renderCard(connectBlock(), dark = true)
-            waitAny(connectButton)
-            node(connectButton).performClick()
-            waitAny(hasText("Cancel") and onSheet)
-            val cancelBounds = node(hasText("Cancel") and onSheet).getUnclippedBoundsInRoot()
+            awaitAnyMatch(connectButton).performClick()
+            val cancelBounds =
+                awaitAnyMatch(hasText("Cancel") and onSheet).getUnclippedBoundsInRoot()
             val submitBounds = node(connectButton and onSheet).getUnclippedBoundsInRoot()
             assertTrue(cancelBounds.width.value > 0f && cancelBounds.height.value > 0f)
             assertTrue(submitBounds.width.value > 0f && submitBounds.height.value > 0f)
@@ -312,7 +306,6 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
         compose.withConnectorServer(
             customApi(
                 authMode = "manual",
-                initialConnected = false,
                 initialAccountExists = true,
                 externalEmail = "crm@example.com",
             ),

@@ -7,11 +7,11 @@ fun httpError(
     retryAfter: Long? = null,
 ) = ApiFailure.Http(status, code, message, retryAfter)
 
-inline fun <reified T : Throwable> expectFailure(block: () -> Unit): T {
+inline fun <reified T : Throwable> expectFailure(message: String? = null, block: () -> Unit): T {
     try {
         block()
     } catch (error: Throwable) {
         if (error is T) return error else throw error
     }
-    throw AssertionError("Expected ${T::class.simpleName}")
+    throw AssertionError(message ?: "Expected ${T::class.simpleName}")
 }

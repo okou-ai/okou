@@ -27,10 +27,12 @@ import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.assertDisplayed
 import ai.okou.android.assertMissing
+import ai.okou.android.assertReadOnlyGrant
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.inTag
 import ai.okou.android.jsonResponse
 import ai.okou.android.setOkouContent
 import ai.okou.android.withViewModel
@@ -54,9 +56,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -68,11 +68,7 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -112,12 +108,12 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             text(str(MediaR.string.artifact_open_package_message, "release.apk"))
                 .assertIsDisplayed()
             text(cancelLabel).performClick()
-            assertMissing(text(packageTitle))
+            assertMissing(packageTitle)
             assertNoLaunch()
             // Replacing the backing file at the same display name dismisses the pending prompt.
             triggerOpenPackagePrompt(assertEnabled = true)
             compose.runOnIdle { fileState.value = LocalFileState.Ready(replacementApk) }
-            assertMissing(text(packageTitle))
+            assertMissing(packageTitle)
             assertNoLaunch()
             triggerOpenPackagePrompt(assertEnabled = true)
             text(packageConfirm).performClick()
@@ -143,7 +139,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                 LocalFileState.Ready(docxFile)
             }
             text(openWithLabel).performClick()
-            assertMissing(text(packageTitle))
+            assertMissing(packageTitle)
             assertReadOnlyViewIntent(
                 awaitLaunchedIntent(),
                 expectedMime =
@@ -179,26 +175,23 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             val beforeCopies = cache.list()?.toSet().orEmpty()
             val moreControl =
                 hasContentDescription(str(UiR.string.chat_more_actions)) and
-                    hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
+                    inTag("artifact_image_toolbar")
             fun openOverflowPackagePrompt() {
-                waitExists(moreControl, 5_000)
-                node(moreControl).performClick()
-                waitText(openWithLabel)
-                text(openWithLabel).performClick()
+                awaitMatch(moreControl, 5_000).performClick()
+                awaitLabel(openWithLabel, 5_000).performClick()
                 waitText(packageTitle)
             }
             // Cancel aborts without staging or launching ACTION_VIEW.
             openOverflowPackagePrompt()
             text(cancelLabel).performClick()
-            assertMissing(text(packageTitle))
+            assertMissing(packageTitle)
             assertNoLaunch()
             assertEquals(beforeCopies, cache.list()?.toSet().orEmpty())
             // Revoking access disables confirmation so the handoff cannot proceed.
             openOverflowPackagePrompt()
             compose.runOnIdle { canAccessState.value = false }
             text(packageConfirm).assertIsNotEnabled()
-            text(cancelLabel).performClick()
-            compose.waitForIdle()
+            text(cancelLabel).clickAndSettle()
             assertNoLaunch()
             compose.runOnIdle { canAccessState.value = true }
             // Revoking file availability while dialog is visible dismisses it immediately.
@@ -231,8 +224,8 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             triggerOpenPackagePrompt()
             text(str(MediaR.string.artifact_open_package_message, "ci-build.apk"))
                 .assertIsDisplayed()
-            text(cancelLabel).performClick()
-            compose.waitForIdle()
+
+            text(cancelLabel).clickAndSettle()
             assertNoLaunch()
             triggerOpenPackagePrompt()
             text(packageConfirm).performClick()
@@ -258,8 +251,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                 file.writeBytes("mail-staged-bytes".toByteArray())
             },
         ) {
-            waitText(openWithLabel)
-            text(openWithLabel).performClick()
+            awaitLabel(openWithLabel, 5_000).performClick()
             val uri = checkNotNull(awaitLaunchedIntent().data)
             assertEquals("${compose.activity.packageName}.artifact-shares", uri.authority)
             // Closing the preview sheet deletes MailPartPreview's temp file; the staged copy stays
@@ -289,7 +281,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         }
         text(openWithLabel).assertIsEnabled().performClick()
         waitText(str(MediaR.string.artifact_open_failed))
-        assertMissing(text(str(MediaR.string.artifact_open_denied)))
+        assertMissing(str(MediaR.string.artifact_open_denied))
         assertNoLaunch()
     }
 
@@ -328,9 +320,8 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                 localFiles = mapOf(pdfAttachment.id to localPdf),
             )
         }
-        assertDisplayed(text("Quarterly.pdf"), text("PDF", substring = true))
-        text("Quarterly.pdf").performClick()
-        compose.waitForIdle()
+        assertDisplayed(text("Quarterly.pdf"), partialText("PDF"))
+        text("Quarterly.pdf").clickAndSettle()
         val visit = checkNotNull(openedVisit)
         assertEquals(2, visit.entries.size)
         assertEquals(1, visit.selectedIndex)
@@ -394,7 +385,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             waitTag("artifact_pdf_surface", 5_000)
             assertEquals(Uri.fromFile(pdfFile), openedUri)
             assertTrue(openedUploaded.isEmpty())
-            assertMissing(text("Open with"))
+            assertMissing("Open with")
             // 2. Removing the staged PDF while viewer is open closes PdfDocument and shows
             // unavailable.
             compose.runOnIdle { attachmentsState.value = emptyList() }
@@ -553,7 +544,6 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                 filename = "HugeDeck.pdf",
                 contentType = "application/octet-stream",
                 size = 4096L,
-                staged = false,
             )
         withDraftComposer(
             compose.activity,
@@ -567,7 +557,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             )
             desc("HugeDeck.pdf").performClick()
             waitText("Preview unavailable")
-            text("PDF", substring = true).assertIsDisplayed()
+            partialText("PDF").assertIsDisplayed()
         }
     }
 
@@ -602,20 +592,16 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                         source = ViewerMediaSource.Artifact(preview, model),
                         description = "Rotate.pdf",
                         modifier = Modifier.fillMaxSize(),
-                        active = true,
                     )
                 }
             }
             waitTag("artifact_pdf_surface", 5_000)
             assertEquals(1, remoteDownloads.get())
             // Simulate config change: ON_STOP pauses model, then ON_DESTROY unmounts viewer.
-            compose.runOnIdle { model.pause() }
-            compose.waitForIdle()
-            compose.runOnIdle { mounted.value = false }
-            compose.waitForIdle()
+            updateAndSettle { model.pause() }
+            updateAndSettle { mounted.value = false }
             // Recreated Activity composes before ON_START resume(): must not flash error.
-            compose.runOnIdle { mounted.value = true }
-            compose.waitForIdle()
+            updateAndSettle { mounted.value = true }
             assertMissing(
                 text(str(ArtifactsR.string.artifact_pdf_open_failed)),
                 tag("artifact_pdf_loading_skeleton"),
@@ -642,14 +628,16 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         }
     }
 
-    private fun mountInteractive(vararg extras: ProvidedValue<*>, content: @Composable () -> Unit) =
-        compose.setOkouContent(dark = false) {
-            CompositionLocalProvider(
-                LocalDestinationInteractive provides true,
-                *extras,
-                content = content,
-            )
-        }
+    private fun mountInteractive(
+        vararg extras: ProvidedValue<*>,
+        content: @Composable () -> Unit,
+    ) = compose.setOkouContent {
+        CompositionLocalProvider(
+            LocalDestinationInteractive provides true,
+            *extras,
+            content = content,
+        )
+    }
 
     private fun withMailPartPreview(
         id: String,
@@ -710,11 +698,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
     ) {
         assertEquals(Intent.ACTION_VIEW, view.action)
         assertEquals(expectedMime, view.type)
-        assertEquals(
-            Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            view.flags and
-                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
-        )
+        assertReadOnlyGrant(view)
         val uri = checkNotNull(view.data)
         if (expectedScheme != null) assertEquals(expectedScheme, uri.scheme)
         if (expectedAuthority != null) assertEquals(expectedAuthority, uri.authority)

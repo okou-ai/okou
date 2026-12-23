@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.SuspendGate
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice
 import ai.okou.android.connectors.PermissionDuration
@@ -263,19 +264,17 @@ class ConnectorPolicyCommitTest {
     @Test
     fun revocationWhileGettingTheTokenStopsTheNextWriteEvenOffscreen() =
         withReview(batch) { fixture, messages, review ->
-            val waiting = CompletableDeferred<Unit>()
-            val release = CompletableDeferred<Unit>()
+            val requestGate = SuspendGate()
             fixture.onReverify = {
                 if (fixture.firewallWrites.size == 1) {
                     fixture.onToken = {
-                        waiting.complete(Unit)
-                        release.await()
+                        requestGate.hold()
                     }
                 }
             }
-            completeOnExit(release) {
+            completeOnExit(requestGate.release) {
                 confirmPolicy(id, review)
-                waiting.await()
+                requestGate.started.await()
                 deactivate(id)
                 fixture.setFirewallGrant(gmail.slug, gmail.name, "deny")
                 onChatChanges(ChatChanges(connectorPermissions = true))

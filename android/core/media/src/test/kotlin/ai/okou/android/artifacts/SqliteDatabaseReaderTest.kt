@@ -5,11 +5,7 @@ import androidx.sqlite.execSQL
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -141,7 +137,6 @@ class SqliteDatabaseReaderTest {
 
         val table = inspectReady(db).tables.single()
         val page = SqliteDatabaseReader.readTablePage(db, table)
-        assertTrue(page is SqliteTableReadResult.Ready)
         assertEquals(1, (page as SqliteTableReadResult.Ready).page.rows.size)
 
         assertFalse(File(dir, "wal.sqlite-wal").exists())

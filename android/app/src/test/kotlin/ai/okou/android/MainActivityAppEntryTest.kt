@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -101,7 +102,7 @@ internal fun createdChatEvent(
     thread: String,
     title: String,
     id: String = "10000000-0000-4000-8000-00000000000$seq",
-) = chatEventWire(id, seq, thread, kind = "created", title = title)
+) = chatEventWire(id, seq, thread, title = title)
 
 internal fun decodeChatEvents(rawEvents: List<String>): ChatEvents =
     Json.decodeFromString("""{"events":[${rawEvents.joinToString(",")}],"hasMore":false}""")
@@ -173,7 +174,7 @@ internal fun workspaceChatService(
     }
 }
 
-open class AppEntryTestApplication : TestOkouApplication() {
+class AppEntryTestApplication : TestOkouApplication() {
     var chatServicesByWorkspace: Map<String, TestChatBackend> = emptyMap()
 
     override fun createWorkspaceSession(
@@ -213,14 +214,6 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
         workspaceId: String = "org-a",
         userId: String = "user-a",
     ) = entryIntent(AppEntryAction.OpenChat(userId, workspaceId, threadId))
-
-    private fun withDeferredGate(vararg gates: CompletableDeferred<Unit>, block: () -> Unit) {
-        try {
-            block()
-        } finally {
-            gates.forEach { it.complete(Unit) }
-        }
-    }
 
     private fun withManualDestroyController(
         block: (ActivityController<MainActivity>, destroy: () -> Unit) -> Unit,
@@ -303,9 +296,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                 selectAction.invoke(auth, expected, workspaceId)
             }
         }
-        auth.state.value =
-            testAuthenticationState(user = "user-a", session = "session-a", workspace = "org-a")
-                .copy(membershipAccess = membershipAccess)
+        auth.state.value = testAuthenticationState().copy(membershipAccess = membershipAccess)
         auth.available =
             listOf(
                 WorkspaceMembership("org-a", "Workspace A", "org:member"),
@@ -350,7 +341,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             waitMainText("Thread A")
             sendNewIntent(entryIntent(AppEntryAction.NewChat))
             waitMainTag("message_input")
-            text("Keep my draft").assertIsDisplayed()
+            assertDisplayed("Keep my draft")
             assertNull(app.appEntries.pending.value)
         }
     }
@@ -364,7 +355,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             text("Appearance").performScrollTo().assertIsDisplayed()
             sendNewIntent(entryIntent(AppEntryAction.Search))
             waitMainTag("chat_search_query")
-            text("Appearance").assertDoesNotExist()
+            assertMissing("Appearance")
             assertNull(app.appEntries.pending.value)
         }
     }
@@ -389,7 +380,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             auth.state.value =
                 previous.copy(session = checkNotNull(previous.session).copy(workspaceId = "org-b"))
             waitMainText("Answer in B", substring = true)
-            text("Appearance").assertDoesNotExist()
+            assertMissing("Appearance")
             waitMainIdle {
                 activity.readyWorkspaceId() == "org-b" &&
                     widgetStore.clearCount >= 1 &&
@@ -406,7 +397,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
         val missingMessage = app.getString(UiR.string.history_missing)
         ActivityScenario.launch<MainActivity>(openChatIntent(THREAD_MISSING)).use {
             waitMainText(missingMessage, substring = true)
-            text("New Message").assertIsDisplayed()
+            assertDisplayed("New Message")
             assertNull(app.appEntries.pending.value)
         }
     }
@@ -481,7 +472,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             )
         val allowChatEvents = CompletableDeferred<Unit>()
         seedSingleWorkspace(beforeEvents = { allowChatEvents.await() })
-        withDeferredGate(allowChatEvents) {
+        completeOnExit(allowChatEvents) {
             withMainController { _, _ ->
                 waitMainIdle {
                     shortcutStore.clearCount == 1 &&
@@ -505,7 +496,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
     fun restoringSessionDoesNotClearDynamicShortcutsUntilSignedOut() {
         val (store, widgetStore) = installHomeScreenStores()
         val auth = app.authentication as TestAuthentication
-        auth.state.value = AuthenticationState(initialized = false)
+        auth.state.value = AuthenticationState()
         withMainController { activity, _ ->
             waitMainIdle { activity.sessionModel().uiState.value.stage == SessionStage.Restoring }
             assertEquals(0, store.clearCount)
@@ -542,8 +533,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             assertEquals(1, store.setCount)
             assertEquals(1, widgetStore.writeCount)
             clickBack()
-            waitMainText("Thread A")
-            text("Thread A").performClick()
+            awaitMainMatch(hasText("Thread A")).performClick()
             waitMainText("Answer A", substring = true)
             waitMainNode(inputMatcher)
             val setsBeforeDraft = store.setCount
@@ -567,31 +557,30 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
 
     @Test
     fun privacyClearCompletesAfterActivityDestroyedMidSignOut() {
-        val clearStarted = CompletableDeferred<Unit>()
-        val allowClearFinish = CompletableDeferred<Unit>()
+        val clearGate = SuspendGate()
         val clearCompleted = CountDownLatch(1)
         val (store, widgetStore) =
             installHomeScreenStores(
                 widgets =
                     RecordingWidgetSnapshotStore(
                         onClear = {
-                            clearStarted.complete(Unit)
-                            allowClearFinish.await()
+                            clearGate.hold()
                         },
                         afterClear = { clearCompleted.countDown() },
                     ),
             )
         seedSingleWorkspace()
         withManualDestroyController { controller, destroy ->
-            withDeferredGate(allowClearFinish) {
+            completeOnExit(clearGate.release) {
                 controller.setup()
                 waitMainIdle { store.setCount == 1 && widgetStore.writeCount == 1 }
                 val model = controller.get().sessionModel()
                 model.signOut(model.uiState.value.generation)
-                waitMainIdle { clearStarted.isCompleted }
+                waitMainIdle { clearGate.started.isCompleted }
                 // Destroy Activity and SessionModel while widget clear is still suspended.
                 destroy()
-                allowClearFinish.complete(Unit)
+
+                clearGate.release.complete(Unit)
                 assertTrue(clearCompleted.await(5, TimeUnit.SECONDS))
                 assertTrue(store.clearCount >= 1)
                 assertTrue(widgetStore.clearCount >= 1)
@@ -721,19 +710,18 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
         assertNull(app.appEntries.pending.value)
         assertEquals("From share sheet", app.incomingShares.pending.value?.text)
         app.incomingShares.clear()
-        val switchStarted = CompletableDeferred<Unit>()
-        val allowSwitchFinish = CompletableDeferred<Unit>()
+
+        val switchGate = SuspendGate()
         configureTwoWorkspaces { _, _ ->
-            switchStarted.complete(Unit)
-            allowSwitchFinish.await()
+            switchGate.hold()
         }
         seedTwoWorkspaces()
-        withDeferredGate(allowSwitchFinish) {
+        completeOnExit(switchGate.release) {
             withMainController { activity, sendNewIntent ->
                 waitMainIdle { activity.readyWorkspaceId() == "org-a" }
                 // Start a cross-workspace OpenChat switch and supersede it with an incoming share.
                 sendNewIntent(openChatIntent(THREAD_B, workspaceId = "org-b"))
-                waitMainIdle { switchStarted.isCompleted }
+                waitMainIdle { switchGate.started.isCompleted }
                 app.incomingShares.submit(IncomingShare(text = "Share cancels switch"))
                 waitMainText("Share cancels switch")
                 assertNull(app.appEntries.pending.value)
@@ -763,8 +751,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
 
     @Test
     fun openChatDeepLinkDismissesNonRouteSheetOpenedDuringThreadResolution() {
-        val resolveStarted = CompletableDeferred<Unit>()
-        val allowResolveFinish = CompletableDeferred<Unit>()
+        val resolveGate = SuspendGate()
         val openChatSent = AtomicBoolean(false)
         seedSingleWorkspace(listOf(defaultThreadA(), defaultThreadB())) { delegate ->
             object : TestChatBackend by delegate {
@@ -774,18 +761,17 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                         return ChatEvents(events = firstOnly.events.take(1), hasMore = false)
                     }
                     if (!openChatSent.get()) return ChatEvents(emptyList(), hasMore = false)
-                    resolveStarted.complete(Unit)
-                    allowResolveFinish.await()
+                    resolveGate.hold()
                     return delegate.chatEvents(since)
                 }
             }
         }
-        withDeferredGate(allowResolveFinish) {
+        completeOnExit(resolveGate.release) {
             withMainController { activity, sendNewIntent ->
                 waitMainText("Thread A")
                 openChatSent.set(true)
                 sendNewIntent(openChatIntent(THREAD_B))
-                waitMainIdle { resolveStarted.isCompleted }
+                waitMainIdle { resolveGate.started.isCompleted }
                 // Open a non-route dialog (Rename chat) while resolveThread is suspended.
                 text("Thread A").performSemanticsAction(SemanticsActions.OnLongClick)
                 waitMainText("Manage chat")
@@ -794,9 +780,10 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                 text("Rename").performClick()
                 waitMainText("Save")
                 assertNotNull(activity.sessionModel().uiState.value.ready?.namePresentation?.editor)
-                allowResolveFinish.complete(Unit)
+
+                resolveGate.release.complete(Unit)
                 waitMainText("Answer B", substring = true)
-                text("Save").assertDoesNotExist()
+                assertMissing("Save")
                 assertNull(activity.sessionModel().uiState.value.ready?.namePresentation?.editor)
                 assertNull(app.appEntries.pending.value)
             }

@@ -8,7 +8,6 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.OkouTypography
 import ai.okou.android.TestBrowser
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceKeyboardInputModeManager
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.SettledRunUsage
@@ -73,7 +72,7 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h780dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h780dp")
 internal class ConversationShareMessageTest : ContentComposeFixture() {
     private val type = OkouTypography
 
@@ -332,7 +331,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         val card = checkNotNull(parseOptionsFence(json, CHAT_PERSONAL, "reply/1", 0))
         val optionsText = OptionsText(CHAT_PERSONAL, mapOf(card.requestId to "two"))
         compose.setOkouContent { ConversationShareMessage(reply, optionsText = optionsText) }
-        text("Choose").assertIsDisplayed()
+        assertDisplayed("Choose")
         text("Plan\nLong\nHidden detail for name Chart Report {{code}}")
             .assertIsDisplayed()
             .assertHasNoClickAction()
@@ -343,8 +342,8 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             "/chats/",
         )
         text("Plan\nBrief\nFirst preview").assertIsDisplayed().assertHasNoClickAction()
-        text("Plan\nLong\nHidden detail").assertDoesNotExist()
-        text("confirm", substring = true).assertDoesNotExist()
+        assertMissing("Plan\nLong\nHidden detail")
+        partialText("confirm").assertDoesNotExist()
         tag("options-action-card").assertDoesNotExist()
     }
 
@@ -546,11 +545,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 """{"userMessage":{"version":1,"parts":[$body,{"type":"automation","workflowName":"$name"}]}}"""
             val event =
                 testHistoryEvent(HISTORY_RUN, 1, type = "input.automation", payload = payload)
-            return projectHistory(
-                    HistoryCheckpoint(CHAT_PERSONAL, listOf(event), HistoryCursor(event.id, 1)),
-                )
-                .messages
-                .single()
+            return projectEvents(event).messages.single()
         }
         val subject =
             """A new email arrived from team@example.test with subject "December planning and review for the launch of the new project - private budget"."""
@@ -680,7 +675,6 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 artifacts = null,
                 messageId = "live-non-linked",
                 artifactTurnKey = "live-non-linked",
-                links = null,
             )
         }
         text(expected).assertIsDisplayed()

@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
@@ -73,12 +74,7 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
     @Test
     fun memberBalancesShowsZeroCreditMemberAndExpandsAdditionsWithoutDuplicateHeading() {
         compose.setScaledContent {
-            MemberCreditBalancesPage(
-                workspace = "Acme",
-                state = sampleState(pausedAutoRecharge = false),
-                waitingForWorkspace = false,
-                nowMillis = { fixedNow },
-            )
+            MemberBalances()
         }
 
         text("Alex Chen", substring = true).performScrollTo().assertIsDisplayed()
@@ -101,12 +97,7 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
         val cardWidth = mutableStateOf(312.dp)
         compose.setScaledContent {
             Column(Modifier.width(cardWidth.value)) {
-                MemberCreditBalancesPage(
-                    workspace = "Acme",
-                    state = sampleState(pausedAutoRecharge = false),
-                    waitingForWorkspace = false,
-                    nowMillis = { fixedNow },
-                )
+                MemberBalances()
             }
         }
 
@@ -127,14 +118,10 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
         val sample = sampleState(pausedAutoRecharge = false)
         val unavailable = mutableStateOf(false)
         compose.setScaledContent {
-            MemberCreditBalancesPage(
-                workspace = "Acme",
-                state =
-                    sample.copy(
-                        memberCredits = SettingsRead(value = null, unavailable = unavailable.value),
-                    ),
-                waitingForWorkspace = false,
-                nowMillis = { fixedNow },
+            MemberBalances(
+                sample.copy(
+                    memberCredits = SettingsRead(value = null, unavailable = unavailable.value),
+                ),
             )
         }
 
@@ -200,12 +187,7 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun memberBalancesStackCleanlyAndKeepMonogramInsideCircleAtLargeFontScale() {
         compose.setScaledContent {
-            MemberCreditBalancesPage(
-                workspace = "Acme",
-                state = sampleState(pausedAutoRecharge = false),
-                waitingForWorkspace = false,
-                nowMillis = { fixedNow },
-            )
+            MemberBalances()
         }
         compose.assertNoVisualOverflow(
             "Alex Chen",
@@ -249,6 +231,17 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
             assertEquals(label.top, value.top)
         }
     }
+
+    @Composable
+    private fun MemberBalances(
+        state: CreditBalanceState = sampleState(pausedAutoRecharge = false),
+    ) =
+        MemberCreditBalancesPage(
+            workspace = "Acme",
+            state = state,
+            waitingForWorkspace = false,
+            nowMillis = { fixedNow },
+        )
 
     private fun sampleState(pausedAutoRecharge: Boolean): CreditBalanceState {
         val packGrant =

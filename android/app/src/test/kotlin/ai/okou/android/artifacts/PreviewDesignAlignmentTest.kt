@@ -22,6 +22,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.jsonResponse
 import ai.okou.android.politeLiveRegion
 import ai.okou.android.setOkouContent
+import ai.okou.android.stateDesc
 import ai.okou.android.testConfirmedChat
 import ai.okou.android.withKeyboardInput
 import android.os.Looper
@@ -34,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
@@ -63,8 +63,6 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
     private fun string(resId: Int): String = compose.activity.getString(resId)
 
     private fun idleMain() = shadowOf(Looper.getMainLooper()).idle()
-
-    private fun <T> onIdle(block: () -> T): T = compose.runOnIdle(block)
 
     private fun waitOne(matcher: SemanticsMatcher) = waitExists(matcher, 5_000)
 
@@ -178,19 +176,17 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
     }
 
     private fun advanceFrameAndIdle() {
-        advanceFrame()
-        compose.waitForIdle()
+        nextFrameAndSettle()
     }
 
     private fun advanceAndIdle(millis: Long) {
-        advance(millis)
-        compose.waitForIdle()
+        advanceAndSettle(millis)
     }
 
     private fun waitForTextOnMain(text: String) =
         compose.waitUntil(5_000) {
             idleMain()
-            compose.onAllNodes(hasText(text)).fetchSemanticsNodes().size == 1
+            nodeCount(hasText(text)) == 1
         }
 
     private fun tempFile(name: String, vararg bytes: Byte): File =
@@ -448,10 +444,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 text(fullLoading, useUnmergedTree = true).assertDoesNotExist()
                 desc("Diagram")
                     .assert(
-                        SemanticsMatcher.expectValue(
-                            SemanticsProperties.StateDescription,
-                            fullLoading,
-                        ),
+                        stateDesc(fullLoading),
                     )
             } finally {
                 gate.countDown()
@@ -603,59 +596,25 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
     private data class CatalogStub(
         val id: String,
         val title: String,
-        val kind: String,
-        val filename: String,
         val contentType: String,
         val reference: String,
-    )
+    ) {
+        val kind = if (contentType == "image/png") "image" else "file"
+        val filename = id.substringBefore('-') + "." + reference.substringAfterLast('.')
+    }
 
     @Test
     fun previewSequenceKeepsAuthorizedSourceActionOnMissingAndHidesOnDeniedAcrossModes() {
         val missing =
             listOf(
-                CatalogStub(
-                    "missing-img",
-                    "Missing photo",
-                    "image",
-                    "missing.png",
-                    "image/png",
-                    "missing101.png",
-                ),
-                CatalogStub(
-                    "missing-pdf",
-                    "Missing PDF",
-                    "file",
-                    "missing.pdf",
-                    "application/pdf",
-                    "missing102.pdf",
-                ),
-                CatalogStub(
-                    "missing-doc",
-                    "Missing doc",
-                    "file",
-                    "missing.md",
-                    "text/markdown",
-                    "missing103.md",
-                ),
+                CatalogStub("missing-img", "Missing photo", "image/png", "missing101.png"),
+                CatalogStub("missing-pdf", "Missing PDF", "application/pdf", "missing102.pdf"),
+                CatalogStub("missing-doc", "Missing doc", "text/markdown", "missing103.md"),
             )
         val denied =
             listOf(
-                CatalogStub(
-                    "denied-ref-img",
-                    "Denied ref photo",
-                    "image",
-                    "denied.png",
-                    "image/png",
-                    "denied1001.png",
-                ),
-                CatalogStub(
-                    "denied-ref-doc",
-                    "Denied ref doc",
-                    "file",
-                    "denied.md",
-                    "text/markdown",
-                    "denied1002.md",
-                ),
+                CatalogStub("denied-ref-img", "Denied ref photo", "image/png", "denied1001.png"),
+                CatalogStub("denied-ref-doc", "Denied ref doc", "text/markdown", "denied1002.md"),
             )
         val stubs = (missing + denied).associateBy { "/api/artifacts/catalog/${it.id}" }
         val forbiddenPaths =

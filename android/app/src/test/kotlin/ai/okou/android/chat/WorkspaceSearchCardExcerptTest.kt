@@ -27,11 +27,7 @@ class WorkspaceSearchCardExcerptTest {
     @Test
     fun splitPropertiesKeepTheVisiblePickerAndWorkflowStepOffsets() {
         val source = card.replace("\"label\":\"Brief\"", "\"label\"\r\n  :\r\n  \"Brief\"")
-        val matches = Regex("Brief").findAll(source).map { it.range }.toList()
-        assertEquals(
-            SearchMessageExcerpt("📋 Plan Brief Long", listOf(8..12), matches.last()),
-            workspaceSearchMessageExcerpt(source, matches),
-        )
+        assertLastMatch(source, "Brief", "📋 Plan Brief Long", 8..12)
 
         val saved = recap.replace("\"title\":", "\"title\":\n    ")
         val range = saved.match("changes")
@@ -45,11 +41,7 @@ class WorkspaceSearchCardExcerptTest {
         for (key in listOf("title", "\\u0074itle")) {
             val source =
                 card.replace("\"📋 Plan\"", "\"Old\",\"$key\":\"\\u004Fld\"") + "\n\nOld plan."
-            val matches = Regex("Old").findAll(source).map { it.range }.toList()
-            assertEquals(
-                SearchMessageExcerpt("Old plan.", listOf(0..2), matches.last()),
-                workspaceSearchMessageExcerpt(source, matches),
-            )
+            assertLastMatch(source, "Old", "Old plan.", 0..2)
         }
     }
 
@@ -66,11 +58,7 @@ class WorkspaceSearchCardExcerptTest {
     fun decodedFenceNamesAndEscapedTitlesUseTheValidatedCardText() {
         val source =
             card.replace("okou-options", "okou&#45;options").replace("Plan", "A \\\"Plan\\\"")
-        val hidden = source.match("Draft")
-        assertEquals(
-            SearchMessageExcerpt("📋 A \"Plan\" Brief Long", emptyList(), hidden),
-            workspaceSearchMessageExcerpt(source, listOf(hidden)),
-        )
+        assertHiddenMatch(source, "Draft", "📋 A \"Plan\" Brief Long")
     }
 
     @Test
@@ -78,11 +66,7 @@ class WorkspaceSearchCardExcerptTest {
         val escaped = card.replace("\"label\":\"Brief\"", "\"label\":\"\\u0046ast\"")
         for (source in listOf(escaped.replace("Use it", "Fast"), escaped.replace("Long", "Fast"))) {
             val message = "$source\n\nFast delivery."
-            val matches = Regex("Fast").findAll(message).map { it.range }.toList()
-            assertEquals(
-                SearchMessageExcerpt("Fast delivery.", listOf(0..3), matches.last()),
-                workspaceSearchMessageExcerpt(message, matches),
-            )
+            assertLastMatch(message, "Fast", "Fast delivery.", 0..3)
         }
     }
 
@@ -95,22 +79,14 @@ class WorkspaceSearchCardExcerptTest {
         assertEquals(range, excerpt.sourceRange)
 
         for (term in listOf("workflowId", "000000000801", "flowchart")) {
-            val hidden = recap.match(term)
-            assertEquals(
-                SearchMessageExcerpt(excerpt.text, emptyList(), hidden),
-                workspaceSearchMessageExcerpt(recap, listOf(hidden)),
-            )
+            assertHiddenMatch(recap, term, excerpt.text)
         }
     }
 
     @Test
     fun diagramSourceNeverTakesPrecedenceOverReadableText() {
         val diagram = "> ~~~Mermaid example\n> flowchart LR; A[Draft]-->B\n> ~~~"
-        val hidden = diagram.match("Draft")
-        assertEquals(
-            SearchMessageExcerpt("Mermaid", emptyList(), hidden),
-            workspaceSearchMessageExcerpt(diagram, listOf(hidden)),
-        )
+        assertHiddenMatch(diagram, "Draft", "Mermaid")
         for (prefix in listOf(diagram, card)) {
             val source = "$prefix\n\nReview **Draft** now."
             val ranges = Regex("Draft").findAll(source).map { it.range }.toList()
@@ -325,6 +301,22 @@ class WorkspaceSearchCardExcerptTest {
                 workspaceSearchMessageExcerpt(source, listOf(range), enabled),
             )
         }
+    }
+
+    private fun assertHiddenMatch(source: String, term: String, expected: String) {
+        val range = source.match(term)
+        assertEquals(
+            SearchMessageExcerpt(expected, emptyList(), range),
+            workspaceSearchMessageExcerpt(source, listOf(range)),
+        )
+    }
+
+    private fun assertLastMatch(source: String, term: String, text: String, highlight: IntRange) {
+        val matches = Regex(term).findAll(source).map { it.range }.toList()
+        assertEquals(
+            SearchMessageExcerpt(text, listOf(highlight), matches.last()),
+            workspaceSearchMessageExcerpt(source, matches),
+        )
     }
 
     private fun String.match(term: String): IntRange = checkNotNull(Regex(term).find(this)).range

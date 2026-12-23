@@ -46,6 +46,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.time.LocalDate
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
@@ -365,6 +366,31 @@ class WorkflowHostUiTest {
         save.assertIsNotEnabled()
     }
 
+    private fun mountEditor(
+        detail: WorkflowDetail,
+        editing: WorkflowEditSession,
+        model: WorkflowModel,
+        now: () -> Instant = Clock.System::now,
+        state: () -> WorkflowState,
+    ) = compose.setContent {
+        OkouTheme {
+            WorkflowEditor(
+                detail = detail,
+                editing = editing,
+                state = state(),
+                model = model,
+                wide = false,
+                feedback = {},
+                discarding = false,
+                onCancel = {},
+                onViewConnection = null,
+                restoreConnectionFocus = false,
+                onConnectionFocusRestored = {},
+                now = now,
+            )
+        }
+    }
+
     @Test
     fun openFileFollowsTheSharedRoleWithoutReopening() = withModel { model ->
         val file = WorkflowDetailFileContentsItem("notes.txt", "one")
@@ -379,35 +405,14 @@ class WorkflowHostUiTest {
         val editing = WorkflowEditSession.File(WorkflowEdit.File(file))
         val pending = WorkflowState().copy(detail = detail, editing = editing)
         val state = mutableStateOf(pending)
-        compose.setContent {
-            OkouTheme {
-                WorkflowEditor(
-                    detail = detail,
-                    editing = editing,
-                    state = state.value,
-                    model = model,
-                    wide = false,
-                    feedback = {},
-                    discarding = false,
-                    onCancel = {},
-                    onViewConnection = null,
-                    restoreConnectionFocus = false,
-                    onConnectionFocusRestored = {},
-                )
-            }
-        }
+        mountEditor(detail, editing, model) { state.value }
         val save = compose.onNodeWithTag("workflow_save")
         val field = compose.onNodeWithContentDescription("File content")
         compose.onNodeWithText(file.content).assertIsDisplayed()
         field.assertDoesNotExist()
         save.assertDoesNotExist()
-        val editor =
-            WorkflowAccess(
-                WorkflowAccessVisibility.ORGANIZATION,
-                WorkflowAccessOrganizationRole.EDITOR,
-                true,
-                false,
-            )
+
+        val editor = organizationEditorAccess(canManage = false)
         compose.runOnIdle { state.value = pending.copy(sharing = WorkflowSharing.Shared(editor)) }
         field.assertIsEnabled()
         save.assertIsNotEnabled()
@@ -467,24 +472,7 @@ class WorkflowHostUiTest {
             )
         val editing = WorkflowEditSession.Rule(WorkflowEdit.Rule(null, RuleFields(fields)))
         val detail = testWorkflowDetail()
-        compose.setContent {
-            OkouTheme {
-                WorkflowEditor(
-                    detail = detail,
-                    editing = editing,
-                    state = WorkflowState(),
-                    model = model,
-                    wide = false,
-                    feedback = {},
-                    discarding = false,
-                    onCancel = {},
-                    onViewConnection = null,
-                    restoreConnectionFocus = false,
-                    onConnectionFocusRestored = {},
-                    now = { now },
-                )
-            }
-        }
+        mountEditor(detail, editing, model, now = { now }) { WorkflowState() }
         val save = compose.onNodeWithTag("workflow_save")
         save.assertIsEnabled()
         now = deadline
@@ -514,23 +502,7 @@ class WorkflowHostUiTest {
                 WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC"))),
             )
         val writing = mutableStateOf(false)
-        compose.setContent {
-            OkouTheme {
-                WorkflowEditor(
-                    detail = detail,
-                    editing = editing,
-                    state = WorkflowState().copy(writing = writing.value),
-                    model = model,
-                    wide = false,
-                    feedback = {},
-                    discarding = false,
-                    onCancel = {},
-                    onViewConnection = null,
-                    restoreConnectionFocus = false,
-                    onConnectionFocusRestored = {},
-                )
-            }
-        }
+        mountEditor(detail, editing, model) { WorkflowState().copy(writing = writing.value) }
         compose.onNodeWithText("09:00").performClick()
         val picker = compose.onNode(isDialog())
         picker.assertIsDisplayed()

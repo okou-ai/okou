@@ -6,7 +6,6 @@ import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestMotionDurationScale
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.bounds
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.runWithManualClock
@@ -48,6 +47,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -67,7 +67,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h568dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h568dp")
 internal class VoiceGestureTest : ComposeRuleFixture {
     private val scale = mutableFloatStateOf(1f)
     @get:Rule
@@ -95,8 +95,6 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     private fun descRes(id: Int) = desc(str(id))
 
     private fun popup() = node(isPopup())
-
-    private fun <T> onIdle(block: () -> T) = compose.runOnIdle(block)
 
     private fun shown(vararg ids: Int) = ids.forEach { textRes(it).assertIsDisplayed() }
 
@@ -230,7 +228,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
             mic.touchDown()
             val hint = str(R.string.voice_release_draft)
             compose.mainClock.advanceTimeUntil(1000) {
-                compose.onAllNodesWithText(hint).fetchSemanticsNodes().isNotEmpty()
+                hasAny(hasText(hint))
             }
             advance(128)
             assertHoldState(expectedHides = 0)
@@ -544,14 +542,14 @@ internal class VoiceGestureTest : ComposeRuleFixture {
             }
         }
         shown(R.string.voice_text, UiR.string.composer_send, R.string.voice_release_draft)
-        text("08 / 60 s").assertIsDisplayed()
+        assertDisplayed("08 / 60 s")
         val targets = onIdle { checkNotNull(capture.targets) }
         onIdle {
             capture.seconds = 59
             capture.action = targets.hit(targets.send)
         }
         shown(R.string.voice_release_send)
-        text("59 / 60 s").assertIsDisplayed()
+        assertDisplayed("59 / 60 s")
         onIdle {
             assertEquals(targets, capture.targets)
             capture.action = targets.hit(targets.text)
@@ -581,8 +579,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         overlay.assertIsDisplayed()
         fun step(ms: Long) {
             compose.waitForIdle()
-            advance(ms)
-            compose.waitForIdle()
+            advanceAndSettle(ms)
         }
         compose.runWithManualClock {
             onIdle { interactive = false }

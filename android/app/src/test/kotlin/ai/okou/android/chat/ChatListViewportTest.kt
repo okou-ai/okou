@@ -4,8 +4,8 @@ import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestMotionDurationScale
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.designsystem.foundations.okouColors
+import ai.okou.android.displayedBounds
 import ai.okou.android.resolvePalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -59,7 +59,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 internal class ChatListViewportTest : ComposeRuleFixture {
     private val animationScale = mutableFloatStateOf(1f)
     @get:Rule
@@ -160,7 +160,7 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         val row = compose.onNodeWithText("Chat 19")
         val feedback = compose.onNodeWithTag("feedback")
         rows.performScrollToIndex(if (floatingAction) 19 else 20)
-        val rowBounds = row.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val rowBounds = row.displayedBounds()
         val feedbackBottom =
             if (floatingAction)
                 compose

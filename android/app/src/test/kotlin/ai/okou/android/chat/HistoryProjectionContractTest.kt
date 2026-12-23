@@ -102,9 +102,7 @@ class HistoryProjectionContractTest {
                 val length = checkpoint.getValue("length").jsonPrimitive.int
                 val prefix = rows.take(length)
                 val byId = prefix.associateBy { it.id }
-                val cursor =
-                    prefix.lastOrNull()?.let { HistoryCursor(it.id, it.seqId) } ?: HistoryCursor()
-                val actual = projectHistory(HistoryCheckpoint(threadId, prefix, cursor))
+                val actual = projectEvents(prefix, threadId)
                 val expected = checkpoint.getValue("expected").jsonObject
                 val label = "${history.getValue("name").jsonPrimitive.content} at prefix $length"
                 assertEquals(

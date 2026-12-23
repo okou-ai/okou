@@ -69,7 +69,7 @@ class BuildMetadataTest {
     }
 }
 
-@Config(sdk = [28, 35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(sdk = [28, 35], qualifiers = "en-rUS")
 internal class SavedStateBudgetTest : MainActivityFixture() {
 
     @Test

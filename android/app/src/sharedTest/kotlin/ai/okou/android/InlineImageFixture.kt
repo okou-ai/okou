@@ -27,7 +27,7 @@ internal class InlineImageFixture(private val api: ChatListApiFixture) {
     @Volatile var revisedImage: String? = null
     var missingThumbnail = false
     @Volatile var readyReferenceDenied = false
-    @Volatile var readyFileId = "10000000-1000-4000-8000-000000000007"
+    private val readyFileId = "10000000-1000-4000-8000-000000000007"
     @Volatile var beforeReadyReference: () -> Unit = {}
     @Volatile var beforeReadyThumbnail: () -> Unit = {}
     @Volatile var invalidReadyThumbnail = false
@@ -51,11 +51,8 @@ internal class InlineImageFixture(private val api: ChatListApiFixture) {
                     references.add(name)
                     if (name == readyReference) beforeReadyReference()
                     if (name == readyReference && readyReferenceDenied)
-                        jsonResponse("""{"error":{"code":"FORBIDDEN","message":"Unavailable"}}""")
-                            .setResponseCode(403)
-                    else if (name == deniedReference)
-                        jsonResponse("""{"error":{"code":"NOT_FOUND","message":"Unavailable"}}""")
-                            .setResponseCode(404)
+                        errorResponse("FORBIDDEN", "Unavailable", 403)
+                    else if (name == deniedReference) errorResponse("NOT_FOUND", "Unavailable", 404)
                     else {
                         val file = if (name == readyReference) filename else "staging-baseline.png"
                         val objectName = if (name == readyReference) revisedImage ?: name else name

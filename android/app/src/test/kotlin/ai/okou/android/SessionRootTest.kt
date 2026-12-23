@@ -6,7 +6,6 @@ import ai.okou.android.auth.SessionUiState
 import ai.okou.android.auth.WorkspaceInvitation
 import androidx.annotation.StringRes
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -217,23 +216,9 @@ internal class SessionRootTest : MainActivityComposeFixture {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS")
 internal class SessionEntryProgressTest : ComposeRuleFixture {
-    private val motion =
-        object : MotionDurationScale {
-            private val scale = mutableFloatStateOf(1f)
-            private var observing = false
-
-            override val scaleFactor: Float
-                get() {
-                    if (!observing) {
-                        // The Android recomposer publishes the system value on first access.
-                        scale.floatValue = 0f
-                        observing = true
-                    }
-                    return scale.floatValue
-                }
-        }
+    private val motion = InitialSystemScale(mutableFloatStateOf(1f), 0f)
 
     @get:Rule override val compose = createComposeRule(ComposeUiTestConfig(motion))
 

@@ -46,7 +46,7 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
 internal class VoicePlaybackTest : ActivityComposeFixture() {
     private val first = "12345678-1234-4234-8234-123456789abc"
     private val second = "22222222-2222-4222-8222-222222222222"
@@ -230,7 +230,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             play().assertDoesNotExist()
             assertTrue(playback.isInactive())
             assertEquals(0, players.activeCount)
-            tag("message_body_voice", useUnmergedTree = true).performTouchInput {
+            unmergedTag("message_body_voice").performTouchInput {
                 click()
             }
             compose.runOnIdle { interactive.value = true }
@@ -266,7 +266,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
         val interactive = mutableStateOf(true)
         withMessage(listOf(first), localSeconds = 12, interactive = { interactive.value }) {
             playback ->
-            val bubble = tag("message_body_voice", useUnmergedTree = true)
+            val bubble = unmergedTag("message_body_voice")
             val before = bubble.captureToImage().asAndroidBitmap()
             compose.runOnIdle { interactive.value = false }
             play().assertDoesNotExist()

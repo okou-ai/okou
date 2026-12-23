@@ -32,7 +32,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS")
 internal class MainActivityTest : MainActivityComposeFixture {
     @get:Rule
     override val compose =
@@ -46,7 +46,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
         compose.runOnIdle { auth.account.value = NativeAccount("other-user", "other@okou.test") }
         compose.openChatListSettings()
         text("Account and security").performScrollTo()
-        text("other@okou.test").assertDoesNotExist()
+        assertMissing("other@okou.test")
         val email = "account@example.com"
         compose.runOnIdle { auth.account.value = NativeAccount("user-a", email) }
         assertEquals(
@@ -107,7 +107,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
         val auth = app.authentication as TestAuthentication
         compose.runOnIdle { auth.state.value = AuthenticationState(failed = true) }
         text(app.getString(R.string.auth_unavailable)).assertIsDisplayed()
-        text("Sign out").assertDoesNotExist()
+        assertMissing("Sign out")
         compose.runOnIdle {
             auth.initializeAction = { auth.state.value = testAuthenticationState() }
         }
@@ -137,12 +137,11 @@ internal class MainActivityTest : MainActivityComposeFixture {
             text("Sign out").performScrollTo().performClick()
             node(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
             text(signingOut).assertIsDisplayed()
-            assertMissing(text(email), text("Sign out"))
+            assertMissing(email, "Sign out")
             compose.activityRule.scenario.recreate()
             text(signingOut).assertIsDisplayed()
             response.complete(Unit)
-            waitExists(hasText(failed), 5_000)
-            text(failed).performScrollTo().assertIsDisplayed()
+            awaitLabel(failed, 5_000).performScrollTo().assertIsDisplayed()
             text("Account and security").performScrollTo().assertIsDisplayed()
             compose.onAllNodesWithText(email)[0].assertExists()
             text("Sign out of Okou?").assertDoesNotExist()
@@ -161,7 +160,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
         choice.assertDoesNotExist()
         val colors = resolvePalette(OkouColorPalette.COTTON_SKY, dark = false)
         fun readable(value: String) {
-            val node = text(value, useUnmergedTree = true)
+            val node = unmergedText(value)
             node.performScrollTo()
             val foreground = node.textLayoutResult().layoutInput.style.color
             val surface = colors.surface

@@ -5,11 +5,7 @@ import java.util.Locale
 import org.commonmark.node.Link
 import org.commonmark.node.Node
 import org.commonmark.node.StrongEmphasis
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal abstract class ConversationLinkFixture {
@@ -47,24 +43,17 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
     @Test
     fun elicitationAndOptionsLinksKeepPayloadsAndWaitForTheStreamingBoundary() {
         val elicitation = elicitationFixtureLink(thread = threadId)
-        assertEquals(elicitation, bareLinks(elicitation).single().destination)
-        assertFalse(bareLinks(elicitation).single().terminated)
-        assertTrue(bareLinks("$elicitation ").single().terminated)
-        assertTrue(action(elicitation) is ConversationActionBlock.Elicitation)
-        assertTrue(
-            action(elicitationFixtureLink(thread = otherThreadId))
-                is ConversationActionBlock.Unavailable,
-        )
-
         val options = optionsFixtureLink(thread = threadId)
-        assertEquals(options, bareLinks(options).single().destination)
-        assertFalse(bareLinks(options).single().terminated)
-        assertTrue(bareLinks("$options ").single().terminated)
+        for (url in listOf(elicitation, options)) {
+            val link = bareLinks(url).single()
+            assertEquals(url, link.destination)
+            assertFalse(url, link.terminated)
+            assertTrue(url, bareLinks("$url ").single().terminated)
+        }
+        assertTrue(action(elicitation) is ConversationActionBlock.Elicitation)
         assertTrue(action(options) is ConversationActionBlock.Options)
-        assertTrue(
-            action(optionsFixtureLink(thread = otherThreadId))
-                is ConversationActionBlock.Unavailable,
-        )
+        assertUnavailable(elicitationFixtureLink(thread = otherThreadId))
+        assertUnavailable(optionsFixtureLink(thread = otherThreadId))
     }
 
     @Test

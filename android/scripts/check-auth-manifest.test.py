@@ -148,141 +148,53 @@ class AuthenticationManifestTest(unittest.TestCase):
     def test_extra_entries_wrong_routes_permissions_and_backup_fail_closed(self):
         base = fixture("ai.okou.android")
         mutations = []
-        changed = copy.deepcopy(base)
-        ET.SubElement(changed.find("application"), "activity", {A + "name": "Unknown", A + "exported": "true"})
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        changed.find("application/provider").set(A + "enabled", "true")
-        mutations.append(changed)
-        for field, value in [("scheme", "https"), ("host", "other-app.oauth"), ("pathPrefix", "/")]:
+        def variant():
             changed = copy.deepcopy(base)
-            sso_activity = next(a for a in changed.findall("application/activity") if a.get(A + "name") == policy["SSO"])
-            sso_activity.find(".//data").set(A + field, value)
             mutations.append(changed)
-        changed = copy.deepcopy(base)
-        for receiver in changed.findall("application/receiver"):
-            if receiver.get(A + "name") == policy["PROFILE"]:
-                receiver.attrib.pop(A + "permission")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        changed.find("application").set(A + "allowBackup", "true")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        ET.SubElement(changed.find("application"), "activity", {A + "name": "androidx.activity.ComponentActivity", A + "exported": "true"})
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        callback_activity = next(
-            a for a in changed.findall("application/activity") if a.get(A + "name") == policy["CONNECTOR_CALLBACK"]
-        )
-        callback_activity.find("intent-filter/data").set(A + "pathPrefix", "/")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        callback_activity = next(
-            a for a in changed.findall("application/activity") if a.get(A + "name") == policy["CONNECTOR_CALLBACK"]
-        )
-        callback_activity.find("intent-filter/data").set(A + "host", "evil.example")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        callback_activity = next(
-            a for a in changed.findall("application/activity") if a.get(A + "name") == policy["CONNECTOR_CALLBACK"]
-        )
-        callback_activity.find("intent-filter").attrib.pop(A + "autoVerify")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        callback_activity = next(
-            a for a in changed.findall("application/activity") if a.get(A + "name") == policy["CONNECTOR_CALLBACK"]
-        )
-        callback_activity.findall("intent-filter")[1].find("data").set(A + "scheme", "https")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        callback_activity = next(
-            a for a in changed.findall("application/activity") if a.get(A + "name") == policy["CONNECTOR_CALLBACK"]
-        )
-        changed.find("application").remove(callback_activity)
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        share_activity = next(a for a in changed.findall("application/activity") if a.get(A + "name") == policy["SHARE"])
-        share_activity.find("intent-filter/data").set(A + "scheme", "https")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        share_activity = next(a for a in changed.findall("application/activity") if a.get(A + "name") == policy["SHARE"])
-        share_activity.find("intent-filter/action").set(A + "name", "android.intent.action.VIEW")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        share_activity = next(a for a in changed.findall("application/activity") if a.get(A + "name") == policy["SHARE"])
-        changed.find("application").remove(share_activity)
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        for receiver in changed.findall("application/receiver"):
-            if receiver.get(A + "name") == policy["FCM_RECEIVER"]:
-                receiver.attrib.pop(A + "permission")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        for receiver in changed.findall("application/receiver"):
-            if receiver.get(A + "name") == policy["FCM_RECEIVER"]:
-                ET.SubElement(receiver.find("intent-filter"), "action", {A + "name": "android.intent.action.VIEW"})
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        for service in changed.findall("application/service"):
-            if service.get(A + "name") == policy["FCM_SERVICE"]:
-                service.set(A + "exported", "true")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        app_node = changed.find("application")
-        for service in list(app_node.findall("service")):
-            if service.get(A + "name") == policy["FCM_SERVICE"]:
-                app_node.remove(service)
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        launcher_activity = next(a for a in changed.findall("application/activity") if a.get(A + "name") == "ai.okou.android.MainActivity")
-        launcher_activity.find("meta-data").set(A + "resource", "@xml/other_shortcuts")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        launcher_activity = next(a for a in changed.findall("application/activity") if a.get(A + "name") == "ai.okou.android.MainActivity")
-        launcher_activity.remove(launcher_activity.find("meta-data"))
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        for service in changed.findall("application/service"):
-            if service.get(A + "name") == policy["QS_NEW_CHAT_TILE"]:
-                service.attrib.pop(A + "permission")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        for service in changed.findall("application/service"):
-            if service.get(A + "name") == policy["QS_VOICE_TILE"]:
-                service.find("intent-filter/action").set(A + "name", "android.intent.action.VIEW")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        app_node = changed.find("application")
-        for service in list(app_node.findall("service")):
-            if service.get(A + "name") == policy["QS_VOICE_TILE"]:
-                app_node.remove(service)
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        for receiver in changed.findall("application/receiver"):
-            if receiver.get(A + "name") == policy["WIDGET_QUICK_CAPTURE"]:
-                receiver.find("meta-data").set(A + "resource", "@xml/other_widget")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        for receiver in changed.findall("application/receiver"):
-            if receiver.get(A + "name") == policy["WIDGET_STATUS_CHATS"]:
-                receiver.find("intent-filter/action").set(A + "name", "android.intent.action.VIEW")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        for service in changed.findall("application/service"):
-            if service.get(A + "name") == policy["WIDGET_REMOTE_VIEWS_SERVICE"]:
-                service.set(A + "exported", "true")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        for service in changed.findall("application/service"):
-            if service.get(A + "name") == policy["WIDGET_REMOTE_VIEWS_SERVICE"]:
-                service.attrib.pop(A + "permission")
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        app_node = changed.find("application")
-        for service in list(app_node.findall("service")):
-            if service.get(A + "name") == policy["WIDGET_REMOTE_VIEWS_SERVICE"]:
-                app_node.remove(service)
-        mutations.append(changed)
+            return changed
+
+        def application():
+            return variant().find("application")
+
+        def component(name, *, remove=False):
+            app = application()
+            target = next(child for child in app if child.get(A + "name") == policy[name])
+            if remove:
+                app.remove(target)
+            return target
+
+        for name in ("Unknown", "androidx.activity.ComponentActivity"):
+            ET.SubElement(application(), "activity", {A + "name": name, A + "exported": "true"})
+        application().find("provider").set(A + "enabled", "true")
+        application().set(A + "allowBackup", "true")
+        for field, value in [("scheme", "https"), ("host", "other-app.oauth"), ("pathPrefix", "/")]:
+            component("SSO").find(".//data").set(A + field, value)
+
+        for field, value in [("pathPrefix", "/"), ("host", "evil.example")]:
+            component("CONNECTOR_CALLBACK").find("intent-filter/data").set(A + field, value)
+        component("CONNECTOR_CALLBACK").find("intent-filter").attrib.pop(A + "autoVerify")
+        component("CONNECTOR_CALLBACK").findall("intent-filter")[1].find("data").set(A + "scheme", "https")
+        component("SHARE").find("intent-filter/data").set(A + "scheme", "https")
+        view = "android.intent.action.VIEW"
+        for name in ("SHARE", "QS_VOICE_TILE", "WIDGET_STATUS_CHATS"):
+            component(name).find("intent-filter/action").set(A + "name", view)
+        ET.SubElement(component("FCM_RECEIVER").find("intent-filter"), "action", {A + "name": view})
+        component("WIDGET_QUICK_CAPTURE").find("meta-data").set(A + "resource", "@xml/other_widget")
+
+        for name in ("PROFILE", "FCM_RECEIVER", "QS_NEW_CHAT_TILE", "WIDGET_REMOTE_VIEWS_SERVICE"):
+            component(name).attrib.pop(A + "permission")
+        for name in ("FCM_SERVICE", "WIDGET_REMOTE_VIEWS_SERVICE"):
+            component(name).set(A + "exported", "true")
+        for name in ("CONNECTOR_CALLBACK", "SHARE", "FCM_SERVICE", "QS_VOICE_TILE", "WIDGET_REMOTE_VIEWS_SERVICE"):
+            component(name, remove=True)
+
+        def launcher():
+            return next(a for a in application().findall("activity") if a.get(A + "name") == "ai.okou.android.MainActivity")
+
+        launcher().find("meta-data").set(A + "resource", "@xml/other_shortcuts")
+        activity = launcher()
+        activity.remove(activity.find("meta-data"))
+
         for changed in mutations:
             with self.subTest(manifest=ET.tostring(changed)):
                 with self.assertRaises(ValueError):

@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.LatchGate
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.chat.ChatAttachmentReference
 import android.content.Context
@@ -11,7 +12,6 @@ import coil3.imageLoader
 import coil3.memory.MemoryCache
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -36,12 +36,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -65,20 +60,8 @@ class ArtifactCatalogKeyedObservationTest {
     private val fMissing = ArtifactCatalogFailure.Missing
     private val fUnavail = ArtifactCatalogFailure.ChatUnavailable
 
-    private class LatchGate {
-        private val started = CountDownLatch(1)
-        private val release = CountDownLatch(1)
-
-        fun enter() {
-            started.countDown()
-            check(release.await(8, TimeUnit.SECONDS))
-        }
-
-        fun awaitEntered() =
-            assertTrue("Timed out waiting for gated request", started.await(8, TimeUnit.SECONDS))
-
-        fun release() = release.countDown()
-    }
+    private fun LatchGate.awaitEntered() =
+        assertTrue("Timed out waiting for gated request", started.await(8, TimeUnit.SECONDS))
 
     private class CollectorScope(private val scope: TestScope, private val jobs: MutableList<Job>) {
         fun <T> collect(flow: StateFlow<T>): List<T> {
@@ -295,7 +278,7 @@ class ArtifactCatalogKeyedObservationTest {
                     )
                     .block()
             } finally {
-                gates.forEach(LatchGate::release)
+                gates.forEach { it.release.countDown() }
             }
         }
     }
@@ -428,7 +411,7 @@ class ArtifactCatalogKeyedObservationTest {
             routes = { _, path ->
                 when {
                     path == "/api/artifacts/catalog/art-b-loading" -> {
-                        gate.enter()
+                        gate.hold(8)
                         fileDetailResponse("art-b-loading", "Chat B loading note", chatB)
                     }
                     path.startsWith("/artifact-bytes/") ->
@@ -469,7 +452,7 @@ class ArtifactCatalogKeyedObservationTest {
                 gate.awaitEntered()
                 setUnavailable(chatA, "chat-c")
                 assertProblem("art-b-loading", null)
-                gate.release()
+                gate.release.countDown()
                 assertEquals(
                     "Body art-b-loading",
                     awaitContent<ArtifactContent.Text>("art-b-loading").textContent(),
@@ -1016,14 +999,14 @@ class ArtifactCatalogKeyedObservationTest {
                     path == "/api/web/file-url" &&
                         url.queryParameter("file_id") == "upload-mounted" ->
                         if (revokeMounted.get()) {
-                            mountedGate.enter()
+                            mountedGate.hold(8)
                             MockResponse().setResponseCode(403)
                         } else
                             fileUrlResponse(server.url("/downloads/upload-mounted.png").toString())
                     path == "/api/web/file-url" &&
                         url.queryParameter("file_id") == "upload-cached" ->
                         if (revokeCached.get()) {
-                            cachedGate.enter()
+                            cachedGate.hold(8)
                             MockResponse().setResponseCode(404)
                         } else
                             fileUrlResponse(server.url("/downloads/upload-cached.png").toString())
@@ -1061,7 +1044,7 @@ class ArtifactCatalogKeyedObservationTest {
                 model.save(mountedId) { ByteArrayOutputStream() }
                 runCurrent()
                 mountedGate.awaitEntered()
-                mountedGate.release()
+                mountedGate.release.countDown()
                 model.saveResult.first { it == (mountedId to ArtifactSaveResult.Denied) }
                 runCurrent()
                 val revoked = checkNotNull(states.last())
@@ -1081,7 +1064,7 @@ class ArtifactCatalogKeyedObservationTest {
                 val states = collect(model.observePreview(cachedId))
                 runCurrent()
                 assertTrue(states.last()?.content is ArtifactContent.Image)
-                cachedGate.release()
+                cachedGate.release.countDown()
                 model.saveResult.first { it == null }
                 runCurrent()
                 assertNull(states.last())
@@ -1250,7 +1233,7 @@ class ArtifactCatalogKeyedObservationTest {
                 when (path) {
                     "/api/artifacts/catalog/art-denied" -> MockResponse().setResponseCode(403)
                     "/api/artifacts/catalog/art-video" -> {
-                        if (gateRenew.get()) renewGate.enter()
+                        if (gateRenew.get()) renewGate.hold(8)
                         fileDetailResponse(
                             "art-video",
                             "Clip",
@@ -1361,7 +1344,7 @@ class ArtifactCatalogKeyedObservationTest {
             runCurrent()
             renewGate.awaitEntered()
             setUnavailable(chatA)
-            renewGate.release()
+            renewGate.release.countDown()
             assertNull(inFlight.await())
             runCurrent()
             assertMissing("art-video")

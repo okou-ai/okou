@@ -46,11 +46,8 @@ class NativeForYouAttachmentTest {
             val scenario =
                 launchMainAndTrackReadyJobs(
                     readyJobs = { ready ->
-                        listOf(
-                            ready.composer.viewModelScope.coroutineContext[Job],
-                            ready.chats.viewModelScope.coroutineContext[Job],
-                            ready.forYou?.viewModelScope?.coroutineContext?.get(Job),
-                        )
+                        composerJobs(ready) +
+                            ready.forYou?.viewModelScope?.coroutineContext?.get(Job)
                     },
                 )
             var lastIme: ImeSnapshot? = null

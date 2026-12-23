@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -62,8 +61,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         openDirection()
         input.performTextInput("@pers")
         val choice = str(R.string.composer_mention_chat_item, "Personal chat")
-        waitDesc(choice, 8_000)
-        desc(choice).performClick()
+        awaitDescription(choice, 8_000).performClick()
         assertEquals(
             "@Personal chat ",
             input.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
@@ -95,11 +93,9 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
 
     @Test
     fun choosingAnAnswerClosesTheMenuAndHoldsTheCardUntilItIsSaved() {
-        val started = CountDownLatch(1)
-        val release = CountDownLatch(1)
+        val requestGate = LatchGate()
         feed.beforeFeedback = {
-            started.countDown()
-            release.await()
+            requestGate.hold()
         }
         openFeed()
         dockDismiss.performClick()
@@ -107,12 +103,12 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         val anchor = dockDismiss.getUnclippedBoundsInRoot()
         // The menu opens at the button instead of covering the page.
         assertTrue(menu.assertIsDisplayed().getUnclippedBoundsInRoot().right <= anchor.right + 4.dp)
-        releaseLatches(release) {
+        releaseLatches(requestGate.release) {
             compose
                 .onNodeWithText(label(R.string.for_you_feedback_dismiss))
                 .performScrollTo()
                 .performTouchInput { click() }
-            compose.waitUntil(10_000) { started.count == 0L }
+            compose.waitUntil(10_000) { requestGate.started.count == 0L }
             menu.assertDoesNotExist()
             compose.onNodeWithTag("for_you_card_title").assertTextContains(FIRST_SUGGESTION_TITLE)
             dockDismiss.assertIsNotEnabled()
@@ -184,11 +180,9 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         feed.empty = true
         feed.creditReminderDays = 7
         feed.failDismiss = true
-        val dismissStarted = CountDownLatch(1)
-        val releaseDismiss = CountDownLatch(1)
+        val dismissGate = LatchGate()
         feed.beforeDismiss = {
-            dismissStarted.countDown()
-            releaseDismiss.await()
+            dismissGate.hold()
         }
         application.releaseSummary.countDown()
         val inbox = hasTestTag("for_you_entry")
@@ -206,9 +200,9 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         assertTrue(
             with(compose.density) { hit.width.toDp() >= 48.dp && hit.height.toDp() >= 48.dp },
         )
-        releaseLatches(releaseDismiss) {
+        releaseLatches(dismissGate.release) {
             acknowledge.performClick()
-            compose.waitUntil(10_000) { dismissStarted.count == 0L }
+            compose.waitUntil(10_000) { dismissGate.started.count == 0L }
             acknowledge.assertIsDisplayed().assertIsNotEnabled()
             assertEquals(bounds, acknowledge.bounds())
             text(title).assertIsDisplayed()
@@ -219,9 +213,9 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
             SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
         compose.waitUntil(10_000) {
-            compose.onAllNodes(snackbar, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            hasAny(snackbar, useUnmergedTree = true)
         }
-        assertDisplayed(text(str(R.string.for_you_credit_expiry_acknowledge_failed)), text(title))
+        assertDisplayed(str(R.string.for_you_credit_expiry_acknowledge_failed), title)
         text(str(UiR.string.okou_retry)).assertDoesNotExist()
         acknowledge.assertIsDisplayed().assertIsEnabled()
         assertEquals(bounds, acknowledge.bounds())
@@ -333,17 +327,15 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     @Test
     fun lockingTheDirectionClosesOptionsAndRejectionRestoresEditingWithoutReopeningThem() {
         ComposerWorkflowApiFixture(feed.composer)
-        val submitted = CountDownLatch(1)
-        val release = CountDownLatch(1)
+        val submissionGate = LatchGate()
         feed.composer.rejectSend = true
         feed.composer.beforeSendReturn = {
-            submitted.countDown()
-            release.await()
+            submissionGate.hold()
         }
-        releaseLatches(release) {
+        releaseLatches(submissionGate.release) {
             openDirection()
             compose.onNodeWithTag("message_input").performTextInput("/rel")
-            awaitText("/release-check")
+            awaitText("/submissionGate.release-check")
             compose.onNodeWithTag("chat-options-button").performClick()
             compose.onNodeWithTag("chat-options-files").assertIsDisplayed()
             compose.runOnIdle {
@@ -351,7 +343,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
                 model.act(FIRST_SUGGESTION, ForYouAction.SendDirection(null))
                 assertTrue(model.state.value.busy)
             }
-            waitUntilMainIdle { submitted.count == 0L }
+            waitUntilMainIdle { submissionGate.started.count == 0L }
             compose.onNodeWithTag("chat-options-files").assertDoesNotExist()
             compose.onNodeWithTag("chat-options-button").assertIsDisplayed().assertIsNotEnabled()
             compose.onNodeWithTag("composer-workflow-popup").assertDoesNotExist()
@@ -423,8 +415,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     private fun nonClickableText(label: String) = hasText(label) and hasClickAction().not()
 
     private fun await(matcher: SemanticsMatcher) {
-        waitExists(matcher)
-        node(matcher).assertIsDisplayed()
+        awaitMatch(matcher).assertIsDisplayed()
     }
 
     private fun openProjectChat() {
@@ -433,8 +424,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         if (!hasAny(projectChat)) {
             text("Research").performClick()
         }
-        waitExists(projectChat)
-        node(projectChat).performClick()
+        awaitMatch(projectChat).performClick()
         waitTag("chat_input_card")
     }
 

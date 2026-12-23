@@ -15,13 +15,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okio.ByteString.Companion.encodeUtf8
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal const val ElicitationTestId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -73,6 +67,13 @@ internal fun memberConfirmationFixtureRequest(
         .request
 
 class McpElicitationCodecTest {
+    private val context = ConversationActionContext(CHAT_PERSONAL)
+
+    private fun classify(link: String) = classifyConversationActionUrl(link, context)
+
+    private fun assertUnavailable(link: String) =
+        assertTrue(link, classify(link) is ConversationActionBlock.Unavailable)
+
     @Test
     fun trustedLinksDecodeUnicodeAndKeepOrderedWireKeys() {
         val link =
@@ -81,12 +82,8 @@ class McpElicitationCodecTest {
                     """, " label ":{"type":"string"},"7":{"type":"boolean"}""",
                 """"choice"," label """",
             )
-        val context = ConversationActionContext(CHAT_PERSONAL)
-        val relative =
-            classifyConversationActionUrl(link, context) as ConversationActionBlock.Elicitation
-        val absolute =
-            classifyConversationActionUrl("https://app.okou.ai$link", context)
-                as ConversationActionBlock.Elicitation
+        val relative = classify(link) as ConversationActionBlock.Elicitation
+        val absolute = classify("https://app.okou.ai$link") as ConversationActionBlock.Elicitation
         assertEquals(relative.request, absolute.request)
         assertEquals("確認してください 🔎", relative.request.payload.message)
         assertEquals(
@@ -94,7 +91,7 @@ class McpElicitationCodecTest {
             relative.request.payload.schema.fields.keys.toList(),
         )
         assertEquals(setOf("choice", " label "), relative.request.payload.schema.required)
-        assertNull(classifyConversationActionUrl("https://app.okou.ai.example.test$link", context))
+        assertNull(classify("https://app.okou.ai.example.test$link"))
     }
 
     @Test
@@ -102,13 +99,9 @@ class McpElicitationCodecTest {
         val linkA = memberConfirmationFixtureLink()
         val linkB = elicitationLink("""{"confirmation":"member","v":1}""")
         val url = "https://app.okou.ai$linkA"
-        val context = ConversationActionContext(CHAT_PERSONAL)
-        val relative =
-            classifyConversationActionUrl(linkA, context) as ConversationActionBlock.Elicitation
-        val absolute =
-            classifyConversationActionUrl(url, context) as ConversationActionBlock.Elicitation
-        val duplicate =
-            classifyConversationActionUrl(linkB, context) as ConversationActionBlock.Elicitation
+        val relative = classify(linkA) as ConversationActionBlock.Elicitation
+        val absolute = classify(url) as ConversationActionBlock.Elicitation
+        val duplicate = classify(linkB) as ConversationActionBlock.Elicitation
         assertEquals(relative.request, absolute.request)
         assertTrue(relative.request.payload.requiresMemberConfirmation)
         val grant =
@@ -122,10 +115,7 @@ class McpElicitationCodecTest {
                 """{"v":1,"confirmation":"member","message":"Spoofed","requestedSchema":{"type":"object","properties":{}}}""",
                 """{"v":1,"confirmation":"member","grant":{"slug":"gmail","toolName":"bad name"}}""",
             )) {
-            assertTrue(
-                classifyConversationActionUrl(elicitationLink(invalid), context)
-                    is ConversationActionBlock.Unavailable,
-            )
+            assertUnavailable(elicitationLink(invalid))
         }
         assertEquals(relative.request.resourceKey, duplicate.request.resourceKey)
         assertNotEquals(
@@ -170,7 +160,6 @@ class McpElicitationCodecTest {
     @Test
     fun rejectsMalformedClaimsAndNoncanonicalPayloads() {
         val link = elicitationFixtureLink()
-        val context = ConversationActionContext(CHAT_PERSONAL)
         val encoded = link.substringAfter("payload=").substringBefore('&')
         for (value in
             listOf(
@@ -184,16 +173,12 @@ class McpElicitationCodecTest {
                 link.replace(encoded, "A".repeat(8192)),
                 elicitationFixtureLink(thread = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
             )) {
-            assertTrue(
-                classifyConversationActionUrl(value, context)
-                    is ConversationActionBlock.Unavailable,
-            )
+            assertUnavailable(value)
         }
     }
 
     @Test
     fun validatesSchemaBoundsAndDisallowsUnknownOrReservedProperties() {
-        val context = ConversationActionContext(CHAT_PERSONAL)
         for (invalid in
             listOf(
                 """"__proto__":{"type":"string"}""",
@@ -210,21 +195,14 @@ class McpElicitationCodecTest {
                 """"a":{"type":"array","items":{"enum":["x"]}}""",
                 """"a":{"type":"array","items":{"type":"string","enum":["x"]},"default":["x","x"]}""",
             )) {
-            val result = classifyConversationActionUrl(elicitationFixtureLink(invalid), context)
+            val result = classify(elicitationFixtureLink(invalid))
             assertTrue(invalid, result is ConversationActionBlock.Unavailable)
         }
         val missing = elicitationFixtureLink(""" "visible":{"type":"boolean"} """, """"unknown"""")
-        assertTrue(
-            classifyConversationActionUrl(missing, context) is ConversationActionBlock.Unavailable,
-        )
+        assertUnavailable(missing)
         val tooDeep = elicitationLink("[".repeat(2500) + "]".repeat(2500))
-        assertTrue(
-            classifyConversationActionUrl(tooDeep, context) is ConversationActionBlock.Unavailable,
-        )
-        assertTrue(
-            classifyConversationActionUrl(elicitationLink("{not-json"), context)
-                is ConversationActionBlock.Unavailable,
-        )
+        assertUnavailable(tooDeep)
+        assertUnavailable(elicitationLink("{not-json"))
     }
 
     @Test
@@ -634,14 +612,7 @@ class McpElicitationCodecTest {
                 run = "22222222-2222-4222-8222-222222222222",
                 createdAt = "2026-12-20T04:00:00Z",
             )
-        val transcript =
-            projectHistory(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    listOf(row),
-                    HistoryCursor(ElicitationTestId, 1),
-                ),
-            )
+        val transcript = projectEvents(row)
         val message = transcript.messages.single()
         val block = message.blocks.single()
         assertEquals(HistoryBlockKind.QuestionAnswer, block.kind)
@@ -661,11 +632,9 @@ class McpElicitationCodecTest {
             )
 
         val keywordHits = find("Staging")
-        assertEquals(1, keywordHits.size)
         assertEquals(ElicitationTestId, keywordHits.single().id)
 
         val promptPreview = find("")
-        assertEquals(1, promptPreview.size)
         assertTrue(promptPreview.single().text.contains("Target environment"))
     }
 

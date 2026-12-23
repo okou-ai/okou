@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant1
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
 import ai.okou.android.api.httpError
 import ai.okou.android.runStep
+import ai.okou.android.settleAfter
 import ai.okou.android.testConfirmedChat
 import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -125,8 +126,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
             model.edit(existing, "Source draft")
             model.edit(ordinary, "Ordinary draft")
             val savedModel = DraftModelSelection("ordinary")
-            model.editDraftModel(ordinary, savedModel)
-            advanceUntilIdle()
+            settleAfter { model.editDraftModel(ordinary, savedModel) }
             val original = service.drafts.toMap()
             val target = model.openFork(thread.copy(projectId = CHAT_PROJECT))
             model.open(target)
@@ -140,8 +140,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
             assertEquals(DraftModelSelection(null), model.uiState.value.draftModel(target))
             assertFalse(store.load(identity).journal.drafts.containsKey(target.key))
             service.firstWrite = { AcceptedInput(it.clientThreadId) }
-            model.send(target)
-            advanceUntilIdle()
+            settleAfter { model.send(target) }
             val request = service.firstInputs.last()
             assertEquals(HISTORY_RUN, request.sourceRunId)
             assertEquals(CHAT_EVENT, request.sourceEventId)
@@ -181,14 +180,12 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         runCurrent()
         val resumed = second.openFork()
         assertFalse(second.canSend(resumed))
-        rejection.complete(Unit)
-        advanceUntilIdle()
+        settleAfter { rejection.complete(Unit) }
         assertEquals(listOf(original, original), service.firstInputs)
         assertTrue(second.entry(resumed).forkRejected)
 
         service.firstWrite = { AcceptedInput(it.clientThreadId) }
-        second.send(resumed)
-        advanceUntilIdle()
+        settleAfter { second.send(resumed) }
         val retry = service.firstInputs.drop(2).single()
         assertEquals(original.prompt, retry.prompt)
         assertEquals(original.sourceEventId, retry.sourceEventId)
@@ -207,8 +204,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
                 AcceptedInput(it.clientThreadId)
             }
             model.send(target)
-            model.send(target)
-            advanceUntilIdle()
+            settleAfter { model.send(target) }
             val first = service.firstInputs.first()
             assertTrue(first.destination is SendRequestVariant4DestinationVariant1)
             assertEquals(listOf(first, first), service.firstInputs)
@@ -236,8 +232,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
             val resumed = model.openFork()
             assertEquals(target.key, resumed.key)
             assertFalse(model.canSend(resumed))
-            release.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { release.complete(Unit) }
             val requests = service.firstInputs
             assertEquals(listOf(CHAT_EVENT, null), requests.map { it.sourceEventId })
             assertEquals(requests[0].clientThreadId, model.entry(resumed).createdThreadId)
@@ -266,12 +261,10 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
             runStep { model.send(listed) }
             assertTrue(service.requests.isEmpty())
 
-            receipt.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { receipt.complete(Unit) }
             assertEquals("Follow-up", model.entry(listed).text)
             assertTrue(model.canSend(listed))
-            model.send(listed)
-            advanceUntilIdle()
+            settleAfter { model.send(listed) }
             assertEquals("Follow-up", service.requests.single().prompt)
             assertEquals(listed.threadId, service.requests.single().threadId)
         }
@@ -286,8 +279,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
             val first = model.openFork()
             model.edit(first, "Cancelled")
             model.addAttachments(first.key, first.key, listOf(uri))
-            model.closeFork(first)
-            advanceUntilIdle()
+            settleAfter { model.closeFork(first) }
             assertTrue(service.firstInputs.isEmpty())
             assertFalse(checkNotNull(model.uiState.value.journal).drafts.containsKey(first.key))
             val next = model.openFork()
@@ -312,8 +304,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         val remote = ServerDraftTarget()
         val model = openModel(create, target)
         model.edit(target, ComposerInlineContent(mentionChat.displayToken(), listOf(chatSpan)))
-        model.receiveShare("Shared text", emptyList())
-        advanceUntilIdle()
+        settleAfter { model.receiveShare("Shared text", emptyList()) }
         val state = model.uiState.value
         assertEquals("${mentionChat.displayToken()}\n\nShared text", state.entry(target).text)
         assertEquals(listOf(chatSpan), service.drafts[remote]?.editableContent()?.mentions)
@@ -339,8 +330,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
             assertTrue(service.saves.isEmpty())
             assertEquals(listOf(rebound), service.drafts[serverTarget]?.editableContent()?.mentions)
 
-            model.edit(existing, mentionChat.displayToken())
-            advanceUntilIdle()
+            settleAfter { model.edit(existing, mentionChat.displayToken()) }
             assertEquals(listOf(serverTarget to mentionChat.displayToken()), service.saves)
             assertTrue(service.drafts.getValue(serverTarget).editableContent()!!.mentions.isEmpty())
         }
@@ -354,8 +344,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
             ComposerInlineContent(mentionProject.displayToken(), listOf(projectSpan)),
         )
         assertTrue(model.uiState.value.canSend(target))
-        model.send(target)
-        advanceUntilIdle()
+        settleAfter { model.send(target) }
 
         val send = service.firstInputs.single()
         assertTrue(send.hasTextContent == true)
@@ -373,8 +362,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         val text = "Read ${mentionChat.displayToken()} before starting"
         val spans = listOf(chatSpan.shiftedBy(5))
         model.edit(existing, ComposerInlineContent(text, spans))
-        model.send(existing)
-        advanceUntilIdle()
+        settleAfter { model.send(existing) }
 
         val send = service.requests.single()
         assertEquals("Read [Personal chat](/chats/$CHAT_PERSONAL) before starting", send.prompt)
@@ -398,8 +386,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
             )
             runStep { model.send(target) }
             model.edit(target, ComposerInlineContent(mentionChat.displayToken(), listOf(chatSpan)))
-            release.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { release.complete(Unit) }
 
             val expected = listOf(projectSpan, chatSpan.shiftedBy(projectSpan.end + 2))
             val state = model.uiState.value
@@ -426,8 +413,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
             model.edit(target, "First message")
             runStep { model.send(target) }
             model.edit(target, ComposerInlineContent(mentionChat.displayToken(), listOf(chatSpan)))
-            release.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { release.complete(Unit) }
 
             val created = ComposerTarget(threadId = service.firstInputs.single().clientThreadId)
             assertEquals(listOf(chatSpan), model.uiState.value.mentions(created))

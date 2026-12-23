@@ -27,10 +27,10 @@ import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.own
+import ai.okou.android.recordingWebOpener
 import ai.okou.android.releaseLatches
 import ai.okou.android.runWithCleanups
 import ai.okou.android.testPngBytes
-import ai.okou.android.web.AuthenticatedWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.app.Activity
 import android.content.Context
@@ -210,9 +210,9 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
                 waitDesc("Play")
                 assertDisplayed(
                     tag("artifact_video_controls"),
-                    tag("artifact_video_play_overlay", useUnmergedTree = true),
+                    unmergedTag("artifact_video_play_overlay"),
                 )
-                text("Open with").assertDoesNotExist()
+                assertMissing("Open with")
                 assertEquals(0, players.created.size)
                 val activePlayer = assertActiveMediaPlayer(players, true, videoFile)
                 // Removing the staged attachment releases ExoPlayer and shows unavailable.
@@ -284,10 +284,10 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
                 assertMissing(
                     text("# Release Notes"),
                     text("Open with"),
-                    text("\uFFFC", substring = true),
+                    partialText("\uFFFC"),
                 )
-                text("val line16 = 16", substring = true).assertExists()
-                text("diagram.png", substring = true).assertExists()
+                partialText("val line16 = 16").assertExists()
+                partialText("diagram.png").assertExists()
                 // Share stands in the bar; the menu holds Open with and Save file.
                 desc(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
                 desc(str(UiR.string.chat_more_actions)).performClick()
@@ -299,16 +299,16 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             // JSON opens formatted reader card with Copy code and dismisses via toolbar Back.
             tapAttachment("config.json")
             waitTag("artifact_json_preview")
-            assertDisplayed(text("JSON"), text("\"status\": \"ok\"", substring = true))
+            assertDisplayed(text("JSON"), partialText("\"status\": \"ok\""))
             desc(str(UiR.string.conversation_code_copy)).performClick()
             assertClipboardText("{\n  \"status\": \"ok\"\n}")
-            desc("Back").performClick()
+            clickBack()
             compose.waitForIdle()
             // CSV opens structured table reader with Copy table and flips to unavailable when
             // removed.
             tapAttachment("metrics.csv", scroll = true)
             waitTag("artifact_csv_table")
-            assertDisplayed(text("CSV"), text("name"), text("score"), text("okou"), text("100"))
+            assertDisplayed("CSV", "name", "score", "okou", "100")
             desc(str(UiR.string.conversation_table_copy)).performClick()
             assertClipboardText("name\tscore\nokou\t100")
             setAttachments(mdAttachment, jsonAttachment)
@@ -339,7 +339,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         ) {
             openAndClose("scores.tsv") {
                 waitTag("artifact_csv_table")
-                assertDisplayed(text("TSV"), text("alice"), text("42"))
+                assertDisplayed("TSV", "alice", "42")
             }
             openAndClose("broken.json") {
                 waitText("""{"broken":}""")
@@ -351,7 +351,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             }
             openAndClose("deploy.yaml", scroll = true) {
                 waitTag("artifact_code_preview")
-                assertDisplayed(text("YAML"), text("service: okou", substring = true))
+                assertDisplayed(text("YAML"), partialText("service: okou"))
             }
             tapAttachment("binary.xml", scroll = true)
             waitText(str(MediaR.string.artifact_preview_unsupported))
@@ -378,12 +378,12 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
                 waitTag("artifact_text_truncation_notice")
                 assertDisplayed(
                     tag("artifact_preview_title"),
-                    text("INFO startup line", substring = true),
+                    partialText("INFO startup line"),
                 )
             }
             tapAttachment("bundle.bin")
             waitText("Open with")
-            text("Save").assertIsDisplayed()
+            assertDisplayed("Save")
             tag("artifact_preview_title").assertDoesNotExist()
         }
     }
@@ -431,7 +431,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             desc(collapseLabel).performClick()
             waitDesc(expandLabel)
             assertFalse(expandHost.expanded)
-            desc("Back").performClick()
+            clickBack()
             compose.waitForIdle()
             assertNull(model.draftPreviewVisit)
         }
@@ -605,14 +605,14 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         clickShareAndRevoke(MediaR.string.artifact_share_file, allowed)
         waitText(shareDenied)
         tag("artifact_action_feedback").assertIsDisplayed()
-        assertMissing(text(saveDenied), text(saveFailed))
+        assertMissing(saveDenied, saveFailed)
         // Removing the backing file before copy reports share-specific failure via snackbar.
         compose.runOnIdle { allowed.value = true }
         assertTrue(docFile.delete())
         desc(str(MediaR.string.artifact_share_file)).performClick()
         waitText(shareFailed)
         tag("artifact_action_feedback").assertIsDisplayed()
-        assertMissing(text(shareDenied), text(saveDenied), text(saveFailed))
+        assertMissing(shareDenied, saveDenied, saveFailed)
     }
 
     @Test
@@ -714,7 +714,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         dispatchActivityResult(mdLaunch.requestCode, Activity.RESULT_CANCELED)
         compose.runOnIdle { showJson.value = true }
         waitTag("artifact_json_preview")
-        text("\"ok\": true", substring = true).assertIsDisplayed()
+        partialText("\"ok\": true").assertIsDisplayed()
         clickOverflowAction(MediaR.string.artifact_save)
         assertCreateDocumentLaunch("application/json", "payload.json")
     }
@@ -740,11 +740,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
                     .trimIndent(),
             )
         val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
-        val opener =
-            AuthenticatedWebOpener(
-                canOpen = { it.host == "app.okou.ai" },
-                open = { target, title -> openedInApp += target to title },
-            )
+        val opener = recordingWebOpener(openedInApp)
         setLocalViewer(LocalAuthenticatedWebOpener provides opener) {
             docItem("md-links", "links.md", mdFile, "text/markdown")
         }
@@ -764,7 +760,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         val mailIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
         assertEquals(Intent.ACTION_SENDTO, mailIntent.action)
         assertEquals("mailto:hi@example.com", mailIntent.dataString)
-        text("Thread", substring = true).performFirstLinkClick()
+
+        partialText("Thread").performFirstLinkClick()
         waitText(str(R.string.conversation_link_unavailable))
         desc(str(UiR.string.conversation_code_copy)).assertIsDisplayed().performClick()
         assertClipboardText("val greeting = \"hello\"\n")
@@ -853,10 +850,9 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
                     size = backingFile.length(),
                 )
             }
-            waitDesc(moreActions)
-            desc(moreActions).performClick()
-            waitText(saveLabel)
-            text(saveLabel).performClick()
+
+            awaitDescription(moreActions).performClick()
+            awaitLabel(saveLabel, 5_000).performClick()
             val launch = assertCreateDocumentLaunch()
             blockCheck.set(true)
             restoration.emulateSavedInstanceStateRestore()
@@ -884,8 +880,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
     }
 
     private fun closeDraftPreview(model: ChatComposerModel) {
-        compose.runOnIdle { model.showDraftPreview(null) }
-        compose.waitForIdle()
+        updateAndSettle { model.showDraftPreview(null) }
     }
 
     private fun assertClipboardText(expected: String) {

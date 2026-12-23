@@ -4,6 +4,7 @@ import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.LatchGate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -287,19 +288,17 @@ class ConnectorPolicySaveTest {
         match: (String) -> Boolean = { true },
         block: suspend (CountDownLatch) -> Unit,
     ) {
-        val started = CountDownLatch(1)
-        val gate = CountDownLatch(1)
+        val requestGate = LatchGate()
         fixture.onPolicyWriteReply = { id ->
             if (match(id)) {
-                started.countDown()
-                gate.await()
+                requestGate.hold()
             }
         }
         try {
-            block(started)
+            block(requestGate.started)
         } finally {
             fixture.onPolicyWriteReply = null
-            gate.countDown()
+            requestGate.release.countDown()
         }
     }
 

@@ -4,7 +4,6 @@ import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.InlineArtifactImages
@@ -36,7 +35,7 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h1000dp")
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h1000dp")
 internal class ReplyPreviewTest : ActivityComposeFixture() {
     private var opened: Pair<ArtifactPreviewVisit, String>? = null
     private var replies by mutableStateOf(emptyList<HistoryMessage>())
@@ -102,7 +101,8 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             val (original, originalKey) = awaitVisit(listOf(clip, chart), 0)
             assertEquals("Original clip", original.entries.first().description)
             assertTrue(originalKey != replayKey)
-            text("Again", substring = true).performFirstLinkClick()
+
+            partialText("Again").performFirstLinkClick()
             val (afterCard, _) = awaitVisit(listOf(clip, chart), 0)
             assertEquals("Again", afterCard.entries.first().description)
         }
@@ -128,8 +128,11 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     fun returningAfterANewReplyFocusesTheSameLinkWhenTextAroundACardRejoins() {
         val clip = "/artifacts/recording1.mp4"
         compose.withKeyboardInput(recreate = true) {
-            withReply("Preparing", "[Info](https://example.org) [Clip]($clip) [Replay]($clip)") {
-                text("Replay", substring = true).performFirstLinkClick()
+            withReply(
+                "Preparing",
+                "[Info](https://example.org) [Clip]($clip) [Replay]($clip)",
+            ) {
+                partialText("Replay").performFirstLinkClick()
                 val (visit, key) = awaitVisit(listOf(clip), 0)
                 assertEquals("Replay", visit.entries.single().description)
                 compose.runOnIdle {
@@ -232,14 +235,14 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     fun tapsOnTheClipSurviveBothTheWorkflowSaveAndItsConfirmation() {
         val chart = "/artifacts/frames0001.png"
         val clip = "/artifacts/recording1.mp4"
-        val saved = recapHistory(recapEvent(3, run = "run")).messages.single()
+        val saved = projectEvents(recapEvent(3, run = "run")).messages.single()
         withReply("Preparing", "[Frames]($chart) [Clip]($clip)") {
             tapClipAndAppend(saved)
-            text("Morning digest").assertIsDisplayed()
+            assertDisplayed("Morning digest")
             val (_, bodyKey) = awaitVisit(listOf(chart, clip), 1)
             assertEquals("latest", imageFocusReply(bodyKey))
             tapClipAndAppend(reply("final", "Saved"))
-            text("Saved").assertIsDisplayed()
+            assertDisplayed("Saved")
             val (_, footerKey) = awaitVisit(listOf(chart, clip), 1)
             assertEquals("earlier", artifactCardFocusTurn(footerKey))
         }
@@ -249,8 +252,11 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     fun escapedDestinationsKeepDistinctLinkLabelsAcrossCards() {
         val clip = "&#47;artifacts/recording1.mp4"
         val chart = "&#47;artifacts/frames0001.png"
-        withReply("Preparing", "[Clip]($clip) [Replay]($clip) [Frames]($chart) [Again]($clip)") {
-            text("Again", substring = true).performFirstLinkClick()
+        withReply(
+            "Preparing",
+            "[Clip]($clip) [Replay]($clip) [Frames]($chart) [Again]($clip)",
+        ) {
+            partialText("Again").performFirstLinkClick()
             val (visit, _) =
                 awaitVisit(listOf("/artifacts/recording1.mp4", "/artifacts/frames0001.png"), 0)
             assertEquals("Again", visit.entries.first().description)

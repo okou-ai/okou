@@ -7,6 +7,8 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.api.expectFailure
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.runStep
+import ai.okou.android.settleAfter
 import ai.okou.android.testConfirmedChat
 import androidx.lifecycle.ViewModelStore
 import java.io.File
@@ -17,13 +19,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -65,8 +61,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         editAndSend(model, project, "First")
         val id = service.firstInputs.single().clientThreadId
         model.edit(project, followUp)
-        model.open(home)
-        runCurrent()
+        runStep { model.open(home) }
         val capture = model.draftInput(model.uiState.value.draftKey(home), home.key)
         return Triple(model, receipt, id to capture)
     }
@@ -80,8 +75,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         val tempFile = createCaptureFile(store.cacheDir, bytes = bytes)
         val tempDir = checkNotNull(tempFile.parentFile)
         checkBeforeAdd(tempFile, tempDir)
-        composer.addCapturedPhoto(DraftInput(home.key), tempFile, tempFile.name)
-        advanceUntilIdle()
+        settleAfter { composer.addCapturedPhoto(DraftInput(home.key), tempFile, tempFile.name) }
         assertTrue(composer.attachments(home).isEmpty())
         assertEquals("Keep draft", composer.entry(home).text)
         assertFalse(tempDir.exists())
@@ -118,8 +112,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             val (model, receipt, pair) = startProjectFollowUpInHome(service, create, "Photo notes")
             val (id, capture) = pair
             val thread = ComposerTarget(id)
-            receipt.complete(Unit)
-            runCurrent()
+            runStep { receipt.complete(Unit) }
             model.acknowledge(id)
             assertEquals("Photo notes", model.entry(home).text)
             val photo = createCaptureFile(store.cacheDir)
@@ -139,8 +132,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
                 val (id, capture) = pair
                 val thread = ComposerTarget(id)
                 if (cancelFirst) capture.close()
-                receipt.complete(Unit)
-                runCurrent()
+                runStep { receipt.complete(Unit) }
                 if (!cancelFirst) capture.close()
                 val expected = if (cancelFirst) thread else home
                 val other = if (cancelFirst) home else thread
@@ -161,8 +153,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             val id = service.firstInputs.single().clientThreadId
             val thread = ComposerTarget(id)
             val capture = model.draftInput(model.uiState.value.draftKey(home), home.key)
-            receipt.complete(Unit)
-            runCurrent()
+            runStep { receipt.complete(Unit) }
             model.acknowledge(id)
             model.edit(home, "Another chat")
 
@@ -260,9 +251,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             val skip = checkNotNull(state.attachmentSkip(home))
             assertEquals(listOf(failed.key), skip.attachments.map { it.key })
 
-            composer.send(home, options = null, skip = skip)
-            advanceUntilIdle()
-            assertEquals(1, service.firstInputs.size)
+            settleAfter { composer.send(home, options = null, skip = skip) }
             assertEquals("Oversized photo test", service.firstInputs.single().prompt)
         }
 
@@ -276,10 +265,8 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
                 testReply("Original output", id = CHAT_EVENT, runId = HISTORY_RUN, sourceSeqId = 3)
             assertTrue(composer.startFork(thread, reply))
             val fork = checkNotNull(composer.replyFork)
-            composer.open(fork)
-            runCurrent()
-            composer.closeFork(fork)
-            advanceUntilIdle()
+            runStep { composer.open(fork) }
+            settleAfter { composer.closeFork(fork) }
 
             val tempFile = createCaptureFile(store.cacheDir)
             val tempDir = checkNotNull(tempFile.parentFile)
@@ -335,7 +322,6 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
 
         val cache = temporary.newFolder("camera-cache")
         val valid = cameraCaptureFile(cache, id, generated)
-        assertNotNull(valid)
         assertEquals(
             cameraCapturesRoot(cache).canonicalFile,
             valid?.parentFile?.parentFile?.canonicalFile,

@@ -576,28 +576,37 @@ internal class NativeCaseScope(
         return scenario
     }
 
+    private fun chatJobs(ready: ReadyWorkspace) =
+        listOf(ready.chats.viewModelScope.coroutineContext[Job])
+
+    fun composerJobs(ready: ReadyWorkspace) =
+        listOf(ready.composer.viewModelScope.coroutineContext[Job]) + chatJobs(ready)
+
+    fun launchWithArtifactJobs() =
+        launchMainAndTrackReadyJobs(
+            readyJobs = { ready ->
+                chatJobs(ready) +
+                    listOf(
+                        ready.artifacts.viewModelScope.coroutineContext[Job],
+                        ready.chatArtifacts.viewModelScope.coroutineContext[Job],
+                    )
+            },
+        )
+
     fun launchMainAndTrackReadyJobs(
-        readyJobs: (ReadyWorkspace) -> List<Job?> = {
-            listOf(it.chats.viewModelScope.coroutineContext[Job])
-        },
+        readyJobs: (ReadyWorkspace) -> List<Job?> = ::chatJobs,
         releaseBeforeClose: () -> Unit = {},
     ): ActivityScenario<MainActivity> = startTrackedMain(readyJobs, releaseBeforeClose).first
 
-    fun withTrackedMain(
-        readyJobs: (ReadyWorkspace) -> List<Job?> = {
-            listOf(it.chats.viewModelScope.coroutineContext[Job])
-        },
-        releaseBeforeClose: () -> Unit = {},
-        block: (ActivityScenario<MainActivity>) -> Unit,
-    ) {
-        val (scenario, closeAndDrain) = startTrackedMain(readyJobs, releaseBeforeClose)
+    fun withTrackedMain(block: (ActivityScenario<MainActivity>) -> Unit) {
+        val (scenario, closeAndDrain) = startTrackedMain()
         block(scenario)
         closeAndDrain()
     }
 
     private fun startTrackedMain(
-        readyJobs: (ReadyWorkspace) -> List<Job?>,
-        releaseBeforeClose: () -> Unit,
+        readyJobs: (ReadyWorkspace) -> List<Job?> = ::chatJobs,
+        releaseBeforeClose: () -> Unit = {},
     ): Pair<ActivityScenario<MainActivity>, () -> Unit> {
         val tracked = LinkedHashSet<Job>()
         fun captureJobs(scenario: ActivityScenario<MainActivity>) {

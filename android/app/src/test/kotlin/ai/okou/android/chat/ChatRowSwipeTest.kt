@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.ContentComposeFixture
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.runWithManualClock
 import ai.okou.android.testConfirmedChat
@@ -64,11 +63,7 @@ private const val END_OPEN = 128f
 private const val START_FULL = 150f
 private const val END_FULL = 184f
 
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp-mdpi",
-    application = TestOkouApplication::class,
-)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
 internal class ChatRowSwipeTest : ContentComposeFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -364,7 +359,6 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
                 moveTo(center + Offset(dp.dp.toPx(), 0f))
                 moveBy(Offset.Zero, delayMillis = 200)
             }
-            compose.waitForIdle()
             assertSettlesAtOnce(expectedLeft) { up() }
         }
         releaseAfter(50f, restingLeft + START_OPEN.dp)
@@ -433,7 +427,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
             }
             val restingLeft = foreground.getUnclippedBoundsInRoot().left
             compose.runWithManualClock {
-                compose.runOnIdle {
+                updateAndSettle {
                     transition.value =
                         ChatSwipeTransition(
                             thread = thread,
@@ -444,7 +438,6 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
                             wasLastProjectChild = false,
                         )
                 }
-                compose.waitForIdle()
                 advance(32)
                 val releaseLeft = foreground.getUnclippedBoundsInRoot().left
                 advance(80)
@@ -524,7 +517,6 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
         width: Dp = 300.dp,
         height: Dp = 56.dp,
         start: ChatRowAction? = ChatRowAction.MarkRead,
-        end: ChatRowAction? = ChatRowAction.Archive,
         delete: ChatRowAction? = null,
         themed: Boolean = true,
         dark: Boolean = false,

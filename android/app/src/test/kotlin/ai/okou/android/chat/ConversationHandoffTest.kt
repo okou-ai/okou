@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
+import ai.okou.android.SuspendGate
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.WorkspaceTokenProvider
@@ -9,7 +10,9 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.FollowupState.*
 import ai.okou.android.completeOnExit
+import ai.okou.android.runStep
 import ai.okou.android.settings.WorkspaceBillingSummary
+import ai.okou.android.settleAfter
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -51,20 +54,11 @@ class ConversationHandoffTest {
 
         suspend fun observed() = model.observe(consentReq).first()
 
-        fun activate(r: ConversationHandoff) {
-            model.activate(r)
-            scope.runCurrent()
-        }
+        fun activate(r: ConversationHandoff) = scope.runStep { model.activate(r) }
 
-        fun deactivate(r: ConversationHandoff) {
-            model.deactivate(r)
-            scope.runCurrent()
-        }
+        fun deactivate(r: ConversationHandoff) = scope.runStep { model.deactivate(r) }
 
-        fun refreshWallet() {
-            model.refreshWallet()
-            scope.runCurrent()
-        }
+        fun refreshWallet() = scope.runStep { model.refreshWallet() }
 
         fun cont(text: String = "Please continue", settle: Boolean = false) {
             model.continueConsent(consentReq, text)
@@ -257,8 +251,7 @@ class ConversationHandoffTest {
                 else -> HandoffResult(HandoffStatus.Pending)
             }
         }) {
-            model.activate(spendReq)
-            scope.advanceUntilIdle()
+            scope.settleAfter { model.activate(spendReq) }
             assertEquals(listOf(0L, 1_000L, 4_000L), attempts)
             assertEquals(true, entry(spendReq)?.failed)
             refreshWallet()
@@ -276,8 +269,7 @@ class ConversationHandoffTest {
         }) {
             activate(spendReq)
             assertEquals(true, entry(spendReq)?.busy)
-            model.deactivate(spendReq)
-            scope.advanceUntilIdle()
+            scope.settleAfter { model.deactivate(spendReq) }
             assertEquals(1, reads)
             activate(spendReq)
             assertEquals(2, reads)
@@ -369,11 +361,9 @@ class ConversationHandoffTest {
             assertEquals(1, reads)
             history.value = receipt()
             failReads = true
-            model.refreshWallet()
-            scope.advanceUntilIdle()
+            scope.settleAfter { model.refreshWallet() }
             model.deactivate(consentReq)
-            model.activate(consentReq)
-            scope.advanceUntilIdle()
+            scope.settleAfter { model.activate(consentReq) }
             assertEquals(1, reads)
             assertAuthorizedSent(observed())
         }
@@ -481,10 +471,8 @@ class ConversationHandoffTest {
     fun deactivateCancelsInFlightReadWithoutLeakingOrClobberingImmediateReactivation() {
         val firstStarted = gate()
         val releaseFirst = gate()
-        val secondStarted = gate()
-        val releaseSecond = gate()
-        val planStarted = gate()
-        val releasePlan = gate()
+        val secondGate = SuspendGate()
+        val planGate = SuspendGate()
         var spendReads = 0
         var planReads = 0
         handoffTest({ req ->
@@ -497,21 +485,19 @@ class ConversationHandoffTest {
                             throw httpError(503)
                         }
                     } else {
-                        secondStarted.complete(Unit)
-                        releaseSecond.await()
+                        secondGate.hold()
                         HandoffResult(HandoffStatus.Pending)
                     }
                 is ConversationHandoff.Plan ->
                     if (++planReads == 1) HandoffResult(HandoffStatus.Open, tier = "free")
                     else {
-                        planStarted.complete(Unit)
-                        releasePlan.await()
+                        planGate.hold()
                         HandoffResult(HandoffStatus.Open, tier = "pro")
                     }
                 else -> HandoffResult(HandoffStatus.Open)
             }
         }) {
-            completeOnExit(releaseFirst, releaseSecond, releasePlan) {
+            completeOnExit(releaseFirst, secondGate.release, planGate.release) {
                 // Initial read cancels and prunes cleanly; immediate reactivation is not clobbered.
                 activate(spendReq)
                 firstStarted.await()
@@ -520,27 +506,26 @@ class ConversationHandoffTest {
                 assertNull(entry(spendReq))
 
                 activate(spendReq)
-                secondStarted.await()
+                secondGate.started.await()
                 assertTrue(entry(spendReq)?.busy == true)
                 release(releaseFirst)
                 assertTrue(entry(spendReq)?.busy == true)
                 assertFalse(entry(spendReq)?.failed == true)
-                release(releaseSecond)
+                release(secondGate.release)
                 assertEquals(HandoffResult(HandoffStatus.Pending), entry(spendReq)?.result)
                 assertFalse(entry(spendReq)?.busy == true)
 
                 // Refresh read on a retained Plan entry cancels and restores its prior snapshot.
                 activate(planReq)
                 assertEquals("free", entry(planReq)?.result?.tier)
-                model.refreshPlans()
-                scope.runCurrent()
-                planStarted.await()
+                scope.runStep { model.refreshPlans() }
+                planGate.started.await()
                 assertTrue(entry(planReq)?.busy == true)
                 deactivate(planReq)
                 val restored = checkNotNull(entry(planReq))
                 assertFalse(restored.busy)
                 assertEquals("free", restored.result?.tier)
-                release(releasePlan)
+                release(planGate.release)
                 assertEquals("free", entry(planReq)?.result?.tier)
             }
         }
@@ -548,23 +533,21 @@ class ConversationHandoffTest {
 
     @Test
     fun deactivateDoesNotCancelInFlightConsentFollowupWrite() {
-        val sendStarted = gate()
-        val releaseSend = gate()
+        val sendGate = SuspendGate()
         handoffTest(
             { authorized() },
             onSend = {
-                sendStarted.complete(Unit)
-                releaseSend.await()
+                sendGate.hold()
             },
         ) {
             activate(consentReq)
             cont("Continue")
-            sendStarted.await()
+            sendGate.started.await()
             assertEquals(Sending, followup())
             deactivate(consentReq)
             assertEquals(Sending, followup())
             assertTrue(entry(consentReq)?.busy == true)
-            release(releaseSend, settle = true)
+            release(sendGate.release, settle = true)
             assertEquals(Sent, followup())
             assertFalse(entry(consentReq)?.busy == true)
         }

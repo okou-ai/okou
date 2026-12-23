@@ -98,7 +98,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     private sealed interface TestSuggestion {
@@ -178,7 +178,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             compose.onNode(
                 hasAnyAncestor(hasTestTag("subject")) and
                     SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
-                useUnmergedTree = true,
             )
         fun opacityAtCurrentPhase(): Float {
             val actual = subject.captureToImage().toPixelMap()
@@ -360,7 +359,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         val cardBounds = card.bounds()
         val transcriptBounds = transcript.bounds()
         compose.runOnIdle { name.value = "A very long destination title ".repeat(8) }
-        val hint = tag("composer_destination", useUnmergedTree = true).assertIsDisplayed().bounds()
+        val hint = unmergedTag("composer_destination").assertIsDisplayed().bounds()
         assertEquals(cardBounds, card.bounds())
         assertEquals(transcriptBounds, transcript.bounds())
         assertEquals(cardBounds.left, hint.left)
@@ -376,7 +375,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             onSelect = { error("The exiting chip must not open the picker") },
             layoutDirection = LayoutDirection.Rtl,
         )
-        val hint = tag("composer_destination", useUnmergedTree = true)
+        val hint = unmergedTag("composer_destination")
         val card = tag("card")
         val transcript = tag("transcript")
         val host = tag("composer_host")
@@ -455,7 +454,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         val project = mutableStateOf<String?>("Research")
         val appliedDestination = AtomicReference<String?>()
         showComposer(project, onSelect = {}) { appliedDestination.set(it) }
-        val hint = tag("composer_destination", useUnmergedTree = true)
+        val hint = unmergedTag("composer_destination")
         val initial = hint.fetchSemanticsNode().boundsInRoot
         compose.runWithManualClock {
             setDestination(project, appliedDestination, null)
@@ -479,7 +478,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         val project = mutableStateOf<String?>("Research")
         val appliedDestination = AtomicReference<String?>()
         showComposer(project, onSelect = {}) { appliedDestination.set(it) }
-        val hint = tag("composer_destination", useUnmergedTree = true)
+        val hint = unmergedTag("composer_destination")
         val initial = hint.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         compose.runWithManualClock {
             setDestination(project, appliedDestination, null)
@@ -513,7 +512,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                 }
             }
         }
-        val chip = tag("composer_destination", useUnmergedTree = true)
+        val chip = unmergedTag("composer_destination")
         val before = chip.assertIsDisplayed().captureToImage().toPixelMap()
         chip.focus(assertSuccess = false).assertIsFocused()
         val after = chip.captureToImage().toPixelMap()
@@ -553,7 +552,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         tag("editor").assertIsFocused()
         assertTrue(testPopupWindows().isEmpty())
         compose.runWithManualClock {
-            triggerPopup { active = TestSuggestion.Workflow("/release-check") }
+            updateAndSettle { active = TestSuggestion.Workflow("/release-check") }
             drawPopupFrame()
             tag("editor").assertIsFocused()
             val openWindow = testPopupWindows().single()
@@ -584,7 +583,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             )
             assertEquals("/release-check", lastRenderedLabel)
             assertEquals(true, lastRenderedInteractive)
-            triggerPopup { active = null }
+
+            updateAndSettle { active = null }
             repeat(2) { drawPopupFrame() }
             assertMissing(popupNode, text("/release-check"))
             tag("editor").assertIsFocused()
@@ -621,13 +621,14 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         val popupNode = tag("composer-workflow-popup").assertIsDisplayed()
         val restingBottom = popupNode.bottomInWindow()
         compose.runWithManualClock {
-            triggerPopup { active = null }
+            updateAndSettle { active = null }
             repeat(4) { drawPopupFrame() }
             popupNode.assertDoesNotExist()
             assertTrue(
                 testPopupWindows().single().hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
             )
-            triggerPopup { active = TestSuggestion.Workflow("/second") }
+
+            updateAndSettle { active = TestSuggestion.Workflow("/second") }
             drawPopupFrame()
             assertFalse(
                 testPopupWindows().single().hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
@@ -653,7 +654,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         tag("composer-workflow-popup").assertIsDisplayed()
         assertEquals(1, testPopupWindows().size)
         compose.runWithManualClock {
-            triggerPopup { active = TestSuggestion.Mention("@Design") }
+            updateAndSettle { active = TestSuggestion.Mention("@Design") }
             drawPopupFrame()
             assertEquals(
                 "Switching suggestion modes must reuse one popup window without overlap",
@@ -672,7 +673,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         var active by mutableStateOf<TestSuggestion?>(null)
         setPopup({ active })
         compose.runWithManualClock {
-            triggerPopup { active = TestSuggestion.Workflow("/instant") }
+            updateAndSettle { active = TestSuggestion.Workflow("/instant") }
             drawPopupFrame()
             val window = testPopupWindows().single()
             val popupNode = tag("composer-workflow-popup").assertIsDisplayed()
@@ -681,7 +682,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                 "Zero animation scale must open directly at resting position",
                 abs((window.height - popupNode.bottomInWindow()) - gapPx) <= 2f,
             )
-            triggerPopup { active = null }
+
+            updateAndSettle { active = null }
             drawPopupFrame()
             popupNode.assertDoesNotExist()
             assertTrue(
@@ -701,7 +703,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         tag("composer-workflow-popup").assertIsDisplayed()
         assertEquals(1, testPopupWindows().size)
         compose.runWithManualClock {
-            triggerPopup { maxState = Lifecycle.State.STARTED }
+            updateAndSettle { maxState = Lifecycle.State.STARTED }
             drawPopupFrame()
             tag("composer-workflow-popup").assertDoesNotExist()
             assertTrue(
@@ -840,8 +842,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         val tag = if (searching) "input" else "leading"
         compose.runOnIdle { search.value = searching }
         repeat(5) {
-            advanceFrame()
-            compose.waitForIdle()
+            nextFrameAndSettle()
             if (hasAny(hasTestTag(tag))) return
         }
         error("The toolbar did not switch to $tag within five frames")
@@ -963,14 +964,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     private fun View.hasFlag(flag: Int): Boolean =
         ((layoutParams as WindowManager.LayoutParams).flags and flag) != 0
 
-    private fun triggerPopup(update: () -> Unit) {
-        compose.runOnIdle(update)
-        compose.waitForIdle()
-    }
-
     private fun drawPopupFrame() {
-        advanceFrame()
-        compose.waitForIdle()
+        nextFrameAndSettle()
     }
 }
 

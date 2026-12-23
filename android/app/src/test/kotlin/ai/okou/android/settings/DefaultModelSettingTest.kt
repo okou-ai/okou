@@ -19,7 +19,7 @@ import ai.okou.android.state.SettingsDestination
 import ai.okou.android.withFixtureScope
 import ai.okou.android.withKeyboardInput
 import ai.okou.android.withTestFontScale
-import ai.okou.android.withTouchModeDisabled
+import ai.okou.android.withTouchMode
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
@@ -120,7 +120,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
 
     @Test
     fun fastUsesCatalogMultiplierAndResetsWhenSelectingAnotherModelOrAuto() =
-        withTouchModeDisabled {
+        withTouchMode(false) {
             withSettingFixture(
                 gptModel = "gpt-6.2-sol",
                 gptLabel = "GPT 6.2 Sol",
@@ -239,91 +239,96 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
         }
 
     @Test
-    fun pickerKeepsCachedChoicesEditableDuringCatalogRefresh() = withTouchModeDisabled {
-        val initialCatalog = CompletableDeferred<Unit>()
-        val pendingSave = CompletableDeferred<Unit>()
-        var catalogFails = false
-        withSettingFixture(
-            wrapService = { api ->
-                object : WorkspaceSession by api.service {
-                    override suspend fun userModels() =
-                        initialCatalog.await().let {
-                            if (catalogFails) throw httpError(400)
-                            api.service.userModels()
-                        }
+    fun pickerKeepsCachedChoicesEditableDuringCatalogRefresh() =
+        withTouchMode(false) {
+            val initialCatalog = CompletableDeferred<Unit>()
+            val pendingSave = CompletableDeferred<Unit>()
+            var catalogFails = false
+            withSettingFixture(
+                wrapService = { api ->
+                    object : WorkspaceSession by api.service {
+                        override suspend fun userModels() =
+                            initialCatalog.await().let {
+                                if (catalogFails) throw httpError(400)
+                                api.service.userModels()
+                            }
 
-                    override suspend fun updateDefaultModelPreference(
-                        update: DefaultModelPreferenceUpdate,
-                    ) = pendingSave.await().let { api.service.updateDefaultModelPreference(update) }
-                }
-            },
-            onFailure = {
-                if (!catalogFails || it !is ApiFailure.Http || it.status != 400) throw it
-            },
-            content = { model, snackbar ->
-                Column {
-                    PaneFeedback(
-                        listOf(
-                            settingsRefreshError(
-                                snackbar,
-                                model.state
-                                    .collectAsStateWithLifecycle()
-                                    .value
-                                    .settingsCatalogRefreshFailure,
-                                SettingsR.string.settings_model_catalog_refresh_failed,
-                                model::dismissCatalogFailure,
+                        override suspend fun updateDefaultModelPreference(
+                            update: DefaultModelPreferenceUpdate,
+                        ) =
+                            pendingSave.await().let {
+                                api.service.updateDefaultModelPreference(update)
+                            }
+                    }
+                },
+                onFailure = {
+                    if (!catalogFails || it !is ApiFailure.Http || it.status != 400) throw it
+                },
+                content = { model, snackbar ->
+                    Column {
+                        PaneFeedback(
+                            listOf(
+                                settingsRefreshError(
+                                    snackbar,
+                                    model.state
+                                        .collectAsStateWithLifecycle()
+                                        .value
+                                        .settingsCatalogRefreshFailure,
+                                    SettingsR.string.settings_model_catalog_refresh_failed,
+                                    model::dismissCatalogFailure,
+                                ),
                             ),
-                        ),
-                    )
-                    DefaultModelSetting(model, snackbar, onFeedbackInOverlay = {})
+                        )
+                        DefaultModelSetting(model, snackbar, onFeedbackInOverlay = {})
+                    }
+                },
+            ) {
+                val row = text("Default model")
+                row.assertIsDisplayed().assertHasNoClickAction()
+                awaitState { record != null }
+                row.assertTextEquals("Default model")
+                initialCatalog.complete(Unit)
+                awaitState { options != null }
+                row.assertTextEquals("Default model", "GPT 5.6 Sol")
+                row.performClick()
+                tag("chat-model-list").performClick()
+                val gpt = selectable("GPT 5.6 Sol")
+                val claude = selectable("Claude Sonnet 5")
+                gpt.focus().assertIsFocused()
+                val gptTop = gpt.bounds().top
+                // The companies keep their order while the catalog reorders its models.
+                reforeground { gptSortOrder = 3 }
+                awaitState { options?.choices?.lastOrNull()?.id == "gpt-test" }
+                assertEquals(gptTop, gpt.bounds().top)
+                gpt.assertIsFocused()
+                val auto = selectable("Okou")
+                val listTop = auto.bounds().top
+                reforeground { catalogFails = true }
+                awaitState("Cached catalog failure reaches the model") {
+                    settingsCatalogRefreshFailure != null
                 }
-            },
-        ) {
-            val row = text("Default model")
-            row.assertIsDisplayed().assertHasNoClickAction()
-            awaitState { record != null }
-            row.assertTextEquals("Default model")
-            initialCatalog.complete(Unit)
-            awaitState { options != null }
-            row.assertTextEquals("Default model", "GPT 5.6 Sol")
-            row.performClick()
-            tag("chat-model-list").performClick()
-            val gpt = selectable("GPT 5.6 Sol")
-            val claude = selectable("Claude Sonnet 5")
-            gpt.focus().assertIsFocused()
-            val gptTop = gpt.bounds().top
-            // The companies keep their order while the catalog reorders its models.
-            reforeground { gptSortOrder = 3 }
-            awaitState { options?.choices?.lastOrNull()?.id == "gpt-test" }
-            assertEquals(gptTop, gpt.bounds().top)
-            gpt.assertIsFocused()
-            val auto = selectable("Okou")
-            val listTop = auto.bounds().top
-            reforeground { catalogFails = true }
-            awaitState("Cached catalog failure reaches the model") {
-                settingsCatalogRefreshFailure != null
+                val refreshError =
+                    "Couldn’t refresh available models. Showing the last loaded list."
+                text(refreshError).assertIsDisplayed()
+                assertEquals(listTop, auto.bounds().top)
+                gpt.assertIsFocused()
+                compose.runOnIdle { model.foreground(false) }
+                text(refreshError).assertDoesNotExist()
+                assertEquals(listTop, auto.bounds().top)
+                claude.assertIsEnabled().performClick()
+                val chosen = tag("chat-model-list")
+                chosen.assertTextContains("Claude Sonnet 5")
+                assertTrue(fixture.writes.isEmpty())
+                text("Saving…").assertDoesNotExist()
+                val panel = tag("model-picker")
+                val pendingBounds = panel.bounds()
+                compose.runOnIdle { pendingSave.complete(Unit) }
+                awaitState { pending == null }
+                assertEquals(1, fixture.writes.size)
+                chosen.assertTextContains("Claude Sonnet 5")
+                assertEquals(pendingBounds, panel.bounds())
             }
-            val refreshError = "Couldn’t refresh available models. Showing the last loaded list."
-            text(refreshError).assertIsDisplayed()
-            assertEquals(listTop, auto.bounds().top)
-            gpt.assertIsFocused()
-            compose.runOnIdle { model.foreground(false) }
-            text(refreshError).assertDoesNotExist()
-            assertEquals(listTop, auto.bounds().top)
-            claude.assertIsEnabled().performClick()
-            val chosen = tag("chat-model-list")
-            chosen.assertTextContains("Claude Sonnet 5")
-            assertTrue(fixture.writes.isEmpty())
-            text("Saving…").assertDoesNotExist()
-            val panel = tag("model-picker")
-            val pendingBounds = panel.bounds()
-            compose.runOnIdle { pendingSave.complete(Unit) }
-            awaitState { pending == null }
-            assertEquals(1, fixture.writes.size)
-            chosen.assertTextContains("Claude Sonnet 5")
-            assertEquals(pendingBounds, panel.bounds())
         }
-    }
 
     @Test
     fun reconnectRequiredModelStaysSelectableWithReconnectSupportingText() =
@@ -601,49 +606,52 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
     private fun selectable(label: String) = node(hasText(label) and isSelectable())
 
     @Test
-    fun thinkingEffortCommitsEachChoiceOnceAndReturnsFocusWhenHidden() = withTouchModeDisabled {
-        val model =
-            DefaultModelChoice(
-                "gpt",
-                "GPT 6.2 Sol",
-                canSelect = true,
-                efforts = listOf(ModelEffort.LOW, ModelEffort.MEDIUM, ModelEffort.HIGH),
-                defaultEffort = ModelEffort.MEDIUM,
-                fastMultiplier = null,
+    fun thinkingEffortCommitsEachChoiceOnceAndReturnsFocusWhenHidden() =
+        withTouchMode(false) {
+            val model =
+                DefaultModelChoice(
+                    "gpt",
+                    "GPT 6.2 Sol",
+                    canSelect = true,
+                    efforts = listOf(ModelEffort.LOW, ModelEffort.MEDIUM, ModelEffort.HIGH),
+                    defaultEffort = ModelEffort.MEDIUM,
+                    fastMultiplier = null,
+                )
+            val other =
+                model.copy(
+                    id = "claude",
+                    label = "Claude",
+                    efforts = listOf(ModelEffort.HIGH, ModelEffort.XHIGH),
+                    defaultEffort = ModelEffort.HIGH,
+                )
+            val choices = mutableStateOf(listOf(model, other))
+            val selectedId = mutableStateOf(model.id)
+            val changes = mutableStateListOf<Pair<String, ModelEffort>>()
+            setPickerContent(
+                choices = { choices.value },
+                selectedId = { selectedId.value },
+                effort = { changes.lastOrNull { it.first == selectedId.value }?.second },
+                selectEffort = { changes.add(selectedId.value to it) },
             )
-        val other =
-            model.copy(
-                id = "claude",
-                label = "Claude",
-                efforts = listOf(ModelEffort.HIGH, ModelEffort.XHIGH),
-                defaultEffort = ModelEffort.HIGH,
-            )
-        val choices = mutableStateOf(listOf(model, other))
-        val selectedId = mutableStateOf(model.id)
-        val changes = mutableStateListOf<Pair<String, ModelEffort>>()
-        setPickerContent(
-            choices = { choices.value },
-            selectedId = { selectedId.value },
-            effort = { changes.lastOrNull { it.first == selectedId.value }?.second },
-            selectEffort = { changes.add(selectedId.value to it) },
-        )
-        val effort = tag("chat-model-effort")
-        val row = tag("chat-model-list")
-        // An unset effort shows the model's own default.
-        effort.assertTextContains("Medium")
-        chooseValue("chat-model-effort", "High")
-        effort.assertTextContains("High")
-        compose.runOnIdle { assertEquals(listOf(model.id to ModelEffort.HIGH), changes.toList()) }
-        compose.runOnIdle { selectedId.value = other.id }
-        effort.assertTextContains("High")
-        chooseValue("chat-model-effort", "Extra high")
-        compose.runOnIdle { assertEquals(other.id to ModelEffort.XHIGH, changes.last()) }
-        effort.focus().assertIsFocused()
-        compose.runOnIdle { choices.value = listOf(model, other.copy(canSelect = false)) }
-        effort.assertDoesNotExist()
-        row.assertIsFocused().assertTextContains("Plan restricted")
-        compose.runOnIdle { assertEquals(2, changes.size) }
-    }
+            val effort = tag("chat-model-effort")
+            val row = tag("chat-model-list")
+            // An unset effort shows the model's own default.
+            effort.assertTextContains("Medium")
+            chooseValue("chat-model-effort", "High")
+            effort.assertTextContains("High")
+            compose.runOnIdle {
+                assertEquals(listOf(model.id to ModelEffort.HIGH), changes.toList())
+            }
+            compose.runOnIdle { selectedId.value = other.id }
+            effort.assertTextContains("High")
+            chooseValue("chat-model-effort", "Extra high")
+            compose.runOnIdle { assertEquals(other.id to ModelEffort.XHIGH, changes.last()) }
+            effort.focus().assertIsFocused()
+            compose.runOnIdle { choices.value = listOf(model, other.copy(canSelect = false)) }
+            effort.assertDoesNotExist()
+            row.assertIsFocused().assertTextContains("Plan restricted")
+            compose.runOnIdle { assertEquals(2, changes.size) }
+        }
 
     /** Opens the list, picks [label], and waits for the form that names it. */
     private fun chooseModel(label: String) {

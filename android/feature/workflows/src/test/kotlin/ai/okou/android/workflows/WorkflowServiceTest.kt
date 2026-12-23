@@ -39,11 +39,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class WorkflowServiceTest {
@@ -73,9 +69,7 @@ class WorkflowServiceTest {
             )
             server.assertRequest("GET", "/api/workflows/for-composer")
             server.assertRequest("GET", "/api/workflows/recent")
-            val request = server.requireRequest()
-            assertEquals("POST", request.method)
-            assertEquals("/api/workflows/recent/use", request.path)
+            val request = server.requireRequest("POST", "/api/workflows/recent/use")
             assertEquals("Bearer workspace-token", request.getHeader("Authorization"))
             assertEquals(
                 Json.parseToJsonElement("""{"workflowIds":["$workflowId"]}"""),
@@ -108,7 +102,6 @@ class WorkflowServiceTest {
         ) { server, service ->
             val related = service.relatedWorkflows(setOf(workflowId, officialId))
             server.assertRequest("GET", "/api/workflows")
-            assertEquals(1, related.size)
             assertEquals(workflowId, related.single().id)
             assertEquals("Release checklist", related.single().displayName)
             assertEquals(WorkflowVisibility.Private, related.single().visibility)
@@ -171,7 +164,6 @@ class WorkflowServiceTest {
             assertEquals(workflowId, detail.id)
             assertEquals("Release checklist", detail.displayName)
             val workspaceRules = ops.workflowAutomations()
-            assertEquals(1, workspaceRules.size)
             assertEquals(ruleId, workspaceRules.single().automation.id)
             val updated =
                 ops.updateAutomation(

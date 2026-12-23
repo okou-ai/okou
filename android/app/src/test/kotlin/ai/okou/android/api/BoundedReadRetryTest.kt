@@ -2,6 +2,7 @@ package ai.okou.android.api
 
 import ai.okou.android.advanceAndRun
 import ai.okou.android.artifacts.retryArtifactOperation
+import ai.okou.android.runStep
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -129,11 +130,9 @@ class BoundedReadRetryTest {
             // Background during the 5s Retry-After, then return before 5s elapses:
             // Retry-After is still honored until t=11_000ms, and backoff resets to 3s afterward.
             advanceTimeBy(1_000)
-            foreground.value = false
-            runCurrent()
+            runStep { foreground.value = false }
             advanceTimeBy(1_000)
-            foreground.value = true
-            runCurrent()
+            runStep { foreground.value = true }
             assertEquals(3, times.size)
 
             advanceAndRun(2_999)
@@ -169,12 +168,10 @@ class BoundedReadRetryTest {
             }
             runCurrent()
             assertEquals(1, bgAttempts)
-            foreground.value = false
-            runCurrent()
+            runStep { foreground.value = false }
             advanceAndRun(10_000)
             assertEquals(1, bgAttempts)
-            foreground.value = true
-            runCurrent()
+            runStep { foreground.value = true }
             assertEquals("resumed", resumed.await())
             assertEquals(2, bgAttempts)
         }

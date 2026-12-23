@@ -1,7 +1,8 @@
 package ai.okou.android.settings
 
+import ai.okou.android.ActivityFileFixture
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
+import ai.okou.android.OkouMotion
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsApiFixture
@@ -40,7 +41,6 @@ import ai.okou.android.withKeyboardInput
 import android.content.ActivityNotFoundException
 import android.icu.util.Calendar
 import android.os.Looper
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -58,7 +58,6 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -78,20 +77,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
-internal class ModelAccountResetUiTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
+@Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
+internal class ModelAccountResetUiTest : ActivityFileFixture() {
     private val fixedNowMillis = 1_765_000_000_000L // 2025-12-06T05:46:40Z
     private val futureExpiry = "2025-12-08T12:00:00Z"
     private val sampleSha = "0123456789abcdef0123456789abcdef01234567"
@@ -176,8 +168,7 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
         )
         val seenSchemes = mutableListOf<ColorScheme>()
         for (isDark in listOf(false, true)) {
-            compose.runOnIdle { dark.value = isDark }
-            compose.waitForIdle()
+            updateAndSettle { dark.value = isDark }
             val colors = requireNotNull(resolvedColors)
             seenSchemes += colors
             assertNotEquals("dark=$isDark", colors.error, colors.onSurfaceVariant)
@@ -185,7 +176,7 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 val (imminent, expectToday) = expectations
                 val label = "dark=$isDark $name"
                 compose.runOnIdle { expiry.value = value }
-                val layout = text("Expires", substring = true).textLayoutResult()
+                val layout = partialText("Expires").textLayoutResult()
                 if (expectToday != null) {
                     assertEquals(label, expectToday, layout.layoutInput.text.text.contains("today"))
                 }
@@ -221,7 +212,7 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
             },
         )
         val resetButton = text("Reset usage")
-        val dialogWarning = text("This can’t be undone.", substring = true)
+        val dialogWarning = partialText("This can’t be undone.")
         val restingBounds = resetButton.bounds()
         resetButton.assertIsEnabled().performClick()
         text(
@@ -415,7 +406,7 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
             fun triggerReset(label: String, notice: String, outcome: String) {
                 compose.runOnIdle { model.reset(SettingsApiFixture.primaryAccount) }
                 waitMainIdle(label) {
-                    compose.onAllNodesWithText(notice).fetchSemanticsNodes().size == 1
+                    nodeCount(hasText(notice)) == 1
                 }
                 observedOutcomes += outcome
             }
@@ -510,9 +501,9 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
             }
         }
         assertExists(text("ChatGPT"), text("Claude"))
-        text("Google AI").assertDoesNotExist()
+        assertMissing("Google AI")
         compose.runOnIdle { state.value = accountsState(googleAi) }
-        text("No model accounts connected").assertDoesNotExist()
+        assertMissing("No model accounts connected")
         assertTrue(text("Google AI").bounds().top >= text("Claude").bounds().bottom)
         text("google@example.test").assertExists()
         text("Reconnect").performClick()
@@ -524,7 +515,7 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
         compose.runOnIdle {
             state.value = state.value.copy(accounts = SettingsRead(listOf(chatGpt)))
         }
-        text("Google AI").assertDoesNotExist()
+        assertMissing("Google AI")
         assertExists(desc("Connect account · ChatGPT"), desc("Connect account · Claude"))
         compose.runOnIdle {
             state.value =
@@ -774,8 +765,8 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 }
             }
         }
-        val shaLayout =
-            text(sampleSha, useUnmergedTree = true).assertIsDisplayed().textLayoutResult()
+
+        val shaLayout = unmergedText(sampleSha).assertIsDisplayed().textLayoutResult()
         assertEquals(sampleSha, shaLayout.layoutInput.text.text)
         assertTrue(
             "Expected 40-char commit SHA to wrap across multiple lines at 320dp / 200% font scale " +
@@ -864,8 +855,8 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
         stacked: Boolean,
         valueInset: Dp = 0.dp,
     ) {
-        val titleBounds = text(title, useUnmergedTree = true).bounds()
-        val valueBounds = text(value, useUnmergedTree = true).bounds()
+        val titleBounds = unmergedText(title).bounds()
+        val valueBounds = unmergedText(value).bounds()
         if (stacked) {
             assertEquals(titleBounds.left + valueInset, valueBounds.left)
             assertTrue("$value belongs below $title", valueBounds.top >= titleBounds.bottom)
@@ -944,7 +935,7 @@ internal class ModelAccountResetUiTest : ComposeRuleFixture {
                 () -> Int,
             ) -> Unit,
     ) =
-        withSettingsModelEnv(key = key, admin = true, configure = configure) { fixture, model ->
+        withSettingsModelEnv(key = key, configure = configure) { fixture, model ->
             val activeDestination =
                 mutableStateOf<SettingsDestination?>(SettingsDestination.CreditUsage)
             var mountedCount = 0

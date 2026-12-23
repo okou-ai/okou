@@ -94,7 +94,7 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
         compose.waitUntil(10_000) { app.updates.state.value.canInstall }
         text("99.0.0").assertExists()
         text("Continue installation").assertIsDisplayed().assertIsEnabled()
-        text("Allow update installation").assertDoesNotExist()
+        assertMissing("Allow update installation")
         assertTrue(app.fixture.downloadedReleases.isEmpty())
         assertTrue(app.updates.state.value.required)
     }
@@ -124,7 +124,7 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
         app.fixture.heldRecovery!!.complete(Unit)
         compose.waitUntil(10_000) { app.updates.state.value.canDownload }
         text("99.1.0").assertExists()
-        text("The download was interrupted.").assertDoesNotExist()
+        assertMissing("The download was interrupted.")
         text("Download update").assertIsDisplayed().assertIsEnabled().performClick()
         compose.waitUntil(10_000) { app.fixture.downloadedReleases.isNotEmpty() }
         assertEquals(listOf(app.latest), app.fixture.downloadedReleases)

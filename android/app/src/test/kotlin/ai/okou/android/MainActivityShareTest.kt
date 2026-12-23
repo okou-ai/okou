@@ -113,7 +113,6 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
         auth.state.value =
             AuthenticationState(
                 initialized = true,
-                complete = false,
                 session =
                     NativeSession(
                         userId = "user-a",
@@ -165,7 +164,7 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
         val share = submitShare("Explain this screenshot", listOf(uri))
         forwardShare(share, onFinally = { refreshGate.complete(Unit) }) { scenario ->
             node(hasSetTextAction()).assertIsDisplayed()
-            text("Workflows").assertDoesNotExist()
+            assertMissing("Workflows")
             waitMainNode(hasSetTextAction() and hasText("Explain this screenshot"), 5_000)
             waitMainNode(hasContentDescription("screenshot.png"), 5_000)
             waitMainIdle(5_000) {
@@ -195,7 +194,7 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
             text("Appearance").assertExists()
             submitShare("Shared while in Settings")
             waitMainNode(hasSetTextAction() and hasText("Shared while in Settings"), 5_000)
-            text("Appearance").assertDoesNotExist()
+            assertMissing("Appearance")
             assertSame(initialSession, scenario.sessionModel())
         }
 
@@ -220,7 +219,7 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
             assertEquals(share.id, app.incomingShares.pending.value?.id)
             app.sendGate.countDown()
             val sharedDraft = hasSetTextAction() and hasText(share.text)
-            waitMainIdle(5_000) { compose.onAllNodes(sharedDraft).fetchSemanticsNodes().size == 1 }
+            waitMainIdle(5_000) { nodeCount(sharedDraft) == 1 }
             assertNull(app.incomingShares.pending.value)
             assertEquals(1, app.fixture.created.size)
         }
@@ -321,10 +320,10 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
             }
             waitMainNode(hasContentDescription("Attachment count 1"), 5_000)
             desc("Attachment count 1").performClick()
-            text("Done").assertIsDisplayed()
+            assertDisplayed("Done")
             desc("note.txt").performClick()
             waitMainIdle(5_000) { !hasAny(hasText("Done")) }
-            desc("Back").performClick()
+            clickBack()
             waitMainText("Done", timeoutMillis = 5_000)
             desc("note.txt").assertIsDisplayed()
         }

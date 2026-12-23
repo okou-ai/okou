@@ -8,6 +8,7 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.api.httpError
 import ai.okou.android.jsonResponse
 import ai.okou.android.setOkouContent
+import ai.okou.android.testModel
 import ai.okou.android.waitMainIdle
 import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowService
@@ -27,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -43,11 +43,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -100,11 +97,11 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             waitExists(hasText("New label"), 5_000)
             val renamed = updated.copy(name = "deploy-alpha-new")
             picker.refresh(listOf(renamed, beta), emptyList())
-            text("/deploy-alpha").assertDoesNotExist()
-            text("/deploy-alpha-new").assertIsDisplayed()
+            assertMissing("/deploy-alpha")
+            assertDisplayed("/deploy-alpha-new")
             picker.refresh(listOf(beta), emptyList())
-            text("/deploy-alpha-new").assertDoesNotExist()
-            text("/deploy-beta").assertIsDisplayed()
+            assertMissing("/deploy-alpha-new")
+            assertDisplayed("/deploy-beta")
             search.performTextReplacement("")
             waitExists(hasText("/deploy-beta"), 5_000)
             assertMissing("/deploy-alpha-new", "Recently used")
@@ -118,12 +115,12 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             assertDisplayed("/deploy-alpha", "/deploy-beta")
             val updated = beta.copy(displayName = "New title")
             picker.refresh(listOf(updated, item("gamma")), emptyList())
-            text("/deploy-alpha").assertDoesNotExist()
-            text("/deploy-beta").assertIsDisplayed()
+            assertMissing("/deploy-alpha")
+            assertDisplayed("/deploy-beta")
             assertMissing("New title", "/deploy-gamma")
             tag("composer-workflow-search").performClick().performTextInput("deploy")
             waitExists(hasText("/deploy-gamma"), 5_000)
-            text("New title").assertIsDisplayed()
+            assertDisplayed("New title")
             text("/deploy-beta").performClick()
             assertEquals(updated, picker.selected)
         }
@@ -133,11 +130,11 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         withPicker(alpha, beta) { picker ->
             val replacement = alpha.copy(id = "private", displayName = "My deployment")
             picker.refresh(listOf(replacement, beta), emptyList())
-            text("My deployment").assertIsDisplayed()
+            assertDisplayed("My deployment")
             text("/deploy-alpha").performClick()
             assertEquals(replacement, picker.selected)
             picker.refresh(listOf(alpha, beta), emptyList())
-            text("My deployment").assertDoesNotExist()
+            assertMissing("My deployment")
             text("/deploy-alpha").performClick()
             assertEquals(alpha, picker.selected)
         }
@@ -146,10 +143,10 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     fun reopeningTheSameQueryAdoptsTheRefreshedCatalog() =
         withPicker(alpha) { picker ->
             picker.refresh(listOf(alpha, beta), listOf(beta.id))
-            text("/deploy-alpha").assertIsDisplayed()
-            text("/deploy-beta").assertDoesNotExist()
+            assertDisplayed("/deploy-alpha")
+            assertMissing("/deploy-beta")
             compose.runOnIdle { picker.visible = false }
-            text("/deploy-alpha").assertDoesNotExist()
+            assertMissing("/deploy-alpha")
             compose.runOnIdle { picker.visible = true }
             picker.awaitIdle()
             assertDisplayed("/deploy-beta", "/deploy-alpha")
@@ -161,19 +158,19 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             val response = CompletableDeferred<List<ComposerWorkflow>>()
             picker.read = { response.await() }
             picker.mount()
-            text("Loading workflows").assertIsDisplayed()
+            assertDisplayed("Loading workflows")
             compose.runOnIdle { response.complete(listOf(alpha)) }
             picker.awaitIdle()
-            text("/deploy-alpha").assertIsDisplayed()
+            assertDisplayed("/deploy-alpha")
         }
 
     @Test
     fun confirmedEmptyIsRetainedUntilTheQueryChanges() =
         withPicker() { picker ->
-            text("No workflows available").assertIsDisplayed()
+            assertDisplayed("No workflows available")
             picker.refresh(listOf(alpha), emptyList())
-            text("No workflows available").assertIsDisplayed()
-            text("/deploy-alpha").assertDoesNotExist()
+            assertDisplayed("No workflows available")
+            assertMissing("/deploy-alpha")
             tag("composer-workflow-search").performClick().performTextInput("deploy")
             waitExists(hasText("/deploy-alpha"), 5_000)
         }
@@ -181,7 +178,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     @Test
     fun resumingAfterDenialAndRecoveryUsesOnlyTheNewlyAuthorizedRows() =
         withPicker(alpha) { picker ->
-            text("/deploy-alpha").assertIsDisplayed()
+            assertDisplayed("/deploy-alpha")
             val response = CompletableDeferred<List<ComposerWorkflow>>()
             compose.runOnIdle {
                 picker.read = { response.await() }
@@ -201,7 +198,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             assertEquals(listOf(beta), picker.catalog.state.value.snapshot?.workflows)
             scenario.moveToState(Lifecycle.State.RESUMED)
             waitExists(hasText("/deploy-beta"), 5_000)
-            text("/deploy-alpha").assertDoesNotExist()
+            assertMissing("/deploy-alpha")
             text("/deploy-beta").performClick()
             assertEquals(beta, picker.selected)
         }
@@ -214,16 +211,16 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
                 picker.catalog.refresh()
             }
             picker.awaitIdle()
-            text("/deploy-alpha").assertDoesNotExist()
-            text("Workflows are temporarily unavailable").assertIsDisplayed()
+            assertMissing("/deploy-alpha")
+            assertDisplayed("Workflows are temporarily unavailable")
             compose.runOnIdle {
                 picker.rows = listOf(beta)
                 picker.read = { picker.rows }
                 picker.catalog = picker.newCatalog()
             }
             picker.awaitIdle()
-            text("/deploy-beta").assertIsDisplayed()
-            text("/deploy-alpha").assertDoesNotExist()
+            assertDisplayed("/deploy-beta")
+            assertMissing("/deploy-alpha")
             // Replace a usable owner too: the current query must not retain beta.
             compose.runOnIdle {
                 picker.rows = listOf(alpha)
@@ -231,8 +228,8 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             }
             picker.awaitIdle()
             assertEquals(listOf(alpha), picker.catalog.state.value.snapshot?.workflows)
-            text("/deploy-alpha").assertIsDisplayed()
-            text("/deploy-beta").assertDoesNotExist()
+            assertDisplayed("/deploy-alpha")
+            assertMissing("/deploy-beta")
         }
 
     @Test
@@ -260,7 +257,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
                 val _ = response.complete(Unit)
             }
             waitExists(hasText("No workflows available"), 5_000)
-            text("/deploy-alpha").assertDoesNotExist()
+            assertMissing("/deploy-alpha")
         }
     }
 
@@ -301,8 +298,8 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
                     it.displayName == "Review changes"
                 } == true
             }
-            text("After").assertIsDisplayed()
-            text("Before").assertDoesNotExist()
+            assertDisplayed("After")
+            assertMissing("Before")
             tag("message_input").performTextInput("review")
             waitExists(hasText("Review changes") and hasText("Review the current changes"), 5_000)
         }
@@ -461,12 +458,12 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             input.performClick().performTextInput("/")
             waitExists(hasText("/daily-digest"), 5_000)
             input.performKeyInput { pressKey(Key.DirectionUp) }
-            text("/weekly-plan").assertIsDisplayed()
+            assertDisplayed("/weekly-plan")
             showNotice(model, feedback)
             tag("composer-workflow-popup").assertDoesNotExist()
             promoteReview(model)
             compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
-            text("Recently used").assertIsDisplayed()
+            assertDisplayed("Recently used")
             text("/weekly-plan").assertIsNotDisplayed()
             input.performKeyInput { pressKey(Key.Enter) }
             assertEquals(
@@ -508,38 +505,29 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             try {
                 val file = journal.workflowCacheFile(fixture.identity)
                 val workflows = compose.runOnUiThread {
-                    ViewModelProvider.create(
-                            owners,
-                            viewModelFactory {
-                                initializer {
-                                    WorkflowModel(
-                                        fixture.service.workflowService,
-                                        { true },
-                                        { throw it },
-                                        commandCache = file,
-                                    )
-                                }
-                            },
-                        )[WorkflowModel::class.java]
+                    owners.testModel {
+                        WorkflowModel(
+                            fixture.service.workflowService,
+                            { true },
+                            { throw it },
+                            commandCache = file,
+                        )
+                    }
                 }
                 prepare(fixture, workflows, file)
                 val model = compose.runOnUiThread {
-                    ViewModelProvider.create(
-                            owners,
-                            viewModelFactory {
-                                initializer {
-                                    ChatComposerModel(
-                                        fixture.service,
-                                        journal,
-                                        fixture.identity,
-                                        { true },
-                                        {},
-                                        {},
-                                        workflowCatalog = workflows.repository,
-                                    )
-                                }
-                            },
-                        )[ChatComposerModel::class]
+                    owners
+                        .testModel {
+                            ChatComposerModel(
+                                fixture.service,
+                                journal,
+                                fixture.identity,
+                                { true },
+                                {},
+                                {},
+                                workflowCatalog = workflows.repository,
+                            )
+                        }
                         .also { modelJob = it.viewModelScope.coroutineContext[Job] }
                 }
                 val target = ComposerTarget()

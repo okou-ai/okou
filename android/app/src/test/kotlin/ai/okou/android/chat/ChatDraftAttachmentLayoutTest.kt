@@ -5,9 +5,10 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestMotionDurationScale
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.displayedBounds
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.JournalEditor
+import ai.okou.android.stateDesc
 import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
@@ -19,7 +20,6 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -38,11 +38,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    application = TestOkouApplication::class,
-    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
-)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
     private val scale = mutableFloatStateOf(1f)
@@ -152,8 +148,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
     // Flush layout after each frame so the paused host measures the transition as it draws.
     private fun advanceVoiceFrames() =
         repeat(5) {
-            advanceFrame()
-            compose.waitForIdle()
+            nextFrameAndSettle()
         }
 
     @Test
@@ -373,11 +368,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                         }
                     }
                 waitExists(
-                    hasContentDescription(document.filename) and
-                        SemanticsMatcher.expectValue(
-                            SemanticsProperties.StateDescription,
-                            "Upload failed",
-                        ),
+                    hasContentDescription(document.filename) and stateDesc("Upload failed"),
                 )
                 // The missing document asks for its file; the recording can upload again.
                 waitExists(hasText("Choose file again"))
@@ -421,8 +412,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
         ) { model ->
             val target = openField(model)
             val limit = "Voice messages can include up to 32 clips and 25 MB of audio."
-            waitExists(hasText(limit))
-            text(limit).assertIsDisplayed()
+            awaitLabel(limit).assertIsDisplayed()
             desc("Send").assertIsNotEnabled()
             compose.onAllNodesWithContentDescription("Remove voice draft")[0].performClick()
             text(limit).assertDoesNotExist()
@@ -447,7 +437,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
             val target = openField(model)
             waitExists(hasText("Upload failed"))
             desc("Send").assertIsEnabled().performClick()
-            text("Voice message · Clip 2 of 2").assertIsDisplayed()
+            assertDisplayed("Voice message · Clip 2 of 2")
             text("Return to editing").performClick()
             text("Upload failed").performScrollTo().assertIsDisplayed()
             compose.runOnIdle {
@@ -491,10 +481,9 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                     }
                 }
             val name = "Attachment count 5"
-            waitExists(hasContentDescription(name))
-            val summary = desc(name).assertIsDisplayed()
+            val summary = awaitDescription(name).assertIsDisplayed()
             val top = tag("viewport").getUnclippedBoundsInRoot().top
-            val chip = tag("composer_destination").assertIsDisplayed().getUnclippedBoundsInRoot()
+            val chip = tag("composer_destination").displayedBounds()
             assertTrue(chip.top >= top)
             assertTrue(chip.bottom <= summary.getUnclippedBoundsInRoot().top)
             desc("Send").assertIsDisplayed()
@@ -508,7 +497,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 .assertIsDisplayed()
             desc(file.filename).assertIsDisplayed()
             text("Done").performClick()
-            waitExists(hasContentDescription(name))
+            waitDesc(name)
             compose.runOnIdle {
                 assertEquals(draft.text, model.uiState.value.entry(target).text)
                 assertEquals(5, model.uiState.value.attachments(target).size)
@@ -544,7 +533,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 val file = desc(reference.filename)
                 file.performClick()
                 waitExists(hasText("Open with"))
-                text("Save").assertIsDisplayed()
+                assertDisplayed("Save")
                 assertTrue(local.delete())
                 restoration.emulateSavedInstanceStateRestore()
                 waitExists(hasText("Preview unavailable"))

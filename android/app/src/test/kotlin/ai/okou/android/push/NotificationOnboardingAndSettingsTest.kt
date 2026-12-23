@@ -37,11 +37,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -130,8 +126,7 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
         return registrar
     }
 
-    private fun waitNode(matcher: SemanticsMatcher) =
-        waitMainIdle(5_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitNode(matcher: SemanticsMatcher) = waitMainIdle(5_000) { hasAny(matcher) }
 
     private fun withMainActivity(
         onFinally: () -> Unit = {},

@@ -8,7 +8,6 @@ import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorAction
 import ai.okou.android.connectors.ConnectorAuthGrantKind
@@ -28,6 +27,7 @@ import ai.okou.android.connectors.CustomConnectorAuthorization
 import ai.okou.android.connectors.CustomConnectorAuthorizationSheet
 import ai.okou.android.connectors.CustomConnectorAuthorizationState
 import ai.okou.android.connectors.CustomConnectorDefinition
+import ai.okou.android.inTag
 import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
 import ai.okou.android.setOkouContent
@@ -77,11 +77,11 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
 internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
 
-    private val onSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
-    private val inActions = hasAnyAncestor(hasTestTag("connector-authorization-actions"))
+    private val onSheet = inTag("connector-sheet")
+    private val inActions = inTag("connector-authorization-actions")
     private val anyProgress =
         SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
 
@@ -298,7 +298,6 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                 ConnectorAuthMethod(
                     id = "manual",
                     label = "API Key",
-                    description = null,
                     grantKind = ConnectorAuthGrantKind.Manual,
                     manualFields =
                         listOf(
@@ -306,11 +305,9 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                                 id = "api_key",
                                 label = "API Key",
                                 required = true,
-                                placeholder = null,
                                 inputType = ConnectorManualFieldInputType.Password,
                             ),
                         ),
-                    startOptions = emptyList(),
                 )
             val entry = ConnectorEntry("sample", "Sample", "Sample", null, null, null)
             var methods by mutableStateOf(listOf(oauth))
@@ -395,13 +392,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
             compose.setContent {
                 val scope = rememberCoroutineScope()
                 val model = remember {
-                    BankingActionModel(
-                        api.service,
-                        ChatActionContinuation(api.composer.service),
-                        {},
-                        { throw it },
-                        scope,
-                    )
+                    api.actionModel(scope)
                 }
                 OkouTheme(dark = false) {
                     BankingAccessSheet(
@@ -419,13 +410,10 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
             val inSheet = hasAnyAncestor(isDialog())
             val repairMatcher = hasText("Bank connection needs repair.") and inSheet
             compose.onAllNodes(repairMatcher, useUnmergedTree = true).assertCountEquals(1)
-            node(repairMatcher, useUnmergedTree = true)
-                .assertIsDisplayed()
-                .assertTextColor(colors.error)
+            unmergedNode(repairMatcher).assertIsDisplayed().assertTextColor(colors.error)
 
             compose.runOnIdle { state = state.copy(activeWrite = BankingWrite.Save) }
-            node(repairMatcher, useUnmergedTree = true)
-                .assertTextColor(colors.onSurface.copy(alpha = 0.38f))
+            unmergedNode(repairMatcher).assertTextColor(colors.onSurface.copy(alpha = 0.38f))
         }
     }
 
@@ -536,20 +524,20 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
         try {
             Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
             compose.setOkouContent { MailBounceDetails(draft) }
-            text("three@example.com", substring = true).assertDoesNotExist()
+            partialText("three@example.com").assertDoesNotExist()
             text("2 more bounced addresses").performClick()
-            text("three@example.com", substring = true).assertIsDisplayed()
-            text("four@example.com", substring = true).assertIsDisplayed()
+            partialText("three@example.com").assertIsDisplayed()
+            partialText("four@example.com").assertIsDisplayed()
             text("Show less").performClick()
-            text("three@example.com", substring = true).assertDoesNotExist()
+            partialText("three@example.com").assertDoesNotExist()
 
             Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
             compose.activityRule.scenario.recreate()
             compose.setOkouContent { MailBounceDetails(draft) }
             text("2 more bounced addresses").performClick()
-            text("four@example.com", substring = true).assertIsDisplayed()
+            partialText("four@example.com").assertIsDisplayed()
             text("Show less").performClick()
-            text("four@example.com", substring = true).assertDoesNotExist()
+            partialText("four@example.com").assertDoesNotExist()
         } finally {
             Settings.Global.putFloat(
                 resolver,
@@ -600,8 +588,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
         input.performTextReplacement(secretValue)
         submit.assertIsEnabled()
 
-        compose.runOnIdle { setVisible(false) }
-        compose.waitForIdle()
+        updateAndSettle { setVisible(false) }
         compose.runOnIdle { setVisible(true) }
         node(hasText(submitLabel) and hasClickAction() and inActions).assertIsNotEnabled()
     }
@@ -610,10 +597,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
         ConnectorAuthMethod(
             id = "oauth",
             label = "OAuth",
-            description = null,
             grantKind = ConnectorAuthGrantKind.AuthCode,
-            manualFields = emptyList(),
-            startOptions = emptyList(),
         )
 
     private fun mountConnectorAuthorization(

@@ -16,6 +16,7 @@ import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.bounds
 import ai.okou.android.completeOnExit
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.displayedBounds
 import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.focus
 import ai.okou.android.indeterminateProgress
@@ -440,7 +441,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
         assertMissing(strText(UpdatesR.string.updates_unavailable), text("Settings"))
         recreate()
         assertExists(text("Update Okou to continue"), text("Downloading · 50%"))
-        assertMissing(text("Sign out"))
+        assertMissing("Sign out")
     }
 
     @Test
@@ -525,7 +526,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             assertEquals(titleBounds, title.bounds())
             text("Close").clickAction()
             finishDownload()
-            text("Allow update installation").assertIsDisplayed()
+            assertDisplayed("Allow update installation")
             text("Later").performClick()
             assertNoPlatformLaunch()
             openDetails.performScrollTo().performClick()
@@ -649,16 +650,16 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
     @Config(qualifiers = "en-rUS-w360dp-h640dp")
     fun authorizationDenialAndInstallerCancellationKeepThePackageForExplicitContinuation() {
         val apkName = requireAndDownload { "${it.sha256}.apk" }.name
-        text("Allow update installation").assertIsDisplayed()
+        assertDisplayed("Allow update installation")
         text("Open Settings").performClick()
         val denied = nextLaunch()
         assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, denied.intent.action)
         assertEquals("package:${app.packageName}", denied.intent.dataString)
         returnFrom(denied.requestCode)
-        text("Continue installation").assertIsDisplayed()
+        assertDisplayed("Continue installation")
         assertNoPlatformLaunch()
-        text("Continue installation").performClick()
-        text("Open Settings").performClick()
+
+        clickThrough("Continue installation", "Open Settings")
         val granted = nextLaunch()
         assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, granted.intent.action)
         recreate()
@@ -671,13 +672,13 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             app.requestedUserAction,
         )
         install.finish(PackageInstaller.STATUS_FAILURE_STORAGE)
-        text("Android couldn’t install the update.").assertIsDisplayed()
+        assertDisplayed("Android couldn’t install the update.")
         text("Continue installation").assertIsEnabled().performClick()
         val retry = nextInstall()
         assertEquals(install.payload, retry.payload)
         retry.finish(PackageInstaller.STATUS_FAILURE_ABORTED)
-        assertMissing(text("Android couldn’t install the update."))
-        text("Continue installation").assertIsDisplayed()
+        assertMissing("Android couldn’t install the update.")
+        assertDisplayed("Continue installation")
         assertNoPlatformLaunch()
         assertTrue(app.updates.state.value.required)
         assertTrue(app.updates.state.value.transfer is UpdateTransfer.Ready)
@@ -688,7 +689,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun manualInstallationSurvivesActivityRecreationDuringVerification() {
         requireAndDownload()
-        text("Allow update installation").assertIsDisplayed()
+        assertDisplayed("Allow update installation")
         text("Later").performClick()
         setCanInstall(true)
         val verification = CompletableDeferred<Unit>()
@@ -750,7 +751,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             assertEquals("replacement.apk", installer.payload)
             assertFalse(obsolete.isCompleted)
             obsolete.complete(Unit)
-            text("Installing…").assertIsDisplayed()
+            assertDisplayed("Installing…")
             installer.finish(PackageInstaller.STATUS_FAILURE_ABORTED)
             text("Continue installation").assertIsDisplayed().assertIsEnabled()
             assertNoPlatformLaunch()

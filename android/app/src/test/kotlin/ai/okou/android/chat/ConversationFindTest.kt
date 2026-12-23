@@ -45,10 +45,7 @@ class ConversationFindTest {
         timeFormats: MutableStateFlow<MarkdownTimeFormat>? = null,
     ): ConversationFindVisit {
         val rows = listOf(event)
-        val base =
-            projectHistory(
-                HistoryCheckpoint(event.threadId, rows, HistoryCursor(event.id, event.seqId)),
-            )
+        val base = projectEvents(rows, threadId = event.threadId)
         val transcript =
             if (replyText == null) base
             else base.copy(messages = listOf(textMessage(event, replyText)))
@@ -197,8 +194,7 @@ class ConversationFindTest {
         val message = textMessage(row, "```html-preview\n$html\n```")
         val rows = listOf(row)
         val transcript =
-            projectHistory(HistoryCheckpoint(row.threadId, rows, HistoryCursor(row.id, row.seqId)))
-                .copy(messages = listOf(message))
+            projectEvents(rows, threadId = row.threadId).copy(messages = listOf(message))
         val visit =
             ConversationFindVisit(
                 null,
@@ -309,10 +305,7 @@ class ConversationFindTest {
         val row = testHistoryEvent(seq = 1)
         val message = textMessage(row, "Choose\n\n$PlanOptionsFence")
         val transcript =
-            projectHistory(
-                    HistoryCheckpoint(row.threadId, listOf(row), HistoryCursor(row.id, row.seqId)),
-                )
-                .copy(messages = listOf(message))
+            projectEvents(row, threadId = row.threadId).copy(messages = listOf(message))
         val visit =
             ConversationFindVisit(
                 null,
@@ -372,10 +365,7 @@ class ConversationFindTest {
                 createdAt = "invalid",
             )
         val rows = listOf(reply, request, undated)
-        val transcript =
-            projectHistory(
-                HistoryCheckpoint(reply.threadId, rows, HistoryCursor(undated.id, undated.seqId)),
-            )
+        val transcript = projectEvents(rows, threadId = reply.threadId)
         val results =
             conversationFindResults(transcript.messages, rows, false, emptyMap(), "Native history")
 

@@ -9,8 +9,8 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.RecoveryApiFixture
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.assertMissing
 import ai.okou.android.bounds
 import ai.okou.android.containsColor
 import ai.okou.android.core.ui.R as UiR
@@ -83,7 +83,7 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
     private fun setScaledContent(fontScale: () -> Float, content: @Composable () -> Unit) =
@@ -190,7 +190,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         text("Legacy error").assertExists()
         summary.assertDoesNotExist()
         show(legacy, failure("provider_request_timeout"))
-        text("Legacy error").assertDoesNotExist()
+        assertMissing("Legacy error")
         assertEquals(legacyTop, card.bounds().top)
         val headerBounds = header.bounds()
         val avatarBounds = avatar.bounds()
@@ -241,7 +241,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         show(legacySafety)
         text("Revise your request before sending it again.").assertExists()
         assertTextsAbsent("Legacy diagnostic", "Continue", "Try again")
-        text("Bad request", substring = true).assertDoesNotExist()
+        partialText("Bad request").assertDoesNotExist()
         show(history(historyEventWire(type = "run.cancelled", payload = "null")))
         header.assertExists()
         val stopped = tag("conversation_stopped").assertIsDisplayed().bounds()
@@ -327,9 +327,9 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 AssistantFailureCard("usage_limit") { RecoveryInformation(data) }
             }
         }
-        val label = text("Model account", useUnmergedTree = true)
-        val value = text(account, useUnmergedTree = true)
-        val nextLabel = text("Resets available", useUnmergedTree = true)
+        val label = unmergedText("Model account")
+        val value = unmergedText(account)
+        val nextLabel = unmergedText("Resets available")
         val regularLabel = label.bounds()
         val regularValue = value.bounds()
         assertEquals(12.dp, regularValue.left - regularLabel.right)

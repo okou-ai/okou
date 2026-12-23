@@ -107,9 +107,8 @@ internal fun memberPayload(
 
 internal fun pendingMemberForm(
     payload: McpElicitationPayload = memberPayload(),
-    token: String = MemberConfirmationTestToken,
     source: MemberConfirmationSource = MemberConfirmationSource.Provider,
-) = MemberConfirmationForm.Pending(payload, token, source)
+) = MemberConfirmationForm.Pending(payload, MemberConfirmationTestToken, source)
 
 internal fun answeredMemberForm(
     message: String,
@@ -744,20 +743,18 @@ class MemberConfirmationElicitationModelTest {
                         .exceptionOrNull()
                     assertTrue(badPayloadError is ApiFailure.IncompatibleResponse)
 
-                    val getRequest = server.requireRequest()
-                    assertEquals("GET", getRequest.method)
-                    assertEquals(
-                        "/api/mcp-connectors/tools/form?requestId=$ElicitationTestId&threadId=$CHAT_PERSONAL",
-                        getRequest.path,
-                    )
+                    val getRequest =
+                        server.requireRequest(
+                            "GET",
+                            "/api/mcp-connectors/tools/form?requestId=$ElicitationTestId&threadId=$CHAT_PERSONAL",
+                        )
                     assertEquals("Bearer session-token", getRequest.getHeader("Authorization"))
 
                     val reverifyRequest = server.requireRequest()
                     assertEquals("/api/org/reverification", reverifyRequest.path)
 
-                    val postRequest = server.requireRequest()
-                    assertEquals("POST", postRequest.method)
-                    assertEquals("/api/mcp-connectors/tools/answer", postRequest.path)
+                    val postRequest =
+                        server.requireRequest("POST", "/api/mcp-connectors/tools/answer")
                     assertEquals("Bearer session-token", postRequest.getHeader("Authorization"))
                     assertEquals(
                         Json.parseToJsonElement(

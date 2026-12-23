@@ -76,10 +76,6 @@ internal fun testMailDraftService(
     get: suspend (String) -> MailDraft = { error("Unexpected get") },
     getBatch: suspend (String) -> MailDraftBatch = { error("Unexpected batch") },
     reviewBatch: (String) -> Flow<MailReviewItem> = { error("Unexpected batch review") },
-    send: suspend (String) -> MailDraft = { error("Unexpected send") },
-    sendBatch: suspend (List<String>) -> MailDraftBatchSendResponse = {
-        error("Unexpected sendBatch")
-    },
     delete: suspend (String) -> Unit = { error("Unexpected delete") },
     part: suspend (String, String, Long) -> ByteArray = { _, _, _ -> error("Unexpected part") },
     downloadPart: suspend (String, String, File, Long) -> Unit = { _, _, _, _ ->
@@ -100,9 +96,9 @@ internal fun testMailDraftService(
             action: GmailAction,
         ): Nothing = error("Unexpected Gmail review")
 
-        override suspend fun send(id: String) = send(id)
+        override suspend fun send(id: String): Nothing = error("Unexpected send")
 
-        override suspend fun sendBatch(ids: List<String>) = sendBatch(ids)
+        override suspend fun sendBatch(ids: List<String>): Nothing = error("Unexpected sendBatch")
 
         override suspend fun delete(id: String) = delete(id)
 

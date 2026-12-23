@@ -9,6 +9,7 @@ import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.artifactProblem
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.stateDesc
 import android.content.Context
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Looper
@@ -47,7 +48,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationMotionRouteTest : ComposeRuleFixture {
     private val scale = mutableFloatStateOf(1f)
@@ -138,7 +139,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         publish(2)
         row(2).assertDoesNotExist()
         working.assertIsDisplayed()
-        assertEquals(bounds, avatar().assertIsDisplayed().bounds())
+        assertEquals(bounds, avatar().displayedBounds())
 
         holdControls(false)
         waitTag("message_${eventId(2)}", 5_000)
@@ -173,7 +174,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         val opening = "Opening paragraph"
         compose.runWithManualClock {
             streamChunk(0, opening)
-            assertEquals(before, avatar().assertIsDisplayed().bounds())
+            assertEquals(before, avatar().displayedBounds())
             assertSame(animation, playingAvatar())
             val body = text(opening)
             val enteringTop = body.bounds().top
@@ -212,7 +213,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             (1..12).joinToString("") { "\n\nParagraph $it" },
             visibleText = "Paragraph 12",
         )
-        text("Paragraph 12").assertIsDisplayed()
+        assertDisplayed("Paragraph 12")
         avatar().assertExists().assertIsNotDisplayed()
         assertSame(animation, animatedAvatars().single())
         assertFalse(shadowOf(animation).isStartInitiated)
@@ -234,7 +235,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             advance(224)
             val atEnd = footer.bounds()
             streamChunk(1, "\n\nMore output", visibleText = "More output")
-            text("More output").assertIsDisplayed()
+            assertDisplayed("More output")
             assertEquals(atEnd, footer.bounds())
         }
 
@@ -278,9 +279,8 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             }
             // Anchor each sample to the frame that applies the result, not the state write.
             repeat(5) {
-                advanceFrame()
-                compose.waitForIdle()
-                val present = compose.onAllNodesWithText("0").fetchSemanticsNodes().isNotEmpty()
+                nextFrameAndSettle()
+                val present = hasAny(hasText("0"))
                 if (present == (next?.usage != null)) return
             }
             error("The credit action did not update for $id")
@@ -409,11 +409,9 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
 
         compose.runWithManualClock {
             text("Diagram source").performClick()
-            advanceFrame()
-            compose.waitForIdle()
+            nextFrameAndSettle()
             val snappedHeight = card.bounds().height
-            advance(400)
-            compose.waitForIdle()
+            advanceAndSettle(400)
             val settledHeight = card.bounds().height
             assertTrue(
                 "Expected Mermaid source toggle to grow the card ($collapsedHeight -> $settledHeight)",
@@ -516,19 +514,14 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         ) { fixture, _, loaded, container ->
             releaseLatches(releaseThumbnail) {
                 val loading =
-                    hasContentDescription(fixture.readyAlt) and
-                        SemanticsMatcher.expectValue(
-                            SemanticsProperties.StateDescription,
-                            "Loading image…",
-                        )
+                    hasContentDescription(fixture.readyAlt) and stateDesc("Loading image…")
                 waitExists(loading, 8_000)
 
                 compose.runWithManualClock {
                     releaseThumbnail.countDown()
                     awaitLoadedByFrame(loaded)
                     val firstFrame = container.captureToImage().toPixelMap().buffer.copyOf()
-                    advance(300)
-                    compose.waitForIdle()
+                    advanceAndSettle(300)
                     val settledFrame = container.captureToImage().toPixelMap().buffer
                     assertTrue(
                         "Expected inline image to snap to full opacity without intermediate fade frames",
@@ -554,14 +547,9 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             val readySource = source.value
             val deniedSource = "/artifacts/${fixture.deniedReference}"
             val unavailable =
-                hasContentDescription(fixture.readyAlt) and
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.StateDescription,
-                        "Image unavailable",
-                    )
+                hasContentDescription(fixture.readyAlt) and stateDesc("Image unavailable")
             waitExists(loaded, 8_000)
-            advance(300)
-            compose.waitForIdle()
+            advanceAndSettle(300)
 
             // Keep the same composable mounted and visible while dropping bitmap opacity to 0f.
             compose.runOnIdle { source.value = deniedSource }
@@ -574,8 +562,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 val firstFrame = container.captureToImage().toPixelMap().buffer.copyOf()
                 advance(64)
                 val midFrame = container.captureToImage().toPixelMap().buffer.copyOf()
-                advance(300)
-                compose.waitForIdle()
+                advanceAndSettle(300)
                 val settledFrame = container.captureToImage().toPixelMap().buffer
                 assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
                 assertTrue(
@@ -693,10 +680,10 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     private fun playingAvatar() =
         animatedAvatars().single().also { assertTrue(shadowOf(it).isStartInitiated) }
 
-    private fun activeAvatar() = avatar().assertIsDisplayed().bounds() to playingAvatar()
+    private fun activeAvatar() = avatar().displayedBounds() to playingAvatar()
 
     private fun assertAvatarStopped(bounds: DpRect, animation: AnimatedVectorDrawable) {
-        assertEquals(bounds, avatar().assertIsDisplayed().bounds())
+        assertEquals(bounds, avatar().displayedBounds())
         assertTrue(animatedAvatars().isEmpty())
         assertFalse(shadowOf(animation).isStartInitiated)
     }

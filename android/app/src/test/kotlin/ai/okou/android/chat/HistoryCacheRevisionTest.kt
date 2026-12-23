@@ -29,19 +29,13 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class HistoryAccessTest : HistoryCacheTestFixture() {
@@ -444,12 +438,9 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
         suspend fun sessionAndCloseStore(
             store: ChatCacheStore,
             block: suspend (ChatCacheStore.Lease, ConversationHistoryModel) -> Unit,
-        ) =
-            try {
-                withHistorySession(store = store, service = svc) { l, _, m -> block(l, m) }
-            } finally {
-                withContext(NonCancellable) { store.close() }
-            }
+        ) = store.useCache {
+            withHistorySession(store = store, service = svc) { l, _, m -> block(l, m) }
+        }
         sessionAndCloseStore(cache(driver, dir)) { lease, model ->
             val anchor = lease.saveWithAnchor(history(1..2))
             completeOnExit(resume) {
@@ -973,12 +964,9 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
     protected suspend fun withLeaseAndCloseStore(
         store: ChatCacheStore,
         block: suspend (ChatCacheStore.Lease) -> Unit,
-    ) =
-        try {
-            openLease(store).use { block(it) }
-        } finally {
-            withContext(NonCancellable) { store.close() }
-        }
+    ) = store.useCache {
+        openLease(store).use { block(it) }
+    }
 
     protected fun sessionTest(
         service: Service = Service(),

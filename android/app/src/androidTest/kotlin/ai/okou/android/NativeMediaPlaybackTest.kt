@@ -4,14 +4,12 @@ import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import androidx.annotation.OptIn
-import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.Job
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
@@ -97,15 +95,7 @@ class NativeMediaPlaybackTest {
             replace(app::mediaPlayerFactory, null)
             replace(app::chatService, chatFixture.service)
             auth.state.value = testAuthenticationState()
-            launchMainAndTrackReadyJobs(
-                readyJobs = { ready ->
-                    listOf(
-                        ready.chats.viewModelScope.coroutineContext[Job],
-                        ready.artifacts.viewModelScope.coroutineContext[Job],
-                        ready.chatArtifacts.viewModelScope.coroutineContext[Job],
-                    )
-                },
-            )
+            launchWithArtifactJobs()
             fun await(description: String, condition: () -> Boolean) {
                 check(device.waitCondition(timeoutMs = 15_000) { condition() }) {
                     "$description; videoGrants=${videoGrants.get()} videoReads=${videoByteReads.get()} audioReads=${audioByteReads.get()}"

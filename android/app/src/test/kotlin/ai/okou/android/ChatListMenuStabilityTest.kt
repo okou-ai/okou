@@ -152,10 +152,10 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
         val positions = swipeAndTrackNextRow {
             pinRow.performSemanticsAction(SemanticsActions.OnLongClick)
             advanceFrame()
-            text("Unpin chat").assertIsDisplayed()
+            assertDisplayed("Unpin chat")
         }
         assertSmoothClose(positions, target)
-        text("Unpin chat").assertIsDisplayed()
+        assertDisplayed("Unpin chat")
     }
 
     @Test
@@ -170,20 +170,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             expectedAction = ChatRowAction.Unarchive,
             newChat = { destinations += it },
         )
-        val header = text("Research")
-        val target = header.bounds().top
-        val list = chatList()
-        val headerTop = target - list.bounds().top
-        val positions = swipeAndTrackNextRow {
-            list.performTouchInput {
-                val start = Offset(centerX, (headerTop + 4.dp).toPx())
-                swipe(start, start + Offset(96.dp.toPx(), 0f), durationMillis = 48)
-            }
-            assertIdleEmpty("Departing header opened", destinations)
-            header.assertDoesNotExist()
-        }
-        assertSmoothClose(positions, target)
-        header.assertDoesNotExist()
+        assertDepartingHeader(destinations, swipeRight = false)
     }
 
     @Test
@@ -701,8 +688,7 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
         val firstRow = chatNode(MENU_CHAT_C)
         val originalFirst = firstRow.bounds()
         val rollback = ItemFrames(headerKey, active = false)
-        swipeAndTrackNextRow(first = MENU_CHAT_A, interruptAt = 4, onFrame = rollback::sample) {
-            advanceFrames ->
+        swipeAndTrackNextRow(interruptAt = 4, onFrame = rollback::sample) { advanceFrames ->
             firstRow.swipeLeft(durationMillis = 16)
             val shiftedHeader = requireVisibleItem(headerKey)
             assertTrue(
@@ -735,8 +721,7 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
         val initialPin = requireClippedItem(MENU_CHAT_C, "pin")
         val pinRow = chatNode(MENU_CHAT_C)
         val pinFrames = ItemFrames(MENU_CHAT_C, active = false)
-        swipeAndTrackNextRow(first = MENU_CHAT_A, interruptAt = 10, onFrame = pinFrames::sample) {
-            advanceFrames ->
+        swipeAndTrackNextRow(interruptAt = 10, onFrame = pinFrames::sample) { advanceFrames ->
             val shiftedPin = requireVisibleItem(MENU_CHAT_C)
             assertTrue(
                 "Expected list end to shift clipped pin into view (${initialPin.offset} -> ${shiftedPin.offset})",
@@ -1038,7 +1023,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
             )
         setChatListContent(uiState)
         longClickChat(MENU_CHAT_B)
-        assertDisplayed(text("Pin chat"), text("Mark as unread"))
+        assertDisplayed("Pin chat", "Mark as unread")
         // Background updates change chat B's actions without dismissing its open menu.
         uiState.update {
             copy(
@@ -1061,10 +1046,10 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                     mapOf(MENU_CHAT_A to ChatPinOrderLock(projectId = null, blocksUnpin = true)),
             )
         }
-        text("Pin chat").assertDoesNotExist()
-        text("Manage chat").assertIsDisplayed()
+        assertMissing("Pin chat")
+        assertDisplayed("Manage chat")
         uiState.update { copy(activePinOrderLocks = emptyMap()) }
-        assertDisplayed(text("Pin chat"), text("Manage chat"))
+        assertDisplayed("Pin chat", "Manage chat")
     }
 
     @Test
@@ -1074,24 +1059,26 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         longClickChat(MENU_CHAT_A)
         assertMissing("Rename", "Delete chat")
         text("Manage chat").performScrollTo().assertIsDisplayed().performClick()
-        text("Pin chat").assertDoesNotExist()
-        text("Rename").assertIsDisplayed()
+        assertMissing("Pin chat")
+        assertDisplayed("Rename")
         text("Delete chat").performScrollTo().assertIsDisplayed()
     }
 
     @Test
-    fun managementKeepsDeleteFocusedWhenMoveBecomesAvailable(): Unit = withTouchModeDisabled {
-        val loaded = networkList(chat(MENU_CHAT_A, "Chat A"))
-        val uiState = mutableStateOf(loaded.copy(projectList = ProjectListUiState()))
-        setChatListContent(uiState)
-        longClickChat(MENU_CHAT_A)
-        text("Manage chat").performClick()
-        text("Move to project").assertDoesNotExist()
-        text("Delete chat").focus().assertIsFocused()
-        uiState.setOnIdle(loaded)
-        text("Move to project").assertIsDisplayed()
-        text("Delete chat").assertIsFocused()
-    }
+    fun managementKeepsDeleteFocusedWhenMoveBecomesAvailable(): Unit =
+        withTouchMode(false) {
+            val loaded = networkList(chat(MENU_CHAT_A, "Chat A"))
+            val uiState = mutableStateOf(loaded.copy(projectList = ProjectListUiState()))
+            setChatListContent(uiState)
+            longClickChat(MENU_CHAT_A)
+            text("Manage chat").performClick()
+            assertMissing("Move to project")
+            text("Delete chat").focus().assertIsFocused()
+
+            uiState.setOnIdle(loaded)
+            assertDisplayed("Move to project")
+            text("Delete chat").assertIsFocused()
+        }
 
     @Test
     fun chatStatusRequiresARealTitleWhileManualRenameRemainsAvailable() {
@@ -1099,20 +1086,20 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         setChatListContent(uiState)
         longClickChat(MENU_CHAT_A)
         text("Manage chat").performClick()
-        text("Rename").assertIsDisplayed()
-        text("Status").assertDoesNotExist()
+        assertDisplayed("Rename")
+        assertMissing("Status")
         uiState.setOnIdle(networkList(chat(MENU_CHAT_A, " \uFEFF ")))
-        text("Rename").assertIsDisplayed()
-        text("Status").assertDoesNotExist()
+        assertDisplayed("Rename")
+        assertMissing("Status")
         uiState.setOnIdle(networkList(chat(MENU_CHAT_A, "Chat A")))
-        text("Status").assertIsDisplayed()
+        assertDisplayed("Status")
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "en-rUS-w320dp-h180dp")
     fun chatStatusKeepsChoicesReachableInAnUltraShortWindowAtLargeFontSize() =
-        withTouchModeDisabled {
+        withTouchMode(false) {
             withTestFontScale(2f) {
                 var chosen: String? = null
                 compose.setOkouContent {
@@ -1143,7 +1130,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         longClickChat(MENU_CHAT_A)
         pin.assertIsDisplayed()
         text("Manage chat").performClick()
-        text("Rename").assertIsDisplayed()
+        assertDisplayed("Rename")
         assertClosesWithoutReopening(
             text("Rename"),
             {
@@ -1200,7 +1187,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         )
         val newInProject = text("New chat")
         val projectRow = text("Research")
-        text("No chats yet").assertIsDisplayed()
+        assertDisplayed("No chats yet")
         newInProject.assertDoesNotExist()
         for (filterState in listOf(archived, muted)) {
             uiState.setOnIdle(filterState)
@@ -1230,7 +1217,6 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val update = mutableStateOf<UpdateToolbarAction?>(null)
         val list =
             ChatListUiState(
-                filter = ChatListFilter.Inbox,
                 indicators = Indicators(emptyMap(), emptyMap()),
             )
         compose.setOkouContent {
@@ -1300,13 +1286,13 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                 )
             }
         }
-        text("Filter").assertIsDisplayed()
+        assertDisplayed("Filter")
         pressSystemBack()
-        text("More").assertIsDisplayed()
+        assertDisplayed("More")
         pressSystemBack()
         popup.assertDoesNotExist()
         page.setOnIdle(2)
-        text("Filter").assertIsDisplayed()
+        assertDisplayed("Filter")
         compose.runOnIdle {
             val outside = MotionEvent.obtain(0, 0, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
             try {
@@ -1320,7 +1306,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
 
     @Test
     fun workspaceMenuPreservesUserKeyboardFocusWhenEnabledItemsUpdate(): Unit =
-        withTouchModeDisabled {
+        withTouchMode(false) {
             val firstEnabled = mutableStateOf(true)
             val prependExtra = mutableStateOf(false)
             val toggledThirdLabel = mutableStateOf("Item 3")
@@ -1350,7 +1336,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
 
     @Test
     fun workspaceMenuFocusesSelectedItemEvenWhenSiblingEnabledChangesBeforeFrame(): Unit =
-        withTouchModeDisabled {
+        withTouchMode(false) {
             val firstEnabled = mutableStateOf(true)
             val includeSelected = mutableStateOf(true)
             val currentMode = mutableStateOf(InputMode.Touch)
@@ -1383,8 +1369,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val confirmTitle = text("Delete chat?")
         fun openDeleteConfirm() {
             longClickChat(MENU_CHAT_A)
-            text("Manage chat").performClick()
-            text("Delete chat").performClick()
+            clickThrough("Manage chat", "Delete chat")
             confirmTitle.assertIsDisplayed()
         }
         // Concurrent optimistic delete hides the row while listPhase is Loading; rollback must not
@@ -1554,7 +1539,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
     }
 }
 
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
     private class MountedChatList(
         val id: Int,
@@ -1580,8 +1565,6 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
     protected fun chatNode(id: String) = tag("chat_$id")
 
     protected fun boundsOf(id: String) = chatNode(id).bounds()
-
-    protected fun SemanticsNodeInteraction.displayedBounds() = assertIsDisplayed().bounds()
 
     protected fun SemanticsNodeInteraction.tap() = performTouchInput { click() }
 
@@ -1771,6 +1754,26 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
         val pixels = with(compose.density) { distance.toPx() }
         list.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, pixels)) }
         assertEquals(list.bounds().top - distance, boundsOf(id).top)
+    }
+
+    protected fun assertDepartingHeader(destinations: List<String?>, swipeRight: Boolean) {
+        val header = text("Research")
+        val target = header.bounds().top
+        val list = chatList()
+        val headerTop = target - list.bounds().top
+        val positions =
+            swipeAndTrackNextRow(swipeRight = swipeRight) {
+                list.performTouchInput {
+                    val start = Offset(centerX, (headerTop + 4.dp).toPx())
+                    swipe(start, start + Offset(96.dp.toPx(), 0f), durationMillis = 48)
+                }
+                compose.runOnIdle {
+                    assertTrue("Departing header opened $destinations", destinations.isEmpty())
+                }
+                header.assertDoesNotExist()
+            }
+        assertSmoothClose(positions, target)
+        header.assertDoesNotExist()
     }
 
     protected fun swipeAndTrackNextRow(
@@ -2085,8 +2088,7 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
                 mountedList?.let { mount -> key(mount.id) { MountedList(mount) } }
             }
         } else {
-            compose.runOnIdle { mountedList = next }
-            compose.waitForIdle()
+            updateAndSettle { mountedList = next }
         }
     }
 

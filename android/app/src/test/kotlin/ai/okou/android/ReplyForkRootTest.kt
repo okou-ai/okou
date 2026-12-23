@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.DraftInput
 import ai.okou.android.chat.encodeVoiceWav
@@ -20,7 +19,6 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
-import androidx.lifecycle.ViewModelProvider
 import java.util.concurrent.CountDownLatch
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -83,7 +81,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         val back = PredictiveBackGesture(compose)
         back.assertSlides(settings)
         desc("Copy reply", useUnmergedTree = true).assertExists()
-        node(fork, useUnmergedTree = true).assertExists()
+        unmergedNode(fork).assertExists()
         node(fork).assertDoesNotExist()
         node(actions, useUnmergedTree = true).assertExists()
         node(actions).assertDoesNotExist()
@@ -94,7 +92,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         node(actions).assertIsDisplayed()
         node(fork).assertIsDisplayed().performClick()
         text("Fork from here").performClick()
-        text("Forked from Personal chat").assertIsDisplayed()
+        assertDisplayed("Forked from Personal chat")
     }
 
     /** A clip that failed to upload offers to try again instead of playing. */
@@ -124,10 +122,10 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         waitExists(fork)
         node(fork).performClick()
         text("Fork from here").performClick()
-        text("Fork chat").assertIsDisplayed()
+        assertDisplayed("Fork chat")
         acceptUploads()
         compose.runOnIdle {
-            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+            val session = compose.activity.sessionModel()
             val composer = checkNotNull(session.uiState.value.ready).composer
             val key = checkNotNull(composer.replyFork).key
             checkNotNull(composer.addVoice(DraftInput(key), encodeVoiceWav(ShortArray(3200), 3200)))
@@ -136,14 +134,12 @@ internal class ReplyForkRootTest : MainActivityFixture() {
             hasContentDescription(str(R.string.voice_play)) and
                 hasAnyAncestor(isDialog()) and
                 isEnabled()
-        waitExists(play)
-        node(play).assertIsDisplayed()
+        awaitMatch(play).assertIsDisplayed()
     }
 
     @Test
     fun forkUsesSelectedReplyAndStaysWithOriginalDraftUntilOpen() {
-        waitExists(hasText("Personal chat"))
-        text("Personal chat").performClick()
+        awaitLabel("Personal chat").performClick()
         val fork = hasContentDescription("More reply actions")
         waitDesc("Copy reply")
         node(fork).assertDoesNotExist()
@@ -172,8 +168,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         waitExists(row)
         node(row).performClick()
         val choice = hasText("Claude Sonnet 5") and hasAnyAncestor(picker)
-        waitExists(choice)
-        node(choice).performClick()
+        awaitMatch(choice).performClick()
         node(
                 SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
                     hasAnyAncestor(hasAnyDescendant(picker)),
@@ -194,7 +189,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
             assertEquals(JsonPrimitive("Try another approach"), wire["prompt"])
             assertEquals(JsonPrimitive("claude-test"), wire["model"])
             node(editor).assertTextContains("Keep my notes")
-            text("Native history reply").assertIsDisplayed()
+            assertDisplayed("Native history reply")
             text("Open").performClick()
             waitExists(hasText("Try another approach"))
             val mic = hasContentDescription(str(R.string.voice_record)) and isEnabled()
@@ -218,20 +213,18 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         node(actions).assertIsDisplayed()
 
         compose.runWithManualClock {
-            desc("Back").performClick()
-            advance(32)
-            compose.waitForIdle()
+            clickBack()
+            advanceAndSettle(32)
             // Keep top-bar chrome and reply fork action visually intact during exit,
             // while removing them from merged semantics so the exiting page stays inert.
             node(actions, useUnmergedTree = true).assertExists()
             node(fork, useUnmergedTree = true).assertExists()
             node(actions).assertDoesNotExist()
             node(fork).assertDoesNotExist()
-            advance(300)
-            compose.waitForIdle()
+            advanceAndSettle(300)
         }
         tag("chat_list").assertIsDisplayed()
-        tag("conversation", useUnmergedTree = true).assertDoesNotExist()
+        unmergedTag("conversation").assertDoesNotExist()
     }
 
     @Test
@@ -246,8 +239,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
 
         val sheet = hasAnyAncestor(isDialog())
         val editor = hasTestTag("message_input") and hasSetTextAction() and sheet
-        waitExists(editor)
-        node(editor).performTextInput("@")
+        awaitMatch(editor).performTextInput("@")
 
         val popup = hasTestTag("composer-mention-popup")
         waitExists(popup)
@@ -255,14 +247,13 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         // Tapping the sheet header outside the composer card dismisses the suggestion popup.
         node(hasText("Forked from Personal chat") and sheet).performClick()
         waitGone(popup)
-        text("Fork chat").assertIsDisplayed()
+        assertDisplayed("Fork chat")
         node(editor).assertTextContains("@")
     }
 
     private fun openPersonalChatWithFork(openFork: Boolean = false): SemanticsMatcher {
         app.readDrafts.countDown()
-        waitExists(hasText("Personal chat"))
-        text("Personal chat").performClick()
+        awaitLabel("Personal chat").performClick()
         val fork = hasContentDescription("Fork from here")
         waitExists(fork)
         if (openFork) node(fork).performClick()

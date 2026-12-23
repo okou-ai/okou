@@ -7,11 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WorkflowsApiModelsTest {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = true
-        encodeDefaults = false
-    }
+    private val json = Json { ignoreUnknownKeys = true }
 
     @Test
     fun workflowAutomationDecodesScheduleAndGmailEventVariants() {
@@ -36,11 +32,9 @@ class WorkflowsApiModelsTest {
             """
                 .trimIndent()
         val schedule = json.decodeFromString<WorkflowAutomation>(schedulePayload)
-        assertTrue(schedule is WorkflowAutomationVariant1)
         val scheduleVariant = schedule as WorkflowAutomationVariant1
         assertEquals("rule-schedule", scheduleVariant.id)
         assertTrue(scheduleVariant.enabled)
-        assertTrue(scheduleVariant.schedule is WorkflowAutomationVariant1ScheduleVariant1)
         assertEquals(
             "0 9 * * 1-5",
             (scheduleVariant.schedule as WorkflowAutomationVariant1ScheduleVariant1).cronExpression,
@@ -73,7 +67,6 @@ class WorkflowsApiModelsTest {
             """
                 .trimIndent()
         val gmail = json.decodeFromString<WorkflowAutomation>(gmailPayload)
-        assertTrue(gmail is WorkflowAutomationVariant3)
         val gmailVariant = gmail as WorkflowAutomationVariant3
         assertEquals(WorkflowAutomationVariant3EventType.GMAIL_NEW_MESSAGE, gmailVariant.eventType)
         assertEquals("Release", gmailVariant.eventConfig.match?.subject?.contains)

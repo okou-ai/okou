@@ -15,6 +15,7 @@ import ai.okou.android.auth.WorkspaceChatModels
 import ai.okou.android.auth.workspaceChats
 import ai.okou.android.bounds
 import ai.okou.android.completedEventWire
+import ai.okou.android.inTag
 import ai.okou.android.jsonBody
 import ai.okou.android.jsonResponse
 import ai.okou.android.promptEventWire
@@ -43,7 +44,6 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -221,8 +221,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         tag("options-action-prefill").performClick()
         compose.runOnIdle { assertEquals("Tweak Warm intro to sound more casual", inserted) }
         tag("options-action-confirm").performClick()
-        waitTag("options-action-confirmed", 5_000)
-        tag("options-action-confirmed").assert(hasText("Warm intro"))
+        awaitTagNode("options-action-confirmed", 5_000).assert(hasText("Warm intro"))
         compose.runOnIdle { assertNull(composerLink.followup) }
         assertTrue(requests.isEmpty())
         val next =
@@ -585,9 +584,9 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         tag("gmail-attachment-card").assertDoesNotExist()
         text("In table").performFirstLinkClick()
         text("Other thread").performFirstLinkClick()
-        text("Open chat", substring = true).performFirstLinkClick()
-        text("Open event", substring = true).performFirstLinkClick()
-        text("Open run", substring = true).performFirstLinkClick()
+        partialText("Open chat").performFirstLinkClick()
+        partialText("Open event").performFirstLinkClick()
+        partialText("Open run").performFirstLinkClick()
         compose.runOnIdle {
             assertEquals(5, opened.size)
             assertTrue(opened[0] is ConversationLink.Web)
@@ -686,8 +685,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         choose.assertIsNotEnabled()
         compose.runOnIdle { assertEquals(1, clicks) }
         compose.runOnUiThread { shareVisit.value = null }
-        advance(500)
-        compose.waitForIdle()
+        advanceAndSettle(500)
         choose.assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(2, clicks) }
     }
@@ -708,7 +706,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             node(
                     hasTestTag("gmail-attachment-choose-file") and
                         hasClickAction() and
-                        hasAnyAncestor(hasTestTag("gmail-attachment-card")),
+                        inTag("gmail-attachment-card"),
                 )
                 .bounds()
         assertTrue(buttonBounds.right <= cardBounds.right + 1.dp)

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
 import java.io.IOException
@@ -165,21 +166,19 @@ class MailReviewStreamingAndTimeoutModelTest {
             model.pauseBatch(mailBatchId)
             model.closeBatchReview(mailBatchId)
             model.deactivateBatch(mailBatchId)
-            val pausedStreamStarted = CompletableDeferred<Unit>()
-            val pausedStreamGate = CompletableDeferred<Unit>()
+            val pausedStreamBarrier = SuspendGate()
             streamFlow {
                 emit(reviewItem(firstMailId))
-                pausedStreamStarted.complete(Unit)
-                pausedStreamGate.await()
+                pausedStreamBarrier.hold()
                 emit(reviewItem(secondMailId))
             }
             model.activateBatch(mailBatchId, reviewing = true)
             step { model.observeBatchResumed(mailBatchId, refresh = false) }
-            pausedStreamStarted.await()
+            pausedStreamBarrier.started.await()
             step { model.pauseBatch(mailBatchId) }
             assertFalse(mailBatchId in model.batchReviewStreaming.value)
             assertNull(model.memberReview(secondMailId))
-            pausedStreamGate.complete(Unit)
+            pausedStreamBarrier.release.complete(Unit)
 
             fixture.reviewStreamHandler = null
             idle { model.observeBatchResumed(mailBatchId, refresh = true) }
@@ -322,15 +321,13 @@ class MailReviewStreamingAndTimeoutModelTest {
         idle { fixture.changes.emit(ChatChanges(resync = true)) }
         activateReviewing(secondMailId)
         val loadedSecond = checkNotNull(entryOf(secondMailId).draft)
-        val sendStarted = CompletableDeferred<Unit>()
-        val releaseSend = CompletableDeferred<Unit>()
+        val sendGate = SuspendGate()
         fixture.onSend = { draft ->
-            sendStarted.complete(Unit)
-            releaseSend.await()
+            sendGate.hold()
             draft.copy(status = MailDraftStatus.SENT)
         }
         step { model.send(secondMailId, loadedSecond) }
-        sendStarted.await()
+        sendGate.started.await()
         assertEquals(MailDraftModel.Write.Send, model.memberReview(secondMailId)?.writing)
 
         val firstSummary = fixture[firstMailId].toReviewDraft()
@@ -345,7 +342,7 @@ class MailReviewStreamingAndTimeoutModelTest {
         assertEquals(MailDraftModel.Write.Send, model.memberReview(secondMailId)?.writing)
         assertFalse(checkNotNull(model.memberReview(secondMailId)).failed)
 
-        idle { releaseSend.complete(Unit) }
+        idle { sendGate.release.complete(Unit) }
         assertEquals(MailDraftStatus.SENT, model.memberReview(secondMailId)?.summary?.status)
         assertNull(model.memberReview(secondMailId)?.writing)
     }

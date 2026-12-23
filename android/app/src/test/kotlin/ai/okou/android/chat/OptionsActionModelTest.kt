@@ -58,12 +58,10 @@ internal fun optionsFixtureLink(
 
 internal fun optionsFixtureRequest(
     payload: String = optionsFixturePayload(),
-    requestId: String = OptionsTestId,
-    thread: String = CHAT_PERSONAL,
 ): OptionsActionRequest =
     (classifyConversationActionUrl(
-            optionsFixtureLink(payload, requestId, thread),
-            ConversationActionContext(thread),
+            optionsFixtureLink(payload),
+            ConversationActionContext(CHAT_PERSONAL),
         )
             as ConversationActionBlock.Options)
         .request

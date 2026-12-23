@@ -22,7 +22,6 @@ internal const val WORKFLOW_SHARED = "a2222222-2222-4222-8222-222222222222"
 private const val WORKFLOW_FEEDBACK = "a3333333-3333-4333-8333-333333333333"
 
 internal class WorkflowApiFixture(
-    private val chinese: Boolean = false,
     val chats: ChatListApiFixture = ChatListApiFixture(),
 ) : AutoCloseable {
     val service = chats.service
@@ -37,7 +36,7 @@ internal class WorkflowApiFixture(
                 WorkflowGmailFixtureMatch(
                     subject =
                         WorkflowGmailFixtureTextMatch(
-                            contains = if (chinese) "发布" else "Release",
+                            contains = "Release",
                         ),
                 ),
         )
@@ -61,21 +60,17 @@ internal class WorkflowApiFixture(
     @Volatile var disconnectDraftRead = false
     @Volatile var disconnectInstructionSave = false
     @Volatile var instructionSaveConflict = false
-    @Volatile var previousDraft = if (chinese) "保留原有草稿" else "Keep my existing draft"
+    @Volatile var previousDraft = "Keep my existing draft"
     @Volatile
     var instruction =
-        if (chinese) "1. 核对发布文案和产品说明。\n2. 查看官网、邮件和社区素材，列出缺项。\n3. 汇总负责人、发布时间和要确认的阻塞项。"
-        else
-            "Review launch copy and product notes.\nCheck the website, email, and community assets."
-    @Volatile var releaseTitle = if (chinese) "发布检查流程" else "Release checklist"
+        "Review launch copy and product notes.\nCheck the website, email, and community assets."
+    @Volatile var releaseTitle = "Release checklist"
     @Volatile var releaseFiles: Map<String, String> = emptyMap()
     @Volatile var releaseInCatalog = true
-    val sharedTitle = if (chinese) "发布后跟进" else "Release follow-up"
-    private val feedbackTitle = if (chinese) "客户反馈汇总" else "Customer feedback"
-    @Volatile
-    var releasePurpose =
-        if (chinese) "按渠道核对发布文案、素材与上线安排。" else "Check launch copy, assets, and timing by channel."
-    val ruleTitle = if (chinese) "工作日 09:00" else "Weekdays at 09:00"
+    val sharedTitle = "Release follow-up"
+    private val feedbackTitle = "Customer feedback"
+    @Volatile var releasePurpose = "Check launch copy, assets, and timing by channel."
+    val ruleTitle = "Weekdays at 09:00"
 
     init {
         chats.interceptCommand(::respond)
@@ -116,10 +111,11 @@ internal class WorkflowApiFixture(
                     if (disconnectInstructionSave)
                         return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
                     if (instructionSaveConflict)
-                        return jsonResponse(
-                                """{"error":{"code":"CONFLICT","message":"Workflow changed during update; retry the request"}}""",
-                            )
-                            .setResponseCode(409)
+                        return errorResponse(
+                            "CONFLICT",
+                            "Workflow changed during update; retry the request",
+                            409,
+                        )
                     val body = request.jsonBody()
                     body["displayName"]?.jsonPrimitive?.content?.let { releaseTitle = it }
                     body["description"]?.jsonPrimitive?.content?.let { releasePurpose = it }
@@ -150,7 +146,7 @@ internal class WorkflowApiFixture(
                 jsonResponse(
                     detail(
                         shared(),
-                        if (chinese) "整理发布发现。" else "Collect launch findings.",
+                        "Collect launch findings.",
                         sharedAutomation?.let { "[${it.response()}]" } ?: "[]",
                     ),
                 )
@@ -187,10 +183,7 @@ internal class WorkflowApiFixture(
             }
             "/api/workflow-automations/rejected-cron" -> {
                 if (request.method != "PATCH") return null
-                jsonResponse(
-                        """{"error":{"code":"BAD_REQUEST","message":"Invalid cron expression"}}""",
-                    )
-                    .setResponseCode(400)
+                errorResponse("BAD_REQUEST", "Invalid cron expression", 400)
             }
             "/api/workflow-automations/first" -> {
                 if (request.method != "DELETE") return null
@@ -199,8 +192,7 @@ internal class WorkflowApiFixture(
             }
             "/api/workflow-automations/second" -> {
                 if (request.method != "DELETE") return null
-                jsonResponse("""{"error":{"code":"CONFLICT","message":"Rule changed"}}""")
-                    .setResponseCode(409)
+                errorResponse("CONFLICT", "Rule changed", 409)
             }
             "/api/workflow-automations/shared-weekday" -> {
                 val body = request.jsonBody()
@@ -240,10 +232,11 @@ internal class WorkflowApiFixture(
                     githubEnabled.set(true)
                     jsonResponse(github())
                 } else {
-                    jsonResponse(
-                            """{"error":{"code":"BAD_REQUEST","message":"Install GitHub before creating GitHub webhook automations"}}""",
-                        )
-                        .setResponseCode(400)
+                    errorResponse(
+                        "BAD_REQUEST",
+                        "Install GitHub before creating GitHub webhook automations",
+                        400,
+                    )
                 }
             }
             "/api/onboarding/status" ->
@@ -283,7 +276,7 @@ internal class WorkflowApiFixture(
             WORKFLOW_SHARED,
             "release-follow-up",
             sharedTitle,
-            if (chinese) "整理发布表现和回访待办。" else "Review launch performance and follow-up tasks.",
+            "Review launch performance and follow-up tasks.",
             visibility = "public",
             manage = false,
             owner = "user-b",
@@ -294,8 +287,7 @@ internal class WorkflowApiFixture(
             WORKFLOW_FEEDBACK,
             "customer-feedback",
             feedbackTitle,
-            if (chinese) "归类当天的客户反馈，整理跟进项。"
-            else "Summarize today's feedback and track action items.",
+            "Summarize today's feedback and track action items.",
         )
 
     private fun official() =

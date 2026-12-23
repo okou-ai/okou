@@ -3,9 +3,9 @@ package ai.okou.android.chat
 import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.displayedBounds
 import ai.okou.android.withTestFontScale
-import ai.okou.android.withTouchModeDisabled
+import ai.okou.android.withTouchMode
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -34,7 +34,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
     private val queuePosition = LazyListState()
     private val queueWindowSize = mutableStateOf(IntSize(400, 800))
@@ -57,7 +57,7 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
         queueItem(2).assertHasNoClickAction()
         val (single, supporting, wrapped) =
             (0..2).map { index ->
-                val bounds = queueItem(index).assertIsDisplayed().getUnclippedBoundsInRoot()
+                val bounds = queueItem(index).displayedBounds()
                 bounds.bottom - bounds.top
             }
         assertTrue(single < supporting)
@@ -101,7 +101,7 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
             back.assertHeightIsEqualTo(48.dp)
             queue().performScrollToIndex(16)
             queueItem(16).assertIsDisplayed()
-            text("Queue (40)").assertIsDisplayed()
+            assertDisplayed("Queue (40)")
             back.assertIsDisplayed()
         }
 
@@ -109,7 +109,7 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
     fun restoredPanelUsesTheLoadedQueueToChooseItsHeight() {
         val pendingEntries = mutableStateOf<List<ConversationMessage>>(emptyList())
         showQueue(pendingEntries)
-        text("No queued items").assertIsDisplayed()
+        assertDisplayed("No queued items")
 
         compose.runOnIdle {
             queuePosition.requestScrollToItem(16, scrollOffset = 13)
@@ -120,13 +120,13 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
         val openedTop = text("Queue (40)").getUnclippedBoundsInRoot().top
 
         compose.runOnIdle { pendingEntries.value = emptyList() }
-        text("No queued items").assertIsDisplayed()
+        assertDisplayed("No queued items")
         assertEquals(openedTop, text("Queue (0)").getUnclippedBoundsInRoot().top)
     }
 
     @Test
     fun movesFocusToTheNextSurvivingRowOutsideTheViewportAfterABatchRemoval() =
-        withTouchModeDisabled {
+        withTouchMode(false) {
             val entries = mutableStateOf(queueEntries(40))
             showQueue(entries)
             queueItem(2).performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
@@ -141,44 +141,45 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun movesFocusToThePreviousRowAndThenTheTitleWhenTheQueueEmpties() = withTouchModeDisabled {
-        val entries = mutableStateOf(queueEntries(2))
-        showQueue(entries)
-        queueItem(1).performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        compose.runOnIdle { entries.value = entries.value.take(1) }
-        queueItem(0).assertIsFocused()
+    fun movesFocusToThePreviousRowAndThenTheTitleWhenTheQueueEmpties() =
+        withTouchMode(false) {
+            val entries = mutableStateOf(queueEntries(2))
+            showQueue(entries)
+            queueItem(1).performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            compose.runOnIdle { entries.value = entries.value.take(1) }
+            queueItem(0).assertIsFocused()
 
-        compose.runOnIdle { entries.value = emptyList() }
-        text("Queue (0)").assertIsDisplayed().assertIsFocused()
-        text("No queued items").assertIsDisplayed()
-    }
+            compose.runOnIdle { entries.value = emptyList() }
+            text("Queue (0)").assertIsDisplayed().assertIsFocused()
+            assertDisplayed("No queued items")
+        }
 
     @Test
-    fun skipFeedbackKeepsKeyboardFocusOnTheQueueRow() = withTouchModeDisabled {
-        val feedback = SnackbarHostState()
-        showQueue(mutableStateOf(queueEntries(3)), feedback)
-        val row = queueItem(1)
-        row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        val message = compose.activity.getString(R.string.conversation_skip_failed)
-        compose.runOnIdle {
-            compose.activity.lifecycleScope.launch {
-                feedback.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+    fun skipFeedbackKeepsKeyboardFocusOnTheQueueRow() =
+        withTouchMode(false) {
+            val feedback = SnackbarHostState()
+            showQueue(mutableStateOf(queueEntries(3)), feedback)
+            val row = queueItem(1)
+            row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val message = compose.activity.getString(R.string.conversation_skip_failed)
+            compose.runOnIdle {
+                compose.activity.lifecycleScope.launch {
+                    feedback.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+                }
             }
+            text(message).assertIsDisplayed()
+            row.assertIsFocused()
+            queue().performScrollToIndex(2)
+            val lastRowBounds = queueItem(2).displayedBounds()
+            val noticeBounds = tag("queue_control_feedback").displayedBounds()
+            assertTrue(
+                "Notice $noticeBounds covers the last queue row $lastRowBounds",
+                lastRowBounds.bottom <= noticeBounds.top,
+            )
+            compose.runOnIdle { checkNotNull(feedback.currentSnackbarData).dismiss() }
+            text(message).assertDoesNotExist()
+            row.assertIsFocused()
         }
-        text(message).assertIsDisplayed()
-        row.assertIsFocused()
-        queue().performScrollToIndex(2)
-        val lastRowBounds = queueItem(2).assertIsDisplayed().getUnclippedBoundsInRoot()
-        val noticeBounds =
-            tag("queue_control_feedback").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertTrue(
-            "Notice $noticeBounds covers the last queue row $lastRowBounds",
-            lastRowBounds.bottom <= noticeBounds.top,
-        )
-        compose.runOnIdle { checkNotNull(feedback.currentSnackbarData).dismiss() }
-        text(message).assertDoesNotExist()
-        row.assertIsFocused()
-    }
 
     private fun showQueue(
         entries: State<List<ConversationMessage>>,

@@ -8,7 +8,6 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.OkouTypography
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.assertColorClose
 import ai.okou.android.bounds
@@ -78,7 +77,7 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
     private val suggestionId = "a1111111-1111-4111-8111-111111111111"
@@ -686,7 +685,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val columnBounds = tag("end_column").bounds()
         val action = tag("narrow_end_action")
         val actionBounds = action.bounds()
-        val contentBounds = tag("narrow_content", useUnmergedTree = true).bounds()
+        val contentBounds = unmergedTag("narrow_content").bounds()
         action.assertHeightIsEqualTo(48.dp)
         assertEquals(48.dp, actionBounds.width)
         assertEquals(columnBounds.right + 8.dp, actionBounds.right)

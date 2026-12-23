@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
+import ai.okou.android.recordingWebOpener
 import ai.okou.android.state.SavedStatePolicy
 import ai.okou.android.web.AuthenticatedWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
@@ -13,7 +14,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Parcelable
 import android.text.TextPaint
-import androidx.activity.ComponentActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
@@ -32,10 +32,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -55,29 +52,16 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    application = ArtifactsTestApplication::class,
-    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
-)
-internal class ArtifactPdfViewerTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+@Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
     @get:Rule val temporary = TemporaryFolder()
 
     private fun pdfHandle(name: String, content: String = "%PDF-1.7", pages: Int = 2) =
@@ -138,7 +122,6 @@ internal class ArtifactPdfViewerTest {
                             source(),
                             description,
                             Modifier.fillMaxSize(),
-                            active = true,
                             onLockPagingChanged = onLockPaging,
                             chrome = chrome(),
                         )
@@ -181,17 +164,17 @@ internal class ArtifactPdfViewerTest {
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
 
     private fun clickText(text: String) {
-        val _ = compose.onNodeWithText(text).performClick()
+        val _ = text(text).performClick()
     }
 
     private fun assertNoText(vararg texts: String) = texts.forEach {
-        compose.onNodeWithText(it).assertDoesNotExist()
+        text(it).assertDoesNotExist()
     }
 
-    private fun assertNoTag(tag: String) = compose.onNodeWithTag(tag).assertDoesNotExist()
+    private fun assertNoTag(tag: String) = tag(tag).assertDoesNotExist()
 
     private fun submitPassword(password: String, clear: Boolean = false) {
-        val input = compose.onNodeWithTag("artifact_pdf_password_input")
+        val input = tag("artifact_pdf_password_input")
         if (clear) input.performTextClearance()
         input.performTextInput(password)
         clickText("Unlock")
@@ -212,6 +195,16 @@ internal class ArtifactPdfViewerTest {
         ) {
             "Expected LinkClickListener attached by PdfViewer"
         }
+
+    private fun confirmLink(
+        listener: PdfView.LinkClickListener,
+        uri: String,
+        prompt: String = "Open link?",
+    ) {
+        clickExternalLink(listener, uri)
+        waitForText(prompt)
+        clickText("Open")
+    }
 
     private fun clickExternalLink(listener: PdfView.LinkClickListener, uri: String) =
         assertTrue(compose.runOnIdle { listener.onLinkClicked(ExternalLink(Uri.parse(uri))) })
@@ -261,7 +254,7 @@ internal class ArtifactPdfViewerTest {
         waitForText("Password required")
         clickText("Cancel")
         waitForText("This PDF is password-protected")
-        compose.onNodeWithTag("artifact_pdf_unlock_button").performClick()
+        tag("artifact_pdf_unlock_button").performClick()
         waitForText("Password required")
         submitPassword("secret")
         waitForSurface()
@@ -319,22 +312,17 @@ internal class ArtifactPdfViewerTest {
 
         clickExternalLink(listener, "https://example.com/guide")
         waitForText("Open link?")
-        compose.onNodeWithText("https://example.com/guide").assertIsDisplayed()
+        text("https://example.com/guide").assertIsDisplayed()
         clickText("Cancel")
         compose.waitForIdle()
         assertTrue(launched.isEmpty())
 
-        clickExternalLink(listener, "https://example.com/guide")
-        waitForText("Open link?")
-        clickText("Open")
+        confirmLink(listener, "https://example.com/guide")
         compose.waitForIdle()
-        assertEquals(1, launched.size)
         assertTrue(launched.single() is PdfExternalLink.Web)
 
         launchSucceeds = false
-        clickExternalLink(listener, "mailto:support@example.com")
-        waitForText("support@example.com")
-        clickText("Open")
+        confirmLink(listener, "mailto:support@example.com", "support@example.com")
         waitForText("Couldn’t open an email app.")
 
         clickExternalLink(listener, "javascript:alert(1)")
@@ -345,11 +333,7 @@ internal class ArtifactPdfViewerTest {
     @Test
     fun confirmedFirstPartyLinkRoutesThroughAuthenticatedWebOpenerAndThirdPartyUsesCustomTabs() {
         val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
-        val opener =
-            AuthenticatedWebOpener(
-                canOpen = { it.host == "app.okou.ai" },
-                open = { target, title -> openedInApp += target to title },
-            )
+        val opener = recordingWebOpener(openedInApp)
         openReadyPdf(
             "routing.pdf",
             authenticatedWebOpener = opener,
@@ -358,16 +342,12 @@ internal class ArtifactPdfViewerTest {
         val listener = requireLinkListener()
         val activity = shadowOf(compose.activity)
 
-        clickExternalLink(listener, "https://app.okou.ai/settings/billing")
-        waitForText("Open link?")
-        clickText("Open")
+        confirmLink(listener, "https://app.okou.ai/settings/billing")
         compose.waitForIdle()
         assertEquals(listOf("https://app.okou.ai/settings/billing".toHttpUrl() to ""), openedInApp)
         assertNull(activity.nextStartedActivity)
 
-        clickExternalLink(listener, "https://example.com/guide")
-        waitForText("Open link?")
-        clickText("Open")
+        confirmLink(listener, "https://example.com/guide")
         compose.waitForIdle()
         val intent = checkNotNull(activity.nextStartedActivity)
         assertEquals(Intent.ACTION_VIEW, intent.action)
@@ -412,7 +392,7 @@ internal class ArtifactPdfViewerTest {
 
         compose.runOnIdle { interactive.value = false }
         compose.waitForIdle()
-        compose.onNodeWithTag("artifact_pdf_surface").assertIsDisplayed()
+        tag("artifact_pdf_surface").assertIsDisplayed()
         assertFalse(handle.closed.get())
 
         compose.runOnIdle { visible.value = false }
@@ -460,17 +440,17 @@ internal class ArtifactPdfViewerTest {
         wrongGate = CompletableDeferred()
         submitPassword("wrong-pass")
         compose.waitForIdle()
-        compose.onNodeWithText("Password required").assertIsDisplayed()
+        text("Password required").assertIsDisplayed()
         assertNoTag("artifact_pdf_loading_skeleton")
-        compose.onNodeWithText("Unlock").assertIsNotEnabled()
+        text("Unlock").assertIsNotEnabled()
 
         wrongGate.completeExceptionally(PdfPasswordException("Wrong"))
         waitForText("Incorrect password. Try again.")
 
-        compose.onNodeWithTag("artifact_pdf_password_input").performTextInput("slow-pass")
+        tag("artifact_pdf_password_input").performTextInput("slow-pass")
         compose.waitForIdle()
         assertNoText("Incorrect password. Try again.")
-        compose.onNodeWithText("Unlock").assertIsEnabled()
+        text("Unlock").assertIsEnabled()
 
         try {
             clickText("Unlock")
@@ -483,7 +463,7 @@ internal class ArtifactPdfViewerTest {
             compose.waitForIdle()
             assertTrue("Expected late PdfDocument closed on dismiss", lateHandle.closed.get())
             assertNoTag("artifact_pdf_surface")
-            compose.onNodeWithText("This PDF is password-protected").assertIsDisplayed()
+            text("This PDF is password-protected").assertIsDisplayed()
         } finally {
             cancelGate.cancel()
         }
@@ -684,9 +664,7 @@ internal class ArtifactPdfViewerTest {
         assertLastError(1, "Couldn’t open this link.")
         assertNoText("Open link?")
 
-        clickExternalLink(listener, "mailto:support@example.com")
-        waitForText("support@example.com")
-        clickText("Open")
+        confirmLink(listener, "mailto:support@example.com", "support@example.com")
         compose.waitForIdle()
         assertLastError(2, "Couldn’t open an email app.")
     }
@@ -718,7 +696,7 @@ internal class ArtifactPdfViewerTest {
         waitForText("Password required")
         clickText("Cancel")
         waitForText("This PDF is password-protected")
-        val card = compose.onNodeWithText("This PDF is password-protected")
+        val card = text("This PDF is password-protected")
         card
             .assertIsDisplayed()
             .assert(

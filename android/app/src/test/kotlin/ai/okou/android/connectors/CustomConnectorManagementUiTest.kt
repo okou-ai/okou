@@ -5,21 +5,20 @@ import ai.okou.android.BuildConfig
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureCustomConnector
 import ai.okou.android.FixtureCustomField
-import ai.okou.android.FixtureCustomHeaderInjection
+import ai.okou.android.FixtureCustomInjection
 import ai.okou.android.FixtureCustomOAuthConfig
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
 import ai.okou.android.assertDisplayed
 import ai.okou.android.assertMissing
 import ai.okou.android.bounds
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.focus
+import ai.okou.android.inTag
 import ai.okou.android.press
+import ai.okou.android.stateDesc
 import ai.okou.android.withKeyboardInput
 import android.view.WindowManager
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -66,8 +65,10 @@ private const val EDITOR_ADVANCED_ID = "91111111-1111-4111-8111-111111111111"
 private const val EDITOR_OTHER_ID = "91111111-1111-4111-8111-111111111112"
 private const val EDITOR_OAUTH_ACCOUNT_ID = "92222222-2222-4222-8222-222222222221"
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
 internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
+    private fun chooseField(field: String, value: String) =
+        compose.selectPopupOption("custom-connector-$field", value, scroll = true)
 
     @Test
     fun ownersSeeEditShareDeleteEditorsSeeEditOnlyAndViewersSeeNoMoreMenu() =
@@ -104,7 +105,8 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 compose.waitText("Workspace · Can view")
                 openMoreMenu()
                 compose.popupItem("Share").performClick()
-                val onSheet = hasAnyAncestor(hasTestTag("connector-share-sheet"))
+
+                val onSheet = inTag("connector-share-sheet")
                 val revokeNotice =
                     "Other members will lose access. Their workflows may stop working."
                 compose.waitText("Share Billing API")
@@ -181,7 +183,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 // Deleted connector also disappears from All search.
                 clickTag("search_type_All")
                 tag("chat_search_query").performTextReplacement("Billing")
-                assertMissing(text("Billing API"))
+                assertMissing("Billing API")
             }
         }
 
@@ -231,7 +233,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             compose.selectPopupOption("connector_filter", "Custom")
             tag("connector_filter")
                 .assert(
-                    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Custom"),
+                    stateDesc("Custom"),
                 )
             assertDisplayed(tag(httpTag), tag(mcpTag))
             assertMissing(text("Google Calendar"), tag(feishuTag))
@@ -269,23 +271,22 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
         compose.withConnectorHub(configure = ::seedCustomFixture) { fixture, _ ->
             openCustomRow(UI_CUSTOM_HTTP_ID)
             compose.waitText("HTTP · billing.internal/v1")
-            text("Workspace · Can view").assertIsDisplayed()
-            assertMissing(text("Permissions"))
+            assertDisplayed("Workspace · Can view")
+            assertMissing("Permissions")
             clickTag("connector-account-$UI_CUSTOM_HTTP_ACCOUNT")
-            val onSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
+            val onSheet = inTag("connector-sheet")
             val reconnect = hasText("Reconnect") and onSheet
             // The overview can show a healthy account before the account list enables changes.
             waitAny(reconnect and isEnabled())
             node(reconnect).assertIsDisplayed().assertIsEnabled().performClick()
             compose.waitText("Reconnect · Billing API")
-            text("Configured", substring = true).assertIsDisplayed()
+            partialText("Configured").assertIsDisplayed()
             clickTag("connector-basic-auth-toggle-api_key")
             editorField("connector-basic-auth-username-api_key").performTextReplacement("ops")
             editorField("connector-basic-auth-password-api_key").performTextReplacement("pw123")
             authorizationAction("Reconnect").assertIsEnabled().performClick()
             // Reconnect succeeds and returns to the account sheet.
             waitAny(hasText("Rename") and onSheet)
-            assertEquals(1, fixture.customValuesWrites.size)
             val (_, payload) = fixture.customValuesWrites.single()
             assertEquals(
                 "reconnect",
@@ -302,11 +303,11 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
         ) { _, _ ->
             tag("chat_search_query").performTextReplacement("mcp.internal")
             compose.waitText("Docs MCP")
-            text("MCP · mcp.internal/sse").assertIsDisplayed()
+            assertDisplayed("MCP · mcp.internal/sse")
             text("Docs MCP").performScrollTo().performClick()
             compose.waitTag("connector-detail")
-            text("Only me").assertIsDisplayed()
-            assertMissing(text("Permissions"))
+            assertDisplayed("Only me")
+            assertMissing("Permissions")
         }
 
     @Test
@@ -331,11 +332,11 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             compose.waitText("No custom connectors yet")
             tag("connector-new-custom").assertIsDisplayed().assertIsEnabled().performClick()
             compose.waitTag("custom-connector-editor")
-            text("New custom connector").assertIsDisplayed()
+            assertDisplayed("New custom connector")
             // First icon pick fails validation; second succeeds and renders remove button.
             clickTag("custom-connector-icon-pick")
             compose.waitTag("custom-connector-icon-error")
-            text("Use a PNG, JPEG, or WebP image.").assertIsDisplayed()
+            assertDisplayed("Use a PNG, JPEG, or WebP image.")
             clickTag("custom-connector-icon-pick")
             compose.waitTag("custom-connector-icon-remove")
             assertMissing(tag("custom-connector-icon-error"))
@@ -343,17 +344,9 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             // param.
             replaceEditorField("custom-connector-name", "Billing API")
             replaceEditorField("custom-connector-prefixes", "http://insecure.example.com/v1")
-            compose.selectPopupOption(
-                "custom-connector-auth-mode",
-                "API authentication",
-                scroll = true,
-            )
+            chooseField("auth-mode", "API authentication")
             clickTag("custom-connector-injection-add", scroll = true)
-            compose.selectPopupOption(
-                "custom-connector-injection-target-1",
-                "Query parameter",
-                scroll = true,
-            )
+            chooseField("injection-target-1", "Query parameter")
             replaceEditorField("custom-connector-injection-name-1", "env")
             replaceEditorField("custom-connector-injection-value-1", "prod")
             val createButton = editorButton("Create")
@@ -367,7 +360,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             createButton.assertIsEnabled().performClick()
             // Lands on the new custom connector's detail screen and appears in Custom list on Back.
             compose.waitTag("connector-detail")
-            assertDisplayed(text("Billing API"), text("HTTP · billing.example.com/v1"))
+            assertDisplayed("Billing API", "HTTP · billing.example.com/v1")
             assertEquals(2, fixture.customCreateWrites.size)
             val createdPayload = fixture.customCreateWrites.last()
             assertEquals(
@@ -391,21 +384,17 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             openNewCustomEditor()
             // Switch type to MCP -> Automatic authentication defaults automatically.
             compose.selectPopupOption("custom-connector-kind", "MCP · Streamable HTTP")
-            text("Automatic").assertIsDisplayed()
+            assertDisplayed("Automatic")
             replaceEditorField("custom-connector-name", "Docs MCP")
             replaceEditorField("custom-connector-mcp-endpoint", "https://mcp.example.com/mcp")
             editorButton("Create").assertIsEnabled().performClick()
             compose.waitTag("connector-detail")
-            text("MCP · mcp.example.com/mcp").assertIsDisplayed()
+            assertDisplayed("MCP · mcp.example.com/mcp")
             // Edit via More -> Edit and switch to Custom OAuth app.
             compose.selectPopupOption("connector-more-actions", "Edit")
             compose.waitTag("custom-connector-editor")
             assertMissing(tag("custom-connector-kind"))
-            compose.selectPopupOption(
-                "custom-connector-auth-mode",
-                "Custom OAuth app",
-                scroll = true,
-            )
+            chooseField("auth-mode", "Custom OAuth app")
             replaceEditorField(
                 "custom-connector-oauth-auth-url",
                 "https://auth.example.com/authorize",
@@ -463,12 +452,15 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                         accessOwner = false,
                         fields =
                             listOf(
-                                FixtureCustomField("api_key", "API Key", kind = "secret"),
+                                FixtureCustomField("api_key", "API Key"),
                                 FixtureCustomField("tenant", "Tenant", kind = "variable"),
                             ),
                         headerInjections =
                             listOf(
-                                FixtureCustomHeaderInjection("X-Api-Key", "{{secrets.api_key}}"),
+                                FixtureCustomInjection(
+                                    "X-Api-Key",
+                                    "{{secrets.api_key}}",
+                                ),
                             ),
                     ),
                 )
@@ -507,11 +499,8 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             openNewCustomEditor()
             val createButton = editorButton("Create")
             createButton.assertIsDisplayed().assertIsNotEnabled()
-            compose.selectPopupOption(
-                "custom-connector-kind",
-                "MCP · Streamable HTTP",
-                scroll = true,
-            )
+
+            chooseField("kind", "MCP · Streamable HTTP")
             replaceEditorField("custom-connector-name", "Compact MCP")
             replaceEditorField("custom-connector-mcp-endpoint", "https://compact.example.com/mcp")
             createButton.assertIsEnabled()
@@ -535,27 +524,15 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             openNewCustomEditor()
             assertFalse(hasFlagSecure())
             // Confidential OAuth sets FLAG_SECURE on the activity window.
-            compose.selectPopupOption(
-                "custom-connector-auth-mode",
-                "Custom OAuth app",
-                scroll = true,
-            )
+            chooseField("auth-mode", "Custom OAuth app")
             compose.waitTag("custom-connector-oauth-client-secret")
             assertTrue(hasFlagSecure())
             // Switching to public client clears FLAG_SECURE.
-            compose.selectPopupOption(
-                "custom-connector-oauth-client-auth",
-                "None (public client)",
-                scroll = true,
-            )
+            chooseField("oauth-client-auth", "None (public client)")
             compose.waitGoneTag("custom-connector-oauth-client-secret")
             assertFalse(hasFlagSecure())
             // Restoring confidential client auth re-enables FLAG_SECURE; exiting clears it.
-            compose.selectPopupOption(
-                "custom-connector-oauth-client-auth",
-                "Client secret in request body",
-                scroll = true,
-            )
+            chooseField("oauth-client-auth", "Client secret in request body")
             compose.waitTag("custom-connector-oauth-client-secret")
             assertTrue(hasFlagSecure())
             editorButton("Cancel").performClick()
@@ -594,11 +571,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             // Removing {{secret}} surfaces inline error immediately and disables Create.
             replaceEditorField("custom-connector-name", "Manual API")
             replaceEditorField("custom-connector-prefixes", "https://manual.example.com/v1")
-            compose.selectPopupOption(
-                "custom-connector-auth-mode",
-                "API authentication",
-                scroll = true,
-            )
+            chooseField("auth-mode", "API authentication")
             replaceEditorField("custom-connector-injection-value-0", "Bearer static-only")
             compose.waitTag("custom-connector-injection-secret-error")
             text("Include {{secret}} in at least one header or query parameter.")
@@ -707,9 +680,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
 
     private fun authorizationAction(label: String) =
         node(
-            hasText(label) and
-                hasClickAction() and
-                hasAnyAncestor(hasTestTag("connector-authorization-actions")),
+            hasText(label) and hasClickAction() and inTag("connector-authorization-actions"),
         )
 
     private fun openMoreMenu() {
@@ -751,9 +722,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
 
     private fun editorButton(label: String) =
         node(
-            hasText(label) and
-                hasClickAction() and
-                hasAnyAncestor(hasTestTag("custom-connector-editor")),
+            hasText(label) and hasClickAction() and inTag("custom-connector-editor"),
         )
 
     private fun openCustomDeleteDialog(
@@ -781,17 +750,15 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
         fields: List<FixtureCustomField> =
             if (authMode == "manual") listOf(FixtureCustomField("api_key", "API Key"))
             else emptyList(),
-        headerInjections: List<FixtureCustomHeaderInjection> = emptyList(),
+        headerInjections: List<FixtureCustomInjection> = emptyList(),
         oauthConfig: FixtureCustomOAuthConfig? = null,
     ) =
         FixtureCustomConnector(
             id = id,
             slug = slug,
             displayName = displayName,
-            kind = "http",
             prefixTemplates = listOf(prefix),
             authMode = authMode,
-            providerAdapter = if (authMode == "oauth") "standard" else null,
             accessMode = accessMode,
             accessOwner = accessOwner,
             fields = fields,
@@ -814,8 +781,6 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             endpoint = endpoint,
             prefixTemplates = emptyList(),
             authMode = authMode,
-            accessMode = "private",
-            accessOwner = true,
             fields = emptyList(),
         )
 
@@ -857,7 +822,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 accessOwner = false,
                 headerInjections =
                     listOf(
-                        FixtureCustomHeaderInjection(
+                        FixtureCustomInjection(
                             name = "Authorization",
                             valueTemplate = "Basic {{secrets.api_key}}",
                         ),

@@ -18,13 +18,12 @@ private const val CAL_WRITE = "创建和更新日程"
 private const val CONNECT_PROMPT = "Connect an account to edit these permissions."
 private const val PERMS_LIST = "connector-permissions-list"
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
 internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
     private fun click(vararg labels: String) = labels.forEach { text(it).performClick() }
 
     private fun awaitClick(label: String) {
-        compose.waitText(label)
-        text(label).performClick()
+        compose.awaitNode(hasText(label)).performClick()
     }
 
     private fun assertOtherUntouched(model: ConnectorModel) = compose.runOnIdle {
@@ -92,8 +91,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                 }
             }
             text("Permissions").performScrollTo().performClick()
-            compose.waitText("Apply")
-            text("Apply").assertIsNotEnabled()
+            compose.awaitNode(hasText("Apply")).assertIsNotEnabled()
             compose.onNode(hasText(CAL_READ) and hasText("Ask every time")).assertIsDisplayed()
             assertTrue(fixture.firewallWrites.isEmpty())
         }
@@ -161,8 +159,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             desc("Change policies for Calendar").performClick()
             click("Allow for 1 hour")
             restoration.emulateSavedInstanceStateRestore()
-            compose.waitText("Apply")
-            text("Apply").assertIsEnabled()
+            compose.awaitNode(hasText("Apply")).assertIsEnabled()
             assertTrue(fixture.firewallWrites.isEmpty())
         }
     }
@@ -173,7 +170,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             compose.waitText(CONNECT_PROMPT)
             assertDisplayed("读取邮件", "Other endpoints")
             assertTrue(
-                compose.onAllNodesWithText("Ask every time").fetchSemanticsNodes().isNotEmpty(),
+                hasAny(hasText("Ask every time")),
             )
             assertMissing("Apply", "Cancel")
             assertMissing("Reset")
@@ -198,8 +195,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
     @Test
     fun deniedAccountReadsShowPermissionFailureInsteadOfConnectPrompt() =
         withEditor(categorized = false, configure = { it.denyAccountReads = true }) { _, _ ->
-            compose.waitText("Couldn’t load permissions.")
-            text("Couldn’t load permissions.").assert(politeLiveRegion)
+            compose.awaitNode(hasText("Couldn’t load permissions.")).assert(politeLiveRegion)
             assertMissing(CONNECT_PROMPT, "Apply")
             assertDisplayed(CAL_READ)
             assertMissing("Reset")
@@ -235,7 +231,6 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
     @Test
     fun timedGrantDisplaysRemainingDurationAndApplyingAndResettingUpdatesScreen() =
         withEditor(
-            categorized = true,
             configure = {
                 it.setFirewallGrant(
                     CONNECTOR_CALENDAR,
@@ -258,10 +253,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             text("Reset").assertIsEnabled().performClick()
             applyAndAwaitSave(fixture, model, 2, "replace")
             assertTrue(
-                compose
-                    .onAllNodes(hasText("Allowed · ", substring = true))
-                    .fetchSemanticsNodes()
-                    .isEmpty(),
+                !hasAny(hasText("Allowed · ", substring = true)),
             )
         }
 
@@ -289,8 +281,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                     model.uiState.value.permissionSave == ConnectorPermissionSave.Failed
                 }
                 repeat(5) {
-                    advanceFrame()
-                    compose.waitForIdle()
+                    nextFrameAndSettle()
                 }
                 assertEquals(initialApply, apply.bounds())
                 assertEquals(initialCancel, cancel.bounds())
@@ -323,8 +314,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             fixture.failPermissionReads = true
             compose.runOnIdle { model.resume() }
             val message = "Couldn’t refresh. Showing the last loaded connectors."
-            compose.waitText(message)
-            val feedback = text(message).assertIsDisplayed().bounds()
+            val feedback = compose.awaitNode(hasText(message)).displayedBounds()
             assertTrue(viewport.bottom - feedback.bottom in 7.dp..23.dp)
             assertEquals(viewport, list.bounds())
         }
@@ -375,8 +365,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                 }
             },
         ) { fixture, model ->
-            compose.waitText("Permissions")
-            text("Permissions").performScrollTo().performClick()
+            compose.awaitNode(hasText("Permissions")).performScrollTo().performClick()
             verify(fixture, model)
         }
     }

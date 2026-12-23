@@ -2,11 +2,11 @@ package ai.okou.android.chat
 
 import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.TestChatComposerService
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.completeOnExit
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.inTag
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
 import ai.okou.android.withKeyboardInput
@@ -20,7 +20,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -46,14 +45,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
 internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
     private val threadId = "11111111-1111-4111-8111-111111111111"
     private val otherThreadId = "44444444-4444-4444-8444-444444444444"
     private val deviceId = "22222222-2222-4222-8222-222222222222"
     private val actionId = "33333333-3333-4333-8333-333333333333"
     private val openableCard = hasTestTag("remote_device_approval_card") and hasClickAction()
-    private val inSheet = hasAnyAncestor(hasTestTag("remote_device_batch_sheet"))
+    private val inSheet = inTag("remote_device_batch_sheet")
 
     @Test
     fun batchCardWaitsForLoadOpensThroughSharedOverlayHostAndDismissesOnChatSwitch() {
@@ -116,7 +115,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
                 actionContext = ConversationActionContext(threadId),
             )
         }
-        text("Action unavailable").assertIsDisplayed()
+        assertDisplayed("Action unavailable")
         openCard()
         sheetText("Build Mac").assertIsDisplayed()
         sheetText("1 hour").performClick()

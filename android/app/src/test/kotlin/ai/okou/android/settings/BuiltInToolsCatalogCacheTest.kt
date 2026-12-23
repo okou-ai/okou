@@ -3,13 +3,16 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
+import ai.okou.android.LatchGate
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.HttpRejection
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.completeOnExit
+import ai.okou.android.runChatApiTest
+import ai.okou.android.runStep
 import ai.okou.android.state.SettingsDestination as Dest
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
@@ -261,36 +264,34 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
     }
 
     @Test
-    fun proactiveSettingsPersistedCacheUsesInjectedWallClock() = runTest {
-        ChatListApiFixture().use { api ->
-            ProactiveSettingsApiFixture(api)
-            val cache = settingsCache(settingsFile("proactive.preferences_pb"))
-            val fixed = 1_700_000_000_456L
-            val m =
-                ProactiveSettingsModel(
-                    backgroundScope,
-                    api.service.proactivePreferences,
-                    api.identity,
-                    cache,
-                    authorized = { true },
-                    onSessionFailure = {},
-                    notice = {},
-                    nowMillis = { fixed },
-                    clock = TimeSource.Monotonic,
-                )
-            m.show()
-            val _ = m.morningBrief.state.first { it.confirmed != null }
-            assertEquals(
-                fixed,
-                cache
-                    .load(
-                        api.identity,
-                        ProactiveSetting.MorningBrief.cacheKey,
-                        ProactivePreference.serializer(),
-                    )
-                    ?.readAt,
+    fun proactiveSettingsPersistedCacheUsesInjectedWallClock() = runChatApiTest { api ->
+        ProactiveSettingsApiFixture(api)
+        val cache = settingsCache(settingsFile("proactive.preferences_pb"))
+        val fixed = 1_700_000_000_456L
+        val m =
+            ProactiveSettingsModel(
+                backgroundScope,
+                api.service.proactivePreferences,
+                api.identity,
+                cache,
+                authorized = { true },
+                onSessionFailure = {},
+                notice = {},
+                nowMillis = { fixed },
+                clock = TimeSource.Monotonic,
             )
-        }
+        m.show()
+        val _ = m.morningBrief.state.first { it.confirmed != null }
+        assertEquals(
+            fixed,
+            cache
+                .load(
+                    api.identity,
+                    ProactiveSetting.MorningBrief.cacheKey,
+                    ProactivePreference.serializer(),
+                )
+                ?.readAt,
+        )
     }
 
     @Test
@@ -312,7 +313,6 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
                 api.identity,
                 DefaultModelRecord(
                     DefaultModelPreference(null, null, emptyMap()),
-                    lastRefreshMillis = null,
                 ),
             )
             val dm = ws.defaultModel
@@ -334,8 +334,8 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
     }
 
     @Test
-    fun defaultModelCatalogEvictsOptionsOn401And403WhileKeepingCatalogOnWrite403() = runTest {
-        ChatListApiFixture().use { api ->
+    fun defaultModelCatalogEvictsOptionsOn401And403WhileKeepingCatalogOnWrite403() =
+        runChatApiTest { api ->
             DefaultModelApiFixture(api)
             var catalogError: Exception? = null
             var writeError: Exception? = null
@@ -413,11 +413,10 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
             }
             assertNull(m.ui.record)
         }
-    }
 
     @Test
-    fun immediateConversationCatalog401ClearsCatalogReadHandleForRecovery() = runTest {
-        ChatListApiFixture().use { api ->
+    fun immediateConversationCatalog401ClearsCatalogReadHandleForRecovery() =
+        runChatApiTest { api ->
             DefaultModelApiFixture(api)
             var catalogError: Exception? = null
             val auth = Auth()
@@ -448,7 +447,6 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
                 val _ = m.state.first { it.options != null }
             }
         }
-    }
 
     @Test
     fun settings401CancelsAllRetryingWritesAndOverviewReentryRetriesFailedModelCatalog() {
@@ -509,15 +507,15 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
             proactive.show()
             val initialMorning =
                 proactive.morningBrief.state.first { it.confirmed != null }.confirmed!!.enabled
-            val writeStarted = CountDownLatch(1)
-            val writeRelease = CountDownLatch(1)
+            val writeGate = LatchGate()
             proactiveFixture.beforeMorningWrite = {
-                writeStarted.countDown()
-                check(writeRelease.await(10, TimeUnit.SECONDS))
+                writeGate.hold(10)
             }
-            releaseLatches(writeRelease) {
+            releaseLatches(writeGate.release) {
                 proactive.morningBrief.choose(!initialMorning)
-                withContext(Dispatchers.IO) { assertTrue(writeStarted.await(10, TimeUnit.SECONDS)) }
+                withContext(Dispatchers.IO) {
+                    assertTrue(writeGate.started.await(10, TimeUnit.SECONDS))
+                }
                 runStep {
                     tools.toggle(webSearchTool, false)
                     dm.select("claude-test")
@@ -541,7 +539,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
                 assertTrue(ws.uiState.value.switching.isEmpty())
                 assertNull(email.state.value.desired)
                 assertNull(proactive.morningBrief.state.value.choice)
-                writeRelease.countDown()
+                writeGate.release.countDown()
                 runStep { advanceTimeBy(120_000L) }
                 assertEquals(1, toolSaves)
                 assertEquals(1, modelSaves)
@@ -620,8 +618,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
 
             val preference = WorkspaceSettingsRealtimeInvalidation(defaultImageModel = true)
             image = "ideogram/v4"
-            invalidations.emit(preference)
-            runCurrent()
+            runStep { invalidations.emit(preference) }
             assertEquals(image, tools.state.value.displayedImage)
             assertEquals(1, catalogReads)
             assertEquals(1, disabledReads)
@@ -636,12 +633,10 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
             assertEquals(3, planReads)
 
             tools.setForeground(false)
-            invalidations.emit(preference)
-            runCurrent()
+            runStep { invalidations.emit(preference) }
             tools.hidePage()
             tools.setForeground(true)
-            invalidations.emit(preference)
-            runCurrent()
+            runStep { invalidations.emit(preference) }
             assertEquals(3, imageReads)
         }
     }
@@ -674,14 +669,12 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
             val tools = checkNotNull(ws.builtInTools)
             runStep { tools.show() }
             val choice = "google/gemini-nano-banana-3"
-            try {
+            completeOnExit(release) {
                 invalidations.emit(WorkspaceSettingsRealtimeInvalidation(defaultImageModel = true))
                 runCurrent()
                 assertEquals(2, reads)
                 runStep { tools.chooseImage(choice) }
                 assertEquals(choice, tools.state.value.confirmedImage)
-            } finally {
-                release.complete(Unit)
             }
             runCurrent()
             assertEquals(3, reads)

@@ -1,5 +1,6 @@
 """Unit tests for android/scripts/r2-ci-cache.py."""
 
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import hashlib
 import http.client
@@ -26,6 +27,15 @@ ACCOUNT = "0123456789abcdef0123456789abcdef"
 BUCKET = "vm0-user-storages-dev"
 ACCESS_KEY = "test-access-key"
 SECRET_KEY = "test-secret-key"
+
+
+def read_response(sock, *, headers_only=False):
+    response = bytearray()
+    while chunk := sock.recv(4096):
+        response.extend(chunk)
+        if headers_only and b"\r\n\r\n" in response:
+            break
+    return bytes(response)
 
 
 class MockR2Server(ThreadingHTTPServer):
@@ -195,55 +205,55 @@ class R2CiCacheTest(unittest.TestCase):
             "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41",
         )
 
+    @contextmanager
+    def proxy(self, client, token):
+        proxy = MOD.GradleCacheProxyServer(("127.0.0.1", 0), client, token)
+        thread = threading.Thread(target=proxy.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        thread.start()
+        try:
+            yield proxy, proxy.server_address[1], thread
+        finally:
+            self.mock_r2.force_status = None
+            proxy.shutdown()
+            proxy.server_close()
+            thread.join(timeout=5)
+
+    def assert_request(self, conn, status, method, path, *, expected=None, no_length=False, **kwargs):
+        conn.request(method, path, **kwargs)
+        response = conn.getresponse()
+        body = response.read()
+        self.assertEqual(status, response.status, f"{method} {path}")
+        if expected is not None:
+            self.assertEqual(expected, body)
+        if no_length:
+            self.assertIsNone(response.getheader("Content-Length"))
+
     def test_gradle_proxy_roundtrip_immutability_chunked_100_continue_and_shutdown(self) -> None:
         token = "0" * 32
-        proxy = MOD.GradleCacheProxyServer(("127.0.0.1", 0), self.client, token)
-        t = threading.Thread(target=proxy.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
-        t.start()
-        port = proxy.server_address[1]
         key1 = "a" * 32
         key2 = "b" * 32
-        try:
-            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-            try:
+        with self.proxy(self.client, token) as (proxy, port, t):
+            with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                 # Wrong token rejected
-                conn.request("GET", f"/wrong/{key1}")
-                r = conn.getresponse()
-                r.read()
-                self.assertEqual(r.status, 404)
+                self.assert_request(conn, 404, "GET", f"/wrong/{key1}")
 
                 # Health check
-                conn.request("GET", f"/{token}/health")
-                r = conn.getresponse()
-                self.assertEqual(r.status, 200)
-                self.assertEqual(r.read(), b"ok")
+                self.assert_request(conn, 200, "GET", f"/{token}/health", expected=b"ok")
 
                 # Miss before PUT
-                conn.request("GET", f"/{token}/{key1}")
-                r = conn.getresponse()
-                r.read()
-                self.assertEqual(r.status, 404)
+                self.assert_request(conn, 404, "GET", f"/{token}/{key1}")
 
                 # PUT with Content-Length + transient R2 500 retry
                 self.mock_r2.fail_next_put = 1
                 payload = b"gradle-cache-entry-payload-1" * 100
-                conn.request("PUT", f"/{token}/{key1}", body=payload, headers={"Content-Length": str(len(payload))})
-                r = conn.getresponse()
-                r.read()
-                self.assertEqual(r.status, 200)
+                self.assert_request(conn, 200, "PUT", f"/{token}/{key1}", body=payload, headers={"Content-Length": str(len(payload))})
 
                 # Duplicate PUT returns 200 via R2 412 (immutable, original preserved)
-                conn.request("PUT", f"/{token}/{key1}", body=b"overwrite-attempt", headers={"Content-Length": "17"})
-                r = conn.getresponse()
-                r.read()
-                self.assertEqual(r.status, 200)
+                self.assert_request(conn, 200, "PUT", f"/{token}/{key1}", body=b"overwrite-attempt", headers={"Content-Length": "17"})
 
                 # GET hits original bytes (even after transient R2 503 retry)
                 self.mock_r2.fail_next_get = 1
-                conn.request("GET", f"/{token}/{key1}")
-                r = conn.getresponse()
-                self.assertEqual(r.status, 200)
-                self.assertEqual(r.read(), payload)
+                self.assert_request(conn, 200, "GET", f"/{token}/{key1}", expected=payload)
 
                 # Raw socket PUT with Expect: 100-continue AND Transfer-Encoding: chunked
                 with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
@@ -258,30 +268,15 @@ class R2CiCacheTest(unittest.TestCase):
                     interim = sock.recv(1024)
                     self.assertIn(b"100 Continue", interim)
                     sock.sendall(b"5\r\nhello\r\n6\r\n-world\r\n0\r\n\r\n")
-                    resp_raw = b""
-                    while True:
-                        part = sock.recv(4096)
-                        if not part:
-                            break
-                        resp_raw += part
+                    resp_raw = read_response(sock)
                     self.assertIn(b"200 OK", resp_raw)
 
-                conn.request("GET", f"/{token}/{key2}")
-                r = conn.getresponse()
-                self.assertEqual(r.status, 200)
-                self.assertEqual(r.read(), b"hello-world")
+                self.assert_request(conn, 200, "GET", f"/{token}/{key2}", expected=b"hello-world")
 
                 # Upstream 502 error degrades gracefully to 404/204 without tripping the breaker below threshold
                 self.mock_r2.force_status = 502
-                conn.request("GET", f"/{token}/{'c' * 32}")
-                r = conn.getresponse()
-                r.read()
-                self.assertEqual(r.status, 404)
-                conn.request("PUT", f"/{token}/{'c' * 32}", body=b"abc", headers={"Content-Length": "3"})
-                r = conn.getresponse()
-                r.read()
-                self.assertEqual(r.status, 204)
-                self.assertIsNone(r.getheader("Content-Length"))
+                self.assert_request(conn, 404, "GET", f"/{token}/{'c' * 32}")
+                self.assert_request(conn, 204, "PUT", f"/{token}/{'c' * 32}", body=b"abc", headers={"Content-Length": "3"}, no_length=True)
                 self.mock_r2.force_status = None
 
                 # Shutdown returns accurate stats
@@ -299,39 +294,23 @@ class R2CiCacheTest(unittest.TestCase):
                 self.assertEqual(stats["errors"], 2)
                 self.assertEqual(stats["bytes_read"], len(payload) + len(b"hello-world"))
                 self.assertEqual(stats["bytes_written"], len(payload) + len(b"hello-world"))
-            finally:
-                conn.close()
             t.join(timeout=5)
             self.assertFalse(t.is_alive())
-        finally:
-            proxy.shutdown()
-            proxy.server_close()
 
     def test_truncated_r2_get_retries_and_never_serves_partial_200(self) -> None:
         token = "1" * 32
-        proxy = MOD.GradleCacheProxyServer(("127.0.0.1", 0), self.client, token)
-        t = threading.Thread(target=proxy.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
-        t.start()
-        port = proxy.server_address[1]
         key = "e" * 32
         payload = b"complete-gradle-artifact-bytes-" * 50
         self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{key}"] = payload
-        try:
-            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-            try:
+        with self.proxy(self.client, token) as (proxy, port, _):
+            with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                 # Single mid-transfer truncation triggers retry and returns complete bytes
                 self.mock_r2.truncate_next_get = 1
-                conn.request("GET", f"/{token}/{key}")
-                r = conn.getresponse()
-                self.assertEqual(r.status, 200)
-                self.assertEqual(r.read(), payload)
+                self.assert_request(conn, 200, "GET", f"/{token}/{key}", expected=payload)
 
                 # Consecutive truncations degrade to 404 (never truncated 200 OK)
                 self.mock_r2.truncate_next_get = 2
-                conn.request("GET", f"/{token}/{key}")
-                r = conn.getresponse()
-                r.read()
-                self.assertEqual(r.status, 404)
+                self.assert_request(conn, 404, "GET", f"/{token}/{key}")
                 self.assertEqual(proxy.snapshot_stats()["errors"], 1)
 
                 # Truncated non-200 response with EOF must not poison the connection pool
@@ -339,23 +318,13 @@ class R2CiCacheTest(unittest.TestCase):
                 status, _, _ = self.client.get_object(f"{MOD.GRADLE_PREFIX}/{'0' * 32}", max_bytes=1024)
                 self.assertEqual(status, 404)
                 self.assertEqual(self.client._pool.qsize(), 0)
-            finally:
-                conn.close()
-        finally:
-            proxy.shutdown()
-            proxy.server_close()
-            t.join(timeout=5)
 
     def test_oversized_expect_100_and_chunked_puts_degrade_without_rst(self) -> None:
         token = "2" * 32
-        proxy = MOD.GradleCacheProxyServer(("127.0.0.1", 0), self.client, token)
-        t = threading.Thread(target=proxy.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
-        t.start()
-        port = proxy.server_address[1]
         key = "f" * 32
         orig_limit = MOD.MAX_GRADLE_ENTRY_BYTES
         orig_drain = MOD.MAX_DRAIN_BYTES
-        try:
+        with self.proxy(self.client, token) as (proxy, port, _):
             # Oversized Expect: 100-continue with Content-Length returns 204 without 100 Continue
             with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
                 oversized_len = orig_limit + 1024
@@ -367,12 +336,7 @@ class R2CiCacheTest(unittest.TestCase):
                         f"Content-Length: {oversized_len}\r\n\r\n"
                     ).encode("ascii")
                 )
-                resp = b""
-                while True:
-                    part = sock.recv(4096)
-                    if not part:
-                        break
-                    resp += part
+                resp = read_response(sock)
                 self.assertNotIn(b"100 Continue", resp)
                 self.assertIn(b"204 No Content", resp)
                 self.assertNotIn(b"Content-Length", resp)
@@ -392,22 +356,14 @@ class R2CiCacheTest(unittest.TestCase):
                 self.assertIn(b"404", resp)
 
             # Oversized Content-Length PUT without Expect: 100-continue drains cleanly & keeps connection alive
+            self.addCleanup(setattr, MOD, "MAX_GRADLE_ENTRY_BYTES", orig_limit)
+            self.addCleanup(setattr, MOD, "MAX_DRAIN_BYTES", orig_drain)
             MOD.MAX_GRADLE_ENTRY_BYTES = 16
             MOD.MAX_DRAIN_BYTES = 64
-            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-            try:
-                conn.request("PUT", f"/{token}/{key}", body=b"x" * 32, headers={"Content-Length": "32"})
-                r = conn.getresponse()
-                r.read()
-                self.assertEqual(r.status, 204)
-                self.assertIsNone(r.getheader("Content-Length"))
+            with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                self.assert_request(conn, 204, "PUT", f"/{token}/{key}", body=b"x" * 32, headers={"Content-Length": "32"}, no_length=True)
                 # Same keep-alive connection remains usable
-                conn.request("GET", f"/{token}/health")
-                r2 = conn.getresponse()
-                self.assertEqual(r2.status, 200)
-                self.assertEqual(r2.read(), b"ok")
-            finally:
-                conn.close()
+                self.assert_request(conn, 200, "GET", f"/{token}/health", expected=b"ok")
 
             # Content-Length exceeding MAX_DRAIN_BYTES closes cleanly and increments errors
             with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
@@ -418,12 +374,7 @@ class R2CiCacheTest(unittest.TestCase):
                         f"Content-Length: 128\r\n\r\n"
                     ).encode("ascii")
                 )
-                resp = b""
-                while True:
-                    part = sock.recv(4096)
-                    if not part:
-                        break
-                    resp += part
+                resp = read_response(sock)
                 self.assertIn(b"204 No Content", resp)
                 self.assertIn(b"Connection: close", resp)
 
@@ -440,12 +391,7 @@ class R2CiCacheTest(unittest.TestCase):
                 interim = sock.recv(1024)
                 self.assertIn(b"100 Continue", interim)
                 sock.sendall(b"a\r\n0123456789\r\na\r\nabcdefghij\r\n0\r\n\r\n")
-                resp1 = b""
-                while b"\r\n\r\n" not in resp1:
-                    part = sock.recv(4096)
-                    if not part:
-                        break
-                    resp1 += part
+                resp1 = read_response(sock, headers_only=True)
                 self.assertIn(b"204 No Content", resp1)
                 self.assertNotIn(b"Content-Length", resp1)
                 # Keep-alive connection remains usable
@@ -454,12 +400,7 @@ class R2CiCacheTest(unittest.TestCase):
                         "ascii"
                     )
                 )
-                resp2 = b""
-                while True:
-                    part = sock.recv(4096)
-                    if not part:
-                        break
-                    resp2 += part
+                resp2 = read_response(sock)
                 self.assertIn(b"200 OK", resp2)
                 self.assertTrue(resp2.endswith(b"ok"))
 
@@ -467,36 +408,16 @@ class R2CiCacheTest(unittest.TestCase):
             self.assertEqual(stats["skipped_oversized"], 3)
             self.assertEqual(stats["errors"], 1)
             self.assertEqual(stats["puts"], 0)
-        finally:
-            MOD.MAX_GRADLE_ENTRY_BYTES = orig_limit
-            MOD.MAX_DRAIN_BYTES = orig_drain
-            proxy.shutdown()
-            proxy.server_close()
-            t.join(timeout=5)
 
     def test_r2_client_pools_and_reuses_connections_across_proxy_threads(self) -> None:
         token = "3" * 32
-        proxy = MOD.GradleCacheProxyServer(("127.0.0.1", 0), self.client, token)
-        t = threading.Thread(target=proxy.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
-        t.start()
-        port = proxy.server_address[1]
         key = "1" * 32
         self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{key}"] = b"pooled-value"
-        try:
+        with self.proxy(self.client, token) as (proxy, port, _):
             for _ in range(5):
-                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-                try:
-                    conn.request("GET", f"/{token}/{key}", headers={"Connection": "close"})
-                    r = conn.getresponse()
-                    self.assertEqual(r.status, 200)
-                    self.assertEqual(r.read(), b"pooled-value")
-                finally:
-                    conn.close()
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                    self.assert_request(conn, 200, "GET", f"/{token}/{key}", headers={"Connection": "close"}, expected=b"pooled-value")
             self.assertEqual(self.mock_r2.accepted_connections, 1)
-        finally:
-            proxy.shutdown()
-            proxy.server_close()
-            t.join(timeout=5)
 
     def test_r2_client_retries_with_fresh_connection_when_multiple_pooled_sockets_are_stale(self) -> None:
         key = f"{MOD.GRADLE_PREFIX}/{'2' * 32}"
@@ -608,43 +529,21 @@ class R2CiCacheTest(unittest.TestCase):
         key = "3" * 32
 
         # Case 1: Immediate trip on 403 stops further R2 calls on GET, PUT, and Expect: 100-continue PUT
-        proxy = MOD.GradleCacheProxyServer(("127.0.0.1", 0), self.client, token)
-        t = threading.Thread(target=proxy.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
-        t.start()
-        port = proxy.server_address[1]
-        try:
+        with self.proxy(self.client, token) as (proxy, port, _):
             self.mock_r2.force_status = 403
-            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-            try:
-                conn.request("GET", f"/{token}/{key}")
-                r = conn.getresponse()
-                r.read()
-                self.assertEqual(r.status, 404)
+            with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                self.assert_request(conn, 404, "GET", f"/{token}/{key}")
                 req_count_after_403 = len(self.mock_r2.requests)
 
                 # Subsequent GET and PUT must short-circuit locally without touching R2
-                conn.request("GET", f"/{token}/{key}")
-                r = conn.getresponse()
-                r.read()
-                self.assertEqual(r.status, 404)
+                self.assert_request(conn, 404, "GET", f"/{token}/{key}")
 
-                conn.request("PUT", f"/{token}/{key}", body=b"abc", headers={"Content-Length": "3"})
-                r = conn.getresponse()
-                r.read()
-                self.assertEqual(r.status, 204)
+                self.assert_request(conn, 204, "PUT", f"/{token}/{key}", body=b"abc", headers={"Content-Length": "3"})
 
                 # Zero-length PUT and follow-up keep-alive GET stay framed cleanly while circuit is open
-                conn.request("PUT", f"/{token}/{key}", body=b"", headers={"Content-Length": "0"})
-                r = conn.getresponse()
-                r.read()
-                self.assertEqual(r.status, 204)
+                self.assert_request(conn, 204, "PUT", f"/{token}/{key}", body=b"", headers={"Content-Length": "0"})
 
-                conn.request("GET", f"/{token}/health")
-                r = conn.getresponse()
-                self.assertEqual(r.status, 200)
-                self.assertEqual(r.read(), b"ok")
-            finally:
-                conn.close()
+                self.assert_request(conn, 200, "GET", f"/{token}/health", expected=b"ok")
 
             # Chunked PUT while circuit is open drains cleanly and preserves keep-alive
             with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
@@ -656,24 +555,14 @@ class R2CiCacheTest(unittest.TestCase):
                         f"5\r\nhello\r\n0\r\n\r\n"
                     ).encode("ascii")
                 )
-                resp1 = b""
-                while b"\r\n\r\n" not in resp1:
-                    part = sock.recv(4096)
-                    if not part:
-                        break
-                    resp1 += part
+                resp1 = read_response(sock, headers_only=True)
                 self.assertIn(b"204 No Content", resp1)
                 sock.sendall(
                     f"GET /{token}/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n".encode(
                         "ascii"
                     )
                 )
-                resp2 = b""
-                while True:
-                    part = sock.recv(4096)
-                    if not part:
-                        break
-                    resp2 += part
+                resp2 = read_response(sock)
                 self.assertIn(b"200 OK", resp2)
                 self.assertTrue(resp2.endswith(b"ok"))
 
@@ -687,12 +576,7 @@ class R2CiCacheTest(unittest.TestCase):
                         f"Content-Length: 1024\r\n\r\n"
                     ).encode("ascii")
                 )
-                resp = b""
-                while True:
-                    part = sock.recv(4096)
-                    if not part:
-                        break
-                    resp += part
+                resp = read_response(sock)
                 self.assertNotIn(b"100 Continue", resp)
                 self.assertIn(b"204 No Content", resp)
 
@@ -701,60 +585,31 @@ class R2CiCacheTest(unittest.TestCase):
             self.assertEqual(stats["circuit_open"], 1)
             self.assertEqual(stats["errors"], 1)
             self.assertEqual(stats["short_circuited"], 5)
-        finally:
-            self.mock_r2.force_status = None
-            proxy.shutdown()
-            proxy.server_close()
-            t.join(timeout=5)
 
         # Case 2: Consecutive 503 errors reset on healthy 404, then trip at threshold
         client2 = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
-        proxy2 = MOD.GradleCacheProxyServer(("127.0.0.1", 0), client2, token)
-        t2 = threading.Thread(target=proxy2.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
-        t2.start()
-        port2 = proxy2.server_address[1]
-        try:
-            conn = http.client.HTTPConnection("127.0.0.1", port2, timeout=5)
-            try:
+        with self.proxy(client2, token) as (proxy2, port2, _):
+            with closing(http.client.HTTPConnection("127.0.0.1", port2, timeout=5)) as conn:
                 # 4 failures followed by a healthy 404 must reset consecutive error counter
                 self.mock_r2.force_status = 503
                 for _ in range(MOD.CIRCUIT_BREAKER_THRESHOLD - 1):
-                    conn.request("GET", f"/{token}/{key}")
-                    r = conn.getresponse()
-                    r.read()
-                    self.assertEqual(r.status, 404)
+                    self.assert_request(conn, 404, "GET", f"/{token}/{key}")
                 self.assertEqual(proxy2.snapshot_stats()["circuit_open"], 0)
 
                 self.mock_r2.force_status = None
-                conn.request("GET", f"/{token}/{key}")
-                r = conn.getresponse()
-                r.read()
-                self.assertEqual(r.status, 404)
+                self.assert_request(conn, 404, "GET", f"/{token}/{key}")
                 self.assertEqual(proxy2.snapshot_stats()["misses"], 1)
 
                 # Now CIRCUIT_BREAKER_THRESHOLD consecutive failures trip the breaker
                 self.mock_r2.force_status = 503
                 for _ in range(MOD.CIRCUIT_BREAKER_THRESHOLD):
-                    conn.request("GET", f"/{token}/{key}")
-                    r = conn.getresponse()
-                    r.read()
-                    self.assertEqual(r.status, 404)
+                    self.assert_request(conn, 404, "GET", f"/{token}/{key}")
                 self.assertEqual(proxy2.snapshot_stats()["circuit_open"], 1)
 
                 req_before_short = len(self.mock_r2.requests)
-                conn.request("GET", f"/{token}/{key}")
-                r = conn.getresponse()
-                r.read()
-                self.assertEqual(r.status, 404)
+                self.assert_request(conn, 404, "GET", f"/{token}/{key}")
                 self.assertEqual(len(self.mock_r2.requests), req_before_short)
                 self.assertEqual(proxy2.snapshot_stats()["short_circuited"], 1)
-            finally:
-                conn.close()
-        finally:
-            self.mock_r2.force_status = None
-            proxy2.shutdown()
-            proxy2.server_close()
-            t2.join(timeout=5)
 
     def test_r2_client_does_not_retry_timeout_error(self) -> None:
         # Listen on a socket that accepts but never responds so the client times out cleanly.

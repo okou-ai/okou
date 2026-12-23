@@ -5,7 +5,6 @@ import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.OpeningWorkspace
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
@@ -32,14 +31,12 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextRange
-import androidx.lifecycle.ViewModelProvider
 import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -189,7 +186,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     fun instructionsKeepTheVisibleSkeletonWhileTheScopedReadTakesOver() {
         val instructionsApp = app as ColdStartInstructionsApplication
         val session = compose.runOnIdle {
-            ViewModelProvider(compose.activity)[SessionModel::class.java]
+            compose.activity.sessionModel()
         }
         desc("Settings").performClick()
         text(label(SettingsR.string.instructions_title)).performScrollTo().performClick()
@@ -250,7 +247,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         desc("Settings").performClick()
         text("Credit balance").assertIsEnabled().performClick()
         compose.waitUntilAtLeastOneExists(hasText("117"), 10_000)
-        assertMissing(text("239"), text("313"))
+        assertMissing("239", "313")
         check(!app.authorizationResponse.isCompleted)
     }
 
@@ -262,8 +259,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         text("Credit balance").performClick()
         failAccessCheck()
         val failure = str(UiR.string.chat_list_first_load_failed)
-        waitExists(hasText(failure))
-        text(failure).assertIsDisplayed()
+        awaitLabel(failure).assertIsDisplayed()
     }
 
     @Test
@@ -301,7 +297,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         tag("workspace_search_entry").performClick()
         tag("search_type_Workflows").performScrollTo().performClick()
         waitTag("workflow_directory")
-        assertSwitchFailureSurvivesAuthorization(hasAnyAncestor(hasTestTag("workflow_directory")))
+        assertSwitchFailureSurvivesAuthorization(inTag("workflow_directory"))
     }
 
     private fun assertSwitchFailureSurvivesAuthorization(inPane: SemanticsMatcher) {
@@ -326,15 +322,15 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         val loading = desc(str(R.string.auth_preparing_workspace))
         advance(ContentReadFeedbackDelayMillis + 48)
         assertDisplayed(text(title), loading)
-        text("Close profile").assertDoesNotExist()
+        assertMissing("Close profile")
         authorizeWorkspace()
         assertDisplayed(text(title), loading)
-        text("Close profile").assertDoesNotExist()
+        assertMissing("Close profile")
         compose.runOnIdle { app.preferencesResponse.complete(Unit) }
         waitExists(hasText("Close profile"))
         loading.assertDoesNotExist()
         text("Close profile").assertIsDisplayed().performClick()
-        assertDisplayed(text("Settings"), text(title))
+        assertDisplayed("Settings", title)
     }
 
     @Test
@@ -349,7 +345,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         }
         val failure = str(UiR.string.chat_list_first_load_failed)
         waitExists(hasText(failure))
-        assertDisplayed(text(title), text(failure))
+        assertDisplayed(title, failure)
         assertMissing(text("Close profile"), desc(str(R.string.auth_preparing_workspace)))
         back()
         text(str(R.string.auth_sign_out)).performScrollTo().assertIsEnabled()
@@ -366,19 +362,18 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         text(signOut).performScrollTo().performClick()
         node(hasText(signOut) and hasAnyAncestor(isDialog())).performClick()
         val failure = str(R.string.auth_sign_out_failed)
-        waitExists(hasText(failure))
-        text(failure).performScrollTo().assertIsDisplayed()
+        awaitLabel(failure).performScrollTo().assertIsDisplayed()
         completeWorkspace()
         text(failure).performScrollTo().assertIsDisplayed()
         text(str(SettingsR.string.settings_account_security)).performScrollTo().performClick()
-        text("Close profile").assertIsDisplayed()
+        assertDisplayed("Close profile")
     }
 
     @Test
     @Config(application = UnscopedSettingsColdStartApplication::class)
     fun unavailableSettingsSubpagesShowTheSharedFailureAndReturnToSettings() {
         val session = compose.runOnIdle {
-            ViewModelProvider(compose.activity)[SessionModel::class.java]
+            compose.activity.sessionModel()
         }
         failAccessCheck()
         compose.waitUntil(10_000) {
@@ -405,9 +400,9 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
                     text(failure),
                     tag("content-read-failure-illustration"),
                 )
-                assertMissing(text(workspaceStatus), text(str(UiR.string.okou_retry)))
+                assertMissing(workspaceStatus, str(UiR.string.okou_retry))
                 back()
-                assertDisplayed(text("Settings"), text(title))
+                assertDisplayed("Settings", title)
             }
     }
 
@@ -423,13 +418,13 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         failAccessCheck()
         val workspaceFailure = label(R.string.auth_unavailable)
         compose.waitUntilExactlyOneExists(hasText(workspaceFailure), 10_000)
-        assertEquals(1, compose.onAllNodesWithText(workspaceFailure).fetchSemanticsNodes().size)
+        assertEquals(1, nodeCount(hasText(workspaceFailure)))
         val searchBarBounds = tag("chat_search_bar").getUnclippedBoundsInRoot()
         text(searching).assertDoesNotExist()
         text(loadingChats).assertDoesNotExist()
         text(label(UiR.string.chat_list_first_load_failed)).assertIsDisplayed()
         tag("search_type_Chats").performScrollTo().performClick().assertIsSelected()
-        assertEquals(1, compose.onAllNodesWithText(workspaceFailure).fetchSemanticsNodes().size)
+        assertEquals(1, nodeCount(hasText(workspaceFailure)))
         assertEquals(searchBarBounds, tag("chat_search_bar").getUnclippedBoundsInRoot())
         text(loadingChats).assertDoesNotExist()
         text(label(R.string.chat_search_chats_failed)).assertIsDisplayed()
@@ -444,7 +439,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
                 compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
                 assertEquals(
                     1,
-                    compose.onAllNodesWithText(workspaceFailure).fetchSemanticsNodes().size,
+                    nodeCount(hasText(workspaceFailure)),
                 )
                 assertEquals(searchBarBounds, tag("chat_search_bar").getUnclippedBoundsInRoot())
                 tag(skeletonTag).assertDoesNotExist()

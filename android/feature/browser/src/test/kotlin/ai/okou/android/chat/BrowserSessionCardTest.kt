@@ -338,8 +338,7 @@ class BrowserSessionCardTest {
                 assertEquals(0, recordedImages.size)
                 emitShot("First shot", signedFirst)
                 compose.waitUntil(5_000) { screenshotNodes().fetchSemanticsNodes().isNotEmpty() }
-                assertEquals(1, recordedImages.size)
-                assertNull(recordedImages[0].getHeader("Authorization"))
+                assertNull(recordedImages.single().getHeader("Authorization"))
                 assertNull(recordedImages[0].getHeader("Cookie"))
                 currentName.set("Rotated shot")
                 currentShot.set(rotatedFirst)

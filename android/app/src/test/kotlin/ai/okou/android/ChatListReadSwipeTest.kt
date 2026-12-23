@@ -83,8 +83,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             val sampleY = (outgoingBounds.top - listBounds.top + 5.dp).toPxInt()
             assertEquals(armed, pendingExitPixels[sampleX, sampleY].toArgb())
 
-            compose.runOnIdle { uiState.setUnread(MENU_CHAT_A, false) }
-            compose.waitForIdle()
+            updateAndSettle { uiState.setUnread(MENU_CHAT_A, false) }
             advanceFrame()
             assertEquals(original, neighbor.bounds().top)
             val readExitPixels = chatList().captureToImage().toPixelMap()
@@ -501,7 +500,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
     private fun Dp.toPxInt() = with(compose.density) { roundToPx() }
 
     private fun titleWeight(title: String) =
-        text(title, useUnmergedTree = true).textLayoutResult().layoutInput.style.fontWeight
+        unmergedText(title).textLayoutResult().layoutInput.style.fontWeight
 
     private fun List<ConfirmedChat>.unreadIndicators() =
         Indicators(

@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.expectFailure
 import ai.okou.android.api.httpError
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -55,7 +56,6 @@ class MailDraftConcurrencyTest {
         assertEquals(MailDraftStatus.SENDING, statusOf(firstMailId))
         assertEquals(MailDraftModel.Error.SendUnconfirmed, errorOf(firstMailId))
         assertEquals(2, fixture.reads.count { it == secondMailId })
-        assertEquals(1, fixture.sessionFailures.size)
         assertTrue(fixture.sessionFailures.single() is ApiFailure.Unauthenticated)
     }
 
@@ -67,14 +67,8 @@ class MailDraftConcurrencyTest {
             fixture.onPart = { _, _, _ -> throw ApiFailure.Unauthenticated() }
             fixture.onDownloadPart = { _, _, _, _ -> throw httpError(401) }
 
-            assertTrue(
-                runCatching { model.part(firstMailId, "1", 1024) }.exceptionOrNull()
-                    is ApiFailure.Unauthenticated,
-            )
-            assertTrue(
-                runCatching { model.downloadPart(firstMailId, "1", temp, 1024) }.exceptionOrNull()
-                    is ApiFailure.Http,
-            )
+            expectFailure<ApiFailure.Unauthenticated> { model.part(firstMailId, "1", 1024) }
+            expectFailure<ApiFailure.Http> { model.downloadPart(firstMailId, "1", temp, 1024) }
             assertEquals(2, fixture.sessionFailures.size)
             assertTrue(fixture.sessionFailures[0] is ApiFailure.Unauthenticated)
             assertTrue(fixture.sessionFailures[1] is ApiFailure.Http)

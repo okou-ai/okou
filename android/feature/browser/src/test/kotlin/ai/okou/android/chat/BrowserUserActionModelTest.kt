@@ -1,12 +1,13 @@
 package ai.okou.android.chat
 
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.chat.BrowserUserActionState as ActionState
 import ai.okou.android.completeOnExit
-import ai.okou.android.jsonResponse
+import ai.okou.android.errorResponse
 import ai.okou.android.releaseLatches
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.io.IOException
@@ -336,22 +337,20 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
         val continuation = FakeBrowserContinuation()
         modelTest(initialState = ActionState.SUCCEEDED, continuation = continuation) { api, model, _
             ->
-            val entered = CompletableDeferred<Unit>()
-            val release = CompletableDeferred<Unit>()
+            val requestGate = SuspendGate()
             continuation.onSend = {
-                entered.complete(Unit)
-                release.await()
+                requestGate.hold()
                 throw httpError(503)
             }
-            completeOnExit(release) {
+            completeOnExit(requestGate.release) {
                 model.continueRequest(request)
-                entered.await()
+                requestGate.started.await()
                 continuation.setReceipt(
                     request.threadId,
                     api.response.callbackIds.success.clientEventId,
                     FollowupDelivery.Revoked,
                 )
-                release.complete(Unit)
+                requestGate.release.complete(Unit)
                 val settled = model.settled { it.followup == FollowupState.Revoked }
                 assertEquals(FollowupState.Revoked, settled.followup)
                 continuation.clearReceipts()
@@ -480,7 +479,7 @@ private val passwordField =
     browserInputField("password", FieldKind.PASSWORD, InputType.PASSWORD, label = "Password")
 
 private fun errorJson(code: String, message: String, status: Int) =
-    jsonResponse("""{"error":{"code":"$code","message":"$message"}}""").setResponseCode(status)
+    errorResponse(code, message, status)
 
 private fun BrowserUserActionTestFixture.requestCount(suffix: String) = requests.count {
     it.path.orEmpty().endsWith(suffix)
@@ -544,9 +543,7 @@ abstract class BrowserUserActionModelFixture {
     internal fun modelTest(
         initialState: ActionState = ActionState.PENDING,
         onAccepted: (String) -> Unit = {},
-        onSessionFailure: (ApiFailure) -> Unit = { throw it },
         continuation: FakeBrowserContinuation = FakeBrowserContinuation(),
-        configure: (BrowserUserActionTestFixture) -> Unit = {},
         block:
             suspend (
                 BrowserUserActionTestFixture,
@@ -557,9 +554,7 @@ abstract class BrowserUserActionModelFixture {
         withModel(
             initialState = initialState,
             onAccepted = onAccepted,
-            onSessionFailure = onSessionFailure,
             continuation = continuation,
-            configure = configure,
             test = block,
         )
     }

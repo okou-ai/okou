@@ -9,11 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConnectorsApiModelsTest {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = true
-        encodeDefaults = false
-    }
+    private val json = Json { ignoreUnknownKeys = true }
 
     @Test
     fun connectorAccountInspectionDecodesSharedCanonicalTrueMarker() {
@@ -70,7 +66,6 @@ class ConnectorsApiModelsTest {
             """
                 .trimIndent()
         val auth = json.decodeFromString<CustomConnectorOauthStart>(authorizationPayload)
-        assertTrue(auth is CustomConnectorOauthStartVariant1)
         assertEquals(
             "20000000-0000-4000-8000-000000000001",
             (auth as CustomConnectorOauthStartVariant1).oauthAttemptId,
@@ -99,7 +94,6 @@ class ConnectorsApiModelsTest {
             """
                 .trimIndent()
         val connected = json.decodeFromString<CustomConnectorOauthStart>(connectedPayload)
-        assertTrue(connected is CustomConnectorOauthStartVariant2)
         val connectedVariant = connected as CustomConnectorOauthStartVariant2
         assertEquals("30000000-0000-4000-8000-000000000001", connectedVariant.connectionId)
         assertEquals(CustomConnectorAuthMode.AUTOMATIC, connectedVariant.connector.authMode)

@@ -5,7 +5,6 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestMotionDurationScale
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.assertDisplayed
@@ -15,6 +14,7 @@ import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.focus
+import ai.okou.android.inTag
 import ai.okou.android.politeLiveRegion
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.resolvePalette
@@ -57,7 +57,6 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
@@ -89,7 +88,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
     protected val animationScale = mutableFloatStateOf(1f)
     @get:Rule
@@ -97,7 +96,8 @@ internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
         createAndroidComposeRule<ComponentActivity>(
             ComposeUiTestConfig(TestMotionDurationScale(animationScale)),
         )
-    protected val inResults = hasAnyAncestor(hasTestTag("chat_search_results"))
+
+    protected val inResults = inTag("chat_search_results")
 
     protected fun typeTab(type: String) = tag("search_type_$type")
 
@@ -212,7 +212,6 @@ internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
                                 state = state(),
                                 search = search,
                                 focusOnEntry = focusOnEntry,
-                                onFocused = {},
                                 onClose = onClose,
                                 onOpen = {},
                                 resolveMessageChats = resolveMessageChats,
@@ -334,7 +333,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
             fontScale = { 2f },
         )
         assertVisibleExcerptMatch(keyword, contains = "已更新")
-        text(ordinaryPurpose, useUnmergedTree = true).assertIsDisplayed()
+        unmergedText(ordinaryPurpose).assertIsDisplayed()
     }
 
     private fun assertVisibleExcerptMatch(keyword: String, contains: String = keyword) {
@@ -360,7 +359,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
 
     @Test
     fun aLateResultDoesNotTakeFocusFromTheSearchField() {
-        val search = ChatSearchState("Release", type = WorkspaceSearchType.All)
+        val search = ChatSearchState("Release")
         val hit = artifactHit("report", "Release report")
         var artifacts by mutableStateOf<SearchRead<SearchArtifactHit>>(SearchRead.Loading)
         search.returnToResult("artifact:report", InputMode.Touch)
@@ -415,7 +414,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h360dp")
     fun touchReturnToADelayedArtifactRestoresOffsetWithoutFocus() {
-        val search = ChatSearchState("Release", type = WorkspaceSearchType.All)
+        val search = ChatSearchState("Release")
         val chats = (1..3).map { confirmedChat("chat-$it", "Release chat $it") }
         val messages = (1..3).map { messageHit("chat-$it", it.toLong(), "Release note $it", 0..6) }
         val workflows = (1..3).map { workflowHit("wf-$it", "release-$it", "Release workflow $it") }
@@ -462,7 +461,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
 
     @Test
     fun returningFromARemovedArtifactFocusesTheNearestArtifactResult() = compose.withKeyboardInput {
-        val search = ChatSearchState("Release", type = WorkspaceSearchType.All)
+        val search = ChatSearchState("Release")
         val first = artifactHit("plan", "Release plan")
         val opened = artifactHit("report", "Release report")
         val next = artifactHit("website", "Release website", ArtifactKind.Website)
@@ -778,7 +777,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         // Plain full-width rows; the glyph shares the chips' 16 dp edge, 32 dp before the title.
         assertEquals(tag("chat_search_results").bounds().left, row.bounds().left)
         assertEquals(all.bounds().left + 32.dp, title.bounds().left)
-        text("Launch message 2").assertDoesNotExist()
+        assertMissing("Launch message 2")
         val viewAllArtifacts = desc("View all Artifacts").performScrollTo()
         val actionBounds = viewAllArtifacts.bounds()
         val resultsBounds = tag("chat_search_results").bounds()
@@ -814,10 +813,10 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         viewAllMessages.performClick()
         query.assertTextContains("Launch")
         messagesTab.assertIsSelected().assertIsFocused()
-        text("Launch message 4", useUnmergedTree = true).assertIsDisplayed()
+        unmergedText("Launch message 4").assertIsDisplayed()
         compose.runOnIdle { search.restoreQuery("Missing") }
-        text("No results").assertIsDisplayed()
-        assertDefaultActionTypography(text("Search all types", useUnmergedTree = true))
+        assertDisplayed("No results")
+        assertDefaultActionTypography(unmergedText("Search all types"))
         val recover = clickableText("Search all types")
         val recoveryBounds = recover.bounds()
         assertTrue(recoveryBounds.bottom - recoveryBounds.top >= 48.dp)
@@ -826,7 +825,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         query.assertTextContains("Missing")
         all.assertIsSelected().assertIsFocused()
         assertEquals(16.dp, all.bounds().left)
-        text("No results").assertIsDisplayed()
+        assertDisplayed("No results")
     }
 
     @Test
@@ -841,7 +840,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         artifactTab.focus(assertSuccess = false).assertIsFocused()
         assertTrue(artifactTab.bounds().right <= 264.dp)
         typeTab("Connectors").performScrollTo().assertIsDisplayed()
-        val connectorLayout = text("Connectors", useUnmergedTree = true).textLayoutResult()
+        val connectorLayout = unmergedText("Connectors").textLayoutResult()
         assertEquals(1, connectorLayout.lineCount)
         assertEquals("Connectors".length, connectorLayout.getLineEnd(0, visibleEnd = true))
         assertTrue(connectorLayout.size.width >= connectorLayout.multiParagraph.maxIntrinsicWidth)
@@ -887,7 +886,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         val firstChatHeading = resultText("Chats", useUnmergedTree = false)
         assertEquals(firstHeadingBounds.top, firstChatHeading.bounds().top)
         val chatRow = clickableText("Launch plan").bounds()
-        val chatTitle = text("Launch plan", useUnmergedTree = true).bounds()
+        val chatTitle = unmergedText("Launch plan").bounds()
         assertEquals(56.dp, chatRow.bottom - chatRow.top)
         assertEquals(48.dp, chatTitle.left - chatRow.left)
         assertEquals(16.dp, firstChatHeading.bounds().left)
@@ -991,7 +990,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
                 assertTrue(selectAll())
             }
             all.assertIsSelected()
-            text("Launch plan").assertIsDisplayed()
+            assertDisplayed("Launch plan")
             assertFeedbackDelayed()
             updateFrame(notify = true) {
                 readClock += 320.milliseconds

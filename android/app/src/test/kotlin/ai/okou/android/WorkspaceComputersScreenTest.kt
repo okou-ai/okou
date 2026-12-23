@@ -54,10 +54,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import java.io.IOException
-import java.util.Locale
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
@@ -66,8 +64,6 @@ import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
@@ -144,7 +140,6 @@ internal fun ownedDevice() =
             ),
         accessDurations = listOf("1h", "24h", "always"),
         sharing = RemoteDeviceSharingAudience.Private,
-        sharedWithMe = false,
         services =
             listOf(
                 RemoteDeviceServicePolicy(
@@ -165,22 +160,7 @@ internal fun ownedDevice() =
             ),
     )
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-class RemoteDeviceDurationTest {
-    @Test
-    fun formatRemoteDeviceDurationFormatsDaysHoursAndMinutes() {
-        assertEquals("1 minute", formatRemainingDuration(Locale.US, 10.seconds))
-        assertEquals("45 minutes", formatRemainingDuration(Locale.US, 45.minutes))
-        assertEquals(
-            "2 hours, 30 minutes",
-            formatRemainingDuration(Locale.US, 2.hours + 30.minutes),
-        )
-        assertEquals("1 day, 2 hours", formatRemainingDuration(Locale.US, 26.hours))
-    }
-}
-
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
     private class StubDirectoryService(
@@ -432,7 +412,7 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
         text("Connect").assertIsNotEnabled()
         compose.runOnIdle { ready.value = true }
         text("Connect").assertIsEnabled().performClick()
-        text("You’ve reached the computer limit", substring = true).assertIsDisplayed()
+        partialText("You’ve reached the computer limit").assertIsDisplayed()
     }
 
     @Test
@@ -642,7 +622,7 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
         val back = node(hasContentDescription("Back") and hasAnyAncestor(isDialog()))
         dispatchIme(240)
         back.performClick()
-        text("Reconnect").assertIsDisplayed()
+        assertDisplayed("Reconnect")
         dispatchIme(0)
         back.performClick()
         compose.onNodeWithText("Reconnect").assertDoesNotExist()
@@ -723,7 +703,8 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
             isWorkspaceAdmin = true,
             startupRecovery = { Text("Workspace startup recovery") },
         )
-        text("Workspace startup recovery").assertIsDisplayed()
+
+        assertDisplayed("Workspace startup recovery")
         assertMissing(
             tag("cloud-computers-section"),
             tag("cloud-manage-limit"),
@@ -802,8 +783,7 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
         text("Save").assertIsNotEnabled()
         // Selecting Bob submits only valid current org members (without removed-member).
         text("Bob").performClick()
-        text("Save").assertIsEnabled().performClick()
-        compose.waitForIdle()
+        text("Save").assertIsEnabled().clickAndSettle()
         assertEquals(1, service.reverifyCalls)
         assertEquals(
             listOf("dev-owned" to RemoteDeviceSharingAudience.Members(listOf("user-3"))),
@@ -834,10 +814,10 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
         tag("cloud-active-chat-chat-partial")
             .assertIsDisplayed()
             .assertTextContains("Running deploy")
-        assertMissing(text("\uFFFD", substring = true))
+        assertMissing(partialText("\uFFFD"))
         scrollDirectory(hasTestTag(computerRowKey("dev-owned")))
         tag(computerRowKey("dev-owned")).assertIsDisplayed().performClick()
-        assertMissing(text("\uFFFD", substring = true))
+        assertMissing(partialText("\uFFFD"))
     }
 
     @Test
@@ -897,8 +877,8 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
             )
             tag("computer-update-button").assertIsEnabled().performClick()
             assertDisplayed(
-                text("Update Mac Studio?"),
-                text("Active sessions on this computer may briefly interrupt while it restarts."),
+                "Update Mac Studio?",
+                "Active sessions on this computer may briefly interrupt while it restarts.",
             )
             dialogText("Update").assertIsEnabled()
             compose.runOnIdle { actionsEnabled.value = false }
@@ -911,7 +891,8 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
     @Test
     fun missingComputerDetailShowsDedicatedUnavailableNotice() {
         mountHub(initialComputerId = "dev-missing")
-        text("This computer is unavailable.").assertIsDisplayed()
+
+        assertDisplayed("This computer is unavailable.")
     }
 
     @Test
@@ -931,8 +912,7 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
         assertEquals(Instant.parse("2026-12-19T12:00:00Z"), observed)
         assertEquals(1, reads)
         fakeNow = Instant.parse("2026-12-19T12:15:00Z")
-        compose.runOnIdle { expiries.value = listOf(fakeNow + 1.hours) }
-        compose.waitForIdle()
+        updateAndSettle { expiries.value = listOf(fakeNow + 1.hours) }
         assertEquals(Instant.parse("2026-12-19T12:15:00Z"), observed)
         assertEquals(2, reads)
     }
@@ -977,17 +957,16 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
         // Open Mac Alpha detail on phone: catalog is hidden, so cloud invalidations stay idle.
         scrollDirectory(hasTestTag(computerRowKey(devA.id)))
         tag(computerRowKey(devA.id)).performClick()
-        compose.runOnIdle {
+        updateAndSettle {
             invalidations.tryEmit(RemoteDeviceRealtimeInvalidation(cloudUsage = true))
         }
-        compose.waitForIdle()
         assertEquals(1, cloudCalls)
         // Start a remote update on Mac Alpha, navigate back to catalog, fail it, then open Mac
         // Beta. Returning to catalog refreshes cloud status, and Mac Beta must not show Mac Alpha's
         // failure snackbar.
         tag("computer-update-button").performClick()
         dialogText("Update").performClick()
-        desc("Back").performClick()
+        clickBack()
         compose.waitForIdle()
         assertEquals(2, cloudCalls)
         updateGate.completeExceptionally(httpError(409, message = "Offline"))
@@ -995,9 +974,9 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
         tag(computerRowKey(devB.id)).performClick()
         assertDisplayed(
             tag("computer-detail"),
-            node(hasText("Mac Beta") and hasAnyAncestor(hasTestTag("computer-detail"))),
+            node(hasText("Mac Beta") and inTag("computer-detail")),
         )
-        assertMissing(text("Computer is offline or already updated."))
+        assertMissing("Computer is offline or already updated.")
     }
 
     private fun buildModel(
