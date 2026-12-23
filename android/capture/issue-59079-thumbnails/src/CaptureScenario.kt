@@ -2,11 +2,27 @@ package ai.okou.android.capture
 
 import ai.okou.android.*
 import ai.okou.android.api.generated.SessionOutputDelta
+import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.artifacts.artifactProblem
+import ai.okou.android.chat.ChatArtifactActions
+import ai.okou.android.chat.ConversationLinkActions
+import ai.okou.android.chat.HistoryMarkdown
 import ai.okou.android.chat.RunOutputSignal
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.waitForStableInActiveWindow
@@ -85,17 +101,75 @@ class CaptureScenario {
                     )
                 }
                 fun anchor() = nav.await(app.pkgText("All checks passed.")).visibleBounds.top
-                val motion = device.windowAnimatorScale() > 0f
-                fun capture(name: String, scale: Float? = null, action: () -> Unit) {
-                    if (motion)
-                        ScreenCapture.recordVideo(
-                            name,
-                            animationDurationScale = scale,
-                            actions = action,
-                        )
-                    else action()
+                if (device.windowAnimatorScale() > 0f) {
+                    // Isolate the production reply renderer from unrelated chat animations.
+                    val single = overview + "\n\nAll checks passed."
+                    val body = mutableStateOf(single)
+                    device.withAnimatorScale(0f) {
+                        launchMainAndTrackReadyJobs().onActivity { activity ->
+                            val images =
+                                InlineArtifactImages(
+                                    api.service.artifacts,
+                                    activity.lifecycleScope,
+                                ) {
+                                    artifactProblem(it)
+                                }
+                            val actions =
+                                ChatArtifactActions(
+                                    open = { _, _ -> },
+                                    restoreKey = null,
+                                    restored = {},
+                                    images = images,
+                                    threadId = CHAT_PERSONAL,
+                                    mediaGalleryEnabled = true,
+                                )
+                            val links = ConversationLinkActions({ _, _ -> }, null, {})
+                            activity.setContent {
+                                OkouTheme {
+                                    Column(
+                                        Modifier.fillMaxSize()
+                                            .background(MaterialTheme.colorScheme.background)
+                                            .systemBarsPadding()
+                                            .padding(horizontal = 24.dp, vertical = 36.dp),
+                                    ) {
+                                        HistoryMarkdown(
+                                            source = body.value,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            artifacts = actions,
+                                            messageId = id,
+                                            artifactTurnKey = id,
+                                            links = links,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        image(first)
+                        stable()
+                    }
+                    val before = anchor()
+                    ScreenCapture.recordVideo("append.mp4", animationDurationScale = 4f) {
+                        instrumentation.runOnMainSync { body.value = overview + more }
+                        button(second)
+                        stable()
+                        check(anchor() == before + 128)
+                    }
+                    ScreenCapture.recordVideo("paging.mp4") {
+                        button(second).click()
+                        image(second)
+                        stable()
+                        check(anchor() == before + 128)
+                        check(image(second).visibleBounds.bottom < button(first).visibleBounds.top)
+                    }
+                    ScreenCapture.recordVideo("dismiss.mp4", animationDurationScale = 4f) {
+                        instrumentation.runOnMainSync { body.value = single }
+                        image(first)
+                        stable()
+                        check(device.waitCondition { anchor() == before })
+                        check(!device.hasObject(action(second)))
+                    }
+                    return@withDisplayOverrides
                 }
-                // Load the single image first. Record only the one-to-many transition and paging.
                 device.withAnimatorScale(0f) {
                     launchMainAndTrackReadyJobs()
                     nav.await(app.pkgText("Personal chat")).click()
@@ -106,12 +180,10 @@ class CaptureScenario {
                     stable()
                     ScreenCapture.takeScreenshot("single.png")
                 }
-                capture("append.mp4", 4f) {
-                    append(1, more)
-                    button(second)
-                    anchor()
-                    stable()
-                }
+                append(1, more)
+                button(second)
+                anchor()
+                stable()
                 api.setHistoryEvents(
                     CHAT_PERSONAL,
                     listOf(
@@ -127,12 +199,10 @@ class CaptureScenario {
                 stable()
                 val top = anchor()
                 ScreenCapture.takeScreenshot("gallery.png")
-                capture("paging.mp4") {
-                    button(second).click()
-                    image(second)
-                    stable()
-                    check(anchor() == top)
-                }
+                button(second).click()
+                image(second)
+                stable()
+                check(anchor() == top)
                 check(image(second).visibleBounds.bottom < button(first).visibleBounds.top)
                 ScreenCapture.takeScreenshot("portrait.png")
                 withDisplayOverrides(size = "640x1792", fontScale = "2.0") {
