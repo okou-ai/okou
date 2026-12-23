@@ -95,7 +95,7 @@ final class ComputerDesktopTests: XCTestCase {
     let header = try JSONDecoder().decode(
       [String: String].self, from: sent.dropFirst(4).prefix(length))
     XCTAssertEqual(header, ["target": "svc:control", "operation": "fs"])
-    let request = String(decoding: sent.dropFirst(4 + length), as: UTF8.self)
+    let request = try XCTUnwrap(String(bytes: sent.dropFirst(4 + length), encoding: .utf8))
     XCTAssertTrue(
       request.hasPrefix("GET /v1/fs/search?workspace=/my%20work&q=A%2BB%26x&limit=8 HTTP/1.1\r\n"))
     XCTAssertEqual(entries.map(\.path), ["docs", "docs/A+B&x"])

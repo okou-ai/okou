@@ -5,11 +5,7 @@ import Foundation
 /// The two project sources have separate lifetimes from the computer directory.
 @MainActor
 final class ComposerMentionSearch {
-  struct Request: Equatable, Sendable {
-    let project: ChatProject
-    let threadID: String?
-    let query: String
-  }
+  typealias Request = ComposerMentionSource.Request
 
   struct Matches: Sendable {
     let request: Request?

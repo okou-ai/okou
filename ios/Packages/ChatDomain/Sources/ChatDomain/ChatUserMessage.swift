@@ -252,15 +252,14 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
           && (1...120).contains(fields["nameSnapshot"]?.string?.utf16.count ?? 0)
       case "workspace_file":
         return fields.count == 4
-          && isWorkspaceEntry(
+          && isValidPath(
             workspaceId: fields["workspaceId"]?.string, path: fields["path"]?.string,
             kind: fields["entryKind"]?.string)
       default: return false
       }
     }
 
-    private static func isWorkspaceEntry(workspaceId: String?, path: String?, kind: String?) -> Bool
-    {
+    private static func isValidPath(workspaceId: String?, path: String?, kind: String?) -> Bool {
       isMentionIdentity(workspaceId) && (1...4096).contains(path?.utf16.count ?? 0)
         && (kind == "file" || kind == "directory")
     }
@@ -287,7 +286,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       case "remote_device": valid = present(nameSnapshot) && identity(deviceId)
       case "project": valid = present(nameSnapshot) && identity(projectId)
       case "workspace_file":
-        valid = Self.isWorkspaceEntry(workspaceId: workspaceId, path: path, kind: entryKind)
+        valid = Self.isValidPath(workspaceId: workspaceId, path: path, kind: entryKind)
       case "artifact": valid = present(titleSnapshot) && Self.isMentionIdentity(artifactId)
       case "template": valid = present(titleSnapshot)
       case "automation":

@@ -4,12 +4,18 @@ import Foundation
 
 /// Match Web's workspace-wide sources and restrict project contents to the active composer.
 struct ComposerMentionSource: Equatable {
+  struct Request: Equatable, Sendable {
+    let project: ChatProject
+    let threadID: String?
+    let query: String
+  }
+
   let threads: [ChatThread]
   var projects: [ChatProject] = []
   var projectID: String?
   var threadID: String?
 
-  func request(for query: String) -> ComposerMentionSearch.Request? {
+  func request(for query: String) -> Request? {
     let activeID: String?
     if let threadID {
       activeID = threads.first { $0.id == threadID && !$0.isHidden }?.projectId

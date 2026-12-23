@@ -48,17 +48,13 @@ final class AttachmentFlowFixture: Sendable {
       if request.httpMethod == "GET", path.hasPrefix("/api/chat-threads/\(id)/inputs/") {
         return try Self.statusResponse(request, state: state, id: id)
       }
-      if request.httpMethod == "GET", path.hasSuffix("/artifact-mention-candidates"),
-        let mentionCandidates
-      {
-        return try await mentionCandidates(request)
-      }
       if path == "/api/chat-drafts/composer" {
         return try Self.composerDraftResponse(request, path: path, state: state)
       }
       if request.httpMethod == "GET",
         let response = try await Self.supportResponse(
-          request, id: id, computerDirectory: computerDirectory)
+          request, id: id, computerDirectory: computerDirectory,
+          mentionCandidates: mentionCandidates)
       {
         return response
       }
@@ -172,8 +168,12 @@ final class AttachmentFlowFixture: Sendable {
 
   /// Shared navigation/metadata responses, independent of uploads, drafts and delivery.
   private static func supportResponse(
-    _ request: URLRequest, id: String, computerDirectory: ChatHTTPFixture.Handler?
+    _ request: URLRequest, id: String, computerDirectory: ChatHTTPFixture.Handler?,
+    mentionCandidates: ChatHTTPFixture.Handler?
   ) async throws -> ChatHTTPResponse? {
+    if request.url?.path.hasSuffix("/artifact-mention-candidates") == true {
+      return try await mentionCandidates?(request)
+    }
     switch request.url?.path {
     case "/api/feature-switches/enabled" where computerDirectory != nil:
       return ChatHTTPResponse(body: #"{"enabled":["iosComputerMentions"]}"#)
