@@ -11,9 +11,19 @@ const normalize = (code) =>
 // select steps virtual and commit the edit on the resolved node in one turn.
 // No intermediate clear, field contents or keystrokes go to the user's caret.
 function field(isolated, text, replace) {
+  const type = this.type;
   if (
     !this.isConnected ||
     !this.matches("input,textarea") ||
+    [
+      "checkbox",
+      "radio",
+      "button",
+      "submit",
+      "reset",
+      "image",
+      "hidden",
+    ].includes(type) ||
     this.matches(
       "input[type=password],input[type=file],input[autocomplete~=one-time-code],input[autocomplete~=current-password],input[autocomplete~=new-password],:disabled,[readonly]",
     )
@@ -27,21 +37,34 @@ function field(isolated, text, replace) {
   )
     return false;
   if (text === undefined) return true;
-  const numeric = this.type === "number";
-  if (numeric) {
-    // A stream of appends has no end marker. Even a valid first digit could
-    // precede a partial value like "12." that Chrome silently clears.
-    if (!replace) return "NUMBER_REQUIRES_FILL";
-    const probe = this.cloneNode(false);
-    probe.value = text;
-    if (probe.value !== text) return "INVALID_NUMBER";
+  // A stream of appends has no end marker. Never commit a partial number.
+  if (type === "number" && !replace) return "NUMBER_REQUIRES_FILL";
+  const before = this.value;
+  const value = replace ? text : before + text;
+  const probe = this.cloneNode(false);
+  probe.value = value;
+  // Chrome reflects maxlength on all inputs, but only enforces it for text.
+  const limited = [
+    "text",
+    "search",
+    "tel",
+    "url",
+    "email",
+    "textarea",
+  ].includes(type);
+  if (
+    probe.value !== value ||
+    (limited && this.maxLength >= 0 && value.length > this.maxLength)
+  ) {
+    if (type === "number") return "INVALID_NUMBER";
+    throw new Error("Field cannot accept this value");
   }
   const { x, y, width, height } = this.getBoundingClientRect();
   const prototype = this.matches("textarea")
     ? HTMLTextAreaElement.prototype
     : HTMLInputElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(prototype, "value").set;
-  setter.call(this, replace ? text : this.value + text);
+  setter.call(this, value);
   activity?.written.add(this);
   this.dispatchEvent(
     new InputEvent("input", {
@@ -51,11 +74,16 @@ function field(isolated, text, replace) {
       data: text,
     }),
   );
-  if (
-    numeric &&
-    (!this.isConnected || this.type !== "number" || this.value !== text)
-  )
-    return "NUMBER_CHANGED";
+  // Virtual focus never blurs. Commit a complete fill once, but don't turn
+  // each character of agent-browser type into a separate form change.
+  const accepted = () =>
+    this.isConnected && this.type === type && this.value === value;
+  if (replace && before !== value && accepted())
+    this.dispatchEvent(new Event("change", { bubbles: true }));
+  if (!accepted()) {
+    if (type === "number") return "NUMBER_CHANGED";
+    throw new Error("Field changed during input");
+  }
   return { x, y, width, height };
 }
 
@@ -314,6 +342,19 @@ export function controller(tabId, current, show, openBackground) {
           return call(p.objectId, function () {
             return this.isConnected;
           });
+        // agent-browser 0.39.4 reads the state before and after a normal
+        // click for check/uncheck. Never execute its script or retry a click.
+        if (
+          code.startsWith("function() { var el = this;") &&
+          code.includes("el.type === 'checkbox'") &&
+          code.includes("return el.checked;") &&
+          code.endsWith("if (input) return input.checked; return false; }")
+        )
+          return call(p.objectId, function () {
+            if (!this.isConnected || !this.matches("input[type=checkbox]"))
+              throw new Error("Expected a native checkbox");
+            return this.checked;
+          });
         if (
           code ===
           "function() { return this.innerText || this.textContent || ''; }"
@@ -408,7 +449,12 @@ export function controller(tabId, current, show, openBackground) {
         const outcome = (
           await call(target.objectId, documentAction, [
             "driver.click",
-            { x: p.x, y: p.y, background: !tab.active || hit.preserveFocus },
+            {
+              x: p.x,
+              y: p.y,
+              background: !tab.active || hit.preserveFocus,
+              isolated: objects.get(target.objectId),
+            },
           ])
         ).result.value;
         if (outcome?.backgroundUrl) {

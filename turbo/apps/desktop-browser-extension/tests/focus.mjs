@@ -24,6 +24,27 @@ const documents = {
         document.title += new FormData(event.target).get("amount") + "|";
       };
     </script>`,
+  "/billing": `
+    <form>
+      <label>Bill<input name="bill" value="14" maxlength="5"></label>
+      <input type="checkbox" name="receipt" aria-label="Receipt">
+      <button>Save</button>
+    </form>
+    <script>
+      let price = "14";
+      const { bill } = document.forms[0].elements;
+      bill.oninput = () => {
+        if (bill.value === "1234") bill.value = "12";
+      };
+      bill.onchange = () => {
+        if (bill.value === "4321") bill.value = "43";
+        price = bill.value;
+      };
+      document.onsubmit = (event) => {
+        event.preventDefault();
+        document.title = [price, bill.value, event.target.elements.receipt.checked].join("|");
+      };
+    </script>`,
   "/search": `
     <form><label>Order<input name="q" value="10" required></label><button>Search</button></form>
     <script>
@@ -88,17 +109,93 @@ function connectHost(base) {
     while (response.next === "wait") response = await request("continue", id);
     return response.result;
   }
-  async function focusField(cdp, role) {
+  async function resolveNode(cdp, role) {
     const { nodes } = await cdp("Accessibility.getFullAXTree");
     const input = nodes.find((n) => n.role?.value === role);
     const { object } = await cdp("DOM.resolveNode", {
       backendNodeId: input.backendDOMNodeId,
     });
+    return { objectId: object.objectId, backendNodeId: input.backendDOMNodeId };
+  }
+  async function focusField(cdp, role) {
+    const { objectId } = await resolveNode(cdp, role);
     await cdp("Runtime.callFunctionOn", {
-      objectId: object.objectId,
+      objectId,
       functionDeclaration: "function() { this.focus(); }",
     });
-    return object.objectId;
+    return objectId;
+  }
+  async function replaceField(cdp, role, text) {
+    const objectId = await focusField(cdp, role);
+    await cdp("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration: "function() { this.select && this.select(); }",
+    });
+    await cdp("Input.insertText", { text });
+  }
+  async function rejected(operation, expected) {
+    try {
+      await operation();
+    } catch (error) {
+      if (error.message.includes(expected)) return;
+      throw error;
+    }
+    throw Error("Expected " + expected);
+  }
+  async function click(cdp, role, point) {
+    const { objectId, backendNodeId } = await resolveNode(cdp, role);
+    if (!point) {
+      const { model } = await cdp("DOM.getBoxModel", { backendNodeId });
+      const [left, top, , , right, bottom] = model.border;
+      point = { x: (left + right) / 2, y: (top + bottom) / 2 };
+    }
+    await cdp("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration:
+        "function(x, y) { let topDoc = this.ownerDocument; }",
+      arguments: [{ value: point.x }, { value: point.y }],
+    });
+    for (const type of ["mousePressed", "mouseReleased"])
+      await cdp("Input.dispatchMouseEvent", {
+        type,
+        ...point,
+        button: "left",
+        clickCount: 1,
+      });
+  }
+  async function billing(cdp) {
+    await cdp("Page.navigate", { url: base + "/billing" });
+    const fill = (value) => replaceField(cdp, "textbox", value);
+    const checked = async () => {
+      const { objectId } = await resolveNode(cdp, "checkbox");
+      const { result } = await cdp("Runtime.callFunctionOn", {
+        objectId,
+        functionDeclaration: `function() {
+          var el = this;
+          if (el.type === 'checkbox') return el.checked;
+          var input = el.querySelector('input[type=checkbox]');
+          if (input) return input.checked;
+          return false;
+        }`,
+      });
+      return result.value;
+    };
+    await fill("100");
+    await rejected(() => fill("123456"), "Action unavailable");
+    await rejected(
+      () => replaceField(cdp, "checkbox", "false"),
+      "Action unavailable",
+    );
+    if (await checked()) throw Error("Unexpected receipt selection");
+    await click(cdp, "checkbox");
+    if (!(await checked())) throw Error("Missing receipt selection");
+    await click(cdp, "button");
+    const { result } = await cdp("Runtime.evaluate", {
+      expression: "document.title",
+    });
+    if (result.value !== "100|100|true") throw Error("Stale bill submitted");
+    await rejected(() => fill("1234"), "Action unavailable");
+    await rejected(() => fill("4321"), "Action unavailable");
   }
   async function numbers(cdp) {
     await cdp("Page.navigate", { url: base + "/amount" });
@@ -106,23 +203,7 @@ function connectHost(base) {
     const submit = () => action("element.click", { tab, selector: "button" });
     const fill = (value) =>
       action("element.fill", { tab, selector: "input", value });
-    const replace = async (text) => {
-      const objectId = await focusField(cdp, "spinbutton");
-      await cdp("Runtime.callFunctionOn", {
-        objectId,
-        functionDeclaration: "function() { this.select && this.select(); }",
-      });
-      await cdp("Input.insertText", { text });
-    };
-    async function rejected(operation, expected) {
-      try {
-        await operation();
-      } catch (error) {
-        if (error.message.includes(expected)) return;
-        throw error;
-      }
-      throw Error("Expected " + expected);
-    }
+    const replace = (text) => replaceField(cdp, "spinbutton", text);
     await replace("-12.34");
     // Even the first digit of a multi-character append must leave no prefix.
     await focusField(cdp, "spinbutton");
@@ -204,6 +285,7 @@ function connectHost(base) {
     const cdp = async (method, params = {}) =>
       (await request("cdp", binding, { method, params })).result;
     await cdp("Runtime.enable");
+    await billing(cdp);
     await numbers(cdp);
     await search(cdp);
     await cdp("Page.navigate", { url: base + "/source" });
@@ -290,26 +372,7 @@ function connectHost(base) {
     for (let i = 0; i < 100; i++) {
       let result;
       if (i % 4 === 0) {
-        const node = (await cdp("Accessibility.getFullAXTree")).nodes.find(
-          (n) => n.role?.value === "link",
-        );
-        const { object } = await cdp("DOM.resolveNode", {
-          backendNodeId: node.backendDOMNodeId,
-        });
-        await cdp("Runtime.callFunctionOn", {
-          objectId: object.objectId,
-          functionDeclaration:
-            "function(x, y) { let topDoc = this.ownerDocument; }",
-          arguments: [{ value: 10 }, { value: 10 }],
-        });
-        for (const type of ["mousePressed", "mouseReleased"])
-          await cdp("Input.dispatchMouseEvent", {
-            type,
-            x: 10,
-            y: 10,
-            button: "left",
-            clickCount: 1,
-          });
+        await click(cdp, "link", { x: 10, y: 10 });
         result = (await action("task.status")).opened.find(
           (o) => o.source === tab,
         );
@@ -382,7 +445,7 @@ function connectHost(base) {
 }
 
 test(
-  "verify numeric fills, protect user edits in repeated searches and keep focus across 100 background links",
+  "verify form submissions, protect user edits in repeated searches and keep focus across 100 background links",
   { timeout: 90000 },
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), "okou-focus-"));

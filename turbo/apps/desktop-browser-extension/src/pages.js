@@ -108,6 +108,23 @@ export function documentAction(op, a) {
     return { backgroundUrl: link.href };
   }
 
+  // A driver node can resolve outside the extension's isolated world.
+  // Only trust our own edit tracker in the extension context.
+  const activity =
+    op === "driver.click" && !a.isolated ? undefined : globalThis.okouActivity;
+  const visual = (kind, x, y, rect) => activity?.show({ kind, x, y, rect });
+  function editing(node) {
+    const field = node.closest("label")?.control ?? node;
+    return (
+      field.matches("input,textarea,select,[contenteditable=true]") &&
+      (activity?.editing(field, op === "element.fill") ??
+        field.matches(":focus,:user-valid,:user-invalid"))
+    );
+  }
+  function skipEdit() {
+    visual("skip");
+    return { dispatched: false, skipped: "user-edit" };
+  }
   if (op === "driver.click") {
     const hit = this.ownerDocument.elementFromPoint(a.x, a.y);
     if (
@@ -117,6 +134,7 @@ export function documentAction(op, a) {
       this.matches(":disabled,[aria-disabled=true]")
     )
       return null;
+    if (editing(this) || (hit !== this && editing(hit))) return skipEdit();
     const route = navigation(hit);
     if (route) return route;
     if (!a.background) return { native: true };
@@ -133,20 +151,6 @@ export function documentAction(op, a) {
     } finally {
       this.removeEventListener("click", receive, true);
     }
-  }
-  const activity = globalThis.okouActivity;
-  const visual = (kind, x, y, rect) => activity?.show({ kind, x, y, rect });
-  function editing(node) {
-    const field = node.closest("label")?.control ?? node;
-    return (
-      field.matches("input,textarea,select,[contenteditable=true]") &&
-      (activity?.editing(field, op === "element.fill") ??
-        field.matches(":focus,:user-valid,:user-invalid"))
-    );
-  }
-  function skipEdit() {
-    visual("skip");
-    return { dispatched: false, skipped: "user-edit" };
   }
   const result = (el) => {
     const rect = el.getBoundingClientRect();
