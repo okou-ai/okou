@@ -90,10 +90,17 @@ internal class GmailTriggerModelTest {
                 val initial = model.load()
                 assertNull(initial.selected)
                 model.approve(card, initial, prompt)
-                model.select(card, initial.proposal.mailboxes.last())
+                val (home, work) = initial.proposal.mailboxes
+                model.select(card, work)
                 assertEquals(1, server.requestCount)
                 val selected = model.current(card) as GmailTriggerState.Review
+                // The UI can keep the displayed work selection if StateFlow conflates both taps.
+                model.select(card, home)
                 model.approve(card, selected, prompt)
+                assertEquals(home, (model.current(card) as GmailTriggerState.Review).selected)
+                model.select(card, work)
+                model.approve(card, selected, prompt)
+                assertTrue((model.current(card) as GmailTriggerState.Review).busy)
                 model.approve(card, selected, prompt)
                 model.check(card)
                 model.awaitCreated(FollowupState.Sent)

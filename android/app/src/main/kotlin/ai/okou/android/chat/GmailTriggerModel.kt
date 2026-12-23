@@ -140,7 +140,7 @@ internal class GmailTriggerModel(
     }
 
     fun approve(card: GmailTriggerRequest, review: GmailTriggerState.Review, prompt: String) {
-        if (!active(card) || current(card) !== review || !review.canApprove) return
+        if (!active(card) || current(card) != review || !review.canApprove) return
         jobs.launchExclusive(card, onStarted = { set(card, review.copy(busy = true)) }) {
             val source = review.selected
             val connectionId =
