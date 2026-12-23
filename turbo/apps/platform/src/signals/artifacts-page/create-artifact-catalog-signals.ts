@@ -1,3 +1,4 @@
+import { libraryArtifactId$, threadArtifactId } from "./artifact-location.ts";
 import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/client/artifact-library-previews";
 import type { ArtifactLibraryPreview } from "@okouai/api-contracts/contracts/artifact-library-previews";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
@@ -308,7 +309,7 @@ function createCatalogArtifacts(
 
 interface ArtifactCatalogSelection {
   readonly refreshArtifactPreviews$: Command<void, []>;
-  readonly selectArtifact$: Command<void, [string | null]>;
+
   readonly reloadSelectedArtifactDetail$: Command<void, []>;
   readonly ensureSelectedArtifactPreview$: Command<
     Promise<AttachmentPreviewSignals | null>,
@@ -914,15 +915,18 @@ function createCatalogPagingSignals({
   };
 }
 
-function createCatalogSelectionSignals({
-  reloadVersion$,
-  chatThreadId,
-  library,
-}: {
-  reloadVersion$: State<number>;
-  chatThreadId?: string;
-  library?: ReturnType<typeof createArtifactLibraryQuerySignals>;
-}): ArtifactCatalogSelection {
+function createCatalogSelectionSignals(
+  selectedId$: Computed<string | null> | State<string | null>,
+  {
+    reloadVersion$,
+    chatThreadId,
+    library,
+  }: {
+    reloadVersion$: State<number>;
+    chatThreadId?: string;
+    library?: ReturnType<typeof createArtifactLibraryQuerySignals>;
+  },
+): ArtifactCatalogSelection {
   const previews = createAttachmentPreviewRegistry();
   const internalDetailVersion$ = state(0);
   const reloadSelectedArtifactDetail$ = command(({ set }) => {
@@ -931,24 +935,16 @@ function createCatalogSelectionSignals({
       return version + 1;
     });
   });
-  const internalSelectedArtifactId$ = state<string | null>(null);
-  const internalSelectedArtifactPreview$ =
-    state<AttachmentPreviewSignals | null>(null);
-
-  const selectArtifact$ = command(({ get, set }, artifactId: string | null) => {
-    if (get(internalSelectedArtifactId$) === artifactId) {
-      return;
-    }
-    set(internalSelectedArtifactId$, artifactId);
-    set(internalSelectedArtifactPreview$, null);
-  });
-
+  const registeredPreview$ = state<{
+    id: string;
+    preview: AttachmentPreviewSignals;
+  } | null>(null);
   const selectedArtifactDetail$ = computed(
     async (get): Promise<CatalogArtifactDetail | null> => {
       get(reloadVersion$);
       get(artifactCatalogRevision$);
       get(internalDetailVersion$);
-      const artifactId = get(internalSelectedArtifactId$);
+      const artifactId = get(selectedId$);
       if (!artifactId) {
         return null;
       }
@@ -977,16 +973,16 @@ function createCatalogSelectionSignals({
 
   const ensureSelectedArtifactPreview$ = command(
     async ({ get, set }, artifactId: string, signal: AbortSignal) => {
-      if (get(internalSelectedArtifactId$) !== artifactId) {
+      if (get(selectedId$) !== artifactId) {
         return null;
       }
       const detail = await get(selectedArtifactDetail$);
       signal.throwIfAborted();
-      if (get(internalSelectedArtifactId$) !== artifactId) {
+      if (get(selectedId$) !== artifactId) {
         return null;
       }
       if (!detail) {
-        set(internalSelectedArtifactPreview$, null);
+        set(registeredPreview$, null);
         return null;
       }
       const source = artifactDetailPreview(detail);
@@ -995,19 +991,19 @@ function createCatalogSelectionSignals({
         contentType: source.contentType,
         refreshOnArtifactChange: shouldRefreshArtifactPreview(source.kind),
       });
-      set(internalSelectedArtifactPreview$, registered);
+      set(registeredPreview$, { id: artifactId, preview: registered });
       return registered;
     },
   );
 
   return {
     refreshArtifactPreviews$: previews.refresh$,
-    selectArtifact$,
     ensureSelectedArtifactPreview$,
     selectedArtifactDetail$,
     reloadSelectedArtifactDetail$,
     selectedArtifactPreview$: computed((get) => {
-      return get(internalSelectedArtifactPreview$);
+      const entry = get(registeredPreview$);
+      return entry?.id === get(selectedId$) ? entry.preview : null;
     }),
   };
 }
@@ -1075,13 +1071,14 @@ function createCatalogPagingView(source: CatalogSource) {
 }
 
 function createCatalogView(
+  selectedId$: Computed<string | null> | State<string | null>,
   source: CatalogSource & {
     chatThreadId: string;
   },
 ) {
   return {
     ...createCatalogPagingView(source),
-    ...createCatalogSelectionSignals(source),
+    ...createCatalogSelectionSignals(selectedId$, source),
   };
 }
 
@@ -1444,7 +1441,7 @@ export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
     category$: state<ArtifactCatalogCategory | null>(null),
     reloadVersion$: state(0),
   };
-  const selection = createCatalogSelectionSignals(source);
+  const selection = createCatalogSelectionSignals(libraryArtifactId$, source);
   const { selectedTab$, activateTab$, deactivateTab$, cancelPrefetch$ } =
     createCatalogTabs(source, library);
   const view = createActiveCatalogView(selectedTab$);
@@ -1561,7 +1558,9 @@ export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
 /** Each chat shares one unfiltered first page. Each view owns its cursor and selection. */
 export function createThreadArtifactCatalogs(chatThreadId: string): {
   readonly gallery: ArtifactCatalogViewSignals;
-  readonly resources: ArtifactCatalogViewSignals;
+  readonly resources: ArtifactCatalogViewSignals & {
+    copyId$: State<string | null>;
+  };
 } {
   const source = {
     ...createCatalogSource(
@@ -1578,9 +1577,15 @@ export function createThreadArtifactCatalogs(chatThreadId: string): {
     ),
     chatThreadId,
   };
-  const { resetPages$: resetGallery$, ...gallery } = createCatalogView(source);
-  const { resetPages$: resetResources$, ...resources } =
-    createCatalogView(source);
+  const { resetPages$: resetGallery$, ...gallery } = createCatalogView(
+    threadArtifactId(chatThreadId),
+    source,
+  );
+  const copyId$ = state<string | null>(null);
+  const { resetPages$: resetResources$, ...resources } = createCatalogView(
+    copyId$,
+    source,
+  );
   const reload$ = createCatalogReload$(
     source,
     resetGallery$,
@@ -1590,6 +1595,6 @@ export function createThreadArtifactCatalogs(chatThreadId: string): {
   );
   return {
     gallery: { ...gallery, reload$ },
-    resources: { ...resources, reload$ },
+    resources: { ...resources, reload$, copyId$ },
   };
 }

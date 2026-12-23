@@ -1,6 +1,10 @@
 import { changePanel$, type PanelLocation } from "./panel-location.ts";
-import { pathParams$ } from "../route.ts";
-import { createNodeSidebar, type NodeSidebarSlot } from "../remote-node.ts";
+import { pathParams$, searchParams$ } from "../route.ts";
+import {
+  remotePanel$,
+  createNodeSidebar,
+  type NodeSidebarSlot,
+} from "../remote-node.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
 import {
   attachmentPreviewSignalsFor,
@@ -8,14 +12,7 @@ import {
   shouldRefreshArtifactPreview,
   type AttachmentPreviewSignals,
 } from "../attachment-resource-url.ts";
-import {
-  command,
-  computed,
-  state,
-  type Command,
-  type Computed,
-  type State,
-} from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 
 import type { ArtifactCatalogViewSignals } from "../artifacts-page/create-artifact-catalog-signals.ts";
 import {
@@ -70,10 +67,8 @@ import {
 // ---------------------------------------------------------------------------
 // Thread-owned utility panel.
 //
-// One thread holds at most one open panel target; all target types are
-// mutually exclusive by construction because they share a single state. The
-// page-level coordinator (`panel-coordinator.ts`) additionally keeps
-// at most one utility panel open across the left and right thread panes.
+// The URL selects the panel and its thread. Only the owning thread supplies
+// live resources such as attachment handles and preview sessions.
 // ---------------------------------------------------------------------------
 
 /**
@@ -250,8 +245,7 @@ export type ThreadPanelTarget =
   | {
       readonly type: "terminal" | "desktop" | "dashboard";
       readonly connectionId: string;
-      readonly cwd?: string;
-      readonly name: string;
+      readonly projectId?: string;
     }
   | { readonly type: "artifacts" }
   | { readonly type: "artifact"; readonly source: ThreadPanelArtifactSource }
@@ -426,7 +420,7 @@ function createOpenCatalogArtifactCommand(
   return command(
     async ({ set }, artifactId: string, signal: AbortSignal): Promise<void> => {
       const sessionSignal = set(startSession$, signal);
-      set(artifactCatalog.selectArtifact$, artifactId);
+
       set(publishTarget$, {
         type: "artifact",
         source: { kind: "catalog", artifactId, ownerSignal: sessionSignal },
@@ -462,7 +456,7 @@ function registeredBatch(
 function createThreadPanelTargetSignals(
   threadId: string,
   mailRegistry: MailDraftCardSignalsRegistry,
-  internalTarget$: State<NonMailThreadPanelTarget | null>,
+  tool$: Computed<NonMailThreadPanelTarget | null>,
   mailBatchRegistry?: MailDraftBatchCardSignalsRegistry,
 ) {
   const batches$ = computed((get) => {
@@ -503,11 +497,11 @@ function createThreadPanelTargetSignals(
           }
         : null;
     }
-    return get(internalTarget$);
+    return get(tool$);
   });
   return {
     readArtifactOwner$: command(({ get }) => {
-      const target = get(internalTarget$);
+      const target = get(tool$);
       return target?.type === "artifact"
         ? target.source.ownerSignal
         : undefined;
@@ -666,6 +660,7 @@ function targetLocation(
       return {
         panel: target.type,
         connectionId: target.connectionId,
+        projectId: target.projectId,
         ...source,
       };
     }
@@ -678,6 +673,44 @@ function targetLocation(
   }
 }
 
+function createThreadTool(threadId: string) {
+  const previewSession$ = state<ThreadPanelArtifactSource | null>(null);
+  const tool$ = computed((get): NonMailThreadPanelTarget | null => {
+    const params = get(searchParams$);
+    if ((params.get("threadId") ?? get(pathParams$)?.threadId) !== threadId) {
+      return null;
+    }
+    const panel = params.get("panel");
+    switch (panel) {
+      case "artifacts":
+      case "automations":
+      case "browser": {
+        return { type: panel };
+      }
+      case "computers": {
+        return { type: "remote-access" };
+      }
+      case "artifact":
+      case "attachment": {
+        const source = get(previewSession$);
+        if (!source) {
+          return null;
+        }
+        const matches =
+          source.kind === "catalog"
+            ? panel === "artifact" &&
+              source.artifactId === params.get("artifactId")
+            : panel === "attachment";
+        return matches ? { type: "artifact", source } : null;
+      }
+      default: {
+        return get(remotePanel$);
+      }
+    }
+  });
+  return { tool$, previewSession$ };
+}
+
 export function createThreadPanelSignals(
   threadId: string,
   mailRegistry: MailDraftCardSignalsRegistry,
@@ -685,16 +718,16 @@ export function createThreadPanelSignals(
   artifactDetails: ReturnType<typeof createMessageArtifactDetails>,
   mailBatchRegistry?: MailDraftBatchCardSignalsRegistry,
 ): ThreadPanelSignals {
-  const internalTarget$ = state<NonMailThreadPanelTarget | null>(null);
+  const { tool$, previewSession$ } = createThreadTool(threadId);
   const targets = createThreadPanelTargetSignals(
     threadId,
     mailRegistry,
-    internalTarget$,
+    tool$,
     mailBatchRegistry,
   );
   const cancelMailBatch$ = createCancelSidebarMailBatch(targets.target$);
   const readCatalogOwner$ = command(({ get }) => {
-    const target = get(internalTarget$);
+    const target = get(tool$);
     return target?.type === "artifact" && target.source.kind === "catalog"
       ? target.source.ownerSignal
       : undefined;
@@ -717,17 +750,15 @@ export function createThreadPanelSignals(
     ({ get, set }, target: NonMailThreadPanelTarget): void => {
       set(cancelMailBatch$);
       set(prepareNarrowPanelScroll$);
-      if (get(internalTarget$) === null) {
+      if (get(tool$) === null) {
         set(internalAnimateEntry$, get(internalEntryAnimationsEnabled$));
       }
-      if (get(internalTarget$)?.type !== target.type) {
+      if (get(tool$)?.type !== target.type) {
         set(internalFullscreen$, false);
       }
       set(imageCanvas.reset$);
-      if (target.type === "artifact" && target.source.kind === "catalog") {
-        set(artifactCatalog.selectArtifact$, target.source.artifactId);
-      }
-      set(internalTarget$, target);
+
+      set(previewSession$, target.type === "artifact" ? target.source : null);
       const owner =
         get(pathParams$)?.threadId === threadId ? undefined : threadId;
       set(changePanel$, targetLocation(target, owner));
@@ -763,7 +794,7 @@ export function createThreadPanelSignals(
   const dismiss$ = command(({ get, set }) => {
     set(cancelMailBatch$);
     set(resetPanelSessionSignal$);
-    set(internalTarget$, null);
+    set(previewSession$, null);
     set(internalAnimateEntry$, false);
     set(internalFullscreen$, false);
     set(automationEditor.setEditingAutomation$, null);

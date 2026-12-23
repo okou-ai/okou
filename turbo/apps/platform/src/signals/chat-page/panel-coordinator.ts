@@ -4,8 +4,9 @@ import {
   commitPanel$,
 } from "./panel-location.ts";
 
+import { resetQueueQuantity$ } from "../queue-page/queue-panel-state.ts";
 import type { NodeTab } from "../remote-node.ts";
-import { command, computed, state } from "ccstate";
+import { command, computed } from "ccstate";
 import {
   currentLeftThread$,
   currentRightThread$,
@@ -19,7 +20,7 @@ import type {
   ThreadPanelOpenTarget,
   ThreadPanelTarget,
 } from "./thread-panel.ts";
-import { pageSignal$, pageVersion$ } from "../page-signal.ts";
+import { pageSignal$ } from "../page-signal.ts";
 import { detach, onDomEventFn, onRef, Reason, resetSignal } from "../utils.ts";
 import {
   mountWorkspaceLayout$,
@@ -54,7 +55,7 @@ export const activeThreadPanel$ = computed(
     readonly animateEntry: boolean;
   } | null => {
     const panel = get(searchParams$).get("panel");
-    if (!panel || panel === "chat" || panel === "git") {
+    if (!panel || panel === "chat" || panel === "git" || panel === "queue") {
       return null;
     }
     const mailLocation = get(threadMailLocation$);
@@ -260,7 +261,7 @@ export const openThreadArtifacts$ = command(
   ({ get, set }, thread: ChatPanelSignals, mode: "reuse" | "refresh") => {
     set(openOnThread$, thread, { type: "artifacts" }, get(pageSignal$));
     const catalog = thread.panel.artifactCatalog;
-    set(catalog.selectArtifact$, null);
+
     if (mode === "refresh") {
       set(catalog.reload$);
     } else {
@@ -268,6 +269,13 @@ export const openThreadArtifacts$ = command(
     }
   },
 );
+
+export const openQueuePanel$ = command(({ set }) => {
+  set(prepareNarrowPanelScroll$);
+  set(dismissPreviousPanel$);
+  set(resetQueueQuantity$);
+  set(changePanel$, { panel: "queue" });
+});
 
 export const openProjectGit$ = command(
   ({ get, set }, projectId: string, thread: ChatPanelSignals) => {
@@ -470,18 +478,8 @@ export const openThreadMailDraft$ = command(
 
 // Project and new-chat composers have no thread to own their sidebar.
 type RemoteTarget = Extract<ThreadPanelTarget, { type: NodeTab }>;
-const workspaceRemote$ = state<(RemoteTarget & { page: number }) | null>(null);
-export const workspacePanelTarget$ = computed((get) => {
-  const target = get(workspaceRemote$);
-  const params = get(searchParams$);
-  return target?.page === get(pageVersion$) &&
-    target.type === params.get("panel") &&
-    target.connectionId === params.get("connectionId")
-    ? target
-    : null;
-});
+
 export const closeWorkspacePanel$ = command(({ get, set }) => {
-  set(workspaceRemote$, null);
   set(changePanel$, null);
   detach(set(restoreNarrowPanelScroll$, get(pageSignal$)), Reason.DomCallback);
 });
@@ -489,13 +487,10 @@ export const closeWorkspacePanel$ = command(({ get, set }) => {
 export const openThreadRemote$ = command(
   ({ get, set }, threadId: string | undefined, target: RemoteTarget) => {
     if (!threadId) {
-      set(workspaceRemote$, {
-        page: get(pageVersion$),
-        ...target,
-      });
       set(changePanel$, {
         panel: target.type,
         connectionId: target.connectionId,
+        projectId: target.projectId,
       });
       return;
     }

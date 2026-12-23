@@ -264,11 +264,11 @@ import type {
 } from "../../signals/chat-page/header-automation-menu.ts";
 import {
   activeThreadPanel$,
+  openQueuePanel$,
   openThreadAutomations$,
 } from "../../signals/chat-page/panel-coordinator.ts";
 import type { ThreadPanelSignals } from "../../signals/chat-page/thread-panel.ts";
 import { ThreadPanelSlot } from "./thread-panel.tsx";
-import { openQueueDrawer$ } from "../../signals/queue-page/queue-drawer-state.ts";
 import {
   closeChatThreadEmojiMenu$,
   emojiMenuThreadId$,
@@ -3523,7 +3523,7 @@ interface ServerThinkingLabel {
 function ComputerQueueLabel() {
   const { t } = useTranslation();
   const usage = useLastResolved(queueData$)?.concurrency;
-  const openQueueDrawer = useSet(openQueueDrawer$);
+  const openQueuePanel = useSet(openQueuePanel$);
   const full = usage && usage.limit > 0 && usage.available === 0;
   return (
     <p
@@ -3541,7 +3541,7 @@ function ComputerQueueLabel() {
       <button
         type="button"
         onClick={() => {
-          openQueueDrawer();
+          openQueuePanel();
         }}
         className="shrink-0 underline underline-offset-2"
       >

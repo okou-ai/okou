@@ -47,7 +47,10 @@ import {
   setupFeishuSetupPage$,
 } from "./okou-page/feishu-settings-page.ts";
 import { setupFeishuOAuthCallbackPage$ } from "./okou-page/feishu-oauth-callback-page.ts";
-import { setupArtifactsPage$ } from "./artifacts-page/artifacts-page-setup.ts";
+import {
+  setupArtifactsPage$,
+  restoreArtifactPanel$,
+} from "./artifacts-page/artifacts-page-setup.ts";
 import { setupWorkflowsPage$ } from "./workflows-page/workflows-page-setup.ts";
 import { setupWorkflowDetailPage$ } from "./workflows-page/workflow-detail-page-setup.ts";
 import { setupWorksPage$ } from "./works-page/works-page-setup.ts";
@@ -348,10 +351,12 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.computers,
+    inPlaceSearchParams: PANEL_SEARCH_PARAMS,
     setup: setupAuthSidebarPageWrapper(setupComputersPage$),
   },
   {
     path: ROUTES.connectors,
+    inPlaceSearchParams: PANEL_SEARCH_PARAMS,
     setup: setupAuthSidebarPageWrapper(setupConnectorsPage$),
   },
   {
@@ -401,6 +406,8 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.artifacts,
+    inPlaceSearchParams: PANEL_SEARCH_PARAMS,
+    restoreSearch$: restoreArtifactPanel$,
     setup: setupAuthSidebarPageWrapper(setupArtifactsPage$),
   },
   {

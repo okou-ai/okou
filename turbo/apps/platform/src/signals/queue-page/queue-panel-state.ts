@@ -1,10 +1,9 @@
 import { command, computed, state } from "ccstate";
 import { pageVersion$ } from "../page-signal.ts";
-import { searchParams$, replaceSearchParams$ } from "../route.ts";
+import { searchParams$ } from "../route.ts";
+import { changePanel$ } from "../chat-page/panel-location.ts";
 
-const internalQueuePanel$ = state<
-  "drawer" | { readonly computersPage: number } | null
->(null);
+const capacityDialogPage$ = state<number | null>(null);
 
 export const CONCURRENCY_QUANTITY_MIN = 1;
 export const CONCURRENCY_QUANTITY_MAX = 1000;
@@ -13,13 +12,12 @@ const internalConcurrencyQuantity$ = state<number | null>(
   CONCURRENCY_QUANTITY_MIN,
 );
 
-export const queueDrawerOpen$ = computed((get) => {
-  return get(internalQueuePanel$) === "drawer";
+export const queuePanelOpen$ = computed((get) => {
+  return get(searchParams$).get("panel") === "queue";
 });
 
 export const computerCapacityDialogOpen$ = computed((get) => {
-  const panel = get(internalQueuePanel$);
-  return panel !== "drawer" && panel?.computersPage === get(pageVersion$);
+  return get(capacityDialogPage$) === get(pageVersion$);
 });
 
 export const concurrencyQuantity$ = computed((get) => {
@@ -46,30 +44,17 @@ export const setConcurrencyQuantity$ = command(
   },
 );
 
-export const openComputerCapacityDialog$ = command(({ get, set }) => {
+export const resetQueueQuantity$ = command(({ set }) => {
   set(internalConcurrencyQuantity$, CONCURRENCY_QUANTITY_MIN);
-  set(internalQueuePanel$, { computersPage: get(pageVersion$) });
 });
-
-export const openQueueDrawer$ = command(({ get, set }) => {
-  set(internalConcurrencyQuantity$, CONCURRENCY_QUANTITY_MIN);
-  set(internalQueuePanel$, "drawer");
-  const next = new URLSearchParams(get(searchParams$));
-  if (!next.has("queue")) {
-    next.set("queue", "1");
-    set(replaceSearchParams$, next);
-  }
+export const openComputerCapacityDialog$ = command(({ get, set }) => {
+  set(resetQueueQuantity$);
+  set(capacityDialogPage$, get(pageVersion$));
 });
 
 export const closeQueuePanel$ = command(({ get, set }) => {
-  const drawer = get(queueDrawerOpen$);
-  set(internalQueuePanel$, null);
-  if (!drawer) {
-    return;
-  }
-  const next = new URLSearchParams(get(searchParams$));
-  if (next.has("queue")) {
-    next.delete("queue");
-    set(replaceSearchParams$, next);
+  set(capacityDialogPage$, null);
+  if (get(queuePanelOpen$)) {
+    set(changePanel$, null);
   }
 });

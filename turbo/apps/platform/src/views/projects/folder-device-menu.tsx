@@ -43,7 +43,7 @@ interface Props {
   readonly threadId: string | undefined;
   readonly connectionId: string;
   readonly path?: string;
-  readonly cwd?: string;
+  readonly projectId?: string;
   readonly inline?: boolean;
   readonly onRemove?: () => void;
   readonly chromeProfiles?: ReactNode;
@@ -89,7 +89,7 @@ function DeviceMenuContent({
   threadId,
   connectionId,
   path,
-  cwd,
+  projectId,
   onRemove,
   chromeProfiles,
   accessOnly,
@@ -98,7 +98,7 @@ function DeviceMenuContent({
   const mount = useSet(signals.mount$);
   const monitor = useSet(mountRemoteHostStatus$);
   const open = useSet(openThreadRemote$);
-  const target = { connectionId, name: device.displayName, cwd };
+  const target = { connectionId, projectId };
   const expiry = useDeviceExpiry([device]);
   const pane = useGet(signals.pane$);
 

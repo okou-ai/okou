@@ -32,6 +32,7 @@ export const PANEL_SEARCH_PARAMS = [
 ] as const;
 
 export type PanelLocation =
+  | { panel: "queue" }
   | { panel: "chat"; threadId: string }
   | { panel: "git"; projectId?: string }
   | {
@@ -43,6 +44,7 @@ export type PanelLocation =
   | {
       panel: "terminal" | "desktop" | "dashboard";
       connectionId: string;
+      projectId?: string;
       threadId?: string;
     };
 
@@ -60,7 +62,9 @@ export function panelParams(
   const next = withoutPanel(params);
   if (location) {
     for (const [key, value] of Object.entries(location)) {
-      next.set(key, value);
+      if (value !== undefined) {
+        next.set(key, value);
+      }
     }
   }
   return next;

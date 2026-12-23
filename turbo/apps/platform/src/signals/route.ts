@@ -402,8 +402,7 @@ const navigate$ = command(
     L.debug("navigating to", pathname);
     const current = get(currentRoute$);
     const inPlace =
-      current?.restoreSearch$ &&
-      current.inPlaceSearchParams &&
+      current?.inPlaceSearchParams &&
       pathname === get(pathname$) &&
       routeHash(options.hash) === get(hash$) &&
       isInPlaceSearchChange(
@@ -411,14 +410,16 @@ const navigate$ = command(
         options.searchParams ?? new URLSearchParams(),
         current.inPlaceSearchParams,
       );
-    if (inPlace && current?.restoreSearch$) {
+    if (inPlace) {
       set(
         options.replace ? replaceSearchParams$ : updateSearchParams$,
         options.searchParams ?? new URLSearchParams(),
         get(historyState$),
         get(hash$),
       );
-      await set(current.restoreSearch$, get(pageSignal$));
+      if (current.restoreSearch$) {
+        await set(current.restoreSearch$, get(pageSignal$));
+      }
       signal.throwIfAborted();
       return;
     }

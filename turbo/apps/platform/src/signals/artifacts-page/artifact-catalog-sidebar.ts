@@ -10,23 +10,22 @@ import {
 } from "./artifact-catalog-preview.ts";
 import type { ArtifactCatalogSignals } from "./create-artifact-catalog-signals.ts";
 
-interface CatalogSidebarSession {
-  readonly artifactId: string;
-  readonly ownerSignal: AbortSignal;
-}
-
+import { libraryArtifactId$ } from "./artifact-location.ts";
 /** The org-wide catalog owns a preview without inventing a chat thread. */
 export function createArtifactCatalogSidebarSignals(
   catalog: ArtifactCatalogSignals,
 ) {
-  const internalSession$ = state<CatalogSidebarSession | null>(null);
+  const session$ = state<{ id: string; ownerSignal: AbortSignal } | null>(null);
   const internalFullscreen$ = state(false);
   const resetOpenSignal$ = resetSignal();
   const imageCanvas = createZoomableImageCanvasSignals();
   const diagram = createArtifactDiagramPreviewSignals();
   const preview = createCatalogArtifactPreviewSignals(catalog, diagram.open$);
   const readOwner$ = command(({ get }) => {
-    return get(internalSession$)?.ownerSignal;
+    const session = get(session$);
+    return session?.id === get(libraryArtifactId$)
+      ? session.ownerSignal
+      : undefined;
   });
   const refreshPreviewSessions$ = createCatalogPreviewSessionsRefresh$(
     catalog,
@@ -35,9 +34,9 @@ export function createArtifactCatalogSidebarSignals(
 
   const close$ = command(({ get, set }) => {
     set(resetOpenSignal$);
-    set(internalSession$, null);
+    set(session$, null);
     set(internalFullscreen$, false);
-    set(catalog.selectArtifact$, null);
+
     set(imageCanvas.reset$);
     set(diagram.dispose$);
     detach(
@@ -49,7 +48,7 @@ export function createArtifactCatalogSidebarSignals(
 
   return {
     open$: computed((get) => {
-      return get(internalSession$) !== null;
+      return get(libraryArtifactId$) !== null;
     }),
     openArtifact$: command(
       async ({ get, set }, artifactId: string, signal: AbortSignal) => {
@@ -64,8 +63,8 @@ export function createArtifactCatalogSidebarSignals(
           { once: true },
         );
         set(imageCanvas.reset$);
-        set(catalog.selectArtifact$, artifactId);
-        set(internalSession$, { artifactId, ownerSignal: openSignal });
+
+        set(session$, { id: artifactId, ownerSignal: openSignal });
         const detail = await get(catalog.selectedArtifactDetail$);
         signal.throwIfAborted();
         openSignal.throwIfAborted();

@@ -11,11 +11,6 @@ import {
   DialogTitle,
   DialogTrigger,
   Skeleton,
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
   Button,
   Input,
   Badge,
@@ -25,12 +20,11 @@ import {
   CONCURRENCY_QUANTITY_MAX,
   CONCURRENCY_QUANTITY_MIN,
   concurrencyQuantity$,
-  queueDrawerOpen$,
   setConcurrencyQuantity$,
   closeQueuePanel$,
   computerCapacityDialogOpen$,
   openComputerCapacityDialog$,
-} from "../../signals/queue-page/queue-drawer-state.ts";
+} from "../../signals/queue-page/queue-panel-state.ts";
 import { queueData$ } from "../../signals/queue-page/queue-signals.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import {
@@ -43,7 +37,7 @@ import {
   startConcurrencyCheckout$,
 } from "../../signals/okou-page/billing.ts";
 import { startQueuePlanUpgrade$ } from "../../signals/queue-page/queue-plan-upgrade.ts";
-import { QueuePlanUpgradeDialog } from "./queue-plan-upgrade-dialog.tsx";
+import { ThreadPanelHeader } from "../okou-page/thread-panel.tsx";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   numberFormat$,
@@ -838,7 +832,7 @@ export function ComputerCapacityDialog({
   );
 }
 
-function QueueDrawerContent() {
+function QueuePanelContent() {
   const close = useSet(closeQueuePanel$);
   const { t } = useTranslation();
   const dataLoadable = useLastLoadable(queueData$);
@@ -894,58 +888,39 @@ function QueueDrawerContent() {
   );
 }
 
-function QueueDrawerHeader() {
+export function QueuePanel() {
+  const close = useSet(closeQueuePanel$);
   const { t } = useTranslation();
   const queue = useLastLoadable(queueData$);
   const busy =
     queue.state === "hasData" && queue.data.concurrency.available === 0;
+  const title = t(($) => {
+    return busy ? $.computers.busy : $.computers.okou;
+  });
   return (
-    <SheetHeader className="shrink-0">
-      <SheetTitle>
-        {t(($) => {
-          return busy ? $.computers.busy : $.computers.okou;
+    <aside
+      aria-label={title}
+      aria-describedby="queue-description"
+      className="flex h-full min-h-0 w-full flex-col bg-background"
+    >
+      <ThreadPanelHeader
+        title={title}
+        onClose={close}
+        closeLabel={t(($) => {
+          return $.actions.close;
         })}
-      </SheetTitle>
-      <SheetDescription>
+      />
+      <p
+        id="queue-description"
+        className="px-4 pt-4 text-sm text-muted-foreground"
+      >
         {t(($) => {
           return busy ? $.computers.queued : $.computers.one;
         })}
-      </SheetDescription>
-    </SheetHeader>
-  );
-}
-
-export function QueueDrawer() {
-  const open = useGet(queueDrawerOpen$);
-  const close = useSet(closeQueuePanel$);
-
-  return (
-    <>
-      <Sheet
-        open={open}
-        onOpenChange={(v) => {
-          if (!v) {
-            close();
-          }
-        }}
-      >
-        <SheetContent
-          side="right"
-          className="w-[400px] max-w-full sm:max-w-[400px] flex flex-col"
-          initialFocus={false}
-        >
-          <QueueDrawerHeader />
-
-          {/* The list scrolls to the sheet's own padding edges so its scrollbar
-            sits at the edge, then re-applies that padding inside itself. The
-            bottom pair carries the sheet's safe-area inset for the same
-            reason the sheet does. */}
-          <div className="flex-1 min-h-0 overflow-y-auto -mx-6 px-6 -mb-safe-offset-6 pb-safe-offset-6">
-            <QueueDrawerContent />
-          </div>
-        </SheetContent>
-      </Sheet>
-      <QueuePlanUpgradeDialog />
-    </>
+      </p>
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 pb-safe-offset-6">
+        <QueuePanelContent />
+      </div>
+    </aside>
   );
 }

@@ -2,7 +2,7 @@ import { ComputersDirectory } from "./computers-directory.tsx";
 
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { SplitPane } from "./page-frame.tsx";
-import { directoryNode, directoryPanel$ } from "../../signals/remote-node.ts";
+import { directoryNode, remotePanel$ } from "../../signals/remote-node.ts";
 import {
   closeRemotePanel$,
   standaloneDesktopId$,
@@ -926,7 +926,7 @@ export function ConnectorsPage() {
 function DevicePanels({ directory }: { readonly directory: ReactNode }) {
   const desktopId = useGet(standaloneDesktopId$);
   const terminalId = useGet(terminalConnection$);
-  const panel = useGet(directoryPanel$);
+  const panel = useGet(remotePanel$);
   const close = useSet(closeRemotePanel$);
   const scope = useGet(connectorsScope$);
   if (isRemoteAccessScope(scope) && !desktopId && !terminalId) {
@@ -941,8 +941,7 @@ function DevicePanels({ directory }: { readonly directory: ReactNode }) {
             open: panel !== null,
             content: panel ? (
               <RemoteNodeSidebar
-                key={panel.initial + panel.connectionId}
-                initial={panel.initial}
+                key={panel.connectionId}
                 connectionId={panel.connectionId}
                 slot={directoryNode}
                 onClose={close}

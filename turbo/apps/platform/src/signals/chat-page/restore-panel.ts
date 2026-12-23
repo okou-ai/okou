@@ -26,7 +26,6 @@ export const restorePanel$ = command(
     set(syncGitDetail$);
     set(syncVisibleGitFolders$);
     if (get(activeRoute$) !== "chat") {
-      await set(restoreThreadTool$, null, parent);
       return;
     }
     const main = get(pathParams$)?.threadId;
@@ -34,7 +33,7 @@ export const restorePanel$ = command(
     const id =
       panel === "mail"
         ? params.get("mailThread")
-        : panel && panel !== "git"
+        : panel && panel !== "git" && panel !== "queue"
           ? params.get("threadId")
           : null;
     const left = get(currentLeftThread$);

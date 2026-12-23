@@ -19,7 +19,7 @@ import {
 } from "../okou-page/billing.ts";
 import { openSettingsBillingPlansDialog$ } from "../okou-page/settings/settings-dialog.ts";
 import { usagePackSubscriptionChangePreview$ } from "../okou-page/settings/usage-pack-pricing-state.ts";
-import { closeQueuePanel$ } from "./queue-drawer-state.ts";
+import { closeQueuePanel$ } from "./queue-panel-state.ts";
 
 const internalReviewOpen$ = state(false);
 

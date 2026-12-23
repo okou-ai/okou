@@ -62,12 +62,13 @@ function useOpenThreadArtifacts(
   };
 }
 
-function ThreadPanelHeader({
+export function ThreadPanelHeader({
   title,
   fullscreen,
   onToggleFullscreen,
   onBack,
   onClose,
+  closeLabel,
   separated = true,
 }: {
   readonly title: string;
@@ -75,6 +76,7 @@ function ThreadPanelHeader({
   readonly onToggleFullscreen?: () => void;
   readonly onBack?: () => void;
   readonly onClose: () => void;
+  readonly closeLabel?: string;
   readonly separated?: boolean;
 }) {
   const { t, i18n } = useTranslation();
@@ -128,16 +130,19 @@ function ThreadPanelHeader({
         showTooltip
         type="button"
         onClick={onClose}
-        aria-label={t(
-          ($) => {
-            return $.artifacts.actions.closeNamed;
-          },
-          {
-            title: title.toLocaleLowerCase(
-              i18n.resolvedLanguage ?? i18n.language,
-            ),
-          },
-        )}
+        aria-label={
+          closeLabel ??
+          t(
+            ($) => {
+              return $.artifacts.actions.closeNamed;
+            },
+            {
+              title: title.toLocaleLowerCase(
+                i18n.resolvedLanguage ?? i18n.language,
+              ),
+            },
+          )
+        }
         variant="quiet"
         size="icon-sm"
       >
@@ -545,10 +550,7 @@ function ThreadRemotePanel({
 
   return (
     <RemoteNodeSidebar
-      cwd={target.cwd}
       connectionId={target.connectionId}
-      name={target.name}
-      initial={target.type}
       slot={thread.panel.node}
 
       onClose={close}
@@ -664,7 +666,7 @@ export function ThreadPanelSlot({
     case "desktop": {
       return (
         <ThreadRemotePanel
-          key={target.type + target.connectionId}
+          key={target.connectionId}
           thread={thread}
           target={target}
         />

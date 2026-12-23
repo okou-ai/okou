@@ -1,13 +1,12 @@
 import { gitProjectId$ } from "../../signals/projects/project-git.ts";
 import { sideChatVisible$ } from "../../signals/chat-page/chat-thread-pane-state.ts";
 import { GitPanel } from "./thread-panel.tsx";
-import { workspaceNode } from "../../signals/remote-node.ts";
+import { workspaceNode, remotePanel$ } from "../../signals/remote-node.ts";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
 import { PersonalSubscriptionDialogs } from "./subscription-linking.tsx";
 import {
-  workspacePanelTarget$,
   closeWorkspacePanel$,
   activeThreadPanel$,
   activeThreadPanelFullscreen$,
@@ -40,7 +39,9 @@ import {
 } from "../../signals/chat-page/chat-thread-panes.ts";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 
-import { QueueDrawer } from "../queue-page/queue-drawer.tsx";
+import { queuePanelOpen$ } from "../../signals/queue-page/queue-panel-state.ts";
+import { QueuePlanUpgradeDialog } from "../queue-page/queue-plan-upgrade-dialog.tsx";
+import { QueuePanel } from "../queue-page/queue-panel.tsx";
 import { isChatRoute } from "../../signals/okou-page/nav.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
 import { mobileBreadcrumb$ } from "../../signals/okou-page/mobile-breadcrumb.ts";
@@ -333,17 +334,20 @@ export function ChatWorkspace({ children }: { readonly children: ReactNode }) {
   // A route can change before its setup releases the previous thread graph.
   const active = route === "chat" ? threadPanel : null;
   const fullscreen = active !== null && threadFullscreen;
-  const target = useGet(workspacePanelTarget$);
+  const target = useGet(remotePanel$);
   const git = useGet(gitProjectId$);
   const close = useSet(closeWorkspacePanel$);
   const node = route === "chat" ? null : target;
   const chat = useGet(sideChatVisible$);
+  const queue = useGet(queuePanelOpen$);
   return (
     <PageLayout
       sidebar={<ChatListColumn />}
       panel={{
-        open: chat || git !== null || active !== null || node !== null,
-        content: chat ? (
+        open: queue || chat || git !== null || active !== null || node !== null,
+        content: queue ? (
+          <QueuePanel />
+        ) : chat ? (
           <SideChatPanel />
         ) : active ? (
           <ChatToolPanel />
@@ -351,20 +355,19 @@ export function ChatWorkspace({ children }: { readonly children: ReactNode }) {
           <GitPanel projectId={git} onClose={close} />
         ) : node ? (
           <RemoteNodeSidebar
-            key={node.connectionId + node.type}
+            key={node.connectionId}
             slot={workspaceNode}
-            initial={node.type}
-            name={node.name}
             connectionId={node.connectionId}
-            cwd={node.cwd}
             onClose={close}
           />
         ) : null,
-        widthKey: chat
-          ? "chat"
-          : git
-            ? "git"
-            : (active?.target.type ?? node?.type),
+        widthKey: queue
+          ? "queue"
+          : chat
+            ? "chat"
+            : git
+              ? "git"
+              : (active?.target.type ?? node?.type),
         animateEntry: active?.animateEntry,
         fullscreen,
       }}
@@ -455,7 +458,7 @@ function AppLayoutInner({ children }: { children: ReactNode }) {
       <MarkdownTableConnectionDialog />
       <SkillImportDialogMount />
 
-      <QueueDrawer />
+      <QueuePlanUpgradeDialog />
       {/* Keep in-flight remote permission actions with the workspace owner. */}
       <ThreadComposerDialogsMount />
       {pwaNavigation ? (

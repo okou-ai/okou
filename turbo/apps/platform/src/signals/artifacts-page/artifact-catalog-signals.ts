@@ -4,7 +4,8 @@ import {
   pageCatalog,
   artifactCatalogSidebar,
 } from "./artifact-catalog-instance.ts";
-import { artifactIdPathParamsSchema } from "@okouai/api-contracts/validators/artifact-catalog";
+import { artifactIdFromCatalogSearchParams } from "./artifact-location.ts";
+import { changePanel$, withoutPanel } from "../chat-page/panel-location.ts";
 import type {
   ArtifactCatalogCategory,
   ArtifactCatalogDirection,
@@ -112,22 +113,11 @@ const writeArtifactCatalogQueryToRoute$ = command(
     }
     const historyState = get(historyState$);
     const artifactId = artifactIdFromCatalogSearchParams(next);
-    if (
-      artifactId !== null &&
-      artifactId ===
-        artifactIdFromHistoryState(
-          historyState,
-          ARTIFACT_PREVIEW_HISTORY_STATE_KEY,
-        )
-    ) {
-      // The edited query now owns this entry; keep the live preview off-route.
-      next.delete("artifact");
-      const catalogHistoryState: Record<string, unknown> =
-        typeof historyState === "object" && historyState !== null
-          ? { ...historyState }
-          : {};
-      delete catalogHistoryState[ARTIFACT_PREVIEW_HISTORY_STATE_KEY];
-      set(replaceSearchParams$, next, catalogHistoryState);
+    if (artifactId) {
+      // Keep the selected artifact addressable as the catalog filters change.
+      set(replaceSearchParams$, next, {
+        [ARTIFACT_SCROLL_HISTORY_STATE_KEY]: artifactId,
+      });
       return;
     }
     set(
@@ -288,16 +278,6 @@ function artifactIdFromHistoryState(
   return typeof value === "string" ? value : null;
 }
 
-export function artifactIdFromCatalogSearchParams(
-  params: URLSearchParams,
-): string | null {
-  const artifactId = params.get("artifact");
-  const parsed = artifactIdPathParamsSchema.safeParse({
-    artifactId,
-  });
-  return parsed.success ? artifactId : null;
-}
-
 export function artifactCatalogScrollTargetFromHistoryState(
   historyState: unknown,
 ): string | null {
@@ -338,8 +318,7 @@ export const prepareArtifactCatalogPreviewHistory$ = command(
     ) {
       return;
     }
-    const catalogSearchParams = new URLSearchParams(previewSearchParams);
-    catalogSearchParams.delete("artifact");
+    const catalogSearchParams = withoutPanel(previewSearchParams);
     set(replaceSearchParams$, catalogSearchParams, {
       [ARTIFACT_SCROLL_HISTORY_STATE_KEY]: artifactId,
     });
@@ -368,6 +347,7 @@ export const closeArtifactCatalogPreview$ = command(({ get, set }) => {
     return;
   }
   if (get(pathname$) === ROUTES.artifacts) {
+    set(changePanel$, null);
     const viewport = get(artifactCatalogViewport$);
     animationFrame(
       () => {
@@ -395,7 +375,9 @@ export const openArtifactFromTrigger$ = command(
     trigger: HTMLElement,
     signal: AbortSignal,
   ) => {
+    signal.throwIfAborted();
     set(internalPreviewTrigger$, trigger);
+    set(changePanel$, { panel: "artifact", artifactId });
     await set(openArtifact$, artifactId, signal);
   },
 );

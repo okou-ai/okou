@@ -89,11 +89,13 @@ function ProjectLocation({
 }
 
 function BoundLocation({
+  projectId,
   connectionId,
   path,
   signals,
 }: {
   signals: ComposerSignals;
+  projectId: string;
   connectionId: string;
   path: string;
 }) {
@@ -114,7 +116,7 @@ function BoundLocation({
             connectionId={connectionId}
             device={device}
             path={displayPath}
-            cwd={path}
+            projectId={projectId}
           >
             <ProjectComputer connectionId={connectionId} title={label} />
             <span className="sr-only">{label}</span>
@@ -334,6 +336,7 @@ export function ComposerProjectRow({
     return (
       <div className="flex h-8 min-w-0 max-w-56 items-center gap-1 text-sm text-foreground">
         <BoundLocation
+          projectId={project.id}
           connectionId={project.connectionId}
           path={project.path}
           signals={signals}

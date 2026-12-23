@@ -25,7 +25,10 @@ import {
   findModelOption,
   closeModelPanel,
 } from "./chat-model-panel-test-helpers.ts";
-import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import {
+  findFastControl,
+  queryFastControl,
+} from "./chat-message-experience-test-helpers.ts";
 
 const context = testContext();
 
@@ -328,10 +331,19 @@ test.each([
       context,
       path: RUN_PATH,
     });
-    await screen.findByText(status);
+    const label = await screen.findByText(status);
     await click(await findFastControl("button", "View usage"));
+    expect(new URLSearchParams(location.search).get("panel")).toBe("queue");
     await expect(
       findFastControl("link", "View computers and devices"),
     ).resolves.toHaveAttribute("href", "/computers");
+    window.history.back();
+    await waitFor(() => {
+      expect(queryFastControl("link", "View computers and devices")).toBeNull();
+    });
+    expect(label).toBeInTheDocument();
+    window.history.forward();
+    await findFastControl("link", "View computers and devices");
+    expect(label).toBeInTheDocument();
   },
 );

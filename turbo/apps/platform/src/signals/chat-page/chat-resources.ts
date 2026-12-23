@@ -1,5 +1,8 @@
 import { command, computed, state, type Computed } from "ccstate";
-import type { ArtifactCatalogViewSignals } from "../artifacts-page/create-artifact-catalog-signals.ts";
+import type {
+  ArtifactCatalogViewSignals,
+  createThreadArtifactCatalogs,
+} from "../artifacts-page/create-artifact-catalog-signals.ts";
 import { artifactDetailPreview } from "../artifacts-page/artifact-catalog-preview.ts";
 import { authenticatedWebFile } from "../../lib/message-url.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
@@ -16,11 +19,11 @@ import type { ThreadPanelSignals } from "./thread-panel.ts";
 export const copyChatResourceArtifact$ = command(
   async (
     { get, set },
-    catalog: ArtifactCatalogViewSignals,
+    catalog: ReturnType<typeof createThreadArtifactCatalogs>["resources"],
     artifactId: string,
     signal: AbortSignal,
   ) => {
-    set(catalog.selectArtifact$, artifactId);
+    set(catalog.copyId$, artifactId);
     const detailRequest = get(catalog.selectedArtifactDetail$);
     const detail = await detailRequest;
     signal.throwIfAborted();
@@ -91,7 +94,7 @@ function createChatResourcePanelSignals(
 }
 
 export function createChatResourceSignals(
-  catalog: ArtifactCatalogViewSignals,
+  catalog: ReturnType<typeof createThreadArtifactCatalogs>["resources"],
   initialEventsReady$: Computed<boolean>,
   relations: Pick<ChatRelationSignals, "origin$" | "chats" | "closeMessages$">,
   gallery: Pick<ThreadPanelSignals, "artifactCatalog" | "target$">,
