@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import java.text.Collator
+import java.time.ZoneOffset
 import java.util.Locale
 import kotlin.math.abs
 
@@ -27,14 +28,19 @@ private val locationTimezones by lazy {
 
 data class TimezoneOption(val id: String, val name: String?, val offsetMinutes: Int?)
 
+// The picker has one row per canonical location and a single UTC/GMT row.
+fun timezoneOptionId(id: String): String? {
+    val canonical = TimeZone.getCanonicalID(id)
+    return if (isUtcTimezone(canonical)) utcTimezone else canonical
+}
+
 fun timezoneOptions(
     current: String,
     locale: Locale,
     utcName: String,
     atMillis: Long = System.currentTimeMillis(),
 ): List<TimezoneOption> {
-    val canonical = TimeZone.getCanonicalID(current)
-    val selectedZone = if (isUtcTimezone(canonical)) utcTimezone else canonical
+    val selectedZone = timezoneOptionId(current)
     val regions = locationTimezones.map { if (it == selectedZone) current else it }
     val ids = if (current in regions) regions else regions + current
     val names = TimeZoneNames.getInstance(locale)
@@ -66,14 +72,14 @@ private fun timezoneOption(
 }
 
 @Composable
-fun timezoneLabel(id: String): String {
+fun timezoneLabel(id: String, atMillis: Long? = null): String {
     val locale = LocalConfiguration.current.locales[0]
     val revision = rememberSystemTimeFormatRevision()
     val names = remember(locale) { TimeZoneNames.getInstance(locale) }
     val utcName = stringResource(UiR.string.settings_timezone_utc)
     val option =
-        remember(id, names, utcName, revision) {
-            timezoneOption(id, names, utcName, System.currentTimeMillis())
+        remember(id, names, utcName, revision, atMillis) {
+            timezoneOption(id, names, utcName, atMillis ?: System.currentTimeMillis())
         }
     return timezoneLabel(option)
 }
@@ -82,10 +88,15 @@ fun timezoneLabel(id: String): String {
 fun timezoneLabel(option: TimezoneOption): String {
     val name = option.name ?: return option.id
     val offsetMinutes = option.offsetMinutes ?: return option.id
+    return stringResource(UiR.string.settings_timezone_format, name, timezoneOffset(offsetMinutes))
+}
+
+fun timezoneOffsetLabel(offset: ZoneOffset): String =
+    "UTC" + timezoneOffset(offset.totalSeconds / 60)
+
+private fun timezoneOffset(offsetMinutes: Int): String {
     val hours = abs(offsetMinutes) / 60
     val minutes = abs(offsetMinutes) % 60
     val sign = if (offsetMinutes < 0) "-" else "+"
-    val offset =
-        if (minutes == 0) "$sign$hours" else "$sign$hours:${minutes.toString().padStart(2, '0')}"
-    return stringResource(UiR.string.settings_timezone_format, name, offset)
+    return if (minutes == 0) "$sign$hours" else "$sign$hours:${minutes.toString().padStart(2, '0')}"
 }

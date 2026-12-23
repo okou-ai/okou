@@ -1,6 +1,5 @@
 import { getMemberRoleAndUpdateCache$ } from "../services/auth.service";
 import { checkOAuthCallbackActor$ } from "../services/oauth-callback-actor";
-import { bindOfficialLarkTenant$ } from "../services/lark-official-tenant.service";
 import { randomUUID } from "node:crypto";
 import {
   feishuOAuthPublicationRow,
@@ -304,6 +303,7 @@ const loadInstallationForConnector$ = command(
         ? undefined
         : eq(feishuOrgInstallations.orgId, args.orgId),
       eq(feishuOrgInstallations.appId, args.appId),
+      eq(feishuOrgInstallations.installationType, "custom"),
     ];
     if (args.installationId) {
       conditions.push(eq(feishuOrgInstallations.id, args.installationId));
@@ -400,43 +400,6 @@ type FeishuConnectionCompletionResult =
   | "tenant_mismatch"
   | "bot_unavailable";
 
-const validateOfficialLarkTenant$ = command(
-  async (
-    { set },
-    args: Pick<
-      PersistFeishuOAuthConnectionArgs,
-      "state" | "installation" | "userInfo"
-    >,
-    signal: AbortSignal,
-  ): Promise<"tenant_mismatch" | "bot_unavailable" | null> => {
-    if (args.installation.installationType === "official") {
-      if (!args.userInfo.tenantKey) {
-        return "tenant_mismatch";
-      }
-      const bound = await tapError(
-        set(
-          bindOfficialLarkTenant$,
-          {
-            installationId: args.state.installationId,
-            orgId: args.installation.orgId,
-            appId: args.installation.appId,
-            tenantKey: args.userInfo.tenantKey,
-          },
-          signal,
-        ),
-      );
-      signal.throwIfAborted();
-      if (bound === undefined) {
-        return "bot_unavailable";
-      }
-      if (!bound) {
-        return "tenant_mismatch";
-      }
-    }
-    return null;
-  },
-);
-
 const finishFeishuOAuthConnection$ = command(
   async (
     { set },
@@ -475,10 +438,6 @@ const finishFeishuOAuthConnection$ = command(
       args.installation.tenantKey !== args.userInfo.tenantKey
     ) {
       return { result: "tenant_mismatch", rewardEventId: null };
-    }
-    const officialError = await set(validateOfficialLarkTenant$, args, signal);
-    if (officialError) {
-      return { result: officialError, rewardEventId: null };
     }
     const prepared = await prepareFeishuTokens(args);
     signal.throwIfAborted();
@@ -955,121 +914,6 @@ const prepareClaimedFeishuOAuth$ = command(
   },
 );
 
-// The verified OAuth tenant selects a shared store installation, never the browser.
-const resolveOfficialFeishuAccount$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly state: FeishuConnectionState;
-      readonly installation: FeishuInstallationOAuthRow & {
-        readonly installationId: string;
-      };
-      readonly connector: CustomConnectorHttpRow;
-      readonly userInfo: FeishuUserInfo;
-    },
-    signal: AbortSignal,
-  ) => {
-    const { state, installation, connector, userInfo } = args;
-    const current = {
-      installation,
-      connector,
-      accountMutation: state.accountMutation,
-    };
-    if (
-      installation.installationType !== "official" ||
-      installation.tenantKey !== null ||
-      !userInfo.tenantKey
-    ) {
-      return current;
-    }
-    if (
-      (
-        await set(
-          getMemberRoleAndUpdateCache$,
-          state.orgId,
-          state.userId,
-          signal,
-        )
-      ).kind !== "member"
-    ) {
-      return { error: "not_member" as const };
-    }
-    // The unique tenant reservation also settles concurrent first connections.
-    const reserved = await tapError(
-      set(
-        bindOfficialLarkTenant$,
-        {
-          installationId: installation.installationId,
-          orgId: installation.orgId,
-          appId: installation.appId,
-          tenantKey: userInfo.tenantKey,
-        },
-        signal,
-      ),
-    );
-    signal.throwIfAborted();
-    if (reserved === undefined) {
-      return { error: "bot_unavailable" as const };
-    }
-    const [tenant] = await set(writeDb$)
-      .select({ id: feishuOrgInstallations.id })
-      .from(feishuOrgInstallations)
-      .where(
-        and(
-          eq(feishuOrgInstallations.appId, installation.appId),
-          eq(feishuOrgInstallations.installationType, "official"),
-          eq(feishuOrgInstallations.feishuTenantKey, userInfo.tenantKey),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!tenant) {
-      return { error: "bot_unavailable" as const };
-    }
-    if (tenant.id === installation.installationId) {
-      return current;
-    }
-    const target = await set(loadInstallationForConnector$, {
-      orgId: state.orgId,
-      appId: installation.appId,
-      installationId: tenant.id,
-    });
-    signal.throwIfAborted();
-    if (
-      !target?.setupCompletedAt ||
-      !(await set(isFeishuInstallationEnabled$, target, signal))
-    ) {
-      return { error: "bot_unavailable" as const };
-    }
-    const definitionId = await set(
-      ensureManagedFeishuConnector$,
-      { ...state, installationId: target.installationId },
-      signal,
-    );
-    const definition = definitionId
-      ? await get(
-          getCustomConnectorById({
-            orgId: state.orgId,
-            connectorId: definitionId,
-          }),
-        )
-      : null;
-    signal.throwIfAborted();
-    if (!isFeishuCustomOAuthConnector(definition)) {
-      return { error: "bot_unavailable" as const };
-    }
-    return {
-      installation: target,
-      connector: definition,
-      accountMutation: await set(
-        loadFeishuAccountMutation$,
-        { ...state, installationId: target.installationId },
-        signal,
-      ),
-    };
-  },
-);
-
 const completeClaimedCustomFeishuOAuth$ = command(
   async (
     { set },
@@ -1102,34 +946,17 @@ const completeClaimedCustomFeishuOAuth$ = command(
         platform,
       );
     }
-    const account = await set(
-      resolveOfficialFeishuAccount$,
-      {
-        state: { ...state, installationId: installation.installationId },
-        installation,
-        connector,
-        userInfo: exchanged.userInfo,
-      },
-      signal,
-    );
-    if ("error" in account) {
-      return completionErrorResponse(
-        connectionErrorMessage(account.error, platform),
-        query.responseMode,
-        platform,
-      );
-    }
     return await set(
       finalizeFeishuOAuthConnection$,
       {
         state: {
-          installationId: account.installation.installationId,
+          installationId: installation.installationId,
           orgId: state.orgId,
           userId: state.userId,
-          accountMutation: account.accountMutation,
+          accountMutation: state.accountMutation,
         },
-        installation: account.installation,
-        connector: account.connector,
+        installation,
+        connector,
         ...exchanged,
         expectedOpenId: context.providerContext.expectedOpenId,
         featureContext,

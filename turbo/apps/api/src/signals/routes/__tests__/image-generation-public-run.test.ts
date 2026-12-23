@@ -272,6 +272,14 @@ async function assertFalRejection(
       ],
     },
   });
+  return assertFailedImage(image, id, error);
+}
+
+async function assertFailedImage(
+  image: ActiveImage,
+  id: string,
+  error: { code: string; message: string },
+) {
   const publicResult = await readGeneration(image, id);
   expect(publicResult).toMatchObject({ error });
   expect(publicResult).not.toHaveProperty("result");
@@ -340,6 +348,91 @@ test(
         mediaUnreachable,
       ),
     ).resolves.toMatchObject({ status: "failed" });
+  },
+);
+
+const downloadError = Object.freeze({
+  type: "file_download_error",
+  loc: ["body", "image_urls", 0],
+  msg: "File download error",
+  input: "https://private-reference.test/image.png",
+});
+const secondInput = "https://private-reference.test/second.png";
+const generationFailed = Object.freeze({
+  code: "GENERATION_FAILED",
+  message: "Image generation failed.",
+});
+
+test.each([
+  {
+    scenario: "Fal's short download message",
+    status: 422,
+    detail: [downloadError],
+    error: mediaUnreachable,
+  },
+  {
+    scenario: "two input downloads with different provider wording",
+    status: 422,
+    detail: [
+      downloadError,
+      {
+        type: "file_download_error",
+        loc: ["body", "image_urls", 1],
+        msg: `Could not retrieve ${secondInput}`,
+        input: secondInput,
+      },
+    ],
+    error: mediaUnreachable,
+  },
+  {
+    scenario: "a download failure with an unknown location",
+    status: 422,
+    detail: [downloadError, { ...downloadError, loc: ["body", "output"] }],
+    error: generationFailed,
+  },
+  {
+    scenario: "mixed input and provider failures",
+    status: 422,
+    detail: [downloadError, { type: "downstream_service_error" }],
+    error: generationFailed,
+  },
+  {
+    scenario: "a short download message with a 503 status",
+    status: 503,
+    detail: [downloadError],
+    error: mediaUnreachable,
+  },
+  {
+    scenario: "an input download without a message or outer status",
+    status: undefined,
+    detail: [{ type: "file_download_error", loc: ["body", "image_urls", 0] }],
+    error: mediaUnreachable,
+  },
+  {
+    scenario: "a download error without an input location",
+    status: 422,
+    detail: [{ type: "file_download_error", msg: downloadError.msg }],
+    error: generationFailed,
+  },
+])(
+  "reports the public image error for $scenario",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async ({ status, detail, error }) => {
+    const image = await activeImage();
+    const { body } = await accept(
+      image.submit({ imageUrls: [downloadError.input, secondInput] }),
+      [202],
+    );
+    const id = body.generationId;
+    await image.settle(id, {
+      status: "ERROR",
+      error:
+        status === undefined ? undefined : `Unexpected status code: ${status}`,
+      payload: { detail },
+    });
+    await expect(assertFailedImage(image, id, error)).resolves.toMatchObject({
+      status: "failed",
+    });
   },
 );
 

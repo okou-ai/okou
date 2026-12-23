@@ -77,7 +77,7 @@ export async function launchBrowserBridge(chrome?: {
     await task.stop();
     throw new Error(
       chrome
-        ? "Could not attach Chrome. Check Desktop, Control, profile and tab availability."
+        ? "Could not attach Chrome. Check Desktop, Control, profile and tab availability. Update older Chrome extensions before using agent-browser."
         : "Could not start the managed Browser bridge",
     );
   }

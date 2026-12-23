@@ -263,22 +263,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       as? String
     let plan = DesktopInstallLocation.plan(
       runningVersion: runningVersion, installedVersion: installedVersion)
-    let reason =
-      "is running from a read-only location, such as its disk image, so it can't install updates."
     let alert = NSAlert()
     switch plan {
     case .install:
-      alert.messageText = "Move Okou to Applications?"
-      alert.informativeText =
-        "Okou \(reason) Move it to the Applications folder and open it from there."
-      alert.addButton(withTitle: "Move to Applications")
-    case .openInstalled(let version):
-      alert.messageText = "Open Okou from Applications?"
-      alert.informativeText =
-        "This copy of Okou \(reason) The Applications folder already has Okou \(version)."
-      alert.addButton(withTitle: "Open from Applications")
+      alert.messageText = String(localized: "Move Okou to Applications?")
+      alert.informativeText = String(localized: "This lets Okou stay up to date automatically.")
+      alert.addButton(withTitle: String(localized: "Move and Open"))
+    case .openInstalled:
+      alert.messageText = String(localized: "Okou is already installed.")
+      alert.informativeText = String(localized: "Open Okou from Applications to keep it up to date.")
+      alert.addButton(withTitle: String(localized: "Open from Applications"))
     }
-    alert.addButton(withTitle: "Not Now")
+    alert.addButton(withTitle: String(localized: "Not Now"))
     NSApplication.shared.activate()
     guard alert.runModal() == .alertFirstButtonReturn else { return false }
     do {
@@ -288,9 +284,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         timeout: .seconds(30))
     } catch {
       let failure = NSAlert()
-      failure.messageText = "Unable to move Okou"
+      failure.messageText = String(localized: "Unable to move Okou")
       failure.informativeText =
-        "Drag Okou from its disk image to the Applications folder, then open it from there."
+        String(localized: "Drag Okou to Applications, then open it from there.")
       failure.runModal()
       return false
     }
@@ -415,6 +411,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       }
       modeSwitchControl = nil
     }
+  }
+  func windowDidChangeOcclusionState(_ notification: Notification) {
+    guard let window, model != nil else { return }
+    model.computers.visible = window.occlusionState.contains(.visible)
   }
   func windowDidUpdate(_ notification: Notification) {
     guard let contentView = window?.contentView else { return }

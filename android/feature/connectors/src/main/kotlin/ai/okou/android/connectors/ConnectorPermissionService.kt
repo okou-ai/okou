@@ -83,12 +83,14 @@ internal class ConnectorPermissionService(
     suspend fun save(
         slug: String,
         plan: ConnectorFirewallSavePlan,
+        beforeWrite: () -> Unit = {},
     ): Map<String, ConnectorPermissionGrant> {
         if (plan.replace || plan.grants.values.any { it != ConnectorFirewallChoice.Deny }) {
             reverify()
         }
         return transport
             .write(service) {
+                beforeWrite()
                 patchConnectorPermissionGrants(
                     it,
                     ConnectorPermissionPatch(

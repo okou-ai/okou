@@ -1,6 +1,6 @@
 import type { UserMessageInputPart } from "@okouai/api-contracts/contracts/chat-threads";
 import { mcpSendChatMessageOutputSchema } from "@okouai/api-contracts/contracts/mcp-chat-tools";
-import { env, mockOptionalEnv } from "../../../lib/env";
+import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { sanitizeArtifactFilename } from "../../../lib/file-url";
 import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise } from "../../utils";
@@ -28,7 +28,11 @@ import {
   mockSlackIdentityLookup,
 } from "./helpers/api-bdd-integrations";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
-import { OPENROUTER_URL, openRouterTextResponse } from "./helpers/openrouter";
+import {
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 import { createMcpWebApi } from "./helpers/mcp-web-api";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
@@ -230,10 +234,125 @@ describe("auxiliary generation outcomes", () => {
         );
         expect(headers.get("content-type")).toBe("application/json");
         expect(headers.get("x-openrouter-metadata")).toBe("enabled");
+        expect(headers.get("x-proxy-token")).toBeNull();
         expect(headers.get("cf-region")).toBeNull();
         expect(headers.get("cf-region-code")).toBeNull();
         expect(headers.get("cf-ipcountry")).toBeNull();
       }
+    },
+  );
+
+  it(
+    "auxiliary-generation-002b routes through the configured OpenRouter proxy with its auth header",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const fixture = createChatEventsFixture(context);
+      const member = await createProSubscriptionMember(fixture);
+      const proxyOrigin = "https://openrouter-proxy.example.test";
+      const proxyToken = "test-openrouter-proxy-token";
+      mockEnv("OPENROUTER_PROXY_URL", proxyOrigin);
+      mockEnv("OPENROUTER_PROXY_TOKEN", proxyToken);
+
+      const proxyHeaders: Headers[] = [];
+      server.use(
+        http.post(
+          `${proxyOrigin}/api/v1/chat/completions`,
+          async ({ request }) => {
+            openRouterTextRequest(await request.json());
+            proxyHeaders.push(request.headers);
+            return openRouterTextResponse("A proxied summary");
+          },
+        ),
+        http.post(OPENROUTER_URL, () => {
+          return new HttpResponse("Direct endpoint must not be called", {
+            status: 500,
+          });
+        }),
+      );
+
+      const sent = await member.run(() => {
+        return fixture.chat.requestSendEvent(
+          member.actor,
+          { prompt: "Prepare the launch checklist", model: member.model },
+          [201],
+          {
+            extraHeaders: {
+              "CF-Region": "Demo Region",
+              "CF-Region-Code": "ZZ",
+              "CF-IPCountry": "DE",
+            },
+          },
+        );
+      });
+      if (sent.status !== 201) {
+        throw new Error("Expected chat send to be accepted");
+      }
+
+      await flushApiTasksForTest();
+
+      const events = await readThreadLifecycleEvents(
+        fixture,
+        member.actor,
+        sent.body.threadId,
+      );
+      expect(renamedTitles(events)).toStrictEqual(["A proxied summary"]);
+      expect(proxyHeaders.length).toBeGreaterThan(0);
+      for (const headers of proxyHeaders) {
+        expect(headers.get("authorization")).toBe(
+          `Bearer ${DEV_SEED_SENTINEL_MANAGED_MODEL_KEY}`,
+        );
+        expect(headers.get("content-type")).toBe("application/json");
+        expect(headers.get("x-openrouter-metadata")).toBe("enabled");
+        expect(headers.get("x-proxy-token")).toBe(proxyToken);
+        expect(headers.get("cf-region")).toBeNull();
+        expect(headers.get("cf-region-code")).toBeNull();
+        expect(headers.get("cf-ipcountry")).toBeNull();
+      }
+    },
+  );
+
+  it(
+    "auxiliary-generation-002c fails closed without sending OpenRouter credentials when proxy config is incomplete",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const fixture = createChatEventsFixture(context);
+      const member = await createProSubscriptionMember(fixture);
+      const proxyOrigin = "https://openrouter-proxy.example.test";
+      mockEnv("OPENROUTER_PROXY_URL", proxyOrigin);
+      mockEnv("OPENROUTER_PROXY_TOKEN", undefined);
+
+      let outboundRequests = 0;
+      server.use(
+        http.post(`${proxyOrigin}/api/v1/chat/completions`, () => {
+          outboundRequests += 1;
+          return openRouterTextResponse("Should not reach proxy");
+        }),
+        http.post(OPENROUTER_URL, () => {
+          outboundRequests += 1;
+          return openRouterTextResponse("Should not reach direct");
+        }),
+      );
+
+      const sent = await member.run(() => {
+        return fixture.chat.requestSendEvent(
+          member.actor,
+          { prompt: "Prepare the launch checklist", model: member.model },
+          [201],
+        );
+      });
+      if (sent.status !== 201) {
+        throw new Error("Expected chat send to be accepted");
+      }
+
+      await flushApiTasksForTest();
+
+      const events = await readThreadLifecycleEvents(
+        fixture,
+        member.actor,
+        sent.body.threadId,
+      );
+      expect(renamedTitles(events)).toStrictEqual([]);
+      expect(outboundRequests).toBe(0);
     },
   );
 

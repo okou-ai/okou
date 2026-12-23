@@ -222,7 +222,9 @@ build_doppler_secrets_json() {
         STEAM_WEB_API_KEY: "doppler-steam-web-api-key",
         FINICITY_APP_KEY: "doppler-finicity-app-key",
         FINICITY_APP_SECRET: "doppler-finicity-app-secret",
-        MICROSOFT_TEAMS_BOT_APP_PASSWORD: "doppler-teams-bot-app-password"
+        MICROSOFT_TEAMS_BOT_APP_PASSWORD: "doppler-teams-bot-app-password",
+        OPENROUTER_PROXY_URL: "https://openrouter-proxy.example.test",
+        OPENROUTER_PROXY_TOKEN: "doppler-openrouter-proxy-token"
       }
     '
 }
@@ -383,10 +385,6 @@ wait_all_bg() {
 integration_config_keys='[
   "AGENTPHONE_API_KEY",
   "AGENTPHONE_WEBHOOK_SECRET",
-  "LARK_OFFICIAL_APP_ID",
-  "LARK_OFFICIAL_APP_SECRET",
-  "LARK_OFFICIAL_VERIFICATION_TOKEN",
-  "LARK_OFFICIAL_ENCRYPT_KEY",
   "FINICITY_APP_KEY",
   "FINICITY_APP_SECRET",
   "GITHUB_APP_CLIENT_SECRET",
@@ -798,6 +796,10 @@ done
 
 assert_env_value "$production_api_env_file" OKOU_DATA_ROUTER_URL "https://data.okou.ai/mcp"
 assert_env_value "$production_api_env_file" OKOU_DATA_TOKEN "github-data-router-token"
+assert_env_value "$success_env_file" OPENROUTER_PROXY_URL "https://openrouter-proxy.example.test"
+assert_env_value "$success_env_file" OPENROUTER_PROXY_TOKEN "doppler-openrouter-proxy-token"
+assert_env_value "$production_api_env_file" OPENROUTER_PROXY_URL "https://openrouter-proxy.example.test"
+assert_env_value "$production_api_env_file" OPENROUTER_PROXY_TOKEN "doppler-openrouter-proxy-token"
 
 assert_env_value "$success_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES ""
 assert_env_value "$production_api_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES ""

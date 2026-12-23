@@ -10,14 +10,20 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.advance
+import ai.okou.android.advanceFrame
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.CanonicalInteger1
-import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.assertDisplayed
+import ai.okou.android.assertMissing
+import ai.okou.android.bounds
+import ai.okou.android.clipboardManager
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.desc
 import ai.okou.android.hasAny
 import ai.okou.android.historyEventWire
 import ai.okou.android.httpStatusResponse
@@ -26,17 +32,20 @@ import ai.okou.android.node
 import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
+import ai.okou.android.setOkouContent
 import ai.okou.android.tag
+import ai.okou.android.testConfirmedChat
 import ai.okou.android.text
 import ai.okou.android.waitExists
 import ai.okou.android.waitGone
 import ai.okou.android.waitIdle
+import ai.okou.android.waitTag
 import ai.okou.android.waitThroughRetries
-import android.content.ClipboardManager
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Looper
 import android.view.ViewGroup
 import android.widget.ImageView
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarDuration
@@ -61,7 +70,6 @@ import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -87,7 +95,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
@@ -120,9 +127,9 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             )
         fixture.setHistoryEvents(CHAT_PERSONAL, rows)
         val model = openRoute(CHAT_PERSONAL, timeoutMs = 5_000)
-        waitExists(hasTestTag("conversation_failure_card"), 5_000)
+        waitTag("conversation_failure_card", 5_000)
         val card = tag("conversation_failure_card")
-        val body = tag("message_${scrollEventId(2)}")
+        val body = tag(messageTag(2))
         val activity = text(str(R.string.conversation_replying)).assertIsDisplayed()
         val legacyBounds = card.bounds()
         assertEquals(8.dp, legacyBounds.top - body.bounds().bottom)
@@ -135,8 +142,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         )
         onIdle { model.history.invalidate(CHAT_PERSONAL) }
         waitExists(hasText("The model response timed out"), 5_000)
-        text("Time limit reached").assertDoesNotExist()
-        activity.assertDoesNotExist()
+        assertMissing(text("Time limit reached"), activity)
         val confirmedBounds = card.bounds()
         assertEquals(8.dp, confirmedBounds.top - body.bounds().bottom)
         assertEquals(legacyBounds.top, confirmedBounds.top)
@@ -208,7 +214,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 "inputTokens",
             )
         hidden.forEach { text(it, substring = true).assertDoesNotExist() }
-        tag("message_${scrollEventId(31)}").assertDoesNotExist()
+        tag(messageTag(31)).assertDoesNotExist()
     }
 
     @Test
@@ -222,21 +228,19 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             )
         val displayed = mutableStateOf(reply("First chunk"))
         val nextReply = mutableStateOf<HistoryMessage?>(null)
-        compose.setContent {
-            OkouTheme {
-                val message =
-                    conversationTurns(listOfNotNull(displayed.value, nextReply.value), emptySet())
-                        .messages
-                        .single()
-                Column(Modifier.padding(horizontal = 16.dp)) {
-                    ConversationMessageRow(message)
-                    ConversationReplyActions(
-                        actions =
-                            ResolvedTurnActions(
-                                copyReply = message.turnActions?.reply?.results.orEmpty(),
-                            ),
-                    )
-                }
+        compose.setOkouContent {
+            val message =
+                conversationTurns(listOfNotNull(displayed.value, nextReply.value), emptySet())
+                    .messages
+                    .single()
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                ConversationMessageRow(message)
+                ConversationReplyActions(
+                    actions =
+                        ResolvedTurnActions(
+                            copyReply = message.turnActions?.reply?.results.orEmpty(),
+                        ),
+                )
             }
         }
         val row = tag("conversation_reply_header").bounds()
@@ -258,8 +262,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         // A following reply can receive whitespace before its usable body arrives.
         onIdle { nextReply.value = reply(" ", id = "next-output") }
         copy.assertIsDisplayed().performTouchInput { click() }
-        val clipboard =
-            checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
+        val clipboard = compose.activity.clipboardManager()
         compose.waitUntil(5_000) { clipboard.primaryClip != null }
         assertEquals(rendered, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
     }
@@ -296,8 +299,8 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         setRouteContent(model) {
             ConversationRoute(h, CHAT_IN_PROJECT, it, visible = visible.value)
         }
-        compose.mainClock.advanceTimeBy(300)
-        node(hasDesc(R.string.history_loading)).assertDoesNotExist()
+        advance(300)
+        desc(R.string.history_loading).assertDoesNotExist()
         openThread(model, CHAT_IN_PROJECT, waitReady = true)
         awaitReadAcknowledgment(model, 1)
         text("Native history", substring = true).assertIsDisplayed()
@@ -436,10 +439,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val reply = tag("message_output").assertIsDisplayed()
         val bounds = reply.bounds()
         val progress = hasDesc(R.string.history_syncing)
-        withGatedHistoryRows({
-            now += 600_001
-            model.history.refresh()
-        }) {
+        withStaleRefresh(model, { now += 600_001 }) {
             node(progress).assertDoesNotExist()
             onIdle { recovering.value = false }
             node(progress).assertIsDisplayed()
@@ -467,13 +467,8 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         waitExists(hasText(emptyHistory))
         val art = tag("content-empty-illustration").assertIsDisplayed()
         val progress = hasDesc(R.string.history_syncing)
-        withGatedHistoryRows({
-            now += 600_001
-            model.history.refresh()
-        }) {
-            node(progress).assertIsDisplayed()
-            text(emptyHistory).assertIsDisplayed()
-            art.assertIsDisplayed()
+        withStaleRefresh(model, { now += 600_001 }) {
+            assertDisplayed(node(progress), text(emptyHistory), art)
         }
         waitGone(progress, 5_000)
     }
@@ -561,17 +556,16 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         text("First waiting message").assertIsDisplayed()
         val beforeScroll = reply.bounds()
         onIdle { queueOpen.value = true }
-        waitExists(hasTestTag("conversation_queue"))
+        waitTag("conversation_queue")
         val queue = tag("conversation_queue").assertIsDisplayed()
-        text("Queue (5)").assertIsDisplayed()
-        text("Morning brief").assertIsDisplayed()
+        assertDisplayed(text("Queue (5)"), text("Morning brief"))
         node(
                 hasText(str(R.string.conversation_queue_automation)) and
-                    hasAnyAncestor(hasTestTag("message_${scrollEventId(41)}")),
+                    hasAnyAncestor(hasTestTag(messageTag(41))),
                 useUnmergedTree = true,
             )
             .assertIsDisplayed()
-        node(hasDesc("Skip this automation, Morning brief")).assertIsDisplayed()
+        desc("Skip this automation, Morning brief").assertIsDisplayed()
         queue.performScrollToIndex(3)
         text("Waiting automation 44").assertIsDisplayed()
         onIdle { queueOpen.value = false }
@@ -649,7 +643,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val conversation = tag("conversation")
         conversation.performScrollToIndex(7)
         val jump = tag("conversation_jump")
-        val anchor = tag("message_${scrollEventId(6)}").assertIsDisplayed()
+        val anchor = tag(messageTag(6)).assertIsDisplayed()
         val bounds = anchor.bounds()
         onIdle {
             model.viewModelScope.launch {
@@ -695,7 +689,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val received = AtomicInteger(12)
         val model = openScrollHistory(received)
         val readCount = fixture.readRequests.get()
-        val anchor = tag("message_${scrollEventId(12)}").assertIsDisplayed()
+        val anchor = tag(messageTag(12)).assertIsDisplayed()
         val atEnd = anchor.bounds()
         val density = compose.activity.resources.displayMetrics.density
         tag("conversation").performSemanticsAction(SemanticsActions.ScrollBy) {
@@ -706,20 +700,6 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         receiveFirstReply(model, received)
         assertEquals(reading, anchor.bounds())
         assertEquals(readCount, fixture.readRequests.get())
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w400dp-h320dp")
-    fun anIncomingReplyFollowsTheEndWithoutAJumpAction() {
-        val received = AtomicInteger(12)
-        val model = openScrollHistory(received)
-        val readCount = fixture.readRequests.get()
-        received.incrementAndGet()
-        onIdle { model.history.refresh() }
-        waitExists(hasText("The first reply"))
-        text("The first reply").assertIsDisplayed()
-        tag("conversation_jump").assertDoesNotExist()
-        awaitReadAcknowledgment(model, readCount + 1)
     }
 
     @Test
@@ -740,18 +720,19 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                     else jsonResponse("""{"threads":{},"unreadAt":{}}""")
                 },
             )
+        val jump = hasTestTag("conversation_jump")
         val readCountBeforeReply = fixture.readRequests.get()
         received.incrementAndGet()
         onIdle { model.history.refresh() }
         waitExists(hasText("The first reply"))
         text("The first reply").assertIsDisplayed()
+        node(jump).assertDoesNotExist()
         awaitReadAcknowledgment(model, readCountBeforeReply + 1)
 
-        val jump = hasTestTag("conversation_jump")
         val newReply = jump and hasDesc(R.string.conversation_new_reply)
         tag("conversation").performScrollToIndex(7)
         waitExists(jump)
-        val anchorTag = "message_${scrollEventId(6)}"
+        val anchorTag = messageTag(6)
         val anchor = tag(anchorTag).assertIsDisplayed()
         val bounds = anchor.bounds()
         waitIdle("the older anchor is recorded", 5_000) {
@@ -804,7 +785,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         }
         val readCount = fixture.readRequests.get()
         val conversation = tag("conversation")
-        val anchor = tag("message_${scrollEventId(12)}").assertIsDisplayed()
+        val anchor = tag(messageTag(12)).assertIsDisplayed()
         val latest = anchor.bounds()
         val afterDrag =
             withActiveDrag(conversation) {
@@ -869,11 +850,9 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
 
     private fun str(resId: Int): String = compose.activity.getString(resId)
 
-    private fun hasDesc(label: String) = hasContentDescription(label)
-
     private fun hasDesc(resId: Int) = hasContentDescription(str(resId))
 
-    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
+    private fun messageTag(seq: Int) = "message_${scrollEventId(seq)}"
 
     private fun <T> onIdle(block: () -> T): T = compose.runOnIdle(block)
 
@@ -884,6 +863,15 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         payload: String = "{\"content\":\"**Native history** reply\"}",
         run: String? = HISTORY_RUN,
     ) = historyEventWire(scrollEventId(seq), seq.toLong(), thread, type, payload, run)
+
+    private fun decodedEvent(
+        id: String,
+        seq: Long,
+        thread: String,
+        type: String = "output.message",
+        payload: String = "{\"content\":\"**Native history** reply\"}",
+        run: String? = HISTORY_RUN,
+    ) = HistoryEvent.decode(historyEventWire(id, seq, thread, type, payload, run))
 
     private fun replyPayload(content: String) = """{"content":${JsonPrimitive(content)}}"""
 
@@ -901,12 +889,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
     private fun setRouteContent(
         model: ChatListModel,
         content: @Composable (State<ChatListUiState>) -> Unit,
-    ) {
-        compose.setContent {
-            val list = model.uiState.collectAsStateWithLifecycle()
-            OkouTheme { content(list) }
-        }
-    }
+    ) = compose.setOkouContent { content(model.uiState.collectAsStateWithLifecycle()) }
 
     private fun openRoute(
         threadId: String,
@@ -950,6 +933,21 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         }
     }
 
+    private fun withStaleRefresh(
+        model: ChatListModel,
+        advanceClock: () -> Unit,
+        interceptBeforeResponse: Boolean = false,
+        block: () -> Unit,
+    ) =
+        withGatedHistoryRows(
+            trigger = {
+                advanceClock()
+                model.history.refresh()
+            },
+            interceptBeforeResponse = interceptBeforeResponse,
+            block = block,
+        )
+
     private fun verifyStaleSyncHiddenByStatus(
         model: ChatListModel,
         statusRes: Int,
@@ -958,15 +956,9 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
     ) =
         text(str(statusRes)).assertIsDisplayed().let { status ->
             val bounds = status.bounds()
-            withGatedHistoryRows(
-                {
-                    advanceClock()
-                    model.history.refresh()
-                },
-                interceptBeforeResponse = interceptBeforeResponse,
-            ) {
+            withStaleRefresh(model, advanceClock, interceptBeforeResponse) {
                 assertTrue(model.history.uiState.value.refreshStartedStale)
-                node(hasDesc(R.string.history_syncing)).assertDoesNotExist()
+                desc(R.string.history_syncing).assertDoesNotExist()
                 assertEquals(bounds, status.assertIsDisplayed().bounds())
             }
             status to bounds
@@ -1082,17 +1074,13 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 else {
                     val id = scrollEventId(sequence.toInt())
                     HistoryPage(
-                        listOf(
-                            HistoryEvent.decode(
-                                historyEventWire(id, sequence, threadId, "run.completed"),
-                            ),
-                        ),
+                        listOf(decodedEvent(id, sequence, threadId, "run.completed")),
                         HistoryCursor(id, sequence),
                         false,
                     )
                 }
             }
-        val thread = decodeThreads(CHAT_PERSONAL to "History thread").single()
+        val thread = testConfirmedChat(CHAT_PERSONAL, "History thread")
         // Real, immediate IO failure lets the fixture deliver results during composition apply.
         withDirectHistoryModel(service, Dispatchers.Unconfined, Dispatchers.Unconfined) { model ->
             compose.runOnUiThread { model.open(thread) }
@@ -1121,9 +1109,9 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                     advanceAfterComposition.set(true)
                     model.refresh()
                 }
-                compose.mainClock.advanceTimeByFrame()
+                advanceFrame()
                 onIdle { assertEquals(listOf(37L), markedSequences) }
-                compose.mainClock.advanceTimeByFrame()
+                advanceFrame()
                 onIdle { assertEquals(listOf(37L, 73L), markedSequences) }
             }
         }
@@ -1141,23 +1129,27 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 val prefix = if (threadId == CHAT_PERSONAL) "1" else "2"
                 val replyId = "bbbbbbbb-bbbb-4bbb-8bbb-0000000000${prefix}1"
                 val usageId = "bbbbbbbb-bbbb-4bbb-8bbb-0000000000${prefix}2"
-                val reply =
-                    historyEventWire(
-                        replyId,
-                        1,
-                        threadId,
-                        payload = replyPayload("Reply for $threadId"),
-                        run = run,
-                    )
-                val done = historyEventWire(usageId, 2, threadId, "run.completed", "null", run)
                 HistoryPage(
-                    listOf(HistoryEvent.decode(reply), HistoryEvent.decode(done)),
+                    listOf(
+                        decodedEvent(
+                            replyId,
+                            1,
+                            threadId,
+                            payload = replyPayload("Reply for $threadId"),
+                            run = run,
+                        ),
+                        decodedEvent(usageId, 2, threadId, "run.completed", "null", run),
+                    ),
                     HistoryCursor(usageId, 2),
                     false,
                 )
             }
         }
-        val threads = decodeThreads(CHAT_PERSONAL to "First", CHAT_IN_PROJECT to "Second")
+        val threads =
+            listOf(
+                testConfirmedChat(CHAT_PERSONAL, "First"),
+                testConfirmedChat(CHAT_IN_PROJECT, "Second"),
+            )
         val activeThreadId = mutableStateOf(CHAT_PERSONAL)
         val visible = mutableStateOf(true)
         withDirectHistoryModel(
@@ -1173,23 +1165,22 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             },
         ) { model ->
             compose.runOnUiThread { model.open(threads[0]) }
-            compose.setContent {
-                OkouTheme {
-                    ConversationRoute(
-                        model,
-                        activeThreadId.value,
-                        remember { mutableStateOf(ChatListUiState()) },
-                        visible = visible.value,
-                    )
-                }
+            compose.setOkouContent {
+                ConversationRoute(
+                    model,
+                    activeThreadId.value,
+                    remember { mutableStateOf(ChatListUiState()) },
+                    visible = visible.value,
+                )
             }
             waitExists(hasText("11"))
-            node(hasDesc("Credit usage")).performClick()
-            waitExists(hasTestTag("conversation_credit_usage_panel"))
+            desc("Credit usage").performClick()
+            waitTag("conversation_credit_usage_panel")
+            val usagePanel = tag("conversation_credit_usage_panel")
             onIdle { visible.value = false }
-            tag("conversation_credit_usage_panel").assertDoesNotExist()
+            usagePanel.assertDoesNotExist()
             onIdle { visible.value = true }
-            tag("conversation_credit_usage_panel").assertDoesNotExist()
+            usagePanel.assertDoesNotExist()
             onIdle {
                 activeThreadId.value = CHAT_IN_PROJECT
                 model.open(threads[1])
@@ -1198,16 +1189,6 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             assertTrue(usageReads.any { it == (CHAT_IN_PROJECT to listOf("run-project")) })
         }
     }
-
-    private fun decodeThreads(vararg specs: Pair<String, String>) =
-        Json.decodeFromString<ChatArchive>(
-                """{"chatThreads":[${
-                    specs.joinToString(",") { (id, title) ->
-                        """{"id":"$id","projectId":null,"title":"$title","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null}"""
-                    }
-                }]}""",
-            )
-            .chatThreads
 
     private fun withDirectHistoryModel(
         service: ConversationHistoryService,
@@ -1264,3 +1245,6 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 onMarkRead(threadId, throughEventId)
         }
 }
+
+private fun ConversationRouteTest.desc(@StringRes resId: Int) =
+    desc(compose.activity.getString(resId))

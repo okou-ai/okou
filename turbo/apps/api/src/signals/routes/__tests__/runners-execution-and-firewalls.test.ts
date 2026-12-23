@@ -394,7 +394,7 @@ describe("Runner execution and builtin firewalls", () => {
 
         const held = holdDownloadSigning(context);
         const cancelledClientEventId = randomUUID();
-        const followUpSend = await owner.run(() => {
+        const sending = owner.run(() => {
           return fixture.chat.requestSendEvent(
             actor,
             {
@@ -405,7 +405,6 @@ describe("Runner execution and builtin firewalls", () => {
             [201],
           );
         });
-        expect(followUpSend.status).toBe(201);
 
         await held.waitForPending();
 
@@ -433,6 +432,8 @@ describe("Runner execution and builtin firewalls", () => {
         expect(cancelResponse.status).toBe(200);
 
         held.release();
+        const followUpSend = await sending;
+        expect(followUpSend.status).toBe(201);
         await flushApiTasksForTest();
 
         expect(

@@ -1,9 +1,6 @@
 import { retiredHostRoutes } from "./routes/retired-hosts";
 import { auditEventsRoutes } from "./routes/audit-events";
 import { artifactAccessRoutes } from "./routes/artifact-access";
-import { larkOfficialReadRoutes } from "./routes/lark-official-read";
-import { larkOfficialEventsRoutes } from "./routes/lark-official-events";
-import { larkOfficialRoutes } from "./routes/lark-official";
 import { integrationsEmailRoutes } from "./routes/integrations-email";
 import { integrationsEmailUploadCompleteRoutes } from "./routes/integrations-email-upload-complete";
 import { integrationsEmailSessionRoutes } from "./routes/integrations-email-session";
@@ -472,10 +469,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...discordGatewayRoutes,
   ...slackInteractiveRoutes,
   ...feishuBrowserConnectRoutes,
-  ...larkOfficialReadRoutes,
-  ...larkOfficialRoutes,
   ...feishuConnectRoutes,
-  ...larkOfficialEventsRoutes,
   ...feishuEventsRoutes,
   ...feishuOauthRoutes,
   ...teamsBrowserConnectRoutes,

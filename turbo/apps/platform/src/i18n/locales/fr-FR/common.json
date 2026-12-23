@@ -2000,6 +2000,10 @@
       "title": "Lire les pièces jointes Gmail ?",
       "unavailable": "Téléchargement impossible. Vérifiez le compte Gmail, l’expéditeur, les noms et la taille des fichiers (25 Mo au total)."
     },
+    "holidayTemplates": {
+      "empty": "Les modèles de fêtes arrivent bientôt. Décrivez votre site ci-dessous pour commencer.",
+      "title": "Modèles de fêtes"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Présence validée",
@@ -2109,6 +2113,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Autoriser et continuer",
+      "attachmentsFailed": "Impossible de charger les pièces jointes. Réessayez ou ouvrez le message dans Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} non remis",
         "bouncedCount_many": "{{count}} non remis",
@@ -2174,6 +2180,9 @@
       "bounceShowLess": "Afficher moins",
       "cc": "cc",
       "closeDetails": "Fermer les détails de l'email",
+      "connectedAccountNotice": "Une fois l’accès autorisé, le compte {{email}} restera connecté à Okou.",
+      "connectForAttachment": "Je ne peux pas encore ouvrir « {{filename}} ». Tu m’autorises à charger ce fichier depuis Gmail ?",
+      "connectForAttachments": "Je ne vois pas encore les pièces jointes de cet e-mail. Tu m’autorises à vérifier dans Gmail ?",
       "deleted": "Ce brouillon a été supprimé.",
       "deletedEmail": "Email supprimé : {{subject}}",
       "details": "Détails de l'email",
@@ -2186,6 +2195,7 @@
       "gmailTrashDescription": "Google demandera confirmation avant de mettre chaque brouillon Gmail à la corbeille. Les autres brouillons sélectionnés seront supprimés.",
       "gmailTrashed": "Mis à la corbeille",
       "gmailTrashUnknown": "Vérifiez dans Gmail si le brouillon est dans la corbeille. Ne réessayez pas.",
+      "loadAttachments": "Charger les pièces jointes",
       "loadFailed": "Impossible de charger le brouillon",
       "loadingDetails": "Chargement des détails de l'email",
       "manager": {
@@ -2224,6 +2234,7 @@
         "title": "E-mails"
       },
       "needReconnect": "Besoin de reconnexion",
+      "noAttachments": "Aucune pièce jointe",
       "noMessage": "(Pas de message)",
       "noRecipient": "Aucun destinataire",
       "noSubject": "(Pas de sujet)",
@@ -3863,11 +3874,7 @@
         "uninstallTitle": "Désinstaller le bot {{provider}} ?"
       },
       "lark": {
-        "guideReference": "Les captures montrent la console Feishu à titre de référence. Suivez ces étapes dans la console développeur Lark.",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Autorisez les fenêtres contextuelles pour connecter votre compte Lark."
-        }
+        "guideReference": "Les captures montrent la console Feishu à titre de référence. Suivez ces étapes dans la console développeur Lark."
       },
       "telegram": {
         "loadError": "Impossible de charger les paramètres Telegram.",
@@ -4542,7 +4549,7 @@
         "industry": "Choisir votre domaine",
         "ready": "Votre première tâche",
         "skills": "Importer vos skills",
-        "sources": "Connecter votre travail"
+        "sources": "Connecter un outil de travail"
       },
       "experience": {
         "copy": "Commencez directement avec Okou ou connectez votre abonnement Codex ou Claude Code existant.",
@@ -4630,7 +4637,7 @@
         "promptTitle": "Que souhaitez-vous faire ?",
         "readyTitle": "Lancez votre première tâche",
         "skillsCopy": "Des skills dans {{provider}} ? Importez-les depuis votre ordinateur, ou faites-le plus tard.",
-        "skillsTitle": "Importez vos compétences",
+        "skillsTitle": "Importez vos skills",
         "sourcesCopy": "Connectez un outil, ou passez cette étape et faites-le plus tard.",
         "startTask": "Lancer la tâche"
       },
@@ -4793,6 +4800,17 @@
         "title": "Choisissez un format (facultatif)",
         "tooLong": "Raccourcissez la tâche pour choisir un autre format."
       },
+      "passkey": {
+        "added": "Clé d’accès ajoutée",
+        "addedCopy": "Vous pourrez utiliser cette clé lors de la prochaine vérification d’identité.",
+        "copy": "Votre administrateur exige une vérification d’identité avant toute action sensible, comme l’octroi d’un accès. Avec une clé d’accès, vous pouvez utiliser Face ID, votre empreinte digitale ou le code PIN de votre appareil.",
+        "error": "Impossible de configurer la clé d’accès. Réessayez ou choisissez « Plus tard ».",
+        "later": "Plus tard",
+        "mobileCopy": "Votre administrateur exige une vérification pour les actions sensibles. Une clé d’accès vous permet d’utiliser Face ID, votre empreinte ou votre code PIN.",
+        "privacy": "Vos données biométriques restent sur votre appareil.",
+        "setup": "Configurer une clé d’accès",
+        "title": "Vérifiez votre identité avec une clé d’accès"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} caractères (instructions de sortie incluses)",
         "connectorsDescription": "Connectez vos applications pour aider Okou à mieux comprendre votre travail.",
@@ -4816,7 +4834,7 @@
             "stayLocalNote": "Le chat et les sessions cloud ne voient pas les fichiers de votre ordinateur."
           },
           "codex": {
-            "keepOpen": "Laissez-la ouverte jusqu'à ce que vos skills apparaissent ci-dessous",
+            "keepOpen": "Gardez Codex ouvert jusqu’à ce que vos skills apparaissent ci-dessous",
             "openApp": "Ouvrez l'app Codex et lancez un {{control}}",
             "openAppNote": "Utilisez l'app sur votre ordinateur pour qu'elle puisse lire vos dossiers de skills."
           },
@@ -4838,22 +4856,22 @@
           }
         },
         "hideFullPrompt": "Masquer le prompt complet",
-        "importedCopy": "Importé comme workflow Okou.",
+        "importedCopy": "Importée en tant que workflow Okou.",
         "importedCount_one": "{{count}} importée · en attente d’autres",
         "importedCount_many": "{{count}} importées · en attente d’autres",
         "importedCount_other": "{{count}} importées · en attente d’autres",
         "importedLabel": "Skills importées",
         "importedTitle": "Vos skills sont dans Okou",
-        "loadingResults": "Chargement des compétences importées…",
+        "loadingResults": "Chargement des skills importées…",
         "preparing": "Ouverture de votre session d’import…",
-        "promptCopy": "Il lit les skills de votre machine et les écrit dans Okou.",
+        "promptCopy": "Ce prompt lit les skills enregistrées sur votre ordinateur et les importe dans Okou.",
         "promptLabel": "Prompt d’import de skills",
-        "promptTitle": "Lancez ceci dans {{provider}}",
-        "resultsError": "Impossible de charger les compétences importées.",
+        "promptTitle": "Exécutez ce prompt dans {{provider}}",
+        "resultsError": "Impossible de charger les skills importées.",
         "showFullPrompt": "Afficher le prompt complet",
         "startError": "La session d’import n’a pas pu être ouverte.",
         "title": "Importez vos skills dans Okou",
-        "waiting": "Les skills importées apparaissent ici au fur et à mesure."
+        "waiting": "Les skills importées s’affichent ici."
       },
       "slack": {
         "add": "Ajouter à Slack",
@@ -5761,6 +5779,12 @@
         "codexGroup": "Votre forfait ChatGPT",
         "codexPlans": "Plus, Pro ou Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "Compte",
+          "plan": "Forfait",
+          "remaining": "Quota restant",
+          "resets": "Réinitialisations"
+        },
         "connect": "Connecter",
         "connectAccount": "Connecter un compte",
         "creditsBalance": "{{value}} crédits {{provider}}",
@@ -5859,8 +5883,14 @@
       "description": "Ces outils consomment des crédits intégrés, et Okou les utilise automatiquement pendant qu'il travaille sur vos tâches. Désactivez un outil pour qu'Okou ne l'utilise pas.",
       "disabledForCreation": "{{tool}} est désactivé pour vous",
       "imageModel": {
+        "flux": "Photos de produits et textures détaillées",
+        "gptImage": "Compositions complexes et consignes précises",
         "label": "Modèle",
-        "saveError": "Votre modèle d’image n’a pas été enregistré."
+        "nanoBanana": "Images de référence et retouches ciblées",
+        "qwen": "Texte chinois, affiches et visuels",
+        "recraft": "Icônes et illustrations SVG modifiables",
+        "saveError": "Votre modèle d’image n’a pas été enregistré.",
+        "seedream": "Portraits réalistes et lumière naturelle"
       },
       "loadError": "Impossible de charger vos paramètres.",
       "loading": "Chargement de vos paramètres…",
@@ -7000,7 +7030,7 @@
     },
     "skillImport": {
       "action": "Importer des skills",
-      "description": "Exécutez ce prompt là où se trouvent vos skills. Chacune devient un workflow privé.",
+      "description": "Exécutez ce prompt dans l’application où vous avez enregistré vos skills. Chaque skill devient un workflow privé.",
       "emptyAction": "Importer depuis Claude Code ou Codex",
       "providerLabel": "Importer depuis",
       "source": {

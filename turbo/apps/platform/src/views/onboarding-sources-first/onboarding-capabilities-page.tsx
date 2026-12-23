@@ -1,5 +1,5 @@
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
-import { useGet, useLastLoadable, useLoadable } from "ccstate-react";
+import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { dataRouterFamilyText } from "@okouai/api-contracts/contracts/data-router-tools";
@@ -9,6 +9,11 @@ import {
   updateOnboardingCapability$,
   type OnboardingCapability,
 } from "../../signals/onboarding/onboarding-capabilities.ts";
+import {
+  onboardingPasskey$,
+  onboardingPasskeyEligible$,
+} from "../../signals/onboarding/onboarding-passkey.ts";
+import { OnboardingPasskeyStep } from "./onboarding-passkey-step.tsx";
 import { disabledPaidTools$ } from "../../signals/okou-page/paid-tools.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -102,14 +107,28 @@ function OnboardingCapabilitiesContent() {
   const disabledTools = useLastLoadable(disabledPaidTools$);
   const [save, update] = useLoadableSet(updateOnboardingCapability$);
   const signal = useGet(pageSignal$);
+  const eligibility = useLoadable(onboardingPasskeyEligible$);
+  const passkey = useGet(onboardingPasskey$);
+  const stage = useGet(passkey.stage$);
+  const open = useSet(passkey.open$);
+  const eligible = eligibility.state === "hasData" && eligibility.data;
+  const totalSteps = flow.totalSteps + (eligible ? 1 : 0);
   const pending = save.state === "loading";
   const failed =
     tools.state === "hasError" || disabledTools.state === "hasError";
 
+  if (eligible && stage !== "capabilities") {
+    return (
+      <OnboardingPasskeyStep
+        currentStep={flow.currentStep + 1}
+        totalSteps={totalSteps}
+      />
+    );
+  }
   return (
     <OnboardingStepLayout
       currentStep={flow.currentStep}
-      totalSteps={flow.totalSteps}
+      totalSteps={totalSteps}
       title={t(($) => {
         return $.onboarding.sourcesFirst.capabilities.title;
       })}
@@ -119,8 +138,8 @@ function OnboardingCapabilitiesContent() {
       primaryLabel={t(($) => {
         return $.onboarding.sourcesFirst.common.continue;
       })}
-      primaryBusy={pending}
-      onPrimary={flow.goNext}
+      primaryBusy={pending || eligibility.state === "loading"}
+      onPrimary={eligible ? open : flow.goNext}
       onBack={flow.goBack}
     >
       {tools.state === "hasData" && disabledTools.state === "hasData" ? (

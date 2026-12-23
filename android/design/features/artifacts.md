@@ -17,6 +17,9 @@ Expose `All`, `Favorites`, `Files`, `Websites`, `Images`, and `Presentations`
 in the trailing `filter_list`
 [secondary-filter menu](../shared/components.md#search-bars-and-filters).
 
+- **Live updates:** While the directory is open, refresh the current results
+  when a chat reports an artifact change or the connection recovers. Keep the
+  search text, filter and loaded rows in place while checking for changes.
 - **Artifact type icons:** Document `description`, Website `language`,
   Presentation `slideshow`, Video `videocam`, Audio `audio_file`, Archive
   `folder_zip`, SQLite database `database`.

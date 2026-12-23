@@ -1,4 +1,5 @@
 import { screen } from "@testing-library/react";
+import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
@@ -396,10 +397,11 @@ test("Home startup syncs Projects without waiting for realtime and loads the com
   }
 });
 
-test("Realtime startup consumes a prefetched Ably JWT without a network request and fetches a fresh JWT on renewal", async () => {
+test("Realtime startup consumes a prefetched Ably JWT and shares only overlapping renewals", async () => {
   const workspace = fixture();
   const prefetchedJwt = "mock-ably-jwt.prefetched-initial.sig";
   const renewedJwt = "mock-ably-jwt.network-renewed.sig";
+  const nextJwt = "mock-ably-jwt.next-renewal.sig";
   const bootstrapScript = document.createElement("script");
   bootstrapScript.type = "application/json";
   bootstrapScript.dataset.okouApiBootstrap = "";
@@ -411,10 +413,11 @@ test("Realtime startup consumes a prefetched Ably JWT without a network request 
   bootstrapScript.textContent = JSON.stringify({ token: prefetchedJwt });
   document.body.append(bootstrapScript);
 
-  let networkCalls = 0;
+  let nextToken = renewedJwt;
   context.mocks.api(platformRealtimeTokenContract.get, ({ respond }) => {
-    networkCalls += 1;
-    return respond(200, { token: renewedJwt });
+    const token = nextToken;
+    nextToken = nextJwt;
+    return respond(200, { token });
   });
 
   try {
@@ -424,20 +427,62 @@ test("Realtime startup consumes a prefetched Ably JWT without a network request 
       path: "/",
     });
 
-    expect(networkCalls).toBe(0);
     expect(bootstrapScript.isConnected).toBeFalsy();
     expect(context.mocks.ably.getAuthTokenHistory()).toStrictEqual([
       prefetchedJwt,
     ]);
 
-    const renewed = await context.mocks.ably.triggerReauth(context.signal);
-    expect(networkCalls).toBe(1);
-    expect(renewed).toBe(renewedJwt);
-    expect(context.mocks.ably.getAuthTokenHistory()).toStrictEqual([
-      prefetchedJwt,
-      renewedJwt,
+    const renewed = await Promise.all([
+      context.mocks.ably.triggerReauth(),
+      context.mocks.ably.triggerReauth(),
     ]);
+    expect(renewed).toStrictEqual([renewedJwt, renewedJwt]);
+    await expect(context.mocks.ably.triggerReauth()).resolves.toBe(nextJwt);
   } finally {
     bootstrapScript.remove();
   }
+});
+
+test("An Ably reconnect during renewal shares a transport failure and a fresh token restores live updates", async () => {
+  const workspace = fixture();
+  const started = context.mocks.deferred<void>();
+  const disconnect = context.mocks.deferred<void>();
+  const freshJwt = "mock-ably-jwt.recovered.sig";
+  let renewing = false;
+  // A transport failure has no HTTP status to return through the typed contract.
+  context.mocks.http.get(
+    "*" + platformRealtimeTokenContract.get.path,
+    async () => {
+      if (!renewing) {
+        return HttpResponse.json({ token: "mock-ably-jwt.initial.sig" });
+      }
+      if (started.settled()) {
+        return HttpResponse.json({ token: freshJwt });
+      }
+      started.resolve();
+      await disconnect.promise;
+      return HttpResponse.error();
+    },
+  );
+
+  await setupPage({ context, ...workspace.pageOptions, path: "/" });
+  expect(screen.getByText("Launch")).toBeInTheDocument();
+
+  renewing = true;
+  const renewal = context.mocks.ably.triggerReauth();
+  await started.promise;
+  context.mocks.ably.triggerConnectionState("disconnected", { code: 40_142 });
+  const reconnect = context.mocks.ably.triggerReauth();
+  const results = Promise.allSettled([renewal, reconnect]);
+  disconnect.resolve();
+  await expect(results).resolves.toMatchObject([
+    { status: "rejected", reason: { message: "Failed to fetch" } },
+    { status: "rejected", reason: { message: "Failed to fetch" } },
+  ]);
+
+  await expect(context.mocks.ably.triggerReauth()).resolves.toBe(freshJwt);
+  context.mocks.ably.triggerReconnect();
+  workspace.renameProject("Back online");
+  context.mocks.ably.trigger("threadListChanged");
+  await expect(screen.findByText("Back online")).resolves.toBeInTheDocument();
 });

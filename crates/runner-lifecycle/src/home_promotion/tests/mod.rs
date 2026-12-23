@@ -40,6 +40,79 @@ async fn full_home_without_a_valid_copy_is_not_replaced_frozen_or_published() {
     }
 }
 
+#[tokio::test]
+async fn migration_reports_only_phase_specific_exits_and_never_publishes_failed_copies() {
+    use crate::home_image_cache::HomeImageCache;
+    use runner_host::home_observation::HomeObservationKind;
+    use runner_host::paths::RunnerPaths;
+    use runner_storage::operation_test_support::RecordedHomeObservations;
+
+    let healthy = terminal_report().cleanup.home;
+    let staged = serde_json::to_vec(&SessionRecoveryReport::Staged).unwrap();
+    let installed = serde_json::to_vec(&SessionRecoveryReport::Installed(healthy)).unwrap();
+    for (stage, install, reason) in [
+        (exit::SOURCE_MISSING, None, "session_stage_source_missing"),
+        (
+            exit::DATABASE_REJECTED,
+            None,
+            "session_stage_database_rejected",
+        ),
+        (exit::STORAGE_FULL, None, "session_stage_storage_full"),
+        (exit::COPY_FAILED, None, "session_stage_copy_failed"),
+        (exit::PLACEMENT_FAILED, None, "session_stage_failed"),
+        (0, Some(exit::STORAGE_FULL), "session_install_storage_full"),
+        (
+            0,
+            Some(exit::SNAPSHOT_FAILED),
+            "session_install_snapshot_failed",
+        ),
+        (0, Some(1), "session_install_failed"),
+    ] {
+        let recorded = RecordedHomeObservations::default();
+        let dir = Arc::new(tempfile::tempdir().unwrap());
+        let cache = HomeImageCache::new(RunnerPaths::new(dir.path().to_owned()))
+            .with_telemetry(recorded.handle());
+        let fixture = HomePromotionFixture::new_with_cache(dir, cache, "thread:full").await;
+        let mut report = terminal_report();
+        report.cleanup.home.available_bytes = 0;
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        overrides.add_exec_result_matcher(
+            "prepare-for-cache",
+            ExecResult::new(0, serde_json::to_vec(&report).unwrap(), vec![]),
+        );
+        // A plausible success report must never mask a nonzero exit.
+        overrides.add_exec_result_matcher(
+            "stage-home-session",
+            ExecResult::new(stage, staged.clone(), b"private details".to_vec()),
+        );
+        if let Some(code) = install {
+            overrides.add_exec_result_matcher(
+                "install-home-session",
+                ExecResult::new(code, installed.clone(), b"private details".to_vec()),
+            );
+        }
+        let mut sandbox =
+            MockSandbox::with_overrides(fixture.sandbox_id.to_string(), overrides.clone());
+        assert!(
+            prepare_home_image_from_active_sandbox(&mut sandbox, Some(fixture.promotion), "test")
+                .await
+                .is_none()
+        );
+        assert_eq!(
+            overrides.home_drive_replacements().len(),
+            usize::from(install.is_some())
+        );
+        assert!(fixture.cache.held_home_states().await.is_empty());
+        let events = recorded.events();
+        let publication = events
+            .iter()
+            .find(|e| e.kind == HomeObservationKind::Publication)
+            .unwrap();
+        assert_eq!(publication.outcome, HomeObservationOutcome::Skipped);
+        assert_eq!(publication.reason.as_deref(), Some(reason));
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn session_staging_and_installation_share_one_deadline_and_never_freeze_partial_data() {
     let fixture = HomePromotionFixture::new("thread:session-timeout").await;

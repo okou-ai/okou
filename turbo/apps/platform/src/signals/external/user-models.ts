@@ -24,7 +24,7 @@ import {
 } from "@okouai/core/image-model-catalog";
 import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
-import { accept } from "../../lib/accept.ts";
+import { accept, acceptRootRead } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedIdentity$, authenticatedSessionKey$ } from "../auth.ts";
 import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
@@ -65,7 +65,7 @@ export const userModels$ = computed(async (get): Promise<V2ModelsResponse> => {
   }
   await get(authenticatedIdentity$);
   const client = get(apiClient$)(modelsV2Contract, { apiBase: "api" });
-  const result = await accept(client.list(), [200]);
+  const result = await acceptRootRead(client.list, [200]);
   return result.body;
 });
 
@@ -79,6 +79,7 @@ const refreshUserModelsOnPush$ = command(
     const result = await accept(
       client.list({ fetchOptions: { signal } }),
       [200],
+      signal,
     );
     signal.throwIfAborted();
     if (

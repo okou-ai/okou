@@ -1976,6 +1976,10 @@
       "title": "Baca lampiran Gmail?",
       "unavailable": "File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB)."
     },
+    "holidayTemplates": {
+      "empty": "Templat hari raya akan segera tersedia. Jelaskan situs web yang Anda inginkan di bawah ini untuk memulai.",
+      "title": "Templat hari raya"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Sudah check in",
@@ -2085,6 +2089,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Izinkan dan lanjutkan",
+      "attachmentsFailed": "Lampiran gagal dimuat. Coba lagi atau buka email di Gmail.",
       "batch": {
         "bouncedCount_other": "{{count}} dikembalikan",
         "collapseAll": "Ciutkan semua",
@@ -2128,6 +2134,9 @@
       "bounceShowLess": "Tampilkan lebih sedikit",
       "cc": "cc",
       "closeDetails": "Tutup detail email",
+      "connectedAccountNotice": "Setelah Anda memberi izin, {{email}} akan tetap terhubung ke Okou.",
+      "connectForAttachment": "Saya belum bisa membuka “{{filename}}”. Boleh saya memuatnya dari Gmail?",
+      "connectForAttachments": "Saya belum bisa melihat lampiran email ini. Boleh saya cek di Gmail?",
       "deleted": "Draf ini telah dihapus.",
       "deletedEmail": "Email dihapus: {{subject}}",
       "details": "Detail email",
@@ -2140,6 +2149,7 @@
       "gmailTrashDescription": "Google akan meminta konfirmasi sebelum memindahkan setiap draf Gmail ke Sampah. Draf lain yang dipilih akan dihapus.",
       "gmailTrashed": "Dipindahkan ke Sampah",
       "gmailTrashUnknown": "Periksa di Gmail apakah draf sudah dipindahkan ke Sampah. Jangan coba lagi.",
+      "loadAttachments": "Muat lampiran",
       "loadFailed": "Draf gagal dimuat",
       "loadingDetails": "Memuat detail email",
       "manager": {
@@ -2178,6 +2188,7 @@
         "title": "Email"
       },
       "needReconnect": "Perlu sambungkan ulang",
+      "noAttachments": "Tidak ada lampiran",
       "noMessage": "(Tidak ada pesan)",
       "noRecipient": "Tidak ada penerima",
       "noSubject": "(Tidak ada subjek)",
@@ -3793,11 +3804,7 @@
         "uninstallTitle": "Uninstall bot {{provider}}?"
       },
       "lark": {
-        "guideReference": "Tangkapan layar menggunakan konsol Feishu sebagai referensi. Ikuti langkah ini di Lark Developer Console.",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Izinkan pop-up untuk menghubungkan akun Lark Anda."
-        }
+        "guideReference": "Tangkapan layar menggunakan konsol Feishu sebagai referensi. Ikuti langkah ini di Lark Developer Console."
       },
       "telegram": {
         "loadError": "Tidak dapat memuat setelan Telegram.",
@@ -4467,7 +4474,7 @@
         "industry": "Pilih bidang Anda",
         "ready": "Tugas pertama Anda",
         "skills": "Impor skill Anda",
-        "sources": "Hubungkan pekerjaan Anda"
+        "sources": "Hubungkan alat kerja"
       },
       "experience": {
         "copy": "Langsung mulai dengan Okou, atau hubungkan paket Codex atau Claude Code yang sudah Anda miliki.",
@@ -4555,7 +4562,7 @@
         "promptTitle": "Apa yang ingin diselesaikan?",
         "readyTitle": "Mulai tugas pertama",
         "skillsCopy": "Punya skill di {{provider}}? Impor dari komputer Anda, atau lakukan nanti.",
-        "skillsTitle": "Impor keterampilan",
+        "skillsTitle": "Impor skill Anda",
         "sourcesCopy": "Hubungkan satu alat, atau lewati dan hubungkan nanti.",
         "startTask": "Mulai tugas"
       },
@@ -4718,6 +4725,17 @@
         "title": "Pilih format (opsional)",
         "tooLong": "Persingkat tugas untuk memilih format lain."
       },
+      "passkey": {
+        "added": "Kunci sandi ditambahkan",
+        "addedCopy": "Anda dapat menggunakan kunci sandi ini saat diminta memverifikasi identitas lagi.",
+        "copy": "Admin Anda mewajibkan verifikasi identitas sebelum tindakan sensitif seperti memberikan akses. Dengan kunci sandi, Anda dapat menggunakan Face ID, sidik jari, atau PIN perangkat.",
+        "error": "Kunci sandi tidak dapat disiapkan. Coba lagi atau pilih “Nanti saja”.",
+        "later": "Nanti saja",
+        "mobileCopy": "Admin Anda mewajibkan verifikasi untuk tindakan sensitif. Dengan kunci sandi, Anda bisa menggunakan Face ID, sidik jari, atau PIN.",
+        "privacy": "Data biometrik Anda tetap tersimpan di perangkat.",
+        "setup": "Siapkan kunci sandi",
+        "title": "Verifikasi dengan kunci sandi"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} karakter (termasuk instruksi output)",
         "connectorsDescription": "Hubungkan aplikasi Anda agar Okou lebih memahami pekerjaan Anda.",
@@ -4741,7 +4759,7 @@
             "stayLocalNote": "Chat dan sesi cloud tidak bisa melihat file di komputer Anda."
           },
           "codex": {
-            "keepOpen": "Biarkan terbuka sampai skill Anda muncul di bawah",
+            "keepOpen": "Biarkan Codex tetap terbuka hingga skill Anda muncul di bawah ini",
             "openApp": "Buka aplikasi Codex dan mulai {{control}}",
             "openAppNote": "Gunakan aplikasi di komputer Anda agar bisa membaca folder skill Anda."
           },
@@ -4763,20 +4781,20 @@
           }
         },
         "hideFullPrompt": "Sembunyikan prompt lengkap",
-        "importedCopy": "Diimpor sebagai workflow Okou.",
-        "importedCount_other": "{{count}} diimpor · menunggu lainnya",
+        "importedCopy": "Disimpan sebagai alur kerja di Okou.",
+        "importedCount_other": "{{count}} diimpor · menunggu skill lain",
         "importedLabel": "Skill yang diimpor",
         "importedTitle": "Skill Anda sudah ada di Okou",
         "loadingResults": "Memuat skill yang diimpor…",
         "preparing": "Membuka sesi impor Anda…",
-        "promptCopy": "Ia membaca skill di komputer Anda dan menuliskannya ke Okou.",
+        "promptCopy": "Prompt ini membaca skill yang tersimpan di komputer Anda dan mengimpornya ke Okou.",
         "promptLabel": "Prompt impor skill",
-        "promptTitle": "Jalankan ini di {{provider}}",
+        "promptTitle": "Jalankan prompt ini di {{provider}}",
         "resultsError": "Skill yang diimpor tidak dapat dimuat.",
         "showFullPrompt": "Tampilkan prompt lengkap",
         "startError": "Sesi impor tidak dapat dibuka.",
-        "title": "Bawa skill Anda ke Okou",
-        "waiting": "Skill yang diimpor muncul di sini begitu tiba."
+        "title": "Impor skill Anda ke Okou",
+        "waiting": "Skill yang diimpor muncul di sini."
       },
       "slack": {
         "add": "Tambahkan ke Slack",
@@ -5677,6 +5695,12 @@
         "codexGroup": "Paket ChatGPT Anda",
         "codexPlans": "Plus, Pro, atau Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "Akun",
+          "plan": "Paket",
+          "remaining": "Sisa kuota",
+          "resets": "Reset"
+        },
         "connect": "Hubungkan",
         "connectAccount": "Hubungkan akun",
         "creditsBalance": "{{value}} kredit {{provider}}",
@@ -5772,8 +5796,14 @@
       "description": "Alat-alat ini menggunakan kredit bawaan, dan Okou menggunakannya secara otomatis saat mengerjakan tugas Anda. Matikan alat agar Okou tidak menggunakannya.",
       "disabledForCreation": "{{tool}} nonaktif untuk Anda",
       "imageModel": {
+        "flux": "Foto produk dan detail tekstur",
+        "gptImage": "Tata letak rumit dan instruksi terperinci",
         "label": "Model",
-        "saveError": "Model gambar Anda tidak tersimpan."
+        "nanoBanana": "Beberapa gambar acuan dan edit sebagian",
+        "qwen": "Teks Mandarin, poster, dan grafis",
+        "recraft": "Ikon dan ilustrasi SVG yang bisa diedit",
+        "saveError": "Model gambar Anda tidak tersimpan.",
+        "seedream": "Potret realistis dan cahaya alami"
       },
       "loadError": "Pengaturan alat tidak dapat dimuat.",
       "loading": "Memuat pengaturan alat…",
@@ -6905,7 +6935,7 @@
     },
     "skillImport": {
       "action": "Impor skill",
-      "description": "Jalankan prompt ini di tempat skill Anda berada. Setiap skill menjadi alur kerja pribadi.",
+      "description": "Jalankan prompt ini di aplikasi tempat Anda menyimpan skill. Setiap skill akan menjadi alur kerja pribadi.",
       "emptyAction": "Impor dari Claude Code atau Codex",
       "providerLabel": "Impor dari",
       "source": {

@@ -300,26 +300,20 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         }
 
     @Test
-    fun freshReentryIsSilentAndExpiredReentryDiffersFromForegroundRefresh() = runTest {
-        val release = gate()
+    fun freshReentryIsSilentAndExpiredReentryDiffersFromForegroundRefresh() {
         val clock = TestTimeSource()
         val entered = gate()
         var reads = 0
         withFeatureSwitches(
-            release,
             clock = clock,
-            serviceFactory = { api ->
-                object : WorkspaceSession by api.service {
-                    override suspend fun labFeatureSwitches(): LabFeatureSwitchCatalog {
-                        if (++reads == 3) {
-                            entered.complete(Unit)
-                            release.await()
-                        }
-                        return api.service.labFeatureSwitches()
-                    }
+            onLab = { release ->
+                if (++reads == 3) {
+                    entered.complete(Unit)
+                    release.await()
                 }
+                service.labFeatureSwitches()
             },
-        ) { _, fixture, model ->
+        ) {
             model.hide()
             fixture.labReadStatus = 400
             model.show()
@@ -346,14 +340,12 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
     }
 
     @Test
-    fun lazyCatalogAndSingleKeyPatchPreserveOtherServerValues() = runTest {
-        val effective = mutableListOf<Map<String, Boolean>>()
+    fun lazyCatalogAndSingleKeyPatchPreserveOtherServerValues() =
         withFeatureSwitches(
             enabled = listOf("_debug", "remoteDevices"),
             onFailure = { throw it },
-            effective = effective,
             loadInitial = false,
-        ) { api, fixture, model ->
+        ) {
             runCurrent()
             assertEquals(0, fixture.labReads.get())
             model.show()
@@ -371,27 +363,18 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             assertEquals(listOf(mapOf("futureFeature" to true)), fixture.featureWrites.toList())
             assertTrue(effective.last()["_debug"] == true)
         }
-    }
 
     @Test
-    fun overlappingMutationsAreRejectedAndSubmittedWriteSurvivesPageClosure() = runTest {
-        val release = gate()
+    fun overlappingMutationsAreRejectedAndSubmittedWriteSurvivesPageClosure() {
         val entered = gate()
         withFeatureSwitches(
-            release,
             onFailure = { throw it },
-            serviceFactory = { api ->
-                object : WorkspaceSession by api.service {
-                    override suspend fun updateFeatureSwitches(
-                        switches: Map<String, Boolean>,
-                    ): EffectiveFeatureSwitches {
-                        entered.complete(Unit)
-                        release.await()
-                        return api.service.updateFeatureSwitches(switches)
-                    }
-                }
+            onUpdate = { switches, release ->
+                entered.complete(Unit)
+                release.await()
+                service.updateFeatureSwitches(switches)
             },
-        ) { api, fixture, model ->
+        ) {
             model.toggle("futureFeature", true)
             entered.await()
             model.toggle("remoteDevices", true)
@@ -406,43 +389,39 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
     }
 
     @Test
-    fun confirmedWriteSurvivesFailedMetadataRefresh() = runTest {
-        val notices = mutableListOf<SettingsNotice>()
-        withFeatureSwitches(notices = notices) { _, fixture, model ->
-            fixture.labReadStatus = 400
-            model.toggle("futureFeature", true)
-            val failedRefresh = model.state.first { it.catalog.unavailable }
-            assertNull(failedRefresh.pending)
-            assertTrue(failedRefresh.switchEnabled("futureFeature"))
-            val failure = checkNotNull(failedRefresh.catalog.refreshFailure)
-            assertTrue(notices.isEmpty())
+    fun confirmedWriteSurvivesFailedMetadataRefresh() = withFeatureSwitches {
+        fixture.labReadStatus = 400
+        model.toggle("futureFeature", true)
+        val failedRefresh = model.state.first { it.catalog.unavailable }
+        assertNull(failedRefresh.pending)
+        assertTrue(failedRefresh.switchEnabled("futureFeature"))
+        val failure = checkNotNull(failedRefresh.catalog.refreshFailure)
+        assertTrue(notices.isEmpty())
 
-            model.dismissRefreshFailure(failure)
-            assertNull(model.state.value.catalog.refreshFailure)
+        model.dismissRefreshFailure(failure)
+        assertNull(model.state.value.catalog.refreshFailure)
 
-            model.setForeground(false)
-            model.setForeground(true)
-            val secondFailure =
-                checkNotNull(
-                    model.state.first { it.catalog.refreshFailure != null }.catalog.refreshFailure,
-                )
-            assertTrue(secondFailure !== failure)
-            model.setForeground(false)
-            assertNull(model.state.value.catalog.refreshFailure)
-
-            model.setForeground(true)
-            assertNotNull(
+        model.setForeground(false)
+        model.setForeground(true)
+        val secondFailure =
+            checkNotNull(
                 model.state.first { it.catalog.refreshFailure != null }.catalog.refreshFailure,
             )
-            model.hide()
-            assertNull(model.state.value.catalog.refreshFailure)
-        }
+        assertTrue(secondFailure !== failure)
+        model.setForeground(false)
+        assertNull(model.state.value.catalog.refreshFailure)
+
+        model.setForeground(true)
+        assertNotNull(
+            model.state.first { it.catalog.refreshFailure != null }.catalog.refreshFailure,
+        )
+        model.hide()
+        assertNull(model.state.value.catalog.refreshFailure)
     }
 
     @Test
-    fun unknownToggleSettlesImmediatelyAndNormalEntryRefreshCanShowTheCommittedValue() = runTest {
-        val notices = mutableListOf<SettingsNotice>()
-        withFeatureSwitches(notices = notices) { _, fixture, model ->
+    fun unknownToggleSettlesImmediatelyAndNormalEntryRefreshCanShowTheCommittedValue() =
+        withFeatureSwitches {
             fixture.featureWriteStatus = 500
             fixture.applyFeatureSwitchBeforeError = true
             fixture.labReadStatus = 400
@@ -458,23 +437,16 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             model.state.first { it.hasSwitch("futureFeature", true) }
             assertEquals(1, fixture.featureWrites.size)
         }
-    }
 
     @Test
-    fun lostResetReceiptSettlesAgainstTheConfirmedCatalogUntilForegroundRefresh() = runTest {
-        val notices = mutableListOf<SettingsNotice>()
+    fun lostResetReceiptSettlesAgainstTheConfirmedCatalogUntilForegroundRefresh() =
         withFeatureSwitches(
             enabled = listOf("_debug", "futureFeature"),
-            notices = notices,
-            serviceFactory = { api ->
-                object : WorkspaceSession by api.service {
-                    override suspend fun resetFeatureSwitches(): Nothing {
-                        api.service.resetFeatureSwitches()
-                        throw ApiFailure.Network(SocketTimeoutException("response lost"))
-                    }
-                }
+            onReset = {
+                service.resetFeatureSwitches()
+                throw ApiFailure.Network(SocketTimeoutException("response lost"))
             },
-        ) { _, fixture, model ->
+        ) {
             fixture.labReadStatus = 400
             model.resetAll()
             val failed = model.state.first { it.pending == null && notices.isNotEmpty() }
@@ -488,17 +460,10 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             model.state.first { it.hasSwitch("futureFeature", false) }
             assertEquals(1, fixture.featureResets.get())
         }
-    }
 
     @Test
-    fun rejectedWriteRestoresConfirmedStateAndResetUsesServerDefaults() = runTest {
-        val notices = mutableListOf<SettingsNotice>()
-        val effective = mutableListOf<Map<String, Boolean>>()
-        withFeatureSwitches(
-            enabled = listOf("_debug", "futureFeature"),
-            notices = notices,
-            effective = effective,
-        ) { api, fixture, model ->
+    fun rejectedWriteRestoresConfirmedStateAndResetUsesServerDefaults() =
+        withFeatureSwitches(enabled = listOf("_debug", "futureFeature")) {
             fixture.featureWriteStatus = 400
             model.toggle("futureFeature", false)
             model.state.first {
@@ -512,30 +477,21 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             assertEquals(listOf("remoteDevices"), api.service.featureSwitches().enabled)
             assertEquals(false, effective.last()["_debug"])
         }
-    }
 
     @Test
-    fun retiredOwnerCannotPublishLateCatalog() = runTest {
-        val release = gate()
+    fun retiredOwnerCannotPublishLateCatalog() {
         var authorized = true
         val entered = gate()
-        val effective = mutableListOf<Map<String, Boolean>>()
         withFeatureSwitches(
-            release,
             authorized = { authorized },
-            effective = effective,
             loadInitial = false,
-            serviceFactory = { api ->
-                object : WorkspaceSession by api.service {
-                    override suspend fun labFeatureSwitches(): LabFeatureSwitchCatalog {
-                        val response = api.service.labFeatureSwitches()
-                        entered.complete(Unit)
-                        release.await()
-                        return response
-                    }
+            onLab = { release ->
+                service.labFeatureSwitches().also {
+                    entered.complete(Unit)
+                    release.await()
                 }
             },
-        ) { _, _, model ->
+        ) {
             model.show()
             entered.await()
             authorized = false
@@ -547,28 +503,18 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
     }
 
     @Test
-    fun retiredOwnerCannotApplyAWriteThatTheServerCompleted() = runTest {
-        val release = gate()
+    fun retiredOwnerCannotApplyAWriteThatTheServerCompleted() {
         var authorized = true
         val entered = gate()
-        val effective = mutableListOf<Map<String, Boolean>>()
         withFeatureSwitches(
-            release,
             authorized = { authorized },
-            effective = effective,
-            serviceFactory = { api ->
-                object : WorkspaceSession by api.service {
-                    override suspend fun updateFeatureSwitches(
-                        switches: Map<String, Boolean>,
-                    ): EffectiveFeatureSwitches {
-                        val response = api.service.updateFeatureSwitches(switches)
-                        entered.complete(Unit)
-                        release.await()
-                        return response
-                    }
+            onUpdate = { switches, release ->
+                service.updateFeatureSwitches(switches).also {
+                    entered.complete(Unit)
+                    release.await()
                 }
             },
-        ) { api, _, model ->
+        ) {
             model.toggle("futureFeature", true)
             entered.await()
             authorized = false
@@ -581,12 +527,8 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
     }
 
     @Test
-    fun read403EvictsCatalogWithoutRefreshNoticeAndWrite403ClearsQueuedRefresh() = runTest {
-        val notices = mutableListOf<SettingsNotice>()
-        withFeatureSwitches(
-            enabled = listOf("_debug", "futureFeature"),
-            notices = notices,
-        ) { _, fixture, model ->
+    fun read403EvictsCatalogWithoutRefreshNoticeAndWrite403ClearsQueuedRefresh() {
+        withFeatureSwitches(enabled = listOf("_debug", "futureFeature")) {
             fixture.labReadStatus = 403
             model.setForeground(false)
             model.setForeground(true)
@@ -596,31 +538,20 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             assertTrue(notices.isEmpty())
         }
 
-        val writeNotices = mutableListOf<SettingsNotice>()
-        val release = gate()
         val writeEntered = gate()
         var labReads = 0
         withFeatureSwitches(
-            release,
             enabled = listOf("_debug", "futureFeature"),
-            notices = writeNotices,
-            serviceFactory = { api ->
-                object : WorkspaceSession by api.service {
-                    override suspend fun labFeatureSwitches(): LabFeatureSwitchCatalog {
-                        labReads++
-                        return api.service.labFeatureSwitches()
-                    }
-
-                    override suspend fun updateFeatureSwitches(
-                        switches: Map<String, Boolean>,
-                    ): EffectiveFeatureSwitches {
-                        writeEntered.complete(Unit)
-                        release.await()
-                        throw ApiFailure.Http(403, null, null, null)
-                    }
-                }
+            onLab = {
+                labReads++
+                service.labFeatureSwitches()
             },
-        ) { _, fixture, model ->
+            onUpdate = { _, release ->
+                writeEntered.complete(Unit)
+                release.await()
+                throw http(403)
+            },
+        ) {
             model.toggle("futureFeature", false)
             writeEntered.await()
             // Queue a refreshAfterWrite while the write is in flight.
@@ -628,7 +559,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             model.setForeground(true)
             release.complete(Unit)
             model.state.first {
-                it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in writeNotices
+                it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in notices
             }
             runCurrent()
             val settled = model.state.value
@@ -684,25 +615,64 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         }
     }
 
-    private suspend fun TestScope.withFeatureSwitches(
-        vararg releases: CompletableDeferred<Unit>,
+    private class FeatureSwitchEnv(
+        private val scope: TestScope,
+        val api: ChatListApiFixture,
+        val fixture: SettingsApiFixture,
+        val model: FeatureSwitchSettings,
+        val release: CompletableDeferred<Unit>,
+        val notices: MutableList<SettingsNotice>,
+        val effective: MutableList<Map<String, Boolean>>,
+    ) {
+        fun runCurrent() = scope.runCurrent()
+    }
+
+    private fun withFeatureSwitches(
         enabled: List<String>? = null,
         authorized: () -> Boolean = { true },
         onFailure: (Throwable) -> Unit = {},
-        notices: MutableList<SettingsNotice> = mutableListOf(),
-        effective: MutableList<Map<String, Boolean>> = mutableListOf(),
         clock: TestTimeSource = TestTimeSource(),
         loadInitial: Boolean = true,
-        serviceFactory: (ChatListApiFixture) -> WorkspaceSession = { it.service },
-        block: suspend (ChatListApiFixture, SettingsApiFixture, FeatureSwitchSettings) -> Unit,
-    ) {
-        withSettingsOwner(releases) { api, owner ->
+        onLab:
+            (suspend ChatListApiFixture.(CompletableDeferred<Unit>) -> LabFeatureSwitchCatalog)? =
+            null,
+        onUpdate:
+            (suspend ChatListApiFixture.(
+                Map<String, Boolean>,
+                CompletableDeferred<Unit>,
+            ) -> EffectiveFeatureSwitches)? =
+            null,
+        onReset: (suspend ChatListApiFixture.() -> Unit)? = null,
+        block: suspend FeatureSwitchEnv.() -> Unit,
+    ): Unit = runTest {
+        val release = gate()
+        withSettingsOwner(arrayOf(release)) { api, owner ->
             val fixture = SettingsApiFixture(api)
             if (enabled != null) fixture.enabledFeatureSwitches = enabled
+            val notices = mutableListOf<SettingsNotice>()
+            val effective = mutableListOf<Map<String, Boolean>>()
+            val service =
+                if (onLab == null && onUpdate == null && onReset == null) {
+                    api.service
+                } else {
+                    object : WorkspaceSession by api.service {
+                        override suspend fun labFeatureSwitches() =
+                            onLab?.invoke(api, release) ?: api.service.labFeatureSwitches()
+
+                        override suspend fun updateFeatureSwitches(
+                            switches: Map<String, Boolean>,
+                        ) =
+                            onUpdate?.invoke(api, switches, release)
+                                ?: api.service.updateFeatureSwitches(switches)
+
+                        override suspend fun resetFeatureSwitches() =
+                            onReset?.invoke(api) ?: api.service.resetFeatureSwitches()
+                    }
+                }
             val model =
                 FeatureSwitchSettings(
                     owner,
-                    serviceFactory(api),
+                    service,
                     authorized,
                     onFailure,
                     notices::add,
@@ -713,7 +683,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                 model.show()
                 model.state.first { it.catalog.value != null }
             }
-            block(api, fixture, model)
+            FeatureSwitchEnv(this, api, fixture, model, release, notices, effective).block()
         }
     }
 

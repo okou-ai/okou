@@ -169,7 +169,7 @@ export async function attachChrome(
   const guidance =
     "Use agent-browser --session " +
     session +
-    " snapshot -i. Use current refs only. Background clicks may be untrusted. Verify page effects, never replay uncertain input. End with agent-browser --session " +
+    " snapshot -i. Use current refs only. Use this session for page reads, fill, check, select, press and screenshot. Verify page effects. Stop on unsupported actions or user takeover. Never replay uncertain input. End with agent-browser --session " +
     session +
     " close to detach without closing the tab.";
   if (options.json)

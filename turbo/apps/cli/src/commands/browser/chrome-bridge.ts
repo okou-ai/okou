@@ -2,12 +2,11 @@ import type { IncomingMessage } from "node:http";
 import { once } from "node:events";
 import { closeSync, writeSync } from "node:fs";
 import { WebSocketServer } from "ws";
-import { boolean, object, string, uuid } from "zod";
+import { uuid } from "zod";
 import { chromeChannel } from "@okouai/core/node-tunnel/chrome";
 import { openCliTunnel } from "../../lib/remote/tunnel";
-import { connectChromeDriver } from "./chrome-driver";
+import { chromePageBinding, connectChromeDriver } from "./chrome-driver";
 
-const binding = object({ origin: string(), background: boolean() });
 export async function runChromeBridge(
   device: string,
   profile: string,
@@ -30,7 +29,7 @@ export async function runChromeBridge(
       ...tunnel.thread,
     });
     const channel = chromeChannel(stream);
-    const selected = binding.parse(
+    const selected = chromePageBinding.parse(
       await channel.exchange({
         kind: "bind",
         profileId,

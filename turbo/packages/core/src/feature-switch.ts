@@ -67,12 +67,24 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ImageModelGuidance]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Show a short description of what each image model is suited for in the picker.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ComposerImageCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
       "Browse posters, illustrations and custom image templates by category in the composer.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.HolidayTemplates]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Open the holiday template collection from the Create card.",
+    enabled: false,
   },
   [FeatureSwitchKey.ComposerWebsiteCategories]: {
     maintainer: "bingjie@okou.ai",
@@ -327,12 +339,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Connect WeChat by QR code and chat with Okou in direct messages.",
     enabled: false,
     enabledOrgIdHashes: [...STAFF_ORG_ID_HASHES, "3043664c"],
-  },
-  [FeatureSwitchKey.LarkOfficialBot]: {
-    maintainer: "yuma@okou.ai",
-    description: "Connect to the Okou Official Lark bot.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.FeishuIntegration]: {
     maintainer: "yuma@okou.ai",

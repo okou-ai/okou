@@ -84,7 +84,7 @@ const IMAGE_MODEL_VENDOR_LOGOS = {
   "Black Forest Labs": FluxMark,
 } as const;
 
-export type ImageModelLogoVendor = keyof typeof IMAGE_MODEL_VENDOR_LOGOS;
+type ImageModelLogoVendor = keyof typeof IMAGE_MODEL_VENDOR_LOGOS;
 
 /** The 16px mark that leads an image model's row in the picker. */
 export function ImageModelLogo({

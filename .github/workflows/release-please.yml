@@ -445,20 +445,21 @@ jobs:
           test "$(git rev-parse HEAD)" = "$RELEASE_TARGET"
           test "$(jq -r .version package.json)" = "$EXTENSION_VERSION"
           python3 scripts/build.py
-      - name: Attach the verified ZIP to the extension release
+      - name: Attach the Desktop and Web Store ZIPs to the extension release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           test "$EXTENSION_TAG" = "desktop-browser-extension-v$EXTENSION_VERSION"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$EXTENSION_TAG" --jq .sha)" = "$RELEASE_TARGET"
-          asset="desktop-browser-extension-$EXTENSION_VERSION.zip"
-          archive="turbo/apps/desktop-browser-extension/dist/$asset"
           assets=$(gh release view "$EXTENSION_TAG" --json assets --jq '.assets[].name')
-          if ! grep -Fxq "$asset" <<< "$assets"; then
-            gh release upload "$EXTENSION_TAG" "$archive"
-          fi
-          gh release download "$EXTENSION_TAG" --pattern "$asset" --output - | cmp "$archive" -
+          for asset in "desktop-browser-extension-$EXTENSION_VERSION.zip" "okou-chrome-webstore-$EXTENSION_VERSION.zip"; do
+            archive="turbo/apps/desktop-browser-extension/dist/$asset"
+            if ! grep -Fxq "$asset" <<< "$assets"; then
+              gh release upload "$EXTENSION_TAG" "$archive"
+            fi
+            gh release download "$EXTENSION_TAG" --pattern "$asset" --output - | cmp "$archive" -
+          done
 
   publish-browser-extension:
     needs: release-please

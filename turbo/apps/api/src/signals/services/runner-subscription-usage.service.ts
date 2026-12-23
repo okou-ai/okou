@@ -5,8 +5,18 @@ import type {
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
-import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  getTableColumns,
+  inArray,
+  isNull,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 
+import { pgTextDecoder } from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
 import type { FirewallAuth } from "../../types/auth";
@@ -55,7 +65,18 @@ const ENDPOINT_PROVIDER_TYPES: Readonly<
   antigravity_quota_summary: "antigravity",
 };
 
-type AccountRow = typeof modelProviderAccounts.$inferSelect;
+// Date is sufficient for observation times, but the write guard must also
+// distinguish account updates within the same millisecond.
+const accountFields = Object.freeze({
+  ...getTableColumns(modelProviderAccounts),
+  updatedAtText: sql`${modelProviderAccounts.updatedAt}::text`.mapWith(
+    pgTextDecoder,
+  ),
+});
+
+type AccountRow = typeof modelProviderAccounts.$inferSelect & {
+  readonly updatedAtText: string;
+};
 
 interface EligibleRunScope {
   readonly orgId: string;
@@ -330,10 +351,8 @@ const loadEligibleRunAccount$ = command(
     },
     signal: AbortSignal,
   ): Promise<EligibleRunAccount | undefined> => {
-    const [row] = await get(db$)
-      .select({
-        account: modelProviderAccounts,
-      })
+    const [account] = await get(db$)
+      .select(accountFields)
       .from(activeAgentRuns)
       .innerJoin(
         modelProviderAccounts,
@@ -357,17 +376,17 @@ const loadEligibleRunAccount$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!row) {
+    if (!account) {
       return undefined;
     }
     return {
       scope: {
         orgId: args.firewallAuth.orgId,
         userId: args.firewallAuth.userId,
-        accountId: row.account.id,
+        accountId: account.id,
         providerType: args.providerType,
       },
-      account: row.account,
+      account,
     };
   },
 );
@@ -379,7 +398,7 @@ const loadConnectedProviderAccount$ = command(
     signal: AbortSignal,
   ): Promise<AccountRow | undefined> => {
     const [account] = await get(db$)
-      .select()
+      .select(accountFields)
       .from(modelProviderAccounts)
       .where(
         and(
@@ -504,7 +523,7 @@ const persistUsageObservation$ = command(
             eq(modelProviderAccounts.type, scope.providerType),
             isNull(modelProviderAccounts.disconnectedAt),
             eq(modelProviderAccounts.needsReconnect, false),
-            eq(modelProviderAccounts.updatedAt, account.updatedAt),
+            eq(accountFields.updatedAtText, account.updatedAtText),
             account.subscriptionUsageCache !== null
               ? eq(cache, account.subscriptionUsageCache)
               : isNull(cache),

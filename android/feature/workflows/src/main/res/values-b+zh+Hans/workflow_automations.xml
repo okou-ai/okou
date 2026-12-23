@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_actions">%1$s 的操作</string>
+    <string name="workflow_cron">自定义 Cron</string>
+    <string name="workflow_date">日期</string>
+    <string name="workflow_once">仅一次</string>
+    <string name="workflow_future_time">请选择有效的未来日期和时间。</string>
+    <string name="workflow_time_gap">此时区没有这个本地时间，请更换时间或时区。</string>
+    <string name="workflow_time_overlap">这个时间会出现两次，请选择 UTC 偏移量。</string>
+    <string name="workflow_interval">间隔</string>
+    <string name="workflow_interval_summary">间隔 %1$d 秒</string>
+    <string name="workflow_interval_help">首次可立即运行。每次运行结束后开始计时。</string>
+    <string name="workflow_duration_error">请输入 1 到 2,147,483,647 秒范围内的正整数时长。</string>
+    <string name="workflow_unit">单位</string>
+    <string name="workflow_seconds">秒</string>
+    <string name="workflow_minutes">分钟</string>
+    <string name="workflow_hours">小时</string>
+    <string name="workflow_add_condition">添加条件</string>
+    <string name="workflow_add_term">添加关键词</string>
+    <string name="workflow_remove">移除</string>
+    <string name="workflow_all_mail">匹配所有新邮件</string>
+    <string name="workflow_choose_condition">选择筛选条件</string>
+    <string name="workflow_mail_help">邮件须满足所有条件。标题留空则不限标题。</string>
+    <string name="workflow_change_failed">操作未能确认，请先检查结果再重试。</string>
+    <string name="workflow_delete_automation">删除自动化</string>
+    <string name="workflow_delete_rule_note">删除“%1$s”并取消等待中的触发？聊天和已开始的运行会保留。</string>
+</resources>

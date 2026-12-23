@@ -795,6 +795,7 @@ describe("chat-events-bootstrap-prefetch", () => {
     "chat-events-bootstrap-prefetch-008 preserves the queued input and claimable run through web",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
+      const order: string[] = [];
       const dispatchReceived = createDeferredPromise<void>(context.signal);
       const releaseDispatch = createDeferredPromise<void>(context.signal);
       onTestFinished(() => {
@@ -810,6 +811,7 @@ describe("chat-events-bootstrap-prefetch", () => {
               dispatchReceived.resolve();
             }
             await releaseDispatch.promise;
+            order.push("runner");
             return HttpResponse.json({
               runnerId: envelope.runnerId,
               heartbeatGeneration: envelope.heartbeatGeneration,
@@ -824,24 +826,28 @@ describe("chat-events-bootstrap-prefetch", () => {
       const clientEventId = randomUUID();
       const prompt = "Web prompt preserved before runner claim";
 
-      const sent = await accept(
-        chatEventsClient.send({
-          headers,
-          body: {
-            prompt,
-            model: null,
-            clientEventId,
-            hasTextContent: true,
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: prompt }],
+      const threadId = randomUUID();
+      const sending = (async () => {
+        const sent = await accept(
+          chatEventsClient.send({
+            headers,
+            body: {
+              prompt,
+              model: null,
+              clientEventId,
+              clientThreadId: threadId,
+              hasTextContent: true,
+              userMessage: {
+                version: 1,
+                parts: [{ type: "text", text: prompt }],
+              },
             },
-          },
-        }),
-        [201],
-      );
-      expect(sent.status).toBe(201);
-      const threadId = sent.body.threadId;
+          }),
+          [201],
+        );
+        order.push("response");
+        return sent;
+      })();
 
       await dispatchReceived.promise;
 
@@ -872,7 +878,10 @@ describe("chat-events-bootstrap-prefetch", () => {
       if (!releaseDispatch.settled()) {
         releaseDispatch.resolve();
       }
-      await flushApiTasksForTest();
+      const sent = await sending;
+      expect(sent.status).toBe(201);
+      expect(sent.body.threadId).toBe(threadId);
+      expect(order).toStrictEqual(["runner", "response"]);
       const execution = await chatActor.runExecution(runId);
 
       expect(execution.execution.prompt).toBe(prompt);
@@ -887,6 +896,7 @@ describe("chat-events-bootstrap-prefetch", () => {
     "chat-events-bootstrap-prefetch-009 preserves the queued input and claimable run through cli",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
+      const order: string[] = [];
       const dispatchReceived = createDeferredPromise<void>(context.signal);
       const releaseDispatch = createDeferredPromise<void>(context.signal);
       onTestFinished(() => {
@@ -903,6 +913,7 @@ describe("chat-events-bootstrap-prefetch", () => {
                 dispatchReceived.resolve();
               }
               await releaseDispatch.promise;
+              order.push("runner");
               return HttpResponse.json({
                 runnerId: envelope.runnerId,
                 heartbeatGeneration: envelope.heartbeatGeneration,
@@ -934,24 +945,28 @@ describe("chat-events-bootstrap-prefetch", () => {
       const clientEventId = randomUUID();
       const prompt = "CLI prompt preserved before runner claim";
 
-      const sent = await accept(
-        chatEventsClient.send({
-          headers: cliHeaders,
-          body: {
-            prompt,
-            model: null,
-            clientEventId,
-            hasTextContent: true,
-            userMessage: {
-              version: 1,
-              parts: [{ type: "text", text: prompt }],
+      const threadId = randomUUID();
+      const sending = (async () => {
+        const sent = await accept(
+          chatEventsClient.send({
+            headers: cliHeaders,
+            body: {
+              prompt,
+              model: null,
+              clientEventId,
+              clientThreadId: threadId,
+              hasTextContent: true,
+              userMessage: {
+                version: 1,
+                parts: [{ type: "text", text: prompt }],
+              },
             },
-          },
-        }),
-        [201],
-      );
-      expect(sent.status).toBe(201);
-      const threadId = sent.body.threadId;
+          }),
+          [201],
+        );
+        order.push("response");
+        return sent;
+      })();
 
       await dispatchReceived.promise;
 
@@ -982,7 +997,10 @@ describe("chat-events-bootstrap-prefetch", () => {
       if (!releaseDispatch.settled()) {
         releaseDispatch.resolve();
       }
-      await flushApiTasksForTest();
+      const sent = await sending;
+      expect(sent.status).toBe(201);
+      expect(sent.body.threadId).toBe(threadId);
+      expect(order).toStrictEqual(["runner", "response"]);
       const execution = await chatActor.runExecution(runId);
 
       expect(execution.execution.prompt).toBe(prompt);

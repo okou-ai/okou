@@ -188,6 +188,7 @@ COROUTINE_SCOPE_OWNER_ALLOWED = frozenset(
         Path("core/auth/src/main/kotlin/ai/okou/android/auth/ClerkAuthentication.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/artifacts/PinnedDiskFiles.kt"),
         Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorAuthorizationRunner.kt"),
+        Path("feature/remote-devices/src/main/kotlin/ai/okou/android/remotedevices/AndroidNodeHostController.kt"),
         Path("feature/settings/src/main/kotlin/ai/okou/android/instructions/PersonalInstructionsDraftStore.kt"),
         Path("feature/settings/src/main/kotlin/ai/okou/android/instructions/PersonalInstructionsOwner.kt"),
         Path("feature/updates/src/main/kotlin/ai/okou/android/updates/AppUpdates.kt"),

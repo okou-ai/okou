@@ -75,8 +75,8 @@ private struct BrowserUserActionCardContent: View {
 
   private var error: String? { loadError ?? presentation.error }
   private var action: ChatBrowserUserAction? {
-    if let preflightAction { return preflightAction }
     guard case .action(let value) = lookup else { return nil }
+    if value.state == .pending, let preflightAction { return preflightAction }
     return value
   }
   private var hasUnsupportedFileField: Bool {
@@ -98,11 +98,7 @@ private struct BrowserUserActionCardContent: View {
       OkouApprovalSheet(
         title: action?.title ?? String(localized: "Browser input")
       ) {
-        if let error {
-          Section {
-            OkouApprovalStatusRow(message: error, icon: "circle-alert", tone: .destructive)
-          }
-        } else if presentation.preflightFailed {
+        if error == nil, presentation.preflightFailed {
           Section {
             OkouApprovalStatusRow(
               message: String(
@@ -111,7 +107,7 @@ private struct BrowserUserActionCardContent: View {
               ),
               icon: "circle-alert", tone: .warning)
           }
-        } else if let statusRow = terminalStatusRow {
+        } else if error == nil, let statusRow = terminalStatusRow {
           Section {
             OkouApprovalStatusRow(
               message: statusRow.message, icon: statusRow.icon, tone: statusRow.tone)
@@ -142,6 +138,9 @@ private struct BrowserUserActionCardContent: View {
           OkouApprovalLinkRow(title: "Open on Web", destination: store.link.originalURL)
         }
       } footer: {
+        if let error {
+          OkouApprovalStatusRow(message: error, icon: "circle-alert", tone: .destructive)
+        }
         footerActions
       }
       .task(id: showsDetails) {
@@ -401,6 +400,17 @@ private struct BrowserUserActionCardContent: View {
     return String(localized: "Fill requested inputs")
   }
 
+  private func fillAndReturn(_ action: ChatBrowserUserAction) async {
+    let values = buildSubmissions(for: action)
+    guard await store.submit(values: values), !Task.isCancelled else { return }
+    showsDetails = false
+    preflightAction = nil
+    textValues.removeAll()
+    boolValues.removeAll()
+    selectValues.removeAll()
+    radioValues.removeAll()
+  }
+
   @ViewBuilder private var footerActions: some View {
     if loading || presentation.isPreflighting {
       OkouLoadingRow(
@@ -413,9 +423,7 @@ private struct BrowserUserActionCardContent: View {
           .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true, isCapsule: true))
           .disabled(presentation.isWorking)
         Button {
-          requireAIDataSharing {
-            Task { await store.submit(values: buildSubmissions(for: action)) }
-          }
+          requireAIDataSharing { Task { await fillAndReturn(action) } }
         } label: {
           ChatSettingsActionLabel(title: "Fill & return", isBusy: presentation.isWorking)
         }

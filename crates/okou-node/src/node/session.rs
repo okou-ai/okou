@@ -336,7 +336,7 @@ async fn serve_session(
         chrome_tab_group_title: policy.claims().allows(super::ticket::SCOPE_CHROME),
         services,
         session_http: true,
-        stream_grants: policy.claims().owner && policy.claims().access_version.is_some(),
+        stream_grants: policy.supports_stream_grants(),
         limits: Limits {
             max_streams: MAX_STREAMS as u32,
         },

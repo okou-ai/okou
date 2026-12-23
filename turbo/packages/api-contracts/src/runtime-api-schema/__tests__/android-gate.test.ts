@@ -44,6 +44,17 @@ function gate(options: Partial<RuntimeApiGateInput> = {}) {
 }
 
 describe("Android installed-client schema gate", () => {
+  it("projects 426 compatibility responses onto unauthenticated non-exempt routes like nodeTunnelKeys", () => {
+    const updatesRoute = document.routes.find((route) => {
+      return route.id === "android.androidUpdates";
+    });
+    const keysRoute = document.routes.find((route) => {
+      return route.id === "android.nodeTunnelKeys";
+    });
+    expect(updatesRoute?.responses["426"]).toBeUndefined();
+    expect(keysRoute?.responses["426"]).toBeDefined();
+  });
+
   it("blocks real response and global 426 changes with independent Android proofs", () => {
     for (const status of ["200", "426"]) {
       const result = gate({

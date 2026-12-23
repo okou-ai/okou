@@ -1,4 +1,3 @@
-import { chatCommand } from "./chat";
 import {
   FEISHU_PLATFORMS,
   type FeishuPlatform,
@@ -31,14 +30,6 @@ Examples:
   Upload a file:        okou ${platform} upload-file -f /tmp/report.pdf --to <chat-id>
   Download a file:      okou ${platform} download-file <message-id> <file-key> --type file`,
     );
-  if (platform === "lark") {
-    command
-      .addCommand(chatCommand)
-      .addHelpText(
-        "after",
-        "\nFor Okou Official shared groups see okou lark chat list --help and okou lark message history --help. Follow nextCursor even after an empty page.",
-      );
-  }
   return command;
 }
 

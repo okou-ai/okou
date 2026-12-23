@@ -82,6 +82,7 @@
     "src/lib/db-instrumentation.ts",
     "src/lib/api-continuation.ts",
     "src/lib/execution-package-sources.ts",
+    "src/lib/pg-diagnostics.ts",
     "src/lib/request-runtime.ts",
     "src/lib/db-raw-rows.ts",
     "src/lib/db-structured-result.ts",
@@ -729,9 +730,6 @@
     "src/signals/services/get-started-task-facts.service.ts",
     "src/signals/services/invitation-observation.service.ts",
     "src/lib/chat-search-bigram.ts",
-    "src/signals/external/lark-official.ts",
-    "src/lib/lark-official-app.ts",
-    "src/signals/services/lark-official-skill.ts",
     "src/lib/hosted-site-invitation-template.json",
     "src/lib/artifact-invitation-template.json"
   ],

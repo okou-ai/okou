@@ -1,3 +1,4 @@
+import { createGmailPreviewAttachments } from "./gmail-preview-attachments.ts";
 import { createGmailReview, type GmailReview } from "./gmail-reviewed-send.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import pLimit, { type LimitFunction } from "p-limit";
@@ -150,6 +151,7 @@ export interface MailDraftSignals extends MailDraftDescriptor {
   /** Present only when the mail is displayed inside a chat. */
   readonly threadId: string | undefined;
   readonly draft$: Computed<Promise<MailDraft | null>>;
+  readonly gmailAttachments: ReturnType<typeof createGmailPreviewAttachments>;
   readonly attachmentPreviews$: Computed<Promise<MailAttachmentPreviews>>;
   readonly setAttachmentScopeRef$: Command<
     (() => void) | undefined,
@@ -761,6 +763,7 @@ export function createMailDraftSignals(
     threadId,
     draft$,
     ...attachmentPreviews,
+    gmailAttachments: createGmailPreviewAttachments(descriptor.mailDraftId),
     reloadDraft$,
     reloadVersion$: computed((get) => {
       return get(draftReloadVersion$);

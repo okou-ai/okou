@@ -10,6 +10,9 @@ public struct RemoteComputer: Identifiable, Sendable, Equatable {
   public var isMac: Bool { device.software?.product == .desktop }
   public var supportsDesktop: Bool { compatible && connection.supportsRemoteDesktop == true }
   public var supportsTerminal: Bool { compatible && connection.supportsTerminal == true }
+  public var supportsResources: Bool {
+    !shared && compatible && device.supportsResources == true
+  }
   private var compatible: Bool {
     device.supportsTunnelV3 == true && device.serviceSessions == true
   }
@@ -102,17 +105,38 @@ public struct ComputerClient: Sendable {
     return result
   }
 
-  func offer(for computer: RemoteComputer) async throws -> ComputerOffer {
-    guard computer.supportsDesktop else { throw ComputerFailure.unsupported }
+  enum Purpose: Sendable {
+    case desktop
+    case dashboard(verify: Bool)
+  }
+
+  func offer(for computer: RemoteComputer, purpose: Purpose = .desktop) async throws
+    -> ComputerOffer
+  {
+    let service: String
+    switch purpose {
+    case .desktop:
+      guard computer.supportsDesktop else { throw ComputerFailure.unsupported }
+      // Owner Control tickets authorize interactive streams separately. A desktop
+      // must still open when the computer does not advertise resource monitoring.
+      service = "svc:meta"
+    case .dashboard:
+      guard computer.supportsResources else { throw ComputerFailure.unsupported }
+      service = "svc:resources"
+    }
     let policy = try await request(ApiRoutes.orgReverification, as: OrganizationReverification.self)
-    if policy.required { try await reverify() }
+    if policy.required {
+      // Selection and search must never present a sign-in challenge on their own.
+      if case .dashboard(verify: false) = purpose { throw DashboardAccess.verificationRequired }
+      try await reverify()
+    }
     let id = computer.connection.id
     let route = ApiRoutes.nodeV3Connect
     let offer = try await request(
       ApiRoute(method: route.method, path: route.path + "?service=control"),
       body: .object([
         "connectionId": .string(id),
-        "services": .array([.string("svc:meta"), .string("svc:fs"), .string("svc:resources")]),
+        "services": .array([.string(service)]),
       ]), refresh: policy.required, as: ComputerOffer.self)
     guard offer.service == .control, !offer.ticket.isEmpty, offer.target.nodeId == id,
       !offer.target.relayUrls.isEmpty || !offer.target.directAddrs.isEmpty

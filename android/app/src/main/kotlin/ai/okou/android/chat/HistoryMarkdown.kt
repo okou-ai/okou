@@ -188,6 +188,7 @@ private fun conversationParseHooks(
     messageKey: String? = null,
     optionsText: OptionsText? = null,
     optionsPreviewHooks: MarkdownParseHooks? = null,
+    gmailAttachment: GmailAttachmentRequest? = null,
 ): MarkdownParseHooks {
     if (actionContext == null && optionsText == null) return BaseConversationParseHooks
     val threadId = optionsText?.threadId ?: actionContext?.takeIf { it.chatFormsEnabled }?.threadId
@@ -208,9 +209,12 @@ private fun conversationParseHooks(
     return MarkdownParseHooks(
         parseArtifact = BaseConversationParseHooks.parseArtifact,
         classifyAction = { destination, inTable ->
-            classifyConversationActionUrl(destination, actionContext)?.takeIf {
-                !inTable || it is ConversationActionBlock.Unavailable
-            }
+            if (!inTable && gmailAttachment != null && destination == gmailAttachment.sourceUrl) {
+                ConversationActionBlock.GmailAttachment(destination, gmailAttachment)
+            } else
+                classifyConversationActionUrl(destination, actionContext)?.takeIf {
+                    !inTable || it is ConversationActionBlock.Unavailable
+                }
         },
         standaloneParagraphAction = { destination ->
             mailReviewLink(destination)?.let { ConversationActionBlock.Mail(destination, it) }
@@ -295,6 +299,19 @@ internal class ReplyMarkdown(
     messageId: String? = null,
     readOnlyOptions: OptionsText? = null,
 ) {
+    private val gmailAttachment =
+        if (
+            actionContext?.gmailAttachmentsEnabled == true &&
+                messageId != null &&
+                !requireUrlTerminator &&
+                readOnlyOptions == null
+        ) {
+            blocks
+                .singleOrNull {
+                    it.kind == HistoryBlockKind.Text && "#gmail-attachment?" in it.text
+                }
+                ?.let { GmailAttachmentRequest.parse(actionContext.threadId, messageId, it.text) }
+        } else null
     private val parsed = blocks.mapIndexed { index, block ->
         if (block.kind != HistoryBlockKind.Text) emptyList()
         else
@@ -312,6 +329,7 @@ internal class ReplyMarkdown(
                         if (readOnlyOptions != null) messageId else messageId?.let { "$it/$index" },
                         readOnlyOptions,
                         optionsPreviewHooks = SharePreviewHooks,
+                        gmailAttachment = gmailAttachment,
                     ),
                 readOnlyImageLabel = readOnlyImageLabel,
                 timeFormat = timeFormat,
@@ -801,7 +819,8 @@ private fun ConversationMarkdownActionCard(
                 modifier = Modifier.conversationFrame(),
             )
         is ConversationActionBlock.GmailAttachment ->
-            GmailAttachmentCard(Modifier.conversationFrame())
+            if (action.request == null) GmailAttachmentCard(Modifier.conversationFrame())
+            else GmailRunAttachmentCard(action.request, Modifier.conversationFrame())
         is ConversationActionBlock.BrowserUserAction ->
             BrowserUserActionConversationCard(action.request, Modifier.conversationFrame())
         is ConversationActionBlock.Banking ->

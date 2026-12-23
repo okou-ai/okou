@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_actions">%1$s के लिए कार्रवाइयाँ</string>
+    <string name="workflow_cron">कस्टम Cron</string>
+    <string name="workflow_date">तारीख</string>
+    <string name="workflow_once">एक बार</string>
+    <string name="workflow_future_time">आने वाली कोई मान्य तारीख और समय चुनें।</string>
+    <string name="workflow_time_gap">इस समय क्षेत्र में यह समय मौजूद नहीं है। कोई दूसरा समय या समय क्षेत्र चुनें।</string>
+    <string name="workflow_time_overlap">यह समय दो बार आता है। UTC ऑफ़सेट चुनें।</string>
+    <string name="workflow_interval">अंतराल</string>
+    <string name="workflow_interval_summary">अंतराल · %1$d सेकंड</string>
+    <string name="workflow_interval_help">पहली बार तुरंत चल सकता है। हर बार पूरा होने पर अंतराल शुरू होता है।</string>
+    <string name="workflow_duration_error">1 से 2,147,483,647 सेकंड तक की पूर्ण अवधि डालें।</string>
+    <string name="workflow_unit">इकाई</string>
+    <string name="workflow_seconds">सेकंड</string>
+    <string name="workflow_minutes">मिनट</string>
+    <string name="workflow_hours">घंटे</string>
+    <string name="workflow_add_condition">शर्त जोड़ें</string>
+    <string name="workflow_add_term">शब्द जोड़ें</string>
+    <string name="workflow_remove">हटाएँ</string>
+    <string name="workflow_all_mail">सभी आने वाले ईमेल</string>
+    <string name="workflow_choose_condition">फ़िल्टर चुनें</string>
+    <string name="workflow_mail_help">सभी शर्तें पूरी होनी चाहिए। विषय को छोड़ने के लिए खाली रखें।</string>
+    <string name="workflow_change_failed">कार्रवाई की पुष्टि नहीं हुई। दोबारा कोशिश से पहले नतीजा जाँचें।</string>
+    <string name="workflow_delete_automation">ऑटोमेशन हटाएँ</string>
+    <string name="workflow_delete_rule_note">“%1$s” हटाकर लंबित ट्रिगर रद्द करें? चैट और शुरू हो चुके रन बने रहेंगे।</string>
+</resources>

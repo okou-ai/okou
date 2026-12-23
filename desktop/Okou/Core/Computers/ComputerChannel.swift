@@ -65,6 +65,7 @@ public struct ComputerDisplays: Sendable, Equatable {
 struct ComputerChannel: Sendable {
   let read: @Sendable (Int) async throws -> Data
   let write: @Sendable (Data) async throws -> Void
+  let readChunk: @Sendable () async throws -> Data
 
   struct Welcome: Decodable, Sendable {
     let version: Int
@@ -92,10 +93,20 @@ struct ComputerChannel: Sendable {
       welcome.kind == "desktop" || welcome.kind == "standalone",
       welcome.services == ["svc:control"]
     else { throw ComputerFailure.denied }
-    guard welcome.version == 3, welcome.streamGrants == true else {
+    guard welcome.version == 3 else {
       throw ComputerFailure.unsupported
     }
     return welcome
+  }
+
+  func openResources() async throws {
+    _ = try await exchange(
+      ["target": "svc:control", "operation": "resources"], expecting: "opened")
+    let request =
+      "GET /v1/resources HTTP/1.1\r\nHost: okou-node\r\n"
+      + "Connection: close\r\nAccept: text/event-stream\r\n\r\n"
+    try await write(Data(request.utf8))
+    try await write(Data())  // Local FIN closes only the request direction.
   }
 
   func open(_ grant: ComputerStreamGrant, displaySwitch: Bool) async throws {

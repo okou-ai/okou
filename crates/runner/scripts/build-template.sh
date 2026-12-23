@@ -115,13 +115,15 @@ CACHE_TMP_TAR=""
 NODE_VERSION="26.15.1"
 GO_VERSION="1.27.5"
 RUST_VERSION="1.100.1"
-CLAUDE_CODE_VERSION="2.1.354"
-CODEX_CLI_VERSION="0.179.0"
-AGY_VERSION="1.6.1"
-AGY_BUILD="5833254750781440"
+CLAUDE_CODE_VERSION="2.1.357"
+CODEX_CLI_VERSION="0.180.0"
+AGY_VERSION="1.6.2"
+AGY_BUILD="5702762789470208"
 GWSCLI_VERSION="1.0.24.1047115588"
 XURL_VERSION="1.3.4"
-AGENT_BROWSER_VERSION="0.39.4-vm0.1"
+AGENT_BROWSER_VERSION="0.45.1"
+AGENT_BROWSER_X64_SHA256="02a8212b11c45807eea77cee4dd3cd394f5b7574106d3b7f9d289fc23b934603"
+AGENT_BROWSER_ARM64_SHA256="dfb777dc8730ed24ddbb9f832265307d3027c302660a04bd6c83f60fc7dc78c3"
 PNPM_VERSION="12.30.1"
 UV_VERSION="0.14.0"
 YQ_VERSION="4.55.1"
@@ -531,11 +533,11 @@ install_runtimes() {
     case "$(dpkg --print-architecture)" in
       amd64)
         asset=linux-x64/cli_linux_x64.tar.gz
-        digest=30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0
+        digest=97ce6d696c04f8cc871a92097c043e0f9d092298963a7ec2af8d9b5f72d83dc2b62ebb067fbf2ab8d4d06bbabb91408504dbfd24f93f557fd39d40088cdae971
         ;;
       arm64)
         asset=linux-arm/cli_linux_arm64.tar.gz
-        digest=285b61051acd1d6ff45caf837e7ec8c967fd19ebaae3f9f497f1e1518d90c7eed0cff59a5d210d59f52488655868e405f4fef4cd3d9c9908cd7288edf75cd474
+        digest=5c5bdf9015fb5df32726e4e79d87ff19739288135281958f8c79291e2b14421283a454c3933600cc11dc0e4bc905bc62103d09df5b53046604afea968a35d05d
         ;;
       *) echo "Unsupported Antigravity CLI architecture" >&2; exit 1 ;;
     esac
@@ -551,24 +553,26 @@ install_runtimes() {
     rmdir "$work_dir"
   '
 
-  # agent-browser CLI (vm0 fork with opt-in native system root certificate support)
-  sudo chroot "$ROOTFS_DIR" bash -c "
-    ARCH=\$(dpkg --print-architecture)
-    case \"\$ARCH\" in
-      amd64)
-        PLATFORM=\"linux-x64\"
-        ;;
-      arm64)
-        PLATFORM=\"linux-arm64\"
-        ;;
-      *) echo \"Unsupported architecture: \$ARCH\" >&2; exit 1 ;;
+  # Upstream supports the guest's system roots for CDP, WSS and providers.
+  sudo chroot "$ROOTFS_DIR" env AGENT_BROWSER_VERSION="$AGENT_BROWSER_VERSION" \
+    AGENT_BROWSER_X64_SHA256="$AGENT_BROWSER_X64_SHA256" \
+    AGENT_BROWSER_ARM64_SHA256="$AGENT_BROWSER_ARM64_SHA256" bash -c '
+    set -euo pipefail
+    case "$(dpkg --print-architecture)" in
+      amd64) platform=linux-x64; digest=$AGENT_BROWSER_X64_SHA256 ;;
+      arm64) platform=linux-arm64; digest=$AGENT_BROWSER_ARM64_SHA256 ;;
+      *) echo "Unsupported agent-browser architecture" >&2; exit 1 ;;
     esac
-    DOWNLOAD_BASE_URL=\"https://github.com/okou-ai/agent-browser/releases/download/v${AGENT_BROWSER_VERSION}\"
-    curl -fsSL \"\${DOWNLOAD_BASE_URL}/agent-browser-\${PLATFORM}\" -o /tmp/agent-browser
-    install -m 0755 /tmp/agent-browser /usr/local/bin/agent-browser
-    rm /tmp/agent-browser
-    test \"\$(/usr/local/bin/agent-browser --version)\" = \"agent-browser ${AGENT_BROWSER_VERSION}\"
-  "
+    work_dir=$(mktemp -d)
+    cd "$work_dir"
+    curl -fsSL "https://github.com/vercel-labs/agent-browser/releases/download/v${AGENT_BROWSER_VERSION}/agent-browser-${platform}" -o agent-browser
+    echo "$digest  agent-browser" | sha256sum -c -
+    install -m 0755 agent-browser /usr/local/bin/agent-browser
+    test "$(/usr/local/bin/agent-browser --version)" = "agent-browser $AGENT_BROWSER_VERSION"
+    rm -f agent-browser
+    cd /
+    rmdir "$work_dir"
+  '
 
   # Google distributes the official Workspace CLI through rolling downloads.
   sudo chroot "$ROOTFS_DIR" env GWSCLI_VERSION="$GWSCLI_VERSION" bash -c '

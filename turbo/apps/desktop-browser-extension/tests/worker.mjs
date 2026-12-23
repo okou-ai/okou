@@ -175,6 +175,7 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
   const writes = [];
   let inUse = false;
   class Input extends EventTarget {
+    type = "text";
     isConnected = true;
     ownerDocument = { elementFromPoint: () => this };
     closest() {
@@ -193,11 +194,16 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
     set value(text) {
       writes.push(text);
     }
+    cloneNode() {
+      return { value: this.value };
+    }
     click() {
       this.dispatchEvent(new Event("click"));
     }
   }
   const field = new Input();
+  const commits = [];
+  field.addEventListener("change", () => commits.push(field.value));
   let clicks = 0;
   field.addEventListener("click", () => clicks++);
   globalThis.chrome = {
@@ -215,6 +221,7 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
         const fn = runInNewContext("(" + params.functionDeclaration + ")", {
           HTMLInputElement: Input,
           InputEvent: Event,
+          Event,
         });
         const value = fn.apply(
           field,
@@ -245,19 +252,23 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
     await focus();
     await call("function() { this.select && this.select(); this.value = ''; }");
   }
-  await execute("Runtime.callFunctionOn", {
-    objectId: object.objectId,
-    functionDeclaration: "function(x, y) { let topDoc = this.ownerDocument; }",
-    arguments: [{ value: 60 }, { value: 40 }],
-  });
-  for (const type of ["mousePressed", "mouseReleased"])
-    await execute("Input.dispatchMouseEvent", {
-      x: 60,
-      y: 40,
-      type,
-      button: "left",
-      clickCount: 1,
+  async function click() {
+    await execute("Runtime.callFunctionOn", {
+      objectId: object.objectId,
+      functionDeclaration:
+        "function(x, y) { let topDoc = this.ownerDocument; }",
+      arguments: [{ value: 60 }, { value: 40 }],
     });
+    for (const type of ["mousePressed", "mouseReleased"])
+      await execute("Input.dispatchMouseEvent", {
+        x: 60,
+        y: 40,
+        type,
+        button: "left",
+        clickCount: 1,
+      });
+  }
+  await click();
   assert.equal(clicks, 1);
   assert.deepEqual(points.at(-1), { kind: "click", x: 60, y: 40 });
   await select();
@@ -265,6 +276,8 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
   inUse = true;
   await assert.rejects(execute("Input.insertText", { text: "overwrite" }));
   assert.deepEqual(points.at(-1), { kind: "skip" });
+  await assert.rejects(click());
+  assert.equal(clicks, 1);
   inUse = false;
   await assert.rejects(execute("Input.insertText", { text: "unbound" }));
   await select();
@@ -280,6 +293,7 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
   await focus();
   for (const char of "你好🧪") await insert(char);
   assert.deepEqual(writes, ["new", "new你", "new你好", "new你好🧪"]);
+  assert.deepEqual(commits, ["new"]);
   inUse = true;
   await assert.rejects(insert("x"));
   inUse = false;
@@ -535,6 +549,7 @@ async function verifySnapshotTransfer(send, tree) {
 
 for (const [variant, host] of [
   ["production", "ai.okou.chrome"],
+  ["store", "ai.okou.chrome"],
   ["development", "ai.okou.chrome.dev"],
 ]) {
   const title = `the ${variant} worker connects to ${host} and keeps shared tabs until explicitly stopped`;
@@ -584,6 +599,10 @@ for (const [variant, host] of [
       name: "Report",
       tag: "a",
     };
+    const fromStore = variant === "store";
+    const id = fromStore
+      ? "bmognlenmkabmphpncckgpgihdapkief"
+      : await chromeId(variant);
     const saved = {
       id: 10,
       url: asset.url,
@@ -591,22 +610,25 @@ for (const [variant, host] of [
       state: "complete",
       exists: true,
       fileSize: 5,
-      byExtensionId: await chromeId(variant),
+      byExtensionId: id,
     };
     const manifest = {
       version: "0.2.9",
-      key: variant,
+      ...(fromStore ? {} : { key: variant }),
       manifest_version: 3,
       permissions: ["tabs"],
       background: { service_worker: "worker.js" },
     };
     let disk = { ...manifest, version: "0.2.10" };
-    let install = { enabled: true, installType: "development" };
+    let install = {
+      enabled: true,
+      installType: fromStore ? "normal" : "development",
+    };
     let reloads = 0;
     const tick = () => chrome.alarms.onAlarm.emit({ name: "cleanup" });
     globalThis.chrome = {
       runtime: {
-        id: await chromeId(variant),
+        id,
         onConnect: event(),
         onStartup: event(),
         onInstalled: event(),
@@ -1203,6 +1225,14 @@ for (const [variant, host] of [
       "new background groups use task names and preserve existing titles",
       (t) => verifyTabGroups(send, t),
     );
+    if (fromStore) {
+      await t.test("leave Web Store updates to Chrome", async () => {
+        await send("stop");
+        await tick();
+        assert.equal(reloads, 0);
+      });
+      return;
+    }
     await t.test(
       "reload only a newer unpacked build between tasks",
       async () => {
