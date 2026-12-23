@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -154,6 +155,8 @@ fun CreditUsagePage(
             ) {
                 return@LaunchedEffect
             }
+            // The previous page's scroll limit can still be at the tail until the new rows lay out.
+            withFrameNanos {}
             snapshotFlow {
                 val max = scroll.maxValue
                 scroll.viewportSize > 0 &&
@@ -169,6 +172,7 @@ fun CreditUsagePage(
         state = state,
         showTeamTab = showTeamTab,
         orgMembers = orgMembers,
+        myRowPositions = rememberUsageRowPositions(model, scroll, state),
         waitingForWorkspace = model == null,
         startupReadFailed = startupReadFailed,
         onSelectTab = { model?.selectTab(it) },
@@ -183,6 +187,7 @@ internal fun CreditUsageContent(
     state: CreditUsageState,
     showTeamTab: Boolean,
     orgMembers: List<WorkspaceMemberProfile>,
+    myRowPositions: UsageRowPositions? = null,
     waitingForWorkspace: Boolean = false,
     startupReadFailed: Boolean = false,
     onSelectTab: (CreditUsageTab) -> Unit,
@@ -195,8 +200,10 @@ internal fun CreditUsageContent(
             CreditUsageTab.Mine -> state.myRange
             CreditUsageTab.Team -> state.teamRange
         }
+    val hasPersonalRows =
+        activeTab == CreditUsageTab.Mine && !state.myData.value?.rows.isNullOrEmpty()
     var selectedDetail by
-        remember(activeTab, activeRange, state.timezone) {
+        remember(activeTab, activeRange, state.timezone, hasPersonalRows) {
             mutableStateOf<CreditUsageDetailSelection?>(null)
         }
 
@@ -220,6 +227,7 @@ internal fun CreditUsageContent(
             MyCreditUsageBody(
                 range = state.myRange,
                 read = state.myData,
+                positions = myRowPositions,
                 loadingMore = state.loadingMore,
                 loadMoreFailed = state.loadMoreFailed,
                 waitingForWorkspace = waitingForWorkspace,
@@ -327,6 +335,7 @@ private fun CreditUsageTabBar(
 private fun MyCreditUsageBody(
     range: ModelUsageRange,
     read: SettingsRead<CreditUsageRecordPage>,
+    positions: UsageRowPositions?,
     loadingMore: Boolean,
     loadMoreFailed: Boolean,
     waitingForWorkspace: Boolean,
@@ -358,6 +367,10 @@ private fun MyCreditUsageBody(
             )
         }
         else -> {
+            DisposableEffect(positions, page.rows) {
+                positions?.capture()
+                onDispose { positions?.release() }
+            }
             val locale = LocalLocale.current.platformLocale
             val dates = rememberLocalActivityDates()
             val maxCredits =
@@ -397,6 +410,7 @@ private fun MyCreditUsageBody(
                                 }
                             }
                         CreditUsageRow(
+                            positions = positions,
                             title = displayTitle,
                             subtitle = timestamp,
                             unavailable = row.threadId == null,
@@ -615,6 +629,7 @@ private fun CreditUsageRow(
     maxCredits: Double,
     segments: List<CreditUsageDisplaySegment>,
     onClick: () -> Unit,
+    positions: UsageRowPositions? = null,
     memberId: String? = null,
     unavailable: Boolean = false,
 ) {
@@ -629,7 +644,9 @@ private fun CreditUsageRow(
                 .heightIn(min = 72.dp)
                 .settingsRowClickable(enabled = true, onClick = onClick)
                 .semantics(mergeDescendants = true) {}
-                .padding(16.dp),
+                .padding(16.dp)
+                // A moved row can skip placing its layout modifiers when its size is unchanged.
+                .then(positions?.modifier ?: Modifier),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

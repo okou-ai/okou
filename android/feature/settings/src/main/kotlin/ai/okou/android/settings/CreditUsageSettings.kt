@@ -6,17 +6,13 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 internal data class CreditUsageQuery(val range: ModelUsageRange, val timezone: String)
-
-private data class CreditUsagePageResult(
-    val query: CreditUsageQuery,
-    val base: CreditUsageRecordPage,
-    val next: CreditUsageRecordPage,
-)
 
 data class CreditUsageState(
     val selectedTab: CreditUsageTab = CreditUsageTab.Mine,
@@ -109,7 +105,7 @@ class CreditUsageSettings(
                     null
                 } else {
                     val query = CreditUsageQuery(current.myRange, timezone)
-                    query to readPage(query, 1)
+                    readThrough(query, lastPage = current.myData.value?.pagination?.page ?: 1)
                 }
             },
             onSuccess = { (query, result) ->
@@ -142,13 +138,12 @@ class CreditUsageSettings(
                     null
                 } else {
                     val query = CreditUsageQuery(current.myRange, timezone)
-                    CreditUsagePageResult(query, page, readPage(query, page.pagination.page + 1))
+                    readThrough(query, lastPage = page.pagination.page + 1, base = page)
                 }
             },
-            onSuccess = { result ->
-                val merged = result.base.append(result.next)
-                mySnapshots.put(result.query, merged)
-                mutable.update { it.copy(myData = SettingsRead(merged), loadingMore = false) }
+            onSuccess = { (query, result) ->
+                mySnapshots.put(query, result)
+                mutable.update { it.copy(myData = SettingsRead(result), loadingMore = false) }
             },
             onFailure = { _, denied ->
                 if (denied) {
@@ -351,18 +346,35 @@ class CreditUsageSettings(
     private suspend fun readPage(query: CreditUsageQuery, page: Int) =
         service.usageRecord(query.range, query.timezone, page, pageSize)
 
-    private fun CreditUsageRecordPage.append(next: CreditUsageRecordPage): CreditUsageRecordPage {
+    private suspend fun readThrough(
+        query: CreditUsageQuery,
+        lastPage: Int,
+        base: CreditUsageRecordPage? = null,
+    ): Pair<CreditUsageQuery, CreditUsageRecordPage>? {
+        var result = base ?: readPage(query, 1)
+        if (!result.hasMore || result.pagination.page >= lastPage) return query to result
+
+        // Accumulate privately so a failed refresh cannot publish a partial range.
+        val rows = result.rows.toMutableList()
         // All unavailable threads share the same null ID.
         val seen = rows.mapTo(mutableSetOf()) { it.threadId }
-        val merged = rows + next.rows.filter { seen.add(it.threadId) }
-        return next.copy(
-            period = next.period ?: period,
-            rows = merged,
-            hasMore =
-                next.rows.isNotEmpty() &&
-                    merged.size < next.pagination.total &&
-                    next.pagination.hasMore,
-        )
+        for (page in result.pagination.page + 1..lastPage) {
+            currentCoroutineContext().ensureActive()
+            if (!canReadMine()) return null
+            val next = readPage(query, page)
+            next.rows.filterTo(rows) { seen.add(it.threadId) }
+            result =
+                next.copy(
+                    period = next.period ?: result.period,
+                    rows = rows,
+                    hasMore =
+                        next.rows.isNotEmpty() &&
+                            rows.size < next.pagination.total &&
+                            next.pagination.hasMore,
+                )
+            if (!result.hasMore) break
+        }
+        return query to result
     }
 
     fun hide() {

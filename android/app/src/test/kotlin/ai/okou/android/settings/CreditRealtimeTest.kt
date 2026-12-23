@@ -320,7 +320,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
     @Test
     fun usageRefreshesOnlyTheForegroundTabAndResyncRechecksTeamAccess() =
         withSettingsSession { api ->
-            val personalReads = mutableListOf<Pair<ModelUsageRange, String>>()
+            val personalReads = mutableListOf<Triple<ModelUsageRange, String, Int>>()
             var teamReads = 0
             var admin = true
             var profile = member
@@ -334,12 +334,21 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
                         page: Int,
                         pageSize: Int,
                     ): CreditUsageRecordPage {
-                        personalReads += range to timezone
+                        personalReads += Triple(range, timezone, page)
                         return CreditUsageRecordPage(
                             null,
-                            emptyList(),
+                            List(pageSize) {
+                                CreditUsageRecordRow(
+                                    "thread-$page-$it",
+                                    "Thread $page-$it",
+                                    1.0,
+                                    10.0,
+                                    emptyList(),
+                                    "2026-12-13T10:00:00Z",
+                                )
+                            },
                             personalReads.size.toDouble(),
-                            CreditUsagePagination(page, pageSize, 0),
+                            CreditUsagePagination(page, pageSize, 3 * pageSize),
                         )
                     }
 
@@ -371,10 +380,15 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             page.show("Asia/Shanghai", isAdmin = true)
             page.selectRange(ModelUsageRange.Last7Days)
             runCurrent()
+            page.loadMore()
+            runCurrent()
             changes.emit(usage)
             runCurrent()
-            assertEquals(2.0, page.state.value.myData.value?.totalCredits)
-            assertEquals(ModelUsageRange.Last7Days to "Asia/Shanghai", personalReads.last())
+            assertEquals(4.0, page.state.value.myData.value?.totalCredits)
+            assertEquals(
+                listOf(1, 2, 1, 2).map { Triple(ModelUsageRange.Last7Days, "Asia/Shanghai", it) },
+                personalReads,
+            )
             assertEquals(0, teamReads)
 
             page.selectTab(CreditUsageTab.Team)
@@ -383,7 +397,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             changes.emit(usage)
             runCurrent()
             assertEquals(2.0, page.state.value.teamData.value?.members?.single()?.creditsCharged)
-            assertEquals(2, personalReads.size)
+            assertEquals(4, personalReads.size)
             assertEquals(member, directory.value.orgMembers.value?.single())
             changes.emit(billing)
             runCurrent()

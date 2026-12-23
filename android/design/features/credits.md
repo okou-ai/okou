@@ -102,7 +102,12 @@ Back previews and returns to Settings Overview.
     shared read-only rule), and a `6dp` full-pill relative-magnitude stacked
     kind bar. Load additional pages automatically near the scroll tail without
     pagination buttons, showing `Couldn’t load more` at the tail after bounded
-    failure.
+    failure. For the same range and time zone, keep the loaded rows visible
+    until the whole loaded range refreshes. Keep the thread being read in
+    place when newer records move it. If usage shrinks, stop at the new end.
+    A failed refresh leaves the last confirmed range intact while access
+    remains valid. Losing access clears the rows and closes any open thread
+    breakdown.
   - *Team usage (administrators):* One row per member showing a `40dp` circular
     monogram avatar, member name and email, tabular credits, and the same `6dp`
     relative-magnitude stacked kind bar. The member ID selects a stable color
@@ -130,6 +135,7 @@ Back previews and returns to Settings Overview.
 - Verify administrator `Member balances` (zero-balance members, expandable
   additions, single-member hiding, revocation exit).
 - Verify `Credit usage` admin tabs vs. member view, independent range defaults,
-  time-zone refresh, pause/return Snackbar clearing, automatic tail paging,
+  time-zone refresh, pause/return Snackbar clearing, reading position across
+  background updates and shorter results, automatic tail paging,
   breakdown panel with `Open chat` (and unavailable fail-closed), and `320dp` /
   `200%` stacking in light and dark themes.

@@ -537,10 +537,10 @@ class ModelUsageSettingsTest {
             pageSize = 1,
             interceptRecord = { _, _, page, proceed ->
                 val result = proceed()
-                if (page == 2) {
+                if (page == 3) {
                     pageHeld.complete(Unit)
                     withContext(NonCancellable) { releasePage.await() }
-                } else if (++firstPageReads == 2) {
+                } else if (page == 1 && ++firstPageReads == 2) {
                     refreshHeld.complete(Unit)
                     releaseRefresh.await()
                 }
@@ -548,10 +548,12 @@ class ModelUsageSettingsTest {
             },
         ) { fixture, model, _ ->
             fixture.creditUsageRecordResponse = { _, _, page, _ ->
-                creditPage(creditRow("t-$page", "Row $page"), page = page)
+                creditPage(creditRow("t-$page", "Row $page"), page = page, total = 3)
             }
             model.show("UTC", isAdmin = false)
             model.state.first { it.myData.value != null && !it.mySyncPending }
+            model.loadMore()
+            model.state.first { it.myData.value?.pagination?.page == 2 && !it.loadingMore }
             model.loadMore()
             pageHeld.await()
             model.refreshIfVisible()
@@ -560,12 +562,15 @@ class ModelUsageSettingsTest {
             runStep { releasePage.complete(Unit) }
             assertTrue(model.state.value.mySyncPending)
             assertFalse(model.state.value.loadingMore)
-            assertEquals(1, model.state.value.myData.value?.rows?.size)
+            assertEquals(2, model.state.value.myData.value?.rows?.size)
             releaseRefresh.complete(Unit)
             val latest =
                 model.state.first { it.myData.value?.totalCredits == 3.0 && !it.mySyncPending }
-            assertEquals(listOf("t-1"), latest.myData.value!!.rows.map { it.threadId })
-            assertEquals(listOf(1, 2, 1, 1), fixture.creditUsageRecordReads.map { it.third })
+            assertEquals(listOf("t-1", "t-2"), latest.myData.value!!.rows.map { it.threadId })
+            assertEquals(
+                listOf(1, 2, 3, 1, 2, 1, 2),
+                fixture.creditUsageRecordReads.map { it.third },
+            )
         }
     }
 
