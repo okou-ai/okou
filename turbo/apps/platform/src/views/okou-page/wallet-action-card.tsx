@@ -1,6 +1,6 @@
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, buttonVariants, cn } from "@okouai/ui";
-import { useGet, useLastLoadable, useLoadable } from "ccstate-react";
+import { useLastLoadable, useLoadable } from "ccstate-react";
 import { ArrowUpRight, Check, Loader2, Wallet } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,7 +11,7 @@ import type {
   WalletConnectSignals,
   WalletApprovalSignals,
 } from "../../signals/chat-page/wallet-action-block.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatCard } from "./components/chat-card.tsx";
 
@@ -97,7 +97,7 @@ function WalletConnectCard({
       : last.state === "hasData"
         ? last.data
         : null;
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [continuation, start] = useLoadableSet(connect.start$);
   const busy = continuation.state === "loading";
   const title = t(($) => {
@@ -141,7 +141,7 @@ function WalletConnectCard({
       return;
     }
     detach(
-      start(pageSignal),
+      start(viewSignal),
       Reason.DomCallback,
       "continue after Link wallet authorization",
     );

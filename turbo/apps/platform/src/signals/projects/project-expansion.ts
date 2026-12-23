@@ -1,3 +1,4 @@
+import { syncVisibleGitFolders$ } from "./project-git.ts";
 import { command, computed, state } from "ccstate";
 import { boolean, record, string } from "zod";
 import { authenticatedIdentity$ } from "../auth.ts";
@@ -38,11 +39,13 @@ export const restoreProjectExpansion$ = command(
     );
     set(expansion$, parsed.success ? parsed.data : {});
     set(activeExpansionStorage$, storage);
+    set(syncVisibleGitFolders$);
   },
 );
 const setProjectExpansion$ = command(
   ({ get, set }, next: Readonly<Record<string, boolean>>) => {
     set(expansion$, next);
+    set(syncVisibleGitFolders$);
     const storage = get(activeExpansionStorage$);
     if (storage) {
       set(storage.set$, JSON.stringify(next));

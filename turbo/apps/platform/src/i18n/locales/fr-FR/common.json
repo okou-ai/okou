@@ -1188,12 +1188,10 @@
       "starting": "Démarrage…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} travaille",
       "handBack": "Rendre la main",
       "handBackMessage": "J’ai terminé dans le navigateur. Tu peux continuer.",
       "memberInControl": "Vous avez la main",
-      "takeOver": "Prendre la main",
-      "takeOverMessage": "J’ai pris la main sur le navigateur. Ne l’utilise pas avant que je te le rende."
+      "takeOver": "Prendre la main"
     },
     "reclaimHint_one": "Conservé tant que le panneau est ouvert ; libéré après {{formattedCount}} minute d’inactivité.",
     "reclaimHint_many": "Conservé tant que le panneau est ouvert ; libéré après {{formattedCount}} minutes d’inactivité.",
@@ -5260,6 +5258,25 @@
         "title": "Commençons votre première tâche"
       }
     }
+  },
+  "projectGit": {
+    "clean": "Aucun changement",
+    "count": "Fichiers · {{n}}",
+    "diff": "Diff",
+    "empty": "Aucune modification du texte",
+    "failed": "Lecture impossible",
+    "file": "Fichier",
+    "noPreview": "Aperçu indisponible",
+    "notRepository": "Aucun dépôt Git",
+    "offline": "Ordinateur indisponible",
+    "resize": "Ajuster la hauteur de la liste des fichiers",
+    "review": "Voir les modifications de {{name}}",
+    "staged": "Indexés",
+    "title": "Modifications de {{name}}",
+    "tooLarge": "Trop de modifications",
+    "unstaged": "Non indexés",
+    "unsupported": "Mettez à jour Okou Node",
+    "untracked": "Non suivis"
   },
   "projects": {
     "back": "Retour",

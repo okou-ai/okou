@@ -1,17 +1,20 @@
 import type { CSSProperties, ReactNode } from "react";
+import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import { useGet, useSet } from "ccstate-react";
+import { panelSession$ } from "../../signals/chat-page/setup-panel.ts";
+import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
 import { cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 
 import {
-  CHAT_THREAD_SIDEBAR_DEFAULT_SHARE,
-  CHAT_THREAD_SIDEBAR_MIN_THREAD_WIDTH,
-  CHAT_THREAD_SIDEBAR_MIN_WIDTH,
-  chatThreadSidebarDefaultWidth,
-  chatThreadSidebarResizing$,
-  chatThreadSidebarResizeHandleRef$,
-  chatThreadSidebarWidths$,
-} from "../../signals/chat-page/chat-thread-sidebar-layout.ts";
+  CHAT_THREAD_PANEL_DEFAULT_SHARE,
+  CHAT_THREAD_PANEL_MIN_THREAD_WIDTH,
+  CHAT_THREAD_PANEL_MIN_WIDTH,
+  workspacePanelDefaultWidth,
+  workspacePanelResizing$,
+  workspacePanelResizeHandleRef$,
+  workspacePanelWidths$,
+} from "../../signals/chat-page/workspace-panel-layout.ts";
 import { ResizeSeam } from "./resize-seam.tsx";
 import {
   CHAT_LIST_MAX_WIDTH,
@@ -33,12 +36,12 @@ import { workspaceResizing$ } from "../../signals/chat-page/workspace-resize.ts"
 function sidebarWidthValue(width: number | null): string {
   const preferred =
     width === null
-      ? `${Math.round(CHAT_THREAD_SIDEBAR_DEFAULT_SHARE * 100)}%`
+      ? `${Math.round(CHAT_THREAD_PANEL_DEFAULT_SHARE * 100)}%`
       : `${width}px`;
-  return `clamp(${CHAT_THREAD_SIDEBAR_MIN_WIDTH}px, ${preferred}, calc(100% - ${CHAT_THREAD_SIDEBAR_MIN_THREAD_WIDTH}px))`;
+  return `clamp(${CHAT_THREAD_PANEL_MIN_WIDTH}px, ${preferred}, calc(100% - ${CHAT_THREAD_PANEL_MIN_THREAD_WIDTH}px))`;
 }
 
-function rightSidebarLayout(
+function panelLayout(
   width: number | null,
   resizing: boolean,
   animateEntry: boolean,
@@ -67,7 +70,7 @@ function RightResizeSeam({
   readonly resizing: boolean;
 }) {
   const { t } = useTranslation();
-  const resizeHandleRef = useSet(chatThreadSidebarResizeHandleRef$);
+  const resizeHandleRef = useSet(workspacePanelResizeHandleRef$);
 
   // Rendered after the panel and placed on its leading edge, so ordinary
   // paint order puts the target above both panes without a z-index. The
@@ -78,7 +81,7 @@ function RightResizeSeam({
       label={t(($) => {
         return $.chat.threadSidebar.resize;
       })}
-      valueMin={CHAT_THREAD_SIDEBAR_MIN_WIDTH}
+      valueMin={CHAT_THREAD_PANEL_MIN_WIDTH}
       valueNow={width}
       resizing={resizing}
       className="absolute inset-y-0 right-[var(--chat-thread-sidebar-width)] hidden xl:block"
@@ -116,7 +119,7 @@ function LeftResizeSeam() {
   );
 }
 
-function LeftSidebar({ children }: { readonly children: ReactNode }) {
+function Sidebar({ children }: { readonly children: ReactNode }) {
   const hidden = useGet(storedChatListHidden$);
   const width = useGet(chatListWidth$);
   const resizing = useGet(workspaceResizing$);
@@ -155,7 +158,7 @@ function LeftSidebar({ children }: { readonly children: ReactNode }) {
   );
 }
 
-export interface RightSidebar {
+export interface WorkspacePanel {
   readonly content: ReactNode;
   readonly open: boolean;
   readonly widthKey?: string;
@@ -168,8 +171,8 @@ interface FrameProps {
   readonly header: ReactNode;
   readonly footer: ReactNode;
   readonly pwaNavigation: boolean;
-  readonly leftSidebar?: ReactNode;
-  readonly rightSidebar?: RightSidebar;
+  readonly sidebar?: ReactNode;
+  readonly panel?: WorkspacePanel;
 }
 
 export function SplitPane({
@@ -177,20 +180,17 @@ export function SplitPane({
   header,
   footer,
   pwaNavigation,
-  rightSidebar,
-}: FrameProps & { readonly rightSidebar: RightSidebar }) {
-  const {
-    open,
-    widthKey = "default",
-    animateEntry = true,
-    fullscreen,
-  } = rightSidebar;
+  panel,
+}: FrameProps & { readonly panel: WorkspacePanel }) {
+  const session = useGet(panelSession$);
+  const ready = useSet(hideAppSkeletonOnContentReadyRef$);
+  const { open, widthKey = "default", animateEntry = true, fullscreen } = panel;
   const width =
-    useGet(chatThreadSidebarWidths$)[widthKey] ??
-    chatThreadSidebarDefaultWidth(widthKey);
-  const resizing = useGet(chatThreadSidebarResizing$);
+    useGet(workspacePanelWidths$)[widthKey] ??
+    workspacePanelDefaultWidth(widthKey);
+  const resizing = useGet(workspacePanelResizing$);
   const workspaceResizing = useGet(workspaceResizing$);
-  const { style, transition } = rightSidebarLayout(
+  const { style, transition } = panelLayout(
     width,
     workspaceResizing,
     animateEntry,
@@ -228,7 +228,12 @@ export function SplitPane({
           )}
           aria-hidden={!open}
         >
-          {rightSidebar.content}
+          {session && (
+            <ViewLifetime value={session.signal}>
+              {open && <span ref={ready} hidden />}
+              {panel.content}
+            </ViewLifetime>
+          )}
         </div>
         {open && (
           <RightResizeSeam
@@ -246,19 +251,18 @@ export function SplitPane({
 // Keep the same main slot across viewport changes so rotation preserves the
 // transcript's scroll anchor. Fixed panels must still compete inside #root.
 export function PageFrame(props: FrameProps) {
-  const { leftSidebar, rightSidebar, pwaNavigation, header, children, footer } =
-    props;
+  const { sidebar, panel, pwaNavigation, header, children, footer } = props;
   const collapsed = useGet(storedChatListHidden$);
-  const hasLeft = !pwaNavigation && Boolean(leftSidebar);
+  const hasLeft = !pwaNavigation && Boolean(sidebar);
   return (
     <div
       data-slot="workspace-sheet"
       data-chat-list={hasLeft && !collapsed ? "expanded" : "collapsed"}
       className="group/workspace-sheet flex min-h-0 min-w-0 flex-1 md:my-2 md:mr-2 md:rounded-2xl md:border md:border-border md:has-[[data-sidebar-layout-owner=chat-list]]:overflow-clip"
     >
-      {hasLeft && <LeftSidebar>{leftSidebar}</LeftSidebar>}
-      {rightSidebar ? (
-        <SplitPane {...props} rightSidebar={rightSidebar} />
+      {hasLeft && <Sidebar>{sidebar}</Sidebar>}
+      {panel ? (
+        <SplitPane {...props} panel={panel} />
       ) : (
         <WorkspaceInset>
           {header}

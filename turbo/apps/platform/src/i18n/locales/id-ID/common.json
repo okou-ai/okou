@@ -1177,12 +1177,10 @@
       "starting": "Memulai…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} sedang bekerja",
       "handBack": "Serahkan kembali",
       "handBackMessage": "Saya sudah selesai di browser. Silakan lanjutkan.",
       "memberInControl": "Anda yang mengendalikan",
-      "takeOver": "Ambil alih",
-      "takeOverMessage": "Saya mengambil alih browser. Jangan gunakan sampai saya menyerahkannya kembali."
+      "takeOver": "Ambil alih"
     },
     "reclaimHint_one": "Dipertahankan selama panel terbuka; dilepas setelah {{formattedCount}} menit tidak aktif.",
     "reclaimHint_other": "Dipertahankan selama panel terbuka; dilepas setelah {{formattedCount}} menit tidak aktif.",
@@ -5185,6 +5183,25 @@
         "title": "Mari mulai tugas pertama Anda"
       }
     }
+  },
+  "projectGit": {
+    "clean": "Tidak ada perubahan",
+    "count": "File · {{n}}",
+    "diff": "Diff",
+    "empty": "Tidak ada perubahan teks",
+    "failed": "Gagal membaca perubahan",
+    "file": "File",
+    "noPreview": "Pratinjau tidak tersedia",
+    "notRepository": "Bukan repositori Git",
+    "offline": "Komputer tidak tersedia",
+    "resize": "Sesuaikan tinggi daftar file",
+    "review": "Tinjau perubahan di {{name}}",
+    "staged": "Sudah di-stage",
+    "title": "Perubahan di {{name}}",
+    "tooLarge": "Terlalu banyak perubahan",
+    "unstaged": "Belum di-stage",
+    "unsupported": "Perbarui Okou Node",
+    "untracked": "Tidak terlacak"
   },
   "projects": {
     "back": "Kembali",

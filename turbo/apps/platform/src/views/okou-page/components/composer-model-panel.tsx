@@ -23,12 +23,7 @@ import {
   ScrollBar,
   cn,
 } from "@okouai/ui";
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useSet,
-} from "ccstate-react";
+import { useLastLoadable, useLastResolved, useSet } from "ccstate-react";
 import { ChevronDown, Settings, Zap } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -44,7 +39,7 @@ import {
   SUBSCRIPTION_PROVIDERS,
   subscriptionLinkingEnabled$,
 } from "../../../signals/okou-page/subscription-linking.ts";
-import { pageSignal$ } from "../../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../../signals/utils.ts";
 import { SCROLL_FADE_Y_WHEN_OVERFLOWING } from "../scroll-fade.ts";
 import {
@@ -387,7 +382,7 @@ function ComposerModelPlanActions({
   const { t } = useTranslation();
   const { title, plans } = useConnectProvider("composer_model_panel");
   const choose = useSet(chooseModelSubscription$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <div className="flex flex-col gap-0.5 pb-1">
       {SUBSCRIPTION_PROVIDERS.filter((providerType) => {
@@ -409,7 +404,7 @@ function ComposerModelPlanActions({
               className={PLAN_ACTION_ROW_CLASS}
               onClick={() => {
                 detach(
-                  choose(model.setModelPickerOpen$, providerType, pageSignal),
+                  choose(model.setModelPickerOpen$, providerType, viewSignal),
                   Reason.DomCallback,
                 );
               }}
@@ -434,7 +429,7 @@ function ComposerModelPlanActions({
         className={cn(PLAN_ACTION_ROW_CLASS, "text-muted-foreground")}
         onClick={() => {
           detach(
-            choose(model.setModelPickerOpen$, null, pageSignal),
+            choose(model.setModelPickerOpen$, null, viewSignal),
             Reason.DomCallback,
           );
         }}

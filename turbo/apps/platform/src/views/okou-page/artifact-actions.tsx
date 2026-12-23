@@ -59,7 +59,7 @@ import {
   inactiveArtifactGoogleDriveCatalogItem$,
   needsArtifactGoogleDriveCatalog,
 } from "../../signals/artifact-preview-actions.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { lightboxUrl$ } from "../../signals/okou-page/attachment-chips.ts";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import {
@@ -412,10 +412,10 @@ function useGoogleDriveMenuAction(
   surface: "dialog" | "page" | "hover_card",
 ) {
   const [syncOperation, syncArtifact] = useLoadableSet(syncArtifactAndRefresh$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const lightbox = useGet(lightboxUrl$);
   const actionSignal =
-    surface === "dialog" ? lightbox?.ownerSignal : pageSignal;
+    surface === "dialog" ? lightbox?.ownerSignal : viewSignal;
   const [connectionOperation, connectGoogleDrive] = useLoadableSet(
     connectArtifactGoogleDrive$,
   );
@@ -927,10 +927,10 @@ export function ArtifactDownloadMenu({
   const [docxExportLoadable, exportMarkdownDocx] = useLoadableSet(
     downloadMarkdownArtifact$,
   );
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const lightbox = useGet(lightboxUrl$);
   const markdownExportSignal =
-    surface === "dialog" ? (lightbox?.ownerSignal ?? pageSignal) : pageSignal;
+    surface === "dialog" ? (lightbox?.ownerSignal ?? viewSignal) : viewSignal;
   const pdfExportPending = pdfExportLoadable.state === "loading";
   const docxExportPending = docxExportLoadable.state === "loading";
   const paywallLocked =
@@ -970,7 +970,7 @@ export function ArtifactDownloadMenu({
       }),
     });
     detach(
-      downloadAttachment({ filename: downloadName, url }, pageSignal),
+      downloadAttachment({ filename: downloadName, url }, viewSignal),
       Reason.DomCallback,
       "artifact download",
     );

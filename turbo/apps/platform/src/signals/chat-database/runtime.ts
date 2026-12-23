@@ -21,7 +21,10 @@ import {
   type IndexedDbDiagnostics,
   type IndexedDbSnapshotMeasurement,
 } from "../external/idb-diagnostics-store.ts";
-import { createIdbEventRowStores } from "../external/idb-event-row-store.ts";
+import {
+  createIdbEventRowStores,
+  type ChatEventRowRange,
+} from "../external/idb-event-row-store.ts";
 import {
   metadataEventCursor,
   type MetadataEvent,
@@ -593,17 +596,27 @@ export class ChatDatabaseRuntime {
     signal: AbortSignal,
     syncChatEvents: ChatEventSyncRunner,
   ): Promise<ChatEventRow[]> {
-    const { dataKey, afterSeqId, consistency, syncThroughSeqId } = query;
-    if (consistency === "cache-only") {
-      return await this.readChatEventCache(dataKey, afterSeqId, signal);
+    if (query.consistency === "cache-only") {
+      return await this.readChatEventCache(query.dataKey, query, signal);
     }
-    this.recordChatEventSyncTarget(dataKey.threadId, syncThroughSeqId);
+    const { dataKey } = query;
+    this.recordChatEventSyncTarget(
+      dataKey.threadId,
+      "syncThroughSeqId" in query ? query.syncThroughSeqId : undefined,
+    );
     // Readers can leave independently. The database owns the shared sync.
     const remoteRows = await syncChatEvents(dataKey, this.rootSignal);
     signal.throwIfAborted();
-    const cached = await this.readChatEventCache(dataKey, afterSeqId, signal);
+    const cached = await this.readChatEventCache(dataKey, query, signal);
+    if ("runFromEventId" in query) {
+      // Sync has persisted the new rows. Only the ordered cache read knows
+      // where this run ends. Merging the full delta would cross that boundary.
+      return cached;
+    }
     const requestedRemoteRows = remoteRows.filter((row) => {
-      return afterSeqId === null || row.seqId > afterSeqId;
+      return "eventId" in query
+        ? row.id === query.eventId
+        : query.afterSeqId === null || row.seqId > query.afterSeqId;
     });
     return mergeChatEventRows([cached, requestedRemoteRows]);
   }
@@ -978,7 +991,7 @@ export class ChatDatabaseRuntime {
 
   private async readChatEventCache(
     dataKey: ChatEventDataKey,
-    afterSeqId: number | null,
+    range: ChatEventRowRange,
     signal: AbortSignal,
   ): Promise<ChatEventRow[]> {
     // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
@@ -986,11 +999,7 @@ export class ChatDatabaseRuntime {
       this.runIndexedDbOperation(
         createIdbEventRowStores,
         (stores) => {
-          return stores.readStore.readRowsAfter(
-            dataKey.threadId,
-            afterSeqId,
-            signal,
-          );
+          return stores.readStore.readRows(dataKey.threadId, range, signal);
         },
         signal,
       ),

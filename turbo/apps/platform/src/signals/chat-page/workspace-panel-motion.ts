@@ -1,6 +1,6 @@
 import { command, state, type Command } from "ccstate";
 import type { TabStripMotion } from "../browser/tab-strip.ts";
-import { CHAT_THREAD_SIDEBAR_MIN_WIDTH } from "./chat-thread-sidebar-layout.ts";
+import { CHAT_THREAD_PANEL_MIN_WIDTH } from "./workspace-panel-layout.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "../../views/okou-page/sidebar-breakpoint.ts";
 
 const OWNER_SELECTOR = "[data-sidebar-layout-owner]";
@@ -61,7 +61,7 @@ function isChatListStaged(
 }
 
 /** A finite layout transaction includes both independently animated width owners. */
-export function createThreadSidebarLayoutMotion(
+export function createThreadPanelLayoutMotion(
   sync$: Command<void, [TabStripMotion | null]>,
 ) {
   const mountedRoot$ = state<HTMLDivElement | null>(null);
@@ -115,7 +115,7 @@ export function createThreadSidebarLayoutMotion(
     const minimumWidth =
       moving && panel && getComputedStyle(panel).flexGrow === "0"
         ? Math.min(
-            CHAT_THREAD_SIDEBAR_MIN_WIDTH,
+            CHAT_THREAD_PANEL_MIN_WIDTH,
             panel.getBoundingClientRect().width,
           )
         : 0;

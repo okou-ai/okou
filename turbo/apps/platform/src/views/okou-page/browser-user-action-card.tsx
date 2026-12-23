@@ -42,7 +42,7 @@ import {
   type BrowserUserActionRequestState,
   type BrowserUserActionSignals,
 } from "../../signals/chat-page/browser-user-action-block.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import { ChatCard } from "./components/chat-card.tsx";
 
@@ -1132,7 +1132,7 @@ interface PendingFormProps {
 
 function PendingForm({ signals, request, showTitle = true }: PendingFormProps) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const draft = useGet(signals.draft$);
   // Keep the settled check while a notification re-reads the request.
   const entry = useLastLoadable(signals.entry$);
@@ -1159,7 +1159,7 @@ function PendingForm({ signals, request, showTitle = true }: PendingFormProps) {
     if (!fieldsValid || !event.currentTarget.reportValidity()) {
       return;
     }
-    detach(submit(activeAction, pageSignal), Reason.DomCallback);
+    detach(submit(activeAction, viewSignal), Reason.DomCallback);
   };
 
   return (
@@ -1201,7 +1201,7 @@ function PendingForm({ signals, request, showTitle = true }: PendingFormProps) {
         cancelling={cancelling}
         canSubmit={canSubmit && fieldsValid}
         onCancel={() => {
-          detach(cancel(pageSignal), Reason.DomCallback);
+          detach(cancel(viewSignal), Reason.DomCallback);
         }}
       />
     </form>

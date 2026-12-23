@@ -35,6 +35,7 @@ import { screen, waitFor, within, fireEvent } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import {
   setupPage,
+  startPage,
   click,
   fill,
   queryAllByRoleFast,
@@ -178,6 +179,15 @@ test("workflows-page-021 the settings form sends the revised title, slug and des
   click(await findAction("button", "Save"));
   await screen.findByText("Workflow saved");
   expect(screen.getByLabelText("Slug")).toHaveValue(next.name);
+});
+
+test("workflow tabs preserve the entire panel query", async () => {
+  const { base } = directory();
+  const query = "?pnl_type=queue&pnl_view=compact";
+  await setupPage({ context, path: base + "/automations" + query });
+  click(await findAction("tab", "Settings"));
+  await screen.findByLabelText("Name");
+  expect(location.pathname + location.search).toBe(base + "/info" + query);
 });
 
 test("workflows-page-022 settings and instructions tabs navigate within the same workflow", async () => {
@@ -770,6 +780,92 @@ function editableFiles() {
   });
   return { sales, path: base + "/instructions", documents };
 }
+
+test("a direct Queue link can close while the Workflow is still loading", async () => {
+  const { sales, path, documents } = editableFiles();
+  const release = context.mocks.deferred<void>();
+  const reading = context.mocks.deferred<void>();
+  let reads = 0;
+  context.mocks.api(workflowsDetailContract.get, async ({ respond }) => {
+    reads++;
+    if (!reading.settled()) {
+      reading.resolve();
+    }
+    await release.promise;
+    return respond(200, sales);
+  });
+  const file = "?file=config/settings.json";
+  const opening = await startPage({
+    context,
+    path: path + file + "&pnl_type=queue",
+  });
+  await reading.promise;
+  try {
+    const queue = await screen.findByRole("complementary", {
+      name: /Okou Computers/,
+    });
+    click(await findAction("button", "Close", queue));
+    await waitFor(() => {
+      expect(new URLSearchParams(location.search).get("file")).toBe(
+        documents[0].path,
+      );
+      expect(queue).not.toBeInTheDocument();
+    });
+  } finally {
+    release.resolve();
+  }
+  await opening.ready;
+  await screen.findByText(documents[0].content);
+  expect(reads).toBe(1);
+  click(await findAction("tab", "Settings"));
+  await screen.findByLabelText("Name");
+  click(await findAction("tab", "Instructions"));
+  await screen.findByText("Review the pipeline");
+  window.history.back();
+  await screen.findByText(documents[0].content);
+  await screen.findByRole("complementary", { name: /Okou Computers/ });
+  window.history.forward();
+  await screen.findByText("Review the pipeline");
+  expect(location.search).toBe("");
+});
+
+test("the file URL and the default instructions survive independent Queue and tab navigation", async () => {
+  const { path, documents } = editableFiles();
+  const panel = "?pnl_type=queue&pnl_view=compact";
+  await setupPage({ context, path: path + panel });
+  const queue = await screen.findByRole("complementary", {
+    name: /Okou Computers/,
+  });
+  const user = userEvent.setup({ delay: null });
+  await user.click(await screen.findByLabelText("Workflow files"));
+  click(await findMenuItem("menuitemradio", documents[1].path));
+  await screen.findByText(documents[1].content);
+  expect(new URLSearchParams(location.search).get("file")).toBe(
+    documents[1].path,
+  );
+  click(await findAction("tab", "Settings"));
+  await screen.findByLabelText("Name");
+  click(await findAction("tab", "Instructions"));
+  const main = await screen.findByText("Review the pipeline");
+  expect(location.pathname + location.search).toBe(path + panel);
+  expect(screen.getByLabelText("Workflow files")).toHaveTextContent(
+    "instructions",
+  );
+  expect(queue).toBeInTheDocument();
+  click(await findAction("button", "Close", queue));
+  await waitFor(() => {
+    expect(location.search).toBe("");
+  });
+  expect(main).toBeInTheDocument();
+  window.history.back();
+  await screen.findByRole("complementary", { name: /Okou Computers/ });
+  expect(main).toBeInTheDocument();
+  window.history.forward();
+  await waitFor(() => {
+    expect(location.search).toBe("");
+  });
+  expect(main).toBeInTheDocument();
+});
 
 test("workflows-page-058 the file picker commits Enter and Space selections and cancels an uncommitted choice", async () => {
   const { path, documents } = editableFiles();

@@ -1,3 +1,4 @@
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { captureDownloadFailure } from "./hosted-download-grant-boundaries.ts";
 import { now } from "../../../lib/time.ts";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
@@ -6,6 +7,7 @@ import {
   findNamedMenuItem,
   ATTACHMENT_THREAD_ID,
   SECOND_ATTACHMENT_THREAD_ID,
+  mockMessageArtifactDetails,
   mockAttachmentChat,
   mockSplitAttachmentChats,
   artifactFile,
@@ -60,7 +62,37 @@ async function openSite() {
   click(await findAction("link", "Open expedition"));
   return screen.findByTestId("artifact-sidebar");
 }
-test("chat-attachment-artifact-viewer-001 reopening the private text uses the original grant across sidebar visits", async () => {
+test("a reference over Artifacts resolves the private document independently of any chat", async () => {
+  const file = attachment("station-notes.txt", "text/plain");
+  serveReference(context, file);
+  mockMessageArtifactDetails(context, () => {
+    return [
+      artifactFile(file.filename, {
+        url: file.path,
+        contentType: file.contentType,
+      }),
+    ];
+  });
+  context.mocks.http.get(file.url.split("?")[0], () => {
+    return HttpResponse.text("Station ready");
+  });
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  const params = new URLSearchParams({
+    pnl_type: "attachment",
+    pnl_threadId: ATTACHMENT_THREAD_ID,
+    pnl_attachmentId: "ref:" + file.path.slice("/artifacts/".length),
+  });
+  await setupPage({ context, path: "/artifacts?" + params.toString() });
+  const preview = await screen.findByTestId("artifact-sidebar");
+  await within(preview).findByText("Station ready");
+  expect(location.search).not.toContain("revision");
+  click(await findAction("button", "Close artifact", preview));
+  expect(location.pathname + location.search).toBe("/artifacts");
+});
+
+test("chat-attachment-artifact-viewer-001 reopening the private text requests a new grant for the same upload", async () => {
   const f = attachment("notes.txt", "text/plain");
   const renewal = "https://cdn.okou.io/artifacts/review/session/renewed.txt";
   let next = f.url;
@@ -90,7 +122,7 @@ test("chat-attachment-artifact-viewer-001 reopening the private text uses the or
   });
   click(open);
   const again = await screen.findByTestId("artifact-sidebar");
-  await within(again).findByText("Original field notes");
+  await within(again).findByText("Renewed content");
 });
 
 test("a free workspace can download a ZIP uploaded in chat", async () => {
@@ -367,14 +399,26 @@ test("chat-attachment-artifact-viewer-006 each open chat navigates only its own 
       threadId: ATTACHMENT_THREAD_ID,
       title: "Summit left",
       events: [
-        userRow([...fileParts(left), { type: "text", text: "West route" }]),
+        {
+          ...userRow([
+            ...fileParts(left),
+            { type: "text", text: "West route" },
+          ]),
+          id: crypto.randomUUID(),
+        },
       ],
     },
     {
       threadId: SECOND_ATTACHMENT_THREAD_ID,
       title: "Summit right",
       events: [
-        userRow([...fileParts(right), { type: "text", text: "East route" }]),
+        {
+          ...userRow([
+            ...fileParts(right),
+            { type: "text", text: "East route" },
+          ]),
+          id: crypto.randomUUID(),
+        },
       ],
     },
   );
@@ -383,7 +427,7 @@ test("chat-attachment-artifact-viewer-006 each open chat navigates only its own 
     path:
       "/chats/" +
       ATTACHMENT_THREAD_ID +
-      "?sidebar=" +
+      "?pnl_type=chat&pnl_threadId=" +
       SECOND_ATTACHMENT_THREAD_ID,
     host: "app.okou.ai",
   });

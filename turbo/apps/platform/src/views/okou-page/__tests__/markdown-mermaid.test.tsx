@@ -1,3 +1,4 @@
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { sessionOutputChannelName } from "@okouai/api-contracts/contracts/realtime";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
@@ -94,4 +95,34 @@ test("markdown-mermaid-001 A finished diagram opens from its inline image and re
   for (const diagram of diagrams) {
     expect(diagram).toBeVisible();
   }
+});
+
+test("An artifact library deep link renders the second diagram from its message without a mounted chat", async () => {
+  const chat = createMarkdownChatFixture(context);
+  const message = chat.outputMessage(
+    ["```mermaid\ninvalid\n```", flow].join("\n\n"),
+    { seqId: 2 },
+  );
+  chat.install({
+    rows: () => {
+      return [
+        chat.inputPrompt("Review", { seqId: 1 }),
+        message,
+        chat.runCompleted({ seqId: 3 }),
+      ];
+    },
+  });
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  const params = new URLSearchParams({
+    pnl_type: "attachment",
+    pnl_threadId: chat.threadId,
+    pnl_attachmentId: "diagram:1:" + message.id,
+  });
+  await setupPage({ context, path: "/artifacts?" + params.toString() });
+  const side = await screen.findByTestId("artifact-sidebar");
+  const image = await within(side).findByRole("img");
+  expect(image.getAttribute("src")).toMatch(/^blob:/);
+  expect(location.pathname).toBe("/artifacts");
 });

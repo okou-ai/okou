@@ -7,7 +7,6 @@ import {
   type State,
 } from "ccstate";
 import { monotonicNow } from "../../lib/time.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import { onRef, setLoop } from "../utils.ts";
 import { localPoint } from "./input/geometry.ts";
 import type { ViewerCaptureOptions } from "./viewer/types.ts";
@@ -145,8 +144,7 @@ function createSamplingRef(
   mountPosition$: Command<void, [AbortSignal]>,
 ) {
   return onRef(
-    command(({ get, set }, _node: HTMLDivElement, mountSignal: AbortSignal) => {
-      const signal = AbortSignal.any([mountSignal, get(pageSignal$)]);
+    command(({ get, set }, _node: HTMLDivElement, signal: AbortSignal) => {
       signal.throwIfAborted();
       const mount = {};
       set(collection$, {

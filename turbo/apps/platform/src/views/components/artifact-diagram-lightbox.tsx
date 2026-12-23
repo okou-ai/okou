@@ -7,7 +7,7 @@ import type {
   ArtifactDiagramPreview,
   ArtifactDiagramPreviewSignals,
 } from "../../signals/artifact-diagram-preview.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ArtifactImageNavigationRegion } from "../okou-page/artifact-image-navigation-region.tsx";
 import { ArtifactImageZoomControls } from "../okou-page/artifact-actions.tsx";
@@ -119,7 +119,7 @@ function ArtifactDiagramHeader({
   const close = useSet(signals.close$);
   const toggleExpanded = useSet(signals.toggleExpanded$);
   const [downloadState, download] = useLoadableSet(signals.download$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const closeLabel = t(($) => {
     return $.artifacts.actions.close;
   });
@@ -142,7 +142,7 @@ function ArtifactDiagramHeader({
           aria-label={downloadLabel}
           disabled={downloadState.state === "loading"}
           onClick={() => {
-            detach(download(pageSignal), Reason.DomCallback);
+            detach(download(viewSignal), Reason.DomCallback);
           }}
         >
           {downloadState.state === "loading" ? (

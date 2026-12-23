@@ -1177,12 +1177,10 @@
       "starting": "正在啟動…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} 正在工作",
       "handBack": "交還",
       "handBackMessage": "我在瀏覽器裡操作完了，請繼續。",
       "memberInControl": "你正在操作",
-      "takeOver": "接管",
-      "takeOverMessage": "我先接管瀏覽器，在我交還之前請不要操作它。"
+      "takeOver": "接管"
     },
     "reclaimHint_one": "面板開啟時保留，閒置 {{formattedCount}} 分鐘後回收。",
     "reclaimHint_other": "面板開啟時保留，閒置 {{formattedCount}} 分鐘後回收。",
@@ -5185,6 +5183,25 @@
         "title": "開始你的第一個任務"
       }
     }
+  },
+  "projectGit": {
+    "clean": "無變更",
+    "count": "{{n}} 個檔案",
+    "diff": "Diff",
+    "empty": "沒有文字變更",
+    "failed": "無法讀取變更",
+    "file": "檔案",
+    "noPreview": "檔案無法使用、過大或為二進位檔案",
+    "notRepository": "非 Git 目錄",
+    "offline": "電腦未連線或無權存取",
+    "resize": "調整變更檔案清單高度",
+    "review": "查看 {{name}} 的變更",
+    "staged": "已暫存",
+    "title": "{{name}} · 專案變更",
+    "tooLarge": "變更過多，無法預覽",
+    "unstaged": "未暫存",
+    "unsupported": "請更新 Okou Node 以查看變更",
+    "untracked": "未追蹤"
   },
   "projects": {
     "back": "返回",

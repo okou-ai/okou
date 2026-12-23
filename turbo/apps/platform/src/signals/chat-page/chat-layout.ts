@@ -12,13 +12,13 @@ import {
 } from "./chat-thread-pane-state.ts";
 
 // Keep aligned with the shell's `hidden xl:flex` transcript visibility.
-export const THREAD_SIDEBAR_SPLIT_MEDIA_QUERY = "(min-width: 80rem)";
+export const THREAD_PANEL_SPLIT_MEDIA_QUERY = "(min-width: 80rem)";
 const resetHiddenLayoutRestore$ = resetSignal();
 
 /** Preserve before publication, while the narrow transcript still has geometry. */
-export const prepareNarrowSidebarScroll$ = command(({ get, set }) => {
+export const prepareNarrowPanelScroll$ = command(({ get, set }) => {
   set(resetHiddenLayoutRestore$);
-  if (window.matchMedia(THREAD_SIDEBAR_SPLIT_MEDIA_QUERY).matches) {
+  if (window.matchMedia(THREAD_PANEL_SPLIT_MEDIA_QUERY).matches) {
     return;
   }
   for (const thread of new Set([
@@ -32,7 +32,7 @@ export const prepareNarrowSidebarScroll$ = command(({ get, set }) => {
 });
 
 /** The closing command owns the reveal; a reopen cancels only this await. */
-export const restoreNarrowSidebarScroll$ = command(
+export const restoreNarrowPanelScroll$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
     const restoreSignal = set(resetHiddenLayoutRestore$, signal);

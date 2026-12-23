@@ -2,7 +2,7 @@ import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-c
 import { classifyMessageArtifact } from "@okouai/api-contracts/validators/message-artifact";
 import { isArtifactPreviewSupported } from "../../signals/chat-page/artifact-card-signals.ts";
 import type { MouseEvent } from "react";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useLastResolved, useSet } from "ccstate-react";
 import { artifactDownloadsContract } from "@okouai/api-contracts/client/artifact-downloads";
 import { webFilesContract } from "@okouai/api-contracts/client/web-files";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
@@ -12,7 +12,7 @@ import { captureArtifactAction } from "../../lib/posthog.ts";
 import { resolveApiBase } from "../../signals/api-base.ts";
 import { artifactPaywallLocked$ } from "../../signals/okou-page/artifact-paywall.ts";
 import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 
 interface Attachment {
@@ -29,7 +29,7 @@ export function useAttachmentLink(
 ) {
   const locked = useLastResolved(artifactPaywallLocked$);
   const showPlans = useSet(openSettingsBillingPlansDialog$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   if (!file) {
     return null;
   }

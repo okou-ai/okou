@@ -1,3 +1,13 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import {
+  chatThreadsContract,
+  chatThreadEventsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  mockChatEventRows,
+  normalizeMockChatEvents,
+} from "./chat-event-test-helpers.ts";
 import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
@@ -5,9 +15,9 @@ import {
   projectsContract,
 } from "@okouai/api-contracts/contracts/projects";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import { click, fill } from "../../../__tests__/page-helper.ts";
 import { now } from "../../../lib/time.ts";
@@ -707,4 +717,433 @@ test("the project menu manages this user's permissions on the bound shared compu
   await waitFor(() => {
     expect(trigger).toHaveFocus();
   });
+});
+
+function showProjectRows() {
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return this.getAttribute("aria-label") === "Chat threads" ? 180 : 0;
+    },
+  );
+}
+
+test("a Git link over the artifact library resolves the project binding without a chat", async () => {
+  showProjectRows();
+  installDesktopDevice();
+  const local = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/site",
+  };
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path, query }) {
+      if (path === "/v1/fs/git/status" && query.get("path") === local.path) {
+        return {
+          status: 200,
+          body: {
+            branch: "lib/review",
+            oid: "12345678",
+            files: [{ path: "src/find.ts", xy: ".M" }],
+          },
+        };
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+  });
+  await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: false },
+    path: "/artifacts?pnl_type=git&pnl_projectId=" + local.id,
+  });
+  await findFastControl("button", /find\.ts/);
+  expect(location.pathname).toBe("/artifacts");
+});
+
+test("with Git shortcuts off an expanded local project still shows its chats without fetching a summary", async () => {
+  showProjectRows();
+  installDesktopDevice();
+  const local = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/site",
+  };
+  const thread = chatListThread(905, "Change the page", {
+    projectId: local.id,
+  });
+  mockChatLifecycle(context, { threadId: thread.id });
+  const node = mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path }) {
+      throw new Error("Unexpected filesystem request " + path);
+    },
+  });
+  await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: false },
+    threads: [thread],
+    path: "/chats/" + thread.id,
+  });
+  await findFastControl("link", "Change the page");
+  expect(queryFastControl("link", "Review changes in Website")).toBeNull();
+  expect(queryFastControl("button", "Website changes")).toBeNull();
+  expect(node.fsSessionTickets()).toHaveLength(0);
+});
+
+test("opens an independent Git panel connection and reuses it for the patch and file", async () => {
+  showProjectRows();
+  installDesktopDevice();
+  const local = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/site",
+  };
+  const thread = chatListThread(905, "Change the page", {
+    projectId: local.id,
+  });
+  mockChatLifecycle(context, { threadId: thread.id });
+  const node = mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path, query }) {
+      if (query.get("path") === local.path) {
+        if (path === "/v1/fs/git/summary") {
+          return {
+            status: 200,
+            body: { branch: "fix/search", oid: "12345678", count: 1 },
+          };
+        }
+        if (path === "/v1/fs/git/status") {
+          return {
+            status: 200,
+            body: {
+              branch: "fix/search",
+              oid: "12345678",
+              files: [{ path: "src/find.ts", xy: ".M" }],
+            },
+          };
+        }
+        if (query.get("file") === "src/find.ts") {
+          if (path === "/v1/fs/git/diff" && query.get("kind") === "unstaged") {
+            return {
+              status: 200,
+              body: {
+                text: "--- a/src/find.ts\n+++ b/src/find.ts\n@@ -1 +1 @@\n-oldLine\n+newLine\n",
+              },
+            };
+          }
+          if (path === "/v1/fs/git/file") {
+            return { status: 200, body: { text: "newLine" } };
+          }
+        }
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+  });
+  await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
+    threads: [thread],
+    path: "/chats/" + thread.id,
+  });
+  const summary = await findFastControl("link", "Review changes in Website");
+  await within(summary).findByText("fix/search");
+  expect(node.fsSessionTickets()).toStrictEqual(["node-ticket-1"]);
+  click(await findFastControl("button", "Website changes"));
+  await findFastControl("button", /find\.ts/);
+  expect(node.fsSessionTickets()).toStrictEqual([
+    "node-ticket-1",
+    "node-ticket-2",
+  ]);
+  click(await findFastControl("button", /find\.ts/));
+  await screen.findByText("-oldLine");
+  const selection = new URLSearchParams(location.search);
+  expect(selection.get("pnl_gitFile")).toBe("src/find.ts");
+  expect(selection.get("pnl_gitKind")).toBe("unstaged");
+  expect(selection.get("pnl_gitView")).toBe("diff");
+  click(await findFastControl("button", "File"));
+  expect(new URLSearchParams(location.search).get("pnl_gitView")).toBe("file");
+  await screen.findByText("newLine");
+  const divider = await screen.findByRole("separator", {
+    name: "Resize changed files list",
+  });
+  fireEvent.keyDown(divider, { key: "ArrowDown" });
+  expect(divider).toHaveAttribute("aria-valuenow", "43");
+  click(summary);
+  await waitFor(() => {
+    expect(location.pathname).toBe("/projects/" + local.id);
+  });
+  expect(location.search).toBe("?pnl_type=git&pnl_projectId=" + local.id);
+  const file = await findFastControl("button", /find\.ts/);
+  expect(screen.queryByText("newLine")).toBeNull();
+  click(file);
+  await screen.findByText("-oldLine");
+  await expect(
+    screen.findByRole("separator", { name: "Resize changed files list" }),
+  ).resolves.toHaveAttribute("aria-valuenow", "43");
+  expect(node.fsSessionTickets()).toStrictEqual([
+    "node-ticket-1",
+    "node-ticket-2",
+    "node-ticket-2",
+    "node-ticket-2",
+    "node-ticket-2",
+  ]);
+});
+
+test("limits sidebar Git reads to visible folders and releases the computer after each summary", async () => {
+  installDesktopDevice();
+  showProjectRows();
+  const folders = Array.from({ length: 24 }, (_, index) => {
+    return {
+      ...project("Folder " + index),
+      connectionId: index < 3 ? CONNECTION_ID : null,
+      path: index < 3 ? HOME + "/folder" + index : null,
+      sortOrder: String(index).padStart(3, "0"),
+    };
+  });
+  const node = mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path, query }) {
+      if (path === "/v1/fs/git/summary") {
+        return {
+          status: 200,
+          body: {
+            branch: "branch-" + query.get("path")?.slice(-1),
+            oid: "12345678",
+            count: 0,
+          },
+        };
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+  });
+  await projectEditor(context, folders, {
+    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
+  });
+  for (const index of [0, 1, 2]) {
+    const header = await findFastControl(
+      "button",
+      "Show or hide chats in Folder " + index,
+    );
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    click(header);
+    await findFastControl("link", "Review changes in Folder " + index);
+  }
+  await screen.findByText("branch-0");
+  await screen.findByText("branch-1");
+  expect(node.fsSessionTickets()).toStrictEqual([
+    "node-ticket-1",
+    "node-ticket-2",
+  ]);
+  expect(node.activeConnections()).toBe(0);
+  const viewport = screen.getByLabelText("Chat threads");
+  viewport.scrollTop = 500;
+  fireEvent.scroll(viewport);
+  await waitFor(() => {
+    expect(node.activeConnections()).toBe(0);
+  });
+});
+
+test("refreshes one summary for the threads that start and finish together in a visible directory", async () => {
+  showProjectRows();
+  const local = {
+    ...project("Docs"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/docs",
+  };
+  const threads = [906, 907].map((id) => {
+    return chatListThread(id, "Edit " + id, { projectId: local.id });
+  });
+  let count = 0;
+  const node = mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path }) {
+      if (path === "/v1/fs/git/summary") {
+        return { status: 200, body: { branch: "dev", oid: null, count } };
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+  });
+  await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
+    threads,
+  });
+  click(await findFastControl("button", "Show or hide chats in Docs"));
+  const summary = within(
+    await findFastControl("link", "Review changes in Docs"),
+  );
+  await summary.findByText("No changes");
+  let running = true;
+  context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
+    return respond(200, {
+      threads: running
+        ? Object.fromEntries(
+            threads.map((t) => {
+              return [t.id, "active" as const];
+            }),
+          )
+        : {},
+      unreadAt: {},
+    });
+  });
+  count = 1;
+  context.mocks.ably.trigger("chatIndicatorsChanged", {});
+  await summary.findByText("Files · 1");
+  count = 1001;
+  running = false;
+  context.mocks.ably.trigger("chatIndicatorsChanged", {});
+  await summary.findByText("Files · 1001");
+  expect(node.fsSessionTickets()).toStrictEqual([
+    "node-ticket-1",
+    "node-ticket-2",
+    "node-ticket-3",
+  ]);
+});
+
+test("visible message sync refreshes the open project and reads only the selected file", async () => {
+  showProjectRows();
+  const local = {
+    ...project("Search"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/search",
+  };
+  const thread = chatListThread(909, "Find matches", { projectId: local.id });
+  let updated = false;
+  const requests: string[] = [];
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path, query }) {
+      requests.push(path);
+      const files = [{ path: "index.ts", xy: ".M" }];
+      if (updated) {
+        files.push({ path: "other.ts", xy: ".M" });
+      }
+      const branch = "dev";
+      if (path === "/v1/fs/git/summary") {
+        return {
+          status: 200,
+          body: { branch, oid: null, count: files.length },
+        };
+      }
+      if (path === "/v1/fs/git/status") {
+        return { status: 200, body: { branch, oid: null, files } };
+      }
+      if (path === "/v1/fs/git/diff" && query.get("file") === "index.ts") {
+        return {
+          status: 200,
+          body: {
+            text:
+              "--- a/index.ts\n+++ b/index.ts\n@@ -1 +1 @@\n-old\n+" +
+              (updated ? "afterSync" : "firstEdit") +
+              "\n",
+          },
+        };
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+  });
+  const chatEvents = [
+    {
+      role: "user" as const,
+      content: "Original request",
+      createdAt: TIMESTAMP,
+      seqId: 1,
+      id: crypto.randomUUID(),
+      runId: crypto.randomUUID(),
+    },
+  ];
+  await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
+    threads: [thread],
+    path: "/chats/" + thread.id,
+    chat: { threadId: thread.id, chatEvents },
+  });
+  const summary = within(
+    await findFastControl("link", "Review changes in Search"),
+  );
+  await screen.findByText("Original request");
+  await summary.findByText("Files · 1");
+  click(await findFastControl("button", "Search changes"));
+  click(await findFastControl("button", /index\.ts/));
+  await screen.findByText("+firstEdit");
+  chatEvents.push({
+    ...chatEvents[0]!,
+    seqId: 2,
+    content: "Find the new match",
+    id: crypto.randomUUID(),
+    runId: crypto.randomUUID(),
+  });
+  const rows = mockChatEventRows(
+    normalizeMockChatEvents(chatEvents, thread.id),
+  );
+  context.mocks.api(chatThreadEventsContract.catchUp, ({ respond }) => {
+    return respond(200, {
+      events: { [thread.id]: rows.slice(1) },
+      notFoundThreads: [],
+    });
+  });
+  updated = true;
+  context.mocks.ably.trigger("chatThreadMessageCreated:" + thread.id, {
+    threadId: thread.id,
+  });
+  await screen.findByText("Find the new match");
+  await summary.findByText("Files · 2");
+  await findFastControl("button", /other\.ts/);
+  await screen.findByText("+afterSync");
+  expect(requests).not.toContain("/v1/fs/git/file");
+});
+
+test("opening Git from Side Chat replaces it with its own Project while the main chat stays mounted", async () => {
+  installDesktopDevice();
+  const website = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/site",
+  };
+  const docs = {
+    ...project("Docs"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/docs",
+  };
+  const main = chatListThread(920, "Review site", { projectId: website.id });
+  const side = chatListThread(921, "Review notes", { projectId: docs.id });
+  const node = mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path, query }) {
+      const branch =
+        query.get("path") === docs.path ? "docs-branch" : "site-branch";
+      if (path === "/v1/fs/git/summary") {
+        return { status: 200, body: { branch, oid: "12345678", count: 1 } };
+      }
+      return {
+        status: 200,
+        body: {
+          branch,
+          oid: "12345678",
+          files: [{ path: branch + ".md", xy: ".M" }],
+        },
+      };
+    },
+  });
+  await projectEditor(context, [website, docs], {
+    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
+    threads: [main, side],
+    path: "/chats/" + main.id + "?pnl_type=chat&pnl_threadId=" + side.id,
+  });
+  const original = await findFastControl("button", "Website changes");
+  click(await findFastControl("button", "Docs changes"));
+  await findFastControl("button", /docs-branch\.md/);
+  expect(original).toBeInTheDocument();
+  expect(location.pathname).toBe("/chats/" + main.id);
+  expect(location.search).toBe("?pnl_type=git&pnl_projectId=" + docs.id);
+  expect(queryFastControl("button", "Docs changes")).toBeNull();
+  expect(node.activeConnections()).toBe(1);
+  window.history.back();
+  await findFastControl("button", "Docs changes");
+  expect(original).toBeInTheDocument();
+  await waitFor(() => {
+    expect(node.activeConnections()).toBe(0);
+  });
+  window.history.forward();
+  await findFastControl("button", /docs-branch\.md/);
+  expect(original).toBeInTheDocument();
 });

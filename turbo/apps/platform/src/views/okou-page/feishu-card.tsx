@@ -69,7 +69,7 @@ import {
 } from "../../lib/static-assets.ts";
 import { downloadAttachment$ } from "../../signals/attachment-download.ts";
 import { brandName$ } from "../../signals/branding.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ROUTES, type RoutePath } from "../../signals/route-paths.ts";
 import { writeToClipboard } from "../../signals/okou-page/clipboard.ts";
 import {
@@ -333,7 +333,7 @@ function canSubmitFeishuSetup(
 function FeishuCreateStep() {
   const brandName = useGet(brandName$);
   const downloadAttachment = useSet(downloadAttachment$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const { t } = useTranslation();
   const platform = useGet(feishuPlatform$);
   const provider = feishuPlatformName(platform);
@@ -1060,7 +1060,7 @@ function FeishuSetupWizard({
   const [completionLoadable, completeSetup] = useLoadableSet(
     completeFeishuInstallationSetup$,
   );
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const saving =
     appIdCheckLoadable.state === "loading" ||
     setupLoadable.state === "loading" ||
@@ -1282,7 +1282,7 @@ function FeishuBotMenu({
   const platform = useGet(feishuPlatform$);
   const setUninstallInstallationId = useSet(setFeishuUninstallInstallationId$);
   const [disconnectLoadable, disconnect] = useLoadableSet(disconnectFeishuOrg$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const disconnecting = disconnectLoadable.state === "loading";
   if (!isAdmin && !bot.isConnected) {
     return null;
@@ -1883,7 +1883,7 @@ function FeishuUninstallDialog({ bots }: { bots: FeishuBotInstallation[] }) {
   const [uninstallLoadable, uninstallInstallation] = useLoadableSet(
     uninstallFeishuInstallation$,
   );
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const uninstalling = uninstallLoadable.state === "loading";
   const title =
     bot?.tenantName ??

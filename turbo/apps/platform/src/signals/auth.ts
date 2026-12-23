@@ -452,11 +452,17 @@ export const ensureClerkUiLoaded$ = command(
   },
 );
 
+export type SessionChange = "initial" | "renewed" | "replaced";
 const publishSession$ = command(
-  ({ get, set }, key: string | null, onSessionChanged$: Command<void, []>) => {
+  (
+    { get, set },
+    key: string | null,
+    onSessionChanged$: Command<void, [SessionChange]>,
+    change: SessionChange,
+  ) => {
     if (get(internalAuthenticatedSessionKey$) !== key) {
       set(internalAuthenticatedSessionKey$, key);
-      set(onSessionChanged$);
+      set(onSessionChanged$, change);
     }
   },
 );
@@ -469,13 +475,18 @@ const publishSession$ = command(
 export const setupClerk$ = command(
   async (
     { set, get },
-    onSessionChanged$: Command<void, []>,
+    onSessionChanged$: Command<void, [SessionChange]>,
     signal: AbortSignal,
   ) => {
     const clerk = await get(clerk$);
     signal.throwIfAborted();
 
-    set(publishSession$, authenticatedSessionKey(clerk), onSessionChanged$);
+    set(
+      publishSession$,
+      authenticatedSessionKey(clerk),
+      onSessionChanged$,
+      "initial",
+    );
 
     // Set initial Sentry user context
     if (clerk.user) {
@@ -491,6 +502,8 @@ export const setupClerk$ = command(
     // Track the user ID so we only trigger a reload on actual auth state
     // changes (sign-in / sign-out), not on token refreshes which fire the
     // Clerk listener but don't change the user.
+    const initialOrg = clerk.organization?.id;
+    const initialUser = clerk.user?.id;
     let prevUserId = clerk.user?.id ?? null;
     const unsubscribe = clerk.addListener(() => {
       // Transitive undefined resources do not replace a still-owned session.
@@ -503,7 +516,17 @@ export const setupClerk$ = command(
           clerk.organization !== undefined &&
           clerk.session !== undefined)
       ) {
-        set(publishSession$, authenticatedSessionKey(clerk), onSessionChanged$);
+        const key = authenticatedSessionKey(clerk);
+        const sameMember =
+          key &&
+          clerk.organization?.id === initialOrg &&
+          clerk.user?.id === initialUser;
+        set(
+          publishSession$,
+          key,
+          onSessionChanged$,
+          sameMember ? "renewed" : "replaced",
+        );
       }
       if (clerk.user === undefined) {
         // Clerk's transitive state while `setActive()` navigates: the identity

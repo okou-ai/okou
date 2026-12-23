@@ -285,6 +285,21 @@ export function createTranscriptWindow(
     const groups = get(groups$);
     return groups.length < MIN_VIRTUAL_GROUPS ? null : transcriptPages(groups);
   });
+  // Reuse the page lookup even for a folded event with no mounted row.
+  const groupForEvent$ = command(({ get }, eventId: string) => {
+    const index = get(index$);
+    const page = index?.pages[index.pageByEvent.get(eventId) ?? -1];
+    if (index && !page) {
+      return undefined;
+    }
+    const groups = get(groups$);
+    const candidates = page ? groups.slice(page.start, page.end) : groups;
+    return candidates.find((group) => {
+      return group.events.some((event) => {
+        return event.id === eventId;
+      });
+    });
+  });
   const coverage$ = state<PageCoverage | null>(null);
   const range$ = computed((get) => {
     return pageRange(get(index$), get(position$), get(coverage$));
@@ -330,7 +345,14 @@ export function createTranscriptWindow(
     set(coverage$, { ...coverage, [side]: coverage[side] + 1 });
     return true;
   });
-  return { index$, range$, hasLaterReply$, fillViewport$, measurements };
+  return {
+    index$,
+    groupForEvent$,
+    range$,
+    hasLaterReply$,
+    fillViewport$,
+    measurements,
+  };
 }
 
 // WebKit can shift a retained message even when it supports overflow-anchor.

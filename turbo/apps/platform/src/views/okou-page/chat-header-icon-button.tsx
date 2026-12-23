@@ -38,6 +38,7 @@ export function ChatHeaderIconButton({
   icon,
   label,
   tooltip = label,
+  id,
   ref,
   largeTarget = false,
   usage,
@@ -46,6 +47,7 @@ export function ChatHeaderIconButton({
   readonly icon: ReactNode;
   readonly label: string;
   readonly tooltip?: string;
+  readonly id?: string;
   readonly ref?: Ref<HTMLElement>;
   /** Touch layouts use a 44px target. */
   readonly largeTarget?: boolean;
@@ -56,6 +58,7 @@ export function ChatHeaderIconButton({
   const button = (
     <Button
       ref={ref}
+      {...(id ? { id } : {})}
       type="button"
       variant="quiet"
       size="icon-sm"

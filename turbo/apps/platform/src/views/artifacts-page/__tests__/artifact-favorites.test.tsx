@@ -789,6 +789,10 @@ test("A shared favorite uses viewer-authorized detail without Delete, Share, or 
     };
     return respond(200, detail);
   });
+  context.mocks.api(artifactFavoritesContract.status, ({ query, respond }) => {
+    expect(query.artifactIds).toBe(SHARED_ID);
+    return respond(200, { favorites: { [SHARED_ID]: true } });
+  });
   await setupPage({
     context,
     path: "/artifacts?collection=favorites",
@@ -817,6 +821,45 @@ test("A shared favorite uses viewer-authorized detail without Delete, Share, or 
       return item.textContent?.trim();
     }),
   ).toStrictEqual(["Download"]);
+});
+
+test("A copied favorite preview in the regular library checks current access and favorite status", async () => {
+  const site = artifact({
+    id: SHARED_ID,
+    kind: "hosted-site",
+    title: "Shared dashboard",
+  });
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  context.mocks.api(artifactFavoritesContract.get, ({ respond }) => {
+    return respond(200, {
+      ...hostedSiteArtifactDetail(site, {
+        siteId: site.id,
+        slug: "dashboard",
+        url: "https://pv-dashboard.okou.app/",
+      }),
+      isOwner: false,
+    });
+  });
+  context.mocks.api(artifactFavoritesContract.status, ({ respond }) => {
+    return respond(200, { favorites: { [SHARED_ID]: false } });
+  });
+  await setupPage({
+    context,
+    path:
+      "/artifacts?pnl_type=artifact&pnl_artifactSource=favorite&pnl_artifactId=" +
+      site.id,
+  });
+  const sidebar = await screen.findByTestId("artifact-sidebar");
+  expect(queryButtonByName("Share artifact", sidebar)).toBeUndefined();
+  await waitFor(() => {
+    expect(getButtonByName("More artifact actions", sidebar)).toBeEnabled();
+  });
+  click(getButtonByName("More artifact actions", sidebar));
+  expect(
+    menuItem("Add to favorites", await screen.findByRole("menu")),
+  ).toBeInTheDocument();
 });
 
 test("Favorites preserves category and search filters and lets an empty filtered page continue with its cursor", async () => {
