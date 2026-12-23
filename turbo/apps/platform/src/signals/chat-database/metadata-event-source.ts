@@ -7,7 +7,7 @@ import {
 import { chatThreadSnapshotArchiveSchema } from "@okouai/api-contracts/validators/chat-threads";
 import type { IDBPDatabase } from "idb";
 
-import { fetchResource } from "../../lib/resource-fetch.ts";
+import { fetchStartupResource } from "../../lib/resource-fetch.ts";
 import type { ApiClientFactory } from "../api-client.ts";
 import { createStrictIdbChatThreadEventStores } from "../external/idb-chat-thread-event-store.ts";
 import { createIdbProjectEventStores } from "../external/idb-project-event-store.ts";
@@ -71,7 +71,11 @@ export function createProjectEventSource(createClient: ApiClientFactory) {
       if (!("url" in response.body)) {
         return response.body;
       }
-      const archive = await fetchResource(response.body.url, {}, signal);
+      const archive = await fetchStartupResource(
+        response.body.url,
+        { resource: "snapshot", operation: "projects" },
+        signal,
+      );
       if (!archive.ok) {
         throw new ChatDatabaseHttpError(archive.status);
       }
@@ -114,7 +118,11 @@ export function createChatThreadEventSource(createClient: ApiClientFactory) {
       if ("chatThreads" in response.body) {
         return response.body;
       }
-      const archive = await fetchResource(response.body.url, {}, signal);
+      const archive = await fetchStartupResource(
+        response.body.url,
+        { resource: "snapshot", operation: "chat_threads" },
+        signal,
+      );
       if (!archive.ok) {
         throw new ChatDatabaseHttpError(archive.status);
       }

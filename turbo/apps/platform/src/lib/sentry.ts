@@ -1,9 +1,12 @@
 import * as Sentry from "@sentry/react";
 import type { BrowserOptions, Contexts, User } from "@sentry/react";
+import { match } from "path-to-regexp";
 
 import { setLogErrorHandler } from "../signals/log.ts";
+import { ROUTES } from "../signals/route-paths.ts";
 import { CdpFault } from "../signals/browser/cdp/errors.ts";
 import { NativeNavigationFault } from "../signals/browser/navigation/rejection.ts";
+import { fetchFailureContext } from "./network-error.ts";
 import { resolvePlatformRuntimeConfig } from "./platform-host.ts";
 import { SENTRY_APPLICATION_KEY } from "./sentry-application-key.ts";
 import { redactProofUrl } from "./redact-proof-url.ts";
@@ -47,6 +50,18 @@ function redactDiagnosticUrls<T>(
   );
 }
 
+function pageTemplate(url: string): string {
+  if (!URL.canParse(url)) {
+    return "[Filtered]";
+  }
+  const { pathname } = new URL(url);
+  return (
+    Object.values(ROUTES).find((pattern) => {
+      return match(pattern, { decode: false })(pathname);
+    }) ?? "[Filtered]"
+  );
+}
+
 function createPlatformSentryOptions(): BrowserOptions {
   const runtimeConfig = resolvePlatformRuntimeConfig();
 
@@ -87,6 +102,10 @@ function createPlatformSentryOptions(): BrowserOptions {
 
     beforeSend(event, hint) {
       const error = hint.originalException;
+      const failure = fetchFailureContext(error);
+      if (failure) {
+        event.contexts = { ...event.contexts, fetch_failure: { ...failure } };
+      }
       if (error instanceof StorageUploadError) {
         event.contexts = {
           ...event.contexts,
@@ -107,15 +126,32 @@ function createPlatformSentryOptions(): BrowserOptions {
         };
       }
       if (event.request?.url) {
-        event.request.url = redactProofUrl(event.request.url);
+        event.request.url = failure
+          ? pageTemplate(event.request.url)
+          : redactProofUrl(event.request.url);
       }
       if (event.request?.headers) {
-        event.request.headers = redactDiagnosticUrls(event.request.headers);
+        if (failure) {
+          // Keep browser attribution without the previous page's URL.
+          const agent = event.request.headers["User-Agent"];
+          event.request.headers = agent ? { "User-Agent": agent } : {};
+        } else {
+          event.request.headers = redactDiagnosticUrls(event.request.headers);
+        }
       }
       return event;
     },
 
     beforeBreadcrumb(breadcrumb) {
+      // The SDK records the expanded URL before the caller sees the failure.
+      if (
+        breadcrumb.category === "fetch" &&
+        breadcrumb.level === "error" &&
+        breadcrumb.data?.method === "GET" &&
+        breadcrumb.data.status_code === undefined
+      ) {
+        return { ...breadcrumb, data: { method: "GET", url: "[Filtered]" } };
+      }
       if (breadcrumb.data) {
         breadcrumb.data = redactDiagnosticUrls(breadcrumb.data);
       }
