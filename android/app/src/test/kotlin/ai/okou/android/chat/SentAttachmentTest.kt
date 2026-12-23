@@ -266,16 +266,16 @@ internal class SentAttachmentTest : ComposeRuleFixture {
     }
 
     @Test
-    fun viewerReauthorizesOnlyTheMarkedPngForRetryAndExport() = withFiles { api, model ->
+    fun viewerRetryRestoresTheMarkedPngForExportAndReturnToChat() = withFiles { api, model ->
         attachRobolectricDisplay(compose.activity)
+        denied.set(false)
         val row = ConversationMessage(message(part))
         var visit by mutableStateOf<ArtifactPreviewVisit?>(null)
         val actions =
             actions(model) {
-                    model.showArtifactVisit(it)
-                    visit = it
-                }
-                .copy(images = null)
+                model.showArtifactVisit(it)
+                visit = it
+            }
         compose.setOkouContent {
             val opened = visit
             if (opened == null) ConversationMessageRow(row, actions)
@@ -288,6 +288,9 @@ internal class SentAttachmentTest : ComposeRuleFixture {
                     actions = rememberArtifactPreviewActions(),
                 )
         }
+        val thumbnail = hasTestTag("chat_attachment_image_content")
+        waitExists(thumbnail, useUnmergedTree = true)
+        denied.set(true)
         desc(marked.filename).performClick()
         waitExists(hasText("Try again"))
         val id = marked.attachmentPreviewId()
@@ -300,7 +303,14 @@ internal class SentAttachmentTest : ComposeRuleFixture {
         val output = ByteArrayOutputStream()
         runBlocking { api.service.artifacts.save(save) { output } }
         assertArrayEquals(png, output.toByteArray())
-        assertTrue(requests.size >= 3)
+        val beforeBack = requests.size
+        compose.runOnIdle {
+            model.showArtifactVisit(null)
+            visit = null
+        }
+        waitExists(thumbnail, useUnmergedTree = true)
+        assertTrue(beforeBack >= 4)
+        assertTrue(requests.size > beforeBack)
         assertEquals(setOf(marked.id), requests.toSet())
     }
 

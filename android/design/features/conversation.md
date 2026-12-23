@@ -167,7 +167,9 @@ creates no transcript notice.
 - On failure, keep the tile in place with a `refresh` action labeled
   `Try again`. In the [image viewer](media-viewers.md#image-viewer), offer
   `Try again` with the failure message. Recheck access to the marked copy
-  only. Never show an unmarked image while loading or recovering.
+  only. After a successful viewer retry, restore the thumbnail on Back
+  without a second tap. Never show an unmarked image while loading or
+  recovering.
 - For [one-run Gmail attachments](conversation-cards.md#one-run-gmail-attachments),
   show the wrapping filename in `bodyMedium` with `This run only` in
   `bodySmall` `OnSurfaceVariant`. Read them together as static text. Omit

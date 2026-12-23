@@ -439,6 +439,13 @@ class InlineArtifactImages(
         refresh(listOf(request), discard = true)
     }
 
+    // Back from the viewer keeps the same chat, so no thread revisit clears a past denial.
+    internal fun retryDeniedThumbnails(source: String) {
+        if (source !in denied.value) return
+        denied.value -= source
+        refresh(entries.keys.filter { it.source == source }, discard = true)
+    }
+
     fun revisit(threadId: String) {
         if (denied.value.isNotEmpty()) {
             val retained = entries.keys.groupBy { it.source }
