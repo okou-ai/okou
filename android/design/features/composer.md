@@ -175,8 +175,9 @@ Back, and returns.
   On creation failure, keep follow-up edits with the restored draft.
 - **Indicators & sync:** Hide the submitted draft marker immediately on Send,
   including when returning to the list before it refreshes. Pending and queued
-  messages do not count as drafts. Show new input immediately and let a
-  rejected send keep its saved draft. Persist locally and sync
+  messages do not count as drafts. Show new input immediately. If sending is
+  rejected, show the saved draft marker in both single- and two-pane layouts
+  and in the Status and Chats widget. Persist locally and sync
   text, inline references, editable quotes, uploaded files, and voice clips
   silently with bounded retry. Pause sync and leave the server draft untouched
   if Android cannot edit any part of it, including unknown attachment details

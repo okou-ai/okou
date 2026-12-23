@@ -1423,7 +1423,8 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
     private fun ChatComposerModel.markers(
         confirmed: Set<String> = marked,
         readOrder: Long = 0,
-    ) = draftThreadIdsFromFlags(confirmed, uiState.value.listDraftFlags(null), readOrder)
+        selectedChatId: String? = null,
+    ) = draftThreadIdsFromFlags(confirmed, uiState.value.listDraftFlags(selectedChatId), readOrder)
 
     @Test
     fun backToListNeverShowsTheSentDraftWhileDeliveryResetAndListCatchUp() =
@@ -1490,11 +1491,42 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
         val rejected = checkNotNull(model.entry().receipt)
         assertEquals(Disposition.Rejected, rejected.disposition)
         assertEquals(marked, model.markers())
+        assertEquals(marked, model.markers(selectedChatId = CHAT_PERSONAL))
         model.retryRejectedSend(CHAT_PERSONAL, rejected.eventId)
         assertEquals(setOf(CHAT_IN_PROJECT), model.markers())
+        assertEquals(setOf(CHAT_IN_PROJECT), model.markers(selectedChatId = CHAT_PERSONAL))
         advanceUntilIdle()
         assertEquals("", service.draftText())
     }
+
+    @Test
+    fun aSaveCompletedAfterSendKeepsTheRejectedDraftUntilTheListCatchesUp() =
+        check { service, _, create ->
+            val model = openModel(create)
+            val save = service.gate()
+            val saving = service.gate()
+            service.draftWrite = { target, text ->
+                saving.complete(Unit)
+                save.await()
+                service.drafts[target] = plainDraftDocument(text)
+            }
+            model.edit(existing, "Keep this")
+            saving.await()
+            val staleRead = SavedDraftMarker.currentOrder()
+            service.failFirstWrite({ httpError(422) })
+            runStep { model.send(existing) }
+            assertEquals(Disposition.Rejected, model.entry().receipt?.disposition)
+            runStep { save.complete(Unit) }
+            assertEquals("Keep this", service.draftText())
+            val other = setOf(CHAT_IN_PROJECT)
+            assertEquals(marked, model.markers(other, staleRead))
+            assertEquals(marked, model.markers(other, staleRead, CHAT_PERSONAL))
+
+            model.edit(existing, "Follow-up")
+            model.edit(existing, "")
+            assertEquals(other, model.markers())
+            assertEquals(other, model.markers(selectedChatId = CHAT_PERSONAL))
+        }
 }
 
 internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {

@@ -167,7 +167,10 @@ internal class ChatComposerOwner(
             store,
             identity,
             uiState,
-            replace = { journal, markers -> replace(journal, savedDraftMarkers = markers) },
+            publish = { journal, markers ->
+                if (journal == null) mutable.value = mutable.value.copy(savedDraftMarkers = markers)
+                else replace(journal, savedDraftMarkers = markers)
+            },
             syncStatus = ::syncStatus,
             restoreCompatibleDraft = ::restoreCompatibleDraft,
             discardAttachment = attachmentUploads::discard,

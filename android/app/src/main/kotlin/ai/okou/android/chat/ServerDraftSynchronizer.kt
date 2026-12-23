@@ -28,7 +28,7 @@ internal class ServerDraftSynchronizer(
     private val store: ComposerJournalStore,
     private val identity: WorkspaceIdentity,
     private val state: StateFlow<ComposerState>,
-    private val replace: (ComposerJournal, Map<String, SavedDraftMarker>) -> Unit,
+    private val publish: (ComposerJournal?, Map<String, SavedDraftMarker>) -> Unit,
     private val syncStatus: (String, ComposerSync) -> Unit,
     private val restoreCompatibleDraft: (ComposerTarget) -> Unit,
     private val discardAttachment: (String) -> Unit,
@@ -136,7 +136,7 @@ internal class ServerDraftSynchronizer(
                     (local.needsSave ||
                         (updated.hasContent != local.hasContent &&
                             (target.key in markers || pending?.submitsDraft == true)))
-            replace(
+            publish(
                 journal.copy(drafts = journal.drafts + (target.key to updated), entries = entries),
                 if (confirmsChange) target.savedMarkers(updated.hasContent) else markers,
             )
@@ -246,11 +246,15 @@ internal class ServerDraftSynchronizer(
         val latest = journal.drafts[target.key] ?: return false
         val snapshot = receipt?.let { Json.encodeToJsonElement(it.sync).jsonObject }
         val updated = session.saved(latest, draft, write, snapshot)
-        if (updated != latest)
-            replace(
-                journal.copy(drafts = journal.drafts + (target.key to updated)),
-                target.savedMarkers(write != DraftSyncSession.Write.Reset && draft.hasContent),
-            )
+        // Send can free the editor while a PATCH is in flight. Its receipt still confirms
+        // the saved content even when the editor no longer needs a journal update.
+        val changed =
+            if (updated == latest) null
+            else journal.copy(drafts = journal.drafts + (target.key to updated))
+        publish(
+            changed,
+            target.savedMarkers(write != DraftSyncSession.Write.Reset && draft.hasContent),
+        )
         if (receipt?.refresh == true) refresh = true
         return true
     }

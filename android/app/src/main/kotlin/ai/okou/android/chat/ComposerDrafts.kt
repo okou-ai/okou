@@ -349,14 +349,19 @@ internal fun threadDraftFlags(
     return buildMap {
         for ((key, draft) in localDrafts) {
             if (!key.startsWith("thread:")) continue
+            val entry = entries[key]
+            val hasContent = draft.hasContent
+            // After rejection the empty editor is still available for a follow-up. It
+            // doesn't mean the saved draft was cleared, even in the selected chat.
+            val selectedSaved =
+                key == selectedSavedKey &&
+                    (hasContent || entry?.receipt?.disposition != TextDisposition.Rejected)
             put(
                 key.removePrefix("thread:"),
                 ThreadDraftFlag(
                     overridesConfirmed =
-                        draft.needsSave ||
-                            key == selectedSavedKey ||
-                            entries[key]?.pending?.submitsDraft == true,
-                    hasContent = draft.hasContent,
+                        draft.needsSave || selectedSaved || entry?.pending?.submitsDraft == true,
+                    hasContent = hasContent,
                     saved = savedMarkers[key],
                 ),
             )
