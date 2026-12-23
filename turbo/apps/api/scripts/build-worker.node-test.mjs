@@ -14,11 +14,11 @@ import { SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { getResponse, http, HttpResponse } from "msw";
 import { workerBuildOptions } from "./worker-build-options.mjs";
+import { bundleApnsTransport, bundleWorker } from "./worker-modules.mjs";
 import {
-  bundleApnsTransport,
-  bundleTaskWorkflow,
-  bundleWorker,
-} from "./worker-modules.mjs";
+  scheduledWorkflowOptions,
+  workerModules,
+} from "./worker-test-runtime.mjs";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
 import { lowerSchemas, workerSchemas } from "./worker-schemas.mjs";
 
@@ -178,20 +178,6 @@ test("Worker SDK imports load each real module on first synchronous use", async 
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), ["function", "function", true]);
 });
-
-function workerModules(files) {
-  const scripts = [];
-  const wasm = [];
-  for (const { path, contents } of files) {
-    if (path.endsWith(".js")) {
-      scripts.push({ type: "ESModule", path, contents });
-    } else if (path.endsWith(".wasm")) {
-      wasm.push({ type: "CompiledWasm", path, contents });
-    }
-  }
-  // Miniflare treats the first module as the entry point.
-  return [...scripts, ...wasm];
-}
 
 async function startTestWorker(t, contents, options) {
   const { outputFiles } = await build({
@@ -1130,43 +1116,12 @@ test("the deployed APNs transport rejects HTTP callers without contacting Apple"
 });
 
 async function createTaskWorkflowRuntime(name, expectedId) {
-  const bundle = await bundleTaskWorkflow(apiRoot);
   return new Miniflare(
     convertV4MiniflareOptions({
       cf: false,
       telemetry: { enabled: false },
       workers: [
-        {
-          name,
-          compatibilityDate: "2026-09-02",
-          modulesRoot: apiRoot,
-          modules: [
-            {
-              type: "ESModule",
-              path: resolve(apiRoot, "schedule.js"),
-              // Local Workflow.create has no scheduled event source.
-              contents: `
-                import { ApiTaskWorkflow } from "./dist-worker/task-workflow.js";
-                export { default } from "./dist-worker/task-workflow.js";
-                export class Scheduled extends ApiTaskWorkflow {
-                  run(event, step) {
-                    return super.run({ ...event, schedule: event.payload.schedule }, step);
-                  }
-                }
-              `,
-            },
-            {
-              type: "ESModule",
-              path: bundle.outputFiles[0].path,
-              contents: bundle.outputFiles[0].text,
-            },
-          ],
-          workflowExports: { Scheduled: { name } },
-          workflows: { MONITOR: { name, className: "Scheduled" } },
-          serviceBindings: {
-            TASKS: { name: "api", entrypoint: "ApiTaskRunner" },
-          },
-        },
+        await scheduledWorkflowOptions(apiRoot, name),
         {
           name: "api",
           compatibilityDate: "2026-09-02",

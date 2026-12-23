@@ -978,6 +978,13 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres@postgres:5432/postgres
         run: pnpm --filter @okouai/db db:migrate
+      - name: Test the scheduled Workflow on the empty API database
+        if: matrix.shard == 1
+        working-directory: turbo/apps/api
+        env:
+          # Miniflare requires a password even with trust authentication.
+          DATABASE_URL: postgresql://postgres:postgres@postgres:5432/postgres
+        run: node --test scripts/task-workflow.node-test.mjs
       - name: Test S3 transport lifecycle
         if: matrix.shard == 1
         working-directory: turbo/apps/api
