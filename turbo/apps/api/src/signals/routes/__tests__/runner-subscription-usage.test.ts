@@ -26,6 +26,7 @@ import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
+import { createDeferredPromise } from "../../utils";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
 import { meModelProvidersResetSubscriptionRoutes } from "../me-model-providers-reset-subscription";
 import { codexRefreshHandler } from "./helpers/codex-refresh";
@@ -704,7 +705,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     });
   });
 
-  it("shares reset invalidation and 429 backoff and ignores pre-reset reports from a sibling", async () => {
+  it("shares reset invalidation and 429 backoff but only supersedes the resetting credential's 401", async () => {
     const start = Date.UTC(2030, 6, 6);
     mockNow(start);
     const workspaceId = randomUUID();
@@ -749,6 +750,22 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       [200],
     );
     await expect(report()).resolves.toStrictEqual({ status: "ignored" });
+    // Both failures predate the reset. Only the second credential was used
+    // successfully after the 401, so the first still needs token rotation.
+    const delayedFailure = (run: typeof first) => {
+      return publishUsage(run.execution.firewallToken, {
+        accountId: run.id,
+        endpoint: "codex_usage",
+        observedAtMs: start + 30_000,
+        httpStatus: 401,
+      });
+    };
+    await expect(delayedFailure(first)).resolves.toStrictEqual({
+      status: "auth_rejected",
+    });
+    await expect(delayedFailure(second)).resolves.toStrictEqual({
+      status: "ignored",
+    });
     await expect(
       listSubscription(first.actor, first.id),
     ).resolves.toMatchObject({
@@ -762,6 +779,58 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     await expect(heartbeat(second)).resolves.toStrictEqual({
       ok: true,
       fetchSubscriptionUsage: true,
+    });
+  });
+
+  it("invalidates an in-flight sibling report even if the resetting member disconnects", async () => {
+    const start = Date.UTC(2030, 6, 6);
+    mockNow(start);
+    const workspaceId = randomUUID();
+    const sibling = await startWorkspaceRun(workspaceId);
+    const { actor } = await setupSubscriptionRunEnvironment();
+    const { id } = await addCodexAccountViaDeviceAuth(actor, workspaceId);
+    const started = createDeferredPromise<void>(context.signal);
+    const finish = createDeferredPromise<void>(context.signal);
+    server.use(
+      http.post(DIRECT_CONSUME_URL, async () => {
+        started.resolve();
+        await finish.promise;
+        return HttpResponse.json({ code: "reset" });
+      }),
+    );
+    mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
+    const accounts = app()(personalModelProviderAccountsByIdContract);
+    const reset = accounts.resetSubscriptionUsage({
+      headers: userHeaders,
+      params: { id },
+      body: { idempotencyKey: randomUUID() },
+    });
+    await started.promise;
+    await accept(
+      accounts.delete({ headers: userHeaders, params: { id } }),
+      [204],
+    );
+    mockNow(start + 1000);
+    await publishUsage(sibling.execution.firewallToken, {
+      accountId: sibling.id,
+      endpoint: "codex_usage",
+      observedAtMs: now(),
+      httpStatus: 200,
+      responseBody: makeChatgptUsageJson({ baseMs: now() }),
+    });
+    await expect(
+      listSubscription(sibling.actor, sibling.id),
+    ).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { usedPercent: 45 } },
+    });
+    mockNow(start + 2000);
+    finish.resolve();
+    await accept(reset, [200]);
+    await expect(
+      listSubscription(sibling.actor, sibling.id),
+    ).resolves.toMatchObject({
+      subscriptionUsage: null,
+      subscriptionResetCreditsNextExpiresAt: null,
     });
   });
 
@@ -2070,8 +2139,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         afterAbsentReset?.subscriptionResetCreditsNextExpiresAt,
       ).toBeNull();
 
-      // 3. Reset Credit consumption advances updatedAt and clears cache;
-      //    delayed observations captured before the reset are ignored.
+      // 3. A reset invalidates both parts of the previous observation.
       const beforeResetMs = t + 5000;
       t += 10_000;
       mockNow(t);

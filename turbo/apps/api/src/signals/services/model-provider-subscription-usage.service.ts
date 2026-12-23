@@ -128,9 +128,29 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
     const invalidateUsage = async () => {
       const invalidatedAt = nowDate();
       const cache = usage.subscriptionUsageCache;
-      await set(writeDb$)
+      const db = set(writeDb$);
+      // Fence delayed 401s only for the credential used for this reset.
+      // Keep the binding -> usage write order used by Runner reports.
+      const binding = db
+        .$with("reset_binding")
+        .as(
+          db
+            .update(modelProviderAccounts)
+            .set({ updatedAt: invalidatedAt })
+            .where(
+              connectedPersonalAccounts(args, accessTokenResult.account.id),
+            )
+            .returning({ updatedAt: modelProviderAccounts.updatedAt }),
+        );
+      await db
+        .with(binding)
         .insert(usage)
-        .values({ ...key, subscriptionUsageCache: {}, invalidatedAt })
+        .values({
+          ...key,
+          subscriptionUsageCache: {},
+          // Still invalidate the original key if the member disconnected in flight.
+          invalidatedAt: sql`coalesce((select ${binding.updatedAt} from ${binding}), ${sql.param(invalidatedAt, usage.invalidatedAt)})`,
+        })
         .onConflictDoUpdate({
           target: key.bindingId
             ? usage.bindingId
