@@ -12,6 +12,7 @@ import type {
 import { validateClientResponse } from "@okouai/api-contracts/client/response-validation";
 
 import { IN_VITEST } from "../env.ts";
+import { markGetFailure } from "../lib/network-error.ts";
 import {
   clientTelemetryOutcomeForError,
   type ClientTelemetryOperation,
@@ -157,6 +158,13 @@ export function createAuthedContractClient<T extends ClientRouter>(
         } satisfies ClientTelemetryOperation;
         // eslint-disable-next-line ccstate/no-on-rejection -- 存量 2026/10/21: shared network-failure telemetry.
         response = await onRejection(requestWithToken(token), (error) => {
+          if (args.route.method === "GET") {
+            markGetFailure(
+              error,
+              { resource: "api", route: args.route },
+              signal,
+            );
+          }
           recordClientTelemetry(
             measurement,
             requestTelemetry,

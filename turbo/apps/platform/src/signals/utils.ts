@@ -3,6 +3,8 @@ import { delay } from "signal-timers";
 import { IN_VITEST } from "../env.ts";
 import { now } from "../lib/time.ts";
 import { ApiError } from "../lib/api-error.ts";
+import { fetchFailureContext } from "../lib/network-error.ts";
+import { sentryLogContext } from "../lib/sentry-log-context.ts";
 import { logger } from "./log.ts";
 
 const L = logger("Promise");
@@ -30,7 +32,16 @@ const tracker = new PromiseTracker();
 /** Report a failure that no caller awaits: detached work and loop rounds. */
 function reportUnawaitedRejection(error: unknown, reason: Reason): void {
   if (!isAbortError(error) && !(error instanceof ApiError && error.expected)) {
-    L.error(`Detached promise rejected [${reason}]`, error);
+    const message = `Detached promise rejected [${reason}]`;
+    if (fetchFailureContext(error)) {
+      L.error(
+        message,
+        error,
+        sentryLogContext({ tags: { "promise.phase": reason } }),
+      );
+    } else {
+      L.error(message, error);
+    }
   }
 }
 
