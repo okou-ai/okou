@@ -14,6 +14,7 @@ import { instrumentPgPool } from "./lib/db-instrumentation";
 import type { ApiDb } from "./lib/db-types";
 import { env } from "./lib/env";
 import { writeWorkerTelemetry } from "./lib/log";
+import { PgDiagnostics } from "./lib/pg-diagnostics";
 import {
   currentRequestRuntime,
   withRequestRuntime,
@@ -86,7 +87,9 @@ function workerRuntime(
   signal: AbortSignal,
 ): RequestRuntime {
   let database: ApiDb | undefined;
+  const dbDiagnostics = new PgDiagnostics();
   return {
+    dbDiagnostics,
     signal,
     apns: bindings.APNS,
     gcpMtls: bindings.GCP_MTLS,
@@ -104,13 +107,7 @@ function workerRuntime(
           }),
           trace.getTracer("vm0-api/pg"),
         );
-        pool.on("error", activeClientError);
-        pool.on("acquire", (client) => {
-          client.on("error", activeClientError);
-        });
-        pool.on("release", (_error, client) => {
-          client.removeListener("error", activeClientError);
-        });
+        dbDiagnostics.watch(pool, activeClientError);
         database = drizzle(pool);
       }
       return database;
