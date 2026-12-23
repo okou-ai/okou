@@ -484,6 +484,15 @@ runner_e2e_network_logs() {
     _runner_axiom_query "$apl" "${2:-}"
 }
 
+runner_e2e_assert_network_content_omitted() {
+    # Axiom's legacy query response includes nulls for absent columns.
+    jq -e --arg marker "$1" '
+        all(.[] | to_entries[] | select(.value != null);
+            .key | test("^(request|response)_(headers|body)($|[._])") | not) and
+        (tostring | contains($marker) | not)
+    ' >/dev/null
+}
+
 runner_e2e_wait_for_chat_text() {
     local thread_id="$1"
     local run_id="$2"

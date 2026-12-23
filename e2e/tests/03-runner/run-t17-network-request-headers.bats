@@ -81,8 +81,5 @@ EOF
         fi
         return 1
     fi
-    jq -e --arg markerValue "$marker_value" '
-        all(.[]; all(keys[]; test("^(request|response)_headers($|_)") | not)) and
-        (tostring | contains($markerValue) | not)
-    ' <<<"$network_logs" >/dev/null
+    runner_e2e_assert_network_content_omitted "$marker_value" <<<"$network_logs"
 }

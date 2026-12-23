@@ -219,8 +219,5 @@ EOF
         fi
         return 1
     fi
-    jq -e '
-        all(.[]; all(keys[]; test("^(request|response)_body($|_)") | not)) and
-        (tostring | contains("okou-private-request-body") | not)
-    ' <<<"$network_logs" >/dev/null
+    runner_e2e_assert_network_content_omitted "okou-private-request-body" <<<"$network_logs"
 }
