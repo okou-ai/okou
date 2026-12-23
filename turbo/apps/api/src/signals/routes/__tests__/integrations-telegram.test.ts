@@ -436,7 +436,7 @@ describe("POST /api/integrations/telegram/link", () => {
     );
   });
 
-  it("integrations-telegram-009 refuses a Telegram user linked by another organization", async () => {
+  it("integrations-telegram-009 keeps the original organization link until the Telegram user disconnects", async () => {
     officialBot();
     serveTelegramMessages();
     const member = await onboardedMember();
@@ -450,8 +450,24 @@ describe("POST /api/integrations/telegram/link", () => {
       error: {
         code: "CONFLICT",
         message:
-          "This Telegram account is already connected to another Okou organization through the official Telegram bot @official_okou_bot. Disconnect it before connecting a different account.",
+          "This Telegram account is already connected to another Okou organization. To switch, send /disconnect in a private chat with the official Telegram bot @official_okou_bot, then try again.",
       },
+    });
+    await expect(listOfficialBot(otherMember)).resolves.toMatchObject({
+      connectedUser: { telegramUserId: String(id) },
+    });
+
+    await deliverWebhookMessage({
+      message_id: 1,
+      date: Math.floor(now() / 1000),
+      chat: { id, type: "private" },
+      from: { id, is_bot: false, first_name: "Test" },
+      text: "/disconnect",
+      entities: [{ type: "bot_command", offset: 0, length: 11 }],
+    });
+    await accept(linkWithLoginWidget(member, id), [200]);
+    await expect(listOfficialBot(member)).resolves.toMatchObject({
+      connectedUser: { telegramUserId: String(id) },
     });
   });
 

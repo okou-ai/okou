@@ -1036,6 +1036,23 @@
         }
       }
     },
+    "Direct touch": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接触控"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接觸控"
+          }
+        }
+      }
+    },
     "Disconnected": {
       "extractionState": "manual",
       "localizations": {
@@ -1977,23 +1994,6 @@
         }
       }
     },
-    "Slide to move, tap to click. With two fingers, slide to scroll or tap to right-click.": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "单指滑动移动指针，轻点单击。双指滑动滚动页面，轻点右击。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "單指滑動移動指標，輕點一下。雙指滑動捲動頁面，輕點按右鍵。"
-          }
-        }
-      }
-    },
     "Start Picture in Picture": {
       "extractionState": "manual",
       "localizations": {
@@ -2058,6 +2058,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "停止網路存取"
+          }
+        }
+      }
+    },
+    "Switch to direct touch": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换到直接触控"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切換至直接觸控"
+          }
+        }
+      }
+    },
+    "Switch to trackpad": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换到触控板"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切換至觸控板"
           }
         }
       }

@@ -1,15 +1,64 @@
 import { randomUUID } from "node:crypto";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { http, HttpResponse } from "msw";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { testContext } from "../../../test/cli-context";
+import { pluginInput } from "../../../test/fixtures/agent-browser-plugin";
 import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
 import { guestStreams } from "../../../test/fixtures/guest-streams";
 import { endpointId, target, tickets } from "../../__tests__/forwarding";
 
 const cli = testContext();
+
+it("explains the plugin payload without connecting to Chrome", async () => {
+  using _stdin = pluginInput("help", {});
+  const result = await cli.runCli(["browser", "__plugin"]);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    protocol: "agent-browser.plugin.v1",
+    success: true,
+    usage: expect.arrayContaining([
+      expect.stringContaining(
+        "agent-browser plugin run okou capabilities.get --payload",
+      ),
+    ]),
+  });
+});
+
+it.each([
+  [
+    "credential.read",
+    { connectionId: randomUUID(), profileId: randomUUID() },
+    "command.run",
+  ],
+  [
+    "command.run",
+    { connectionId: randomUUID(), args: { query: "sensitive" } },
+    "profileId",
+  ],
+  [
+    "command.run",
+    {
+      connectionId: randomUUID(),
+      profileId: randomUUID(),
+      args: { query: "sensitive" },
+      output: "wrong",
+    },
+    "profileId",
+  ],
+])(
+  "rejects invalid %s requests without printing their data",
+  async (capability, request, error) => {
+    using _stdin = pluginInput("history.search", request, capability);
+    const result = await cli.runCli(["browser", "__plugin"]);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      success: false,
+      error: expect.stringContaining(error),
+    });
+    expect(result.stdout + result.stderr).not.toContain("sensitive");
+  },
+);
 
 it.each([
   "complete",
@@ -18,8 +67,9 @@ it.each([
   "truncated",
   "stopped",
   "profile discovery",
+  "upload",
 ])(
-  "uses the selected Chrome profile for downloads and discovery (%s)",
+  "uses the selected Chrome profile for transfers and discovery (%s)",
   async (scenario) => {
     const run = randomUUID();
     const connectionId = randomUUID();
@@ -69,6 +119,12 @@ it.each([
               await stream.accept();
               if (route.operation === "chrome") {
                 requests.push(await stream.readHeader());
+                if (scenario === "upload") {
+                  await stream.sendHeader({ next: "write", offset: 0 });
+                  requests.push(await stream.readControl());
+                  await stream.sendHeader({ result: { attached: true } });
+                  return;
+                }
                 if (scenario === "profile discovery") {
                   await stream.sendHeader({
                     result: {
@@ -129,21 +185,46 @@ it.each([
         });
       }),
     );
-    if (scenario === "profile discovery") {
-      const catalog = await cli.runCli([
-        "browser",
-        "action",
-        "capabilities.get",
-        "--connection-id",
+    const chrome = { connectionId, services: ["svc:chrome"] };
+    if (scenario === "upload") {
+      const field = randomUUID();
+      await writeFile(out, "notes");
+      using _stdin = pluginInput("uploads.attach", {
         connectionId,
-        "--profile-id",
         profileId,
+        args: { field },
+        file: out,
+      });
+      const result = await cli.runCli(["browser", "__plugin"]);
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        success: true,
+        result: { attached: true },
+      });
+      expect(issued).toEqual([chrome]);
+      expect(requests).toEqual([
+        {
+          kind: "action",
+          profileId,
+          op: "uploads.attach",
+          args: { field, file: { name: "copy.txt", size: 5 } },
+        },
+        { offset: 0, chunk: Buffer.from("notes").toString("base64") },
       ]);
+      return;
+    }
+    if (scenario === "profile discovery") {
+      using _stdin = pluginInput("capabilities.get", {
+        connectionId,
+        profileId,
+      });
+      const catalog = await cli.runCli(["browser", "__plugin"]);
       expect(catalog.code, catalog.stderr).toBe(0);
       expect(catalog.stdout).toContain("agent-browser --session");
       expect(catalog.stdout).not.toContain("element.click");
       expect(catalog.stdout).not.toContain("page.screenshot");
       expect(JSON.parse(catalog.stdout)).toEqual({
+        protocol: "agent-browser.plugin.v1",
+        success: true,
         op: "capabilities.get",
         connectionId,
         profileId,
@@ -159,20 +240,13 @@ it.each([
       });
       return;
     }
-    const result = await cli.runCli([
-      "browser",
-      "action",
-      "downloads.deliver",
-      "--connection-id",
+    using _stdin = pluginInput("downloads.deliver", {
       connectionId,
-      "--profile-id",
       profileId,
-      "--args",
-      JSON.stringify({ download }),
-      "--out",
+      args: { download },
       out,
-    ]);
-    const chrome = { connectionId, services: ["svc:chrome"] };
+    });
+    const result = await cli.runCli(["browser", "__plugin"]);
     const fs = { connectionId, services: ["svc:fs"] };
     expect(issued, result.stderr).toEqual(
       scenario === "wrong reference" ? [chrome] : [chrome, fs],
@@ -180,6 +254,13 @@ it.each([
     expect(result.stdout + result.stderr).not.toContain(path);
     if (scenario === "complete") {
       expect(result.code, result.stderr).toBe(0);
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        success: true,
+        connectionId,
+        profileId,
+        op: "downloads.deliver",
+        result: { path: out, size: 5 },
+      });
       expect(await readFile(out, "utf8")).toBe("notes");
       expect(requests).toEqual([
         {
@@ -192,13 +273,18 @@ it.each([
         { offset: 5 },
       ]);
     } else {
-      expect(result.code).toBe(1);
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        success: false,
+        error: expect.any(String),
+      });
+      if (scenario === "denied")
+        expect(result.stdout).toContain("Access denied");
       if (scenario === "wrong reference")
-        expect(result.stderr).toContain("reference changed");
+        expect(result.stdout).toContain("reference changed");
       if (scenario === "truncated")
-        expect(result.stderr).toContain("Incomplete Chrome download");
+        expect(result.stdout).toContain("Incomplete Chrome download");
       if (scenario === "stopped")
-        expect(result.stderr).toContain("Request stopped");
+        expect(result.stdout).toContain("Request stopped");
       await expect(readFile(out)).rejects.toMatchObject({ code: "ENOENT" });
     }
   },

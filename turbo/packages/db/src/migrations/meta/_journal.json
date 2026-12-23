@@ -5244,6 +5244,13 @@
       "when": 1797953224886,
       "tag": "1827_api_task_inputs",
       "breakpoints": true
+    },
+    {
+      "idx": 1828,
+      "version": "7",
+      "when": 1797998007095,
+      "tag": "1828_keep_confirmed_gmail_automation_mailbox",
+      "breakpoints": true
     }
   ]
 }

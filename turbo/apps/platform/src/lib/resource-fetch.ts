@@ -1,4 +1,5 @@
 import { createDeferredPromise } from "../signals/utils.ts";
+import { markGetFailure, type ResourceRead } from "./network-error.ts";
 import {
   StorageUploadError,
   type StorageUploadContext,
@@ -24,6 +25,20 @@ export function fetchResource(
 ): Promise<Response> {
   signal?.throwIfAborted();
   return fetch(url, { ...options, credentials: "omit", signal });
+}
+
+/** Named reads never need the target URL in their failure diagnostics. */
+export async function fetchStartupResource(
+  url: string | URL,
+  read: ResourceRead,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const [result] = await Promise.allSettled([fetchResource(url, {}, signal)]);
+  if (result.status === "rejected") {
+    markGetFailure(result.reason, read, signal);
+    throw result.reason;
+  }
+  return result.value;
 }
 
 /** Read a build asset through the current app origin, including preview sessions. */

@@ -11,6 +11,35 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.109.0](https://github.com/okou-ai/okou/compare/api-v3.108.0...api-v3.109.0) (2026-12-23)
+
+
+### Features
+
+* **browser:** run chrome profile commands through agent-browser ([#58899](https://github.com/okou-ai/okou/issues/58899)) ([484a72d](https://github.com/okou-ai/okou/commit/484a72d62f56a4417515a81db849bd3217475928))
+
+
+### Bug Fixes
+
+* **platform:** treat telegram link conflicts as expected ([#58910](https://github.com/okou-ai/okou/issues/58910)) ([23607bf](https://github.com/okou-ai/okou/commit/23607bf2f3db00ee9bde8cea4fcb0f7a2e8c5185))
+
+## [3.108.0](https://github.com/okou-ai/okou/compare/api-v3.107.0...api-v3.108.0) (2026-12-23)
+
+
+### Features
+
+* **api:** support optional openrouter egress proxy configuration ([#58814](https://github.com/okou-ai/okou/issues/58814)) ([40276af](https://github.com/okou-ai/okou/commit/40276af0f8cca78ea495590478767ebeac945501))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.102.0
+    * @okouai/core bumped to 8.1026.1
+    * @okouai/db bumped to 3.52.5
+    * @okouai/pi-agent-runtime bumped to 1.59.40
+
 ## [3.107.0](https://github.com/okou-ai/okou/compare/api-v3.106.5...api-v3.107.0) (2026-12-23)
 
 

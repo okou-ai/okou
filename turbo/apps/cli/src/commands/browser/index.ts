@@ -35,7 +35,7 @@ import {
   internalChromeCommand,
   type ChromeOptions,
 } from "./chrome";
-import { chromeActionCommand } from "./chrome-action";
+import { chromePluginCommand } from "./chrome-plugin";
 import { launchBrowserBridge } from "./bridge";
 import { captureBrowserInputTargets } from "./browser-user-action-capture";
 import { BrowserInputRequestError } from "./browser-input-request-error";
@@ -727,7 +727,7 @@ export const browserCommand = new Command()
   .addCommand(useCommand)
   .addCommand(profilesCommand)
   .addCommand(chromeTabsCommand)
-  .addCommand(chromeActionCommand)
+  .addCommand(chromePluginCommand, { hidden: true })
   .addCommand(internalChromeCommand, { hidden: true })
   .addCommand(restartCommand)
   .addCommand(leaseCommand)
@@ -741,7 +741,7 @@ export const browserCommand = new Command()
     "after",
     `
 Examples:
-  Manage Mac Chrome profile: okou browser action --help
+  Manage Mac Chrome profile: agent-browser plugin run okou help
   Attach a Mac Chrome tab:   okou browser use --help
   Attach or resume:          okou browser use
   Inspect existing tabs:     okou browser tab list
@@ -749,6 +749,7 @@ Examples:
   Operate the selected tab:  agent-browser --session ${DEFAULT_AGENT_BROWSER_SESSION} snapshot -i
 
 Notes:
+  - Chrome profile operations use the selected Mac's Desktop Computer Control grant. Start with agent-browser plugin run okou help.
   - Chats use a shared Browser profile: cookies and localStorage span chats, but windows are separate. Prefer an existing suitable tab. Keep tabs with unsaved work.
   - Before attaching read okou browser use --help. Tab IDs expire. Confirm the intended page from non-sensitive evidence before acting.
   - For user-held values read okou browser input-request --help before requesting input. Keep credentials and codes out of chat and commands. Use agent-browser for ordinary values.

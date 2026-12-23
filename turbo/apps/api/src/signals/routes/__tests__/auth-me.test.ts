@@ -90,6 +90,22 @@ test("auth-me-002 returns the verified session on fresh and repeated reads", asy
   expect(context.mocks.clerk.users.getUser).toHaveBeenCalledTimes(1);
 });
 
+test.each([
+  new SyntaxError("Unexpected end of data"),
+  new TypeError("fetch failed"),
+  new ClerkTransportTestError(503),
+])(
+  "keeps unrelated Clerk verification failures visible as server errors ($name)",
+  async (error) => {
+    context.mocks.clerk.authenticateRequest.mockRejectedValueOnce(error);
+
+    const response = await app(authContract).me({
+      extraHeaders: { cookie: "__session=clerk-session" },
+    });
+    expect(response.status).toBe(500);
+  },
+);
+
 test("auth-me-003 retries terminated Clerk transport reads and maps exhausted post-auth reads to 503", async () => {
   settleRetryDelaysImmediately();
 

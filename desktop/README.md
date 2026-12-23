@@ -53,7 +53,8 @@ configured preview host. Never bundle the value or pass it in arguments.
 ## Okou Chrome Extension
 
 1. Install Desktop in Applications, sign in, grant Screen Recording and
-   Accessibility, and go online. Enable `okouChromeExtension` for your account.
+   Accessibility, and go online. The `okouChromeExtension` beta is on by
+   default in staff workspaces. In other workspaces, enable it in Lab.
 2. In Desktop, open **Settings → Chrome → Install Chrome Extension**. Finder
    selects the bundled `ChromeExtension` folder. Leave it in place.
 3. In the Chrome profile you want to connect, open `chrome://extensions`,
@@ -114,19 +115,23 @@ When Chrome requests site access,
 only enable the sites you want Okou to use. The public Chrome Web Store
 publication flow is separate from this developer installation.
 
-Use an authorized agent run and select the exact computer and profile. Start
-with the current manifest, operation fields, permission state and limits.
+The Runner registers the Okou command plugin with upstream agent-browser
+for the agent process. It uses the packaged CLI and the existing Desktop
+Computer Control grant. No plugin installation or profile configuration
+changes are needed. Read `okou browser --help` for the interface on the
+installed Runner. Use an authorized run and select the exact device and profile.
 
 ```sh
 okou browser profiles --connection-id "$device" --json
-profile_args=(--connection-id "$device" --profile-id "$profile")
-okou browser action capabilities.get "${profile_args[@]}"
-okou browser action history.search "${profile_args[@]}" --args '{"query":"Design","limit":5}'
-okou browser action tabs.create "${profile_args[@]}" --args '{"ref":"<history result ref>"}'
-okou browser action tabs.search "${profile_args[@]}" --args '{"query":"Design","icons":true}'
-okou browser action changes.preview "${profile_args[@]}" --args '{"op":"tabs.group","args":{"tabs":["<first>","<second>"],"title":"Design"}}'
-okou browser action changes.apply "${profile_args[@]}" --args '{"preview":"<preview>"}'
-okou browser action changes.list "${profile_args[@]}"
+agent-browser plugin run okou help
+profile=$(jq -nc --arg c "$device" --arg p "$profileId" '{connectionId:$c,profileId:$p}')
+agent-browser plugin run okou capabilities.get --payload "$profile"
+agent-browser plugin run okou history.search --payload "$(jq '.args={query:"Design",limit:5}' <<<"$profile")"
+agent-browser plugin run okou tabs.create --payload "$(jq '.args={ref:"<history ref>"}' <<<"$profile")"
+agent-browser plugin run okou tabs.search --payload "$(jq '.args={query:"Design",icons:true}' <<<"$profile")"
+agent-browser plugin run okou changes.preview --payload "$(jq '.args={op:"tabs.group",args:{tabs:["<first>","<second>"],title:"Design"}}' <<<"$profile")"
+agent-browser plugin run okou changes.apply --payload "$(jq '.args={preview:"<preview>"}' <<<"$profile")"
+agent-browser plugin run okou changes.list --payload "$profile"
 ```
 
 - Open the extension side panel to inspect the selected profile, continue a
@@ -135,8 +140,8 @@ okou browser action changes.list "${profile_args[@]}"
   after a disconnect.
 - Reference IDs are local to this run and profile. They expire after ten
   minutes or on disconnect. Relist tabs after navigation.
-- Use `okou browser use` with the same profile arguments and an explicit
-  `--tab` or `--new-tab`. For both Cloud Browser and Mac Chrome, operate the
+- Use `okou browser use` with the same `--connection-id` and `--profile-id`.
+  Pass an explicit `--tab` or `--new-tab`. For both Cloud Browser and Mac Chrome, operate the
   page through `agent-browser --session "$session"` with the returned session
   name. Start with `snapshot -i` and use current references for `get text`,
   `fill`, `check`, `select` and `click`. Reinspect after navigation. On Mac,
@@ -151,21 +156,24 @@ okou browser action changes.list "${profile_args[@]}"
   attributes, recognized popups and new-window form submissions can be blocked.
 - Use `agent-browser --session "$session" screenshot output.png` for captures,
   including `--full` when needed. Bound replies are limited to 16 MiB of JSON.
-  Use `browser action` with `--out` for `content.export` (text or PDF),
+  Use the plugin with a top-level `out` path for `content.export` (text or PDF),
   `assets.bundle` (JSON with base64 items) and `downloads.deliver`. These
   output files are created exclusively and limited to 32 MiB. PDF support
   depends on the target browser.
 - `downloads.save` and `media.save` start a Chrome download from a listed
   resource. Use its download ID for status, waiting, cancellation and
-  delivery. For a completed download, the CLI reads the file through the same
-  Mac's Computer Control file service. Only the task that started the download
-  can resolve its ID. Direct asset delivery reads a same-origin linked resource.
+  delivery. Upstream allows 60 seconds per plugin invocation. Use
+  `downloads.wait` for at most 30 seconds (30000 ms), then check
+  `downloads.status` with the same ID. For a completed download, the CLI reads
+  the file through the same Mac's Computer Control file service. Only the task
+  that started the download can resolve its ID. Direct asset delivery reads a same-origin linked resource.
   Opening a download requires a user click and optional Chrome permission.
-  To attach a file, select a field with `uploads.choose` and use `uploads.attach --file`.
+  To attach a file, select a field with `uploads.choose`, then call
+  `uploads.attach` with a top-level `file` path alongside `args`.
   An attachment may cause the website to upload immediately.
 - Clipboard text is local to the task. `task.finish` leaves the tabs open.
-  Protocol 2 still serves existing clients. The current CLI only exposes
-  profile, tab, task and file operations through `browser action`.
+  Use the plugin only for profile, tab, task and file operations. Never
+  replay a page operation through the plugin.
 
 ## Development
 

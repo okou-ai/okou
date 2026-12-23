@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFeedback
 import ai.okou.android.ContentReadProgress
@@ -210,9 +209,8 @@ internal fun ConversationRoute(
                         remember { model.observe(threadId) }.collectAsStateWithLifecycle().value
                     }
             val actionCards = LocalConversationActionCards.current
-            val mailModel = actionCards?.mailDrafts.takeIf { historyAvailable }
-            var mailLinkRestore by
-                remember(threadId, mailModel, overlayDismissEpoch) { mutableStateOf<String?>(null) }
+            val linkHost =
+                rememberConversationLinkHost(threadId, historyAvailable, overlayDismissEpoch)
             var handledDismissEpoch by
                 remember(actionCards) { mutableIntStateOf(overlayDismissEpoch) }
             if (overlayDismissEpoch != handledDismissEpoch) {
@@ -221,16 +219,6 @@ internal fun ConversationRoute(
                     actionCards?.dismissOverlays()
                     model.responseFeedback?.dismiss()
                 }
-            }
-            fun nativeMail(link: ConversationLink): MailReviewLink? {
-                val url = (link as? ConversationLink.Web)?.url ?: return null
-                // Resolve the action against the model even if this composition has not caught up
-                // yet.
-                return mailModel?.reviewLink(
-                    url.toString(),
-                    BuildConfig.WEB_ORIGIN,
-                    BuildConfig.API_ORIGIN,
-                )
             }
             val sharing = shareVisit?.state?.collectAsStateWithLifecycle()?.value
             val shareOptionsText =
@@ -363,7 +351,7 @@ internal fun ConversationRoute(
             val candidate = completion?.takeIf {
                 it.followupKey != null && onFollowup != null && shareVisit == null
             }
-            val interactiveLinks = onLink != null || mailModel != null
+            val interactiveLinks = onLink != null || linkHost.hasNativeLinks
             val artifactCards = artifactActions != null
             val inlineImages = artifactActions?.images != null
             val markdownTimeFormat = rememberMarkdownTimeFormat()
@@ -1051,37 +1039,24 @@ internal fun ConversationRoute(
                         activity != null -> R.string.conversation_view_progress
                         else -> R.string.conversation_jump_latest
                     }
-                val restoringLink = mailLinkRestore ?: linkFocusKey
+                val restoringLink = linkHost.restoreKey ?: linkFocusKey
                 val linkRestored = {
-                    if (mailLinkRestore != null) mailLinkRestore = null else onLinkFocusRestored()
+                    if (linkHost.restoreKey != null) linkHost.restored() else onLinkFocusRestored()
                 }
                 val links =
                     if (interactiveLinks) {
-                        ConversationLinkActions(
-                            { link, key ->
-                                val anchor =
-                                    position
-                                        .firstVisibleMessage()
-                                        ?.takeIf { position.canScrollBackward }
-                                        ?.readingAnchor(density)
-                                val source = ConversationLinkSource(key, anchor)
-                                val review = nativeMail(link)
-                                if (review != null && actionCards != null) {
-                                    actionCards.showMailReview(
-                                        ConversationCardOverlay.MailReview(
-                                            review = review,
-                                            link = link,
-                                            source = source,
-                                            threadId = threadId,
-                                        ),
-                                    )
-                                } else onLink?.invoke(link, source)
+                        linkHost.actions(
+                            onLink = onLink,
+                            readingAnchor = {
+                                position
+                                    .firstVisibleMessage()
+                                    ?.takeIf { position.canScrollBackward }
+                                    ?.readingAnchor(density)
                             },
-                            restoringLink.takeIf { destinationResumed && readingReady },
-                            linkRestored,
-                            canOpenTriggerLink,
-                            isNativeMail = { nativeMail(it) != null },
-                            canOpenNonMail = onLink != null,
+                            restoreKey =
+                                restoringLink.takeIf { destinationResumed && readingReady },
+                            restored = linkRestored,
+                            canOpenTrigger = canOpenTriggerLink,
                         )
                     } else null
                 val browserUnavailable =
@@ -1735,52 +1710,11 @@ internal fun ConversationRoute(
                 if (interactive && shareVisit == null && ratingModel != null && ratings != null) {
                     ResponseFeedbackSheet(ratings, ratingModel)
                 }
-                val overlayState = actionCards?.overlayState?.collectAsStateWithLifecycle()?.value
-                val activeMail = overlayState?.activeMailReview?.takeIf { it.threadId == threadId }
-                if (missing && actionCards != null && activeMail != null) {
-                    LaunchedEffect(actionCards, activeMail) {
-                        actionCards.closeMailReview(activeMail)
-                    }
-                }
-                if (mailModel != null && actionCards != null && activeMail != null && !missing) {
-                    val review = activeMail.review
-                    val link = activeMail.link
-                    val source = activeMail.source
-                    val dismiss: () -> Unit = {
-                        actionCards.closeMailReview(activeMail, returnFocus = true)
-                        source?.key?.let { mailLinkRestore = it }
-                    }
-                    MailReviewPanel(
-                        model = mailModel,
-                        review = review,
-                        attachmentHost = AppMailAttachmentHost,
-                        onUnavailable = {
-                            if (onLink == null || link == null || source == null) dismiss()
-                            else {
-                                actionCards.closeMailReview(activeMail)
-                                onLink(link, source)
-                            }
-                        },
-                        selectionModifier =
-                            mailSelectionQuoteModifier(
-                                onQuoteSelection
-                                    ?.takeIf { shareVisit == null }
-                                    ?.let { quote ->
-                                        { selection ->
-                                            quote(selection).also { accepted ->
-                                                if (accepted) {
-                                                    actionCards.closeMailReview(
-                                                        activeMail,
-                                                        returnFocus = false,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    },
-                            ),
-                        dismiss = dismiss,
-                    )
-                }
+                linkHost.Overlay(
+                    missing = missing,
+                    onLink = onLink,
+                    onQuoteSelection = onQuoteSelection.takeIf { shareVisit == null },
+                )
             }
         }
     }

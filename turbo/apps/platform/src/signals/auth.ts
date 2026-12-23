@@ -614,17 +614,31 @@ export const user$ = computed(async (get) => {
   return (await get(clerkUser$)) ?? undefined;
 });
 
-export const authenticatedIdentity$ = computed(async (get) => {
+/** Passive readers can remain mounted while the active workspace disappears. */
+export const currentWorkspaceIdentity$ = computed(async (get) => {
+  // Clerk can replace the active workspace without republishing clerkUser$.
+  const sessionKey = get(authenticatedSessionKey$);
   const user = await get(clerkUser$);
   const clerk = await get(clerk$);
   if (!user || !clerk.organization) {
-    throw new Error("Authenticated user and organization are required");
+    return null;
+  }
+  if (sessionKey && sessionKey !== authenticatedSessionKey(clerk)) {
+    throw new DOMException("Authenticated session changed", "AbortError");
   }
   return {
     userId: user.id,
     orgId: clerk.organization.id,
     email: user.primaryEmailAddress?.emailAddress,
   };
+});
+
+export const authenticatedIdentity$ = computed(async (get) => {
+  const identity = await get(currentWorkspaceIdentity$);
+  if (!identity) {
+    throw new Error("Authenticated user and organization are required");
+  }
+  return identity;
 });
 
 /**
