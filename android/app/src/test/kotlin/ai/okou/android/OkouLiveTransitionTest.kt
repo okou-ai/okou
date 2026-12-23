@@ -6,7 +6,6 @@ import ai.okou.android.artifacts.*
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
-import ai.okou.android.chat.openChatCache
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.browser.R as BrowserR
@@ -62,7 +61,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.junit.runners.model.MultipleFailureException
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -273,8 +271,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             }
         val otherFocus = FocusRequester()
         ComposerApiFixture().use { fixture ->
-            val journal = ComposerJournalStore(compose.activity, temporary.root)
-            withViewModels { viewModels ->
+            withComposerModels { viewModels, journal ->
                 val composer = viewModels.createComposer(fixture.service, journal, fixture.identity)
                 renderNav(LocalSoftwareKeyboardController provides keyboard) {
                     Column(Modifier.fillMaxSize()) {
@@ -467,12 +464,9 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     }
 
     @Test
-    fun forYouTitleFocusRunsOncePerSelectionAcrossInteractiveCycles() {
+    fun forYouTitleFocusRunsOncePerSelectionAcrossInteractiveCycles() = withChatCache { lease ->
         showingDetail = false
         val otherFocus = FocusRequester()
-        val cache =
-            ChatCacheStore(compose.activity.application, temporary.newFolder(), Dispatchers.IO)
-        val journal = ComposerJournalStore(compose.activity, temporary.newFolder())
         val json = Json { ignoreUnknownKeys = true }
         val chatService =
             object : TestChatService() {
@@ -509,8 +503,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 AutomationContent("auto-1", "Daily digest", "Check morning updates", 2, false),
             )
         val state = mutableStateOf(ForYouState(cards = listOf(card), selectedId = card.id))
-        withViewModels { viewModels ->
-            val lease = viewModels.openChatCache(cache, testIdentity)
+        withComposerModels { viewModels, journal ->
             val chats =
                 viewModels.own(
                     "chats",
@@ -571,7 +564,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     @Test
     fun inactiveLayerDefersTriggerFindHighlightAndDraftAttachmentSideEffects() {
         compose.withKeyboardInput {
-            withViewModels { viewModels ->
+            withComposerModels { viewModels, journal ->
                 var triggerRestored by mutableStateOf(0)
                 var highlightReveals = 0
                 var imageFocusRestored by mutableStateOf(0)
@@ -584,7 +577,6 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         staged = false,
                         reference = ChatAttachmentReference("file-1", "photo.png", "image/png"),
                     )
-                val journal = ComposerJournalStore(compose.activity, temporary.newFolder())
                 val composer = viewModels.createComposer(TestChatComposerService(), journal)
                 renderNav {
                     Column(Modifier.fillMaxSize()) {
@@ -922,6 +914,25 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
         Box(Modifier.size(48.dp).testTag(tag).focusRequester(focusRequester).focusable())
     }
 
+    private fun withComposerModels(block: (ViewModelStore, ComposerJournalStore) -> Unit) {
+        val models = ViewModelStore()
+        val journal = ComposerJournalStore(compose.activity, temporary.newFolder())
+        var jobs = emptyList<Job>()
+        runWithCleanups(
+            { compose.activityRule.scenario.close() },
+            {
+                compose.runOnUiThread {
+                    jobs = models.viewModelScopeJobs()
+                    models.clear()
+                }
+            },
+            { awaitJobs(jobs) },
+            { runBlocking { withTimeout(5_000) { journal.close() } } },
+        ) {
+            block(models, journal)
+        }
+    }
+
     private fun ViewModelStore.createComposer(
         service: ChatComposerService,
         journal: ComposerJournalStore,
@@ -1139,56 +1150,54 @@ internal abstract class OkouLiveTransitionFixture {
             ): ConversationFollowup? = onFollowup?.invoke()
         }
 
+    protected fun awaitJobs(jobs: List<Job>) {
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            jobs.all(Job::isCompleted)
+        }
+    }
+
+    protected fun withChatCache(block: (ChatCacheStore.Lease) -> Unit) {
+        val storage =
+            ChatCacheStore(compose.activity.application, temporary.newFolder(), Dispatchers.IO)
+        runWithCleanups({ runBlocking { withTimeout(5_000) { storage.close() } } }) {
+            storage.open(testIdentity) { true }.use(block)
+        }
+    }
+
     protected fun withConversationHistory(
         service: ConversationHistoryService,
         block: (ConversationHistoryModel, MutableState<ChatListUiState>) -> Unit,
-    ) {
-        val storage =
-            ChatCacheStore(compose.activity.application, temporary.newFolder(), Dispatchers.IO)
-        val lease = storage.open(testIdentity) { true }
-        val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
-        val history =
-            ConversationHistoryModel(
-                service,
-                lease,
-                scope,
-                { true },
-                { throw AssertionError(it) },
-                {},
-                Dispatchers.IO,
-            )
-        val chat = confirmedChat(CHAT_PERSONAL, "Personal chat", CHAT_DATE)
-        val list =
-            mutableStateOf(
-                ChatListUiState(
-                    confirmedAt = 1L,
-                    threads = listOf(chat),
-                    threadsByRecency = listOf(chat),
-                ),
-            )
-        val failures = mutableListOf<Throwable>()
-        try {
-            compose.runOnUiThread { history.open(chat) }
-            block(history, list)
-        } catch (error: Throwable) {
-            failures += error
-        } finally {
-            val steps =
-                listOf(
-                    { compose.runOnUiThread { history.close() } },
-                    { scope.cancel() },
-                    { lease.close() },
-                    { runBlocking { storage.close() } },
+    ) = withChatCache { lease ->
+        val job = Job()
+        runWithCleanups({ job.cancel() }, { awaitJobs(listOf(job)) }) {
+            val history =
+                ConversationHistoryModel(
+                    service,
+                    lease,
+                    CoroutineScope(job + Dispatchers.Main.immediate),
+                    { true },
+                    { throw AssertionError(it) },
+                    {},
+                    Dispatchers.IO,
                 )
-            for (step in steps) {
-                try {
-                    step()
-                } catch (error: Throwable) {
-                    failures += error
-                }
+            runWithCleanups(
+                { compose.activityRule.scenario.close() },
+                { compose.runOnUiThread { history.close() } },
+            ) {
+                val chat = confirmedChat(CHAT_PERSONAL, "Personal chat", CHAT_DATE)
+                val list =
+                    mutableStateOf(
+                        ChatListUiState(
+                            confirmedAt = 1L,
+                            threads = listOf(chat),
+                            threadsByRecency = listOf(chat),
+                        ),
+                    )
+                compose.runOnUiThread { history.open(chat) }
+                block(history, list)
             }
         }
-        MultipleFailureException.assertEmpty(failures)
     }
 }
 
