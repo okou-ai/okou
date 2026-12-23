@@ -19,6 +19,33 @@ public struct ChatArtifacts: Sendable {
   public var apiURL: URL { client.baseURL }
   init(client: APIClient) { self.client = client }
 
+  public struct Mention: Decodable, Sendable {
+    public struct Source: Decodable, Sendable {
+      public let title: String?
+    }
+    public let id: String
+    public let title: String
+    public let sourceChatThread: Source
+  }
+
+  /// The thread authorizes the project on the server. A move during a read must not leak
+  /// the destination project's candidates into the still-visible source menu.
+  public func mentions(threadID: String, projectID: String, keyword: String) async throws
+    -> [Mention]
+  {
+    struct Response: Decodable, Sendable {
+      let projectId: String?
+      let artifacts: [Mention]
+    }
+    guard keyword.utf16.count <= 500 else { return [] }
+    let query = keyword.isEmpty ? [] : [URLQueryItem(name: "keyword", value: keyword)]
+    let result: Response = try await client.request(
+      "/api/chat-threads/\(threadID)/artifact-mention-candidates", query: query)
+    try Task.checkCancellation()
+    guard result.projectId == projectID else { return [] }
+    return result.artifacts
+  }
+
   /// Read the resource named in the message, preserving the clicked fragment for navigation.
   public func detail(_ artifact: ChatArtifact) async throws -> ChatArtifact {
     let link: String
