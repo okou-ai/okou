@@ -2,8 +2,7 @@ import { index, pgTable, timestamp, uuid } from "drizzle-orm/pg-core";
 
 import { chatThreads } from "./chat-thread";
 
-// Migration schema only. Drop after older APIs that enqueue or pick these
-// rows have drained and are excluded from rollback.
+// The outgoing API queries this table when it picks a queued prompt.
 export const chatNetworkBodyCaptures = pgTable(
   "chat_network_body_captures",
   {

@@ -7,7 +7,7 @@ export const orgMembersMetadata = pgTable(
   "org_members_metadata",
   {
     ...orgMembersMetadataColumns(),
-    // Migration schema only until older API readers and rollback targets retire.
+    // The outgoing API selects this column on every preference read.
     captureNetworkBodiesRemaining: integer(
       "capture_network_bodies_remaining",
     ).default(0),
