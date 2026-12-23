@@ -72,7 +72,7 @@ private fun conversationParseHooks(
     messageKey: String? = null,
     optionsText: OptionsText? = null,
     optionsPreviewHooks: MarkdownParseHooks? = null,
-    gmailAction: GmailAction? = null,
+    gmailAction: GmailActionLink? = null,
 ): MarkdownParseHooks {
     if (actionContext == null && optionsText == null) return BaseConversationParseHooks
     val threadId = optionsText?.threadId ?: actionContext?.takeIf { it.chatFormsEnabled }?.threadId
@@ -159,7 +159,7 @@ internal fun ConversationActionContext.forReply(
 
 private fun String.hasGmailRequest() = "#gmail-trigger?" in this || "#gmail-attachment?" in this
 
-private class GmailAction(
+private class GmailActionLink(
     val source: String,
     private val action: ConversationActionBlock.External,
 ) {
@@ -191,7 +191,7 @@ private fun gmailAction(
     blocks: List<HistoryBlock>,
     context: ConversationActionContext,
     messageId: String,
-): GmailAction? {
+): GmailActionLink? {
     val source =
         blocks.singleOrNull { it.kind == HistoryBlockKind.Text && it.text.hasGmailRequest() }?.text
             ?: return null
@@ -203,12 +203,12 @@ private fun gmailAction(
         )
             return null
         return GmailTriggerRequest.parse(context.threadId, messageId, source)?.let {
-            GmailAction(source, ConversationActionBlock.GmailTrigger(it))
+            GmailActionLink(source, ConversationActionBlock.GmailTrigger(it))
         }
     }
     if (!context.gmailAttachmentsEnabled) return null
     return GmailAttachmentRequest.parse(context.threadId, messageId, source)?.let {
-        GmailAction(source, ConversationActionBlock.GmailAttachment(it.sourceUrl, it))
+        GmailActionLink(source, ConversationActionBlock.GmailAttachment(it.sourceUrl, it))
     }
 }
 
