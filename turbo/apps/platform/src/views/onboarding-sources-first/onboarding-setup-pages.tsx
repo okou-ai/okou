@@ -326,6 +326,7 @@ export function OnboardingExperiencePage() {
       <OnboardingStepLayout
         currentStep={flow.currentStep}
         totalSteps={flow.totalSteps}
+        showProgress={flow.showProgress}
         title={t(($) => {
           return $.onboarding.sourcesFirst.experience.title;
         })}

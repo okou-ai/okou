@@ -6,6 +6,7 @@ import {
 import {
   SOURCES_FIRST_STEP_ROUTES,
   sourcesFirstDraft$,
+  sourcesFirstFlow$,
   sourcesFirstSteps$,
   type SourcesFirstDraft,
   type SourcesFirstStep,
@@ -18,6 +19,7 @@ interface SourcesFirstFlowState {
   /** 1-based index for the progress bar. */
   readonly currentStep: number;
   readonly totalSteps: number;
+  readonly showProgress: boolean;
   readonly goBack: (() => void) | undefined;
   /** Moves to the next step; the last step's action is its own. */
   readonly goNext: () => void;
@@ -37,6 +39,7 @@ export function useSourcesFirstFlow(
   const searchParams = useGet(searchParams$);
   const captureBack = useSet(captureSourceOnboardingBack$);
   const captureSkipped = useSet(captureSourceOnboardingSkipped$);
+  const { developer } = useGet(sourcesFirstFlow$);
   const steps = useGet(sourcesFirstSteps$);
   const index = steps.indexOf(step);
   const previous = steps[index - 1];
@@ -68,6 +71,7 @@ export function useSourcesFirstFlow(
     draft,
     currentStep: index + 1,
     totalSteps: steps.length,
+    showProgress: !developer,
     goBack: previous
       ? () => {
           captureBack(step);

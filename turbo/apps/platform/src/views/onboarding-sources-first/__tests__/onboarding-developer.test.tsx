@@ -37,7 +37,9 @@ test("developer onboarding opens Home after choosing Okou, even with an unfinish
   });
   await setupPage({ context, path });
   click(await screen.findByText("Start with Okou"));
-  expect(screen.getAllByLabelText("Step 1 of 1").length).toBeGreaterThan(0);
+  expect(screen.queryAllByRole("progressbar", { hidden: true })).toHaveLength(
+    0,
+  );
   click(await findAction("button", "Continue"));
   await screen.findByRole("textbox", { name: "Message" });
   expect(location.pathname + location.search).toBe("/");
@@ -51,7 +53,9 @@ test("developer onboarding keeps the optional Claude Code import through Back an
   click(await screen.findByText("Claude Code"));
   click(await findAction("button", "Continue"));
   await screen.findByLabelText("Skill import prompt");
-  expect(screen.getAllByLabelText("Step 2 of 2").length).toBeGreaterThan(0);
+  expect(screen.queryAllByRole("progressbar", { hidden: true })).toHaveLength(
+    0,
+  );
   expect(events).toContainEqual(
     expect.objectContaining({
       name: "Onboarding: StepViewed",
@@ -99,4 +103,5 @@ test("the disabled developer switch keeps the standard onboarding entry", async 
   await expect(
     screen.findByRole("heading", { name: "What kind of work do you do?" }),
   ).resolves.toBeInTheDocument();
+  expect(screen.getAllByLabelText("Step 1 of 6").length).toBeGreaterThan(0);
 });
