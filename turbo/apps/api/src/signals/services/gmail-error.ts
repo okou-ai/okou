@@ -133,6 +133,20 @@ export async function gmailResponseRequiresReconnect(
   );
 }
 
+export function isGmailReadTimeout(error: unknown): boolean {
+  // The MCP request deadline raises TimeoutError. Node fetch wraps Undici's
+  // connection timeout in a TypeError. Caller cancellation propagates separately.
+  const cause = error instanceof TypeError ? error.cause : error;
+  return (
+    ((cause instanceof DOMException || cause instanceof Error) &&
+      cause.name === "TimeoutError") ||
+    (typeof cause === "object" &&
+      cause !== null &&
+      "code" in cause &&
+      cause.code === "UND_ERR_CONNECT_TIMEOUT")
+  );
+}
+
 function gmailErrorDetails(error: GmailError | null) {
   return [...(error?.errors ?? []), ...(error?.details ?? [])];
 }

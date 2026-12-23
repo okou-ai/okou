@@ -37,6 +37,7 @@ import { countPublishedTo } from "./helpers/realtime-publications";
 import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 import {
   createGmailDraftFixture,
+  gmailConnectTimeout,
   gmailSendApproval,
 } from "./helpers/gmail-draft-fixture";
 
@@ -730,14 +731,7 @@ describe("POST /api/mail/drafts/link", () => {
         if (reads > 1) {
           return HttpResponse.json(gmailDraftResource("r-draft"));
         }
-        // MSW clones a network error before using it as the fetch rejection's cause.
-        return Object.assign(HttpResponse.error(), {
-          clone: () => {
-            return Object.assign(HttpResponse.error(), {
-              code: "UND_ERR_CONNECT_TIMEOUT",
-            });
-          },
-        });
+        return gmailConnectTimeout();
       },
     });
     const response = await accept(

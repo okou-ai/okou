@@ -111,6 +111,7 @@ import {
   gmailResponseRequiresReconnect,
   handleGmailDraftReadFailure,
   handleGmailSendError,
+  isGmailReadTimeout,
   type GmailDraftRejection,
   type GmailTransientSendFailure,
 } from "./gmail-error";
@@ -2577,6 +2578,24 @@ const deleteOutlookDraft$ = command(
   },
 );
 
+function storedDraftResult(row: MailDraftRow) {
+  return okResult(
+    row.id,
+    responseDraft({ row, details: null, detailAvailable: false }),
+  );
+}
+
+const missingGmailPreview$ = command(
+  async ({ set }, row: MailDraftRow, signal: AbortSignal) => {
+    // Sending outside Okou removes the draft, but does not prove which message
+    // was sent. Preserve any send already confirmed or in progress in Okou.
+    const current =
+      row.status === "draft" ? await set(markDeleted$, { row }, signal) : row;
+    signal.throwIfAborted();
+    return storedDraftResult(current);
+  },
+);
+
 const loadGmailDraftDetails$ = command(
   async (
     { get, set },
@@ -2601,19 +2620,7 @@ const loadGmailDraftDetails$ = command(
     );
     signal.throwIfAborted();
     if (!settled.ok) {
-      // fetch wraps Undici connection errors in a TypeError. HTTP rejections
-      // still go through the provider's authorization and rate-limit handling.
-      const cause =
-        settled.error instanceof TypeError
-          ? settled.error.cause
-          : settled.error;
-      if (
-        !args.headersOnly &&
-        typeof cause === "object" &&
-        cause !== null &&
-        "code" in cause &&
-        cause.code === "UND_ERR_CONNECT_TIMEOUT"
-      ) {
+      if (!args.headersOnly && isGmailReadTimeout(settled.error)) {
         return { kind: "gmail_read_timeout" };
       }
       const failure = await set(
@@ -2631,12 +2638,7 @@ const loadGmailDraftDetails$ = command(
     }
     const gmail = settled.value;
     if (!gmail) {
-      const deleted = await set(markDeleted$, { row: args.row }, signal);
-      signal.throwIfAborted();
-      return okResult(
-        args.row.id,
-        responseDraft({ row: deleted, details: null, detailAvailable: false }),
-      );
+      return await set(missingGmailPreview$, args.row, signal);
     }
     const updatedAt = nowDate();
     await get(runMailQuery$)(
@@ -2879,6 +2881,46 @@ const loadMcpDetails$ = command(
   },
 );
 
+// Passive previews use the same card states as regular Gmail. An explicit
+// review answer still requires a successful read before it can show content.
+const loadMcpPreview$ = command(
+  async (
+    { set },
+    args: MailReadInput & { access: MailAccess },
+    signal: AbortSignal,
+  ): Promise<MailDraftReadResult> => {
+    const result = await set(loadMcpDetails$, args, signal);
+    if (result.kind === "ok" || result.kind === "conflict") {
+      return result;
+    }
+    if (result.kind === "blocked" && "reason" in result) {
+      switch (result.reason) {
+        case "missing": {
+          return await set(missingGmailPreview$, args.row, signal);
+        }
+        case "timeout": {
+          return args.row.status === "sent"
+            ? storedDraftResult(args.row)
+            : { kind: "gmail_read_timeout" };
+        }
+        case "reconnect": {
+          const { connection } = args.access;
+          await set(markMailNeedsReconnect$, { connection }, signal);
+          signal.throwIfAborted();
+          return reconnectDraftResult(args.row, connection.connectorId);
+        }
+      }
+    }
+    return {
+      kind: "conflict",
+      message:
+        result.kind === "blocked"
+          ? result.message
+          : "Gmail could not provide this email.",
+    };
+  },
+);
+
 const loadMailDraftDetails$ = command(
   async (
     { set },
@@ -2886,10 +2928,7 @@ const loadMailDraftDetails$ = command(
     signal: AbortSignal,
   ): Promise<MailDraftReadResult> => {
     if (unavailableForReview(args.row.status)) {
-      return okResult(
-        args.row.id,
-        responseDraft({ row: args.row, details: null, detailAvailable: false }),
-      );
+      return storedDraftResult(args.row);
     }
     const access = await set(accessForRead$, args, signal);
     signal.throwIfAborted();
@@ -2907,28 +2946,14 @@ const loadMailDraftDetails$ = command(
       args.row.boundConnectorSlug === "google-gmail-mcp" ||
       (args.gmailMcp ?? (await set(gmailReviewPolicy$, args, signal)).reviewed)
     ) {
-      if (access.kind !== "ok") {
-        return accessReconnectDraftResult(args.row, access);
-      }
-      const result = await set(loadMcpDetails$, { ...args, access }, signal);
-      if (result.kind === "ok" || result.kind === "conflict") {
-        return result;
-      }
-      return {
-        kind: "conflict",
-        message:
-          result.kind === "blocked"
-            ? result.message
-            : "Gmail could not provide this email.",
-      };
+      return access.kind === "ok"
+        ? await set(loadMcpPreview$, { ...args, access }, signal)
+        : accessReconnectDraftResult(args.row, access);
     }
 
     if (args.row.status === "sent") {
       const sentGmailMessageId = args.row.sentMessageId;
-      const stored = okResult(
-        args.row.id,
-        responseDraft({ row: args.row, details: null, detailAvailable: false }),
-      );
+      const stored = storedDraftResult(args.row);
       if (access.kind !== "ok" || !sentGmailMessageId) {
         return access.kind === "ok"
           ? stored
