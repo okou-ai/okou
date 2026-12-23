@@ -112,6 +112,8 @@ internal class SentAttachmentTest : ActivityFileFixture() {
     private val marked = ChatAttachmentReference("marked", "plan.v2.annotated.png", "image/png")
     private val part =
         """{"type":"file","fileId":"original","filenameSnapshot":"plan.v2.jpg","contentType":"image/jpeg","annotatedFileId":"marked"}"""
+    private val renderedPart =
+        """{"type":"file","fileId":"marked","filenameSnapshot":"plan.v2.annotated.png","contentType":"image/png"}"""
     private val requests = CopyOnWriteArrayList<String>()
     private val png by lazy { testPngBytes(24, 18, Color.BLUE) }
     private val denied = AtomicBoolean(true)
@@ -231,14 +233,14 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 assertNull(opened)
                 desc(marked.filename).performClick()
                 val target = checkNotNull(opened).entries.single()
-                assertEquals(marked.attachmentPreviewId(annotated = true), target.source)
+                assertEquals(marked.attachmentPreviewId(), target.source)
                 assertNull(target.localFile)
                 compose.runOnIdle { row = null }
                 tag("chat-message-attachments").assertDoesNotExist()
                 val beforeReopen = requests.size
                 compose.runOnIdle {
                     model.inlineImages.revisit(CHAT_PERSONAL)
-                    row = ConversationMessage(message(part))
+                    row = ConversationMessage(message(renderedPart))
                 }
                 waitIdle("marked file reauthorization on reopen", 5_000) {
                     requests.size > beforeReopen
@@ -278,7 +280,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         denied.set(true)
         desc(marked.filename).performClick()
         waitExists(hasText("Try again"))
-        val id = marked.attachmentPreviewId(annotated = true)
+        val id = marked.attachmentPreviewId()
         assertNull(model.observePreview(id).value?.access?.save)
         denied.set(false)
         text("Try again").performClick()
@@ -302,7 +304,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
     @Test
     fun restoredLinkRetriesOnlyTheMarkedImageWithoutTheOriginalGallery() = withFiles { api, first ->
         attachRobolectricDisplay(compose.activity)
-        val row = ConversationMessage(message(part))
+        val row = ConversationMessage(message(renderedPart))
         val restoration = StateRestorationTester(compose)
         val restored =
             create("restored") { ArtifactCatalogModel(api.service.artifacts) { throw it } }

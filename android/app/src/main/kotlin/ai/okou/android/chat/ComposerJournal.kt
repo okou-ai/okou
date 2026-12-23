@@ -60,13 +60,9 @@ data class PendingText(
         lazy(LazyThreadSafetyMode.PUBLICATION) {
             val hasStructuredParts =
                 send.userMessage.parts.any {
-                    when (it) {
-                        is SendRequestVariant1UserMessagePartsItemVariant1,
-                        is SendRequestVariant1UserMessagePartsItemVariant12 -> false
-                        is SendRequestVariant1UserMessagePartsItemVariant9 ->
-                            it.annotatedFileId != null || it.annotations != null
-                        else -> true
-                    }
+                    it !is SendRequestVariant1UserMessagePartsItemVariant1 &&
+                        it !is SendRequestVariant1UserMessagePartsItemVariant9 &&
+                        it !is SendRequestVariant1UserMessagePartsItemVariant12
                 }
             if (!hasStructuredParts) null
             else

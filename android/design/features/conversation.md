@@ -157,14 +157,18 @@ creates no transcript notice.
 ## Sent attachments
 
 - For an annotated image, show only the marked PNG from the first frame.
-  Replace the last extension with `.annotated.png` (keep a leading dot).
+  Use the rendered file as received. For older messages with two IDs,
+  use the copy ID and replace the last extension with `.annotated.png`
+  (keep a leading dot).
   Use this copy in the [attachment grid](composer.md#attachments), phone
   and detail-pane viewers, image details, sharing and permitted file actions.
-  Keep the message's original filename in summaries.
+  Show the same filename in summaries.
 - If a file carries marks without a distinct copy ID, show only its filename
-  in pending and sent messages. Omit the image and file actions and exclude
+  in the message. Omit the image and file actions and exclude
   the message from link sharing.
-- On failure, keep the tile in place with a `refresh` action labeled
+- For a sent PNG ending in `.annotated.png`, offer retry on failure.
+  This naming convention never selects a file or grants access.
+  Keep the tile in place with a `refresh` action labeled
   `Try again`. In the [image viewer](media-viewers.md#image-viewer), offer
   `Try again` with the failure message, even when Android restores the
   viewer after process death. Recheck access to the marked copy only.

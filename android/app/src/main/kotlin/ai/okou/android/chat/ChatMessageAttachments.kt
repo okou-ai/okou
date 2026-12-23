@@ -12,6 +12,7 @@ import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.attachmentPreviewId
+import ai.okou.android.artifacts.canRetryImageRead
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.artifacts.rememberLocalAnimatedImage
@@ -111,9 +112,6 @@ internal fun ChatMessageAttachments(
                 kind == ArtifactKind.Image || kind == ArtifactKind.Video
             }
     val openPreview = actions?.openPreview
-    fun ChatAttachmentReference.previewId(index: Int) =
-        attachmentPreviewId(annotated = attachments[index].annotatedFileId != null)
-
     fun openAttachment(index: Int, selected: ChatAttachmentReference, key: String) {
         if (actions == null) return
         if (openPreview != null) {
@@ -123,8 +121,8 @@ internal fun ChatMessageAttachments(
             openPreview(
                 ArtifactPreviewVisit(
                     actions.threadId,
-                    ordered.map { (position, file) ->
-                        val id = file.previewId(position)
+                    ordered.map { (_, file) ->
+                        val id = file.attachmentPreviewId()
                         val kind = file.artifactKind()
                         ArtifactPreviewEntry(
                             id,
@@ -145,7 +143,7 @@ internal fun ChatMessageAttachments(
                 ),
                 key,
             )
-        } else actions.open(selected.previewId(index), key)
+        } else actions.open(selected.attachmentPreviewId(), key)
     }
     val shape = RoundedCornerShape(8.dp)
     val colors = MaterialTheme.colorScheme
@@ -160,7 +158,7 @@ internal fun ChatMessageAttachments(
                 actions?.threadId.orEmpty(),
                 localFiles[visual.id],
                 modifier,
-                annotated = attachments[index].annotatedFileId != null,
+                retryOnFailure = visual.canRetryImageRead,
             ) { retry ->
                 Modifier.attachmentAction(messageId, index, visual, actions, shape, retry) {
                     openAttachment(index, visual, it)
@@ -308,7 +306,7 @@ internal fun ChatAttachmentImage(
     localFile: File?,
     modifier: Modifier,
     describe: Boolean = true,
-    annotated: Boolean = false,
+    retryOnFailure: Boolean = false,
     interaction: @Composable ((() -> Unit)?) -> Modifier = { Modifier },
 ) {
     val isVideo = file.artifactKind() == ArtifactKind.Video
@@ -321,7 +319,7 @@ internal fun ChatAttachmentImage(
             if (images == null) null
             else {
                 val width = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceAtLeast(1)
-                val source = remember(file, annotated) { file.attachmentPreviewId(annotated) }
+                val source = remember(file) { file.attachmentPreviewId() }
                 remember(threadId, source, width) { InlineImageRequest(threadId, source, width) }
             }
         val remoteState = request?.let { images?.visibleImageState(it, fetch = !hasLocal) }
@@ -330,7 +328,7 @@ internal fun ChatAttachmentImage(
         val showLocal = !unavailable && image == null && hasLocal
         val retry: (() -> Unit)? =
             if (
-                annotated &&
+                retryOnFailure &&
                     images != null &&
                     request != null &&
                     (unavailable || remoteState?.status == InlineImageStatus.MissingThumbnail)

@@ -359,10 +359,10 @@ class StructuredUserMessageTest {
     }
 
     @Test
-    fun pendingAnnotatedFileKeepsItsDisplayCopyThroughJournalAndHistoryReplay() {
-        val file = filePart("original", "review", "image/jpeg", ""","annotatedFileId":"marked"""")
+    fun renderedPngMatchesOlderHistoryAndKeepsItsIdentityThroughJournalReplay() {
+        val file = filePart("marked", "review.annotated.png", "image/png")
         val document = """{"version":1,"parts":[$file]}"""
-        val pending = pendingText("Review", "input", "sort", Json.decodeFromString(document))
+        val pending = pendingText("", "input", "sort", Json.decodeFromString(document))
         val restored =
             Json.decodeFromString(
                 PendingText.serializer(),
@@ -371,8 +371,13 @@ class StructuredUserMessageTest {
         val sent = message(event(document))
         val projected = optimisticMessage(restored.preview(sending = true))
         assertEquals(sent.blocks, projected.blocks)
-        val block = projected.blocks.single()
-        assertEquals("original", block.attachment?.id)
+        val older =
+            """{"type":"file","fileId":"original","filenameSnapshot":"review","contentType":"image/jpeg","annotatedFileId":"marked"}"""
+        val original = ChatAttachmentReference("original", "review", "image/jpeg")
+        val stored = Json.parseToJsonElement("""{"version":1,"parts":[$older]}""")
+        assertEquals(sent.blocks, projectUserMessageBlocks(stored, listOf(original)))
+        val block = sent.blocks.single()
+        assertEquals("review.annotated.png", sent.blocks.userSummaryText())
         assertEquals(
             ChatAttachmentReference("marked", "review.annotated.png", "image/png"),
             block.displayAttachment,
@@ -381,13 +386,15 @@ class StructuredUserMessageTest {
     }
 
     @Test
-    fun redactionWithoutACopyLeavesOnlyTheFilenameInPendingAndSentMessages() {
+    fun redactionWithoutACopyLeavesOnlyTheFilenameEvenWithAStagedOriginal() {
         val marks =
             """{"marks":[{"id":"cover","shape":"redact","rect":{"x":0.1,"y":0.2,"width":0.6,"height":0.3}}]}"""
-        val file = filePart("original", "plan.jpg", "image/jpeg", ""","annotations":$marks""")
+        val file =
+            """{"type":"file","fileId":"original","filenameSnapshot":"plan.jpg","contentType":"image/jpeg","annotations":$marks}"""
         val document = """{"version":1,"parts":[$file]}"""
-        val pending = pendingText("Review", "input", "sort", Json.decodeFromString(document))
-        val projected = optimisticMessage(pending.preview(sending = true))
+        val original = ChatAttachmentReference("original", "plan.jpg", "image/jpeg")
+        val projected =
+            projectUserMessageBlocks(Json.parseToJsonElement(document), listOf(original))
         val input = event(document)
         val history =
             projectHistory(
@@ -397,8 +404,8 @@ class StructuredUserMessageTest {
                     HistoryCursor(input.id, input.seqId),
                 ),
             )
-        for (row in listOf(projected, history.messages.single())) {
-            val block = row.blocks.single()
+        for (blocks in listOf(projected, history.messages.single().blocks)) {
+            val block = blocks.single()
             assertEquals("plan.jpg", block.title)
             assertNull(block.displayAttachment)
             assertTrue(block.unresolvedFile)
