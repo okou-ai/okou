@@ -1,6 +1,7 @@
 package ai.okou.android.capture
 
 import ai.okou.android.*
+import ai.okou.android.R
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
@@ -130,10 +131,20 @@ class CaptureScenario {
                             device.findObjects(app.pkgSelector()).mapNotNull { it.text }.take(24)
                         "Skill reads ${skillReads.get()}, workflow ${model.workflowCatalog?.state?.value?.snapshot?.workflows?.size}, active ${model.currentSkillWorkspace(target)}, labels $texts"
                     }
-                    checkNotNull(device.waitObject(label("Workflow"))) {
-                        "No workflow choice"
-                    }
+                    val workflow =
+                        checkNotNull(device.waitObject(label("Workflow(?!s)"))) {
+                            "No workflow choice"
+                        }
                     snap("choices")
+                    if (scale > 1f) {
+                        val row = checkNotNull(device.waitObject(choice)).visibleBounds
+                        val x = row.centerX()
+                        check(
+                            device.swipe(x, row.bottom - 6, x, workflow.visibleBounds.top + 6, 16),
+                        )
+                        checkNotNull(device.waitObject(label("Personal skill")))
+                        snap("scrolled")
+                    }
                     checkNotNull(device.waitObject(choice)).click()
                     check(
                         device.waitCondition {
