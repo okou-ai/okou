@@ -2266,6 +2266,7 @@ enum class CreateSkillImportSessionRequestProvider {
 @Serializable
 data class CreateSkillImportSessionRequest(
     val `provider`: CreateSkillImportSessionRequestProvider,
+    val `onboardingImportKey`: String? = null,
 )
 
 @Serializable
