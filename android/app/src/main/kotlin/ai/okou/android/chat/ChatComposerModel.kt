@@ -71,11 +71,17 @@ internal constructor(
             ?: service?.voiceService
     private val owner = store.attach(identity, connection)
 
+    internal val templates =
+        service?.templateService?.let {
+            ComposerTemplateCatalog(it, viewModelScope, connection::current, onFailure)
+        }
+
     private var resumedTarget: ComposerTarget? = null
 
     internal fun draftChanged(id: String) = owner.draftChanged(connection, id)
 
     internal fun draftChanged(changes: ChatChanges) {
+        if (changes.resync || changes.templates) templates?.refreshWorkspace()
         val resyncId =
             if (changes.resync) owner.resyncDraft(connection, replyFork ?: resumedTarget) else null
         for (id in changes.draftTargets) {

@@ -1,0 +1,151 @@
+package ai.okou.android
+
+import ai.okou.android.chat.ComposerTarget
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextRange
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w400dp-h800dp",
+    application = ComposerRootApplication::class,
+)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
+    private val sheet = hasTestTag("connector-sheet")
+    private val custom =
+        """{"type":"template","titleSnapshot":"周报","template":{
+        "type":"custom","selection":{"userTemplateId":"${ComposerTemplateFixture.CustomId}"}}}"""
+
+    private fun start(parts: String? = null): ComposerApiFixture {
+        val app = compose.activity.application as ComposerRootApplication
+        app.sendGate.countDown()
+        ComposerTemplateFixture.install(app.fixture)
+        if (parts != null) {
+            app.fixture.drafts["/api/chat-threads/$CHAT_PERSONAL/draft"] =
+                Json.parseToJsonElement(
+                        """{"draftUserMessage":{"version":1,"parts":[$parts]},"draftAttachments":null}""",
+                    )
+                    .jsonObject
+        }
+        openPersonalChat()
+        return app.fixture
+    }
+
+    private fun templates() {
+        tag("chat-options-button").performClick()
+        waitExists(hasText("Templates") and isEnabled())
+        text("Templates").performScrollTo().performClick()
+        waitExists(hasText("周报") and isEnabled())
+    }
+
+    private fun send(fixture: ComposerApiFixture, expected: String) {
+        assertTrue(fixture.inputs.isEmpty())
+        sendButton().assertIsEnabled().performClick()
+        awaitConversation { fixture.inputs.isNotEmpty() }
+        assertEquals(
+            Json.parseToJsonElement("""{"version":1,"parts":[$expected]}"""),
+            fixture.inputs.values.single().getValue("userMessage"),
+        )
+    }
+
+    @Test
+    fun cancelPreservesTheBodySelectionThenConfiguredDeckReplacesOnlyThatSelection() {
+        val fixture = start()
+        waitExists(hasTestTag("message_input") and isEnabled())
+        input()
+            .performClick()
+            .performTextInput("Use this!")
+            .performTextInputSelection(TextRange(4, 8))
+        templates()
+        waitExists(hasText("Weekly Review"))
+        text("Weekly Review").performClick()
+        text("PPTX").performScrollTo().performClick()
+        dismissSheet()
+        waitGone(sheet)
+        input().assertIsFocused().assertTextContains("Use this!")
+        assertEquals(
+            TextRange(4, 8),
+            input().fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
+        assertTrue(fixture.inputs.isEmpty())
+
+        templates()
+        waitExists(hasText("Weekly Review"))
+        text("Weekly Review").performClick()
+        text("HTML").assertIsSelected()
+        text("PPTX").performScrollTo().performClick()
+        text("Warm Sand").performScrollTo().performClick()
+        text("Insert template").performClick()
+        waitGone(sheet)
+        input().assertIsFocused()
+        assertEquals(
+            "Use Weekly Review!",
+            input().fetchSemanticsNode().config[SemanticsProperties.InputText].text,
+        )
+        assertTrue(input().textLayoutResult().layoutInput.text.text.contains("Template"))
+        send(
+            fixture,
+            """
+            {"type":"text","text":"Use "},
+            {"type":"template","titleSnapshot":"Weekly Review","template":{
+              "type":"presentation","selection":{"templateId":"deck:review","outputFormat":"pptx",
+              "colorSystemId":"color-system:warm-sand","previewUrl":"https://example.org/deck"}}},
+            {"type":"text","text":"!"}
+        """,
+        )
+    }
+
+    @Test
+    fun workspaceTemplateAloneSendsOnlyTheBoundIdAndTitle() {
+        val fixture = start()
+        waitExists(hasTestTag("message_input") and isEnabled())
+        templates()
+        text("周报").performClick()
+        waitGone(sheet)
+        send(fixture, custom)
+    }
+
+    @Test
+    fun pickerEditsTheFocusedGapAndQuoteNoteWithoutChangingOtherBlocks() {
+        val fixture =
+            start(
+                """
+            {"type":"feedback","quote":"A","note":[{"type":"text","text":"Note"}]},
+            {"type":"text","text":"LR"},
+            {"type":"feedback","quote":"B","note":[{"type":"text","text":"Keep"}]}
+        """,
+            )
+        val target = ComposerTarget(threadId = CHAT_PERSONAL)
+        fun draft() = checkNotNull(editor).uiState.value.draft(target)
+        awaitConversation { draft()?.feedbackBlocks?.size == 2 }
+        val original = checkNotNull(draft())
+        val gap = tag("composer_gap_${original.textGaps[1].id}")
+        val note = tag("composer_quote_note_${original.feedbackBlocks.first().id}")
+        gap.performClick().performTextInputSelection(TextRange(1))
+        templates()
+        text("周报").performClick()
+        waitGone(sheet)
+        gap.assertIsFocused()
+        note.performClick().performTextInputSelection(TextRange(0, 4))
+        templates()
+        text("周报").performClick()
+        waitGone(sheet)
+        note.assertIsFocused()
+        send(
+            fixture,
+            """
+            {"type":"feedback","quote":"A","note":[$custom]},
+            {"type":"text","text":"L"},$custom,{"type":"text","text":"R"},
+            {"type":"feedback","quote":"B","note":[{"type":"text","text":"Keep"}]}
+        """,
+        )
+    }
+}

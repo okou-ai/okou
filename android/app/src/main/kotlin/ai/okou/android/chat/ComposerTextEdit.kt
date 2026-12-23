@@ -39,6 +39,10 @@ internal fun ComposerInlineContent.insertMention(
     target: ComposerMentionTarget,
 ): ComposerTextEdit = insertToken(token.range, target.displayToken(), target)
 
+internal fun ComposerTextEdit.insertTemplate(
+    target: ComposerMentionTarget.Template,
+): ComposerTextEdit = content.insertToken(selection, target.displayToken(), target)
+
 private fun ComposerInlineContent.plainWhitespaceAt(index: Int) =
     text.getOrNull(index)?.takeIf { it.isWhitespace() && !mentions.overlaps(index, index + 1) }
 
@@ -48,7 +52,9 @@ private fun ComposerInlineContent.insertToken(
     target: ComposerMentionTarget? = null,
 ): ComposerTextEdit {
     val next = plainWhitespaceAt(range.max)
-    val replacement = if (next == null) "$token " else token
+    // A template is a standalone part. Keep adjacent prose and template-only messages exact.
+    val replacement =
+        if (next == null && target !is ComposerMentionTarget.Template) "$token " else token
     val edited = replaceRange(range.min, range.max, replacement)
     val content =
         if (target == null) edited

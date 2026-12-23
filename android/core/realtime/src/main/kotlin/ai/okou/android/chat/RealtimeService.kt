@@ -59,6 +59,7 @@ data class ChatChanges(
     val defaultImageModel: Boolean = false,
     override val workflowThreads: Set<String> = emptySet(),
     val skillImport: Boolean = false,
+    val templates: Boolean = false,
 ) : ArtifactCatalogChanges {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -92,6 +93,7 @@ data class ChatChanges(
             defaultImageModel || other.defaultImageModel,
             workflowThreads + other.workflowThreads,
             skillImport || other.skillImport,
+            templates || other.templates,
         )
 }
 
@@ -107,6 +109,7 @@ interface RealtimeService {
 fun chatChanges(topic: String?): ChatChanges? {
     when (topic) {
         "threadListChanged" -> return ChatChanges(list = true)
+        "presentationTemplatesChanged" -> return ChatChanges(templates = true)
         "chatIndicatorsChanged" -> return ChatChanges(indicators = true)
         "chatThreadReadCursorUpdated" -> return ChatChanges(readCursor = true)
         "agentSuggestionsChanged" -> return ChatChanges(forYou = true)

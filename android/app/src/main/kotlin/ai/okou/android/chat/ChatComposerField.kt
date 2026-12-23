@@ -554,8 +554,7 @@ internal fun ChatComposerField(
     val sendFocus = remember(editorKey) { FocusRequester() }
     val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
     var openVisualization by remember(editorKey) { mutableStateOf(false) }
-    var inputBeforeOptions by
-        remember(activeController) { mutableStateOf<ComposerDraftPosition?>(null) }
+    var inputBeforeOptions by remember(activeController) { mutableStateOf<ComposerTextEdit?>(null) }
     val hasDraft = state.hasDraft
     var uploadedAttachmentReturn by rememberUploadedAttachmentReturn(target.key)
     val openUploaded = openUploadedAttachment?.let { open ->
@@ -1472,14 +1471,13 @@ internal fun ChatComposerField(
                         },
                         onOpen = {
                             synchronizeAll()
-                            inputBeforeOptions =
-                                latestActiveInput.draftPosition().takeIf { anyEditorFocused }
+                            inputBeforeOptions = latestActiveController.snapshot()
                             dismissSuggestions()
                         },
                         onRestoreEditor = {
                             val previous = inputBeforeOptions
                             val editor = latestActiveInput
-                            if (previous != null && previous.text == editor.text) {
+                            if (previous != null && previous.content.text == editor.text) {
                                 editor.select(previous.selection)
                             }
                             inputBeforeOptions = null
@@ -1487,6 +1485,21 @@ internal fun ChatComposerField(
                         attachmentPickerActive = attachmentPicker?.active == true,
                         clearDraft = if (!draftEmpty && editingEnabled) ::clearDraft else null,
                         showModelRow = !canOpen && !modelInCapsule,
+                        templateEnabled =
+                            activeEditorReady && !workspacePreparing && state.canInsertTemplate,
+                        selectTemplate = { template ->
+                            editFromPicker { current ->
+                                val before = inputBeforeOptions
+                                if (
+                                    !model.uiState.value.canInsertTemplate(target) ||
+                                        (before != null && before.content != current.content)
+                                )
+                                    return@editFromPicker null
+                                // A same-title replacement must keep the new caret, too.
+                                inputBeforeOptions = null
+                                (before ?: current).insertTemplate(template)
+                            }
+                        },
                         pickAttachment =
                             attachmentPicker?.let { picker ->
                                 { photos ->
@@ -1997,6 +2010,7 @@ internal data class ComposerTargetSlice(
     val editorBlocks: List<ComposerEditorBlock> = emptyList(),
     val visualization: VisualizationSelection? = null,
     val canEditVisualization: Boolean = false,
+    val canInsertTemplate: Boolean = false,
 ) {
     val hasFeedback: Boolean
         get() = feedbackCount > 0
@@ -2027,6 +2041,7 @@ internal fun rememberComposerTargetSlice(
                 editorBlocks = draft?.editorBlocks().orEmpty(),
                 visualization = state.visualization(target),
                 canEditVisualization = state.canEditVisualization(target),
+                canInsertTemplate = state.canInsertTemplate(target),
             )
         }
     }

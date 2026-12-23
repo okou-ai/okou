@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsSheet
@@ -79,6 +80,8 @@ internal fun ChatConnectorOptionsButton(
     visualizationEnabled: Boolean,
     openVisualizationDirectly: Boolean,
     onDirectVisualizationOpened: () -> Unit,
+    templateEnabled: Boolean,
+    selectTemplate: (ComposerMentionTarget.Template) -> Unit,
     defaultModel: DefaultModelSettings? = null,
     modelPicker: ChatModelPickerState? = null,
     conversationSnackbar: SnackbarHostState? = null,
@@ -168,6 +171,8 @@ internal fun ChatConnectorOptionsButton(
     val showModel = showModelRow && (workspacePreparing || modelPicker?.visible == true)
     val modelEnabled = modelPicker?.enabled == true
     val canPickAttachments = pickAttachment != null && hasDraft
+    val templates = composer.templates?.takeIf { target.suggestionId == null }
+    val canBrowseTemplates = templates != null && templateEnabled
     fun openOptions(initial: ComposerOptionsPage) {
         onOpen()
         presentation =
@@ -201,6 +206,7 @@ internal fun ChatConnectorOptionsButton(
         enabled =
             editAvailable &&
                 (canPickAttachments ||
+                    canBrowseTemplates ||
                     clearDraft != null && !workspacePreparing ||
                     showModel && modelEnabled ||
                     visualizationEnabled),
@@ -226,7 +232,33 @@ internal fun ChatConnectorOptionsButton(
     val showingModel = showingModels || page == ComposerOptionsPage.Model && modelPicker != null
     val showingVisualization =
         page == ComposerOptionsPage.Visualization && target.suggestionId == null
-    val showingSubpage = showingModel || showingVisualization
+    val configuring = page == ComposerOptionsPage.TemplateSettings
+    val showingTemplates = page == ComposerOptionsPage.Templates || configuring
+    val showingSubpage = showingModel || showingVisualization || showingTemplates
+    val templateSearch = if (showingTemplates) rememberComposerSuggestionPickerState() else null
+    if (showingTemplates && templates != null && templateEnabled) {
+        LifecycleResumeEffect(templates) {
+            templates.show()
+            onPauseOrDispose { templates.close() }
+        }
+    }
+    val selectedTemplate =
+        if (configuring)
+            templates?.builtins?.items?.firstOrNull {
+                it.configurable && it.id == presentation.presentationId
+            }
+        else null
+
+    fun insertTemplate(item: ComposerTemplate) {
+        if (presentation.page != page || !templateEnabled || templates?.available(item) != true)
+            return
+        val theme = presentation.theme ?: item.themes.firstOrNull()
+        if (theme != null && theme !in item.themes) return
+        selectTemplate(item.reference(presentation.pptx, theme))
+        restoreEntry = null
+        presentation = presentation.copy(page = ComposerOptionsPage.Closed, restoreEditor = true)
+    }
+
     fun close() {
         restoreEntry = null
         restoreTrigger =
@@ -249,10 +281,15 @@ internal fun ChatConnectorOptionsButton(
         when (page) {
             ComposerOptionsPage.ModelList ->
                 presentation = current.copy(page = ComposerOptionsPage.Model)
+            ComposerOptionsPage.TemplateSettings ->
+                presentation =
+                    current.copy(page = ComposerOptionsPage.Templates, pptx = false, theme = null)
+            ComposerOptionsPage.Templates,
             ComposerOptionsPage.Visualization,
             ComposerOptionsPage.Model -> {
                 restoreEntry = page
-                presentation = current.copy(page = ComposerOptionsPage.Options)
+                presentation =
+                    current.copy(page = ComposerOptionsPage.Options, presentationId = null)
             }
             else -> close()
         }
@@ -266,6 +303,7 @@ internal fun ChatConnectorOptionsButton(
     }
     val title =
         when {
+            showingTemplates -> stringResource(R.string.composer_templates)
             showingModels -> stringResource(SettingsR.string.settings_model_list)
             showingModel -> stringResource(R.string.composer_model_settings)
             showingVisualization -> stringResource(R.string.visualization_title)
@@ -275,6 +313,36 @@ internal fun ChatConnectorOptionsButton(
     val pageContent: @Composable ColumnScope.(ComposerOptionsPage) -> Unit = { entryPage ->
         when (entryPage) {
             ComposerOptionsPage.Closed -> Unit
+            ComposerOptionsPage.Templates ->
+                if (templates != null && templateSearch != null) {
+                    ComposerTemplatePicker(
+                        templates,
+                        templateSearch,
+                        presentation.presentationId,
+                    ) { item ->
+                        if (!item.configurable) insertTemplate(item)
+                        else if (
+                            presentation.page == ComposerOptionsPage.Templates &&
+                                templates.available(item)
+                        ) {
+                            keyboard?.hide()
+                            presentation =
+                                presentation.copy(
+                                    page = ComposerOptionsPage.TemplateSettings,
+                                    presentationId = item.id,
+                                    theme = item.themes.firstOrNull(),
+                                )
+                        }
+                    }
+                }
+            ComposerOptionsPage.TemplateSettings ->
+                ComposerTemplateSettings(
+                    selectedTemplate,
+                    templates?.builtins?.loading == true,
+                    presentation,
+                ) {
+                    presentation = it
+                }
             ComposerOptionsPage.Visualization ->
                 VisualizationOptions(visualization, visualizationEnabled) { change ->
                     composer.editVisualization(target, change)
@@ -330,6 +398,23 @@ internal fun ChatConnectorOptionsButton(
                                 close()
                             }
                         },
+                    templates =
+                        if (templates == null) null
+                        else
+                            { ->
+                                ComposerPageRow(
+                                    stringResource(R.string.composer_templates),
+                                    null,
+                                    Modifier,
+                                    enabled = canBrowseTemplates,
+                                    restoreFocus = restoreEntry == ComposerOptionsPage.Templates,
+                                    onFocusRestored = { restoreEntry = null },
+                                    onOpen = {
+                                        presentation =
+                                            presentation.copy(page = ComposerOptionsPage.Templates)
+                                    },
+                                )
+                            },
                     visualization =
                         if (target.suggestionId != null) null
                         else
@@ -392,11 +477,28 @@ internal fun ChatConnectorOptionsButton(
                 ComposerOptionsPage.Closed,
                 ComposerOptionsPage.Options -> 0
                 ComposerOptionsPage.Model,
+                ComposerOptionsPage.Templates,
                 ComposerOptionsPage.Visualization -> 1
+                ComposerOptionsPage.TemplateSettings,
                 ComposerOptionsPage.ModelList -> 2
             }
         },
         title = title,
+        actions =
+            if (configuring)
+                ({
+                    OkouActionButton(
+                        label = stringResource(R.string.composer_template_insert),
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled =
+                            selectedTemplate != null &&
+                                templateEnabled &&
+                                presentation.theme?.let { it in selectedTemplate.themes } != false,
+                        onClick = { selectedTemplate?.let(::insertTemplate) },
+                    )
+                })
+            else null,
+        pinActions = configuring,
         onDismiss = { close() },
         modifier = Modifier.testTag(if (showingModel) "model-picker" else "connector-sheet"),
         pageRetainedScroll = { entryPage ->
@@ -517,6 +619,7 @@ internal fun ComposerAddPage(
     pickFiles: (() -> Unit)?,
     clearDraft: (() -> Unit)?,
     canAttach: Boolean = true,
+    templates: (@Composable () -> Unit)? = null,
     visualization: (@Composable () -> Unit)? = null,
     model: (@Composable () -> Unit)? = null,
 ) {
@@ -545,14 +648,16 @@ internal fun ComposerAddPage(
                     Modifier.testTag("chat-options-files"),
                     enabled = canAttach,
                 )
-            if (model != null || visualization != null)
+            if (templates != null || model != null || visualization != null)
                 ComposerAddDivider(pickPhotos != null || pickFiles != null)
+            templates?.invoke()
             model?.invoke()
             visualization?.invoke()
             if (clearDraft != null) {
                 ComposerAddDivider(
                     pickPhotos != null ||
                         pickFiles != null ||
+                        templates != null ||
                         model != null ||
                         visualization != null,
                 )
@@ -582,7 +687,7 @@ private fun ComposerAddDivider(visible: Boolean) {
 @Composable
 private fun ComposerPageRow(
     title: String,
-    value: String,
+    value: String?,
     modifier: Modifier,
     enabled: Boolean,
     restoreFocus: Boolean,

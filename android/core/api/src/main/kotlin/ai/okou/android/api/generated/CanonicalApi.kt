@@ -47,6 +47,14 @@ interface CanonicalApi {
         @Query("keyword") `queryKeyword`: String,
     ): Response<ChatMessageSearchResponse>
 
+    @GET("/api/builtin-templates")
+    suspend fun `builtinTemplates`(
+        @Header("Authorization") token: String,
+    ): Response<BuiltinTemplates>
+
+    @GET("/api/user-templates")
+    suspend fun `userTemplates`(@Header("Authorization") token: String): Response<UserTemplates>
+
     @GET("/api/chat-drafts/composer")
     suspend fun `workspaceDraft`(@Header("Authorization") token: String): Response<ComposerDraft>
 

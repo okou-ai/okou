@@ -159,7 +159,7 @@ quotes exist, and `Send`), keeping the shared composer card frame.
 - Adding a quote focuses and scrolls its note into view; removing a quote
   merges adjacent text gaps (preserving inline mention offsets) and returns to
   the single editor when the last quote is removed. Quote-only drafts are
-  sendable; `@` mentions, `/` workflows, attachments, and dictation target the
+  sendable. Mentions, workflows, templates, attachments and dictation target the
   active editor.
 
 ## Draft persistence
@@ -303,15 +303,37 @@ a card with `All photos` and `Choose Files`, and, while the draft holds
 anything, `Clear draft` in a card of its own. The app asks for no photo
 permission, so the strip shows no recent photos; `All photos` opens the system
 picker. Workflows are reached by typing `/`.
-[`Visualization`](#visualization) follows as a value row; For You omits it.
+[`Templates`](#templates) and [`Visualization`](#visualization) appear as value
+rows. For You omits both.
 
 `Model` appears here only in a window too narrow and too short for the
-composer's own model mark. Its pages and `Visualization` run inside the same
+composer's own model mark. Its pages, `Templates` and `Visualization` stay in the same
 panel using
 [compact horizontal transitions](../shared/motion.md#adaptive-panel-transitions)
 (Back steps one level; drag/scrim dismisses directly and restores draft,
 captured cursor, and keyboard or `+` focus). Route active conversation
 Snackbars over the open panel without shifting content.
+
+### Templates
+
+In New Message, replies and forks, `Templates` opens a searchable
+grouped list. Load built-in and accessible workspace templates on entry. Show the
+template name, kind and source. Include the owner when available for workspace
+items. Keep the other source usable if one fails. Preserve the query and
+reading position when returning from configuration. Use `Search templates`,
+`No templates available` and `No matching templates` for search and empty states.
+
+For a built-in presentation, use the same single-choice groups as Visualization.
+Choose `HTML` or `PPTX` under `Output format`
+and, where available, a `Color theme`. Start with HTML and the template’s
+own theme. Tap `Insert template` to apply. Other templates insert on tap.
+Back, dismissal or an unavailable selection leaves the message intact.
+
+Insert at the caret or replace the selected range in the original editor.
+Keep the title and settings together even when two titles are identical.
+Typing the same name creates ordinary text. Changing a template leaves
+[Visualization](#visualization) and the rest of the draft intact. A template
+alone enables Send. Choosing one never sends, starts generation or grants access.
 
 ### Visualization
 
@@ -589,6 +611,10 @@ failure).
   result, a delayed result after changing Projects, revoked access, and
   a replacement with the same title. Verify the chosen identity on reopen,
   remote refresh, rejection and retry.
+
+- Select, cancel and replace same-name templates in text and quote notes.
+  Check that settings survive reopening and retry, and that a missing choice
+  or a changed note leaves the remaining draft intact.
 
 - Check chart-only, multiple charts, edit, clear, switching and reopen.
   Verify no shared draft write for choices alone and no choices in body

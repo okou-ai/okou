@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_templates">टेम्प्लेट</string>
+    <string name="composer_template_search">टेम्प्लेट खोजें</string>
+    <string name="composer_template_empty">कोई टेम्प्लेट उपलब्ध नहीं है</string>
+    <string name="composer_template_no_match">कोई मिलता-जुलता टेम्प्लेट नहीं है</string>
+    <string name="composer_template_builtin">बिल्ट-इन</string>
+    <string name="composer_template_workspace">वर्कस्पेस</string>
+    <string name="composer_template_document">दस्तावेज़</string>
+    <string name="composer_template_illustration">चित्रण</string>
+    <string name="composer_template_theme">रंग की थीम</string>
+    <string name="composer_template_insert">टेम्प्लेट डालें</string>
+    <string name="composer_template_builtin_failed">बिल्ट-इन टेम्प्लेट लोड नहीं हो सके</string>
+    <string name="composer_template_workspace_failed">वर्कस्पेस के टेम्प्लेट लोड नहीं हो सके</string>
+    <string name="composer_template_unavailable">टेम्प्लेट उपलब्ध नहीं है</string>
+</resources>

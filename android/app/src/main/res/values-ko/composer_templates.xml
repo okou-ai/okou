@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_templates">템플릿</string>
+    <string name="composer_template_search">템플릿 검색</string>
+    <string name="composer_template_empty">사용 가능한 템플릿이 없습니다</string>
+    <string name="composer_template_no_match">일치하는 템플릿이 없습니다</string>
+    <string name="composer_template_builtin">기본 제공</string>
+    <string name="composer_template_workspace">워크스페이스</string>
+    <string name="composer_template_document">문서</string>
+    <string name="composer_template_illustration">일러스트</string>
+    <string name="composer_template_theme">색상 테마</string>
+    <string name="composer_template_insert">템플릿 삽입</string>
+    <string name="composer_template_builtin_failed">기본 템플릿을 불러올 수 없습니다</string>
+    <string name="composer_template_workspace_failed">워크스페이스 템플릿을 불러올 수 없습니다</string>
+    <string name="composer_template_unavailable">사용할 수 없는 템플릿</string>
+</resources>
