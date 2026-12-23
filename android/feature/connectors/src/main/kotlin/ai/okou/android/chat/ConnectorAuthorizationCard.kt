@@ -169,13 +169,10 @@ internal fun ConnectorAuthorizationCard(
         ) {
             if (entry?.canRetryFollowup == true) {
                 model.retryFollowup(id)
+            } else if (reuseAccount) {
+                model.continueWithAccount(id, entry)
             } else {
-                val open = { model.openAuthorization(id, entry) }
-                if (!reuseAccount) {
-                    authFocus.trackAuthorization(open)
-                } else {
-                    open().let {}
-                }
+                authFocus.trackAuthorization { model.openAuthorization(id, entry) }
             }
         }
     }

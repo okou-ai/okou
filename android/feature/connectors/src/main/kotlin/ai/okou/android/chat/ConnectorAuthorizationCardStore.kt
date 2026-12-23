@@ -357,19 +357,30 @@ internal constructor(
         return Review.Custom(connector, account)
     }
 
-    fun openAuthorization(id: String, reviewed: Entry?): Boolean {
+    // A hidden panel can close between rendering Connect and handling its click.
+    // The same account may now offer Continue, which requires a separate user action.
+    private fun readyEntry(id: String, reviewed: Entry?, reuseAccount: Boolean): Entry? {
         val card = currentCard(id)
-        val entry = card.entry ?: return false
+        val entry = card.entry ?: return null
         if (
-            entry != reviewed || entry.phase != Phase.Ready || entry.followup != FollowupState.Idle
+            card.reuseAccount != reuseAccount ||
+                entry != reviewed ||
+                entry.phase != Phase.Ready ||
+                entry.followup != FollowupState.Idle
         ) {
-            return false
+            return null
         }
+        return entry
+    }
+
+    fun continueWithAccount(id: String, reviewed: Entry?) {
+        val entry = readyEntry(id, reviewed, reuseAccount = true) ?: return
+        if (entry.request.prompt != null) completeFollowup(id, entry)
+    }
+
+    fun openAuthorization(id: String, reviewed: Entry?): Boolean {
+        val entry = readyEntry(id, reviewed, reuseAccount = false) ?: return false
         if (book.publishRecorded(id, entry)) return false
-        if (card.reuseAccount) {
-            if (entry.request.prompt != null) completeFollowup(id, entry)
-            return false
-        }
         panel.value?.let {
             return reopenExistingPanel(id, it)
         }

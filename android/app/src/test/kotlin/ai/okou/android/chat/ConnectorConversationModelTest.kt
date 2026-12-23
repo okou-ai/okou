@@ -449,7 +449,7 @@ class ConnectorConversationModelTest {
             val readyAuth = env.auth.activateReady(authId, authRequest)
             val readyMember = env.policy.activateReady(memberId, memberRequest)
 
-            env.auth.openAuthorization(authId, readyAuth)
+            env.auth.continueWithAccount(authId, readyAuth)
             env.policy.confirmPolicy(memberId, readyMember)
             env.auth.entries.awaitConnectorFollowup(authId, FollowupState.Failed)
             env.policy.entries.awaitConnectorFollowup(memberId, FollowupState.Failed)
@@ -494,7 +494,7 @@ class ConnectorConversationModelTest {
         ) { fixture, env ->
             val auth = env.auth
             val ready = auth.activateReady(id, authorizeRequest("gmail", "Continue"))
-            assertFalse(auth.openAuthorization(id, ready))
+            auth.continueWithAccount(id, ready)
             auth.entries.awaitConnectorFollowup(id, FollowupState.Failed)
 
             if (replacement == null) {
@@ -680,7 +680,7 @@ class ConnectorConversationReceiptTest {
         ) { _, env ->
             val model = env.auth
             val ready = model.activateReady(id, authorizeRequest("gmail", "Continue"))
-            model.openAuthorization(id, ready)
+            model.continueWithAccount(id, ready)
             sending.await()
             history.record(promptInput(id, "Continue"))
             runCurrent()
@@ -991,7 +991,7 @@ class ConnectorConversationAuthorizationTest {
             assertTrue(env.auth.currentCard(id).reuseAccount)
             assertTrue(env.overlay.tryAcquire(ConversationAuthorizationOwner.MailDraft, "gmail"))
             assertFalse(env.auth.currentCard(id).canOpenAuthorization)
-            assertFalse(env.auth.openAuthorization(id, ready))
+            env.auth.continueWithAccount(id, ready)
             env.auth.entries.awaitConnectorFollowup(id, FollowupState.Sent)
             assertEquals(listOf(id), sent.map { it.clientEventId })
             assertTrue(env.overlay.isOwnedBy(ConversationAuthorizationOwner.MailDraft))

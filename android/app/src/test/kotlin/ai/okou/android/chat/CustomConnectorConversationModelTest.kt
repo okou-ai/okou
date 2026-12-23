@@ -460,7 +460,8 @@ class CustomConnectorConversationModelTest {
 
             // Already-connected integration-managed connector continues directly without sheet.
             val reuseId = "feishu-reuse"
-            openReady(reuseId, connectRequest("Already connected"))
+            model.activate(reuseId, connectRequest("Already connected"))
+            model.continueWithAccount(reuseId, awaitPhase(reuseId, Phase.Ready))
             awaitFollowup(reuseId, FollowupState.Sent)
             assertNull(model.authorizing.value)
             assertEquals(0, api.connectionsReadCount.get())

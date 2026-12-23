@@ -661,11 +661,21 @@ class ConversationActionCardsTest {
             fixture.authorizeGmail()
             fixture.addAccount("gmail", other, "Work")
             fixture.selectDefaultAccount(other)
-            model.onChatChanges(ChatChanges(connectorSlugs = setOf("gmail")))
-            val refreshed = model.entries.awaitConnectorPhase(id, ConnectorCardPhase.Ready)
-            assertEquals(other, refreshed.account?.id)
+            val gate = CountDownLatch(1)
+            fixture.oauthCompletionReplyGate = gate
+            val pending =
+                try {
+                    connector.checkAuthorization()
+                    connector.uiState.first { it.action?.busy == true }
+                    model.hideAuthorizationForNavigation()
+                    model.onChatChanges(ChatChanges(connectorSlugs = setOf("gmail")))
+                    model.observe(id, request).first { it.entry?.account?.id == other }
+                } finally {
+                    gate.countDown()
+                }
+            assertTrue(pending.canOpenAuthorization)
+            assertFalse(pending.reuseAccount)
 
-            connector.checkAuthorization()
             model.authorizing.first { it == null }
             val current =
                 model.entries.awaitConnectorEntry(id) { it.phase != ConnectorCardPhase.Reading }
@@ -674,7 +684,12 @@ class ConversationActionCardsTest {
             assertNull(overlay.owner.value)
             assertEquals(other, current.account?.id)
             assertTrue(model.currentCard(id).reuseAccount)
-            repeat(2) { model.openAuthorization(id, current) }
+            assertEquals(current, pending.entry)
+            assertFalse(model.openAuthorization(id, pending.entry))
+            runCurrent()
+            assertTrue(composer.writes.isEmpty())
+
+            repeat(2) { model.continueWithAccount(id, current) }
             model.entries.awaitConnectorFollowup(id, FollowupState.Sent)
             assertEquals(id, composer.writes.single().clientEventId)
         }

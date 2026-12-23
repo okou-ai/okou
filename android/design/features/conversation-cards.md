@@ -235,8 +235,10 @@ the directory loads to keep card layout stable.
   authorization again before offering `Continue` or showing `Connected`.
   A late verification cannot reactivate an unavailable card. If the card
   observes a different default while verification is pending, show the new
-  account and wait for the user to continue or authorize it. Explicit
-  reconnects stay bound to the requested account.
+  account and wait for the user to continue or authorize it. A tap on
+  `Connect` can only open the panel, even if `Continue` becomes available
+  before the tap is handled. Explicit reconnects stay bound to the requested
+  account.
   Unhealthy accounts open the connector authorization panel (supporting OAuth,
   automatic, manual with protected secret entry and in-memory cleanup on
   dismissal, and no-sign-in modes). Integration-managed connectors whose
