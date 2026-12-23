@@ -67,7 +67,7 @@ private fun conversationParseHooks(
     messageKey: String? = null,
     optionsText: OptionsText? = null,
     optionsPreviewHooks: MarkdownParseHooks? = null,
-    gmailAttachment: GmailAttachmentRequest? = null,
+    gmailAction: ConversationActionBlock.External? = null,
 ): MarkdownParseHooks {
     if (actionContext == null && optionsText == null) return BaseConversationParseHooks
     val threadId = optionsText?.threadId ?: actionContext?.takeIf { it.chatFormsEnabled }?.threadId
@@ -88,8 +88,8 @@ private fun conversationParseHooks(
     return MarkdownParseHooks(
         parseArtifact = BaseConversationParseHooks.parseArtifact,
         classifyAction = { destination, inTable ->
-            if (!inTable && gmailAttachment != null && destination == gmailAttachment.sourceUrl) {
-                ConversationActionBlock.GmailAttachment(destination, gmailAttachment)
+            if (!inTable && gmailAction != null && destination == gmailAction.originalUrl) {
+                gmailAction
             } else
                 classifyConversationActionUrl(destination, actionContext)?.takeIf {
                     !inTable || it is ConversationActionBlock.Unavailable
@@ -146,6 +146,47 @@ internal fun markdownLinkFocusReply(focusKey: String?): String? =
         ?.takeIf { '/' in it }
         ?.substringBefore('/')
 
+// The transcript also uses the assistant role for run.completed messages.
+internal fun ConversationActionContext.forReply(
+    message: HistoryMessage,
+): ConversationActionContext =
+    if (
+        gmailActionsEnabled &&
+            (message.role != HistoryRole.Assistant ||
+                message.status != null ||
+                message.sourceSeqId == null)
+    )
+        copy(gmailActionsEnabled = false)
+    else this
+
+// Eligibility is per assistant event, even if Markdown splits it into several blocks.
+private fun gmailAction(
+    blocks: List<HistoryBlock>,
+    threadId: String,
+    messageId: String,
+): ConversationActionBlock.External? {
+    val source =
+        blocks
+            .singleOrNull {
+                it.kind == HistoryBlockKind.Text &&
+                    ("#gmail-trigger?" in it.text || "#gmail-attachment?" in it.text)
+            }
+            ?.text ?: return null
+    if ("#gmail-trigger?" in source) {
+        if (
+            "#gmail-attachment?" in source ||
+                source.indexOf("#gmail-trigger?") != source.lastIndexOf("#gmail-trigger?")
+        )
+            return null
+        return GmailTriggerRequest.parse(threadId, messageId, source)?.let {
+            ConversationActionBlock.GmailTrigger(it)
+        }
+    }
+    return GmailAttachmentRequest.parse(threadId, messageId, source)?.let {
+        ConversationActionBlock.GmailAttachment(it.sourceUrl, it)
+    }
+}
+
 // Keep the body, trailing cards and preview candidates on the same displayed revision.
 internal class ReplyMarkdown(
     val blocks: List<HistoryBlock>,
@@ -162,18 +203,14 @@ internal class ReplyMarkdown(
     readOnlyOptions: OptionsText? = null,
     readOnlyHtmlPreview: Boolean = false,
 ) {
-    private val gmailAttachment =
+    private val gmailAction =
         if (
-            actionContext?.gmailAttachmentsEnabled == true &&
+            actionContext?.gmailActionsEnabled == true &&
                 messageId != null &&
                 !requireUrlTerminator &&
                 readOnlyOptions == null
         ) {
-            blocks
-                .singleOrNull {
-                    it.kind == HistoryBlockKind.Text && "#gmail-attachment?" in it.text
-                }
-                ?.let { GmailAttachmentRequest.parse(actionContext.threadId, messageId, it.text) }
+            gmailAction(blocks, actionContext.threadId, messageId)
         } else null
     val parsed = blocks.mapIndexed { index, block ->
         if (block.kind != HistoryBlockKind.Text) emptyList()
@@ -193,7 +230,7 @@ internal class ReplyMarkdown(
                         else messageId?.let { "$it/$index" },
                         readOnlyOptions,
                         optionsPreviewHooks = SharePreviewHooks,
-                        gmailAttachment = gmailAttachment,
+                        gmailAction = gmailAction?.takeIf { it.originalUrl in block.text },
                     ),
                 readOnlyImageLabel = readOnlyImageLabel,
                 timeFormat = timeFormat,

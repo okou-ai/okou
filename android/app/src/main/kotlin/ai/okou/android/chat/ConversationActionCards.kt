@@ -41,7 +41,7 @@ internal sealed interface ConversationCardOverlay {
     data object MailAuthorization : ConversationCardOverlay
 
     // The inline card reserves the shared connector without presenting a review sheet.
-    data object GmailAttachmentAuthorization : ConversationCardOverlay
+    data object GmailAuthorization : ConversationCardOverlay
 
     sealed class Review : ConversationCardOverlay
 
@@ -104,8 +104,7 @@ internal class ConversationCardOverlaySlot : ConnectorCardOverlays {
                     ConversationCardOverlay.ConnectorAuthorization
                 ConversationAuthorizationOwner.MailDraft ->
                     ConversationCardOverlay.MailAuthorization
-                ConversationAuthorizationOwner.GmailAttachment ->
-                    ConversationCardOverlay.GmailAttachmentAuthorization
+                ConversationAuthorizationOwner.Gmail -> ConversationCardOverlay.GmailAuthorization
             }
 
     override fun showAuthorization(owner: ConversationAuthorizationOwner) = show(owner.overlay)
@@ -179,7 +178,7 @@ internal data class ConversationActionCardStores(
     val browserAuthorizations: BrowserAuthorizationModel? = null,
     val codexResets: CodexResetModel? = null,
     val conversationHandoffs: ConversationHandoffModel? = null,
-    val gmailAttachments: ConversationGmailAttachments? = null,
+    val gmailActions: ConversationGmailActions? = null,
     val mailDrafts: MailDraftModel? = null,
     val mailReconnectAuthorization: ConnectorModel? = null,
     val browserSessions: BrowserSessionModel? = null,
@@ -220,8 +219,8 @@ private constructor(
     val conversationHandoffs: ConversationHandoffModel?
         get() = stores.conversationHandoffs
 
-    internal val gmailAttachments
-        get() = stores.gmailAttachments
+    internal val gmailActions
+        get() = stores.gmailActions
 
     val mailDrafts: MailDraftModel?
         get() = stores.mailDrafts
@@ -451,7 +450,7 @@ private constructor(
         connectors?.onAuthorizationReturn(attemptId) == true
 
     internal fun dismissOverlays() {
-        gmailAttachments?.model?.clear()
+        gmailActions?.clear()
         connectors?.authorization?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()
         when (val review = overlays.state.value.activeMailReview?.review) {
@@ -480,7 +479,7 @@ private constructor(
         bankingActions?.closeEditor()
         browserUserActions?.clear()
         elicitationActions?.clear()
-        gmailAttachments?.model?.clear()
+        gmailActions?.clear()
         optionsActions?.clear()
     }
 
@@ -562,19 +561,18 @@ private constructor(
                                 history = history,
                             )
                         },
-                    gmailAttachments =
-                        owner.gmailAttachments?.let { service ->
-                            ConversationGmailAttachments(
-                                service,
-                                history,
-                                featureSwitches.snapshot,
-                                overlayAuthorization,
-                                scope,
-                                refreshAfterSend,
-                                { error ->
-                                    if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
-                                },
-                            )
+                    gmailActions =
+                        ConversationGmailActions(
+                            owner.gmailAttachments,
+                            owner.gmailTriggers,
+                            owner,
+                            history,
+                            featureSwitches.snapshot,
+                            overlayAuthorization,
+                            scope,
+                            refreshAfterSend,
+                        ) { error ->
+                            if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
                         },
                     mailDrafts =
                         owner.mailDrafts?.let { service ->

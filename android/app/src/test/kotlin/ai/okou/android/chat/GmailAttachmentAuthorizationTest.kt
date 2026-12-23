@@ -17,12 +17,12 @@ class GmailAttachmentAuthorizationTest {
     @Test
     fun inlineApprovalReservesItsOwnSlotUntilReleased() {
         val slot = ConversationCardOverlaySlot()
-        val attachment = ConversationAuthorizationOwner.GmailAttachment
+        val attachment = ConversationAuthorizationOwner.Gmail
         val draft = ConversationAuthorizationOwner.MailDraft
         val connector = ConversationAuthorizationOwner.ConnectorCard
 
         assertTrue(slot.showAuthorization(attachment))
-        assertEquals(ConversationCardOverlay.GmailAttachmentAuthorization, slot.active)
+        assertEquals(ConversationCardOverlay.GmailAuthorization, slot.active)
         slot.closeAuthorization(draft)
         assertFalse(slot.showAuthorization(connector))
         slot.closeAuthorization(connector)
@@ -56,7 +56,7 @@ class GmailAttachmentAuthorizationTest {
             withConnectorModelEnv(fixture.service) { env ->
                 val model = env.overlay.connector
                 val attempt = async {
-                    env.overlay.authorizeGmail(GmailAccess.Connect("gmail@example.com", null))
+                    env.overlay.authorizeGmail(null)
                 }
                 val pending =
                     model.uiState.first {
@@ -90,8 +90,7 @@ class GmailAttachmentAuthorizationTest {
             if (refuse) fixture.googleNativeCallbackErrorMessage = "Access denied"
             withConnectorModelEnv(fixture.service) { env ->
                 val model = env.overlay.connector
-                val access = GmailAccess.Connect("gmail@example.com", null)
-                val attempt = async { env.overlay.authorizeGmail(access) }
+                val attempt = async { env.overlay.authorizeGmail(null) }
                 val pending =
                     model.uiState.first {
                         val action = it.action
@@ -102,7 +101,7 @@ class GmailAttachmentAuthorizationTest {
                 val step = pending.action?.authorization as ConnectorAuthorization.GoogleNative
                 assertTrue(model.beginGoogleNativeAuthorization(step.attemptId))
                 assertFalse(model.beginGoogleNativeAuthorization(step.attemptId))
-                assertNull(env.overlay.authorizeGmail(access))
+                assertNull(env.overlay.authorizeGmail(null))
                 assertNull(env.auth.authorizing.value)
                 if (cancel) {
                     model.cancelGoogleNativeAuthorization(step.attemptId)

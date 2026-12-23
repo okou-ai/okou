@@ -25,4 +25,13 @@
     <string name="gmail_run_attachment_scope">僅限本次執行</string>
     <string name="gmail_run_attachment_unavailable">無法取得附件。請核對 Gmail 帳戶、寄件者與檔名，附件總大小不得超過 25 MB。</string>
     <string name="gmail_run_attachment_from">寄件人：%1$s</string>
+    <string name="gmail_trigger_title">Gmail 觸發條件</string>
+    <string name="gmail_trigger_create">建立觸發條件</string>
+    <string name="gmail_trigger_authorize">授權並建立</string>
+    <string name="gmail_trigger_created">已建立 Gmail 觸發條件</string>
+    <string name="gmail_trigger_followup">已建立 Gmail 觸發條件，請確認已啟用並繼續。</string>
+    <string name="gmail_trigger_mailbox">你想讓我留意哪個信箱？</string>
+    <string name="gmail_trigger_connect">我還看不到這個信箱裡的郵件。授權後，我就能幫你留意符合條件的郵件了。信箱會與 Okou 保持連線。</string>
+    <string name="gmail_trigger_reconnect">請重新授權這個 Gmail 信箱，我才能繼續留意符合條件的郵件。</string>
+    <string name="gmail_trigger_unconfirmed">暫時無法確認是否已建立觸發條件。請先檢查狀態再重試。</string>
 </resources>

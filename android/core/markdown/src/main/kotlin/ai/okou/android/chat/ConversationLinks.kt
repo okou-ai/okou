@@ -113,7 +113,8 @@ fun conversationLink(
         trusted &&
             threadId != null &&
             !isRemoteDeviceApprovalUrl(url) &&
-            !isGmailAttachmentFragment(url)
+            !isGmailAttachmentFragment(url) &&
+            url.encodedFragment?.startsWith("gmail-trigger?") != true
     ) {
         val fragment = url.fragment.orEmpty()
         val isRun = fragment.startsWith("run-")

@@ -69,10 +69,10 @@ internal fun GmailAttachmentCard(modifier: Modifier = Modifier) {
 
 @Composable
 internal fun GmailRunAttachmentCard(card: GmailAttachmentRequest, modifier: Modifier) {
-    val cards = LocalConversationActionCards.current?.gmailAttachments ?: return
+    val cards = LocalConversationActionCards.current?.gmailActions ?: return
     val switches by cards.switches.collectAsStateWithLifecycle()
-    if (switches[GmailAttachmentSwitch] != true) return
-    val model = cards.model
+    if (switches[GmailActionSwitch] != true) return
+    val model = cards.attachments ?: return
     val states by model.states.collectAsStateWithLifecycle()
     val state = states[card]
     key(card, model, state == null) {

@@ -25,4 +25,13 @@
     <string name="gmail_run_attachment_scope">Nur für diesen Durchlauf</string>
     <string name="gmail_run_attachment_unavailable">Abruf fehlgeschlagen. Prüfe Gmail-Konto, Absender, Dateinamen und Größe (insgesamt max. 25 MB).</string>
     <string name="gmail_run_attachment_from">Von: %1$s</string>
+    <string name="gmail_trigger_title">Gmail-Auslöser</string>
+    <string name="gmail_trigger_create">Auslöser erstellen</string>
+    <string name="gmail_trigger_authorize">Verbinden und erstellen</string>
+    <string name="gmail_trigger_created">Gmail-Auslöser erstellt</string>
+    <string name="gmail_trigger_followup">Der Gmail-Auslöser wurde erstellt. Prüfe, ob er aktiv ist, und fahre fort.</string>
+    <string name="gmail_trigger_mailbox">Welches Postfach soll ich im Blick behalten?</string>
+    <string name="gmail_trigger_connect">Damit ich passende Nachrichten erkennen kann, brauche ich Zugriff auf Gmail. Dieses Konto bleibt mit Okou verbunden.</string>
+    <string name="gmail_trigger_reconnect">Verbinde dieses Gmail-Konto erneut, damit ich passende Nachrichten erkennen kann.</string>
+    <string name="gmail_trigger_unconfirmed">Es ist unklar, ob der Auslöser erstellt wurde. Prüfe vor einem neuen Versuch den Status.</string>
 </resources>

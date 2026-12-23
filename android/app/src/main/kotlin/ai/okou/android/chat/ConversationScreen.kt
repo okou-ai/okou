@@ -292,16 +292,18 @@ internal fun ConversationRoute(
                     it.runId == summarizeRun
                 }
             val conversationRow by rememberConversationRow(listState, threadId)
-            val gmailAttachmentsEnabled =
-                thread != null &&
+            val gmailActionsEnabled =
+                remoteAccessVerified &&
+                    onFollowup != null &&
+                    thread != null &&
                     !missing &&
                     shareVisit == null &&
                     actionCards
-                        ?.gmailAttachments
+                        ?.gmailActions
                         ?.switches
                         ?.collectAsStateWithLifecycle()
                         ?.value
-                        ?.get(GmailAttachmentSwitch) == true
+                        ?.get(GmailActionSwitch) == true
             val rowActionContext =
                 remember(
                     threadId,
@@ -309,7 +311,7 @@ internal fun ConversationRoute(
                     actionUserId,
                     htmlPreviewEnabled,
                     chatFormsEnabled,
-                    gmailAttachmentsEnabled,
+                    gmailActionsEnabled,
                 ) {
                     ConversationActionContext(
                         threadId = threadId,
@@ -317,7 +319,7 @@ internal fun ConversationRoute(
                         userId = actionUserId,
                         htmlPreviewEnabled = htmlPreviewEnabled,
                         chatFormsEnabled = chatFormsEnabled,
-                        gmailAttachmentsEnabled = gmailAttachmentsEnabled,
+                        gmailActionsEnabled = gmailActionsEnabled,
                     )
                 }
             val completion = presentation?.completion?.takeIf { activity == null }

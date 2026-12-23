@@ -25,4 +25,13 @@
     <string name="gmail_run_attachment_scope">Solo para esta ejecución</string>
     <string name="gmail_run_attachment_unavailable">No se pudieron obtener los archivos. Comprueba la cuenta de Gmail, el remitente, los nombres y el tamaño (25 MB en total).</string>
     <string name="gmail_run_attachment_from">De: %1$s</string>
+    <string name="gmail_trigger_title">Activador de Gmail</string>
+    <string name="gmail_trigger_create">Crear activador</string>
+    <string name="gmail_trigger_authorize">Conectar y crear</string>
+    <string name="gmail_trigger_created">Activador de Gmail creado</string>
+    <string name="gmail_trigger_followup">Se creó el activador de Gmail. Verifica que esté activo y continúa.</string>
+    <string name="gmail_trigger_mailbox">¿Qué bandeja de entrada quieres que revise?</string>
+    <string name="gmail_trigger_connect">Necesito acceso a Gmail para detectar mensajes que coincidan. Esta cuenta seguirá conectada a Okou.</string>
+    <string name="gmail_trigger_reconnect">Vuelve a conectar esta cuenta de Gmail para que pueda detectar los mensajes que coincidan.</string>
+    <string name="gmail_trigger_unconfirmed">No se pudo confirmar si se creó el activador. Comprueba el estado antes de volver a intentarlo.</string>
 </resources>

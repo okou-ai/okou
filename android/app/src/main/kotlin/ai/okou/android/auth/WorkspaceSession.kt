@@ -146,6 +146,9 @@ interface WorkspaceSession :
     val gmailAttachments: ai.okou.android.chat.GmailAttachmentService?
         get() = null
 
+    val gmailTriggers: ai.okou.android.chat.GmailTriggerService?
+        get() = null
+
     val mailDrafts: ai.okou.android.chat.MailDraftService?
         get() = null
 
@@ -330,6 +333,7 @@ private constructor(
     override val memberConfirmations =
         ai.okou.android.chat.MemberConfirmationService(connectors.memberConfirmations)
     override val gmailAttachments = ai.okou.android.chat.GmailAttachmentService(transport)
+    override val gmailTriggers = ai.okou.android.chat.GmailTriggerService(transport)
     override val mailDrafts: ai.okou.android.chat.MailDraftService =
         ai.okou.android.chat.CanonicalMailDraftService(transport)
     override val remoteDevices: RemoteDeviceActionService =

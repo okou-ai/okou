@@ -661,7 +661,7 @@ private fun MessageBody(
                 links != null,
                 code != null,
                 message.streaming,
-                actionContext,
+                actionContext?.forReply(message),
                 beforeParsedLayout,
                 readOnlyOptions = optionsText,
             )

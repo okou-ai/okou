@@ -19,7 +19,7 @@ interface ConnectorCardOverlays {
 enum class ConversationAuthorizationOwner {
     ConnectorCard,
     MailDraft,
-    GmailAttachment,
+    Gmail,
 }
 
 /**
