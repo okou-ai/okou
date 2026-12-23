@@ -103,7 +103,10 @@ export const completeOnboarding$ = command(
       [200],
     );
     signal.throwIfAborted();
-    if (get(pathname$) === ROUTES.onboardingReady) {
+    if (
+      get(pathname$) === ROUTES.onboardingReady &&
+      get(sourcesFirstDraft$).flow !== "developer"
+    ) {
       set(captureSourceOnboardingCompleted$);
     }
     // Completion provisions organization state these routes read. Snapshots

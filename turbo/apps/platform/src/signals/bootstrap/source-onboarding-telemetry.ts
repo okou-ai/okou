@@ -7,6 +7,7 @@
 import { command, state } from "ccstate";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { OnboardingIndustry } from "@okouai/core/onboarding-industry";
+import type { OnboardingSubscriptionStatus } from "../onboarding/onboarding-subscription-connect.ts";
 import { captureOnboardingEvent } from "../../lib/posthog.ts";
 import {
   sourcesFirstDraft$,
@@ -179,7 +180,11 @@ export const captureSourceOnboardingStartClicked$ = command(
 
 // A click on a download or copy control cannot establish registration.
 export const captureDeveloperSetup$ = command(
-  ({ get, set }, subscription: string, registered: boolean | "unknown") => {
+  (
+    { get, set },
+    subscription: OnboardingSubscriptionStatus,
+    registered: boolean | "unknown",
+  ) => {
     set(captureStepEvent$, "ready", "DeveloperSetup", {
       provider: get(sourcesFirstDraft$).provider ?? "none",
       subscription_status: subscription,

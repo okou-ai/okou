@@ -248,6 +248,7 @@ test("returning developers go straight to Home", async () => {
   await setupPage({ context, path });
   await screen.findByRole("textbox", { name: "Message" });
   expect(location.pathname + location.search).toBe("/");
+  expect(screen.queryByText("Connect device")).not.toBeInTheDocument();
   expect(events).not.toContainEqual(
     expect.objectContaining({ name: "Onboarding: Completed" }),
   );
@@ -365,4 +366,27 @@ test("an older Skills draft resumes at computer setup and opens the mobile compo
   await screen.findByRole("textbox", { name: "Message" });
   click(await findAction("button", "Connect device"));
   await screen.findByRole("dialog", { name: "Add node" });
+});
+
+test("linking a computer after skipping setup updates the empty composer", async () => {
+  newcomer();
+  await setupPage({ context, path });
+  click(await screen.findByText("Claude Code"));
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("heading", { name: "Connect your computer" });
+  click(await findAction("button", "Continue"));
+  await findAction("button", "Connect device");
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscription("remoteDevicesChanged"),
+    ).toBeTruthy();
+  });
+  serveComputer();
+  context.mocks.ably.trigger("remoteDevicesChanged");
+  await expect(
+    findAction("button", "Create a local project"),
+  ).resolves.toBeVisible();
+  await expect(
+    findAction("button", "Mention your computer"),
+  ).resolves.toBeVisible();
 });
