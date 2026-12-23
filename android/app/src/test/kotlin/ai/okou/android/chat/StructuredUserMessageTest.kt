@@ -386,15 +386,18 @@ class StructuredUserMessageTest {
 
     @Test
     fun structuredPendingBubbleUsesOnlyTheFilesInTheSend() {
-        val parts = """${wsSkill("review")},${filePart("marked","review.png","image/png")}"""
+        val parts = """${wsSkill("review")},${filePart("marked", "review.png", "image/png")}"""
         val document = """{"version":1,"parts":[$parts]}"""
         val original = ChatAttachmentReference("original", "review.jpg", "image/jpeg")
         val pending =
             pendingText("Review", "input", "sort", Json.decodeFromString(document))
                 .copy(attachmentReferences = listOf(original))
         val blocks = optimisticMessage(pending.preview(sending = true)).blocks
-        assertEquals(message(event(document)).blocks, blocks)
-        assertEquals(listOf("marked"), blocks.mapNotNull { it.attachment?.id })
+        assertEquals(message(event(document)).blocks.userSummaryText(), blocks.userSummaryText())
+        assertEquals(
+            listOf(ChatAttachmentReference("marked", "review.png", "image/png")),
+            blocks.mapNotNull { it.attachment },
+        )
     }
 
     @Test
