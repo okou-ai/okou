@@ -550,13 +550,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - *android-checkout
-      - *android-complete-history
+      # Reproduce the exact merge revision and git rev-list count from the Play comparison.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: d07a7de5ec6cf912904690fff91917023b8568fa
+      - name: Load the same version history
+        run: |
+          git -c protocol.version=2 fetch --no-tags --no-recurse-submodules --unshallow --filter=tree:0 origin "$(git rev-parse HEAD)"
+          test "$(git rev-list --count HEAD)" = 34070
       - *android-java
       - *android-gradle
       - *android-sdk
       - *node-jni
-      - name: Compare repeated Play builds with fixed upstream tasks
+      - name: Identify the byte differences in the two Play outputs
         working-directory: android
         env:
           ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
@@ -565,7 +571,7 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew --no-daemon :app:compilePlayKotlin :app:expandPlayArtProfileWildcards :app:producePlayComposeMapping
-          for run in G1-first Parallel G1-last; do
+          for run in G1-first Parallel G1-last Parallel-last; do
             echo "Comparing Play with $run"
             log="$RUNNER_TEMP/$run"
             time ./gradlew --no-daemon --profile --info --console=plain \
@@ -581,7 +587,7 @@ jobs:
             grep -A2 ':app:minifyPlayWithR8</td>' "${profiles[-1]}"
             awk '/Using / {print} /Pause .*ms$/ {sum+=$NF; n++} END {print "JVM pauses", n, sum, "ms"}' "$log.gc"
             python3 - "$log" <<'PY'
-          import gzip, hashlib, pathlib, shutil, sys, zipfile
+          import gzip, hashlib, os, pathlib, re, shutil, struct, subprocess, sys, zipfile, zlib
           sys.path.insert(0, 'scripts')
           from release_mapping import read_release_mapping
           log = pathlib.Path(sys.argv[1])
@@ -609,14 +615,60 @@ jobs:
                   a, b = sections(first), sections(mapping)
                   changed = sorted(k for k in a.keys() & b.keys() if a[k] != b[k])
                   print('Changed class mappings', len(changed), 'of', len(a), 'added or removed', len(a.keys() ^ b.keys()), 'examples', changed[:3])
-                  for x, y in zip(first.splitlines(), mapping.splitlines()):
-                      if x != y and not x.startswith(b'#'):
-                          print('First changed entry', x[:150], y[:150])
-                          break
+                  lines = first.splitlines()
+                  edits = [(i, x, y) for i, (x, y) in enumerate(zip(lines, mapping.splitlines())) if x != y]
+                  print('Map line counts', len(lines), len(mapping.splitlines()), 'edits', len(edits))
+                  for i, x, y in edits[:7]:
+                      print('Map edit', i, lines[i-1][:175], x[:175], y[:175])
+                  for line in lines:
+                      if line.endswith((b' -> lq5:', b' -> jq5:', b' -> sg8:')):
+                          print('Descriptor', line[:200])
+          def inspect_dex(name, data):
+              assert data[:4] == b'dex\n'
+              assert struct.unpack_from('<I', data, 8)[0] == zlib.adler32(data[12:])
+              assert data[12:32] == hashlib.sha1(data[32:]).digest()
+              marker = rb'(~~R8\{[^\x00}]*"pg-map-id":\s*")' + map_id.encode() + b'"'
+              payload, count = re.subn(marker, lambda m: m[1] + b'0' * len(map_id) + b'"', data[32:])
+              print('DEX body', name, len(data), 'map markers', count, 'excluding header checksums and verified map ID', hashlib.sha256(payload).hexdigest())
+              dexpath = log.parent / (log.name + '-' + pathlib.Path(name).name)
+              dexpath.write_bytes(data)
+              reference = log.parent / ('G1-first-' + pathlib.Path(name).name)
+              if reference == dexpath:
+                  return
+              raw = reference.read_bytes()
+              old_id = re.search(rb'^# pg_map_id: (\S+)', first, re.M)[1]
+              prev = re.sub(marker.replace(map_id.encode(), old_id), lambda m: m[1] + b'0' * len(old_id) + b'"', raw[32:])
+              if payload == prev:
+                  print('Exact same DEX body', name)
+                  return
+              changes = [i + 32 for i, (x,y) in enumerate(zip(prev,payload)) if x != y]
+              print('DEX differences', name, len(changes), changes[:12])
+              if len(changes) <= 32:
+                  print('Changed bytes', [(i, raw[i], data[i]) for i in changes])
+                  size, offset = struct.unpack_from('<II', data, 72)
+                  for i in range(size):
+                      start = struct.unpack_from('<I', data, offset + 12*i + 8)[0]
+                      if start:
+                          n = struct.unpack_from('<I', data, start)[0]
+                          if any(start <= j < start+4+2*n for j in changes):
+                              fmt = '<' + str(n) + 'H'
+                              print('Changed type list', i, start, struct.unpack_from(fmt, raw, start+4), struct.unpack_from(fmt, data, start+4))
+              tool = pathlib.Path(os.environ['ANDROID_HOME']) / 'build-tools/37.0.0/dexdump'
+              for path in (reference, dexpath):
+                  with subprocess.Popen([tool, '-d', path], stdout=subprocess.PIPE) as proc:
+                      recent, hits = [], 0
+                      for line in proc.stdout:
+                          if b'Lsg8;Ljava/lang/Object;Ljava/lang/Object;' in line and hits < 10:
+                              print('Method reference', path.name, b''.join(recent[-5:])[-400:], line[:280])
+                              hits += 1
+                          recent = recent[-4:] + [line[:200]]
+                      assert proc.wait() == 0
           with zipfile.ZipFile(package) as z, log.with_suffix('.hash').open('w') as out:
               print('mapping', hashlib.sha256(mapping).hexdigest(), file=out)
               dex = sorted(n for n in z.namelist() if n.endswith('.dex'))
               res = sorted(n for n in z.namelist() if n in ('resources.arsc', 'base/resources.pb') or n.startswith(('res/', 'base/res/')))
+              for name in dex:
+                  inspect_dex(name, z.read(name))
               for label, names in (('dex', dex), ('resources', res)):
                   assert names
                   digest = hashlib.sha256()
@@ -625,9 +677,10 @@ jobs:
                   print(label, len(names), digest.hexdigest(), file=out)
           PY
             cat "$log.hash"
+            if ! cmp -s "$RUNNER_TEMP/G1-first.hash" "$log.hash"; then
+              diff -u "$RUNNER_TEMP/G1-first.hash" "$log.hash"
+            fi
           done
-          diff -u "$RUNNER_TEMP/G1-first.hash" "$RUNNER_TEMP/G1-last.hash"
-          diff -u "$RUNNER_TEMP/G1-last.hash" "$RUNNER_TEMP/Parallel.hash"
 
   # Refresh only from a clean main runner that never installs the app. Cache
   # maintenance is outside the Android validation gate.
