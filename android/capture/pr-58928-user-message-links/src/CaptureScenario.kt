@@ -265,12 +265,11 @@ class CaptureScenario {
                                 }
                             }
                         }
+                        val selector =
+                            if (tag == "longpress") app.pkgText(needle)
+                            else app.pkgSelector().textContains(needle)
                         val anchor =
-                            checkNotNull(
-                                device.waitObject(app.pkgSelector().textContains(needle)),
-                            ) {
-                                "No $needle in $tag"
-                            }
+                            checkNotNull(device.waitObject(selector)) { "No $needle in $tag" }
                         if (tag == "longpress") {
                             anchor.longClick()
                             checkNotNull(
@@ -340,7 +339,7 @@ class CaptureScenario {
                         rows(
                             "longpress",
                             LayoutDirection.Ltr,
-                            "Quarterly planning",
+                            "Chat Quarterly planning",
                             """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Quarterly planning"}""",
                         )
                     } else if (dark) {
