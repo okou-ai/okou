@@ -447,6 +447,15 @@ export const ensureClerkUiLoaded$ = command(
   },
 );
 
+const publishSession$ = command(
+  ({ get, set }, key: string | null, onSessionChanged$: Command<void, []>) => {
+    if (get(internalAuthenticatedSessionKey$) !== key) {
+      set(internalAuthenticatedSessionKey$, key);
+      set(onSessionChanged$);
+    }
+  },
+);
+
 /**
  * Command to setup Clerk authentication listeners.
  * The runtime starts during bootstrap; this command waits for it and installs
@@ -461,14 +470,7 @@ export const setupClerk$ = command(
     const clerk = await get(clerk$);
     signal.throwIfAborted();
 
-    const publishSession = () => {
-      const key = authenticatedSessionKey(clerk);
-      if (get(internalAuthenticatedSessionKey$) !== key) {
-        set(internalAuthenticatedSessionKey$, key);
-        set(onSessionChanged$);
-      }
-    };
-    publishSession();
+    set(publishSession$, authenticatedSessionKey(clerk), onSessionChanged$);
 
     // Set initial Sentry user context
     if (clerk.user) {
@@ -496,7 +498,7 @@ export const setupClerk$ = command(
           clerk.organization !== undefined &&
           clerk.session !== undefined)
       ) {
-        publishSession();
+        set(publishSession$, authenticatedSessionKey(clerk), onSessionChanged$);
       }
       if (clerk.user === undefined) {
         // Clerk's transitive state while `setActive()` navigates: the identity
