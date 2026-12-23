@@ -1043,69 +1043,92 @@ test("A credential notice updates the single email card after a send in the inde
   expect(mailbox.sends).toStrictEqual([id]);
 });
 
-test("An unknown batch member also blocks the existing single email sidebar after a draft readback", async () => {
-  const id = batchMailId(1);
-  const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
-  context.mocks.api(mailContract.sendDrafts, ({ body, respond }) => {
-    mailbox.sends.push(...body.mailDraftIds);
-    return respond(200, {
-      results: body.mailDraftIds.map((mailDraftId) => {
-        return {
-          mailDraftId,
-          outcome: "sending" as const,
-          mailDraft: {
-            ...mailbox.drafts.get(mailDraftId)!,
-            status: "sending" as const,
-          },
-        };
-      }),
+test.each(["directly", "after viewing mail in another chat"])(
+  "An unknown batch member blocks resending when opened %s",
+  async (route) => {
+    const id = batchMailId(1);
+    const mailbox = installBatchMailApi(context, [
+      [id, batchGmailDraft(1)],
+      [batchMailId(2), batchGmailDraft(2)],
+    ]);
+    context.mocks.api(mailContract.sendDrafts, ({ body, respond }) => {
+      mailbox.sends.push(...body.mailDraftIds);
+      return respond(200, {
+        results: body.mailDraftIds.map((mailDraftId) => {
+          return {
+            mailDraftId,
+            outcome: "sending" as const,
+            mailDraft: {
+              ...mailbox.drafts.get(mailDraftId)!,
+              status: "sending" as const,
+            },
+          };
+        }),
+      });
     });
-  });
-  installCapabilityChat({
-    events: completedConversation(
-      `${singleMailUrl(id)}\n\n${batchMailUrl(context, [id], "Shared uncertainty")}`,
-    ),
-  });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    host: "app.okou.ai",
-    ...batchMailPageFixture(),
-  });
-  await readyChat();
-  const panel = await openBatch();
-  await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
-  click(await findBatchSendButton(panel, "Send 1 email"));
-  const confirmation = await sendConfirmation(1);
-  click(await findMailButton("Send", confirmation));
+    installCapabilityChat({
+      events: completedConversation(
+        `${singleMailUrl(id)}\n\n${batchMailUrl(context, [id], "Shared uncertainty")}`,
+      ),
+    });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      ...batchMailPageFixture(),
+    });
+    await readyChat();
+    const panel = await openBatch();
+    await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
+    click(await findBatchSendButton(panel, "Send 1 email"));
+    const confirmation = await sendConfirmation(1);
+    click(await findMailButton("Send", confirmation));
 
-  await findBatchStatus(panel, id, "Outcome unknown");
-  await closeBatch(panel);
-  click(await findMailButton("Open draft email: Proposal 1"));
+    await findBatchStatus(panel, id, "Outcome unknown");
+    await closeBatch(panel);
+    if (route === "after viewing mail in another chat") {
+      const otherMail = new URLSearchParams({
+        pnl_type: "mail",
+        pnl_threadId: "9678a871-245e-426e-93f8-8c0d21043926",
+        pnl_mailId: batchMailId(2),
+      });
+      window.history.pushState(null, "", RUN_PATH + "?" + otherMail.toString());
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      const other = await screen.findByTestId("mail-draft-sidebar");
+      await within(other).findByText("Message contents 2");
+      click(await findMailButton("Close email details", other));
+    }
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("mail-draft-sidebar"),
+      ).not.toBeInTheDocument();
+    });
+    click(await findMailButton("Open draft email: Proposal 1"));
 
-  const single = await screen.findByTestId("mail-draft-sidebar");
-  await within(single).findByText("Message contents 1");
-  expectMailActionBlocked("Send", single);
-  mailbox.drafts.set(
-    id,
-    batchGmailDraft(1, { body: "Single-view readback still says draft" }),
-  );
-  click(await findMailButton("Refresh status", single));
+    const single = await screen.findByTestId("mail-draft-sidebar");
+    await within(single).findByText("Message contents 1");
+    expectMailActionBlocked("Send", single);
+    mailbox.drafts.set(
+      id,
+      batchGmailDraft(1, { body: "Single-view readback still says draft" }),
+    );
+    click(await findMailButton("Refresh status", single));
 
-  await within(single).findByText("Single-view readback still says draft");
-  expectMailActionBlocked("Send", single);
-  expect(mailbox.sends).toStrictEqual([id]);
-  click(await findMailButton("Close email details", single));
-  await waitFor(() => {
-    expect(single).not.toBeInTheDocument();
-  });
-  const reopened = await openBatch();
+    await within(single).findByText("Single-view readback still says draft");
+    expectMailActionBlocked("Send", single);
+    expect(mailbox.sends).toStrictEqual([id]);
+    click(await findMailButton("Close email details", single));
+    await waitFor(() => {
+      expect(single).not.toBeInTheDocument();
+    });
+    const reopened = await openBatch();
 
-  await findBatchStatus(reopened, id, "Outcome unknown");
-  expectSelectionBlocked(batchRow(reopened, id), "Proposal 1");
-  await expect(findBatchSendButton(reopened, "Send")).resolves.toBeDisabled();
-  expect(mailbox.sends).toStrictEqual([id]);
-});
+    await findBatchStatus(reopened, id, "Outcome unknown");
+    expectSelectionBlocked(batchRow(reopened, id), "Proposal 1");
+    await expect(findBatchSendButton(reopened, "Send")).resolves.toBeDisabled();
+    expect(mailbox.sends).toStrictEqual([id]);
+  },
+);
 
 test("Inline, table, list, and quoted batch links keep their Markdown context and open the same subset panel", async () => {
   const ids = [batchMailId(1), batchMailId(2)];

@@ -7,6 +7,7 @@ import { command, computed, state } from "ccstate";
 import { onRef, resetSignal } from "../utils.ts";
 import {
   createMailDraftCardSignalsRegistry,
+  createMailWriteState,
   type MailDraftSignals,
 } from "./mail-draft.ts";
 import {
@@ -25,16 +26,21 @@ export type MailPanelTarget =
       fromMailBatchId?: string;
     };
 
+const panelWrites$ = computed((get) => {
+  get(authenticatedSessionKey$);
+  return createMailWriteState();
+});
+
 // The panel can open before the transcript exists. Its registry subscribes to
 // credential and connector notices for this panel lifetime only.
 const owner$ = state<string | null>(null);
 const resources$ = computed((get) => {
-  get(authenticatedSessionKey$);
+  const writes = get(panelWrites$);
   const id = get(owner$);
   if (id === null) {
     return null;
   }
-  const drafts = createMailDraftCardSignalsRegistry(id || undefined);
+  const drafts = createMailDraftCardSignalsRegistry(id || undefined, writes);
   return {
     drafts,
     batches: createMailDraftBatchCardSignalsRegistry(id || undefined, drafts),
@@ -44,14 +50,14 @@ const resources$ = computed((get) => {
 // Preserve an in-flight bulk send across Back / Forward. Only the URL opens it.
 const listOwner$ = state<string | null>(null);
 const list$ = computed((get) => {
-  get(authenticatedSessionKey$);
+  const writes = get(panelWrites$);
   const threadId = get(listOwner$);
   return threadId
     ? {
         threadId,
         mail: createThreadMailSignals(
           threadId,
-          createMailDraftCardSignalsRegistry(threadId),
+          createMailDraftCardSignalsRegistry(threadId, writes),
         ),
       }
     : null;
