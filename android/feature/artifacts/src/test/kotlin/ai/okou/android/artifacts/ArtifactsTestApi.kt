@@ -5,6 +5,7 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.chat.ConversationCodeSource
 import ai.okou.android.chat.ConversationCodeTarget
 import android.graphics.Bitmap
@@ -23,23 +24,19 @@ import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 import java.lang.reflect.Field
-import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import okhttp3.mockwebserver.Dispatcher
@@ -69,6 +66,26 @@ internal fun artifactJsonResponse(body: String): MockResponse =
 internal fun singleArtifactCatalogJson(id: String): String =
     """{"artifacts":[{"id":"$id","title":"Artifact $id","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":null}"""
 
+internal class ArtifactCatalogOwners {
+    private val store = ViewModelStore()
+    private val jobs = mutableListOf<Job>()
+
+    fun put(key: String, model: ArtifactCatalogModel, owner: ViewModelStore = store) {
+        owner.put(key, model)
+        jobs += model.viewModelScope.coroutineContext.job
+    }
+
+    fun clear() = store.clear()
+
+    suspend fun close() {
+        try {
+            clear()
+        } finally {
+            cancelAndJoinFixtureJobs(jobs)
+        }
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun withArtifactCatalogModel(
     wallMillis: () -> Long = System::currentTimeMillis,
@@ -79,15 +96,15 @@ internal fun withArtifactCatalogModel(
     authorized: () -> Boolean = { true },
     configureApi: (ArtifactsTestApi) -> Unit = {},
     webOrigin: String = TEST_WEB_ORIGIN,
-    block: suspend TestScope.(ArtifactsTestApi, ArtifactCatalogModel, ViewModelStore) -> Unit,
+    block:
+        suspend TestScope.(ArtifactsTestApi, ArtifactCatalogModel, ArtifactCatalogOwners) -> Unit,
 ) =
     runTest(timeout = 15.seconds) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val owners = ViewModelStore()
-        var scopeJob: Job? = null
         try {
             ArtifactsTestApi(webOrigin).use { api ->
                 configureApi(api)
+                val owners = ArtifactCatalogOwners()
                 val model =
                     ArtifactCatalogModel(
                         service = api.artifacts,
@@ -100,29 +117,18 @@ internal fun withArtifactCatalogModel(
                         sessionFailure = { throw AssertionError("Unexpected session failure", it) },
                     )
                 owners.put("artifactCatalog", model)
-                scopeJob = model.viewModelScope.coroutineContext[Job]
                 try {
                     block(api, model, owners)
                 } finally {
-                    model.setActive(false)
-                    owners.clear()
+                    try {
+                        model.setActive(false)
+                    } finally {
+                        owners.close()
+                    }
                 }
             }
         } finally {
-            try {
-                scopeJob?.let { job ->
-                    withContext(NonCancellable) {
-                        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-                        while (!job.isCompleted && System.nanoTime() < deadline) {
-                            runCurrent()
-                            if (!job.isCompleted) withContext(Dispatchers.Default) { delay(10) }
-                        }
-                        runCurrent()
-                    }
-                }
-            } finally {
-                Dispatchers.resetMain()
-            }
+            Dispatchers.resetMain()
         }
     }
 

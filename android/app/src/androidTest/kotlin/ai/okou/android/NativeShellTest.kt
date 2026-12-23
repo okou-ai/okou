@@ -4,6 +4,7 @@ import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.ReadyWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.feature.updates.R as UpdatesR
@@ -147,7 +148,7 @@ class NativeShellTest {
             }
             launch()
             device.openChatListSettings(app)
-            button(UpdatesR.string.updates_title).click()
+            button(UiR.string.updates_title).click()
             text(UpdatesR.string.updates_check)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             await("Update details are dismissed") {

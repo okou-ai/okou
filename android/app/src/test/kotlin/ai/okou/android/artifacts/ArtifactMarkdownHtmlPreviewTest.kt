@@ -4,6 +4,7 @@ import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.ComposeTestModels
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.InlineImageFixture
 import ai.okou.android.LocalDestinationInteractive
@@ -22,13 +23,12 @@ import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.startChatWebView
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.own
 import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.textLayoutResult
-import ai.okou.android.withViewModelStore
+import ai.okou.android.withViewModels
 import android.content.ClipboardManager
 import android.os.Looper
 import android.util.AndroidRuntimeException
@@ -85,12 +85,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -192,39 +188,33 @@ class ArtifactMarkdownHtmlPreviewTest {
         }
     }
 
-    private fun withCatalogApi(block: (ChatListApiFixture, ViewModelStore) -> Unit) {
+    private fun withCatalogApi(block: (ChatListApiFixture, ComposeTestModels) -> Unit) {
         ChatListApiFixture().use { api ->
-            compose.withViewModelStore { owners -> block(api, owners) }
+            compose.withViewModels("artifact catalog") { owners -> block(api, owners) }
         }
     }
 
     private fun newCatalogModel(
         api: ChatListApiFixture,
-        owners: ViewModelStore,
+        owners: ComposeTestModels,
         key: String = "artifactCatalog",
         unavailableThreads: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet()),
     ): ArtifactCatalogModel =
-        owners.own(
-            key,
+        owners.create(key) {
             ArtifactCatalogModel(api.service.artifacts, unavailableThreads = unavailableThreads) {
                 throw AssertionError("Unexpected session failure", it)
-            },
-        )
+            }
+        }
 
     private fun loadSummaryModel(
         api: ChatListApiFixture,
+        owners: ComposeTestModels,
         fixture: ArtifactApiFixture,
     ): Pair<ArtifactCatalogModel, ArtifactMarkdownContent> {
-        val model = compose.runOnUiThread {
-            ViewModelProvider(
-                compose.activity,
-                viewModelFactory {
-                    initializer {
-                        ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                    }
-                },
-            )[ArtifactCatalogModel::class.java]
-        }
+        val model =
+            owners.create("summary") {
+                ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
+            }
         compose.runOnUiThread {
             model.setActive(true, showCatalog = false)
             model.select(fixture.summary.id)
@@ -286,7 +276,7 @@ class ArtifactMarkdownHtmlPreviewTest {
 
     @Test
     fun findInRemoteMarkdownSkipsImageAndHtmlContentsUntilSourceIsShown() {
-        ChatListApiFixture().use { api ->
+        withCatalogApi { api, owners ->
             val fixture = ArtifactApiFixture(api).apply { install() }
             val images = InlineImageFixture(api).apply { install(earlier = false) }
             val previous = api.commandResponse
@@ -304,7 +294,7 @@ class ArtifactMarkdownHtmlPreviewTest {
                     MockResponse().setBody(source)
                 } else previous(request)
             }
-            val (model, document) = loadSummaryModel(api, fixture)
+            val (model, document) = loadSummaryModel(api, owners, fixture)
             assertTrue(document.hasInlineMedia)
             val enabled = mutableStateOf(true)
             val host = MarkdownHtmlPreviewHost { CompletableDeferred(true) }
@@ -533,7 +523,7 @@ class ArtifactMarkdownHtmlPreviewTest {
 
     @Test
     fun managedImageResolvesInDocumentScopeExternalImageFallsBackAndOverlayRendersPreview() {
-        ChatListApiFixture().use { api ->
+        withCatalogApi { api, owners ->
             val fixture = ArtifactApiFixture(api).apply { install() }
             val images = InlineImageFixture(api).apply { install(earlier = false) }
             val previous = api.commandResponse
@@ -562,7 +552,7 @@ class ArtifactMarkdownHtmlPreviewTest {
                     else -> previous(request)
                 }
             }
-            val (model, summaryDoc) = loadSummaryModel(api, fixture)
+            val (model, summaryDoc) = loadSummaryModel(api, owners, fixture)
             assertFalse(summaryDoc.hasInlineMedia)
             assertTrue(summaryDoc.hasHtmlPreviews)
 
@@ -804,7 +794,7 @@ class ArtifactMarkdownHtmlPreviewTest {
 
     @Test
     fun fallbackHtmlPreviewRestoresFullCodeFocusOnReturn() {
-        ChatListApiFixture().use { api ->
+        withCatalogApi { api, owners ->
             val fixture = ArtifactApiFixture(api).apply { install() }
             val previous = api.commandResponse
             val longExternalHtml = buildString {
@@ -818,7 +808,7 @@ class ArtifactMarkdownHtmlPreviewTest {
                     MockResponse().setBody(longExternalHtml)
                 } else previous(request)
             }
-            val (model, _) = loadSummaryModel(api, fixture)
+            val (model, _) = loadSummaryModel(api, owners, fixture)
             val page = ArtifactPageState()
             val viewCodeLabel = compose.activity.getString(MarkdownR.string.conversation_code_view)
             setPreviewContent(interactive = { true }) {

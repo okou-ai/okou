@@ -2,6 +2,12 @@ packages:
   - apps/*
   - packages/*
 
+# Wait seven days (in minutes) before resolving new external releases.
+# For emergency upgrades, run `pnpm install --config.minimumReleaseAge=0`.
+minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  - "@okouai/*"
+
 # Keep native optional dependencies usable from both the macOS host and the
 # Linux devcontainer when they share the same node_modules directory.
 supportedArchitectures:

@@ -41,9 +41,6 @@
     <string name="composer_first_send_rejected">未能发送，草稿已保留。</string>
     <string name="composer_project_destination">%1$s。发送到 %2$s</string>
     <string name="composer_retry">重试发送同一条消息</string>
-    <string name="updates_later">稍后</string>
-    <string name="updates_allow_install">允许安装更新</string>
-    <string name="updates_permission">请在 Android 设置中允许 Okou 安装应用。授权后回到这里，继续安装已下载的更新。</string>
     <string name="updates_open_settings">前往设置</string>
     <string name="settings_sign_out_title">退出登录？</string>
     <string name="settings_sign_out_body">仅退出这台设备上的当前账号。草稿保留在该账号下。</string>

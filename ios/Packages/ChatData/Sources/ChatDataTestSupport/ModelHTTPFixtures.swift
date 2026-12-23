@@ -12,13 +12,13 @@ public enum ModelHTTPFixtures {
     """
   public static let userModels = """
     {"preference":\(preference),"models":[
-    {"id":"auto","name":"Okou","provider":"built-in"},
-    {"id":"codex-model","name":"Codex Example","provider":"codex","efforts":["low","medium","high","xhigh","max"],"defaultEffort":"medium","tiers":["priority"],"fastMultiplier":3.75},
-    {"id":"claude-model","name":"Claude Example","provider":"claude","efforts":["low","medium","high","extra","max"],"defaultEffort":"high"}]}
+    {"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"},
+    {"id":"codex-model","name":"Codex Example","shortName":"Codex","provider":"codex","efforts":["low","medium","high","xhigh","max"],"defaultEffort":"medium","tiers":["priority"],"fastMultiplier":3.75},
+    {"id":"claude-model","name":"Claude Example","shortName":"Claude","provider":"claude","efforts":["low","medium","high","extra","max"],"defaultEffort":"high"}]}
     """
-  public static let metadata = """
-    {"id":"\(threadID)","selectedModel":"codex-model","modelSettings":{"codex-model":{"effort":"max"}},"serviceTier":null,"cloudBrowserEnabled":false,"computerUseHostId":null}
-    """
+  public static let metadata = ChatHTTPResponse.threadMetadata(
+    id: threadID, selectedModel: "codex-model", modelSettings: ["codex-model": ["effort": "max"]]
+  ).body
   public static let subscriptions = """
     {"subscriptions":[{"id":"\(accountID)","type":"codex-oauth-token","framework":"codex","createdAt":"2030-10-01T00:00:00Z","updatedAt":"2030-10-20T00:00:00Z","isActive":true,"accountEmail":"sample@example.invalid","planType":"pro","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetCredits":2,"subscriptionResetSupported":true,"subscriptionResetCreditsNextExpiresAt":"2030-12-01T00:00:00Z","subscriptionUsage":{"fiveHour":{"usedPercent":20,"remainingPercent":80,"resetAt":"2030-10-20T08:00:00Z","windowSeconds":18000},"weekly":{"usedPercent":70,"remainingPercent":30,"resetAt":"2030-10-25T00:00:00Z","windowSeconds":604800}}}]}
     """

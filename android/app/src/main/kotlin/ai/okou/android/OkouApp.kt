@@ -29,7 +29,6 @@ import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
-import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.workflows.WorkflowModel
 import androidx.compose.foundation.ScrollState
 import androidx.compose.material3.SnackbarHostState
@@ -88,7 +87,7 @@ internal data class OkouAppConfig(
     val workspaceName: String? = null,
     val computerLimit: Int? = null,
     val isWorkspaceAdmin: Boolean = false,
-    val updateToolbarAction: UpdateToolbarAction? = null,
+    val updateToolbarAction: UpdateToolbarContent? = null,
     val incomingShare: IncomingShare? = null,
     val pendingNotification: WorkspaceNotificationTap? = null,
     val pendingAppEntry: WorkspaceAppEntry? = null,

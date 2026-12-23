@@ -41,9 +41,6 @@
     <string name="composer_first_send_rejected">No se pudo enviar. Se ha conservado tu borrador.</string>
     <string name="composer_project_destination">%1$s. Enviar a %2$s</string>
     <string name="composer_retry">Reintentar el mismo mensaje</string>
-    <string name="updates_later">Más tarde</string>
-    <string name="updates_allow_install">Permitir la instalación</string>
-    <string name="updates_permission">Android necesita tu permiso para instalar esta actualización. Permite que Okou instale aplicaciones en Ajustes y vuelve para instalar.</string>
     <string name="updates_open_settings">Abrir Ajustes</string>
     <string name="settings_sign_out_title">¿Cerrar sesión?</string>
     <string name="settings_sign_out_body">Solo se cerrará la sesión de la cuenta actual en este dispositivo. Los borradores se conservan en esta cuenta.</string>

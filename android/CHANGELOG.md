@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.199.0](https://github.com/okou-ai/okou/compare/android-v0.198.1...android-v0.199.0) (2026-12-23)
+
+
+### Features
+
+* **android:** isolate google play updates from the website apk updater ([#58729](https://github.com/okou-ai/okou/issues/58729)) ([1b9e921](https://github.com/okou-ai/okou/commit/1b9e9211efe13dc5575550e034f67050bfc0b843))
+
+
+### CI
+
+* **android:** retry an unreadable emulator archive once in device tests ([#58768](https://github.com/okou-ai/okou/issues/58768)) ([6a6fab4](https://github.com/okou-ai/okou/commit/6a6fab4403f5061ee2a2360a92e1090727075666))
+
+
+### Performance Improvements
+
+* **android:** expand build-test from 3 to 6 shards ([#58778](https://github.com/okou-ai/okou/issues/58778)) ([47eadd7](https://github.com/okou-ai/okou/commit/47eadd76ed63d85799ed0817c54a626611d739ba))
+
 ## [0.198.1](https://github.com/okou-ai/okou/compare/android-v0.198.0...android-v0.198.1) (2026-12-23)
 
 

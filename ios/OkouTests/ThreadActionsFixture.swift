@@ -235,10 +235,7 @@ final class ThreadActionsFixture: Sendable {
     guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
     switch path {
     case "/api/chat-threads/\(Self.thread)/metadata":
-      return ChatHTTPResponse(
-        body:
-          "{\"id\":\"\(Self.thread)\",\"selectedModel\":null,\"modelSettings\":{},\"serviceTier\":null,\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"
-      )
+      return ChatHTTPResponse.threadMetadata(id: Self.thread)
     case "/api/chat-threads/\(Self.thread)/event-snapshot":
       return state.value.withLock { $0.parentStatus == 404 }
         ? missingThread : missingHistorySnapshot()

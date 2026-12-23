@@ -111,6 +111,7 @@ class ResourcePolicyTest(unittest.TestCase):
             self.values(f"{APP}/{locale}/copy.xml", TITLE + COUNT)
         self.values(f"{APP}/values-v31/override.xml", TITLE)
         self.values("app/src/debug/res/values/override.xml", TITLE)
+        self.values("app/src/play/res/values/override.xml", TITLE)
         self.values("app/src/debug/res/values-de-night/override.xml", TITLE)
         self.assertEqual([], audit.violations(self.root))
 

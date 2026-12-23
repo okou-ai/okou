@@ -941,8 +941,8 @@ class ArtifactPresentationAndAvatarTest {
         block: (SlidesEnv) -> Unit,
     ) {
         val runFixture = {
-            compose.withViewModelStore { viewModels ->
-                ChatListApiFixture().use { api ->
+            ChatListApiFixture().use { api ->
+                compose.withViewModelStore { viewModels ->
                     val fixture = ArtifactApiFixture(api).apply { install() }
                     val slides =
                         ArtifactItem(

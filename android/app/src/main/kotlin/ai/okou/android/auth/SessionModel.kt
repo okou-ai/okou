@@ -75,9 +75,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
@@ -310,7 +311,7 @@ class SessionModel(
     private val projectExpansionStore: ProjectExpansionStore,
     private val defaultModelStore: DefaultModelStore,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    updatesRequired: Flow<Boolean> = emptyFlow(),
+    updatesRequired: Flow<Boolean?>,
     private val settingsCache: WorkspaceSettingsCache? = null,
     private val searchRecents: SearchRecentChatsStore? = null,
     private val incomingShares: IncomingShareInbox? = null,
@@ -370,10 +371,13 @@ class SessionModel(
                 // The scoped cache read owns reporting and recovery.
             }
         }
-        viewModelScope.launch { authentication.state.collect { reconcile(it) } }
         viewModelScope.launch {
-            updatesRequired.collect { required ->
-                if (required && !requiredUpdate) enterRequiredUpdate()
+            updatesRequired.filterNotNull().collectLatest { required ->
+                if (required) {
+                    if (!requiredUpdate) enterRequiredUpdate()
+                } else {
+                    authentication.state.collect { reconcile(it) }
+                }
             }
         }
         if (notificationTaps != null) {

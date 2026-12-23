@@ -41,9 +41,6 @@
     <string name="composer_first_send_rejected">Não foi possível enviar. Seu rascunho foi mantido.</string>
     <string name="composer_project_destination">%1$s. Enviar para %2$s</string>
     <string name="composer_retry">Reenviar a mesma mensagem</string>
-    <string name="updates_later">Mais tarde</string>
-    <string name="updates_allow_install">Permitir instalação</string>
-    <string name="updates_permission">O Android precisa da sua permissão para instalar esta atualização. Permita que o Okou instale aplicativos nas Configurações e volte para instalar.</string>
     <string name="updates_open_settings">Abrir Configurações</string>
     <string name="settings_sign_out_title">Sair?</string>
     <string name="settings_sign_out_body">Você sairá apenas da conta atual neste dispositivo. Os rascunhos permanecem nesta conta.</string>

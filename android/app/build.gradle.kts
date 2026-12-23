@@ -157,8 +157,18 @@ android {
             ndk { abiFilters += allAbis }
         }
     }
+    sourceSets["debug"].kotlin.directories.add("src/apk/kotlin")
+    sourceSets["release"].kotlin.directories.add("src/apk/kotlin")
     testBuildType = "debug"
-    sourceSets["test"].kotlin.directories.add("src/sharedTest/kotlin")
+    // The app's Robolectric suite uses the APK-specific TestOkouApplication.
+    sourceSets["test"].kotlin.directories.remove("src/test/kotlin")
+    sourceSets["test"].resources.directories.remove("src/test/resources")
+    for (name in listOf("testDebug", "testRelease")) {
+        sourceSets.maybeCreate(name).apply {
+            kotlin.directories.addAll(listOf("src/test/kotlin", "src/sharedTest/kotlin"))
+            resources.directories.add("src/test/resources")
+        }
+    }
     sourceSets["androidTest"].kotlin.directories.add("src/sharedTest/kotlin")
     captureScenarioDir?.let { value ->
         val directory = file(value).canonicalFile
@@ -201,12 +211,13 @@ tasks.withType<Test>().configureEach {
                 "Set okou.debugUnitTestShardIndex to a zero-based index within okou.debugUnitTestShardCount"
             }
             val shardOverrides =
-                if (shardCount == 3) {
-                    // Spread slow Compose suites that hash to shards 1 and 2 onto shard 0.
+                if (shardCount == 6) {
+                    // Spread slow Compose suites from heavy shards onto lighter shards.
                     mapOf(
-                        "ai.okou.android.ArtifactCatalogAccessRootTest" to 0,
-                        "ai.okou.android.ArtifactMarkdownRootTest" to 0,
-                        "ai.okou.android.AdaptivePanelAndIconBaselineTest" to 0,
+                        "ai.okou.android.ArtifactCatalogRootTest" to 0,
+                        "ai.okou.android.ConversationInlineImageRootTest" to 3,
+                        "ai.okou.android.ArtifactLinkRootTest" to 5,
+                        "ai.okou.android.ArtifactMarkdownRootTest" to 5,
                     )
                 } else {
                     emptyMap()
@@ -588,15 +599,27 @@ androidComponents.onVariants { variant ->
     val manifest =
         variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST)
     val applicationId = variant.applicationId
+    val buildType = checkNotNull(variant.buildType)
+    runtime.afterResolve {
+        val updateModules =
+            resolutionResult.allComponents
+                .mapNotNull { (it.id as? ProjectComponentIdentifier)?.projectPath }
+                .filter { it == ":feature:updates" || it == ":feature:play-updates" }
+        val expected = if (buildType == "play") ":feature:play-updates" else ":feature:updates"
+        check(updateModules == listOf(expected)) {
+            "Expected only $expected on the $buildType runtime classpath, found $updateModules"
+        }
+    }
     val audit =
         tasks.register<Exec>("check${variantName}AuthenticationManifest") {
             val script = project.file("../scripts/check-auth-manifest.py")
             inputs.file(script)
             inputs.file(manifest)
+            inputs.property("buildType", buildType)
             commandLine("python3", script.absolutePath)
             argumentProviders.add(
                 CommandLineArgumentProvider {
-                    listOf(manifest.get().asFile.absolutePath, applicationId.get())
+                    listOf(manifest.get().asFile.absolutePath, applicationId.get(), buildType)
                 },
             )
         }
@@ -652,7 +675,9 @@ dependencies {
     implementation(project(":feature:mail"))
     implementation(project(":feature:remote-devices"))
     implementation(project(":feature:settings"))
-    implementation(project(":feature:updates"))
+    debugImplementation(project(":feature:updates"))
+    releaseImplementation(project(":feature:updates"))
+    add("playImplementation", project(":feature:play-updates"))
     implementation(project(":feature:workflows"))
     implementation(libs.datastore.preferences.core)
     testImplementation(testFixtures(project(":core:chat")))
@@ -660,7 +685,8 @@ dependencies {
     testImplementation(testFixtures(project(":core:ui")))
     testImplementation(testFixtures(project(":feature:artifacts")))
     testImplementation(testFixtures(project(":feature:connectors")))
-    testImplementation(testFixtures(project(":feature:updates")))
+    add("testDebugImplementation", testFixtures(project(":feature:updates")))
+    add("testReleaseImplementation", testFixtures(project(":feature:updates")))
     testImplementation(libs.androidx.pdf.document.service)
     testImplementation(libs.browser)
     testImplementation(libs.play.services.base)

@@ -145,7 +145,7 @@ final class ChatArtifactTests: XCTestCase {
   }
 
   func testDeletedAndDeniedResourcesNeverAcquireFileBytes() async throws {
-    for status in [403, 404, 410] {
+    for status in [403, 404, 426] {
       let hits = Mutex(0)
       let fixture = ChatHTTPFixture { request in
         hits.withLock { $0 += 1 }
@@ -154,7 +154,7 @@ final class ChatArtifactTests: XCTestCase {
           matchesChatRequest(
             request, method: "GET", path: "/api/artifact-references/abcdefgh12.pdf")
         else { throw URLError(.unsupportedURL) }
-        return ChatHTTPResponse(status: status, body: "{\"error\":{\"message\":\"Unavailable\"}}")
+        return try ChatHTTPResponse.accessFailure(status, message: "Unavailable")
       }
       let source = ChatArtifact(
         source: .reference("abcdefgh12.pdf", fragment: ""), filename: "Report.pdf")

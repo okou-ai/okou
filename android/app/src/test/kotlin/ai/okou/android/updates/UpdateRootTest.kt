@@ -232,7 +232,7 @@ class UpdateRootTest {
         val title =
             compose
                 .onNodeWithText(
-                    app.getString(UpdatesR.string.updates_title),
+                    app.getString(UiR.string.updates_title),
                     useUnmergedTree = true,
                 )
                 .displayedBounds()
@@ -329,7 +329,7 @@ class UpdateRootTest {
                 app.getString(UpdatesR.string.updates_android_unsupported),
             )
         assertEquals(
-            app.getString(UpdatesR.string.updates_title),
+            app.getString(UiR.string.updates_title),
             toolbar.fetchSemanticsNode().config[SemanticsActions.OnClick].label,
         )
         toolbar.focusAndEnter()
@@ -397,7 +397,7 @@ class UpdateRootTest {
                 val headerBounds = header.displayedBounds()
                 val title = updateDetailsHeading().assertIsDisplayed()
                 val installed =
-                    app.getString(UpdatesR.string.updates_installed, app.installedVersion.name)
+                    app.getString(UiR.string.updates_installed, app.installedVersion.name)
                 val reader =
                     compose.onNode(hasScrollAction() and hasAnyDescendant(hasText(installed)))
                 reader.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
@@ -562,13 +562,13 @@ class UpdateRootTest {
             val bounds = action.displayedBounds()
             compose
                 .onNodeWithText(
-                    app.getString(UpdatesR.string.updates_installed, app.installedVersion.name),
+                    app.getString(UiR.string.updates_installed, app.installedVersion.name),
                 )
                 .performScrollTo()
                 .assertIsDisplayed()
             assertEquals(bounds, action.displayedBounds())
             compose
-                .onNodeWithText(app.getString(UpdatesR.string.updates_required_short))
+                .onNodeWithText(app.getString(UiR.string.updates_required_short))
                 .performScrollTo()
             action.performClick()
             assertEquals(
@@ -628,7 +628,7 @@ class UpdateRootTest {
                 compose.waitUntil(5_000) { scroll.value() > initialOffset }
                 val installed =
                     compose.onNodeWithText(
-                        app.getString(UpdatesR.string.updates_installed, app.installedVersion.name),
+                        app.getString(UiR.string.updates_installed, app.installedVersion.name),
                     )
                 val installedBounds = installed.performScrollTo().displayedBounds()
                 val readingOffset = scroll.value()
@@ -713,7 +713,7 @@ class UpdateRootTest {
             gate.complete(Unit)
             waitForState { it.required }
             compose
-                .onNodeWithText(compose.activity.getString(UpdatesR.string.updates_required))
+                .onNodeWithText(compose.activity.getString(UiR.string.updates_required))
                 .assertIsDisplayed()
             assertEquals(applied, locales.applicationLocales)
         } finally {
@@ -974,7 +974,7 @@ class UpdateRootTest {
 
     private fun installedDetailText() =
         updateDetailText(
-            app.getString(UpdatesR.string.updates_installed, app.installedVersion.name),
+            app.getString(UiR.string.updates_installed, app.installedVersion.name),
         )
 
     private fun SemanticsNodeInteraction.displayedBounds() =
@@ -1008,7 +1008,7 @@ class UpdateRootTest {
     }
 
     private fun updateSettingsRow() =
-        compose.onNode(hasText(app.getString(UpdatesR.string.updates_title)) and hasClickAction())
+        compose.onNode(hasText(app.getString(UiR.string.updates_title)) and hasClickAction())
 
     private fun updateDetailText(label: String) =
         compose.onNode(
@@ -1017,7 +1017,7 @@ class UpdateRootTest {
 
     private fun updateDetailsHeading() =
         compose.onNode(
-            hasText(app.getString(UpdatesR.string.updates_title)) and
+            hasText(app.getString(UiR.string.updates_title)) and
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading),
         )
 

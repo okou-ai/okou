@@ -15,9 +15,7 @@ final class StartupTelemetryTests: XCTestCase {
       CocoaError(.fileReadNoPermission, userInfo: [NSFilePathErrorKey: privatePath]),
       phase: .configuration)
 
-    // SDK flush completion is not a receipt from the HTTP collector.
-    await fulfillment(of: [collector.expectation(eventCount: 2)], timeout: 5)
-    let events = try collector.events()
+    let events = try await collector.events(expectedCount: 2)
     XCTAssertEqual(events.count, 2)
     let profile = try XCTUnwrap(events.first { $0["tags"]["startupPhase"].string == "profile" })
     XCTAssertEqual(profile["level"].string, "error")
@@ -45,8 +43,7 @@ final class StartupTelemetryTests: XCTestCase {
     DesktopTelemetry.captureStartupFoundRunningCopy(
       otherCopyVersion: "/Users/private-user/Okou.app", otherCopyReadOnlyVolume: false)
 
-    await fulfillment(of: [collector.expectation(eventCount: 2)], timeout: 5)
-    let events = try collector.events()
+    let events = try await collector.events(expectedCount: 2)
     XCTAssertEqual(events.count, 2)
     for event in events {
       XCTAssertEqual(event["level"].string, "info")

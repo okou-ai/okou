@@ -377,12 +377,13 @@ internal class OkouAppTest : ComposeRuleFixture {
                                         updateToolbarAction =
                                             updateState()?.let {
                                                 updateToolbarAction(
-                                                    it,
-                                                    download = {},
-                                                    install = {},
-                                                    installProgress = null,
-                                                    openDetails = {},
-                                                )
+                                                        it,
+                                                        download = {},
+                                                        install = {},
+                                                        installProgress = null,
+                                                        openDetails = {},
+                                                    )
+                                                    ?.toolbarContent()
                                             },
                                     ),
                                 snackbar = snackbar,

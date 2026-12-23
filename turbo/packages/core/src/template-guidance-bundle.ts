@@ -68,13 +68,8 @@ export async function prepareTemplateGuidanceBundle(
   readonly descriptor: TemplateGuidanceBundle;
   readonly archive: Buffer;
 }> {
-  const files = validateTemplateGuidanceFiles(input).map((file) => {
-    return {
-      ...file,
-      mode: 0o644 as const,
-    };
-  });
-  const archive = await prepareCanonicalBundleArchive(files);
+  const files = validateTemplateGuidanceFiles(input);
+  const archive = await prepareCanonicalBundleArchive(files, 0o644);
   const descriptor = templateGuidanceBundleSchema.parse({
     sha256: contentBundleDigest(archive),
     archiveBytes: archive.length,

@@ -35,6 +35,7 @@ jobs:
       skip: ${{ steps.release.outputs.skip }}
       needed: ${{ steps.changes.outputs.needed }}
       shallow-discovery: ${{ steps.changes.outputs.shallow-discovery }}
+      play-needed: ${{ steps.changes.outputs.play-needed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
+        shard: [0, 1, 2, 3, 4, 5]
     env:
       SHARD_INDEX: ${{ matrix.shard }}
       SHARD_COUNT: ${{ strategy.job-total }}
@@ -248,6 +249,7 @@ jobs:
           android/feature/browser/build/test-results/testDebugUnitTest
           android/feature/connectors/build/test-results/testDebugUnitTest
           android/feature/mail/build/test-results/testDebugUnitTest
+          android/feature/play-updates/build/test-results/testDebugUnitTest
           android/feature/remote-devices/build/test-results/testDebugUnitTest
           android/feature/settings/build/test-results/testDebugUnitTest
           android/feature/updates/build/test-results/testDebugUnitTest
@@ -506,7 +508,7 @@ jobs:
 
   play-bundle:
     needs: [detect, node]
-    if: needs.detect.outputs.shallow-discovery == 'true'
+    if: needs.detect.outputs.play-needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -706,7 +708,7 @@ jobs:
           NODE: ${{ needs.node.result }}
           INSTRUMENTATION: ${{ needs.instrumentation.result }}
           RELEASE_SMOKE: ${{ needs.release-smoke.result }}
-          PLAY_NEEDED: ${{ needs.detect.outputs.shallow-discovery }}
+          PLAY_NEEDED: ${{ needs.detect.outputs.play-needed }}
           PLAY_BUNDLE: ${{ needs.play-bundle.result }}
         run: |
           if [ "$DETECT" != success ]; then

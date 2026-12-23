@@ -4,6 +4,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.joinFixtureJobs
 import ai.okou.android.state.SettingsDestination as Dest
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
@@ -14,7 +15,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -375,7 +375,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 releaseOldRead.complete(Unit)
                 m.visible(null)
                 store.clear()
-                presentationJobs.joinAll()
+                joinFixtureJobs(presentationJobs)
                 assertEquals(1, fixture.billingReads.get())
                 assertNull(m.credits.value)
                 assertNull(cache.loadCredits(api.identity))

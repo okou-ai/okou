@@ -95,7 +95,7 @@ class ArtifactCatalogKeyedObservationTest {
         val scope: TestScope,
         val api: ArtifactsTestApi,
         val model: ArtifactCatalogModel,
-        val owners: ViewModelStore,
+        val owners: ArtifactCatalogOwners,
         val unavailable: MutableStateFlow<Set<String>>,
         val catalogRequests: CopyOnWriteArrayList<String>,
         val detailRequests: CopyOnWriteArrayList<String>,
@@ -821,8 +821,8 @@ class ArtifactCatalogKeyedObservationTest {
                     }
                 val child = borrow()
                 val sibling = borrow()
-                childOwners.put("child", child)
-                siblingOwners.put("sibling", sibling)
+                owners.put("child", child, childOwners)
+                owners.put("sibling", sibling, siblingOwners)
 
                 assertSame(healthyEd, child.linkEditor(healthySrc))
                 childOwners.clear()

@@ -4,7 +4,7 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.artifacts.ArtifactProblem
+import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.jsonResponse
 import ai.okou.android.node
@@ -13,6 +13,7 @@ import ai.okou.android.text
 import ai.okou.android.textLayoutResult
 import ai.okou.android.waitExists
 import ai.okou.android.withKeyboardInput
+import ai.okou.android.withViewModel
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -28,7 +29,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.*
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.Assert.*
@@ -822,18 +822,20 @@ internal class BareUrlMarkdownLayoutTest : ComposeRuleFixture {
 
     @Test
     fun mediaThumbnailsSwitchBetweenLinkedPhotosAndVideoAcrossParagraphs() {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        try {
-            ChatListApiFixture().use { api ->
-                val images =
-                    InlineArtifactImages(api.service.artifacts, scope) { ArtifactProblem.Temporary }
+        ChatListApiFixture().use { api ->
+            compose.withViewModel(
+                "gallery images",
+                { ArtifactCatalogModel(api.service.artifacts) { throw it } },
+            ) { catalog ->
                 api.interceptCommand { MockResponse().setResponseCode(404) }
                 setMarkdown(
                     "gallery",
                     {
                         "Before [01](https://a.okou.io/aaaaaaaaaa.png) · [02](https://a.okou.io/bbbbbbbbbb.png)\n\n[Film](https://a.okou.io/cccccccccc.mp4) after"
                     },
-                    artifacts = artifactActions(images, threadId).copy(mediaGalleryEnabled = true),
+                    artifacts =
+                        artifactActions(catalog.inlineImages, threadId)
+                            .copy(mediaGalleryEnabled = true),
                     scrollable = true,
                 )
                 val first = hasContentDescription("01") and isSelected()
@@ -847,8 +849,6 @@ internal class BareUrlMarkdownLayoutTest : ComposeRuleFixture {
                 text("Before", substring = true).assertExists()
                 text("after", substring = true).assertExists()
             }
-        } finally {
-            scope.cancel()
         }
     }
 
@@ -856,7 +856,6 @@ internal class BareUrlMarkdownLayoutTest : ComposeRuleFixture {
     fun imageWrappedInvalidActionFailsClosedWithoutLaunchingOuterLink() {
         val imageRef = "/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.png"
         val pngBytes = testPngBytes()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val openedLinks = mutableListOf<ConversationLink>()
         val openedImages = mutableListOf<String>()
         val paragraph =
@@ -874,8 +873,11 @@ internal class BareUrlMarkdownLayoutTest : ComposeRuleFixture {
             """
                 .trimIndent()
         var source by mutableStateOf(paragraph)
-        try {
-            ChatListApiFixture().use { api ->
+        ChatListApiFixture().use { api ->
+            compose.withViewModel(
+                "inline images",
+                { ArtifactCatalogModel(api.service.artifacts) { throw it } },
+            ) { catalog ->
                 val imgUrl = api.server.url("/files/banner.png").toString()
                 api.interceptCommand { request ->
                     when (request.requestUrl?.encodedPath) {
@@ -890,14 +892,12 @@ internal class BareUrlMarkdownLayoutTest : ComposeRuleFixture {
                         else -> null
                     }
                 }
-                val images =
-                    InlineArtifactImages(api.service.artifacts, scope) { ArtifactProblem.Temporary }
                 setMarkdown(
                     "img-action",
                     { source },
                     artifacts =
                         artifactActions(
-                            images,
+                            catalog.inlineImages,
                             threadId,
                             openInlineImage = { link, _ -> openedImages += link },
                         ),
@@ -928,8 +928,6 @@ internal class BareUrlMarkdownLayoutTest : ComposeRuleFixture {
                     )
                 assertTrue(passages.any { it.text.contains("Banner") })
             }
-        } finally {
-            scope.cancel()
         }
     }
 }

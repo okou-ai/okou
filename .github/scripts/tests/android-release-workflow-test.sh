@@ -949,6 +949,7 @@ release_step, = (step for step in selection['steps'] if step.get('uses') == './.
 selection_steps = [step for step in selection['steps'] if 'run' in step]
 assert selection['permissions']['pull-requests'] == 'read'
 assert selection['outputs']['skip'] == '${{ steps.' + release_step['id'] + '.outputs.skip }}'
+assert selection['outputs']['play-needed'] == '${{ steps.changes.outputs.play-needed }}'
 assert selection['outputs']['shallow-discovery'] == '${{ steps.changes.outputs.shallow-discovery }}'
 build_steps = android['build']['steps']
 shallow = next(step for step in build_steps if step.get('name') == 'Verify dependency discovery with shallow history')
@@ -1471,8 +1472,8 @@ assert (pathlib.Path(os.environ["RUNNER_TEMP"]) / "gmd-avd-url").is_file()
                 assert (avd_root / 'avd/gradle-managed/restored').read_text() == 'ok'
             else:
                 assert not (work / 'restored.flag').exists()
-for sharded in ['build-test', 'instrumentation']:
-    assert android[sharded]['strategy'] == {'fail-fast': False, 'matrix': {'shard': [0, 1, 2]}}
+assert android['build-test']['strategy'] == {'fail-fast': False, 'matrix': {'shard': [0, 1, 2, 3, 4, 5]}}
+assert android['instrumentation']['strategy'] == {'fail-fast': False, 'matrix': {'shard': [0, 1, 2]}}
 jvm_steps = android['build-test']['steps']
 jvm_step, = (step for step in jvm_steps if step.get('name') == 'Run Debug JVM test shard')
 assert all(step.get('name') != shallow['name'] for step in jvm_steps)
@@ -1512,6 +1513,7 @@ assert core_count_step['run'] == (
     'android/feature/browser/build/test-results/testDebugUnitTest '
     'android/feature/connectors/build/test-results/testDebugUnitTest '
     'android/feature/mail/build/test-results/testDebugUnitTest '
+    'android/feature/play-updates/build/test-results/testDebugUnitTest '
     'android/feature/remote-devices/build/test-results/testDebugUnitTest '
     'android/feature/settings/build/test-results/testDebugUnitTest '
     'android/feature/updates/build/test-results/testDebugUnitTest '
@@ -1636,11 +1638,11 @@ exec sleep 30
         assert not (work / 'output').exists()
 
 # Exercise the parallel instrumentation wrapper: process-group termination,
-# retry on truncated system image archives, warm-daemon reuse, SDK promotion,
+# retry on unreadable emulator and system image archives, warm-daemon reuse, SDK promotion,
 # and failure propagation across all three shards.
 for failure, expected in [
     ('gradlew', 41), ('sdkmanager', 42), ('cancel', 143), ('cancel-restore', 143),
-    ('image-once', 143), ('image-always', 1), ('license', 1),
+    ('image-once', 143), ('image-always', 1), ('emulator-always', 1), ('license', 1),
 ]:
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
@@ -1678,7 +1680,8 @@ else
   code=41
 fi
 if [[ -e $FIXTURE/$name.ready ]]; then
-  [[ $name == sdkmanager && $FAILURE == image-* && ! -e $ANDROID_HOME/x86_64-35_r09.zip ]] || exit 43
+  [[ $name == sdkmanager && ( $FAILURE == image-* || $FAILURE == emulator-always ) ]] || exit 43
+  [[ ! -e $ANDROID_HOME/x86_64-35_r09.zip ]] || exit 43
   if [[ $FAILURE == image-once ]]; then exit 0; fi
   mkdir "$FIXTURE/exhausted" || exit 43
 fi
@@ -1692,6 +1695,10 @@ fi
 if [[ $name == sdkmanager && $FAILURE == image-* ]]; then
   echo partial > "$ANDROID_HOME/x86_64-35_r09.zip"
   echo 'Warning: An error occurred while preparing SDK package Android System Image: Error on ZipFile unknown archive.' >&2
+  exit 1
+fi
+if [[ $name == sdkmanager && $FAILURE == emulator-always ]]; then
+  echo 'Warning: An error occurred while preparing SDK package Android Emulator: Error on ZipFile unknown archive.' >&2
   exit 1
 fi
 if [[ $FAILURE == cancel-restore && $name == sdkmanager ]]; then exit 0; fi
@@ -1714,7 +1721,7 @@ exec sleep 30
                     process.terminate()
                 output, _ = process.communicate(timeout=5)
                 assert process.returncode == expected, output
-                if failure == 'image-always':
+                if failure in ('image-always', 'emulator-always'):
                     assert (work / 'exhausted').exists(), output
             finally:
                 if process.poll() is None:
@@ -1749,6 +1756,13 @@ if sys.argv[1:] == ["--check-gmd-refresh"]:
             sdkmanager.parent.mkdir(parents=True)
             sdkmanager.write_text('''#!/usr/bin/env bash
 set -eu
+if [[ $SHARD_INDEX == 2 && ! -e $FIXTURE/emulator-attempted ]]; then
+  touch "$FIXTURE/emulator-attempted"
+  echo partial > "$ANDROID_HOME/emulator-linux_x64-16900000.zip"
+  echo 'Warning: An error occurred while preparing SDK package Android Emulator: Error on ZipFile unknown archive.' >&2
+  exit 1
+fi
+test ! -e "$ANDROID_HOME/emulator-linux_x64-16900000.zip"
 mkdir -p "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images/android-35/default/x86_64"
 echo fresh > "$ANDROID_HOME/emulator/fresh-emulator"
 echo img > "$ANDROID_HOME/system-images/android-35/default/x86_64/source.properties"
@@ -1801,7 +1815,10 @@ exec {shlex.quote(real_rm)} "$@"
                        OKOU_AVD_ROOT=str(work / 'okou-gmd'), GITHUB_OUTPUT=str(output_file))
             result = subprocess.run(['bash', '-ec', device_step['run']], cwd=work, env=env,
                                     text=True, capture_output=True)
-            assert result.returncode == phase2_exit, result.stderr
+            assert result.returncode == phase2_exit, result.stdout + result.stderr
+            if shard == 2:
+                assert '::warning::Unreadable Android Emulator archive' in result.stdout, result.stdout
+                assert 'emulator-linux_x64-16900000.zip' in result.stdout, result.stdout
             if shard == 0 and phase2_exit == 0:
                 assert (work / 'rm-retried').exists()
             calls = (work / 'gradle-calls.log').read_text().splitlines()
@@ -1852,21 +1869,27 @@ fi
     gradlew = work / 'gradlew'
     gradlew.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@"\nexit "${GRADLE_EXIT:-0}"\n')
     gradlew.chmod(0o755)
-    env = dict(os.environ, SHARD_COUNT='3')
-    for key in ('GRADLE_OPTS', 'JAVA_OPTS', 'OKOU_ANDROID_GRADLE_HEAP'):
+    env = dict(os.environ)
+    for key in ('GRADLE_OPTS', 'JAVA_OPTS', 'OKOU_ANDROID_GRADLE_HEAP', 'SHARD_COUNT'):
         env.pop(key, None)
     android_env = {
         key: str(value).lower() if isinstance(value, bool) else str(value)
         for key, value in android_workflow['env'].items()
     }
-    for shard in range(3):
+    for shard in range(6):
         args = ['--no-daemon', '-Pokou.debugUnitTestForks=2',
-                f'-Pokou.debugUnitTestShardIndex={shard}', '-Pokou.debugUnitTestShardCount=3']
-        shard_env = env | android_env | {'SHARD_INDEX': str(shard), 'GRADLE_EXIT': '7', 'ANDROID_HOME': str(work)}
+                f'-Pokou.debugUnitTestShardIndex={shard}', '-Pokou.debugUnitTestShardCount=6']
+        shard_env = env | android_env | {
+            'SHARD_INDEX': str(shard), 'SHARD_COUNT': '6', 'GRADLE_EXIT': '7', 'ANDROID_HOME': str(work),
+        }
         result = subprocess.run(['bash', '-c', jvm_step['run']], cwd=work, env=shard_env,
                                 text=True, capture_output=True)
         assert result.returncode == 7, result.stderr
         assert result.stdout.splitlines() == [':app:testDebugUnitTest', *args], result.stdout
+    for shard in range(3):
+        shard_env = env | android_env | {
+            'SHARD_INDEX': str(shard), 'SHARD_COUNT': '3', 'GRADLE_EXIT': '7', 'ANDROID_HOME': str(work),
+        }
         # Local test-instrumentation.sh (without --install-emulator) preserves single-invocation --no-daemon and failures.
         result = subprocess.run(['bash', 'scripts/test-instrumentation.sh'], cwd=work, env=shard_env,
                                 text=True, capture_output=True)
@@ -1894,7 +1917,7 @@ fi
         ':core:realtime:testDebugUnitTest', ':core:ui:testDebugUnitTest',
         ':feature:artifacts:testDebugUnitTest', ':feature:banking:testDebugUnitTest',
         ':feature:browser:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
-        ':feature:mail:testDebugUnitTest', ':feature:remote-devices:testDebugUnitTest',
+        ':feature:mail:testDebugUnitTest', ':feature:play-updates:testDebugUnitTest', ':feature:remote-devices:testDebugUnitTest',
         ':feature:settings:testDebugUnitTest', ':feature:updates:testDebugUnitTest',
         ':feature:workflows:testDebugUnitTest',
     ]
@@ -1902,7 +1925,7 @@ fi
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
         ':core:media:lintDebug', ':core:push:lintDebug', ':core:realtime:lintDebug', ':core:ui:lintDebug',
         ':feature:artifacts:lintDebug', ':feature:banking:lintDebug', ':feature:browser:lintDebug',
-        ':feature:connectors:lintDebug', ':feature:mail:lintDebug', ':feature:remote-devices:lintDebug',
+        ':feature:connectors:lintDebug', ':feature:mail:lintDebug', ':feature:play-updates:lintDebug', ':feature:remote-devices:lintDebug',
         ':feature:settings:lintDebug', ':feature:updates:lintDebug', ':feature:workflows:lintDebug',
     ]
     ci_env = env | android_env | dict(GITHUB_EVENT_NAME='push', GITHUB_REF='refs/heads/main', GRADLE_EXIT='7')

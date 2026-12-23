@@ -320,7 +320,7 @@ for needed, play in [(True, True), (True, False), (False, False)]:
         'needs.detect.result': 'success',
         'needs.detect.outputs.skip': 'false',
         'needs.detect.outputs.needed': str(needed).lower(),
-        'needs.detect.outputs.shallow-discovery': str(play).lower(),
+        'needs.detect.outputs.play-needed': str(play).lower(),
         **{f'needs.{job}.result': 'success' if enabled else 'skipped' for job, enabled in selected.items()},
     }
     for job in validation_jobs:
@@ -343,7 +343,7 @@ for needed, play in [(True, True), (True, False), (False, False)]:
             gate(android, 'ci-gate-android', blocked, False)
     for invalid in ['', 'unknown']:
         gate(android, 'ci-gate-android', values | {'needs.detect.outputs.needed': invalid}, False)
-        gate(android, 'ci-gate-android', values | {'needs.detect.outputs.shallow-discovery': invalid}, False)
+        gate(android, 'ci-gate-android', values | {'needs.detect.outputs.play-needed': invalid}, False)
 
 print('native-only workflow selection and gates: ok')
 PY
