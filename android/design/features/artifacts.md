@@ -22,7 +22,8 @@ in the trailing `filter_list`
   search text, filter and loaded rows in place. Let the current load finish,
   then refresh once for changes that arrived during it, including any newly
   loaded rows. With confirmed results, show a refresh failure only if the
-  final check fails. Keep a failed next page separate from refresh feedback.
+  final check fails. If loading more fails, keep the tail notice through
+  the queued refresh unless the next page changes or the list ends.
 - **Artifact type icons:** Document `description`, Website `language`,
   Presentation `slideshow`, Video `videocam`, Audio `audio_file`, Archive
   `folder_zip`, SQLite database `database`.

@@ -966,6 +966,10 @@ class ArtifactCatalogModel(
             updateCatalog { it.copy(failedRead = failure, refreshFailure = null) }
             return
         }
+        // A queued refresh only rechecks the displayed range. Keep the failed tail until
+        // its cursor changes or a later trigger retries it.
+        val pageFailure =
+            current.failedRead.takeIf { catalogRefreshPending && it == ArtifactCatalogFailure.More }
         cancelCatalogRead()
         val startedAt = wallMillis()
         val initialReadRound =
@@ -974,7 +978,7 @@ class ArtifactCatalogModel(
             else null
         updateCatalog {
             it.copy(
-                failedRead = null,
+                failedRead = pageFailure,
                 reading = catalogRead(append, threadId, current.catalog, startedAt),
                 initialReadRound = initialReadRound,
             )
@@ -1045,7 +1049,8 @@ class ArtifactCatalogModel(
                 activeCatalogState =
                     activeCatalogState.copy(
                         catalog = snapshot,
-                        failedRead = null,
+                        failedRead =
+                            pageFailure.takeIf { fresh.nextCursor == current.page?.nextCursor },
                         refreshFailure = null,
                         reading = null,
                         initialReadRound = null,
@@ -1066,7 +1071,7 @@ class ArtifactCatalogModel(
                 if (resolved == ArtifactProblem.Denied || error.isWorkspaceSessionFailure()) {
                     catalogRefreshPending = false
                 }
-                // A queued refresh supersedes feedback, but never a page error or eviction.
+                // Defer only refresh feedback. Page failures and eviction take effect immediately.
                 if (!catalogRefreshPending || append || resolved == ArtifactProblem.Missing) {
                     failCatalog(query, append, resolved)
                 }
@@ -1119,7 +1124,7 @@ class ArtifactCatalogModel(
         updateCatalog {
             it.copy(
                 catalog = it.catalog.takeUnless { removed },
-                failedRead = failure,
+                failedRead = if (refreshFailure != null) it.failedRead ?: failure else failure,
                 refreshFailure = refreshFailure,
                 reading = null,
                 initialReadRound = null,

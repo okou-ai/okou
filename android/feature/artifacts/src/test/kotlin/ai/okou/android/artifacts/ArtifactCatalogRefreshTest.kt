@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -17,6 +18,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -208,6 +210,77 @@ class ArtifactCatalogRefreshTest {
             assertEquals(3, attempts.get())
         }
 
+    @Test
+    fun queuedRefreshKeepsTheFailedChatPageWhenItsCursorIsUnchanged() =
+        refreshAfterFailedAppend(chat, firstPage("second")) { state ->
+            assertEquals("second", state.page?.nextCursor)
+            assertEquals(ArtifactCatalogFailure.More, state.failedRead)
+            assertNull(state.refreshFailure)
+        }
+
+    @Test
+    fun aNewWorkspaceCursorRetiresTheFailedPage() =
+        refreshAfterFailedAppend(ArtifactQuery(), firstPage("changed")) { state ->
+            assertEquals("changed", state.page?.nextCursor)
+            assertNull(state.failedRead)
+            assertNull(state.refreshFailure)
+        }
+
+    @Test
+    fun workspaceRefreshFailureIsReportedSeparatelyFromTheFailedPage() =
+        refreshAfterFailedAppend(ArtifactQuery(), MockResponse().setResponseCode(400)) { state ->
+            assertEquals("second", state.page?.nextCursor)
+            assertEquals(ArtifactCatalogFailure.More, state.failedRead)
+            assertNotNull(state.refreshFailure)
+        }
+
+    private fun refreshAfterFailedAppend(
+        query: ArtifactQuery,
+        response: MockResponse,
+        verify: (ArtifactCatalogState) -> Unit,
+    ) =
+        withConfirmedCatalog(query) { api, model, changes ->
+            val catalog = model.observeCatalog(query)
+            val requests = Channel<String>(Channel.UNLIMITED)
+            val releaseAppend = CountDownLatch(1)
+            val releaseRefresh = CountDownLatch(1)
+            api.onPath("/api/artifacts/catalog") { request ->
+                val cursor = request.requestUrl?.queryParameter("cursor")
+                check(requests.trySend(cursor ?: "first").isSuccess)
+                if (cursor == null) {
+                    check(releaseRefresh.await(8, TimeUnit.SECONDS))
+                    response
+                } else {
+                    check(releaseAppend.await(8, TimeUnit.SECONDS))
+                    MockResponse().setResponseCode(503)
+                }
+            }
+            releaseLatches(releaseAppend, releaseRefresh) {
+                model.loadNext()
+                assertEquals("second", requests.receive())
+                changes.emit(change)
+                runCurrent()
+                releaseAppend.countDown()
+                repeat(2) { assertEquals("second", requests.receive()) }
+                assertEquals("first", requests.receive())
+                assertEquals(ArtifactCatalogRead.Refreshing, catalog.value.reading)
+                assertEquals(ArtifactCatalogFailure.More, catalog.value.failedRead)
+                assertNull(catalog.value.refreshFailure)
+
+                releaseRefresh.countDown()
+                val result = catalog.first { it.reading == null }
+                assertEquals("confirmed", result.page?.items?.single()?.id)
+                verify(result)
+                assertTrue(requests.tryReceive().isFailure)
+            }
+        }
+
+    private fun firstPage(cursor: String) =
+        artifactJsonResponse(
+            singleArtifactCatalogJson("confirmed")
+                .replace(""""nextCursor":null""", """"nextCursor":"$cursor""""),
+        )
+
     private fun withConfirmedCatalog(
         query: ArtifactQuery,
         sessionFailure: (Exception) -> Unit = { throw it },
@@ -223,12 +296,7 @@ class ArtifactCatalogRefreshTest {
             api,
             model,
             _ ->
-            api.onPath("/api/artifacts/catalog") {
-                artifactJsonResponse(
-                    singleArtifactCatalogJson("confirmed")
-                        .replace(""""nextCursor":null""", """"nextCursor":"second""""),
-                )
-            }
+            api.onPath("/api/artifacts/catalog") { firstPage("second") }
             model.setActive(true, query)
             model.observeCatalog(query).first {
                 it.page != null &&
