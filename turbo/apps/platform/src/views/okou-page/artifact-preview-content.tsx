@@ -764,6 +764,7 @@ function PdfBody({
   if (!dialog && src === null) {
     return <Spinner surface={surface} />;
   }
+  // Remount on URL changes so iframe navigation doesn't add a second Back step.
   // Hide Chromium's side rail, keeping explicit open parameters in the dialog.
   return (
     <DocumentFrame surface={surface} fullscreen={fullscreen} pdf>
@@ -771,6 +772,7 @@ function PdfBody({
         <Spinner surface={surface} />
       ) : (
         <iframe
+          key={src}
           src={dialog && src.includes("#") ? src : `${src}#navpanes=0`}
           title={t(
             ($) => {
