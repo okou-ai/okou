@@ -1509,15 +1509,22 @@ internal class ChatListDraftRootTest : ChatListRootTestFixture() {
     @Test
     fun openedChatsDraftReadUpdatesTheMarkerBeforeTheListCatchesUp() {
         val webDraft = "Draft saved on Web"
+        val events = chatApp.fixture.rowEventTail()
         val app = startList()
         // This chat is working, so its row announces the draft while the spinner keeps the mark.
-        val marked =
-            chatRow().fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
-        assertFalse(marked.orEmpty().contains("Has draft"))
+        val hasDraft = hasRowState("Has draft")
+        chatRow().assert(!hasDraft)
         app.fixture.setThreadDraft(CHAT_PERSONAL, webDraft)
         chatRow().performClick().assertIsSelected()
         waitExists(hasTestTag("message_input") and hasSetTextAction() and hasText(webDraft))
-        chatRow().assert(hasRowState("Has draft"))
+        chatRow().assert(hasDraft)
+
+        // A remote deletion can reach the list before the open editor refreshes.
+        app.fixture.setThreadDraft(CHAT_PERSONAL, "")
+        events += 24L to ChatReplayFixture.event(24, "sort_touched", extra = ",\"hasDraft\":false")
+        refreshWorkspaceChats()
+        waitList { state -> state.threads.any { it.id == CHAT_PERSONAL && it.hasDraft == false } }
+        chatRow().assertIsSelected().assert(!hasDraft)
     }
 
     // Row geometry needs real font metrics.

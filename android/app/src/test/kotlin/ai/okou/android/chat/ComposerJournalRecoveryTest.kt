@@ -435,7 +435,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
             if (!refresh) model.edit(target, "Quick reply")
             model.send(target)
             val marked = setOf(CHAT_PERSONAL)
-            val markers = draftThreadIdsFromFlags(marked, model.uiState.value.listDraftFlags(null))
+            val markers = draftThreadIdsFromFlags(marked, model.uiState.value.listDraftFlags())
             assertEquals(!refresh, CHAT_PERSONAL in markers)
             posting.await()
             if (readFirst) {
@@ -459,7 +459,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
         assertEquals("From Web", state.entry(target).text)
         assertEquals(
             setOf(CHAT_PERSONAL),
-            draftThreadIdsFromFlags(setOf(CHAT_PERSONAL), state.listDraftFlags(null)),
+            draftThreadIdsFromFlags(setOf(CHAT_PERSONAL), state.listDraftFlags()),
         )
         assertEquals(snapshot, state.draft(target)?.sync)
         assertTrue(f.api.requests.none { it.method == "PUT" || it.method == "PATCH" })
@@ -493,6 +493,48 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
     @Test
     fun newerVersionReadAfterAcceptanceSupersedesThePendingReset() = check { f ->
         sendDuringDraftRead(f, rejected = false, readFirst = false, refresh = true)
+    }
+
+    @Test
+    fun supersededResetDoesNotHideANewerListDraftWhileRefreshing() = check { f ->
+        f.api.drafts[path] =
+            JsonObject(plainDraftDocument("Original") + ("sync" to syncSnapshot(2)))
+        val model = f.open()
+        model.awaitSync()
+        val oldList = SavedDraftMarker.currentOrder()
+        val newer = syncSnapshot(5, epoch = 2)
+        val listDuringReset = CompletableDeferred<Long>()
+        f.api.chats.interceptCommandPath(path, "PUT") { request ->
+            f.api.requests += request
+            f.api.drafts[path] = JsonObject(plainDraftDocument("From Web") + ("sync" to newer))
+            listDuringReset.complete(SavedDraftMarker.currentOrder())
+            MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"sync":$newer,"refresh":true}""")
+        }
+        val refreshing = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        f.api.beforeDraftRead = {
+            refreshing.complete(Unit)
+            check(release.await(15, TimeUnit.SECONDS))
+        }
+        val marked = setOf(CHAT_PERSONAL)
+        try {
+            model.send(target)
+            val newerList = listDuringReset.await()
+            refreshing.await()
+            val flags = model.uiState.value.listDraftFlags()
+            assertTrue(draftThreadIdsFromFlags(marked, flags, oldList).isEmpty())
+            assertEquals(marked, draftThreadIdsFromFlags(marked, flags, newerList))
+        } finally {
+            release.countDown()
+        }
+        val refreshed = model.awaitSync()
+        assertEquals("From Web", refreshed.entry(target).text)
+        assertEquals(
+            marked,
+            draftThreadIdsFromFlags(emptySet(), refreshed.listDraftFlags(), oldList),
+        )
     }
 
     @Test

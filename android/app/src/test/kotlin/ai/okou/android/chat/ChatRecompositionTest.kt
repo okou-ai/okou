@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -220,14 +221,14 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
     }
 
     @Test
-    fun draftMarkersFollowTheSelectedSavedDraftAndStayStableWhileTyping() {
+    fun draftMarkersFollowConfirmedChangesAndStayStableWhileTyping() {
         val marked = testConfirmedChat(id = CHAT_IN_PROJECT).copy(hasDraft = true)
         val threads = listOf(chat, marked)
-        val selected = mutableStateOf<String?>(marked.id)
+        val listReadOrder = mutableLongStateOf(SavedDraftMarker.currentOrder())
         val composer = mutableStateOf(ComposerState())
         lateinit var markers: Set<String>
         compose.setContent {
-            val ids = rememberChatDraftIds(threads, composer, selected.value).value
+            val ids = rememberChatDraftIds(threads, composer, listReadOrder.longValue).value
             SideEffect { markers = ids }
         }
         fun after(change: () -> Unit): Set<String> {
@@ -253,22 +254,26 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 journal = journal,
                 synchronization = mapOf(cleared to ComposerSync.Saving),
             )
+        assertEquals(confirmed, compose.runOnIdle { markers })
+        assertEquals(confirmed, after { composer.value = saving })
+        val clear = SavedDraftMarker(hasContent = false)
         val saved =
             saving.copy(
                 synchronization = mapOf(added to ComposerSync.Saved, cleared to ComposerSync.Saved),
+                savedDraftMarkers = mapOf(cleared to clear),
             )
-        assertEquals(confirmed, compose.runOnIdle { markers })
-        assertEquals(confirmed, after { composer.value = saving })
         assertTrue(after { composer.value = saved }.isEmpty())
-        assertEquals(both, after { selected.value = chat.id })
-        assertEquals(confirmed, after { selected.value = null })
+        val addition = SavedDraftMarker(hasContent = true)
         assertEquals(
-            confirmed,
+            both,
             after {
-                selected.value = marked.id
-                composer.value = saved.copy(journal = ComposerJournal(format = 3))
+                listReadOrder.longValue = clear.order
+                composer.value =
+                    saved.copy(savedDraftMarkers = mapOf(cleared to clear, added to addition))
             },
         )
+        assertEquals(confirmed, after { listReadOrder.longValue = addition.order })
+        assertEquals(confirmed, after { composer.value = ComposerState() })
 
         fun edit(text: String) = after {
             val draft = EditableComposerDraft(text, dirty = true)

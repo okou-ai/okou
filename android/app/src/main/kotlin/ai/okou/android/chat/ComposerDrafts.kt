@@ -327,21 +327,11 @@ internal data class ThreadDraftFlag(
     val saved: SavedDraftMarker? = null,
 )
 
-internal fun ComposerState.listDraftFlags(selectedChatId: String?): Map<String, ThreadDraftFlag> {
-    // A saved draft in the open chat can be ahead of the list, including a saved clear.
-    val savedKey =
-        selectedChatId?.let { "thread:$it" }?.takeIf { synchronization[it] == ComposerSync.Saved }
-    return threadDraftFlags(
-        journal?.drafts.orEmpty(),
-        savedKey,
-        journal?.entries.orEmpty(),
-        savedDraftMarkers,
-    )
-}
+internal fun ComposerState.listDraftFlags(): Map<String, ThreadDraftFlag> =
+    threadDraftFlags(journal?.drafts.orEmpty(), journal?.entries.orEmpty(), savedDraftMarkers)
 
 internal fun threadDraftFlags(
     localDrafts: Map<String, EditableComposerDraft>,
-    selectedSavedKey: String? = null,
     entries: Map<String, ComposerEntry> = emptyMap(),
     savedMarkers: Map<String, SavedDraftMarker> = emptyMap(),
 ): Map<String, ThreadDraftFlag> {
@@ -349,19 +339,14 @@ internal fun threadDraftFlags(
     return buildMap {
         for ((key, draft) in localDrafts) {
             if (!key.startsWith("thread:")) continue
-            val entry = entries[key]
-            val hasContent = draft.hasContent
-            // After rejection the empty editor is still available for a follow-up. It
-            // doesn't mean the saved draft was cleared, even in the selected chat.
-            val selectedSaved =
-                key == selectedSavedKey &&
-                    (hasContent || entry?.receipt?.disposition != TextDisposition.Rejected)
+            // An open editor can lag a newer list read or be empty after a rejected send.
+            // Only local intent takes precedence over both sources of confirmed state.
             put(
                 key.removePrefix("thread:"),
                 ThreadDraftFlag(
                     overridesConfirmed =
-                        draft.needsSave || selectedSaved || entry?.pending?.submitsDraft == true,
-                    hasContent = hasContent,
+                        draft.needsSave || entries[key]?.pending?.submitsDraft == true,
+                    hasContent = draft.hasContent,
                     saved = savedMarkers[key],
                 ),
             )

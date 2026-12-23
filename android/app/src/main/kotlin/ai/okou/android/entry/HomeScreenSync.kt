@@ -187,9 +187,7 @@ class HomeScreenSync(
             }
         } else {
             val localThreadDraftFlagsFlow =
-                composer.uiState
-                    .map { it.listDraftFlags(selectedChatId = null) }
-                    .distinctUntilChanged()
+                composer.uiState.map { it.listDraftFlags() }.distinctUntilChanged()
             val confirmedDraftIdsFlow =
                 chats.uiState
                     .map { it.threads to it.draftListReadOrder }

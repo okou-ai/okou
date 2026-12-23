@@ -177,7 +177,9 @@ Back, and returns.
   including when returning to the list before it refreshes. Pending and queued
   messages do not count as drafts. Show new input immediately. If sending is
   rejected, show the saved draft marker in both single- and two-pane layouts
-  and in the Status and Chats widget. Persist locally and sync
+  and in the Status and Chats widget. Selecting a chat does not change its
+  marker. Keep local edits visible and use the latest confirmed draft or list
+  result when another device changes the draft. Persist locally and sync
   text, inline references, editable quotes, uploaded files, and voice clips
   silently with bounded retry. Pause sync and leave the server draft untouched
   if Android cannot edit any part of it, including unknown attachment details

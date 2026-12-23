@@ -208,6 +208,8 @@ internal class ServerDraftSynchronizer(
     ): Boolean {
         val service = connection.service
         val session = session(target.key)
+        val reset = write == DraftSyncSession.Write.Reset
+        val pendingReset = if (reset) SavedDraftMarker(hasContent = false) else null
         val receipt =
             if (write is DraftSyncSession.Write.Patch) {
                 // A replacement connection may read this PATCH before this worker gets a
@@ -231,7 +233,6 @@ internal class ServerDraftSynchronizer(
                 }
                 null
             } else {
-                val reset = write == DraftSyncSession.Write.Reset
                 val content =
                     if (reset) plainDraftDocument("") else draft.draftDocument(attachments)
                 service.commitDraft(
@@ -257,13 +258,15 @@ internal class ServerDraftSynchronizer(
         val changed =
             if (updated == latest) null
             else journal.copy(drafts = journal.drafts + (target.key to updated))
-        publish(
-            changed,
-            target.savedMarkers(
-                SavedDraftMarker(write != DraftSyncSession.Write.Reset && draft.hasContent),
-            ),
-        )
-        if (receipt?.refresh == true) refresh = true
+        val markers =
+            if (receipt?.refresh == true) {
+                // The server can return a different epoch without applying this write.
+                // Keep the optimistic reset behind any list read started during the request.
+                refresh = true
+                if (pendingReset != null) target.savedMarkers(pendingReset)
+                else state.value.savedDraftMarkers
+            } else target.savedMarkers(SavedDraftMarker(!reset && draft.hasContent))
+        publish(changed, markers)
         return true
     }
 
