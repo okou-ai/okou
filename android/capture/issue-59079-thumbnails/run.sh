@@ -11,4 +11,6 @@ keep_failure_report() {
 }
 trap keep_failure_report ERR
 
-bash android/scripts/run-capture-scenario.sh "$scenario_dir" single.png gallery.png portrait.png large.png append.mp4 paging.mp4
+outputs=(single.png gallery.png portrait.png large.png)
+if [[ ${1:-motion} == motion ]]; then outputs+=(append.mp4 paging.mp4); fi
+bash android/scripts/run-capture-scenario.sh "$scenario_dir" "${outputs[@]}"
