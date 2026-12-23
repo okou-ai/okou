@@ -49,6 +49,7 @@ import {
   createTranscriptPages,
   createTranscriptWindow,
 } from "./chat-transcript-pages.ts";
+import { modelSelectionFromUserMessage } from "./run-model-changes.ts";
 import { createChatThreadRows } from "./chat-thread-rows.ts";
 import { createThreadDraftLoad } from "./chat-thread-draft.ts";
 import {
@@ -529,6 +530,7 @@ function withPendingAssistantGroup(
     ...groups.slice(0, activeCount),
     {
       beginEventId: replyTurnKey(lastActive),
+      runModel: lastActive?.events.at(-1)?.runModel,
       role: "assistant",
       events: [],
     },
@@ -572,11 +574,13 @@ function createRenderedChatGroups(
     // Storage has already reconciled optimistic and persisted rows by ID.
     // Keep the same turns as the status and follow-up projections.
     const { activeGroups, allGroups } = get(semanticGroups$);
+    // Resolve each run before windowing can separate a reply from its prompt.
+    const modelsByRun = new Map<string, string>();
     const groups = allGroups.map(({ role, events }) => {
       return {
         beginEventId: events[0]!.event.id,
         role,
-        events: enrichedChatEventsFromSemantic(events),
+        events: enrichedChatEventsFromSemantic(events, modelsByRun),
       };
     });
     return withPendingAssistantGroup(
@@ -731,11 +735,23 @@ const registerUserMessageRenderDocument$ = command(
 
 function enrichedChatEventsFromSemantic(
   entries: readonly SemanticChatEventState[],
+  modelsByRun: Map<string, string>,
 ): EnrichedChatEvent[] {
   return entries.map((entry) => {
     const { event, isQueued, inputCreatedAt, inputOriginId } = entry;
+    const { runId } = event;
+    let runModel = runId === undefined ? undefined : modelsByRun.get(runId);
+    if (runModel === undefined && "userMessage" in event) {
+      runModel = modelSelectionFromUserMessage(
+        event.userMessage,
+      )?.selectedModel;
+      if (runId !== undefined && runModel !== undefined) {
+        modelsByRun.set(runId, runModel);
+      }
+    }
     return {
       ...event,
+      runModel,
       tree: undefined,
       isQueued,
       inputCreatedAt,
