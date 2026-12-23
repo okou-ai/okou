@@ -40,13 +40,29 @@ matching child on runner 21 up to 20 seconds to accept. Missing pickup or
 verified infrastructure failure permits one hosted attempt. Compiler, lint
 and test failures block the required check.
 
+After an ordinary first-attempt merge group passes its required checks,
+`ci-gate-ios` compares the simulator and Swift package inputs. It uploads
+one unzipped JSON receipt to GitHub Actions for seven days. The receipt
+binds the repository, queue commit, run, attempt, normalized test fingerprint
+and actual toolchain. Ordinary entries need no publication credentials.
+Reruns can include producers from earlier attempts and do not issue receipts.
+
 For a queued iOS release, GitHub builds an unsigned device Release archive
-with locked Swift packages alongside the hosted checks. The simulator job
-can reuse verified test evidence from an earlier publication only when
-the whole group contains recognized release metadata and the actual
-toolchain and source fingerprints match. Missing evidence runs the tests
-in the same job. Ordinary queue entries no longer publish evidence to R2,
-so the release never waits for a preceding entry to produce an archive.
+alongside the hosted checks. When the **whole group** contains only recognized
+release metadata, standalone Swift package tests start immediately. The App
+job checks published evidence in R2, then looks for a matching GitHub receipt.
+A pending predecessor has up to 90 seconds during the parallel build to land
+on main. Missing or expired evidence runs the full App build and simulator
+tests on the simulator runner. Mixed groups keep the parallel App build and
+always run both suites.
+
+A receipt name only selects candidates. The reader reconstructs the exact
+JSON from the release inputs and the successful main queue run, matches its
+SHA-256 against GitHub's raw artifact digest and checks that the commit landed
+on main. It verifies the original test steps and recomputes the fingerprint
+from the original commit. The publisher repeats verification for the selected
+run before persisting the evidence in R2. Promotion remains independent of
+GitHub artifact retention.
 
 Script checks run independently on Linux. The Ubuntu publisher requires
 all selected checks, Linux lint, both hosted test jobs and the archive build
