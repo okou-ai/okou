@@ -2,15 +2,16 @@ package ai.okou.android.settings
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.cancelAndJoinFixtureJobs
 import java.io.IOException
 import java.net.UnknownHostException
-import java.nio.file.Files
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -22,10 +23,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BuiltInToolsSettingsTest {
+    @get:Rule val temporary = TemporaryFolder()
+
     @Test
     fun catalogFeedbackFollowsTheVisibleReadAndPreservesConfirmedRows() {
         val clock = TestTimeSource()
@@ -412,8 +417,7 @@ class BuiltInToolsSettingsTest {
         withCache: Boolean = false,
         block: suspend ToolsEnv.() -> Unit,
     ) = runTest {
-        val dir =
-            if (withCache) Files.createTempDirectory("built-in-tools-cache").toFile() else null
+        val dir = if (withCache) temporary.newFolder() else null
         try {
             val cache = dir?.let {
                 WorkspaceSettingsCache.create(backgroundScope) {
@@ -439,7 +443,7 @@ class BuiltInToolsSettingsTest {
             if (open) env.showAndRun()
             env.block()
         } finally {
-            dir?.deleteRecursively()
+            if (withCache) cancelAndJoinFixtureJobs(listOf(backgroundScope.coroutineContext.job))
         }
     }
 

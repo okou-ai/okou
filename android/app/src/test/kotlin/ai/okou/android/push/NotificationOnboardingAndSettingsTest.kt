@@ -4,8 +4,10 @@ import ai.okou.android.ComposerRootApplication
 import ai.okou.android.MainActivity
 import ai.okou.android.TestAndroidPushService
 import ai.okou.android.auth.NativeSession
+import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
+import ai.okou.android.runAllCleanups
 import android.Manifest
 import android.app.NotificationManager
 import android.os.Looper
@@ -32,8 +34,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,7 +46,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.junit.runners.model.MultipleFailureException
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -62,29 +63,19 @@ class NotificationOnboardingAndSettingsTest {
     private val app: ComposerRootApplication
         get() = ApplicationProvider.getApplicationContext()
 
-    private var pushScope: CoroutineScope? = null
+    private val pushJob = SupervisorJob()
 
     @After
     fun closeFixture() {
         app.contextGate.countDown()
         app.sendGate.countDown()
         app.pushRegistrarOverride = null
-        pushScope?.cancel()
-        pushScope = null
-        val failures = mutableListOf<Throwable>()
-        for (cleanup in
-            listOf<() -> Unit>(
-                { runBlocking { checkNotNull(app.journalStore).close() } },
-                { app.fixture.close() },
-                { app.cacheSnapshot.restore() },
-            )) {
-            try {
-                cleanup()
-            } catch (error: Throwable) {
-                failures += error
-            }
-        }
-        MultipleFailureException.assertEmpty(failures)
+        runAllCleanups(
+            { runBlocking { cancelAndJoinFixtureJobs(listOf(pushJob)) } },
+            { runBlocking { withTimeout(5_000) { checkNotNull(app.journalStore).close() } } },
+            { app.fixture.close() },
+            { app.cacheSnapshot.restore() },
+        )
     }
 
     private fun waitUntilIdle(timeoutMillis: Long = 5_000, condition: () -> Boolean) {
@@ -109,7 +100,7 @@ class NotificationOnboardingAndSettingsTest {
     ): AndroidPushRegistrar {
         if (denyPostNotifications)
             shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { pushScope = it }
+        val scope = CoroutineScope(pushJob + Dispatchers.IO)
         val store =
             AndroidPushStore.create(scope, { "install-test" }) {
                 temporary.newFolder().resolve("push-onboarding.preferences_pb")

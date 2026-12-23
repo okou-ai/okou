@@ -23,6 +23,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -1069,7 +1070,7 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
         try {
             block(::open, dir)
         } finally {
-            current?.close()
+            withContext(NonCancellable) { withTimeout(5_000) { current?.close() } }
         }
     }
 }

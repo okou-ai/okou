@@ -9,6 +9,8 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
+import ai.okou.android.cancelAndJoinFixtureJobs
+import ai.okou.android.runAllCleanups
 import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowService
 import androidx.lifecycle.ViewModelProvider
@@ -30,7 +32,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -40,6 +41,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -93,25 +95,34 @@ class ComposerJournalRecoveryTest {
         ) = model(identity, service).also { it.open(dest) }
 
         private suspend fun clearModels() {
-            owners.keys.forEach { it.clear() }
-            // Clearing the store cancels the scope. Its HTTP work can still resume from IO.
-            owners.values.joinAll()
-            owners.clear()
-            // The detached journal editors finish cancellation on the fixture scheduler.
-            dispatcher.scheduler.runCurrent()
+            try {
+                runAllCleanups(owners.keys.map { it::clear })
+            } finally {
+                // Run detached editors without advancing the debounce clock on a local restart.
+                dispatcher.scheduler.runCurrent()
+                if (owners.values.any { !it.isCompleted }) cancelAndJoinFixtureJobs(owners.values)
+                owners.clear()
+            }
         }
 
+        private suspend fun closeJournal() =
+            withContext(NonCancellable) {
+                try {
+                    clearModels()
+                } finally {
+                    withTimeout(5_000) { store.close() }
+                }
+            }
+
         suspend fun reopen() {
-            clearModels()
-            store.close()
+            closeJournal()
             store = ComposerJournalStore(context, root, dispatcher)
         }
 
         suspend fun close() {
             releaseSend.countDown()
             try {
-                clearModels()
-                store.close()
+                closeJournal()
             } finally {
                 api.close()
             }
@@ -137,7 +148,7 @@ class ComposerJournalRecoveryTest {
             try {
                 action(fixture)
             } finally {
-                withContext(NonCancellable) { fixture.close() }
+                fixture.close()
             }
         } finally {
             Dispatchers.resetMain()
@@ -743,7 +754,7 @@ class ComposerJournalRecoveryTest {
             }
             assertFalse(file.exists())
         } finally {
-            store.close()
+            withContext(NonCancellable) { withTimeout(5_000) { store.close() } }
         }
     }
 
