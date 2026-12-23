@@ -1,6 +1,7 @@
 import type { SocialFormat } from "@okouai/core/social-image-templates";
 import type { PresentationOutputFormat } from "@okouai/core/presentation-output-format";
 import { command, computed, state } from "ccstate";
+import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
 import { FREE_PRESENTATION_SLIDE_LIMIT } from "@okouai/core/presentation-generation-instructions";
 import type { WorkflowComposerSignals } from "./tiptap-workflow-composer.ts";
 import type { ComposerUiSignalGroups } from "./chat-composer.ts";
@@ -120,7 +121,9 @@ export function createComposerCreateSignals(
         set(internalPresentationFormat$, null);
         set(slideCount.setPresentationSlideCount$, null);
       }
-      if (focus) {
+      // Browsing a task or dismissing it shouldn't raise the phone keyboard.
+      // Choosing a template or prompt focuses the editor at insertion time.
+      if (focus && !isMobileTextInputDevice()) {
         set(composer.focus$);
       }
     },

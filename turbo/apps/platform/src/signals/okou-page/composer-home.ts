@@ -7,6 +7,7 @@ import {
   type State,
 } from "ccstate";
 import { restoreChatLayoutScroll$ } from "../chat-page/chat-layout.ts";
+import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
 import { pageSignal$ } from "../page-signal.ts";
 import {
   onDomEventFn,
@@ -277,7 +278,9 @@ export function createComposerHomeSignals(
   const activateCapability$ = command(
     async ({ set }, target: HomeCapability, signal: AbortSignal) => {
       await set(home.openCapability$, target, signal);
-      set(actions.focusEditor$);
+      if (!isMobileTextInputDevice()) {
+        set(actions.focusEditor$);
+      }
     },
   );
   return {

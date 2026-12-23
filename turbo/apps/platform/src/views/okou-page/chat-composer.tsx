@@ -1,6 +1,7 @@
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { mobileChatViewport$ } from "../../signals/okou-page/pwa-navigation.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 
@@ -1780,7 +1781,7 @@ export function ComposerPresentationRecommendations({
             <TabsContent
               key={panel.value}
               value={panel.value}
-              className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
+              className="min-w-0"
             >
               <TemplateCategoryBody page={page}>
                 <TemplateSearchResults
@@ -1989,6 +1990,7 @@ function BuiltInTemplatePreviewDialog({
   );
   const lifetime = useViewSignal();
   const showcase = previewItem && ambientShowcase(previewItem);
+  const mobile = useGet(mobileChatViewport$);
   return (
     <Dialog
       open={open}
@@ -2009,7 +2011,7 @@ function BuiltInTemplatePreviewDialog({
           return $.artifacts.actions.close;
         })}
         maxWidth="6xl"
-        height={showcase ? "content" : 760}
+        height={showcase || (mobile && previewItem) ? "content" : 760}
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
         aria-describedby={undefined}
       >

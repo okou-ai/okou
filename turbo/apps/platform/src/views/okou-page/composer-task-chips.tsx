@@ -797,7 +797,7 @@ export function ComposerDocumentTemplateCategories({
             <TabsContent
               key={panel.category}
               value={panel.category}
-              className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
+              className="min-w-0"
             >
               <TemplateCategoryBody page={page}>
                 <TemplateSearchResults

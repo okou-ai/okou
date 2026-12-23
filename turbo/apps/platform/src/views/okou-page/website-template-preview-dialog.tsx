@@ -14,6 +14,7 @@ import { websitePreview } from "./composer-template-catalog.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
+import { mobileChatViewport$ } from "../../signals/okou-page/pwa-navigation.ts";
 
 function WebsiteTemplatePreviewDialog({
   item,
@@ -29,6 +30,7 @@ function WebsiteTemplatePreviewDialog({
   signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
+  const mobile = useGet(mobileChatViewport$);
   const finalFocus = useSet(signals.template.templatePreviewFinalFocus$);
   const previewLoaded = useGet(signals.template.websiteTemplatePreviewLoaded$);
   const markPreviewLoaded = useSet(
@@ -57,10 +59,11 @@ function WebsiteTemplatePreviewDialog({
           return $.artifacts.actions.close;
         })}
         maxWidth="6xl"
+        mode={mobile ? "fullscreen" : "windowed"}
         height={760}
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
       >
-        <DialogHeader className="h-[68px] shrink-0 justify-center px-6 pr-14 text-left">
+        <DialogHeader className="h-[68px] shrink-0 justify-center pl-4 pr-14 text-left md:pl-6">
           <DialogTitle className="flex min-w-0 max-w-full items-center justify-start gap-1.5 text-left text-base leading-none">
             <span className="shrink-0 text-muted-foreground">
               {t(($) => {
@@ -73,7 +76,7 @@ function WebsiteTemplatePreviewDialog({
             </span>
           </DialogTitle>
         </DialogHeader>
-        <div className="min-h-0 flex-1 px-6 pb-6 pt-0.5">
+        <div className="min-h-0 flex-1 px-4 pb-4 pt-0.5 md:px-6 md:pb-6">
           <div className="relative h-full overflow-hidden rounded-xl border border-border bg-background">
             <img
               src={placeholderUrl}
@@ -88,9 +91,7 @@ function WebsiteTemplatePreviewDialog({
                 ($) => {
                   return $.artifacts.templates.fullPreview;
                 },
-                {
-                  title: item.title,
-                },
+                { title: item.title },
               )}
               src={item.previewUrl}
               sandbox="allow-same-origin allow-scripts"
@@ -100,7 +101,7 @@ function WebsiteTemplatePreviewDialog({
           </div>
         </div>
         {(item.fromPage || examplePrompt !== undefined) && (
-          <div className="flex shrink-0 items-center justify-end gap-3 px-6 pb-4">
+          <div className="flex shrink-0 flex-col items-stretch justify-end gap-3 px-4 pb-4 md:flex-row md:items-center md:px-6">
             {examplePrompt !== undefined && (
               <p className="mr-auto min-w-0 text-sm text-muted-foreground">
                 {examplePrompt}

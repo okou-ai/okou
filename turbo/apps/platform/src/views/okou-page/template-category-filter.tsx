@@ -20,7 +20,8 @@ const CATEGORY_TAB = "focus-visible:ring-inset";
  * window takes that gap back inside (see `CapabilityTrayBody`), so covers
  * scroll out from the foot of the line.
  */
-const CATEGORY_FILTER_BODY = "h-[calc(var(--capability-tray-body)_-_2.25rem)]";
+const CATEGORY_FILTER_BODY =
+  "h-[calc(var(--capability-tray-body)_-_2.25rem_-_var(--tray-search-row,0px))]";
 
 /** A sticky tab can change the entire catalog while its scroller is far down. */
 export function resetTemplateScroll(event: Event) {
@@ -136,8 +137,8 @@ export function TemplateCategoryBody({
 
 /**
  * A catalog's own categories, as one line at the top of its panel. In the
- * legacy tray a `search` field ends the line, narrower in a narrow tray so the
- * categories keep most of it; a page keeps its search on its first line.
+ * legacy tray a `search` field ends the line or wraps below the categories
+ * in a narrow tray. A page keeps its search on its first line.
  *
  * The line keeps 4px above and below for a category's focus ring, taken back
  * with a negative margin, so it stands 32px tall; the panel under it takes
@@ -210,6 +211,7 @@ export function TemplateCategoryFilter<Value extends string>({
       className={cn(
         "@container flex min-w-0 flex-col",
         page ? "gap-2" : "gap-4",
+        !page && search !== undefined && "@max-lg:*:[--tray-search-row:2.5rem]",
       )}
     >
       {page ? (
@@ -217,10 +219,10 @@ export function TemplateCategoryFilter<Value extends string>({
           {categories.length > 1 ? list : null}
         </TemplatePageHeader>
       ) : (
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           {list}
           {search !== undefined && (
-            <div className="w-28 shrink-0 @lg:w-40">{search}</div>
+            <div className="w-full shrink-0 @lg:w-40">{search}</div>
           )}
         </div>
       )}
