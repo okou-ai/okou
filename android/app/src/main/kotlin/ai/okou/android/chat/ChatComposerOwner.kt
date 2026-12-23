@@ -2652,12 +2652,12 @@ internal class ChatComposerOwner(
                                 )),
         )
         deleteSentAttachmentFiles(pending)
-        if (!newChat && drafts[source]?.resetAfterSend == true)
+        if (newChat) draftSynchronizer.synchronize(op.connection, ServerDraftTarget())
+        // Signed edits wait for the send to settle, even when rejection skips the reset.
+        val next = drafts[destination]
+        val resumeEdit = next?.sync != null && next.dirty && next.hasContent
+        if (newChat || next?.resetAfterSend == true || resumeEdit)
             draftSynchronizer.synchronize(op.connection, ServerDraftTarget(pending.threadId))
-        if (newChat) {
-            draftSynchronizer.synchronize(op.connection, ServerDraftTarget())
-            draftSynchronizer.synchronize(op.connection, ServerDraftTarget(pending.threadId))
-        }
         val list = op.connection.chatList
         if (pending.createsChat) {
             if (namedProject == null)

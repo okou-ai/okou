@@ -424,6 +424,43 @@ class ComposerJournalRecoveryTest {
     }
 
     @Test
+    fun rejectedThreadSendResumesSyncOfTheNextDraftWithoutMarkingItSent() = check { f ->
+        val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
+        val sync = syncSnapshot(4)
+        val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan")
+        val mention = ComposerInlineMention(0, artifact.title.length, artifact)
+        val remote = plainDraftDocument(artifact.title, mentions = listOf(mention))
+        f.api.drafts[path] = JsonObject(remote + ("sync" to sync))
+        f.acceptSyncedDrafts(path)
+        f.api.rejectSend = true
+        val sending = CompletableDeferred<Unit>()
+        f.api.beforeSendReturn = {
+            sending.complete(Unit)
+            check(f.releaseSend.await(15, TimeUnit.SECONDS))
+        }
+
+        val model = f.open()
+        model.awaitSync(durable = true)
+        model.send(target)
+        sending.await()
+        model.editDurable("Keep this follow-up")
+        assertTrue(f.api.requests.none { it.method == "PUT" })
+        f.releaseSend.countDown()
+
+        val state =
+            model.uiState.first {
+                it.entry(target).pending == null && it.draft(target)?.dirty == false
+            }
+        val receipt = checkNotNull(state.entry(target).receipt)
+        assertEquals(TextDisposition.Rejected, receipt.disposition)
+        assertTrue(state.canRetryRejectedSend(CHAT_PERSONAL, receipt.eventId))
+        val body = f.api.requests.single { it.method == "PUT" }.jsonBody()
+        assertEquals(sync, body["sync"])
+        assertEquals(JsonPrimitive(false), body["sent"])
+        assertEquals("Keep this follow-up", body.plainText())
+    }
+
+    @Test
     fun rejectedProjectSendRestoresReferencesAgainstTheSaveCompletedDuringSend() = check { f ->
         val project = ComposerTarget(projectId = CHAT_PROJECT)
         val path = "/api/chat-drafts/composer"
