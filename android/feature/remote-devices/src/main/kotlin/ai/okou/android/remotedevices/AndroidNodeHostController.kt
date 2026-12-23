@@ -656,8 +656,8 @@ class AndroidNodeHostController(
             )
         } catch (error: CancellationException) {
             throw error
-        } catch (error: Throwable) {
-            if (!isCurrent(currentGeneration)) return
+        } catch (error: Exception) {
+            if (!isSessionRunning(currentGeneration)) return
             requestSessionTermination(currentGeneration, mapError(error))
         } finally {
             val identityToClose =
@@ -829,7 +829,7 @@ class AndroidNodeHostController(
             return true
         } catch (error: CancellationException) {
             throw error
-        } catch (error: Throwable) {
+        } catch (error: Exception) {
             if (!isSessionRunning(currentGeneration)) return true
             if (isTerminalAuthorityFailure(error)) {
                 requestSessionTermination(currentGeneration, mapError(error))
@@ -847,13 +847,13 @@ class AndroidNodeHostController(
         var replied = false
         try {
             val payload = api.realtimeToken(host.hostId, host.connectionGeneration)
-            if (isCurrent(currentGeneration)) {
+            if (isSessionRunning(currentGeneration)) {
                 engine.reply(host.hostHandle, replyId, payload)
                 replied = true
             }
         } catch (error: CancellationException) {
             throw error
-        } catch (error: Throwable) {
+        } catch (error: Exception) {
             if (isCurrent(currentGeneration)) {
                 if (isTerminalAuthorityFailure(error)) {
                     requestSessionTermination(currentGeneration, mapError(error))
@@ -872,13 +872,13 @@ class AndroidNodeHostController(
         var replied = false
         try {
             val payload = api.v3Access(host.hostId, host.connectionGeneration)
-            if (isCurrent(currentGeneration)) {
+            if (isSessionRunning(currentGeneration)) {
                 engine.reply(host.hostHandle, replyId, payload)
                 replied = true
             }
         } catch (error: CancellationException) {
             throw error
-        } catch (error: Throwable) {
+        } catch (error: Exception) {
             if (isCurrent(currentGeneration)) {
                 if (isTerminalAuthorityFailure(error)) {
                     requestSessionTermination(currentGeneration, mapError(error))
@@ -897,13 +897,13 @@ class AndroidNodeHostController(
         var replied = false
         try {
             val keys = api.fetchTicketKeys()
-            if (isCurrent(currentGeneration)) {
+            if (isSessionRunning(currentGeneration)) {
                 engine.reply(host.hostHandle, replyId, encodeTicketKeysForRust(keys))
                 replied = true
             }
         } catch (error: CancellationException) {
             throw error
-        } catch (error: Throwable) {
+        } catch (error: Exception) {
             if (isCurrent(currentGeneration)) {
                 if (isTerminalAuthorityFailure(error)) {
                     requestSessionTermination(currentGeneration, mapError(error))
@@ -981,7 +981,7 @@ class AndroidNodeHostController(
                 api.unregister(hostId, connectionGeneration)
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 // Local shutdown has already taken effect; network errors never extend access.
             }
         }

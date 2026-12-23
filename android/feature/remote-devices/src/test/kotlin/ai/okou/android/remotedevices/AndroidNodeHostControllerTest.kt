@@ -612,7 +612,9 @@ class AndroidNodeHostControllerTest {
                         }
                     }
                 }
+            val accessGate = CompletableDeferred<ByteArray>()
             val api = FakeHostApi()
+            api.v3AccessHandler = { _, _ -> accessGate.await() }
             api.realtimeTokenHandler = { _, _ ->
                 holdNextDispatch = true
                 throw ApiFailure.Http(401, null, "expired", null)
@@ -628,14 +630,26 @@ class AndroidNodeHostControllerTest {
             advanceUntilIdle()
             assertEquals(AndroidNodeHostStatus.Connecting, controller.state.value.status)
 
+            // Start an in-flight v3Access callback before realtimeToken latches termination.
+            engine.sendEvent(EmbeddedHostEvent.Access(replyId = 303L))
+            runCurrent()
             engine.sendEvent(EmbeddedHostEvent.RealtimeToken(replyId = 302L))
             runCurrent()
 
             // terminateFromSession(Authentication) is still held while driveEventLoop has already
-            // drained both the stale Ready event and the null stream-close event.
+            // stopped on the latched terminatingGeneration without accepting Ready or Network.
             assertEquals(1, held.size)
             assertEquals(AndroidNodeHostStatus.Connecting, controller.state.value.status)
             assertNull(controller.state.value.error)
+
+            // A 200 v3Access response completing after terminatingGeneration is latched must fail
+            // closed with a null reply rather than admitting sessions into a terminating host.
+            accessGate.complete("""{"control":1,"network":0,"generation":1}""".encodeToByteArray())
+            runCurrent()
+            assertEquals(
+                listOf(302L to null, 303L to null),
+                engine.replies.map { it.second to it.third },
+            )
 
             while (held.isNotEmpty()) {
                 val (context, block) = held.removeFirst()
@@ -646,7 +660,10 @@ class AndroidNodeHostControllerTest {
             assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
             assertEquals(AndroidNodeHostError.Authentication, controller.state.value.error)
             assertEquals(1, engine.closedHandles.size)
-            assertEquals(null, engine.replies.single().third)
+            assertEquals(
+                listOf(302L to null, 303L to null),
+                engine.replies.map { it.second to it.third },
+            )
             controller.close()
         }
     }
