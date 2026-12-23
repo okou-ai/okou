@@ -475,6 +475,7 @@ class WorkflowModel(
             } else automationThreads
         ruleStore.invalidateChats(affectedChats, resync)
         if (connectionsChanged) connectionsRead.invalidate()
+        if (catalogChanged) repository.invalidateCommands()
         if (!foreground) return
 
         if (visible || searchingCatalog) {
@@ -951,6 +952,8 @@ class WorkflowModel(
                                     error
                                 }
                                 error != null -> error
+                                // A superseded catalog cannot satisfy a waiting command lookup.
+                                attempt.invalidated -> null
                                 else -> {
                                     range.receipt =
                                         TimedMemorySnapshot(attempt.sequence, readClock.markNow())
@@ -1665,6 +1668,7 @@ internal class WorkflowRangeRead {
 }
 
 internal class WorkflowRangeAttempt(val sequence: Long) {
+    var invalidated = false
     val changes by lazy { WorkflowDirectoryChanges() }
 
     fun confirm(item: WorkflowCatalogItem, fromSequence: Long) {

@@ -91,8 +91,9 @@ class WorkflowRepository(
     private val recentUpdates = Mutex()
     private val suggestionVisits = mutableMapOf<Job, String?>()
     private var commandRead: Job? = null
+    private var commandReadForSend = false
     private var pendingCommands: WorkflowRangeAttempt? = null
-    private var commandsInvalidated = false
+    private var commandRefreshPending = false
     private var sequence = 0L
     private var commandSequence = 0L
     internal val catalogRead = WorkflowRangeRead()
@@ -168,7 +169,7 @@ class WorkflowRepository(
 
     private suspend fun readCommands(): Exception? {
         val attempt = WorkflowRangeAttempt(nextSequence())
-        commandsInvalidated = false
+        commandRefreshPending = false
         pendingCommands = attempt
         val commands =
             try {
@@ -183,7 +184,7 @@ class WorkflowRepository(
                 if (pendingCommands === attempt) pendingCommands = null
             }
         currentCoroutineContext().ensureActive()
-        if (!commandsInvalidated && authorized()) {
+        if (!commandRefreshPending && authorized()) {
             commandSequence = attempt.sequence
             val workflows = attempt.changes.commands(commands, ::cachedCommand)
             onCommandsReceived(publish(workflows).byId)
@@ -207,10 +208,18 @@ class WorkflowRepository(
         }
     }
 
+    internal fun invalidateCommands() {
+        // A picker can reopen before a read from its previous visit finishes.
+        pendingCommands?.let {
+            it.invalidated = true
+            // An accepted send still needs the IDs after the picker has closed.
+            if (commandReadForSend) commandRefreshPending = true
+        }
+        catalogRead.pending?.invalidated = true
+    }
+
     internal fun refreshSuggestions(threads: Set<String>, resync: Boolean) {
-        if (suggestionVisits.values.none { resync || it in threads }) return
-        // Keep accepted sends waiting for the same job until it has current command IDs.
-        if (pendingCommands != null) commandsInvalidated = true else refreshCatalog()
+        if (suggestionVisits.values.any { resync || it in threads }) refreshCatalog()
     }
 
     fun refresh() {
@@ -244,19 +253,25 @@ class WorkflowRepository(
         }
     }
 
-    private fun refreshCatalog(): Job? {
+    private fun refreshCatalog(forSend: Boolean = false): Job? {
         if (!authorized()) return null
         val pending = commandRead
-        if (pending?.isActive == true) return pending
+        if (pending?.isActive == true) {
+            // Keep accepted sends waiting on this job. Only new demand needs a trailing read.
+            if (forSend) commandReadForSend = true
+            if (pendingCommands?.invalidated == true) commandRefreshPending = true
+            return pending
+        }
+        commandReadForSend = forSend
         mutable.value = mutable.value.copy(failed = false)
         return scope
             .launch {
                 hydrate()
-                // A successful directory read publishes commands and cancels this job. If the
-                // directory closes or fails instead, the composer still needs its own answer.
-                catalogRead.job?.join()
                 // A signal during the final attempt still needs a fresh read if that attempt fails.
                 do {
+                    // A current directory result satisfies this lookup. If search closes or
+                    // fails instead, the composer still needs its own answer.
+                    catalogRead.job?.join()
                     val failure = retryBoundedRead(authorized, ::readCommands)
                     currentCoroutineContext().ensureActive()
                     if (!authorized()) return@launch
@@ -266,12 +281,12 @@ class WorkflowRepository(
                     }
                     if (
                         failure != null &&
-                            (!commandsInvalidated || failure.isWorkspaceSessionFailure())
+                            (!commandRefreshPending || failure.isWorkspaceSessionFailure())
                     ) {
                         mutable.value = mutable.value.copy(failed = true)
                         return@launch
                     }
-                } while (commandsInvalidated)
+                } while (commandRefreshPending)
             }
             .also { commandRead = it }
     }
@@ -292,10 +307,10 @@ class WorkflowRepository(
             // Either list can confirm a missing name while disk restoration is suspended.
             val refreshed =
                 catalogRead.receipt !== catalogAtSend || commandSequence != commandsAtSend
+            val missing = !refreshed && state.value.snapshot?.covers(commands) != true
             val lookup =
-                if (refreshed || state.value.snapshot?.covers(commands) == true)
-                    commandRead?.takeIf { it.isActive }
-                else refreshCatalog()
+                if (missing || commandRead?.isActive == true) refreshCatalog(forSend = true)
+                else null
             recentUpdates.withLock {
                 lookup?.join()
                 search?.join()

@@ -182,6 +182,83 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun aClosedPickerDefersAChangeUntilReopenedDuringItsPendingRead() {
+        for (reopen in listOf(false, true)) {
+            workflowTest {
+                val old = CompletableDeferred<List<ComposerWorkflow>>()
+                val command = catalogList.single().command
+                service.commandRead = { old.await() }
+                val first = scope.launch { model.repository.showSuggestions("one") }
+                runCurrent()
+                first.cancelAndJoin()
+                repeat(2) { model.realtimeChanged(workflowThreads = setOf("one")) }
+                runCurrent()
+                assertEquals(1, service.commandReads)
+
+                val next =
+                    if (reopen) scope.launch { model.repository.showSuggestions("one") } else null
+                try {
+                    runCurrent()
+                    service.commandRead = { listOf(command) }
+                    completeAndRun(old, emptyList())
+                    if (reopen) {
+                        assertEquals(listOf(command), commands)
+                        assertEquals(2, service.commandReads)
+                    } else {
+                        assertEquals(1, service.commandReads)
+                    }
+                } finally {
+                    next?.cancelAndJoin()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aSendStillNeedsCurrentCommandIdsAfterThePickerCloses() = workflowTest {
+        val old = CompletableDeferred<List<ComposerWorkflow>>()
+        val command = catalogList.single().command
+        service.commandRead = { old.await() }
+        val visit = scope.launch { model.repository.showSuggestions("one") }
+        runCurrent()
+        visit.cancelAndJoin()
+        model.repository.recordUse(setOf(command.name))
+        runCurrent()
+        model.realtimeChanged(resync = true)
+        service.commandRead = { listOf(command) }
+        completeAndRun(old, listOf(command.copy(id = "previous")))
+        assertEquals(listOf(listOf(command.id)), service.usageWrites)
+        assertEquals(2, service.commandReads)
+    }
+
+    @Test
+    fun aSearchResultFromBeforeCreationCannotSettleAnAcceptedSend() {
+        for (closeSearch in listOf(false, true)) {
+            workflowTest {
+                val old = service.holdCatalog()
+                openSearch()
+                val current = service.holdCatalog()
+                val command = catalogList.single().command
+                service.commandRead = { listOf(command) }
+                model.realtimeChanged(workflowThreads = setOf("one"))
+                model.repository.recordUse(setOf(command.name))
+                runCurrent()
+                completeAndRun(old, emptyList())
+                assertEquals(2, service.catalogReads)
+                assertNull(commands)
+                assertTrue(service.usageWrites.isEmpty())
+
+                if (closeSearch) model.searchVisibilityChanged(false)
+                else completeAndRun(current, summaryList)
+                runCurrent()
+                assertEquals(listOf(command), commands)
+                assertEquals(listOf(listOf(command.id)), service.usageWrites)
+                assertEquals(if (closeSearch) 1 else 0, service.commandReads)
+            }
+        }
+    }
+
+    @Test
     fun resyncDuringTheLastCommandAttemptSurvivesNetworkFailureButStopsOnDenial() {
         for (denied in listOf(false, true)) {
             workflowTest {
