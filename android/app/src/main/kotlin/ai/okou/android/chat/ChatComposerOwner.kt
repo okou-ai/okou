@@ -591,7 +591,7 @@ internal class ChatComposerOwner(
                 val remote = original.structuredContent() ?: throw ApiFailure.IncompatibleResponse()
                 val preset =
                     suggestion.structuredContent() ?: throw ApiFailure.IncompatibleResponse()
-                val localOwnsDraft = local.dirty || journal.drafts[key] != before
+                val localOwnsDraft = local.needsSave || journal.drafts[key] != before
                 // A locally edited draft may coexist with an unsupported remote document.
                 // Keep both when the plain editor has never loaded those remote references.
                 val keepRemote =
@@ -667,7 +667,7 @@ internal class ChatComposerOwner(
                         textGaps = content.textGaps,
                         sync = original.syncForEdit(local.takeUnless { keepRemote }),
                     )
-                draftSynchronizer.markReadable(key)
+                draftSynchronizer.session(key).readable = true
                 replace(
                     journal.copy(
                         drafts = journal.drafts + (key to merged),
@@ -1673,7 +1673,6 @@ internal class ChatComposerOwner(
         val threadId = target.threadId ?: newProjectOperationId(store.wallMillis())
         val eventId = UUID.randomUUID().toString()
         val draftModel = state.draftModel(target).takeIf { target.threadId == null }
-        val cleared = draft.cleared()
         val pending =
             PendingText(
                     eventId,
@@ -1712,7 +1711,6 @@ internal class ChatComposerOwner(
                     ),
                     TextStage.Prepared,
                     started = if (target.threadId == null) null else store.sendClock.markNow(),
-                    clearedDraftRevision = cleared.revision,
                     attachmentReferences = attachments,
                     attachmentFiles =
                         uploaded
@@ -1783,11 +1781,19 @@ internal class ChatComposerOwner(
                                         ),
                                     draft = draft.copy(attachments = uploaded),
                                     followUp =
-                                        if (draftKey == "new:") FollowUpDraft(target.key) else null,
+                                        if (draftKey == "new:")
+                                            FollowUpDraft(
+                                                target.key,
+                                                draftSynchronizer.session(draftKey),
+                                            )
+                                        else null,
                                 ),
                         )
                     }
                 }
+        val cleared =
+            if (target.fork != null) draft.cleared()
+            else draftSynchronizer.session(draftKey).submit(draft, eventId)
         userInitiatedEventIds.add(pending.eventId)
         replace(
             journal.copy(
@@ -1804,8 +1810,6 @@ internal class ChatComposerOwner(
             ),
         )
         skip?.attachments?.forEach { attachmentUploads.discard(it.key) }
-        if (pending.firstInput == null && draft.sync == null)
-            serverTarget(draftKey)?.let { draftSynchronizer.synchronize(connection, it) }
         dispatch(op)
     }
 
@@ -1815,12 +1819,22 @@ internal class ChatComposerOwner(
         val pending = checkNotNull(state.receiptMessages[eventId]?.rejectedSend)
         val target = ComposerTarget(threadId)
         val op = begin(connection, target.key) ?: return
-        // Retry the frozen message without clearing a draft edited or refreshed since rejection.
-        val retry =
-            if (pending.clearedDraftRevision == state.draft(target)?.revision) pending
-            else pending.copy(clearedDraftRevision = null)
+        val journal =
+            checkNotNull(state.journal)
+                .withEntry(
+                    target.key,
+                    state.entry(target).copy(pending = pending, receipt = null),
+                )
+        // A recovery continuation can be retried without ever opening a draft.
+        val next =
+            journal.drafts[target.key]?.let {
+                draftSynchronizer.session(target.key).retry(it, eventId)
+            }
         userInitiatedEventIds.add(pending.eventId)
-        put(target.key, state.entry(target).copy(pending = retry, receipt = null))
+        replace(
+            if (next == null) journal
+            else journal.copy(drafts = journal.drafts + (target.key to next)),
+        )
         dispatch(op)
     }
 
@@ -2351,7 +2365,7 @@ internal class ChatComposerOwner(
             return
         }
         val currentDraft = journal.drafts["new:"] ?: EditableComposerDraft()
-        val restored = draft.mergeRejectedWith(currentDraft)
+        val restored = draftSynchronizer.session("new:").restore(draft, currentDraft)
         val unavailable = error.code == "PROJECT_DESTINATION_UNAVAILABLE"
         replace(
             journal.copy(
@@ -2362,16 +2376,7 @@ internal class ChatComposerOwner(
                                 pending = null,
                                 destinationUnavailable = unavailable,
                             )),
-                drafts =
-                    journal.drafts +
-                        ("new:" to
-                            restored.copy(
-                                dirty = true,
-                                revision = currentDraft.revision + 1,
-                                // A draft save may have completed while the send was pending.
-                                sync = currentDraft.sync,
-                                resetAfterSend = currentDraft.resetAfterSend,
-                            )),
+                drafts = journal.drafts + ("new:" to restored),
             ),
         )
         draftSynchronizer.synchronize(op.connection, ServerDraftTarget())
@@ -2594,40 +2599,31 @@ internal class ChatComposerOwner(
                             sendDestination =
                                 pending.firstInput?.let { DraftSendDestination(pending.projectId) },
                         ))
-        var drafts = journal.drafts
-        // Late acceptance can find a draft already synced for the confirmed chat.
         val newChat = pending.createsChat && !fork
-        val followUp = pending.firstInput?.followUp
-        if (!destinationHasDraft && followUp?.moveTo(pending.threadId) == true) {
-            val draft = drafts["new:"]
-            if (draft != null && draft.hasContent) {
-                drafts =
-                    drafts +
-                        (destination to draft.copy(dirty = true, sync = null)) +
-                        ("new:" to
-                            EditableComposerDraft(
-                                dirty = true,
-                                revision = draft.revision + 1,
-                            ))
-            }
-        }
         val source = if (newChat) "new:" else destination
-        val previous = journal.drafts[source]
-        if (!fork && previous?.sync != null && pending.clearedDraftRevision != null) {
-            val local = drafts.getValue(source)
-            val sent =
-                disposition != TextDisposition.Rejected && disposition != TextDisposition.Revoked
-            val reset = previous.resetAfterSend || sent
-            // Rejection cancels only the clear made by Send. An explicit clear needs a save.
-            val edited = local.dirty && local.revision != pending.clearedDraftRevision
-            drafts =
-                drafts +
-                    (source to
-                        local.copy(
-                            sync = previous.sync,
-                            dirty = reset || edited,
-                            resetAfterSend = reset,
-                        ))
+        var drafts = journal.drafts
+        if (!fork) {
+            val local = drafts[source]
+            // Late acceptance can find a draft already synced for the confirmed chat.
+            val move =
+                !destinationHasDraft &&
+                    pending.firstInput?.followUp?.moveTo(pending.threadId) == true
+            if (local != null) {
+                val followUp = move && local.dirty && local.hasContent
+                if (followUp)
+                    drafts =
+                        drafts +
+                            (destination to
+                                local.copy(dirty = true, sync = null, resetAfterSend = false))
+                val accepted =
+                    disposition != TextDisposition.Rejected &&
+                        disposition != TextDisposition.Revoked
+                val settled =
+                    draftSynchronizer
+                        .session(source)
+                        .settle(local, pending.eventId, accepted, followUp)
+                drafts = drafts + (source to settled)
+            }
         }
         val history = op.connection.history?.uiState?.value
         val canonical =
@@ -2663,8 +2659,7 @@ internal class ChatComposerOwner(
         )
         deleteSentAttachmentFiles(pending)
         if (newChat) draftSynchronizer.synchronize(op.connection, ServerDraftTarget())
-        val next = drafts[destination]
-        if (newChat || next?.sync != null && next.dirty)
+        if (newChat || drafts[destination]?.needsSave == true)
             draftSynchronizer.synchronize(op.connection, ServerDraftTarget(pending.threadId))
         val list = op.connection.chatList
         if (pending.createsChat) {

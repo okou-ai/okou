@@ -33,8 +33,6 @@ data class PendingText(
     @Transient val attachmentFiles: Map<String, File> = emptyMap(),
     val firstInput: PendingFirstInput? = null,
     val directionDispatchAtMillis: Long? = null,
-    // Only a send that cleared this editor can reset the signed server draft.
-    @Transient val clearedDraftRevision: Long? = null,
 ) {
     internal val resolvedAttachments: List<ChatAttachmentReference> by
         lazy(LazyThreadSafetyMode.PUBLICATION) {
@@ -164,8 +162,14 @@ data class ComposerJournal(
 @Serializable data class NewProjectChild(val threadId: String, val name: String)
 
 // Home and Project share one editable draft while a single first message is pending.
+internal val ComposerJournal.workspaceSend: PendingText?
+    get() =
+        entries.values.firstNotNullOfOrNull {
+            it.pending?.takeIf { send -> send.firstInput?.followUp != null }
+        }
+
 internal val ComposerJournal.followUp: FollowUpDraft?
-    get() = entries.values.firstNotNullOfOrNull { it.pending?.firstInput?.followUp }
+    get() = workspaceSend?.firstInput?.followUp
 
 internal fun ComposerJournal.unconfirmedProjectChildren(): Map<String, NewProjectChild> =
     entries.values

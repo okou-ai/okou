@@ -1812,6 +1812,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
     @Test
     fun interruptedFirstInputRestoresItsOriginalRequestAfterOwnerReplacement() =
         check { service, _, create ->
+            service.drafts[workspaceDraft] = plainDraftDocument("first prompt")
             var model = openModel(create, projectTarget)
             service.firstWrite = { throw networkError("lost first input response") }
             sendToNewProject(model, projectTarget, "first prompt", "Interview notes")
@@ -1821,6 +1822,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             model = openModel(create, projectTarget, replace = true)
             assertEquals(listOf(request, request), service.firstInputs)
             assertEquals(request.clientThreadId, model.entry(projectTarget).createdThreadId)
+            assertEquals("", service.draftText(workspaceDraft))
         }
 
     @Test

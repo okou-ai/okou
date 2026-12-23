@@ -17,6 +17,7 @@ import kotlinx.serialization.json.longOrNull
 data class EditableComposerDraft(
     val text: String = "",
     val dirty: Boolean = false,
+    // Local edits only. A server read or receipt changes sync, never this counter.
     val revision: Long = 0,
     val attachments: List<DraftChatAttachment> = emptyList(),
     val structuredParts: List<JsonObject>? = null,
@@ -27,8 +28,20 @@ data class EditableComposerDraft(
     val resetAfterSend: Boolean = false,
 )
 
+// A user edit (including an explicit deletion) and an accepted send can both be outstanding.
+internal val EditableComposerDraft.needsSave: Boolean
+    get() = dirty || resetAfterSend
+
 internal val EditableComposerDraft.inlineContent: ComposerInlineContent
     get() = ComposerInlineContent(text, mentions, structuredParts)
+
+// The blank editor is not a deletion. Preserve only a previously accepted reset.
+internal fun EditableComposerDraft.cleared() =
+    EditableComposerDraft(
+        revision = revision,
+        sync = sync,
+        resetAfterSend = resetAfterSend,
+    )
 
 internal fun EditableComposerDraft.editedText(content: ComposerInlineContent) =
     copy(
@@ -314,7 +327,7 @@ internal fun threadDraftFlags(
             put(
                 key.removePrefix("thread:"),
                 ThreadDraftFlag(
-                    overridesConfirmed = draft.dirty || key == selectedSavedKey,
+                    overridesConfirmed = draft.needsSave || key == selectedSavedKey,
                     hasContent = draft.hasContent,
                 ),
             )

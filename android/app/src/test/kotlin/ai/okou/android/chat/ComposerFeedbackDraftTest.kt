@@ -338,11 +338,15 @@ internal class ComposerFeedbackDraftTest {
         val cleared = quoted.cleared()
         assertFalse(cleared.hasContent)
         assertFalse(cleared.hasFeedback)
+        assertFalse(cleared.needsSave)
+        val deleted =
+            checkNotNull(quoted.withRemovedFeedback(quoted.feedbackBlocks.single().id, null)).first
+        assertTrue(deleted.dirty)
         assertEquals(
             emptySet<String>(),
             draftThreadIdsFromFlags(
                 setOf(CHAT_PERSONAL),
-                threadDraftFlags(mapOf("thread:$CHAT_PERSONAL" to cleared)),
+                threadDraftFlags(mapOf("thread:$CHAT_PERSONAL" to deleted)),
             ),
         )
     }

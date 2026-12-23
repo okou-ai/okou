@@ -455,19 +455,6 @@ internal fun EditableComposerDraft.withAppendedShareText(
     )
 }
 
-internal fun EditableComposerDraft.cleared(): EditableComposerDraft =
-    copy(
-        text = "",
-        attachments = emptyList(),
-        structuredParts = null,
-        mentions = emptyList(),
-        feedbackBlocks = emptyList(),
-        textGaps = emptyList(),
-        // Only acceptance can clear a signed draft. A process restart drops pending sends.
-        dirty = sync == null || resetAfterSend,
-        revision = revision + 1,
-    )
-
 internal fun EditableComposerDraft.refreshed(
     remote: EditableDraftContent,
     sync: JsonObject?,

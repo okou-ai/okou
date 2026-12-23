@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
+import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.auth.WorkspaceIdentity
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -38,7 +39,7 @@ internal class ServerDraftSynchronizer(
     }
 
     private val draftWork = mutableMapOf<String, DraftWork>()
-    private val readableDrafts = mutableSetOf<String>()
+    private val sessions = mutableMapOf<String, DraftSyncSession>()
     private var openedTarget: ComposerTarget? = null
 
     fun show(target: ComposerTarget) {
@@ -55,8 +56,42 @@ internal class ServerDraftSynchronizer(
 
     fun isWorking(key: String): Boolean = key in draftWork
 
-    fun markReadable(key: String) {
-        readableDrafts += key
+    fun session(key: String) =
+        sessions.getOrPut(key) {
+            // A pending first send can move to a new workspace owner within the same process.
+            val resumed = if (key == "new:") state.value.journal?.followUp?.sync else null
+            resumed ?: DraftSyncSession()
+        }
+
+    private fun DraftWork.current() = connection.current() && draftWork[target.key] === this
+
+    private fun ComposerJournal.pendingFor(target: ServerDraftTarget) =
+        if (target.threadId == null) workspaceSend else entries[target.key]?.pending
+
+    private fun applyRead(
+        target: ServerDraftTarget,
+        remote: EditableDraftContent,
+        document: ComposerDraft,
+    ) {
+        val journal = state.value.journal ?: return
+        val local = journal.drafts[target.key] ?: EditableComposerDraft()
+        val pending = journal.pendingFor(target)
+        val updated = session(target.key).read(local, remote, document, pending?.eventId)
+        if (updated != local) {
+            replace(journal.copy(drafts = journal.drafts + (target.key to updated)))
+            (local.attachments - updated.attachments.toSet()).forEach { discardAttachment(it.key) }
+        }
+        val opened = openedTarget
+        if (
+            opened != null &&
+                !updated.needsSave &&
+                pending == null &&
+                remote.text.isEmpty() &&
+                !remote.hasContent &&
+                state.value.draftKey(opened) == target.key &&
+                target.key !in state.value.readingAttachmentKeys.values
+        )
+            restoreCompatibleDraft(opened)
     }
 
     fun retire(connection: ChatComposerOwner.Connection): List<ServerDraftTarget> =
@@ -67,6 +102,55 @@ internal class ServerDraftSynchronizer(
                 work.job?.cancel()
                 work.target
             }
+
+    private suspend fun DraftWork.save(
+        draft: EditableComposerDraft,
+        attachments: List<ChatAttachmentReference>,
+        write: DraftSyncSession.Write,
+    ): Boolean {
+        val service = connection.service
+        val receipt =
+            if (write == DraftSyncSession.Write.Patch) {
+                when {
+                    draft.structuredParts != null ||
+                        draft.mentions.isNotEmpty() ||
+                        draft.hasFeedback ||
+                        attachments.any { it.voice } ->
+                        service.saveComposerDocument(target, draft.draftDocument(attachments))
+                    attachments.isEmpty() -> service.saveComposerDraft(target, draft.text)
+                    else -> {
+                        val uploads = service.attachmentService ?: return false
+                        uploads.saveAttachmentDraft(target, draft.text, attachments)
+                    }
+                }
+                null
+            } else {
+                val reset = write == DraftSyncSession.Write.Reset
+                val content =
+                    if (reset) plainDraftDocument("") else draft.draftDocument(attachments)
+                service.commitDraft(
+                    target,
+                    JsonObject(
+                        content +
+                            mapOf(
+                                "sync" to checkNotNull(draft.sync),
+                                "sent" to JsonPrimitive(reset),
+                            ),
+                    ),
+                )
+            }
+
+        currentCoroutineContext().ensureActive()
+        if (!current()) return false
+        val journal = state.value.journal ?: return false
+        val latest = journal.drafts[target.key] ?: return false
+        val snapshot = receipt?.let { Json.encodeToJsonElement(it.sync).jsonObject }
+        val updated = session(target.key).saved(latest, draft, snapshot)
+        if (updated != latest)
+            replace(journal.copy(drafts = journal.drafts + (target.key to updated)))
+        if (receipt?.refresh == true) refresh = true
+        return true
+    }
 
     /**
      * One serialized read/write worker per canonical target; newer edits never cancel an in-flight
@@ -92,19 +176,19 @@ internal class ServerDraftSynchronizer(
         draftWork[target.key] = work
         work.job =
             connection.scope.launch {
-                fun current() = connection.current() && draftWork[target.key] === work
+                fun current() = work.current()
                 try {
-                    var journal = state.value.journal ?: return@launch
-                    if (refresh || target.key !in readableDrafts) {
-                        val before = journal.drafts[target.key] ?: EditableComposerDraft()
-                        readableDrafts.remove(target.key)
+                    val session = session(target.key)
+                    if (refresh || !session.readable) {
+                        val before = state.value.journal?.drafts?.get(target.key)
+                        session.readable = false
                         syncStatus(target.key, ComposerSync.Loading)
                         val document =
                             ChatDependencyRetry().read(isCurrent = ::current) {
                                 connection.service.composerDraft(target)
                             }
                         val remote =
-                            if (before.structuredParts != null) document.structuredContent()
+                            if (before?.structuredParts != null) document.structuredContent()
                             else document.editableContent()
                         currentCoroutineContext().ensureActive()
                         if (!current()) return@launch
@@ -112,63 +196,13 @@ internal class ServerDraftSynchronizer(
                             syncStatus(target.key, ComposerSync.Unsupported)
                             return@launch
                         }
-                        readableDrafts += target.key
-                        journal = state.value.journal ?: return@launch
-                        val local = journal.drafts[target.key] ?: EditableComposerDraft()
-                        val sync = document.syncForEdit(local.takeIf { it.dirty })
-                        if (local.dirty && local.sync != sync) {
-                            replace(
-                                journal.copy(
-                                    drafts =
-                                        journal.drafts + (target.key to local.copy(sync = sync)),
-                                ),
-                            )
-                        }
-                        // A signed send leaves a clean, empty editor until delivery settles.
-                        val awaitingSend =
-                            if (target.threadId == null) state.value.firstInputPending
-                            else
-                                journal.entries[target.key]?.pending?.clearedDraftRevision ==
-                                    local.revision
-                        if (!local.dirty && local.revision == before.revision && !awaitingSend) {
-                            val updated = local.refreshed(remote, sync)
-                            if (updated != local) {
-                                val next = updated.copy(revision = local.revision + 1)
-                                replace(
-                                    journal.copy(drafts = journal.drafts + (target.key to next)),
-                                )
-                                (local.attachments - updated.attachments.toSet()).forEach {
-                                    discardAttachment(it.key)
-                                }
-                            }
-                            val opened = openedTarget
-                            if (
-                                opened != null &&
-                                    remote.text.isEmpty() &&
-                                    !remote.hasContent &&
-                                    state.value.draftKey(opened) == target.key &&
-                                    state.value.entry(opened).pending == null &&
-                                    target.key !in state.value.readingAttachmentKeys.values
-                            )
-                                restoreCompatibleDraft(opened)
-                        }
+                        applyRead(target, remote, document)
                     }
                     while (current()) {
-                        val composer = state.value
-                        val draft = composer.journal?.drafts?.get(target.key) ?: break
-                        if (!draft.dirty) break
-                        // Home and Project send from different entries but share one draft.
-                        val sending =
-                            if (target.threadId == null) composer.firstInputPending
-                            else composer.journal.entries[target.key]?.pending != null
-                        // Keep the signed base until the send settles. For PATCH, protect the
-                        // workspace draft while the follow-up editor is still empty.
-                        if (
-                            sending &&
-                                !draft.resetAfterSend &&
-                                (draft.sync != null || target.threadId == null && !draft.hasContent)
-                        )
-                            break
+                        val journal = state.value.journal ?: return@launch
+                        val draft = journal.drafts[target.key] ?: break
+                        val write =
+                            session.write(draft, journal.pendingFor(target) != null) ?: break
                         val attachments = draft.attachments.mapNotNull { it.reference }
                         if (
                             attachments.size != draft.attachments.size ||
@@ -181,7 +215,7 @@ internal class ServerDraftSynchronizer(
                         // Web flushes explicit clears immediately; ordinary edits use its 500ms
                         // debounce.
                         if (
-                            draft.sync == null &&
+                            write == DraftSyncSession.Write.Patch &&
                                 (draft.text.isNotEmpty() || draft.hasContent) &&
                                 withTimeoutOrNull(500) {
                                     state.first { it.journal?.drafts?.get(target.key) != draft }
@@ -199,57 +233,7 @@ internal class ServerDraftSynchronizer(
                         var failures = 0
                         while (current() && state.value.journal?.drafts?.get(target.key) == draft) {
                             try {
-                                if (draft.sync != null) {
-                                    val content =
-                                        if (draft.resetAfterSend) plainDraftDocument("")
-                                        else draft.draftDocument(attachments)
-                                    val receipt =
-                                        connection.service.commitDraft(
-                                            target,
-                                            JsonObject(
-                                                content +
-                                                    mapOf(
-                                                        "sync" to draft.sync,
-                                                        "sent" to
-                                                            JsonPrimitive(draft.resetAfterSend),
-                                                    ),
-                                            ),
-                                        )
-                                    currentCoroutineContext().ensureActive()
-                                    if (!current()) return@launch
-                                    val now = state.value.journal ?: return@launch
-                                    val next = now.drafts[target.key] ?: return@launch
-                                    val updated =
-                                        next.copy(
-                                            sync =
-                                                Json.encodeToJsonElement(receipt.sync).jsonObject,
-                                            resetAfterSend =
-                                                next.resetAfterSend && !draft.resetAfterSend,
-                                            dirty =
-                                                (next.dirty && next.revision != draft.revision) ||
-                                                    (draft.resetAfterSend && next.hasContent) ||
-                                                    (next.resetAfterSend && !draft.resetAfterSend),
-                                        )
-                                    replace(now.copy(drafts = now.drafts + (target.key to updated)))
-                                    if (receipt.refresh) work.refresh = true
-                                    break
-                                } else if (
-                                    draft.structuredParts != null ||
-                                        draft.mentions.isNotEmpty() ||
-                                        draft.hasFeedback ||
-                                        attachments.any { it.voice }
-                                )
-                                    connection.service.saveComposerDocument(
-                                        target,
-                                        draft.draftDocument(attachments),
-                                    )
-                                else if (attachments.isEmpty())
-                                    connection.service.saveComposerDraft(target, draft.text)
-                                else {
-                                    val service =
-                                        connection.service.attachmentService ?: return@launch
-                                    service.saveAttachmentDraft(target, draft.text, attachments)
-                                }
+                                if (!work.save(draft, attachments, write)) return@launch
                                 break
                             } catch (error: ApiFailure) {
                                 if (
@@ -264,17 +248,6 @@ internal class ServerDraftSynchronizer(
                                 }
                             }
                         }
-                        currentCoroutineContext().ensureActive()
-                        if (!current()) return@launch
-                        if (state.value.journal?.drafts?.get(target.key) != draft) continue
-                        journal = state.value.journal ?: return@launch
-                        if (journal.drafts[target.key] == draft)
-                            replace(
-                                journal.copy(
-                                    drafts =
-                                        journal.drafts + (target.key to draft.copy(dirty = false)),
-                                ),
-                            )
                     }
                     if (current()) syncStatus(target.key, ComposerSync.Saved)
                 } catch (cancelled: CancellationException) {

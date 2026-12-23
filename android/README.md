@@ -1394,8 +1394,9 @@ their original snapshot while sync remains enabled. Home and Project share
 one signed draft during a first send. If creation fails, the restored message
 and follow-up edits use the latest acknowledged snapshot. The server accounts for
 different upload positions across clients and merges each quote's editable
-note independently. Without a snapshot, Android
-uses PATCH with a 500 ms debounce for edits and immediate explicit clears.
+note independently. A successful read without a snapshot selects PATCH with a
+500 ms debounce for edits and immediate explicit clears. Before that first
+read, a send cannot clear a server draft that Android has never loaded.
 
 Format 3 stores canonical editable drafts, dirty intent and assistant recovery
 records. Existing formats 1/2 retain independent draft text and recovery identity.
@@ -1410,10 +1411,14 @@ that every attachment has an upload reference and that the local journal has
 persisted the current draft.
 See [Draft persistence](design/features/composer.md#draft-persistence).
 
-Android applies an editable server draft only if the local draft has no
-unsynced edits and has not changed since the read began. If the server draft
-contains forwarded runs, annotations or other parts the ordinary composer
-cannot edit, Android pauses sync for that draft to avoid a partial overwrite.
+Android preserves unsynced local edits during reads. Sending frees the editor
+without recording a deletion. Only acceptance queues a reset of the submitted
+draft. A signed reset precedes saving any follow-up against the returned
+snapshot. Retrying the same input can still clear the original signed version
+after a refresh, but a local edit or a different remote version detaches it.
+If the server draft contains forwarded runs, annotations or other parts the
+ordinary composer cannot edit, Android pauses sync for that draft to avoid
+a partial overwrite.
 The full server draft remains available on Web,
 and local text stays on this device. Draft reads allow two retries for transient
 failures. The composer retries a draft PATCH up to twice after a network
