@@ -486,6 +486,7 @@ Opens from More via [250ms slide-over](../shared/motion.md#page-transitions-and-
 [segmented list groups](../shared/components.md#list-rows-and-segmented-lists)
 (`40dp` leading tile, `24dp` trailing icon) in section order: `Artifacts`
 (newest-first with tail pagination and the same
+[live updates](artifacts.md#artifact-catalog) and
 [artifact actions](artifacts.md#favorites-and-deletion) as the directory),
 `Origin`, `Previously triggered workflows`, and `Related chats`.
 Display persisted per-chat cache immediately and sync on open. Show full empty

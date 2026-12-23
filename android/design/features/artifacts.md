@@ -17,9 +17,12 @@ Expose `All`, `Favorites`, `Files`, `Websites`, `Images`, and `Presentations`
 in the trailing `filter_list`
 [secondary-filter menu](../shared/components.md#search-bars-and-filters).
 
-- **Live updates:** While the directory is open, refresh the current results
-  when a chat reports an artifact change or the connection recovers. Keep the
-  search text, filter and loaded rows in place while checking for changes.
+- **Live updates** apply to the directory for any chat and to Conversation
+  Resources for the open chat. On artifact changes or reconnection, keep the
+  search text, filter and loaded rows in place. Let the current load finish,
+  then refresh once for changes that arrived during it, including any newly
+  loaded rows. With confirmed results, show a refresh failure only if the
+  final check fails. Keep a failed next page separate from refresh feedback.
 - **Artifact type icons:** Document `description`, Website `language`,
   Presentation `slideshow`, Video `videocam`, Audio `audio_file`, Archive
   `folder_zip`, SQLite database `database`.
@@ -279,6 +282,8 @@ conversation's [composer draft](composer.md#quoted-passages).
   narrow widths, large text and in both themes.
 - Verify Artifact catalog date grouping, type filter, pagination, and phone vs.
   wide two-pane preview framing (`fullscreen` / `fullscreen_exit`).
+- In both lists, check that updates during paging preserve the new rows,
+  recovery is silent, and a final refresh failure shows one Snackbar.
 - Verify continuous browsing across mixed sequences, horizontal boundary gesture
   handoff, and focus/position return on Back.
 - Verify unified in-preview Find availability/hiding per type, toolbar

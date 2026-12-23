@@ -197,7 +197,7 @@ class ArtifactCatalogModel(
 
     private var catalogVisible = false
     private var catalogJob: Job? = null
-    private var workspaceRefreshPending = false
+    private var catalogRefreshPending = false
     private var catalogWrite: Job? = null
     private val relatedRefresh = ResourceRefresh(viewModelScope, ::isAuthorized)
     private val workflowRefresh = ResourceRefresh(viewModelScope, ::isAuthorized)
@@ -236,8 +236,7 @@ class ArtifactCatalogModel(
         actions.detach(this)
         active = false
         catalogVisible = false
-        catalogJob?.cancel()
-        catalogJob = null
+        cancelCatalogRead()
         relatedRefresh.cancel()
         workflowRefresh.cancel()
         previewStore.clear()
@@ -266,17 +265,15 @@ class ArtifactCatalogModel(
                 }
                 if (!catalogVisible || !foreground) return@collect
                 val threadId = activeCatalogState.query.chatThreadId
-                if (threadId == null) {
-                    if (changes.resync || changes.artifactThreads.isNotEmpty()) {
-                        if (catalogJob?.isActive == true) workspaceRefreshPending = true
-                        else readCatalog()
-                    }
-                    return@collect
+                val artifactsChanged =
+                    if (threadId == null) changes.artifactThreads.isNotEmpty()
+                    else threadId in changes.artifactThreads
+                if (changes.resync || artifactsChanged) {
+                    if (catalogJob?.isActive == true) catalogRefreshPending = true
+                    else readCatalog()
+                    if (threadId != null) previewStore.refreshActivePreviews()
                 }
-                if (changes.resync || threadId in changes.artifactThreads) {
-                    readCatalog()
-                    previewStore.refreshActivePreviews()
-                }
+                if (threadId == null) return@collect
                 if (changes.resync || changes.list || threadId in changes.messageThreads) {
                     refreshRelatedChats()
                 }
@@ -465,8 +462,14 @@ class ArtifactCatalogModel(
         }
     }
 
-    private fun stopCatalogReads() {
+    private fun cancelCatalogRead() {
         catalogJob?.cancel()
+        catalogJob = null
+        catalogRefreshPending = false
+    }
+
+    private fun stopCatalogReads() {
+        cancelCatalogRead()
         relatedRefresh.cancel()
         workflowRefresh.cancel()
         updateCatalog {
@@ -524,7 +527,7 @@ class ArtifactCatalogModel(
 
     fun query(next: ArtifactQuery, debounce: Boolean) {
         if (next == activeCatalogState.query) return
-        catalogJob?.cancel()
+        cancelCatalogRead()
         relatedRefresh.cancel()
         workflowRefresh.cancel()
         val threadId = next.chatThreadId
@@ -963,8 +966,7 @@ class ArtifactCatalogModel(
             updateCatalog { it.copy(failedRead = failure, refreshFailure = null) }
             return
         }
-        catalogJob?.cancel()
-        workspaceRefreshPending = false
+        cancelCatalogRead()
         val startedAt = wallMillis()
         val initialReadRound =
             if (current.catalog == null)
@@ -981,7 +983,7 @@ class ArtifactCatalogModel(
             if (debounce) {
                 delay(ArtifactCatalogSearchDebounceMillis)
                 // This request already covers changes received while waiting for typing to stop.
-                workspaceRefreshPending = false
+                catalogRefreshPending = false
             }
             if (!isAuthorized()) return@launch
             var base = current.catalog
@@ -1061,11 +1063,15 @@ class ArtifactCatalogModel(
                 currentCoroutineContext().ensureActive()
                 val resolved = problem(error)
                 if (!isAuthorized() && resolved != ArtifactProblem.Denied) return@launch
-                failCatalog(query, append, resolved)
-                if (resolved == ArtifactProblem.Denied || error.isWorkspaceSessionFailure())
-                    return@launch
+                if (resolved == ArtifactProblem.Denied || error.isWorkspaceSessionFailure()) {
+                    catalogRefreshPending = false
+                }
+                // A queued refresh supersedes feedback, but never a page error or eviction.
+                if (!catalogRefreshPending || append || resolved == ArtifactProblem.Missing) {
+                    failCatalog(query, append, resolved)
+                }
             }
-            if (isActive && workspaceRefreshPending) {
+            if (isActive && catalogRefreshPending) {
                 // An append must finish before we refresh the full displayed range.
                 catalogJob = null
                 readCatalog()
@@ -1146,7 +1152,7 @@ class ArtifactCatalogModel(
             }
         }
         if (activeCatalogMatches) {
-            catalogJob?.cancel()
+            cancelCatalogRead()
             relatedRefresh.cancel()
             workflowRefresh.cancel()
             activeCatalogState =
@@ -1161,7 +1167,7 @@ class ArtifactCatalogModel(
     fun evictDeniedCatalogs() {
         workspaceCatalogDenied = true
         actions.clear()
-        catalogJob?.cancel()
+        cancelCatalogRead()
         relatedRefresh.cancel()
         workflowRefresh.cancel()
         previewStore.evictDenied()
