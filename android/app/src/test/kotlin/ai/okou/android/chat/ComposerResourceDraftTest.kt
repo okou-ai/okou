@@ -5,9 +5,11 @@ import ai.okou.android.api.generated.SaveWorkspaceDraft
 import androidx.compose.ui.text.TextRange
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -349,8 +351,14 @@ internal class ComposerResourceDraftTest {
     @Test
     fun invalidOrUnrecognizedPartsKeepTheEntireRemoteDraftProtected() {
         val context = """{"type":"additional_info","text":"Suggestion"}"""
+        val invalidId = "11111111-1111-1111-1111-111111111111"
         for (part in
             listOf(
+                """{"type":"text","text":""}""",
+                """{"type":"chat_thread","threadId":"$invalidId","titleSnapshot":"Room"}""",
+                """{"type":"project","projectId":"$workspace","nameSnapshot":""}""",
+                """{"type":"project","projectId":"$invalidId","nameSnapshot":"Project"}""",
+                """{"type":"remote_device","deviceId":"$invalidId","nameSnapshot":"Mac"}""",
                 artifact.replace(id, "invalid"),
                 artifact.replace("\"Report🚀\"", "1"),
                 directory.replace("directory", "link"),
@@ -374,8 +382,55 @@ internal class ComposerResourceDraftTest {
             val note = """{"type":"feedback","quote":"Q","note":[$deck,$part]}"""
             for (parts in listOf("$artifact,$part", "$file,$note")) {
                 assertNull(part, document(parts).editableContent())
+                assertNull(part, document(parts).structuredContent())
                 assertNull(part, document("$context,$parts").structuredContent())
             }
         }
+    }
+
+    @Test
+    fun malformedContextCannotBeHiddenInASuggestion() {
+        val chat =
+            """{"type":"chat_thread","threadId":"$id","titleSnapshot":"Chat","runId":"$workspace"}"""
+        for (invalid in
+            listOf(
+                chat.replace(id, "bad"),
+                chat.replace(workspace, "bad"),
+                """{"type":"chat_fork","threadId":"$id","titleSnapshot":"Chat","runId":"$workspace","eventId":"bad"}""",
+                """{"type":"additional_info","text":""}""",
+                """{"type":"automation","workflowName":""}""",
+                """{"type":"automation","workflowName":"Run","workflowId":"bad"}""",
+                """$chat,{"type":"source","kind":"slack"}""",
+            )) {
+            assertNull(invalid, document("$invalid,$artifact").structuredContent())
+        }
+    }
+
+    @Test
+    fun suggestionKeepsTheDestinationForkAsTheOnlySourceThroughSaveAndSend() {
+        val fork =
+            """{"type":"chat_fork","threadId":"$id","titleSnapshot":"Chat","runId":"$workspace","eventId":"$id"}"""
+        val source = """{"type":"source","kind":"slack"}"""
+        val lead = textDraftPart("Review")
+        val context = buildJsonObject {
+            put("type", "additional_info")
+            put("text", "Suggested action source context: $source")
+        }
+        val expected = document("$context,$lead,${textDraftPart("\n\n")},$artifact,$fork")
+        val updated =
+            checkNotNull(
+                DraftSyncSession()
+                    .read(
+                        EditableComposerDraft(),
+                        document("$artifact,$fork"),
+                        pendingEventId = null,
+                        suggestion = document("$source,$lead"),
+                    ),
+            )
+        assertEquals(expected, updated.draftDocument())
+        assertEquals(
+            expected["draftUserMessage"],
+            Json.encodeToJsonElement(wireMessage(updated.sendMessageParts())),
+        )
     }
 }

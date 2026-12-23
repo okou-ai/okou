@@ -139,9 +139,11 @@ Back, and returns.
   text, inline references, editable quotes, uploaded files, and voice clips
   silently with bounded retry. Pause sync and leave the server draft untouched
   if Android cannot edit any part of it, including unknown attachment details
-  or malformed references in the body or quote notes. Adding a For You
-  suggestion must also leave such drafts intact. Each copy of an uploaded
-  file remains independently removable, including after adding a suggestion.
+  or malformed references in the body or quote notes. A For You suggestion
+  can keep a forwarded chat with its run, but the same checks apply to text,
+  references and quotes. Leave the draft and card untouched if a quote range
+  is invalid or only one of the range and event ID is present. Each copy of
+  an uploaded file remains independently removable after adding a suggestion.
   If file parts and attachment rows disagree on the number of copies, filename
   or content type, leave the draft untouched.
 

@@ -69,6 +69,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -1227,6 +1228,31 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
+    @Test
+    fun malformedQuoteLeavesTheDraftAndSuggestionReceiptUntouched() = check { service, _, create ->
+        val original =
+            Json.parseToJsonElement(
+                    """{"draftAttachments":null,"draftUserMessage":{"version":1,"parts":[
+                        {"type":"additional_info","text":"Context"},
+                        {"type":"feedback","quote":"Q","eventId":"$CHAT_EVENT","note":[
+                            {"type":"artifact","artifactId":"$CHAT_PROJECT","titleSnapshot":"Plan"}
+                        ]}
+                    ]}}""",
+                )
+                .jsonObject
+        service.drafts[existingRemote] = original
+        val model = openIdle(create)
+        val result = runCatching {
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, plainDraftDocument("Review"))
+        }
+        advanceUntilIdle()
+
+        assertTrue(result.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+        assertNull(model.entry(cardTarget).suggestionOption)
+        assertEquals(ComposerSync.Unsupported, model.sync())
+        assertEquals(original, service.drafts[existingRemote])
+    }
+
     @Test
     fun refreshDuringSuggestionUsesTheNewerDraftAndAppliesTheCardOnce() =
         checkOpened { service, _, model ->

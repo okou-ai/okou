@@ -133,9 +133,9 @@ internal fun List<ComposerInlineMention>.afterTextEdit(
 
 internal fun ComposerMentionTarget.isValidMention(): Boolean =
     when (this) {
-        is ComposerMentionTarget.Chat -> isChatId(threadId) && titleSnapshot.isNotEmpty()
-        is ComposerMentionTarget.Computer -> isUuidHex(deviceId) && nameSnapshot.length in 1..120
-        is ComposerMentionTarget.Project -> isUuidHex(projectId) && nameSnapshot.length in 1..120
+        is ComposerMentionTarget.Chat -> isStrictUuid(threadId) && titleSnapshot.isNotEmpty()
+        is ComposerMentionTarget.Computer -> isStrictUuid(deviceId) && nameSnapshot.length in 1..120
+        is ComposerMentionTarget.Project -> isStrictUuid(projectId) && nameSnapshot.length in 1..120
         is ComposerMentionTarget.Artifact -> isStrictUuid(artifactId) && titleSnapshot.isNotEmpty()
         is ComposerMentionTarget.WorkspaceFile ->
             isStrictUuid(workspaceId) &&

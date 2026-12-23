@@ -139,7 +139,7 @@ internal fun StringBuilder.appendDraftInline(
 ): Boolean {
     if (part.stringField("type") == "text") {
         if (part.size != 2) return false
-        append(part.stringField("text") ?: return false)
+        append(part.stringField("text")?.takeIf { it.isNotEmpty() } ?: return false)
         return true
     }
     val target = part.mentionTarget() ?: return false
@@ -297,6 +297,7 @@ internal fun JsonObject.stringField(key: String) =
 internal fun JsonObject.isMessageSource(): Boolean =
     when (stringField("type")) {
         "source",
+        "chat_fork",
         "automation" -> true
         "chat_thread" -> stringField("runId") != null
         else -> false

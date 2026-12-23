@@ -1,13 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.ComposerDraft
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-
-// These parts always have a native binding. Invalid ones must never become hidden context.
-private val resourceTypes = setOf("artifact", "workspace_file", "workspace_skill", "template")
 
 /**
  * Insert a preset into an already reconciled draft, retaining the original layout when available.
@@ -69,6 +65,22 @@ private fun EditableComposerDraft.handoffParts() =
     if (structuredParts != null || mentions.isNotEmpty() || hasFeedback) messageParts()
     else listOfNotNull(text.takeIf { it.isNotEmpty() }?.let(::textDraftPart))
 
+// The wire model checks field types. Run and workflow references also require valid IDs.
+private fun JsonObject.validHandoffSource(): Boolean =
+    when (val type = stringField("type")) {
+        "chat_thread",
+        "chat_fork" ->
+            isStrictUuid(stringField("threadId")) &&
+                isStrictUuid(stringField("runId")) &&
+                !stringField("titleSnapshot").isNullOrEmpty() &&
+                (type != "chat_fork" || isStrictUuid(stringField("eventId")))
+        "automation" ->
+            !stringField("workflowName").isNullOrEmpty() &&
+                ("workflowId" !in this || isStrictUuid(stringField("workflowId")))
+        "source" -> true
+        else -> false
+    }
+
 /** Prefer native editors. Only handoffs with hidden parts need a separate layout. */
 internal fun handoffDraftContent(
     parts: List<JsonObject>,
@@ -80,17 +92,22 @@ internal fun handoffDraftContent(
     }
     // A read must never add, drop or rename an upload to make a handoff editable.
     if (parts.isEmpty() || parts.withDraftFiles(ordinaryFiles) != parts) return null
-    // A handoff can keep references that the plain editor cannot represent. Ensure they can
-    // still be sent through the canonical serializer before installing the draft.
+    // Check the wire shape of hidden context before installing the draft.
     try {
         wireMessage(parts)
     } catch (_: IllegalArgumentException) {
         return null
     }
     val mentions = mutableListOf<ComposerInlineMention>()
-    var cursor = 0
+    val text = StringBuilder()
     val clips = mutableListOf<ChatAttachmentReference>()
+    var hasSource = false
     val layout = parts.mapNotNull { part ->
+        if (part.isMessageSource()) {
+            if (hasSource || !part.validHandoffSource()) return null
+            hasSource = true
+            return@mapNotNull part
+        }
         when (part.stringField("type")) {
             "voice" -> {
                 val ids = part.voiceClipIds() ?: return null
@@ -98,33 +115,26 @@ internal fun handoffDraftContent(
                 clips.addAll(ids.map(::voiceReference))
                 return@mapNotNull null
             }
-            "text" -> {
-                cursor += checkNotNull(part.stringField("text")).length
+            "feedback" -> {
+                val block = parseFeedbackPart(part) ?: return null
+                return@mapNotNull block.toDraftPart(trimForSend = false)
+            }
+            "additional_info" -> {
+                if (part.stringField("text").isNullOrEmpty()) return null
                 return@mapNotNull part
             }
-            "feedback" -> {
-                // Keep opaque note parts intact, including references the editor cannot represent.
-                val note = part["note"] as? JsonArray ?: return null
-                val retained = note.filterNot {
-                    val item = it as? JsonObject ?: return null
-                    item.stringField("type") in resourceTypes &&
-                        (item.mentionTarget() ?: return null).retired
-                }
-                return@mapNotNull JsonObject(part + ("note" to JsonArray(retained)))
-            }
+            "file" -> return@mapNotNull part
         }
-        val target = part.mentionTarget()
-        if (target == null) {
-            if (part.stringField("type") in resourceTypes) return null
-            return@mapNotNull part
+        // Hidden context must never turn a malformed inline part into an opaque one.
+        val start = text.length
+        if (!text.appendDraftInline(part, mentions)) return null
+        when {
+            start == text.length -> null
+            part.stringField("type") == "text" -> part
+            else -> textDraftPart(text.substring(start))
         }
-        if (target.retired) return@mapNotNull null
-        val label = target.displayToken()
-        mentions.add(ComposerInlineMention(cursor, cursor + label.length, target))
-        cursor += label.length
-        textDraftPart(label)
     }
-    return EditableDraftContent(layout.draftText(), ordinaryFiles + clips, layout, mentions)
+    return EditableDraftContent(text.toString(), ordinaryFiles + clips, layout, mentions)
 }
 
 internal fun List<JsonObject>.draftText(): String = buildString {

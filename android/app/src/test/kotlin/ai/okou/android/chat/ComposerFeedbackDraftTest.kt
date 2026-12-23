@@ -194,6 +194,7 @@ internal class ComposerFeedbackDraftTest {
                     """{"draftUserMessage":{"version":1,"parts":[$raw]},"draftAttachments":null}""",
                 )
             assertNull("Expected unsupported draft for $part", doc.editableContent())
+            assertNull("Expected unsupported handoff for $part", doc.structuredContent())
         }
     }
 
