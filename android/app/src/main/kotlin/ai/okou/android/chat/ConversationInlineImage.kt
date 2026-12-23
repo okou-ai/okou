@@ -21,6 +21,7 @@ import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
+import android.graphics.Bitmap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -114,6 +115,7 @@ internal fun ConversationInlineImage(
     links: ConversationLinkActions?,
     find: ConversationFindHighlight?,
     gallery: Boolean = false,
+    placeholder: Bitmap? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(imageCorner)
@@ -130,8 +132,9 @@ internal fun ConversationInlineImage(
         val reader = checkNotNull(artifacts.images)
         val state = source?.let {
             val request =
-                remember(artifacts.threadId, source, width) {
-                    InlineImageRequest(artifacts.threadId, source, width)
+                remember(artifacts.threadId, source, width, gallery) {
+                    if (gallery) galleryFrameRequest(artifacts.threadId, source, width)
+                    else InlineImageRequest(artifacts.threadId, source, width)
                 }
             var visible by remember { mutableStateOf(false) }
             val result = if (visible) reader.visibleImageState(request) else reader.get(request)
@@ -145,13 +148,17 @@ internal fun ConversationInlineImage(
             if (source == null) InlineImageStatus.Unavailable
             else state?.result?.status ?: InlineImageStatus.Loading
         val grant = state?.result?.grant
-        val bitmap = state?.result?.bitmap
+        val bitmap =
+            state?.result?.bitmap ?: placeholder?.takeIf { status == InlineImageStatus.Loading }
         val isVideo = grant?.isVideo == true || (source != null && isKnownInlineVideoSource(source))
         val isAnimated = state?.result?.isAnimated == true && !isVideo
         val reducedMotion = rememberReducedMotion()
         val targetOpacity = if (bitmap != null) 1f else 0f
         val shouldAnimate =
-            !reducedMotion && state?.visible == true && state.result?.newlyLoaded == true
+            placeholder == null &&
+                !reducedMotion &&
+                state?.visible == true &&
+                state.result?.newlyLoaded == true
         val animatedOpacity by
             animateFloatAsState(
                 targetOpacity,
@@ -263,15 +270,8 @@ internal fun ConversationInlineImage(
                     onClick = { if (latestInteractive) action() },
                 )
             else if (find != null) Modifier.focusable() else Modifier
-        val frame =
-            if (gallery) {
-                val ratio =
-                    if (bitmap == null) 16f / 9
-                    else (bitmap.width.toFloat() / bitmap.height).coerceAtLeast(9f / 16)
-                Modifier.fillMaxWidth().aspectRatio(ratio)
-            } else Modifier.fillMaxSize()
         Box(
-            frame
+            Modifier.fillMaxSize()
                 .then(visibility)
                 .then(
                     if (restore) Modifier.onGloballyPositioned { coordinates = it } else Modifier,

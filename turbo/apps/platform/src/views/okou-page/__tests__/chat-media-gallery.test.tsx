@@ -134,3 +134,48 @@ test("the strip thumbnail holds the frame until the selected image loads", async
   expect(placeholder).not.toBeInTheDocument();
   expect(selected).toBeVisible();
 });
+
+test("gallery thumbnails resize supported direct images and retain external URLs", async () => {
+  const asset = "https://static.okou.io/illustrations/letter.png";
+  const outside = "https://images.example.org/cover.jpg";
+  await reply(`![Letter](${asset}) · ![Cover](${outside})`);
+  const frame = await screen.findByRole("img", { name: "Letter" });
+  expect(frame).toHaveAttribute(
+    "src",
+    expect.stringContaining("width=1080,height=2160"),
+  );
+  expect(frame.closest("a")).toHaveAttribute("href", asset);
+  const small = getAction("button", "1 / 2 · Letter").querySelector("img");
+  expect(small).toHaveAttribute(
+    "src",
+    expect.stringContaining("width=128,height=128"),
+  );
+  const cover = getAction("button", "2 / 2 · Cover");
+  expect(cover.querySelector("img")).toHaveAttribute("src", outside);
+  click(cover);
+  const external = await screen.findByRole("img", { name: "Cover" });
+  expect(external).toHaveAttribute("src", outside);
+});
+
+test("cancelled and short drags keep the selection and never mount an adjacent player", async () => {
+  await reply(`[Photo](${prefix}one.png) · [Film](${prefix}movie.mp4)`);
+  const photo = await screen.findByRole("img", { name: "Photo" });
+  const start = { touches: [{ clientX: 210, clientY: 100 }] };
+  const drag = [{ clientX: 100, clientY: 102 }];
+  fireEvent.touchStart(photo, start);
+  fireEvent.touchMove(photo, { touches: drag });
+  expect(screen.queryByLabelText("Film")).toBeNull();
+  fireEvent.touchCancel(photo);
+  fireEvent.touchEnd(photo, { changedTouches: drag });
+  fireEvent.touchStart(photo, start);
+  fireEvent.touchEnd(photo, {
+    changedTouches: [{ clientX: 195, clientY: 101 }],
+  });
+  expect(getAction("button", "1 / 2 · Photo")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  click(getAction("button", "2 / 2 · Film"));
+  const video = await screen.findByLabelText("Film");
+  expect(video).toHaveAttribute("controls");
+});

@@ -166,6 +166,34 @@ final class ChatArtifactTests: XCTestCase {
     }
   }
 
+  func testGalleryThumbnailCannotReplaceAuthorizedOriginal() async throws {
+    let server = try ChatFileHTTPServer(paths: ["/preview", "/original"]) { request in
+      let bytes = request.url?.path == "/preview" ? "cover" : "full resolution"
+      return .init(headers: ["Content-Type": "image/png"], body: Data(bytes.utf8))
+    }
+    addTeardownBlock { await server.stop() }
+    let origin = try await server.start()
+    let fixture = ChatHTTPFixture.api { request in
+      guard request.url?.path == "/api/artifact-references/abcdefgh12.png" else {
+        throw URLError(.unsupportedURL)
+      }
+      return ChatHTTPResponse(
+        body: """
+          {"url":"\(origin)/original","downloadUrl":"\(origin)/original",
+           "filename":"cover.png","contentType":"image/png","previewImageUrl":"\(origin)/preview",
+           "target":{"kind":"file","id":"12345678-1234-4234-8234-1234567890ab"}}
+          """)
+    }
+    let service = fixture.commands.artifacts
+    let image = ChatArtifact(
+      source: .reference("abcdefgh12.png", fragment: ""), filename: "cover.png")
+    let (_, small) = try await service.thumbnail(image, webURL: webURL, size: .galleryStrip)
+    let cover = try XCTUnwrap(small)
+    XCTAssertEqual(try Data(contentsOf: cover.url), Data("cover".utf8))
+    let (_, original) = try await service.download(image)
+    XCTAssertEqual(try Data(contentsOf: original.url), Data("full resolution".utf8))
+  }
+
   private func commands(_ fixture: ChatHTTPFixture) -> ChatCommands {
     let client = APIClient(
       baseURL: fixture.baseURL, clientVersion: fixture.clientVersion, session: fixture.session

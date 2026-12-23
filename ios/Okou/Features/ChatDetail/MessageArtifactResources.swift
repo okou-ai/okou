@@ -8,7 +8,7 @@ import Foundation
 final class MessageArtifactResources {
   private struct Key: Hashable {
     let artifact: ChatArtifact
-    let thumbnail: Bool
+    let size: ChatArtifacts.ThumbnailSize?
   }
 
   /// The workspace session's Store, which keeps this visit's artifact reads.
@@ -43,9 +43,14 @@ final class MessageArtifactResources {
 
   /// Remounted rows share a live read even after its idle cache entry was evicted.
   func card(_ artifact: ChatArtifact, thumbnail: Bool) -> MessageArtifactCardRead {
-    let key = Key(artifact: artifact, thumbnail: thumbnail)
+    card(artifact, size: thumbnail ? .standard : nil)
+  }
+
+  func card(_ artifact: ChatArtifact, size: ChatArtifacts.ThumbnailSize?) -> MessageArtifactCardRead
+  {
+    let key = Key(artifact: artifact, size: size)
     if let existing = cards.lookup(key) { return existing }
-    let read = MessageArtifactCardRead(owner: self, artifact: artifact, thumbnail: thumbnail)
+    let read = MessageArtifactCardRead(owner: self, artifact: artifact, size: size)
     if !closed { cards.insert(read, for: key) }
     return read
   }
@@ -91,23 +96,30 @@ final class MessageArtifactResources {
       previewImageURL: value.previewImageURL)
   }
 
-  fileprivate func loadCard(_ resource: ChatArtifact, thumbnail: Bool) async throws
+  fileprivate func loadCard(_ resource: ChatArtifact, size: ChatArtifacts.ThumbnailSize?)
+    async throws
     -> MessageArtifactStore.Card
   {
     // Refreshing file details must not download
     // every already displayed cover again. Each card has its own explicit retry.
     let artifact = try await prepareMetadata(resource)
     do {
-      if !thumbnail {
+      guard let size else {
         let resolved = try await service.resolve(artifact)
         return MessageArtifactStore.Card(artifact: resolved.artifact, thumbnail: nil)
       }
-      let (resolved, file) = try await service.thumbnail(artifact, webURL: webURL)
+      let (resolved, file) = try await service.thumbnail(artifact, webURL: webURL, size: size)
       var data: Data?
       if let file {
-        data = await AttachmentFileImporter.shared.thumbnail(file.url, maximumPixelSize: 800)
+        let pixels =
+          switch size {
+          case .standard: 800
+          case .galleryStrip: 128
+          case .galleryFrame: 2048
+          }
+        data = await AttachmentFileImporter.shared.thumbnail(file.url, maximumPixelSize: pixels)
       }
-      if data == nil, resolved.kind == .video {
+      if data == nil, resolved.kind == .video, size != .galleryStrip {
         let playback = try await service.resolve(resolved)
         data = try await ArtifactVideoPoster.shared.thumbnail(playback.contentURL)
       }
@@ -244,15 +256,17 @@ final class MessageArtifactDetailRead {
 final class MessageArtifactCardRead {
   private weak var owner: MessageArtifactResources?
   private let artifact: ChatArtifact
-  private let thumbnail: Bool
+  private let size: ChatArtifacts.ThumbnailSize?
   private let revision = CCState.State(0)
   private let reload: Command<Void, Void>
   private var request: Task<MessageArtifactStore.Card, Error>?
 
-  fileprivate init(owner: MessageArtifactResources, artifact: ChatArtifact, thumbnail: Bool) {
+  fileprivate init(
+    owner: MessageArtifactResources, artifact: ChatArtifact, size: ChatArtifacts.ThumbnailSize?
+  ) {
     self.owner = owner
     self.artifact = artifact
-    self.thumbnail = thumbnail
+    self.size = size
     let revision = revision
     reload = Command { context in try context.set(revision, update: { $0 + 1 }) }
   }
@@ -266,7 +280,7 @@ final class MessageArtifactCardRead {
       let signal = options.signal
       let task = Task { @MainActor [self, owner] in
         try Task.checkCancellation()
-        let card = try await owner.loadCard(artifact, thumbnail: thumbnail)
+        let card = try await owner.loadCard(artifact, size: size)
         try Task.checkCancellation()
         try signal.checkCancellation()
         owner.charge(self, bytes: card.thumbnail?.count ?? 0)

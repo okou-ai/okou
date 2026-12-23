@@ -2,43 +2,49 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouMotion
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.artifacts.parseMessageArtifact
+import ai.okou.android.okouAnimateContentSize
+import ai.okou.android.rememberReducedMotion
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 private fun MarkdownInsert.mediaItem(prefix: String, path: String): MarkdownMediaItem? {
     val focus = viewerFocusKey(prefix, path)
@@ -124,59 +130,80 @@ internal fun ConversationMediaGallery(
 ) {
     val first = items.first()
     val restore = artifacts.restoreKey ?: links?.restoreKey
-    var selected by remember(first.focusKey) { mutableIntStateOf(0) }
-    val current =
-        items.indexOfFirst { it.focusKey == restore }.takeIf { it >= 0 }
-            ?: selected.coerceIn(items.indices)
+    val restored = items.indexOfFirst { it.focusKey == restore }
+    val pager =
+        key(first.focusKey) {
+            rememberPagerState(initialPage = restored.coerceAtLeast(0)) { items.size }
+        }
+    LaunchedWhenInteractive(pager, restored) {
+        if (restored >= 0 && restored != pager.settledPage) pager.scrollToPage(restored)
+    }
+    val current = pager.settledPage.coerceIn(items.indices)
     val item = items[current]
     val interactive = LocalDestinationInteractive.current
     val images = checkNotNull(artifacts.images)
+    val reducedMotion = rememberReducedMotion()
+    val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val swipe =
-            if (items.size < 2 || !interactive) Modifier
-            else
-                Modifier.pointerInput(current, items.size) {
-                    val threshold = 40.dp.toPx()
-                    var drag = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { drag = 0f },
-                        onDragEnd = {
-                            if (drag > threshold && current > 0) selected = current - 1
-                            if (drag < -threshold && current < items.lastIndex)
-                                selected = current + 1
-                        },
-                    ) { _, distance ->
-                        drag += distance
+        // Size the pager from the settled page only. Neighbours reuse the strip
+        // until the gesture settles, so a partial swipe cannot fetch a full image.
+        BoxWithConstraints(Modifier.widthIn(max = 480.dp)) {
+            val width = constraints.maxWidth.coerceIn(1, 2048)
+            val frame =
+                images.visibleImageState(
+                    galleryFrameRequest(artifacts.threadId, item.source, width),
+                    fetch = false,
+                )
+            val small =
+                images.visibleImageState(
+                    galleryStripRequest(artifacts.threadId, item.source),
+                    fetch = false,
+                )
+            val bitmap = frame?.bitmap ?: small?.bitmap
+            val ratio =
+                if (bitmap == null) 16f / 9
+                else (bitmap.width.toFloat() / bitmap.height).coerceAtLeast(9f / 16)
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier.okouAnimateContentSize().aspectRatio(ratio),
+                userScrollEnabled = interactive && items.size > 1,
+                key = { items[it].focusKey },
+                verticalAlignment = Alignment.Top,
+            ) { index ->
+                val entry = items[index]
+                if (current == index) {
+                    ConversationInlineImage(
+                        entry.label,
+                        entry.source,
+                        null,
+                        entry.focusKey,
+                        artifacts,
+                        links,
+                        null,
+                        gallery = true,
+                        placeholder = small?.bitmap,
+                    )
+                } else {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        GalleryThumbnail(entry, artifacts)
                     }
                 }
-        Box(swipe) {
-            key(item.focusKey) {
-                ConversationInlineImage(
-                    item.label,
-                    item.source,
-                    null,
-                    item.focusKey,
-                    artifacts,
-                    links,
-                    null,
-                    gallery = true,
-                )
             }
         }
         if (items.size > 1) {
             val strip = rememberLazyListState()
             LaunchedWhenInteractive(current, strip) {
                 if (strip.layoutInfo.visibleItemsInfo.none { it.index == current })
-                    strip.scrollToItem(current)
+                    if (reducedMotion) strip.scrollToItem(current)
+                    else strip.animateScrollToItem(current)
             }
             LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 itemsIndexed(items, key = { _, entry -> entry.focusKey }) { index, entry ->
-                    val request =
-                        remember(artifacts.threadId, entry.source) {
-                            InlineImageRequest(artifacts.threadId, entry.source, 128)
-                        }
-                    val state = images.visibleImageState(request)
-                    val bitmap = state?.bitmap
                     val border =
                         if (current == index)
                             Modifier.border(
@@ -197,23 +224,50 @@ internal fun ConversationMediaGallery(
                                 enabled = interactive,
                                 role = Role.Button,
                             ) {
-                                selected = index
+                                scope.launch {
+                                    if (reducedMotion) pager.scrollToPage(index)
+                                    else
+                                        pager.animateScrollToPage(
+                                            index,
+                                            animationSpec =
+                                                tween(
+                                                    OkouMotion.Medium1,
+                                                    easing = OkouMotion.Standard,
+                                                ),
+                                        )
+                                }
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (bitmap != null)
-                            Image(
-                                remember(bitmap) { bitmap.asImageBitmap() },
-                                null,
-                                Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                                alignment = Alignment.TopCenter,
-                            )
-                        if (state?.grant?.isVideo == true)
-                            VideoPlayBadge(size = 28.dp, iconSize = 16.dp)
+                        GalleryThumbnail(entry, artifacts)
                     }
                 }
             }
         }
     }
+}
+
+private fun galleryStripRequest(threadId: String, source: String) =
+    InlineImageRequest(threadId, source, 128, height = 128)
+
+internal fun galleryFrameRequest(threadId: String, source: String, width: Int) =
+    InlineImageRequest(threadId, source, width, height = (width * 2).coerceAtMost(2048))
+
+@Composable
+private fun GalleryThumbnail(entry: MarkdownMediaItem, artifacts: ChatArtifactActions) {
+    val request =
+        remember(artifacts.threadId, entry.source) {
+            galleryStripRequest(artifacts.threadId, entry.source)
+        }
+    val state = checkNotNull(artifacts.images).visibleImageState(request)
+    val bitmap = state?.bitmap
+    if (bitmap != null)
+        Image(
+            remember(bitmap) { bitmap.asImageBitmap() },
+            null,
+            Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
+        )
+    if (state?.grant?.isVideo == true) VideoPlayBadge(size = 28.dp, iconSize = 16.dp)
 }

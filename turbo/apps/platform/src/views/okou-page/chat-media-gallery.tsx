@@ -16,11 +16,17 @@ import { ChatCard } from "./components/chat-card.tsx";
 
 const thumbnailSize = { width: 128, height: 128 } as const;
 
+const frameSize = { width: 1080, height: 2160 } as const;
+
+function resized(url: string, size: { width: number; height: number }) {
+  return attachmentThumbnailUrl({ url, contentType: undefined }, size);
+}
+
 function VideoPoster({ signals }: { signals: ArtifactSignals }) {
-  const poster = useLastResolved(signals.previewImageUrl$);
+  const poster = useLastResolved(signals.previewImageSource$);
   return poster ? (
     <img
-      src={poster}
+      src={attachmentThumbnailUrl(poster, thumbnailSize)}
       alt=""
       loading="lazy"
       className="size-full object-cover"
@@ -37,7 +43,7 @@ function Thumbnail({ item }: { item: ChatMedia }) {
         ) : (
           item.poster && (
             <img
-              src={item.poster}
+              src={resized(item.poster, thumbnailSize)}
               alt=""
               loading="lazy"
               className="size-full object-cover"
@@ -54,7 +60,7 @@ function Thumbnail({ item }: { item: ChatMedia }) {
     <ArtifactThumbnail signals={item.card.signals} />
   ) : (
     <img
-      src={item.url}
+      src={resized(item.url, thumbnailSize)}
       alt=""
       loading="lazy"
       className="size-full object-cover object-top"
@@ -74,8 +80,7 @@ function ArtifactThumbnail({ signals }: { signals: ArtifactSignals }) {
   ) : null;
 }
 
-const galleryImageClass =
-  "block h-auto max-h-[180cqw] w-full object-cover object-top [aspect-ratio:auto_16/9]";
+const galleryImageClass = "block size-full object-cover object-top";
 
 function GalleryImage({
   item,
@@ -98,6 +103,14 @@ function GalleryImage({
           aria-hidden="true"
           loading="lazy"
           draggable={false}
+          onLoad={({ currentTarget }) => {
+            return measured(
+              item.url,
+              currentTarget.naturalWidth,
+              currentTarget.naturalHeight,
+              true,
+            );
+          }}
           className={cn(galleryImageClass, "bg-muted")}
         />
       )}
@@ -144,11 +157,13 @@ function MediaFrame({
   const measured = useSet(selection.measured$);
   const display = useGet(selection.display$);
   const failed =
-    unavailable || (display?.url === item.url && display.format === "error");
+    unavailable || (display?.url === item.url && display.ratio === 0);
   // A new full-size request may take much longer than a swipe. Keep the
   // already requested strip image in flow until the new image has dimensions.
   const placeholder =
-    display?.url !== item.url && thumbnail !== src ? thumbnail : undefined;
+    (display?.url !== item.url || display.preview) && thumbnail !== src
+      ? thumbnail
+      : undefined;
   const open = useSet(openMarkdownArtifact$);
   const signal = useGet(pageSignal$);
   const label = t(
@@ -167,7 +182,9 @@ function MediaFrame({
       aria-label={label}
       className={cn(
         "group/media block",
-        item.kind === "video" && src && !failed && "absolute top-2 right-2",
+        item.kind === "video" && src && !failed
+          ? "absolute top-2 right-2"
+          : "size-full",
       )}
       onClick={(event) => {
         if (item.card && !shouldUseNativeAnchorNavigation(event)) {
@@ -212,7 +229,7 @@ function MediaFrame({
     </a>
   );
   return (
-    <ChatCard className="@container relative overflow-hidden">
+    <>
       {item.kind === "video" && src && !failed && (
         <video
           src={src}
@@ -231,11 +248,11 @@ function MediaFrame({
           onError={() => {
             measured(item.url, 0, 0);
           }}
-          className="block h-auto w-full bg-black"
+          className="block size-full bg-black"
         />
       )}
       {link}
-    </ChatCard>
+    </>
   );
 }
 
@@ -255,7 +272,7 @@ function ArtifactFrame({
   const src =
     source.state === "hasData"
       ? item.kind === "image"
-        ? attachmentThumbnailUrl(source.data, { width: 1080, height: 2160 })
+        ? attachmentThumbnailUrl(source.data, frameSize)
         : source.data.url
       : undefined;
   return (
@@ -274,80 +291,205 @@ function ArtifactFrame({
   );
 }
 
+function GalleryFrame({
+  item,
+  selection,
+  hasStrip,
+}: {
+  item: ChatMedia;
+  selection: ChatMediaGallery["selection"];
+  hasStrip: boolean;
+}) {
+  if (item.card) {
+    return (
+      <ArtifactFrame
+        item={item}
+        selection={selection}
+        signals={item.card.signals}
+        hasStrip={hasStrip}
+      />
+    );
+  }
+  const image = item.kind === "image";
+  return (
+    <MediaFrame
+      item={item}
+      selection={selection}
+      src={image ? resized(item.url, frameSize) : item.url}
+      thumbnail={
+        image && hasStrip ? resized(item.url, thumbnailSize) : undefined
+      }
+      poster={item.poster && resized(item.poster, { width: 800, height: 500 })}
+    />
+  );
+}
+
+function GallerySlides({
+  gallery,
+  index,
+}: {
+  gallery: ChatMediaGallery;
+  index: number;
+}) {
+  const { items, selection } = gallery;
+  const { previous, outgoing } = useGet(selection.page$);
+  const exited = useSet(selection.exited$);
+  const drag = useGet(selection.drag$);
+  const multiple = items.length > 1;
+  return (
+    <>
+      {items.map((media, position) => {
+        const active = position === index;
+        const direction = Math.sign(position - index);
+        const neighbour = drag !== 0 && position === index - Math.sign(drag);
+        // Let a decoded image slide out without swapping it for a blurry thumbnail.
+        // Players always unmount immediately, including when switching mid-playback.
+        const leaving =
+          media.kind === "image" &&
+          position === previous &&
+          outgoing === media.url;
+        return (
+          <div
+            key={media.url}
+            onTransitionEnd={(event) => {
+              if (
+                event.target === event.currentTarget &&
+                event.propertyName === "transform" &&
+                position === previous
+              ) {
+                exited(position);
+              }
+            }}
+            inert={!active}
+            aria-hidden={!active}
+            className={cn(
+              "absolute inset-0",
+              !active && !neighbour && "invisible",
+              !drag &&
+                "motion-safe:transition-[transform,visibility] motion-safe:duration-250 motion-safe:ease-out",
+            )}
+            style={{
+              transform: `translate3d(calc(${direction * 100}% + ${drag}px),0,0)`,
+            }}
+          >
+            {active || leaving ? (
+              <GalleryFrame
+                item={media}
+                selection={selection}
+                hasStrip={active && multiple}
+              />
+            ) : Math.abs(position - index) === 1 || position === previous ? (
+              <Thumbnail item={media} />
+            ) : null}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function GalleryViewport({
+  gallery,
+  index,
+}: {
+  gallery: ChatMediaGallery;
+  index: number;
+}) {
+  const { items, selection } = gallery;
+  const display = useGet(selection.display$);
+  const start = useSet(selection.startSwipe$);
+  const move = useSet(selection.moveSwipe$);
+  const end = useSet(selection.endSwipe$);
+  const item = items[index];
+  if (!item) {
+    return null;
+  }
+  const ratio = display?.ratio || 16 / 9;
+  const portrait = ratio < 1 / 1.3;
+  const multiple = items.length > 1;
+  return (
+    <div
+      className={cn(
+        "min-w-0 motion-safe:transition-[max-width] motion-safe:duration-250 motion-safe:ease-out @[34rem]:flex-1",
+        portrait
+          ? "@[34rem]:max-w-[clamp(20rem,44svh,30rem)]"
+          : "@[34rem]:max-w-[30rem]",
+        multiple && item.kind === "image" && "touch-pan-y touch-pinch-zoom",
+      )}
+      onTouchStart={(event) => {
+        const point = event.touches[0];
+        // The native video controls own drag and seek gestures.
+        start(
+          multiple &&
+            item.kind === "image" &&
+            event.touches.length === 1 &&
+            point
+            ? { x: point.clientX, y: point.clientY }
+            : null,
+        );
+      }}
+      onTouchMove={(event) => {
+        const point = event.touches[0];
+        if (event.touches.length !== 1 || !point) {
+          start(null);
+          return;
+        }
+        move(
+          point.clientX,
+          point.clientY,
+          items.length,
+          event.currentTarget.clientWidth,
+        );
+      }}
+      onTouchCancel={() => {
+        return start(null);
+      }}
+      onTouchEnd={(event) => {
+        const point = event.changedTouches[0];
+        if (point) {
+          const next = end(point.clientX, point.clientY, items.length);
+          if (next !== undefined) {
+            const strip =
+              event.currentTarget.nextElementSibling?.querySelectorAll(
+                "button",
+              );
+            strip?.[next]?.scrollIntoView({
+              inline: "nearest",
+              block: "nearest",
+            });
+          }
+        }
+      }}
+    >
+      <ChatCard
+        className={cn(
+          "relative w-full overflow-hidden motion-safe:transition-[aspect-ratio] motion-safe:duration-250 motion-safe:ease-out",
+          display?.url === item.url && display.ratio === 0 && "h-16",
+        )}
+        style={{ aspectRatio: Math.max(9 / 16, ratio) }}
+      >
+        <GallerySlides gallery={gallery} index={index} />
+      </ChatCard>
+    </div>
+  );
+}
+
 export function ChatMediaGalleryView({
   gallery,
 }: {
   gallery: ChatMediaGallery;
 }) {
   const { items, selection } = gallery;
-  const index = Math.min(useGet(selection.selected$), items.length - 1);
+  const page = useGet(selection.page$);
+  const index = Math.min(page.index, items.length - 1);
   const select = useSet(selection.select$);
-  const display = useGet(selection.display$);
-  const start = useSet(selection.startSwipe$);
-  const end = useSet(selection.endSwipe$);
-  const item = items[index];
-  if (!item) {
-    return null;
-  }
   return (
     <div data-markdown-ui className="@container my-3">
       <div className="flex max-w-[34.5rem] flex-col gap-2 @[34rem]:flex-row @[34rem]:gap-3">
-        <div
-          className={cn(
-            "min-w-0 @[34rem]:flex-1",
-            display?.format === "portrait"
-              ? "@[34rem]:max-w-[clamp(20rem,44svh,30rem)]"
-              : "@[34rem]:max-w-[30rem]",
-          )}
-          onTouchStart={(event) => {
-            const point = event.touches[0];
-            start(
-              items.length > 1 &&
-                item.kind === "image" &&
-                event.touches.length === 1 &&
-                point
-                ? { x: point.clientX, y: point.clientY }
-                : null,
-            );
-          }}
-          onTouchEnd={(event) => {
-            const point = event.changedTouches[0];
-            if (point) {
-              const next = end(point.clientX, point.clientY, items.length);
-              if (next !== undefined) {
-                const strip =
-                  event.currentTarget.nextElementSibling?.querySelectorAll(
-                    "button",
-                  );
-                strip?.[next]?.scrollIntoView({
-                  inline: "nearest",
-                  block: "nearest",
-                });
-              }
-            }
-          }}
-        >
-          {item.card ? (
-            <ArtifactFrame
-              key={item.url}
-              selection={selection}
-              item={item}
-              signals={item.card.signals}
-              hasStrip={items.length > 1}
-            />
-          ) : (
-            <MediaFrame
-              key={item.url}
-              selection={selection}
-              item={item}
-              src={item.url}
-              poster={item.poster}
-            />
-          )}
-        </div>
+        <GalleryViewport gallery={gallery} index={index} />
         {items.length > 1 && (
           <div className="relative min-w-0 @[34rem]:w-15">
-            <div className="flex gap-2 overflow-auto overscroll-contain p-1 [scrollbar-width:none] @[34rem]:absolute @[34rem]:inset-0 @[34rem]:flex-col">
+            <div className="flex gap-2 overflow-auto overscroll-contain p-1 motion-safe:scroll-smooth [scrollbar-width:none] @[34rem]:absolute @[34rem]:inset-0 @[34rem]:flex-col">
               {items.map((media, position) => {
                 return (
                   <button

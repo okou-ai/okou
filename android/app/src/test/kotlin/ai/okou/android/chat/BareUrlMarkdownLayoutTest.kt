@@ -839,8 +839,11 @@ internal class BareUrlMarkdownLayoutTest : ComposeRuleFixture {
                 val first = hasContentDescription("01") and isSelected()
                 val film = hasContentDescription("Film") and isNotSelected()
                 waitExists(first, 5_000)
+                val page = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
+                node(hasContentDescription("01") and page).performTouchInput { swipeLeft() }
+                waitExists(hasContentDescription("02") and isSelected(), 5_000)
                 node(film).performClick()
-                node(hasContentDescription("Film") and isSelected()).assertExists()
+                waitExists(hasContentDescription("Film") and isSelected(), 5_000)
                 text("Before", substring = true).assertExists()
                 text("after", substring = true).assertExists()
             }

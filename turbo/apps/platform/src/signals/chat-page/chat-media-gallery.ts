@@ -14,48 +14,112 @@ export interface ChatMedia {
   readonly poster?: string;
 }
 
+interface Measurement {
+  readonly url: string;
+  readonly ratio: number;
+  readonly preview: boolean;
+}
+
 function createSelection() {
-  const index$ = state(0);
-  const display$ = state<
-    { url: string; format: "portrait" | "normal" | "error" } | undefined
-  >(undefined);
+  const page$ = state<{ index: number; previous?: number; outgoing?: string }>({
+    index: 0,
+  });
+  const display$ = state<Measurement | undefined>(undefined);
   const start$ = state<{ x: number; y: number } | null>(null);
+  const drag$ = state(0);
+  const select$ = command(({ get, set }, index: number) => {
+    const previous = get(page$).index;
+    if (previous !== index) {
+      const loaded = get(display$);
+      const immediate = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+      set(
+        page$,
+        immediate
+          ? { index }
+          : {
+              index,
+              previous,
+              outgoing:
+                loaded?.ratio && !loaded.preview ? loaded.url : undefined,
+            },
+      );
+    }
+    set(start$, null);
+    set(drag$, 0);
+  });
   return {
     display$: computed((get) => {
       return get(display$);
     }),
     measured$: command(
-      ({ set }, url: string, width: number, height: number) => {
-        const format =
-          width === 0 || height === 0
-            ? "error"
-            : height > width * 1.3
-              ? "portrait"
-              : "normal";
-        set(display$, { url, format });
+      (
+        { get, set },
+        url: string,
+        width: number,
+        height: number,
+        preview = false,
+      ) => {
+        const current = get(display$);
+        // A cached placeholder can finish after the selected frame.
+        if (preview && current?.url === url && !current.preview) {
+          return;
+        }
+        const ratio = width > 0 && height > 0 ? width / height : 0;
+        set(display$, { url, ratio, preview });
       },
     ),
-    selected$: computed((get) => {
-      return get(index$);
+    page$: computed((get) => {
+      return get(page$);
     }),
-    select$: command(({ set }, index: number) => {
-      set(index$, index);
+    select$,
+    exited$: command(({ get, set }, position: number) => {
+      const page = get(page$);
+      if (position === page.previous) {
+        set(page$, { index: page.index });
+      }
+    }),
+    drag$: computed((get) => {
+      return get(drag$);
     }),
     startSwipe$: command(({ set }, point: { x: number; y: number } | null) => {
       set(start$, point);
+      set(drag$, 0);
     }),
+    moveSwipe$: command(
+      ({ get, set }, x: number, y: number, count: number, width: number) => {
+        const start = get(start$);
+        if (!start) {
+          return;
+        }
+        const dx = x - start.x;
+        const dy = Math.abs(y - start.y);
+        if (Math.abs(dx) < dy * 1.5) {
+          if (dy > 8) {
+            set(start$, null);
+          }
+          set(drag$, 0);
+          return;
+        }
+        const index = get(page$).index;
+        const edge = dx < 0 ? index >= count - 1 : index === 0;
+        set(drag$, Math.max(-width, Math.min(width, dx)) * (edge ? 0.18 : 1));
+      },
+    ),
     endSwipe$: command(({ get, set }, x: number, y: number, count: number) => {
       const start = get(start$);
       set(start$, null);
+      set(drag$, 0);
       if (
         !start ||
         Math.abs(x - start.x) < Math.max(40, Math.abs(y - start.y) * 1.5)
       ) {
         return;
       }
-      const next = get(index$) + (x < start.x ? 1 : -1);
+      const next = get(page$).index + (x < start.x ? 1 : -1);
       if (next >= 0 && next < count) {
-        set(index$, next);
+        set(select$, next);
         return next;
       }
       return undefined;

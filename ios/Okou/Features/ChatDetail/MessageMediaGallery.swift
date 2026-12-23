@@ -1,4 +1,5 @@
 import CCStateSwiftUI
+import ChatData
 import ChatDomain
 import SwiftUI
 
@@ -8,31 +9,43 @@ struct MessageMediaGallery: View {
   let items: [MessageArtifactBody.Media]
   let card: MessageArtifactCard
   let reads: MessageArtifactResources
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var selection: ChatArtifact.Source?
+  @State private var position: ChatArtifact.Source?
+  @State private var phase = ScrollPhase.idle
 
   var body: some View {
-    let index = items.firstIndex { $0.id == selection } ?? 0
-    if items.indices.contains(index) {
-      let selected = items[index]
+    if let selected = items.first(where: { $0.id == selection }) ?? items.first {
       VStack(alignment: .leading, spacing: OkouSpace.sm) {
-        preview(selected, thumbnail: false)
-          .id(selected.id)
-          .simultaneousGesture(
-            DragGesture(minimumDistance: OkouSpace.xxl).onEnded { gesture in
-              finishSwipe(gesture.translation, from: index)
-            })
-        if items.count > 1 {
-          strip(selected)
+        if card.loadsContent {
+          let frame = reads.card(selected.resource, size: .galleryFrame)
+          GalleryPages(
+            items: items, selected: selected, reads: reads, frame: frame,
+            placeholder: items.count > 1
+              ? reads.card(selected.resource, size: .galleryStrip) : frame,
+            position: $position, phase: $phase
+          ) { resolved, data in
+            let images = items.map(\.resource).filter { $0.kind == .image }
+            if resolved.kind == .image, images.count > 1 {
+              card.viewer.open(resolved, images: images, group: .imageStack, thumbnail: data)
+            } else {
+              card.viewer.open(resolved, images: card.images, group: card.group, thumbnail: data)
+            }
+          }
+          .onChange(of: position) { _, _ in
+            if phase == .idle { selection = position }
+          }
+          .onChange(of: phase) { _, newPhase in
+            if newPhase == .idle { selection = position }
+          }
+        } else {
+          GalleryPicture(image: nil, resource: selected.resource, thumbnail: false, loading: true)
+            .aspectRatio(16.0 / 9, contentMode: .fit)
         }
+        if items.count > 1 { strip(selected) }
       }
       .frame(maxWidth: OkouControl.readableWidth, alignment: .leading)
     }
-  }
-
-  private func finishSwipe(_ delta: CGSize, from index: Int) {
-    guard abs(delta.width) > max(40, abs(delta.height) * 1.5) else { return }
-    let next = index + (delta.width < 0 ? 1 : -1)
-    if items.indices.contains(next) { selection = items[next].id }
   }
 
   private func strip(_ selected: MessageArtifactBody.Media) -> some View {
@@ -42,16 +55,23 @@ struct MessageMediaGallery: View {
           ForEach(items) { item in
             let current = item.id == selected.id
             Button {
-              selection = item.id
+              withAnimation(reduceMotion ? nil : OkouMotion.transition) { position = item.id }
             } label: {
-              preview(item, thumbnail: true)
-                .padding(OkouSpace.xs)
-                .overlay {
-                  if current {
-                    RoundedRectangle(cornerRadius: OkouRadius.small + OkouSpace.xs)
-                      .strokeBorder(OkouColor.link, lineWidth: 2)
-                  }
+              Group {
+                if card.loadsContent {
+                  GalleryThumbnail(item: item, reads: reads, thumbnail: true)
+                } else {
+                  GalleryPicture(
+                    image: nil, resource: item.resource, thumbnail: true, loading: true)
                 }
+              }
+              .padding(OkouSpace.xs)
+              .overlay {
+                if current {
+                  RoundedRectangle(cornerRadius: OkouRadius.small + OkouSpace.xs)
+                    .strokeBorder(OkouColor.link, lineWidth: 2)
+                }
+              }
             }
             .buttonStyle(.plain)
             .accessibilityLabel(item.title)
@@ -61,26 +81,9 @@ struct MessageMediaGallery: View {
         }
       }
       .scrollIndicators(.hidden)
-      .onChange(of: selected.id) { _, id in proxy.scrollTo(id) }
-    }
-  }
-
-  @ViewBuilder
-  private func preview(_ item: MessageArtifactBody.Media, thumbnail: Bool) -> some View {
-    if card.loadsContent {
-      GalleryPreview(
-        item: item, thumbnail: thumbnail, read: reads.card(item.resource, thumbnail: true),
-        reads: reads
-      ) { resolved, data in
-        let images = items.map(\.resource).filter { $0.kind == .image }
-        if resolved.kind == .image, images.count > 1 {
-          card.viewer.open(resolved, images: images, group: .imageStack, thumbnail: data)
-        } else {
-          card.viewer.open(resolved, images: card.images, group: card.group, thumbnail: data)
-        }
+      .onChange(of: selected.id) { _, id in
+        withAnimation(reduceMotion ? nil : OkouMotion.transition) { proxy.scrollTo(id) }
       }
-    } else {
-      GalleryPicture(image: nil, resource: item.resource, thumbnail: thumbnail, loading: true)
     }
   }
 }
@@ -95,49 +98,103 @@ extension MessageArtifactBody.Media {
   }
 }
 
-private struct GalleryPreview: View {
-  let item: MessageArtifactBody.Media
-  let thumbnail: Bool
-  let read: MessageArtifactCardRead
+/// Keep a single full-size reader. Native paging handles drag cancellation, edge bounce
+/// and vertical scroll arbitration. Other pages only observe the strip's existing reads.
+private struct GalleryPages: View {
+  let items: [MessageArtifactBody.Media]
+  let selected: MessageArtifactBody.Media
   let reads: MessageArtifactResources
+  let frame: MessageArtifactCardRead
+  @Binding var position: ChatArtifact.Source?
+  @Binding var phase: ScrollPhase
   let open: (ChatArtifact, Data?) -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @LoadableValue private var value: Loadable<MessageArtifactStore.Card>
+  @LoadableValue private var placeholder: Loadable<MessageArtifactStore.Card>
 
   init(
-    item: MessageArtifactBody.Media, thumbnail: Bool, read: MessageArtifactCardRead,
-    reads: MessageArtifactResources, open: @escaping (ChatArtifact, Data?) -> Void
+    items: [MessageArtifactBody.Media], selected: MessageArtifactBody.Media,
+    reads: MessageArtifactResources, frame: MessageArtifactCardRead,
+    placeholder: MessageArtifactCardRead, position: Binding<ChatArtifact.Source?>,
+    phase: Binding<ScrollPhase>, open: @escaping (ChatArtifact, Data?) -> Void
   ) {
-    self.item = item
-    self.thumbnail = thumbnail
-    self.read = read
+    self.items = items
+    self.selected = selected
     self.reads = reads
+    self.frame = frame
+    _position = position
+    _phase = phase
     self.open = open
-    _value = LoadableValue(task: read.value)
+    _value = LoadableValue(task: frame.value)
+    _placeholder = LoadableValue(task: placeholder.value)
   }
 
   var body: some View {
-    let image = value.data?.thumbnail.flatMap(UIImage.init(data:))
-    let picture = GalleryPicture(
-      image: image, resource: item.resource, thumbnail: thumbnail, loading: value.state == .loading)
-    if thumbnail {
-      picture
-    } else {
-      // A plain Button can activate on finger-up inside its bounds even after
-      // a horizontal drag. A tap recognizer cancels once the finger moves.
-      picture
-        .onTapGesture(perform: openSelected)
-        .accessibilityRepresentation {
-          Button("Preview \(item.title)", action: openSelected)
-            .accessibilityIdentifier("generated-result-card")
+    let data =
+      value.data?.thumbnail ?? (value.state == .loading ? placeholder.data?.thumbnail : nil)
+    let image = data.flatMap(UIImage.init(data:))
+    let ratio = image.map { max(9.0 / 16, $0.size.width / max(1, $0.size.height)) } ?? 16.0 / 9
+    Color.clear.aspectRatio(ratio, contentMode: .fit)
+      .overlay {
+        if items.count == 1 {
+          page(image, data: data)
+        } else {
+          ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+              ForEach(items) { item in
+                Group {
+                  if item.id == selected.id {
+                    page(image, data: data)
+                  } else {
+                    GalleryThumbnail(item: item, reads: reads, thumbnail: false)
+                  }
+                }
+                .containerRelativeFrame(.horizontal)
+                .accessibilityHidden(item.id != selected.id)
+              }
+            }
+            .scrollTargetLayout()
+          }
+          .scrollIndicators(.hidden)
+          .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+          .scrollPosition(id: $position, anchor: .center)
+          .onScrollPhaseChange { _, newPhase in phase = newPhase }
         }
-        .contextMenu {
-          if value.error != nil { Button("Retry preview") { reads.retry(read) } }
-        }
-    }
+      }
+      .animation(reduceMotion ? nil : OkouMotion.transition, value: ratio)
   }
 
-  private func openSelected() {
-    open(value.data?.artifact ?? item.resource, value.data?.thumbnail)
+  private func page(_ image: UIImage?, data: Data?) -> some View {
+    let activate = { open(value.data?.artifact ?? selected.resource, data) }
+    return GalleryPicture(
+      image: image, resource: selected.resource, thumbnail: false, loading: value.state == .loading
+    )
+    .onTapGesture(perform: activate)
+    .accessibilityRepresentation {
+      Button("Preview \(selected.title)", action: activate)
+        .accessibilityIdentifier("generated-result-card")
+    }
+    .contextMenu {
+      if value.error != nil { Button("Retry preview") { reads.retry(frame) } }
+    }
+  }
+}
+
+private struct GalleryThumbnail: View {
+  let item: MessageArtifactBody.Media
+  let thumbnail: Bool
+  @LoadableValue private var value: Loadable<MessageArtifactStore.Card>
+
+  init(item: MessageArtifactBody.Media, reads: MessageArtifactResources, thumbnail: Bool) {
+    self.item = item
+    self.thumbnail = thumbnail
+    _value = LoadableValue(task: reads.card(item.resource, size: .galleryStrip).value)
+  }
+
+  var body: some View {
+    GalleryPicture(
+      image: value.data?.thumbnail.flatMap(UIImage.init(data:)), resource: item.resource,
+      thumbnail: thumbnail, loading: value.state == .loading)
   }
 }
 
@@ -152,12 +209,8 @@ private struct GalleryPicture: View {
     Group {
       if thumbnail {
         OkouColor.stateHover.frame(width: OkouControl.largeHeight, height: OkouControl.largeHeight)
-      } else if let image {
-        // Extremely tall pages start at the top. The viewer retains the entire original.
-        let ratio = max(9.0 / 16, image.size.width / max(1, image.size.height))
-        Color.clear.aspectRatio(ratio, contentMode: .fit)
       } else {
-        OkouColor.stateHover.aspectRatio(16.0 / 9, contentMode: .fit)
+        OkouColor.stateHover
       }
     }
     .overlay(alignment: .top) {
