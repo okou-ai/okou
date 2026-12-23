@@ -1379,6 +1379,78 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
+    fun reconnectAsTheJournalLoadsSharesTheScheduledInitialRead() = check { service, _, create ->
+        val reads = mutableListOf<ServerDraftTarget>()
+        service.draftRead = {
+            reads += it
+            plainDraftDocument("Current draft")
+        }
+        val model = create(false, identity)
+        model.open(existing)
+        model.uiState.first { it.journal != null }
+        assertTrue(reads.isEmpty())
+        runStep { model.draftChanged(ChatChanges(resync = true)) }
+        assertEquals(listOf(existingRemote), reads)
+        assertEquals("Current draft", model.entry().text)
+    }
+
+    @Test
+    fun reconnectsDuringTheInitialReadShareOneFollowUpRead() = check { service, _, create ->
+        val initial = service.gate()
+        var reads = 0
+        service.draftRead = {
+            if (++reads == 1) {
+                initial.await()
+                plainDraftDocument("Before disconnect")
+            } else plainDraftDocument("Current draft")
+        }
+        val model = openModel(create)
+        repeat(2) { runStep { model.draftChanged(ChatChanges(resync = true)) } }
+        assertEquals(1, reads)
+        assertEquals(ComposerSync.Loading, model.sync())
+        runStep { initial.complete(Unit) }
+        assertEquals("Current draft", model.entry().text)
+        assertEquals(2, reads)
+    }
+
+    @Test
+    fun reconnectDuringSaveWaitsForTheReceiptAndKeepsEditsDuringReadback() =
+        checkOpened { service, store, model ->
+            val save = service.gate()
+            val read = service.gate()
+            service.draftWrite = { target, text ->
+                save.await()
+                service.drafts[target] = plainDraftDocument(text)
+            }
+            val reads = mutableListOf<ServerDraftTarget>()
+            service.draftRead = {
+                reads += it
+                read.await()
+                plainDraftDocument("Remote edit")
+            }
+            model.edit(existing, "Saving")
+            advanceAndRun(500)
+            assertEquals("Saving", service.saves.single().second)
+            runStep {
+                model.draftChanged(ChatChanges(resync = true))
+                model.edit(existing, "Newer edit")
+            }
+            assertTrue(reads.isEmpty())
+            runStep { save.complete(Unit) }
+            assertEquals(listOf(existingRemote), reads)
+            assertEquals("Newer edit", model.entry().text)
+            assertEquals(ComposerSync.Loading, model.sync())
+
+            model.edit(existing, "Still typing")
+            read.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("Still typing", model.entry().text)
+            assertEquals("Still typing", service.draftText())
+            assertFalse(store.journal().drafts.getValue(existing.key).dirty)
+            assertEquals(listOf("Saving", "Still typing"), service.saves.map { it.second })
+        }
+
+    @Test
     fun targetedRefreshKeepsNewerTypingForTheSavedDraftAndTheNextSend() =
         check { service, store, create ->
             service.drafts[existingRemote] = plainDraftDocument("Original")

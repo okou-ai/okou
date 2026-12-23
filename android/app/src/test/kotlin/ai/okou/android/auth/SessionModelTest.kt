@@ -5,6 +5,7 @@ package ai.okou.android.auth
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.CONNECTOR_AUTHORIZATION_URL
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
@@ -999,15 +1000,87 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun reconnectRefreshesOnlyTheActiveDraftAndMergesExplicitTargets() {
+        val context = CompletableDeferred<Boolean>()
+        val reads = mutableListOf<ServerDraftTarget>()
+        val remote = mutableMapOf<ServerDraftTarget, String>()
+        val service =
+            object : TestChatComposerService() {
+                override suspend fun newChatReady() = context.await()
+
+                override suspend fun composerDraft(target: ServerDraftTarget) =
+                    plainDraftDocument(remote[target].orEmpty()).also { reads += target }
+            }
+        check(composerService = service, immediateMain = true) { session, resources ->
+            runCurrent()
+            val ready = session.readyWorkspace()
+            val composer = ready.composer
+            val realtime = resources.single().realtime
+            val project = ComposerTarget(projectId = CHAT_PROJECT)
+            val workspace = ServerDraftTarget()
+            step {
+                composer.open(project)
+                ready.updates.foreground(true)
+                realtime.invalidate()
+            }
+            assertTrue(reads.isEmpty())
+            remote[workspace] = "Shared draft"
+            step { context.complete(true) }
+            assertEquals(listOf(workspace), reads)
+            assertEquals("Shared draft", composer.uiState.value.entry(project).text)
+
+            reads.clear()
+            remote[workspace] = "Changed on Web"
+            step { realtime.invalidate() }
+            assertEquals(listOf(workspace), reads)
+            assertEquals("Changed on Web", composer.uiState.value.entry(ComposerTarget()).text)
+
+            val chat = ComposerTarget(threadId = CHAT_PERSONAL)
+            val thread = ServerDraftTarget(CHAT_PERSONAL)
+            step {
+                composer.pause(project)
+                composer.open(chat)
+            }
+            reads.clear()
+            remote[thread] = "First remote edit"
+            // An explicit notification alone still needs a saved draft or selected history.
+            step { realtime.invalidate(ChatChanges(draftTargets = setOf(CHAT_PERSONAL))) }
+            assertTrue(reads.isEmpty())
+            assertEquals("", composer.uiState.value.entry(chat).text)
+
+            step { realtime.invalidate() }
+            assertEquals(listOf(thread), reads)
+            assertEquals("First remote edit", composer.uiState.value.entry(chat).text)
+
+            reads.clear()
+            remote[thread] = "Reply"
+            remote[workspace] = "Explicit update"
+            step {
+                realtime.invalidate(
+                    ChatChanges(resync = true, draftTargets = setOf(CHAT_PERSONAL, "new")),
+                )
+            }
+            assertEquals(2, reads.size)
+            assertEquals(setOf(thread, workspace), reads.toSet())
+            assertEquals("Reply", composer.uiState.value.entry(chat).text)
+            assertEquals("Explicit update", composer.uiState.value.entry(project).text)
+        }
+    }
+
+    @Test
     fun realtimeRefreshesOnlyEligibleDraftsOnceInTheCurrentWorkspace() {
         val reads = mutableListOf<ServerDraftTarget>()
         var remoteText = "Original"
+        var holdRead: CompletableDeferred<Unit>? = null
         val service =
             object : TestChatComposerService() {
                 override suspend fun newChatReady() = true
 
                 override suspend fun composerDraft(target: ServerDraftTarget) =
-                    plainDraftDocument(remoteText).also { reads += target }
+                    plainDraftDocument(remoteText).also {
+                        reads += target
+                        holdRead?.let { gate -> withContext(NonCancellable) { gate.await() } }
+                    }
             }
         check(composerService = service) { session, resources ->
             runCurrent()
@@ -1031,9 +1104,25 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             assertEquals(listOf(ServerDraftTarget()), reads)
             assertEquals(remoteText, first.composer.uiState.value.entry(target).text)
 
-            step { session.chooseWorkspace("org-b", session.uiState.value.generation) }
-            assertEquals(1, original.closed.get())
-            val second = openDraft()
+            reads.clear()
+            remoteText = "Late edit"
+            val stale = CompletableDeferred<Unit>()
+            val second =
+                try {
+                    holdRead = stale
+                    step { original.invalidate() }
+                    assertEquals(listOf(ServerDraftTarget()), reads)
+                    step { session.chooseWorkspace("org-b", session.uiState.value.generation) }
+                    assertEquals(1, original.closed.get())
+                    holdRead = null
+                    remoteText = "Another workspace"
+                    openDraft()
+                } finally {
+                    stale.complete(Unit)
+                }
+            runCurrent()
+            assertEquals("Edited elsewhere", first.composer.uiState.value.entry(target).text)
+            assertEquals("Another workspace", second.composer.uiState.value.entry(target).text)
             val replacement = resources.last().realtime
             assertEquals(1, replacement.opened.get())
             remoteText = "Second workspace"
