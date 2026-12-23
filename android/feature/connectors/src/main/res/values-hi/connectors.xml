@@ -243,7 +243,6 @@
     <string name="connector_category_docs_full">दस्तावेज़, फ़ाइलें और ज्ञान</string>
     <string name="connector_category_developer_full">इंजीनियरिंग और टीम निष्पादन</string>
     <string name="connector_category_data_full">डेटा, ऑटोमेशन, और बुनियादी ढाँचा</string>
-    <string name="connector_category_marketing_full">मार्केटिंग, सामग्री और विकास</string>
     <string name="connector_category_sales_full">बिक्री, CRM, और व्यवसाय संचालन</string>
     <string name="connector_category_agents">एजेंट प्लेटफार्म</string>
     <string name="connector_category_agents_full">एजेंट प्लेटफ़ॉर्म और AI ऐप्स</string>

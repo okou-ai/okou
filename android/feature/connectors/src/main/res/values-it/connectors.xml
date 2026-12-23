@@ -247,7 +247,6 @@
     <string name="connector_category_docs_full">Documenti, file e conoscenza</string>
     <string name="connector_category_developer_full">Ingegneria ed esecuzione del team</string>
     <string name="connector_category_data_full">Dati, automazione e infrastruttura</string>
-    <string name="connector_category_marketing_full">Marketing, contenuti e crescita</string>
     <string name="connector_category_sales_full">Vendite, CRM e operazioni aziendali</string>
     <string name="connector_category_agents">Piattaforme degli agenti</string>
     <string name="connector_category_agents_full">Piattaforme agente e app AI</string>

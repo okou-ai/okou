@@ -834,7 +834,8 @@ class BrowserUserActionCardTest {
     }
 
     private fun openCard() {
-        waitMatcher(hasTestTag(cardTag) and isEnabled())
+        // A card that is still loading has no action, which also counts as enabled.
+        waitMatcher(hasTestTag(cardTag) and hasClickAction() and isEnabled())
         compose.onNodeWithTag(cardTag).performClick()
     }
 

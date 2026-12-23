@@ -239,7 +239,6 @@
     <string name="connector_category_docs_full">Dokumen, File, dan Pengetahuan</string>
     <string name="connector_category_developer_full">Engineering dan Eksekusi Tim</string>
     <string name="connector_category_data_full">Data, Otomatisasi, dan Infrastruktur</string>
-    <string name="connector_category_marketing_full">Pemasaran, Konten, dan Pertumbuhan</string>
     <string name="connector_category_sales_full">Penjualan, CRM, dan Operasi Bisnis</string>
     <string name="connector_category_agents">Platform Agen</string>
     <string name="connector_category_agents_full">Platform Agen dan Aplikasi AI</string>

@@ -240,7 +240,6 @@
     <string name="connector_category_meetings_full">会议与日程</string>
     <string name="connector_category_developer_full">工程与团队执行</string>
     <string name="connector_category_data_full">数据、自动化与基础设施</string>
-    <string name="connector_category_marketing_full">市场、内容与增长</string>
     <string name="connector_category_sales_full">销售、CRM 与业务运营</string>
     <string name="connector_category_agents">智能体平台</string>
     <string name="connector_category_agents_full">智能体平台与 AI 应用</string>
