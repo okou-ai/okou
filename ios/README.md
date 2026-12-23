@@ -443,8 +443,11 @@ fallback runs in the parent's `build-test` job. Measure elapsed time from
 the first required job through `ci-gate-ios`.
 Compilation and simulator startup may overlap, and a build-cache hit still runs
 the tests.
-Release-only merge groups can reuse App test evidence only when exact input fingerprints match
-the verified prior result; missing evidence and mixed groups run the tests.
+Ordinary first-attempt queue checks save a small test receipt in GitHub Actions.
+A metadata-only iOS release runs Swift package tests independently and can reuse
+App tests from a merged queue commit with identical normalized inputs and toolchain.
+Missing proof runs the full App suite on the simulator runner. Mixed groups
+always run both suites.
 See [archive promotion](ARCHIVE_PROMOTION.md).
 
 ### PR staging device builds
