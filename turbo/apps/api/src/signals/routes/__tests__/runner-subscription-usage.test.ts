@@ -671,7 +671,8 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
   });
 
   it("requires evidence of workspace access before exposing another binding's usage to an import", async () => {
-    mockNow(Date.UTC(2030, 6, 6));
+    const start = Date.UTC(2030, 6, 6);
+    mockNow(start);
     const workspaceId = randomUUID();
     const first = await startWorkspaceRun(workspaceId);
     await publishUsage(first.execution.firewallToken, {
@@ -683,15 +684,36 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     });
     const { actor, tokens } = await setupSubscriptionRunEnvironment();
     const { providerId } = await createCodexAccount(actor, workspaceId);
-    await expect(listSubscription(actor, providerId)).resolves.toMatchObject({
+    const hidden = {
       subscriptionUsage: null,
       subscriptionNextResetAt: null,
       subscriptionUsageCachedAt: null,
-    });
+    };
+    await expect(listSubscription(actor, providerId)).resolves.toMatchObject(
+      hidden,
+    );
     const run = await launchCodexRun(
       actor,
       tokens,
       "Confirm the imported workspace",
+    );
+    // A workspace-wide rate limit does not authenticate the imported token.
+    await expect(
+      publishUsage(
+        run.execution.firewallToken,
+        {
+          accountId: providerId,
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 429,
+        },
+        "1800",
+      ),
+    ).resolves.toStrictEqual({ status: "published" });
+    mockNow(start + FIVE_MINUTES_MS);
+    await expect(heartbeat(first)).resolves.toStrictEqual({ ok: true });
+    await expect(listSubscription(actor, providerId)).resolves.toMatchObject(
+      hidden,
     );
     await publishUsage(run.execution.firewallToken, {
       accountId: providerId,
@@ -702,6 +724,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     });
     await expect(listSubscription(actor, providerId)).resolves.toMatchObject({
       subscriptionUsage: { fiveHour: { usedPercent: 45 } },
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
     });
   });
 

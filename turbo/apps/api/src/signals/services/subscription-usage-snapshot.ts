@@ -5,8 +5,8 @@ import {
 } from "@okouai/api-contracts/contracts/model-providers";
 import { number, object, string } from "zod";
 
-import type { SubscriptionAccount } from "./subscription-usage-storage";
-import type { activeUsageBackoff } from "./subscription-usage-backoff";
+import type { Binding, UsageRow } from "./subscription-usage-storage";
+import { activeRetryAfter } from "./subscription-usage-backoff";
 import { accountResponse } from "./model-provider-account.service";
 import type {
   ObservedSubscription,
@@ -29,7 +29,7 @@ type ModelUsageWindow = NonNullable<
 const PLAN_TYPE_MAX_LENGTH = 32;
 const SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH = 64;
 
-const storedSubscriptionUsageCacheSchema = object({
+const usageSnapshotSchema = object({
   metadataObservedAtMs: number().optional(),
   lastUsageRequestAtMs: number().optional(),
   subscriptionUsage: modelProviderSubscriptionUsageSchema.nullable().optional(),
@@ -109,20 +109,19 @@ function serializeModelWindows(
   return serialized;
 }
 
-export function storedSubscription(account: SubscriptionAccount) {
-  const snapshot = account.subscriptionUsageCache
-    ? storedSubscriptionUsageCacheSchema.safeParse(
-        account.subscriptionUsageCache,
-      ).data
-    : undefined;
+function storedUsage(type: string, shared: UsageRow | null) {
   return {
-    account,
-    snapshot,
-    cachedAtMs: account.subscriptionUsageCachedAt?.getTime(),
+    type,
+    snapshot: shared
+      ? usageSnapshotSchema.safeParse(shared.snapshot).data
+      : undefined,
+    observedAtMs: shared?.observedAt?.getTime(),
+    resetPeriod: shared?.resetPeriod ?? null,
+    nextResetAt: shared?.nextResetAt,
   };
 }
 
-export type StoredSubscription = ReturnType<typeof storedSubscription>;
+type StoredUsage = ReturnType<typeof storedUsage>;
 
 function selectWindowReset(
   type: string,
@@ -144,24 +143,24 @@ function selectWindowReset(
   );
 }
 
-function accountResetFields(
-  account: SubscriptionAccount,
+function usageResetFields(
+  stored: StoredUsage,
   nowMs: number,
   fiveHour: UsageWindow | null = null,
   weekly: UsageWindow | null = null,
 ) {
   if (
-    account.type !== "claude-code-oauth-token" &&
-    account.subscriptionNextResetAt &&
-    account.subscriptionNextResetAt.getTime() > nowMs
+    stored.type !== "claude-code-oauth-token" &&
+    stored.nextResetAt &&
+    stored.nextResetAt.getTime() > nowMs
   ) {
     return {
-      subscriptionResetPeriod: account.subscriptionResetPeriod,
-      subscriptionNextResetAt: account.subscriptionNextResetAt.toISOString(),
+      subscriptionResetPeriod: stored.resetPeriod,
+      subscriptionNextResetAt: stored.nextResetAt.toISOString(),
     };
   }
   return selectWindowReset(
-    account.type,
+    stored.type,
     liveWindow(fiveHour, nowMs),
     liveWindow(weekly, nowMs),
   );
@@ -187,12 +186,12 @@ function persistedResetColumns(
     return {};
   }
   return {
-    subscriptionResetPeriod:
+    resetPeriod:
       boundedText(
         reset.subscriptionResetPeriod,
         SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH,
       ) ?? null,
-    subscriptionNextResetAt: reset.subscriptionNextResetAt
+    nextResetAt: reset.subscriptionNextResetAt
       ? new Date(reset.subscriptionNextResetAt)
       : null,
   };
@@ -268,10 +267,8 @@ function resolveModelWindows(
   return resolved;
 }
 
-type StoredSnapshot = ReturnType<typeof storedSubscription>["snapshot"];
-
 function resetFromWindows(
-  account: SubscriptionAccount,
+  type: string,
   fiveHour: UsageWindow | null,
   weekly: UsageWindow | null,
   nowMs: number,
@@ -279,7 +276,7 @@ function resetFromWindows(
   const liveFiveHour = liveWindow(fiveHour, nowMs);
   const liveWeekly = liveWindow(weekly, nowMs);
   if (liveFiveHour?.resetAt || liveWeekly?.resetAt) {
-    return selectWindowReset(account.type, liveFiveHour, liveWeekly);
+    return selectWindowReset(type, liveFiveHour, liveWeekly);
   }
   return undefined;
 }
@@ -291,7 +288,7 @@ function isPresent<T>(value: T | null | undefined): value is T {
 // Keep the most recent details. An older report can still establish that
 // the previous balance expired before the next set of details was captured.
 function creditExpiryFields(
-  prior: StoredSnapshot,
+  prior: StoredUsage["snapshot"],
   observed: ObservedSubscription,
 ) {
   const { subscriptionResetCreditsNextExpiresAt, observedAtMs } = observed;
@@ -318,16 +315,16 @@ function creditExpiryFields(
   };
 }
 
-function creditCountObservedAt({ snapshot, cachedAtMs }: StoredSubscription) {
-  return Math.max(cachedAtMs ?? 0, snapshot?.metadataObservedAtMs ?? 0);
+function creditCountObservedAt({ snapshot, observedAtMs }: StoredUsage) {
+  return Math.max(observedAtMs ?? 0, snapshot?.metadataObservedAtMs ?? 0);
 }
 
 function quotaFields(
-  { account, snapshot, cachedAtMs }: StoredSubscription,
+  stored: StoredUsage,
   { subscriptionUsage: usage, observedAtMs }: ObservedSubscription,
   nowMs: number,
 ) {
-  if (!usage || observedAtMs <= (cachedAtMs ?? 0)) {
+  if (!usage || observedAtMs <= (stored.observedAtMs ?? 0)) {
     return;
   }
   const short = serializeWindow(usage.fiveHour, observedAtMs);
@@ -338,21 +335,21 @@ function quotaFields(
     !hasPercentage(week) &&
     !models.some(hasPercentage)
   ) {
-    const reset = resetFromWindows(account, short, week, nowMs);
+    const reset = resetFromWindows(stored.type, short, week, nowMs);
     return reset ? { reset, usage: undefined } : undefined;
   }
 
   // A prior shared Claude week must not mask a new set of model quotas.
   const prior =
-    account.type === "claude-code-oauth-token"
+    stored.type === "claude-code-oauth-token"
       ? undefined
-      : snapshot?.subscriptionUsage;
+      : stored.snapshot?.subscriptionUsage;
   const fiveHour = resolveWindow(short, prior?.fiveHour, nowMs);
   const weekly = resolveWindow(week, prior?.weekly, nowMs);
   const modelWindows = resolveModelWindows(models, prior?.modelWindows, nowMs);
   const reset =
-    resetFromWindows(account, fiveHour, weekly, nowMs) ??
-    accountResetFields(account, nowMs);
+    resetFromWindows(stored.type, fiveHour, weekly, nowMs) ??
+    usageResetFields(stored, nowMs);
   return {
     reset,
     usage: {
@@ -364,7 +361,7 @@ function quotaFields(
 }
 
 function profileFields(
-  account: SubscriptionAccount,
+  account: Pick<Binding, "credentialState">,
   { observedAtMs, workspaceName, planType: plan }: ObservedSubscription,
 ) {
   const planType = boundedText(plan, PLAN_TYPE_MAX_LENGTH);
@@ -382,11 +379,11 @@ function profileFields(
 }
 
 function creditFields(
-  stored: StoredSubscription,
+  stored: StoredUsage,
   observed: ObservedSubscription,
   measured: boolean,
 ) {
-  if (stored.account.type !== "codex-oauth-token") {
+  if (stored.type !== "codex-oauth-token") {
     return;
   }
   const { observedAtMs } = observed;
@@ -420,7 +417,7 @@ function creditFields(
 // A member can authenticate after a sibling published a fresher snapshot.
 // Advance that binding's clock without overwriting the shared quota.
 function credentialObservation(
-  account: SubscriptionAccount,
+  account: Pick<Binding, "type" | "credentialState">,
   observed: ObservedSubscription,
 ) {
   const local = account.credentialState;
@@ -445,21 +442,19 @@ function credentialObservation(
   }
 }
 
-export function subscriptionCacheUpdate(args: {
-  readonly account: SubscriptionAccount;
-  readonly observed?: ObservedSubscription;
-  readonly nowMs: number;
-  readonly backoff: ReturnType<typeof activeUsageBackoff>;
-}) {
-  const { account, observed, nowMs, backoff } = args;
-  const stored = storedSubscription(account);
+export function applySubscriptionObservation(
+  account: Pick<Binding, "type" | "credentialState">,
+  shared: UsageRow | null,
+  observed: ObservedSubscription,
+  nowMs: number,
+) {
+  const stored = storedUsage(account.type, shared);
   const prior = stored.snapshot;
-  const quota = observed && quotaFields(stored, observed, nowMs);
-  const profile = observed && profileFields(account, observed);
-  const credits =
-    observed && creditFields(stored, observed, quota?.usage !== undefined);
-  const evidence = observed && credentialObservation(account, observed);
-  if (observed && !quota && !profile && !credits && !evidence) {
+  const quota = quotaFields(stored, observed, nowMs);
+  const profile = profileFields(account, observed);
+  const credits = creditFields(stored, observed, quota?.usage !== undefined);
+  const evidence = credentialObservation(account, observed);
+  if (!quota && !profile && !credits && !evidence) {
     return null;
   }
   const { planType, ...profileData } = profile ?? {};
@@ -470,27 +465,32 @@ export function subscriptionCacheUpdate(args: {
         ...account.credentialState,
         ...profileData,
         ...evidence,
-        usageAuthRetryAfterMs: backoff.usageAuthRetryAfterMs,
+        usageAuthRetryAfterMs: activeRetryAfter(
+          account.credentialState?.usageAuthRetryAfterMs,
+          nowMs,
+        ),
       },
     },
     shared: {
       ...persistedResetColumns(quota?.reset),
-      subscriptionUsageCachedAt:
-        quota?.usage && observed
-          ? new Date(observed.observedAtMs)
-          : account.subscriptionUsageCachedAt,
-      subscriptionUsageCache: {
+      observedAt: quota?.usage
+        ? new Date(observed.observedAtMs)
+        : shared?.observedAt,
+      snapshot: {
         ...prior,
         subscriptionUsage: quota?.usage ?? prior?.subscriptionUsage,
         ...credits,
-        usageRetryAfterMs: backoff.usageRetryAfterMs,
+        usageRetryAfterMs: activeRetryAfter(
+          shared?.snapshot.usageRetryAfterMs,
+          nowMs,
+        ),
       },
     },
   };
 }
 
-function visibleCredits(stored: StoredSubscription, nowMs: number) {
-  const { account, snapshot } = stored;
+function visibleCredits(stored: StoredUsage, nowMs: number) {
+  const { type, snapshot } = stored;
   const countAt = creditCountObservedAt(stored);
   const count = snapshot?.subscriptionResetCredits;
   const expiry = snapshot?.subscriptionResetCreditsNextExpiresAt;
@@ -500,7 +500,7 @@ function visibleCredits(stored: StoredSubscription, nowMs: number) {
     (countAt < deadline && deadline <= nowMs);
   return {
     subscriptionCredits: subscriptionCreditsField(
-      account.type,
+      type,
       snapshot?.subscriptionCredits,
     ),
     subscriptionResetCredits:
@@ -511,20 +511,21 @@ function visibleCredits(stored: StoredSubscription, nowMs: number) {
 }
 
 export function subscriptionResponse(
-  stored: StoredSubscription,
+  account: Binding,
+  shared: UsageRow | null,
   nowMs: number,
 ): ModelProviderResponse {
-  const { account, snapshot, cachedAtMs } = stored;
+  const stored = storedUsage(account.type, shared);
   if (account.needsReconnect) {
     return {
       ...accountResponse(account),
-      ...accountResetFields(account, nowMs),
+      ...usageResetFields(stored, nowMs),
       subscriptionCredits: subscriptionCreditsField(account.type, null),
       subscriptionUsageCachedAt: null,
     };
   }
 
-  const usage = snapshot?.subscriptionUsage;
+  const usage = stored.snapshot?.subscriptionUsage;
   const fiveHour = liveWindow(usage?.fiveHour, nowMs);
   const weekly = liveWindow(usage?.weekly, nowMs);
   const modelWindows = (usage?.modelWindows ?? [])
@@ -546,7 +547,7 @@ export function subscriptionResponse(
       workspaceName:
         account.credentialState?.workspaceName ?? account.workspaceName,
     }),
-    ...accountResetFields(account, nowMs, usage?.fiveHour, usage?.weekly),
+    ...usageResetFields(stored, nowMs, usage?.fiveHour, usage?.weekly),
     subscriptionUsage: hasVisibleUsage
       ? {
           fiveHour,
@@ -554,10 +555,9 @@ export function subscriptionResponse(
           ...(modelWindows.length > 0 ? { modelWindows } : {}),
         }
       : null,
-    subscriptionUsageCachedAt:
-      hasVisibleUsage && cachedAtMs !== undefined
-        ? new Date(cachedAtMs).toISOString()
-        : null,
+    subscriptionUsageCachedAt: hasVisibleUsage
+      ? (shared?.observedAt?.toISOString() ?? null)
+      : null,
     ...visibleCredits(stored, nowMs),
   };
 }

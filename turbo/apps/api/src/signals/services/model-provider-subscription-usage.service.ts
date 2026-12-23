@@ -7,7 +7,7 @@ import {
 import { sql } from "drizzle-orm";
 
 import {
-  subscriptionAccountFields,
+  usageColumns,
   usageKey,
   visibleUsage,
 } from "./subscription-usage-storage";
@@ -27,10 +27,7 @@ import {
   isPersonalSubscriptionProviderType,
   personalModelProviderAccountOrder,
 } from "./model-provider-account.service";
-import {
-  storedSubscription,
-  subscriptionResponse,
-} from "./subscription-usage-cache";
+import { subscriptionResponse } from "./subscription-usage-snapshot";
 
 export const readPersonalSubscriptions$ = command(
   async (
@@ -43,7 +40,7 @@ export const readPersonalSubscriptions$ = command(
     signal: AbortSignal,
   ): Promise<ModelProviderListResponse> => {
     const rows = await get(db$)
-      .select(subscriptionAccountFields())
+      .select({ account: modelProviderAccounts, shared: usageColumns() })
       .from(modelProviderAccounts)
       .leftJoin(usage, visibleUsage())
       .where(connectedPersonalAccounts(request, request.accountId))
@@ -52,11 +49,11 @@ export const readPersonalSubscriptions$ = command(
     const nowMs = now();
     return {
       modelProviders: rows
-        .filter((row) => {
-          return isPersonalSubscriptionProviderType(row.type);
+        .filter(({ account }) => {
+          return isPersonalSubscriptionProviderType(account.type);
         })
-        .map((row) => {
-          return subscriptionResponse(storedSubscription(row), nowMs);
+        .map(({ account, shared }) => {
+          return subscriptionResponse(account, shared, nowMs);
         }),
     };
   },
@@ -127,7 +124,6 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
       accessTokenResult.account.credentialState?.codexWorkspaceConfirmed;
     const invalidateUsage = async () => {
       const invalidatedAt = nowDate();
-      const cache = usage.subscriptionUsageCache;
       const db = set(writeDb$);
       // Fence delayed 401s only for the credential used for this reset.
       // Keep the binding -> usage write order used by Runner reports.
@@ -147,7 +143,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
         .insert(usage)
         .values({
           ...key,
-          subscriptionUsageCache: {},
+          snapshot: {},
           // Still invalidate the original key if the member disconnected in flight.
           invalidatedAt: sql`coalesce((select ${binding.updatedAt} from ${binding}), ${sql.param(invalidatedAt, usage.invalidatedAt)})`,
         })
@@ -156,13 +152,13 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
             ? usage.bindingId
             : [usage.type, usage.externalAccountId],
           set: {
-            subscriptionResetPeriod: null,
-            subscriptionNextResetAt: null,
-            subscriptionUsageCachedAt: null,
+            resetPeriod: null,
+            nextResetAt: null,
+            observedAt: null,
             invalidatedAt,
-            subscriptionUsageCache: sql`jsonb_strip_nulls(jsonb_build_object(
-              'lastUsageRequestAtMs', ${cache}->'lastUsageRequestAtMs',
-              'usageRetryAfterMs', ${cache}->'usageRetryAfterMs'
+            snapshot: sql`jsonb_strip_nulls(jsonb_build_object(
+              'lastUsageRequestAtMs', ${usage.snapshot}->'lastUsageRequestAtMs',
+              'usageRetryAfterMs', ${usage.snapshot}->'usageRetryAfterMs'
             ))`,
           },
         });

@@ -90,14 +90,12 @@ export const modelProviderSubscriptionUsage = pgTable(
       },
       { onDelete: "cascade" },
     ),
-    subscriptionUsageCache: jsonb("subscription_usage_cache")
+    snapshot: jsonb("subscription_usage_cache")
       .$type<SharedSubscriptionUsage>()
       .notNull(),
-    subscriptionUsageCachedAt: timestamp("subscription_usage_cached_at"),
-    subscriptionResetPeriod: varchar("subscription_reset_period", {
-      length: 64,
-    }),
-    subscriptionNextResetAt: timestamp("subscription_next_reset_at"),
+    observedAt: timestamp("subscription_usage_cached_at"),
+    resetPeriod: varchar("subscription_reset_period", { length: 64 }),
+    nextResetAt: timestamp("subscription_next_reset_at"),
     invalidatedAt: timestamp("invalidated_at"),
   },
   (table) => {

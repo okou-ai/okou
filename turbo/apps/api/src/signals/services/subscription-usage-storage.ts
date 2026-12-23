@@ -2,42 +2,28 @@ import {
   modelProviderAccounts,
   modelProviderSubscriptionUsage as usage,
 } from "@okouai/db/schema/model-provider-account";
-import {
-  and,
-  eq,
-  getTableColumns,
-  isNull,
-  ne,
-  or,
-  sql,
-  type SQLWrapper,
-} from "drizzle-orm";
+import { and, eq, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 
-type Binding = typeof modelProviderAccounts.$inferSelect;
+export type Binding = typeof modelProviderAccounts.$inferSelect;
+type Usage = typeof usage.$inferSelect;
 
 export function resetColumns() {
   return {
-    subscriptionResetPeriod: usage.subscriptionResetPeriod,
-    subscriptionNextResetAt: usage.subscriptionNextResetAt,
+    resetPeriod: usage.resetPeriod,
+    nextResetAt: usage.nextResetAt,
   };
 }
 
-export function subscriptionAccountFields() {
+export function usageColumns() {
   return {
-    ...getTableColumns(modelProviderAccounts),
+    snapshot: usage.snapshot,
+    observedAt: usage.observedAt,
     ...resetColumns(),
-    subscriptionUsageCache: usage.subscriptionUsageCache,
-    subscriptionUsageCachedAt: usage.subscriptionUsageCachedAt,
   };
 }
 
-type Usage = typeof usage.$inferSelect;
 export type ResetFields = Pick<Usage, keyof ReturnType<typeof resetColumns>>;
-export type SubscriptionAccount = Binding &
-  ResetFields & {
-    subscriptionUsageCache: Usage["subscriptionUsageCache"] | null;
-    subscriptionUsageCachedAt: Date | null;
-  };
+export type UsageRow = Pick<Usage, keyof ReturnType<typeof usageColumns>>;
 
 export function usageKey(
   account: Pick<Binding, "id" | "type" | "externalAccountId">,
@@ -98,20 +84,17 @@ export function initialUsage(
     bindingId: sql`CASE WHEN ${identity} IS NULL THEN ${account.id} END`.as(
       usage.bindingId.name,
     ),
-    subscriptionUsageCache:
-      sql`${sql.param(values.subscriptionUsageCache, usage.subscriptionUsageCache)}::jsonb`.as(
-        usage.subscriptionUsageCache.name,
-      ),
-    subscriptionUsageCachedAt:
-      sql`${sql.param(values.subscriptionUsageCachedAt ?? null, usage.subscriptionUsageCachedAt)}`.as(
-        usage.subscriptionUsageCachedAt.name,
-      ),
-    subscriptionResetPeriod: sql`${values.subscriptionResetPeriod ?? null}`.as(
-      usage.subscriptionResetPeriod.name,
+    snapshot: sql`${sql.param(values.snapshot, usage.snapshot)}::jsonb`.as(
+      usage.snapshot.name,
     ),
-    subscriptionNextResetAt:
-      sql`${sql.param(values.subscriptionNextResetAt ?? null, usage.subscriptionNextResetAt)}`.as(
-        usage.subscriptionNextResetAt.name,
+    observedAt:
+      sql`${sql.param(values.observedAt ?? null, usage.observedAt)}`.as(
+        usage.observedAt.name,
+      ),
+    resetPeriod: sql`${values.resetPeriod ?? null}`.as(usage.resetPeriod.name),
+    nextResetAt:
+      sql`${sql.param(values.nextResetAt ?? null, usage.nextResetAt)}`.as(
+        usage.nextResetAt.name,
       ),
     invalidatedAt: sql`NULL`.as(usage.invalidatedAt.name),
   };
