@@ -548,11 +548,7 @@ jobs:
     if: github.event_name == 'pull_request' && github.head_ref == 'perf/59054-android-r8-gc' && needs.detect.outputs.needed == 'true'
     needs: [detect, node]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [Release, Play]
+    timeout-minutes: 40
     steps:
       - *android-checkout
       - *android-complete-history
@@ -560,40 +556,65 @@ jobs:
       - *android-gradle
       - *android-sdk
       - *node-jni
-      - name: Compare cold optimizers on one runner without the remote cache
+      - name: Compare repeated Play builds with fixed upstream tasks
         working-directory: android
         env:
           ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
-          VARIANT: ${{ matrix.variant }}
-          SENTRY_DSN_ANDROID: ${{ matrix.variant == 'Release' && vars.SENTRY_DSN_ANDROID || '' }}
           GRADLE_OPTS: *r8-gradle-opts
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$VARIANT" == Release ]]; then
-            task=assembleRelease
-            package=app/build/outputs/apk/release/app-release.apk
-            collectors=(G1 Parallel)
-          else
-            task=bundlePlay
-            package=app/build/outputs/bundle/play/app-play.aab
-            collectors=(Parallel G1)
-          fi
-          ./gradlew --no-daemon ":app:compile${VARIANT}Kotlin"
-          for gc in "${collectors[@]}"; do
-            echo "Comparing $VARIANT with $gc"
-            log="$RUNNER_TEMP/$gc"
-            /usr/bin/time -v ./gradlew --no-daemon --profile --console=plain \
-              "-Dorg.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8 -XX:+Use${gc}GC -Xlog:gc:file=$log.gc" \
+          ./gradlew --no-daemon :app:compilePlayKotlin :app:expandPlayArtProfileWildcards :app:producePlayComposeMapping
+          for run in G1-first Parallel G1-last; do
+            echo "Comparing Play with $run"
+            log="$RUNNER_TEMP/$run"
+            time ./gradlew --no-daemon --profile --info --console=plain \
+              "-Dorg.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8 -XX:+Use${run%%-*}GC -Xlog:gc:file=$log.gc" \
               -Dcom.android.tools.r8.printtimes=true \
-              :app:clean ":app:minify${VARIANT}WithR8" --rerun ":app:$task" | tee "$log.out"
-            grep -Fx "> Task :app:minify${VARIANT}WithR8" "$log.out"
-            grep -A2 ":app:minify${VARIANT}WithR8</td>" build/reports/profile/*.html
+              :app:minifyPlayWithR8 --rerun :app:packagePlayBundle --rerun :app:bundlePlay > "$log.out" 2>&1 || {
+              tail -60 "$log.out"
+              exit 1
+            }
+            grep -Fx "> Task :app:minifyPlayWithR8" "$log.out"
+            grep -E "^R8 [0-9.]+:|^BUILD SUCCESSFUL|^Build cache key for task ':app:minifyPlayWithR8'|^> Task :app:compilePlayKotlin" "$log.out"
+            profiles=(build/reports/profile/*.html)
+            grep -A2 ':app:minifyPlayWithR8</td>' "${profiles[-1]}"
             awk '/Using / {print} /Pause .*ms$/ {sum+=$NF; n++} END {print "JVM pauses", n, sum, "ms"}' "$log.gc"
-            python3 - "$package" "app/build/outputs/mapping/${VARIANT,,}/mapping.txt" <<'PY' | tee "$log.hash"
-          import hashlib, pathlib, sys, zipfile
-          print('mapping', hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes()).hexdigest())
-          with zipfile.ZipFile(sys.argv[1]) as z:
+            python3 - "$log" <<'PY'
+          import gzip, hashlib, pathlib, shutil, sys, zipfile
+          sys.path.insert(0, 'scripts')
+          from release_mapping import read_release_mapping
+          log = pathlib.Path(sys.argv[1])
+          package = pathlib.Path('app/build/outputs/bundle/play/app-play.aab')
+          archive = log.with_suffix('.map.gz')
+          with open('app/build/outputs/mapping/play/mapping.txt', 'rb') as src, gzip.open(archive, 'wb', compresslevel=1) as dst:
+              shutil.copyfileobj(src, dst)
+          mapping, compiler, map_id = read_release_mapping(package, archive)
+          print('Verified R8 pair', compiler, map_id)
+          baseline = log.with_name('G1-first.map.gz')
+          if baseline != archive:
+              with gzip.open(baseline, 'rb') as src:
+                  first = src.read()
+              if mapping != first:
+                  def sections(data):
+                      entries = {}
+                      for line in data.splitlines(keepends=True):
+                          if line.startswith(b'#'):
+                              continue
+                          if not line.startswith(b' '):
+                              key = line.partition(b' -> ')[0]
+                              entries[key] = hashlib.sha256()
+                          entries[key].update(line)
+                      return {k: v.digest() for k, v in entries.items()}
+                  a, b = sections(first), sections(mapping)
+                  changed = sorted(k for k in a.keys() & b.keys() if a[k] != b[k])
+                  print('Changed class mappings', len(changed), 'of', len(a), 'added or removed', len(a.keys() ^ b.keys()), 'examples', changed[:3])
+                  for x, y in zip(first.splitlines(), mapping.splitlines()):
+                      if x != y and not x.startswith(b'#'):
+                          print('First changed entry', x[:150], y[:150])
+                          break
+          with zipfile.ZipFile(package) as z, log.with_suffix('.hash').open('w') as out:
+              print('mapping', hashlib.sha256(mapping).hexdigest(), file=out)
               dex = sorted(n for n in z.namelist() if n.endswith('.dex'))
               res = sorted(n for n in z.namelist() if n in ('resources.arsc', 'base/resources.pb') or n.startswith(('res/', 'base/res/')))
               for label, names in (('dex', dex), ('resources', res)):
@@ -601,10 +622,12 @@ jobs:
                   digest = hashlib.sha256()
                   for name in names:
                       digest.update(name.encode() + b'\0' + hashlib.sha256(z.read(name)).digest())
-                  print(label, len(names), digest.hexdigest())
+                  print(label, len(names), digest.hexdigest(), file=out)
           PY
+            cat "$log.hash"
           done
-          diff -u "$RUNNER_TEMP/G1.hash" "$RUNNER_TEMP/Parallel.hash"
+          diff -u "$RUNNER_TEMP/G1-first.hash" "$RUNNER_TEMP/G1-last.hash"
+          diff -u "$RUNNER_TEMP/G1-last.hash" "$RUNNER_TEMP/Parallel.hash"
 
   # Refresh only from a clean main runner that never installs the app. Cache
   # maintenance is outside the Android validation gate.
