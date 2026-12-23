@@ -649,7 +649,7 @@ async fn run_install(name: Option<String>, mode: InstallMode) -> Result<(), Stri
             drop(_change);
             return start_node(path, config, credential, identity.name, false).await;
         }
-        Some((identity, previous))
+        Some((identity, previous, config.api_url))
     };
     #[cfg(all(target_os = "macos", bundled_node_app))]
     let executable = mac_bundle::install_host().map_err(|e| e.to_string())?;
@@ -673,7 +673,7 @@ async fn run_install(name: Option<String>, mode: InstallMode) -> Result<(), Stri
     )
     .map_err(|err| err.to_string())?;
 
-    let Some((expected, previous)) = expected else {
+    let Some((expected, previous, api_url)) = expected else {
         println!("Installed service definition at {}", service.path.display());
         return Ok(());
     };
@@ -713,7 +713,7 @@ async fn run_install(name: Option<String>, mode: InstallMode) -> Result<(), Stri
     drop(_change);
     println!("{}", tr("✓ Running in the background", "✓ 已在后台运行"));
     println!("✓ {} {}", expected.name, tr("is online", "已上线"));
-    print_chat_hint(&expected.name);
+    print_chat_hint(&expected.name, &api_url);
     let persists = manager::persistence_hint();
     setup::offer_desktop(&path).await;
     if matches!(mode, InstallMode::Guided) {
@@ -783,7 +783,7 @@ fn run_status(output: StatusOutput) -> Result<(), String> {
         } else if active.is_none_or(|s| !s.connected) {
             println!("{} doctor", command());
         } else if matches!(output, StatusOutput::Setup) {
-            print_chat_hint(&name);
+            print_chat_hint(&name, &cfg.api_url);
         }
         return Ok(());
     }

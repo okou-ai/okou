@@ -14,8 +14,22 @@ pub fn tr<'a>(en: &'a str, zh: &'a str) -> &'a str {
     }
 }
 
-pub fn print_chat_hint(name: &str) {
-    println!("{} https://app.okou.ai", tr("Open", "打开"));
+pub fn print_chat_hint(name: &str, api_url: &str) {
+    if api_url.trim_end_matches('/') == crate::config::DEFAULT_API_URL {
+        println!(
+            "{} {}",
+            tr("Open", "打开"),
+            crate::config::PRODUCTION_APP_URL
+        );
+    } else {
+        println!(
+            "{}",
+            tr(
+                "Open Okou in the same environment.",
+                "请打开当前环境的 Okou。"
+            )
+        );
+    }
     println!(
         "{} @{name} {}",
         tr("Type", "在对话中输入"),

@@ -232,16 +232,22 @@ mkdir -p "$INSTALL_DIR"
 STAGED_BIN=$(mktemp "${INSTALL_DIR}/.okou-node.tmp.XXXXXX")
 cp "${TMP_DIR}/${ASSET}" "$STAGED_BIN"
 chmod 755 "$STAGED_BIN"
+# Check the verified executable before replacing a working installation.
+# A pinned release advertises the commands it supports through top-level help.
+commands=$("$STAGED_BIN" --help </dev/null) || {
+  say "Okou Node could not start. Check system compatibility and try again." "Okou Node 无法启动，请检查系统兼容性后重试。" >&2
+  exit 1
+}
 mv -f "$STAGED_BIN" "${INSTALL_DIR}/okou-node"
 STAGED_BIN=""
 
 node="$INSTALL_DIR/okou-node"
 say "✓ Installed Okou Node $VERSION" "✓ Okou Node $VERSION 安装成功"
 
-# The script and binary ship independently. Pinned and older binaries may
-# only support the original two-step flow. Keep stdin for sh until EOF.
+# Keep stdin for sh until EOF. Only offer an advertised setup command.
 if [ "$INSTALL_ONLY" = 0 ] && [ -z "${CI:-}" ] && [ -t 1 ] && [ -t 2 ] &&
-   ( : </dev/tty ) 2>/dev/null && "$node" setup --help >/dev/null 2>&1; then
+   ( : </dev/tty ) 2>/dev/null &&
+   printf '%s\n' "$commands" | grep -Eq '^[[:space:]]+setup([[:space:]]|$)'; then
   "$node" setup </dev/tty
 else
   if [ "$(command -v okou-node || true)" = "$node" ]; then

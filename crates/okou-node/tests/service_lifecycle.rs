@@ -432,10 +432,9 @@ esac"#,
         );
         assert!(output.status.success(), "{output:?}");
         let stdout = String::from_utf8(output.stdout).unwrap();
-        assert!(
-            stdout
-                .contains("test-box is online\nOpen https://app.okou.ai\nType @test-box in a chat")
-        );
+        assert!(stdout.contains(
+            "test-box is online\nOpen Okou in the same environment.\nType @test-box in a chat"
+        ));
         assert!(stdout.contains("You can close this terminal now."));
         assert!(String::from_utf8_lossy(&output.stderr).contains("loginctl enable-linger"));
         let calls = fs::read_to_string(home.join("calls")).unwrap();

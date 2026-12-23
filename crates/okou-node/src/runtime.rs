@@ -297,7 +297,10 @@ impl Host for Device {
                             };
                             println!("{} {state}", self.options.host_name);
                             if online && show_chat_hint {
-                                crate::terminal::print_chat_hint(&self.options.host_name);
+                                crate::terminal::print_chat_hint(
+                                    &self.options.host_name,
+                                    &self.options.api_url,
+                                );
                                 show_chat_hint = false;
                             }
                         }

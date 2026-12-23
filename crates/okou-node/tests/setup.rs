@@ -172,3 +172,43 @@ fn signed_out_install_gives_a_localized_recovery_command() {
         "{error}"
     );
 }
+
+#[test]
+fn setup_shows_the_production_link_for_an_already_connected_host() {
+    use okou_node::config::{DEFAULT_API_URL, NodeConfig};
+    use okou_node::instance::{Identity, Instance, RunningNode};
+    use std::io::{BufRead, BufReader};
+
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join(".config/okou/node.json");
+    let config = NodeConfig {
+        api_url: DEFAULT_API_URL.into(),
+        installation_id: "local-test".into(),
+        host_credential: Some("test".into()),
+        host_name: Some("test-box".into()),
+        host_id: None,
+    };
+    config.save(&path).unwrap();
+    let identity = Identity::new(DEFAULT_API_URL, "local-test", "test", "test-box".into());
+    let node = RunningNode::acquire(&path, Instance::Foreground, &identity).unwrap();
+    node.set_connected(true).unwrap();
+
+    let tty = nix::pty::openpty(None, None).unwrap();
+    let status = cli(home.path())
+        .arg("setup")
+        .stdin(Stdio::from(tty.slave.try_clone().unwrap()))
+        .stdout(Stdio::from(tty.slave))
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let output = BufReader::new(fs::File::from(tty.master))
+        .lines()
+        .map_while(Result::ok)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(output.contains("Online · Foreground"), "{output}");
+    assert!(
+        output.contains("Open https://app.okou.ai\nType @test-box in a chat"),
+        "{output}"
+    );
+}

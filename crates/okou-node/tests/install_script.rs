@@ -556,7 +556,11 @@ fn piped_install_hands_setup_the_terminal_unless_install_only() {
     let server = MockServer::start();
     let asset = current_asset_name();
     let binary = r#"#!/bin/sh
-if [ "$*" = "setup --help" ]; then exit 0; fi
+if [ "$1" = "--help" ]; then
+    echo '  login     Sign in'
+    [ "$MANUAL" = yes ] || echo '  setup     Connect this computer'
+    exit 0
+fi
 [ "$1" = setup ] && [ -t 0 ] && read -r answer && echo "$answer" > "$HOME/answer"
 "#;
     let checksums = format!("{}  {asset}\n", hex::encode(Sha256::digest(binary)));
@@ -568,7 +572,11 @@ if [ "$*" = "setup --help" ]; then exit 0; fi
         when.path(format!("/{asset}"));
         then.body(binary);
     });
-    for (args, guided) in [("", true), ("--install-only", false)] {
+    for (args, manual, guided) in [
+        ("", "no", true),
+        ("--install-only", "no", false),
+        ("", "yes", false),
+    ] {
         let home = tempfile::tempdir().unwrap();
         let tty = nix::pty::openpty(None, None).unwrap();
         let mut input = fs::File::from(tty.master);
@@ -580,6 +588,7 @@ if [ "$*" = "setup --help" ]; then exit 0; fi
             .env("OKOU_NODE_VERSION", "1.0.0")
             .env("OKOU_NODE_BASE_URL", server.base_url())
             .env("INSTALLER", script_path())
+            .env("MANUAL", manual)
             .args([
                 "-c",
                 "sh",
@@ -598,4 +607,37 @@ if [ "$*" = "setup --help" ]; then exit 0; fi
             assert_eq!(fs::read_to_string(answer).unwrap(), "ready\n");
         }
     }
+}
+
+#[test]
+fn unusable_download_keeps_the_working_installation() {
+    let home = tempfile::tempdir().unwrap();
+    let installed = home.path().join("okou-node");
+    fs::write(&installed, "working installation").unwrap();
+    let server = MockServer::start();
+    let asset = current_asset_name();
+    let binary = "#!/bin/sh\nexit 1\n";
+    server.mock(|when, then| {
+        when.path("/SHA256SUMS");
+        then.body(format!(
+            "{}  {asset}\n",
+            hex::encode(Sha256::digest(binary))
+        ));
+    });
+    server.mock(|when, then| {
+        when.path(format!("/{asset}"));
+        then.body(binary);
+    });
+    let output = installer_command(home.path(), home.path(), &server)
+        .env("OKOU_NODE_BASE_URL", server.base_url())
+        .env("LC_ALL", "C")
+        .args(["--version", "1.0.0"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("could not start"));
+    assert_eq!(
+        fs::read_to_string(installed).unwrap(),
+        "working installation"
+    );
 }
