@@ -508,7 +508,6 @@ function ThreadMailDraftPanel({
 }
 
 function ThreadBrowserSessionPanel({ thread }: { readonly thread: ToolPanel }) {
-  const close = useSet(thread.panel.close$);
   const fullscreen = useGet(thread.panel.fullscreen$);
   const toggleFullscreen = useSet(thread.panel.toggleFullscreen$);
   const presence = useGet(browserPresence$);
@@ -521,7 +520,7 @@ function ThreadBrowserSessionPanel({ thread }: { readonly thread: ToolPanel }) {
       fullscreen={fullscreen}
       onToggleFullscreen={toggleFullscreen}
       signals={viewer}
-      onClose={close}
+      closeSidebar$={thread.panel.close$}
       overlay={<BrowserPresence presence={presence} />}
     />
   );

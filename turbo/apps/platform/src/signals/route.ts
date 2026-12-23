@@ -751,3 +751,16 @@ export const setupAuthPageWrapper = (
     await set(setupPageWrapper(fn), signal);
   });
 };
+
+/** Only same-tab activations run the originating surface's cleanup. */
+export const navigateFromLink$ = command(
+  (
+    { set },
+    pathname: Parameters<typeof generateRouterPath>[0],
+    options: NavigateToOptions | undefined,
+    beforeNavigate?: () => void,
+  ) => {
+    beforeNavigate?.();
+    set(detachedNavigateTo$, pathname, options);
+  },
+);

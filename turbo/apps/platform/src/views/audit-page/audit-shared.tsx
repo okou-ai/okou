@@ -19,12 +19,11 @@ import {
   Terminal,
   UserRound,
 } from "lucide-react";
-import type { MouseEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { closeSettingsModal$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { Link } from "../router/link.tsx";
-import { shouldHandleLinkClick } from "../router/link-click.ts";
 import { resolveEventPrimaryResource } from "../../signals/audit-page/audit-page-model.ts";
 import { assistantName$ } from "../../signals/branding.ts";
 import { auditConnectorMetadata$ } from "../../signals/audit-page/audit-connector-metadata.ts";
@@ -142,11 +141,7 @@ export function ViewConnectorsLink() {
   return (
     <Link
       pathname={ROUTES.connectors}
-      onClick={(clickEvent: MouseEvent<HTMLAnchorElement>) => {
-        if (shouldHandleLinkClick(clickEvent)) {
-          closeSettings();
-        }
-      }}
+      beforeNavigate={closeSettings}
       className={cn(
         buttonVariants({ variant: "neutral", size: "sm" }),
         "mt-4 no-underline",

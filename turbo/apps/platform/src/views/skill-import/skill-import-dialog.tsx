@@ -25,7 +25,6 @@ import {
   skillImportDialogSignals$,
   skillImportPromptShown$,
 } from "../../signals/skill-import/skill-import-dialog.ts";
-import { shouldHandleLinkClick } from "../router/link-click.ts";
 import { Link } from "../router/link.tsx";
 import {
   SkillImportResults,
@@ -144,11 +143,7 @@ function SkillImportDialogContent() {
           className={buttonVariants({
             variant: count > 0 ? "default" : "outline",
           })}
-          onClick={(event) => {
-            if (shouldHandleLinkClick(event)) {
-              close();
-            }
-          }}
+          beforeNavigate={close}
         >
           {t(($) => {
             return $.workflows.skillImport.viewWorkflows;

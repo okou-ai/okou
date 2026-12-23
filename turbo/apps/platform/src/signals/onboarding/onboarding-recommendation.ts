@@ -1,7 +1,7 @@
 import { command, computed, state } from "ccstate";
 import { onboardingRecommendationContract } from "@okouai/api-contracts/client/onboarding";
 import type { OnboardingRecommendationStatus } from "@okouai/api-contracts/contracts/onboarding";
-import type { UserLocale } from "@okouai/api-contracts/contracts/user-preferences";
+import { onboardingRecommendationLocaleSchema } from "@okouai/api-contracts/validators/onboarding";
 import type { OnboardingIndustry } from "@okouai/core/onboarding-industry";
 
 import { accept } from "../../lib/accept.ts";
@@ -10,9 +10,12 @@ import { apiClient$ } from "../api-client.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import {
   sourcesFirstDraft$,
+  nextSourcesFirstStep,
+  SOURCES_FIRST_STEP_ROUTES,
   updateSourcesFirstDraft$,
 } from "./onboarding-sources-first-state.ts";
-import { resetSignal } from "../utils.ts";
+import { detachedNavigateTo$, searchParams$ } from "../route.ts";
+import { detach, Reason, resetSignal } from "../utils.ts";
 
 const resetRecommendationAttempt$ = resetSignal();
 const recommendationRevision$ = state(0);
@@ -62,12 +65,12 @@ export const watchOnboardingRecommendation$ = command(
   },
 );
 
-export const startOnboardingRecommendation$ = command(
+const startOnboardingRecommendation$ = command(
   async (
     { get, set },
     args: {
       readonly industry: OnboardingIndustry;
-      readonly locale: UserLocale;
+      readonly locale: string;
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -81,7 +84,10 @@ export const startOnboardingRecommendation$ = command(
     });
     const started = await accept(
       get(apiClient$)(onboardingRecommendationContract).start({
-        body: args,
+        body: {
+          industry: args.industry,
+          locale: onboardingRecommendationLocaleSchema.parse(args.locale),
+        },
         fetchOptions: { signal: attemptSignal },
       }),
       [202],
@@ -96,5 +102,27 @@ export const startOnboardingRecommendation$ = command(
       return;
     }
     set(updateSourcesFirstDraft$, { recommendationJobId: started.body.jobId });
+  },
+);
+
+export const advanceWithRecommendations$ = command(
+  ({ get, set }, locale: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const { industry, provider } = get(sourcesFirstDraft$);
+    const next = nextSourcesFirstStep("sources", provider);
+    if (!next) {
+      return;
+    }
+    if (industry) {
+      // The next step can render before the recommendation job completes.
+      detach(
+        set(startOnboardingRecommendation$, { industry, locale }, signal),
+        Reason.Daemon,
+        "onboarding context recommendation",
+      );
+    }
+    set(detachedNavigateTo$, SOURCES_FIRST_STEP_ROUTES[next], {
+      searchParams: new URLSearchParams(get(searchParams$)),
+    });
   },
 );
