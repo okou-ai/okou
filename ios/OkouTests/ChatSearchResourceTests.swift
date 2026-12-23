@@ -2,6 +2,7 @@ import ChatData
 import ChatDataTestSupport
 import ChatDomain
 import Observation
+import SwiftUI
 import Synchronization
 import XCTest
 
@@ -9,6 +10,22 @@ import XCTest
 
 @MainActor
 final class ChatSearchResourceTests: XCTestCase {
+  func testSearchTintsOnlyTheMatchedColorEmoji() async throws {
+    let fixture = ChatHTTPFixture.api { _ in
+      ChatHTTPResponse(
+        body: """
+          {"results":[{"chatThreadId":"thread","matchedMessage":{"chatThreadId":"thread",
+          "role":"assistant","content":"📋 12 🗞️ 📋","createdAt":"2026-10-19T12:00:00Z","seqId":5},
+          "matchedRanges":[{"start":0,"end":2},{"start":3,"end":5},{"start":6,"end":9}]}]}
+          """)
+    }
+    let results = try await ChatSync(client: fixture.client).searchMessages(keyword: "📋 12 🗞️")
+    let snippet = try XCTUnwrap(results.first).displaySnippet
+    let tinted = snippet.runs.filter { $0.backgroundColor == OkouColor.brandSubtle }
+    XCTAssertEqual(tinted.map { String(snippet[$0.range].characters) }, ["📋", "🗞️"])
+    XCTAssertEqual(String(snippet.characters), "… 📋 12 🗞️ 📋 …")
+  }
+
   func testSearchDebounceReplacementClearingDismissalAndWorkspaceIsolation() async throws {
     let started = expectation(description: "Old search started")
     let cancelled = expectation(description: "The old search handler observed cancellation")
