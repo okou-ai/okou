@@ -510,6 +510,41 @@ class MemberPreferencesDebugRunTest {
     }
 
     @Test
+    fun editsDuringLoggingAndTimezoneVerificationKeepTheRequestedScheduleRepair() = check {
+        openForegroundSettings()
+        triggerTimezoneConflict("Asia/Tokyo")
+        val logging =
+            api.holdWrite(predicate = { it.debugRunDuration != null }) {
+                api.stored.copy(debugRunUntil = Instant.parse("2030-01-02T12:05:00Z"))
+            }
+        val verification = api.holdLoad()
+        runStep { model.enableDebugRun(DebugRunDuration.OneHour) }
+        model.stopDebugRunRefresh()
+        pickTimezone(state.timezone)
+        runStep { model.selectTheme(MemberTheme.DARK) }
+        complete(logging)
+        assertEquals(1, api.reads)
+
+        pickLocale(MemberLocale.JA_JP)
+        complete(verification)
+        assertReadyTimezone("Asia/Tokyo")
+        assertEquals(MemberTheme.DARK, state.confirmed.theme)
+        assertEquals(MemberLocale.JA_JP, state.confirmed.locale)
+        assertEquals(
+            listOf(
+                patch(timezone = "Asia/Tokyo"),
+                MemberPreferencesUpdate(debugRunDuration = DebugRunDuration.OneHour),
+                patch(
+                    timezone = "Asia/Tokyo",
+                    theme = MemberTheme.DARK,
+                    locale = MemberLocale.JA_JP,
+                ),
+            ),
+            api.requests,
+        )
+    }
+
+    @Test
     fun queuedCutoffReadWaitsForTheDuePreferenceRetry() = check {
         openForegroundSettings()
         api.write = { update ->

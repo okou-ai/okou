@@ -400,7 +400,12 @@ class MemberPreferencesModel(
             activeWrite != null &&
                 !activeWrite.isScheduleRepairOnly &&
                 change.includesAnyOf(activeWrite)
-        if (continuesSave && recovery != null) {
+        // Unrelated edits can join a requested schedule repair once the server confirms the zone.
+        val checkingTimezone = repairRequested && inFlightWrite == null && recovery == null
+        if (
+            (continuesSave && recovery != null) ||
+                (checkingTimezone && field != PreferenceField.Timezone)
+        ) {
             mutable.value = mutable.value.copy(pending = change)
             return
         }

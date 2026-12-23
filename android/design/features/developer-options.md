@@ -106,6 +106,8 @@ switches.`).
   completed save replace the cutoff, and a pending or uncertain save cannot
   start a second window. Returning during a save must still pick up a later
   cutoff set on another device. Check wrapping and access at large font sizes.
+- While a logging request is pending, retry a failed time zone schedule update
+  and change the theme. Both edits must complete if the zone is still current.
 - Verify Push diagnostics local refresh, Recent push records empty/populated
   stacking, and Feature switches search, maintainer filter, serialized toggle
   locking, failed-write recovery, and `Reset all` confirmation at `320dp` /
