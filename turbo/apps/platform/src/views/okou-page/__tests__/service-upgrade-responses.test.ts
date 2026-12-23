@@ -2,8 +2,11 @@
 import { screen, waitFor } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
+import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { initSentry } from "../../../lib/sentry.ts";
 import {
@@ -39,6 +42,48 @@ function upgrade() {
 }
 
 const updateDialog = { name: "Update required" } as const;
+
+test("An organization 426 cancels pending billing and model reads before reloading a chat", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  context.mocks.http.get("https://api.instatus.com/issues", () => {
+    return HttpResponse.json({});
+  });
+  mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
+  const reply = context.mocks.deferred<void>();
+  const disconnect = context.mocks.deferred<void>();
+  const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {
+    disconnect.resolve();
+  });
+  // Navigation can break both connections without an HTTP response.
+  const pending = [billingStatusContract.get, modelsV2Contract.list].map(
+    ({ path }) => {
+      const started = context.mocks.deferred<AbortSignal>();
+      context.mocks.http.get("*" + path, async ({ request }) => {
+        started.resolve(request.signal);
+        await disconnect.promise;
+        return HttpResponse.error();
+      });
+      return started.promise;
+    },
+  );
+  context.mocks.http.get("*" + orgContract.get.path, async () => {
+    await reply.promise;
+    return upgrade();
+  });
+
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  const [billing, models] = await Promise.all(pending);
+  expect(billing.aborted).toBeFalsy();
+  expect(models.aborted).toBeFalsy();
+  reply.resolve();
+  await waitFor(() => {
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+  expect(billing.aborted).toBeTruthy();
+  expect(models.aborted).toBeTruthy();
+  expect(sentry.reports).toStrictEqual([]);
+});
 
 test("fetch-003 Searching the connector catalog reloads on a required client upgrade after delivery", async () => {
   const reload = vi.spyOn(window.location, "reload");
