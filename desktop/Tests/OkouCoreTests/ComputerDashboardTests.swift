@@ -144,18 +144,33 @@ final class ComputerDashboardTests: XCTestCase {
     }
   }
 
-  func testSharedDesktopRequiresVerificationAndUsesTheRefreshedToken() async throws {
-    let device = try computer("Shared", shared: true, resources: false, desktop: true)
-    let cancelled = client("verify.test") { throw CancellationError() }
-    do {
-      try await cancelled.view(
-        device, control: false, connected: { _ in XCTFail() }, resetVideo: {},
-        decode: { _, _, _ in XCTFail() })
-      XCTFail("Cancelling verification must stop the viewer")
-    } catch is CancellationError {}
-    let verified = client("verify.test", reverify: {})
-    let offer = try await verified.offer(for: device)
-    XCTAssertEqual(offer.target.nodeId, hostID)
+  func testOwnedAndSharedDesktopsRequireVerificationAndUseTheRefreshedToken() async throws {
+    for device in [
+      try computer("Studio", desktop: true),
+      try computer("Shared", shared: true, desktop: true),
+      try computer("Shared without monitoring", shared: true, resources: false, desktop: true),
+    ] {
+      for control in [false, true] {
+        var prompted = false
+        let cancelled = client("verify.test") {
+          prompted = true
+          throw CancellationError()
+        }
+        do {
+          try await cancelled.view(
+            device, control: control, connected: { _ in XCTFail() }, resetVideo: {},
+            decode: { _, _, _ in XCTFail() })
+          XCTFail("Cancelling verification must stop the viewer")
+        } catch is CancellationError {
+          XCTAssertTrue(prompted, "\(device.name) control=\(control)")
+        }
+      }
+      var prompted = false
+      let verified = client("verify.test") { prompted = true }
+      let offer = try await verified.offer(for: device)
+      XCTAssertTrue(prompted, device.name)
+      XCTAssertEqual(offer.target.nodeId, hostID)
+    }
   }
 
   func testSharedDashboardRespectsServerDenial() async throws {
@@ -203,7 +218,12 @@ final class ComputerDashboardTests: XCTestCase {
     try Data(Self.peer.utf8).write(to: helper)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
     let client = client("monitor.test", helper: helper)
-    for device in [try computer("Studio"), try computer("Shared", shared: true)] {
+    for device in [
+      try computer("Studio", desktop: true),
+      try computer("Shared", shared: true, desktop: true),
+      try computer("Monitor only"),
+      try computer("Shared monitor only", shared: true),
+    ] {
       await assertLiveResources(client, device)
     }
   }
