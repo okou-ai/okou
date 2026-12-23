@@ -23,7 +23,8 @@ in the trailing `filter_list`
   then refresh once for changes that arrived during it, including any newly
   loaded rows. With confirmed results, show a refresh failure only if the
   final check fails. If loading more fails, keep the tail notice through
-  the queued refresh unless the next page changes or the list ends.
+  the queued refresh unless the next page changes or the list ends. Stop
+  that refresh at the failed page even if fewer favorites match the search.
 - **Artifact type icons:** Document `description`, Website `language`,
   Presentation `slideshow`, Video `videocam`, Audio `audio_file`, Archive
   `folder_zip`, SQLite database `database`.

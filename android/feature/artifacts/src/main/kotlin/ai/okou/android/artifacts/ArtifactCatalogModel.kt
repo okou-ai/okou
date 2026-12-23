@@ -970,6 +970,7 @@ class ArtifactCatalogModel(
         // its cursor changes or a later trigger retries it.
         val pageFailure =
             current.failedRead.takeIf { catalogRefreshPending && it == ArtifactCatalogFailure.More }
+        val failedCursor = if (pageFailure != null) current.page?.nextCursor else null
         cancelCatalogRead()
         val startedAt = wallMillis()
         val initialReadRound =
@@ -1015,7 +1016,7 @@ class ArtifactCatalogModel(
             }
             try {
                 val targetSize = if (append) 0 else base?.page?.items?.size ?: 0
-                val fresh = loadPages(query, cursor, targetSize)
+                val fresh = loadPages(query, cursor, targetSize, stopBefore = failedCursor)
                 val snapshot =
                     if (append) {
                         val confirmed = checkNotNull(activeCatalogState.catalog)
@@ -1049,8 +1050,7 @@ class ArtifactCatalogModel(
                 activeCatalogState =
                     activeCatalogState.copy(
                         catalog = snapshot,
-                        failedRead =
-                            pageFailure.takeIf { fresh.nextCursor == current.page?.nextCursor },
+                        failedRead = pageFailure.takeIf { fresh.nextCursor == failedCursor },
                         refreshFailure = null,
                         reading = null,
                         initialReadRound = null,
@@ -1244,17 +1244,19 @@ class ArtifactCatalogModel(
         query: ArtifactQuery,
         cursor: String?,
         targetSize: Int,
+        stopBefore: String?,
     ): ArtifactPage {
         val items = LinkedHashMap<String, ArtifactItem>()
         val visited = mutableSetOf<String?>()
         var next = cursor
-        do {
-            if (!isAuthorized()) break
+        while (isAuthorized()) {
             if (!visited.add(next)) throw ApiFailure.IncompatibleResponse()
             val page = readPage(query, next, forPreview = false)
             page.items.forEach { items.putIfAbsent(it.id, it) }
             next = page.nextCursor
-        } while (next != null && items.size < maxOf(1, targetSize) && isAuthorized())
+            // A filtered Favorites page can lose matches without moving its cursor.
+            if (next == null || next == stopBefore || items.size >= maxOf(1, targetSize)) break
+        }
         return ArtifactPage(items.values.toList(), next)
     }
 
