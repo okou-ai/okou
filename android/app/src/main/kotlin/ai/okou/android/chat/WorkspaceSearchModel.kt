@@ -10,7 +10,6 @@ import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.artifactHttpProblem
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.connectors.ConnectorBrowse
 import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.connectors.ConnectorCatalogSections
 import ai.okou.android.connectors.ConnectorEntry
@@ -20,6 +19,8 @@ import ai.okou.android.connectors.ConnectorSavedAccount
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.connectorDirectorySections
+import ai.okou.android.connectors.directoryMatchesRead
+import ai.okou.android.connectors.needsCustomConnectors
 import ai.okou.android.markContentReadStart
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceHostPresence
@@ -171,18 +172,8 @@ internal fun ConnectorUiState.searchCatalog(
             if (scope != ConnectorDirectoryScope.Custom || !userCustomConnectors.isNullOrEmpty()) {
                 add(connected)
             }
-            val connectedOnly = scope == ConnectorDirectoryScope.Connected
-            if (filter != null && (!connectedOnly || connected.data?.isEmpty() != true)) {
-                add(
-                    matches?.takeIf { it.filter == filter }?.entries
-                        ?: ConnectorRead<ConnectorBrowse>(),
-                )
-            }
-            val needsCustom =
-                if (connectedOnly)
-                    connected.data?.keys?.any { it is ConnectorTarget.Custom } == true
-                else filter?.category == null
-            if (needsCustom) add(customConnectors)
+            directoryMatchesRead(scope, filter)?.let { add(it) }
+            if (needsCustomConnectors(scope, filter?.category)) add(customConnectors)
         }
     val pending = reads.any { it.data == null && it.failure == null }
     val failed = reads.any { it.failure != null }

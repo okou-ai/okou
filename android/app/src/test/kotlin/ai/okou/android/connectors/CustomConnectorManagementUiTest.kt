@@ -12,9 +12,11 @@ import ai.okou.android.assertDisplayed
 import ai.okou.android.assertMissing
 import ai.okou.android.bounds
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.chat.assertSearchCount
 import ai.okou.android.focus
 import ai.okou.android.inTag
 import ai.okou.android.press
+import ai.okou.android.releaseLatches
 import ai.okou.android.stateDesc
 import ai.okou.android.withKeyboardInput
 import android.view.WindowManager
@@ -40,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.core.net.toUri
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -242,6 +245,45 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             assertDisplayed(tag(httpTag), text("Google Calendar"))
             assertMissing(tag(mcpTag), tag(feishuTag))
         }
+
+    @Test
+    fun connectedCategoryCountsBuiltinsWhileTheCustomCatalogIsPendingOrDenied() {
+        val custom = CountDownLatch(1)
+        compose.withConnectorHub(
+            configure = {
+                seedCustomFixture(it)
+                it.customConnectorsReplyGate = custom
+                it.rejectCustomConnectorsStatus = 403
+            },
+        ) { _, model ->
+            releaseLatches(custom) {
+                waitIdle {
+                    val state = model.uiState.value
+                    state.browse.data != null &&
+                        state.connected.data?.containsKey(
+                            ConnectorTarget.Custom(UI_CUSTOM_HTTP_ID),
+                        ) == true
+                }
+                compose.selectPopupOption("connector_filter", "Connected only")
+                compose.selectPopupOption("connector_filter", "Meetings and scheduling")
+                tag("chat_search_query").performTextReplacement("Google")
+                assertSearchCount("Connectors", 1)
+                text("Google Calendar").assertIsDisplayed()
+
+                custom.countDown()
+                waitIdle {
+                    model.uiState.value.customConnectors.failure == ConnectorReadFailure.Unavailable
+                }
+                assertSearchCount("Connectors", 1)
+                text("Google Calendar").assertIsDisplayed()
+                tag("connector-new-custom").assertIsNotEnabled()
+
+                compose.selectPopupOption("connector_filter", "Any category")
+                text("Google Calendar").assertIsDisplayed()
+                assertSearchCount("Connectors", null)
+            }
+        }
+    }
 
     @Test
     fun emptyCustomScopeShowsEmptyStateAndRecoversToAllConnectors() =

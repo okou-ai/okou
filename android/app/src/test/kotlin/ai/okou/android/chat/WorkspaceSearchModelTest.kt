@@ -477,6 +477,36 @@ class WorkspaceSearchModelTest {
     }
 
     @Test
+    fun connectedCategoryNeedsDiscoveryOnlyForConnectedBuiltins() {
+        val category = checkNotNull(ConnectorBrowseFilter.of("", "chat"))
+        val custom =
+            ConnectorEntry(
+                "billing",
+                "Billing",
+                "",
+                null,
+                null,
+                null,
+                ConnectorTarget.Custom("billing"),
+            )
+        val builtin = ConnectorEntry("slack", "Slack", "", "chat", 1L, null)
+        val account = connectorAccount("work", "Work", "ops@example.com")
+        fun search(entry: ConnectorEntry) =
+            connectorState(category, entry to account, emptyList())
+                .copy(
+                    matches =
+                        ConnectorMatches(
+                            category,
+                            ConnectorRead(failure = ConnectorReadFailure.Network),
+                        ),
+                )
+                .searchCatalog("ops", ConnectorDirectoryScope.Connected, category)
+
+        assertEquals(SearchRead.Ready(emptyList<SearchConnectorHit>()), search(custom))
+        assertEquals(SearchRead.Failed, search(builtin))
+    }
+
+    @Test
     fun customConnectorsAppearInSearchCatalogAndDirectoryScopesExcludingIntegrationManaged() {
         val visibleCustom =
             CustomConnectorDefinition(

@@ -71,6 +71,8 @@ TalkBack wording).
 For Workflows, Connectors and Computers, count each matching item once, including
 promoted results and those beyond the preview. With the same query and filters,
 All and the full directory agree. Narrowing a directory updates its count.
+For example, a built-in category in `Connected only` does not depend on the
+custom connector list. With no connected built-in services, its count is zero.
 Show and announce a confirmed zero. While only partial results are available,
 keep the available hits in All and omit that domain's total.
 During IME composition, keep the committed results in place and defer new
