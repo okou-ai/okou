@@ -3870,11 +3870,7 @@
         "uninstallTitle": "Disinstallare {{provider}} bot?"
       },
       "lark": {
-        "guideReference": "Gli screenshot mostrano la console Feishu come riferimento. Segui questi passaggi nella console sviluppatori Lark.",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Consenti i popup per collegare il tuo account Lark."
-        }
+        "guideReference": "Gli screenshot mostrano la console Feishu come riferimento. Segui questi passaggi nella console sviluppatori Lark."
       },
       "telegram": {
         "loadError": "Impossibile caricare le impostazioni Telegram.",

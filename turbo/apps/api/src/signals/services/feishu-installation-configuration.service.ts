@@ -3,7 +3,6 @@ import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installatio
 import { command } from "ccstate";
 import { and, asc, eq, isNull, or } from "drizzle-orm";
 
-import { env } from "../../lib/env";
 import { isUniqueViolation } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
@@ -350,9 +349,6 @@ export const configureFeishuInstallation$ = command(
     args: ConfigureFeishuArgs,
     signal: AbortSignal,
   ): Promise<ConfigureFeishuResult> => {
-    if (args.appId === env("LARK_OFFICIAL_APP_ID")) {
-      return { kind: "app_in_use" };
-    }
     const preflight = await set(resolveFeishuInstallationTarget$, args, signal);
     if (preflight.kind !== "target") {
       return preflight;

@@ -83,10 +83,6 @@ function serviceEnvSchema() {
     // providers or its own internal callbacks is built from it.
     OKOU_API_BACKEND_URL: url(),
     FEISHU_CALLBACK_BASE_URL: url(),
-    LARK_OFFICIAL_APP_ID: string().min(1).optional(),
-    LARK_OFFICIAL_APP_SECRET: string().min(1).optional(),
-    LARK_OFFICIAL_VERIFICATION_TOKEN: string().min(1).optional(),
-    LARK_OFFICIAL_ENCRYPT_KEY: string().min(1).optional(),
     APP_URL: url(),
     RESEND_API_KEY: string().min(1).optional(),
     RESEND_WEBHOOK_SECRET: string().min(1).optional(),

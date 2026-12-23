@@ -730,9 +730,6 @@
     "src/signals/services/get-started-task-facts.service.ts",
     "src/signals/services/invitation-observation.service.ts",
     "src/lib/chat-search-bigram.ts",
-    "src/signals/external/lark-official.ts",
-    "src/lib/lark-official-app.ts",
-    "src/signals/services/lark-official-skill.ts",
     "src/lib/hosted-site-invitation-template.json",
     "src/lib/artifact-invitation-template.json"
   ],

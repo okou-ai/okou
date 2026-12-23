@@ -158,15 +158,13 @@ function runCapabilities(
   { nodeAccess, dataSearchEnabled }: OkouTokenOptions,
 ): Capability[] {
   const wechat = featureEnabled(FeatureSwitchKey.WechatIntegration);
-  const larkBot = featureEnabled(FeatureSwitchKey.LarkOfficialBot);
   const enabled: Record<Capability, boolean> = {
     "subscription-usage:read": featureEnabled(
       FeatureSwitchKey.UsageSubscriptionTokens,
     ),
     "wechat:read": wechat,
     "wechat:write": wechat,
-    "lark:read": larkBot,
-    "lark:write": larkBot || featureEnabled(FeatureSwitchKey.LarkIntegration),
+    "lark:write": featureEnabled(FeatureSwitchKey.LarkIntegration),
     "banking:read": featureEnabled(FeatureSwitchKey.Banking),
     "data-search:read": dataSearchEnabled,
     "computer-use:write": nodeAccess,
