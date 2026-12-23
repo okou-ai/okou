@@ -15,7 +15,6 @@ import { presentationOutputFormatSchema } from "../validators/presentation-outpu
 import {
   colorThemeSchema,
   DEBUG_RUN_DURATIONS,
-  type UserLocale,
   userLocaleSchema,
 } from "../validators/user-preferences";
 export {
@@ -72,11 +71,6 @@ export type UserPreferencesResponse = zInfer<
 
 export const USER_PREFERENCES_UNINITIALIZED =
   "USER_PREFERENCES_UNINITIALIZED" as const;
-
-export type InitializedUserPreferencesResponse = Omit<
-  UserPreferencesResponse,
-  "timezone" | "locale"
-> & { readonly timezone: string; readonly locale: UserLocale };
 
 export const updateUserPreferencesRequestSchema = object({
   timezone: string().min(1).optional(),

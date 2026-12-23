@@ -2,19 +2,20 @@ import { command, computed, state } from "ccstate";
 import { DEFAULT_USER_TIMEZONE, isValidTimeZone } from "@okouai/core/timezone";
 import { userPreferencesContract } from "@okouai/api-contracts/client/user-preferences";
 import type {
-  InitializedUserPreferencesResponse,
   UpdateUserPreferencesRequest,
-  UserPreferencesResponse,
+  UserPreferences,
 } from "@okouai/api-contracts/contracts/user-preferences";
 import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
 import { resolveInitialLocaleFallbackFromBrowser } from "../../../i18n/locale-fallback.ts";
 import { isSupportedLocale } from "../../../i18n/resources.ts";
 import { accept } from "../../../lib/accept.ts";
 
+type WorkspacePreferences = ReturnType<typeof workspacePreferences>;
+
 interface ConfirmedPreferences {
   readonly client: ApiClientFactory;
-  readonly initialRead: Promise<InitializedUserPreferencesResponse>;
-  readonly fields: Partial<InitializedUserPreferencesResponse>;
+  readonly initialRead: Promise<WorkspacePreferences>;
+  readonly fields: Partial<WorkspacePreferences>;
 }
 
 interface PendingPreferenceSaves {
@@ -44,52 +45,41 @@ function initialLocale() {
     : resolveInitialLocaleFallbackFromBrowser();
 }
 
-const initialUserPreferences$ = computed(
-  async (get): Promise<InitializedUserPreferencesResponse> => {
-    get(preferenceReadRevision$);
-    const createClient = get(apiClient$);
-    const client = createClient(userPreferencesContract);
-    const result = await accept(client.get(), [200, 409]);
-    // Initialization is idempotent: it fills missing timezone and locale and
-    // creates the member's memory, which run creation requires.
-    if (result.status === 200 && result.body.memoryInitialized) {
-      if (
-        result.body.timezone === null ||
-        !isValidTimeZone(result.body.timezone) ||
-        result.body.locale === null
-      ) {
-        throw new Error("Preferences returned an uninitialized state");
-      }
-      return {
-        ...result.body,
-        timezone: result.body.timezone,
-        locale: result.body.locale,
-      };
-    }
-    const locale = initialLocale();
-    const initialized = await accept(
-      client.initialize({
-        body: {
-          timezone: initialTimezone(),
-          locale,
-        },
-      }),
-      [200],
-    );
-    if (
-      initialized.body.timezone === null ||
-      !isValidTimeZone(initialized.body.timezone) ||
-      initialized.body.locale === null
-    ) {
-      throw new Error("Initialization returned invalid preferences");
-    }
-    return {
-      ...initialized.body,
-      timezone: initialized.body.timezone,
-      locale: initialized.body.locale,
-    };
-  },
-);
+function workspacePreferences(preferences: UserPreferences) {
+  const { timezone, locale } = preferences;
+  if (timezone === null || !isValidTimeZone(timezone) || locale === null) {
+    throw new Error("Preferences returned an uninitialized state");
+  }
+  return {
+    timezone,
+    locale,
+    supportedLocales: preferences.supportedLocales,
+    sendMode: preferences.sendMode,
+    cloudBrowserEnabledByDefault: preferences.cloudBrowserEnabledByDefault,
+    theme: preferences.theme,
+    colorTheme: preferences.colorTheme,
+    presentationFormat: preferences.presentationFormat,
+    forYouCoverId: preferences.forYouCoverId,
+    debugRunUntil: preferences.debugRunUntil,
+  };
+}
+
+const initialUserPreferences$ = computed(async (get) => {
+  get(preferenceReadRevision$);
+  const createClient = get(apiClient$);
+  const client = createClient(userPreferencesContract);
+  const result = await accept(client.get(), [200, 409]);
+  if (result.status === 200 && result.body.memoryInitialized) {
+    return workspacePreferences(result.body);
+  }
+  const initialized = await accept(
+    client.initialize({
+      body: { timezone: initialTimezone(), locale: initialLocale() },
+    }),
+    [200],
+  );
+  return workspacePreferences(initialized.body);
+});
 
 export const userPreferences$ = computed(async (get) => {
   const client = get(apiClient$);
@@ -103,8 +93,8 @@ export const userPreferences$ = computed(async (get) => {
 
 function confirmedFields(
   update: UpdateUserPreferencesRequest,
-  result: UserPreferencesResponse,
-): Partial<InitializedUserPreferencesResponse> {
+  result: UserPreferences,
+): Partial<WorkspacePreferences> {
   const timezone = update.timezone === undefined ? undefined : result.timezone;
   const locale = update.locale === undefined ? undefined : result.locale;
   if (timezone === null || locale === null) {

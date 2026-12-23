@@ -160,24 +160,6 @@ function buildPreparationTables(
   return { occupancy, head };
 }
 
-function pickedPromptColumns(
-  head: ReturnType<typeof buildPreparationTables>["head"],
-  hasCapacity: SQL,
-  owner: Parameters<typeof platformTaskThreadCondition>[0],
-) {
-  // These policies apply only to prompts with capacity to launch.
-  const hasPromptCapacity = and(
-    hasCapacity,
-    eq(head.eventType, "input.prompt"),
-  );
-  return {
-    promptHistory: pickedPromptHistory(head, hasCapacity),
-    isPlatformTaskThread:
-      sql`CASE WHEN ${hasPromptCapacity} THEN ${platformTaskThreadCondition(owner)}
-        ELSE false END`.mapWith(pgBooleanDecoder),
-  };
-}
-
 const promptHistorySchema = zEnum([
   "completed_predecessor",
   "no_run_events",
@@ -339,6 +321,16 @@ function preparationSnapshotQuery(
       .from(activeAgentRuns)
       .where(eq(activeAgentRuns.chatThreadId, claim.chatThreadId)),
   );
+  const isPlatformTaskThread = sql`CASE WHEN ${and(
+    hasCapacity,
+    eq(head.eventType, "input.prompt"),
+  )}
+    THEN ${platformTaskThreadCondition({
+      threadId: claim.chatThreadId,
+      orgId: claim.orgId,
+      userId: owner.userId,
+    })}
+    ELSE false END`.mapWith(pgBooleanDecoder);
   const runnerCandidates = requestInput
     ? sql`CASE WHEN ${and(
         hasCapacity,
@@ -370,11 +362,8 @@ function preparationSnapshotQuery(
       currentProject: currentProjectColumns,
       projectReferences: pickedProjectReferences(head, hasCapacity),
       head: headFields,
-      ...pickedPromptColumns(head, hasCapacity, {
-        threadId: claim.chatThreadId,
-        orgId: claim.orgId,
-        userId: owner.userId,
-      }),
+      promptHistory: pickedPromptHistory(head, hasCapacity),
+      isPlatformTaskThread,
     })
     .from(occupancy)
     .leftJoin(head, sql`true`)
