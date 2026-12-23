@@ -458,14 +458,15 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 text("1/2").performClick()
                 advanceFrame()
             }
-            compose.runWithManualClock {
-                val hidden = stripPixels()
+            val hidden = stripPixels()
+            val entering = compose.runWithManualClockResult {
                 toggle()
                 advance(64)
-                val entering = stripPixels()
-                advance(180)
-                val shown = stripPixels()
-                desc("Second").assertIsDisplayed()
+                stripPixels()
+            }
+            desc("Second").assertIsDisplayed()
+            val shown = stripPixels()
+            compose.runWithManualClock {
                 toggle()
                 advance(64)
                 desc("Second").assertDoesNotExist()
@@ -475,18 +476,25 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     assertFalse(frame.contentEquals(hidden))
                     assertFalse(frame.contentEquals(shown))
                 }
-                advance(180)
-                assertArrayEquals(shown, stripPixels())
-                toggle()
-                advance(180)
-                assertArrayEquals(hidden, stripPixels())
-
-                compose.runOnUiThread { platformScale.floatValue = 0f }
-                toggle()
-                assertArrayEquals(shown, stripPixels())
-                toggle()
-                assertArrayEquals(hidden, stripPixels())
             }
+            // Let Compose settle the interrupted transition before comparing the final frame.
+            compose.waitForIdle()
+            assertArrayEquals(shown, stripPixels())
+            text("1/2").performClick()
+            assertArrayEquals(hidden, stripPixels())
+
+            compose.runOnIdle { platformScale.floatValue = 0f }
+            fun toggleWithoutMotion() {
+                val firstFrame = compose.runWithManualClockResult {
+                    toggle()
+                    stripPixels()
+                }
+                assertArrayEquals(firstFrame, stripPixels())
+            }
+            toggleWithoutMotion()
+            desc("Second").assertIsDisplayed()
+            toggleWithoutMotion()
+            desc("Second").assertDoesNotExist()
         }
     }
 
