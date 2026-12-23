@@ -10,6 +10,7 @@ export enum FeatureSwitchKey {
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ArtifactUploadFormat = "_artifactUploadFormat",
   TemplateUsage = "_templateUsage",
+  ImageModelGuidance = "imageModelGuidance",
   ComposerImageCategories = "composerImageCategories",
   HolidayTemplates = "holidayTemplates",
   ComposerWebsiteCategories = "composerWebsiteCategories",

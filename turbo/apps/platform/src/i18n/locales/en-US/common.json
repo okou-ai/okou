@@ -5830,8 +5830,14 @@
       "description": "These tools use built-in credits, and Okou uses them automatically as it works on your tasks. Turn a tool off and Okou won't use it.",
       "disabledForCreation": "{{tool}} is off for you",
       "imageModel": {
+        "flux": "Product photos and detailed textures",
+        "gptImage": "Complex layouts and detailed prompts",
         "label": "Model",
-        "saveError": "Your image model was not saved."
+        "nanoBanana": "Reference photos and targeted edits",
+        "qwen": "Chinese text, posters and graphics",
+        "recraft": "Editable SVG icons and illustrations",
+        "saveError": "Your image model was not saved.",
+        "seedream": "Lifelike portraits and natural lighting"
       },
       "loadError": "Your tool settings could not be loaded.",
       "loading": "Loading your tool settings…",

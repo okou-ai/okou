@@ -5887,8 +5887,14 @@
       "description": "Ces outils consomment des crédits intégrés, et Okou les utilise automatiquement pendant qu'il travaille sur vos tâches. Désactivez un outil pour qu'Okou ne l'utilise pas.",
       "disabledForCreation": "{{tool}} est désactivé pour vous",
       "imageModel": {
+        "flux": "Photos de produits et textures détaillées",
+        "gptImage": "Compositions complexes et consignes précises",
         "label": "Modèle",
-        "saveError": "Votre modèle d’image n’a pas été enregistré."
+        "nanoBanana": "Images de référence et retouches ciblées",
+        "qwen": "Texte chinois, affiches et visuels",
+        "recraft": "Icônes et illustrations SVG modifiables",
+        "saveError": "Votre modèle d’image n’a pas été enregistré.",
+        "seedream": "Portraits réalistes et lumière naturelle"
       },
       "loadError": "Impossible de charger vos paramètres.",
       "loading": "Chargement de vos paramètres…",

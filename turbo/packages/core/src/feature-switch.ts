@@ -67,6 +67,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ImageModelGuidance]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Show a short description of what each image model is suited for in the picker.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ComposerImageCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
