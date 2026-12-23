@@ -638,7 +638,7 @@ class CustomConnectorConversationModelTest {
             assertEquals(secondConnectionId, awaitPhase(id, Phase.Ready).customAccount?.id)
             customAuth.checkAuthorization()
             model.authorizing.first { it == null }
-            scope.runCurrent()
+            assertEquals(secondConnectionId, awaitPhase(id, Phase.Ready).customAccount?.id)
             assertTrue(sent.isEmpty())
             assertEquals(1, api.valuesWriteBodies.size)
             assertNull(overlay.owner.value)

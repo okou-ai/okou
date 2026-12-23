@@ -213,12 +213,7 @@ internal constructor(
         if (entries.value[id]?.phase != Phase.Applying) prepare(id, request)
     }
 
-    fun deactivate(id: String) {
-        if (book.cards.deactivate(id)) {
-            book.cancelRead(id)
-            pruneInactive(id)
-        }
-    }
+    fun deactivate(id: String) = book.deactivate(id)
 
     internal fun selectDuration(id: String, duration: PermissionDuration) {
         val current = currentEntry(id) ?: return

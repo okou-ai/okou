@@ -529,6 +529,7 @@ class ConversationActionCardsTest {
             connectorModel.authorizing.first { it?.presented == true }
             val checkStarted = CompletableDeferred<Unit>()
             sharedConnector.startAndHoldGmailVerification(fixture) {
+                fixture.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
                 checkStarted.complete(Unit)
                 connectorModel.hideAuthorizationForNavigation()
                 assertEquals(false, connectorModel.authorizing.value?.presented)
@@ -606,6 +607,15 @@ class ConversationActionCardsTest {
 
     @Test
     fun verifiedAuthorizationSendsOneFollowupDuringACardRefresh() =
+        verifyWhileRefreshing(CONNECTOR_GMAIL_ACCOUNT)
+
+    @Test
+    fun verificationFinishingBeforeRefreshCannotApproveAnotherDefault() =
+        verifyWhileRefreshing("10000000-0000-4000-8000-000000000099")
+
+    @Test fun verifiedAccountWithoutADefaultRequiresConnection() = verifyWhileRefreshing(null)
+
+    private fun verifyWhileRefreshing(defaultId: String?) =
         runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
             val connector = harness.connectorModel("shared", fixture)
             val overlay = harness.connectorAuthorization(connector)
@@ -624,18 +634,32 @@ class ConversationActionCardsTest {
             val refresh = CountDownLatch(1)
             try {
                 connector.startAndHoldGmailVerification(fixture) {
+                    if (defaultId != null) {
+                        if (defaultId != CONNECTOR_GMAIL_ACCOUNT)
+                            fixture.addAccount("gmail", defaultId)
+                        fixture.selectDefaultAccount(defaultId)
+                    }
                     fixture.detailReplyGate = refresh
                     model.onChatChanges(ChatChanges(resync = true))
                     assertEquals(ConnectorCardPhase.Reading, model.currentEntry(id)?.phase)
                 }
                 model.authorizing.first { it == null }
+                runCurrent()
+                assertTrue(composer.writes.isEmpty())
             } finally {
                 refresh.countDown()
             }
-            model.entries.awaitConnectorFollowup(id, FollowupState.Sent)
-            model.retryFollowup(id)
-            runCurrent()
-            assertEquals(id, composer.writes.single().clientEventId)
+            if (defaultId == CONNECTOR_GMAIL_ACCOUNT) {
+                model.entries.awaitConnectorFollowup(id, FollowupState.Sent)
+                model.retryFollowup(id)
+                runCurrent()
+                assertEquals(id, composer.writes.single().clientEventId)
+            } else {
+                val current = model.entries.awaitConnectorPhase(id, ConnectorCardPhase.Ready)
+                assertEquals(defaultId, current.account?.id)
+                assertEquals(defaultId != null, model.currentCard(id).reuseAccount)
+                assertTrue(composer.writes.isEmpty())
+            }
             assertNull(overlay.owner.value)
         }
 
@@ -696,6 +720,13 @@ class ConversationActionCardsTest {
 
     @Test
     fun lateAuthorizationCannotRestoreACardAfterAccessLoss() =
+        verifyAfterAccessLoss(restore = false)
+
+    @Test
+    fun accessRestoredBeforeVerificationFinishesStillRequiresConfirmation() =
+        verifyAfterAccessLoss(restore = true)
+
+    private fun verifyAfterAccessLoss(restore: Boolean) =
         runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
             val connector = harness.connectorModel("shared", fixture)
             val overlay = harness.connectorAuthorization(connector)
@@ -712,14 +743,22 @@ class ConversationActionCardsTest {
             val ready = model.entries.awaitConnectorPhase(id, ConnectorCardPhase.Ready)
             assertTrue(model.openAuthorization(id, ready))
             connector.startAndHoldGmailVerification(fixture) {
+                fixture.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
                 fixture.denyCatalogDetail = true
                 model.onChatChanges(ChatChanges(resync = true))
                 model.entries.awaitConnectorPhase(id, ConnectorCardPhase.Unavailable)
+                if (restore) {
+                    fixture.denyCatalogDetail = false
+                    model.onChatChanges(ChatChanges(resync = true))
+                }
             }
 
             model.authorizing.first { it == null }
-            runCurrent()
-            assertEquals(ConnectorCardPhase.Unavailable, model.currentEntry(id)?.phase)
+            model.entries.awaitConnectorPhase(
+                id,
+                if (restore) ConnectorCardPhase.Ready else ConnectorCardPhase.Unavailable,
+            )
+            assertEquals(restore, model.currentCard(id).reuseAccount)
             assertTrue(composer.writes.isEmpty())
             assertNull(overlay.owner.value)
         }

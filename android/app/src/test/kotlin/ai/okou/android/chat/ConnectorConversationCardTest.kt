@@ -218,7 +218,7 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
             node(hasTestTag("connector-sheet")).assertDoesNotExist()
             assertEquals(threadId, sent.single().threadId)
             assertEquals(
-                listOf("/api/connector-accounts/connections" to CONNECTOR_CALENDAR),
+                List(2) { "/api/connector-accounts/connections" to CONNECTOR_CALENDAR },
                 fixture.chatConnectorReads.toList(),
             )
         }

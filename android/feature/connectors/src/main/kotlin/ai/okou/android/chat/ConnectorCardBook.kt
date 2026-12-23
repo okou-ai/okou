@@ -72,7 +72,15 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
 ) {
     val cards = ConversationCardTracker<String>(scope)
 
-    private val phaseBeforeRead = mutableMapOf<String, Phase>()
+    enum class ReadPurpose {
+        Refresh,
+        Confirm,
+        Retry,
+    }
+
+    private data class Read(val previous: Phase, val purpose: ReadPurpose)
+
+    private val reads = mutableMapOf<String, Read>()
     private val receiptJobs = mutableMapOf<String, Job>()
     private val receipts = mutableMapOf<String, FollowupState>()
     private val mutable = MutableStateFlow<Map<String, E>>(emptyMap())
@@ -88,11 +96,15 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 if (entry?.request == request) normalize(entry) else entry
             }
 
+    fun isRestoringAccess(id: String) = reads[id]?.previous == Phase.Unavailable
+
+    private fun isConfirming(id: String) = reads[id]?.purpose == ReadPurpose.Confirm
+
     // A receipt settles the message, but cannot establish that a missing target has returned.
     private fun E.canShowReceipt(id: String): Boolean =
         request.prompt != null &&
             phase != Phase.Unavailable &&
-            !(phase == Phase.Reading && phaseBeforeRead[id] == Phase.Unavailable)
+            !(phase == Phase.Reading && isRestoringAccess(id))
 
     fun reconcile(id: String, entry: E): E {
         val prepared = normalize(entry)
@@ -120,21 +132,20 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         if (raw.followup != FollowupState.Failed) return
         val entry = put(id, raw)
         if (!entry.canRetryFollowup) return
-        val prompt = entry.followupPrompt ?: return
-        launchRead(id, entry, prompt, load)
+        launchRead(id, entry, ReadPurpose.Retry, load)
     }
 
     fun launchRead(
         id: String,
         entry: E,
-        retryPrompt: String? = null,
+        purpose: ReadPurpose = ReadPurpose.Refresh,
         load: suspend (E) -> E,
     ) {
         launchExclusive(
             id,
             entry.request,
             onStarted = {
-                phaseBeforeRead[id] = entry.phase
+                reads[id] = Read(entry.phase, purpose)
                 put(id, withOutcome(entry, Phase.Reading, entry.followup))
             },
         ) {
@@ -142,7 +153,9 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 var loaded: E
                 do {
                     loaded =
-                        readWithBoundedRetry({ scope.isActive && cards.isVisible(id) }) {
+                        readWithBoundedRetry({
+                            scope.isActive && (isConfirming(id) || cards.isVisible(id))
+                        }) {
                             load(entry)
                         }
                     ensureActive()
@@ -152,8 +165,14 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 if (current.phase != Phase.Reading || !current.followup.canSend)
                     return@launchExclusive
                 val checked = reconcile(id, loaded)
-                if (retryPrompt != null && checked.canRetryFollowup) {
-                    sendFollowup(id, checked, retryPrompt)
+                val prompt = checked.followupPrompt
+                if (
+                    purpose != ReadPurpose.Refresh &&
+                        checked.phase == Phase.Applied &&
+                        checked.followup.canSend &&
+                        prompt != null
+                ) {
+                    sendFollowup(id, checked, prompt)
                 } else {
                     put(id, checked)
                 }
@@ -175,6 +194,13 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         }
     }
 
+    fun deactivate(id: String) {
+        if (!cards.deactivate(id)) return
+        // A confirmed action belongs to the original chat even after its last view leaves.
+        if (!isConfirming(id)) cancelRead(id)
+        onPrune(id)
+    }
+
     fun cancelRead(id: String) {
         if (entries.value[id]?.phase != Phase.Reading) return
         cards.cancel(id)
@@ -182,7 +208,7 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     }
 
     private fun finishRead(id: String) {
-        val previous = phaseBeforeRead.remove(id) ?: return
+        val previous = reads.remove(id)?.previous ?: return
         val entry = entries.value[id] ?: return
         if (entry.phase != Phase.Reading) return
         val restored = withOutcome(entry, previous, entry.followup)
@@ -197,8 +223,10 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     fun refreshActive(matches: (String, E) -> Boolean) {
         val visible = cards.visibleKeys
         for ((id, entry) in entries.value) {
-            // A confirmed write can still be running after navigation.
-            if ((id in visible || entry.phase == Phase.Applying) && matches(id, entry)) {
+            if (
+                (id in visible || isConfirming(id) || entry.phase == Phase.Applying) &&
+                    matches(id, entry)
+            ) {
                 onPrepare(id, entry.request)
             }
         }

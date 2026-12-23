@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.chat.ConnectorCardBook.ReadPurpose
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction.Authorization
 import ai.okou.android.chat.ConnectorConversationAction.Authorize
@@ -170,6 +171,9 @@ internal constructor(
         panel: AuthorizationPanel?,
         owner: ConversationAuthorizationOwner?,
     ): CardState {
+        if (entry?.phase == Phase.Reading && book.isRestoringAccess(id)) {
+            return CardState(entry.copy(phase = Phase.Unavailable), canOpenAuthorization = false)
+        }
         if (entry?.phase == Phase.Unavailable) return CardState(entry, canOpenAuthorization = false)
         val available =
             (owner == null || owner == ConversationAuthorizationOwner.ConnectorCard) &&
@@ -233,12 +237,7 @@ internal constructor(
         prepare(id, request)
     }
 
-    fun deactivate(id: String) {
-        if (book.cards.deactivate(id)) {
-            book.cancelRead(id)
-            pruneInactive(id)
-        }
-    }
+    fun deactivate(id: String) = book.deactivate(id)
 
     fun onChatChanges(changes: ChatChanges) {
         if (!changes.resync && !changes.connectorAccountAccess && changes.connectorSlugs.isEmpty())
@@ -278,54 +277,51 @@ internal constructor(
             if (entry != raw) book.put(id, entry)
             return
         }
-        if (
-            entry.phase == Phase.Unavailable ||
-                entry.phase == Phase.Applied && entry.followup != FollowupState.Failed
-        )
-            return
-        book.launchRead(id, entry, load = ::load)
-    }
-
-    private suspend fun load(entry: Entry): Entry {
-        val updated =
-            when (val action = entry.action) {
-                is Authorize -> {
-                    val detail = service.detail(action.slug)
-                    val account = service.connection(action.slug, action.connectionId)
-                    val review = Review.Builtin(detail.entry.name, detail.entry.icon, account)
-                    val canContinue = action.connectionId == null && account?.connected == true
-                    val canAuthorize =
-                        detail.methods.any {
-                            account == null || it.id == account.authMethod
-                        }
-                    entry.copy(
-                        phase = if (canContinue || canAuthorize) Phase.Ready else Phase.Unavailable,
-                        review = review,
-                    )
-                }
-                is CustomAuthorization -> {
-                    val review = readCustom(action)
-                    if (review == null) entry.copy(phase = Phase.Unavailable)
-                    else entry.copy(phase = Phase.Ready, review = review)
-                }
-            }
-        if (entry.followup != FollowupState.Failed) return updated
-        // An explicit reconnect cannot reuse the old account to start authorization,
-        // but a retry can continue with the verified connection if it is still healthy.
-        return if (
-            updated.phase == Phase.Ready &&
-                updated.connected &&
-                entry.matchesTarget(updated, entry.verifiedConnectionId)
-        ) {
-            updated.copy(phase = Phase.Applied)
-        } else {
-            updated.copy(followup = FollowupState.Idle, verifiedConnectionId = null)
+        if (entry.phase == Phase.Applied && entry.followup != FollowupState.Failed) return
+        // Retire a denied attempt before checking for recovery. It cannot send on recovery.
+        if (entry.phase == Phase.Unavailable && panel.value?.entryId == id) return
+        book.launchRead(id, entry) {
+            val latest = it.readTarget()
+            if (it.followup == FollowupState.Failed) it.resolveContinuation(latest) else latest
         }
     }
 
-    // Verification proves that one account works. It cannot confirm a different default
-    // observed by the card while the panel was open or before a message retry.
-    private fun Entry.matchesTarget(latest: Entry, verifiedId: String?): Boolean {
+    private suspend fun Entry.readTarget(): Entry =
+        when (val target = action) {
+            is Authorize -> {
+                val detail = service.detail(target.slug)
+                val account = service.connection(target.slug, target.connectionId)
+                val review = Review.Builtin(detail.entry.name, detail.entry.icon, account)
+                val canContinue = target.connectionId == null && account?.connected == true
+                val canAuthorize =
+                    detail.methods.any {
+                        account == null || it.id == account.authMethod
+                    }
+                Entry(
+                    request,
+                    phase = if (canContinue || canAuthorize) Phase.Ready else Phase.Unavailable,
+                    review = review,
+                )
+            }
+            is CustomAuthorization -> {
+                val review = readCustom(target)
+                if (review == null) Entry(request, phase = Phase.Unavailable)
+                else Entry(request, phase = Phase.Ready, review = review)
+            }
+        }
+
+    private fun Entry.resolveContinuation(latest: Entry): Entry =
+        if (latest.phase == Phase.Ready && latest.connected && matchesTarget(latest)) {
+            latest.copy(
+                phase = Phase.Applied,
+                followup = followup,
+                verifiedConnectionId = verifiedConnectionId,
+            )
+        } else {
+            latest
+        }
+
+    private fun Entry.matchesTarget(latest: Entry): Boolean {
         if (action is CustomAuthorization) {
             val original = customConnector ?: return false
             val current = latest.customConnector ?: return false
@@ -336,8 +332,11 @@ internal constructor(
                 return false
             if (current.integrationManaged && latest.accountId == null) return true
         }
-        val actual = latest.accountId ?: return accountId == null
-        return actual.equals(verifiedId ?: accountId, ignoreCase = action is CustomAuthorization)
+        val actual = latest.accountId ?: return false
+        return actual.equals(
+            verifiedConnectionId ?: accountId,
+            ignoreCase = action is CustomAuthorization,
+        )
     }
 
     private suspend fun readCustom(action: CustomAuthorization): Review.Custom? {
@@ -375,7 +374,7 @@ internal constructor(
 
     fun continueWithAccount(id: String, reviewed: Entry?) {
         val entry = readyEntry(id, reviewed, reuseAccount = true) ?: return
-        if (entry.request.prompt != null) completeFollowup(id, entry)
+        if (entry.request.prompt != null) checkAndContinue(id, entry)
     }
 
     fun openAuthorization(id: String, reviewed: Entry?): Boolean {
@@ -404,7 +403,10 @@ internal constructor(
         return true
     }
 
-    fun retryFollowup(id: String) = book.retryFollowup(id, ::load)
+    fun retryFollowup(id: String) {
+        val entry = entries.value[id]?.takeIf { it.canRetryFollowup } ?: return
+        checkAndContinue(id, entry)
+    }
 
     private fun reopenExistingPanel(id: String, current: AuthorizationPanel): Boolean {
         if (
@@ -445,11 +447,14 @@ internal constructor(
         )
         val entry = entries.value[id] ?: return
         when {
-            // A late verification cannot restore access that a card refresh already ruled out.
-            entry.phase == Phase.Unavailable -> Unit
-            verifiedConnectionId != null &&
-                active.source.matchesTarget(entry, verifiedConnectionId) ->
-                completeFollowup(id, entry.copy(verifiedConnectionId = verifiedConnectionId))
+            entry.phase == Phase.Unavailable -> {
+                if (book.cards.isVisible(id)) prepare(id, entry.request)
+            }
+            verifiedConnectionId != null ->
+                checkAndContinue(
+                    id,
+                    active.source.copy(verifiedConnectionId = verifiedConnectionId),
+                )
             // Recheck any default seen while the panel was verifying another account or failed.
             book.cards.isVisible(id) &&
                 (entry.hasConnectedDefault || entry.phase == Phase.Reading) ->
@@ -475,16 +480,15 @@ internal constructor(
         }
     }
 
-    private fun completeFollowup(id: String, entry: Entry) {
-        // A refresh can hold the same exclusive job slot when authorization succeeds.
+    private fun checkAndContinue(id: String, expected: Entry) {
+        // Only a read started after the decision can confirm the target. Keep the displayed
+        // account until it finishes, but compare against the account the user actually chose.
         book.cancelRead(id)
-        val prompt = entry.request.prompt
-        if (prompt == null) {
-            book.put(id, entry.copy(phase = Phase.Applied))
-            return
-        }
+        val current = entries.value[id] ?: return
+        val entry = current.copy(verifiedConnectionId = expected.verifiedConnectionId)
         if (book.publishRecorded(id, entry)) return
-        book.launchFollowup(id, entry, prompt)
+        val purpose = if (expected.canRetryFollowup) ReadPurpose.Retry else ReadPurpose.Confirm
+        book.launchRead(id, entry, purpose) { expected.resolveContinuation(it.readTarget()) }
     }
 
     private fun refreshSiblingCustomCards(

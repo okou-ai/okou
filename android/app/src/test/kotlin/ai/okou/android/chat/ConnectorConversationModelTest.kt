@@ -913,7 +913,7 @@ class ConnectorConversationReceiptTest {
     }
 
     @Test
-    fun unavailableAuthorizationIgnoresHistoryReceiptOnRefreshAndReactivation() {
+    fun unavailableAuthorizationShowsSavedReceiptOnlyAfterAccessReturns() {
         val history = chatHistory()
         val id = "30000000-0000-4000-8000-000000000026"
         val request = authorizeRequest("gmail", "Continue")
@@ -922,21 +922,29 @@ class ConnectorConversationReceiptTest {
             invalidations = changes,
             history = history,
             configureFixture = { it.denyAccountReads = true },
-        ) { _, env ->
+        ) { fixture, env ->
             env.auth.activate(id, request)
             env.auth.entries.awaitConnectorPhase(id, Phase.Unavailable)
 
             history.record(revokedInput(id))
             changes.emit(ChatChanges(connectorSlugs = setOf("gmail")))
             runCurrent()
-            assertEquals(Phase.Unavailable, env.auth.entries.value[id]?.phase)
+            assertEquals(Phase.Unavailable, env.auth.currentCard(id).entry?.phase)
+            env.auth.entries.awaitConnectorPhase(id, Phase.Unavailable)
             assertEquals(FollowupState.Idle, env.auth.currentEntry(id)?.followup)
 
             env.auth.deactivate(id)
+            history.value = ConversationUiState(thread = history.value.thread)
             env.auth.activate(id, request)
-            runCurrent()
-            assertEquals(Phase.Unavailable, env.auth.entries.value[id]?.phase)
+            env.auth.entries.awaitConnectorPhase(id, Phase.Unavailable)
             assertEquals(FollowupState.Idle, env.auth.currentEntry(id)?.followup)
+
+            fixture.denyAccountReads = false
+            fixture.authorizeGmail()
+            fixture.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
+            changes.emit(ChatChanges(resync = true))
+            val restored = env.auth.entries.awaitConnectorFollowup(id, FollowupState.Revoked)
+            assertEquals(CONNECTOR_GMAIL_ACCOUNT, restored.account?.id)
         }
     }
 
@@ -976,6 +984,76 @@ class ConnectorConversationReceiptTest {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectorConversationAuthorizationTest {
+    @Test
+    fun continuingChecksTheDisplayedDefaultEvenWithoutANotification() {
+        val id = "30000000-0000-4000-8000-000000000034"
+        val replacement = "10000000-0000-4000-8000-000000000099"
+        val (sent, composer) = recordingComposer()
+        fixtureTest(composer = composer) { fixture, env ->
+            fixture.authorizeGmail()
+            fixture.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
+            val original = env.auth.activateReady(id, authorizeRequest("gmail", "Continue"))
+            fixture.addAccount("gmail", replacement)
+            fixture.selectDefaultAccount(replacement)
+
+            env.auth.continueWithAccount(id, original)
+            val changed = env.auth.entries.awaitConnectorPhase(id, Phase.Ready)
+            assertEquals(replacement, changed.account?.id)
+            assertTrue(sent.isEmpty())
+            env.auth.continueWithAccount(id, changed)
+            env.auth.entries.awaitConnectorFollowup(id, FollowupState.Sent)
+            assertEquals(listOf(id), sent.map { it.clientEventId })
+        }
+    }
+
+    @Test
+    fun changeDuringContinueInvalidatesTheHeldResponseEvenOffscreen() =
+        continueOffscreen(changeDefault = true)
+
+    @Test
+    fun confirmedContinueFinishesOnceAfterLeavingTheChat() =
+        continueOffscreen(changeDefault = false)
+
+    private fun continueOffscreen(changeDefault: Boolean) {
+        val id = "30000000-0000-4000-8000-000000000035"
+        val request = authorizeRequest("gmail", "Continue")
+        val replacement = "10000000-0000-4000-8000-000000000099"
+        val (sent, composer) = recordingComposer()
+        fixtureTest(composer = composer) { fixture, env ->
+            fixture.authorizeGmail()
+            fixture.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
+            val original = env.auth.activateReady(id, request)
+            val entered = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            fixture.onAccountListReply = {
+                entered.complete(Unit)
+                check(release.await(5, TimeUnit.SECONDS))
+            }
+            try {
+                env.auth.continueWithAccount(id, original)
+                entered.await()
+                env.auth.deactivate(id)
+                if (changeDefault) {
+                    fixture.addAccount("gmail", replacement)
+                    fixture.selectDefaultAccount(replacement)
+                    env.stores.onChatChanges(ChatChanges(connectorSlugs = setOf("gmail")))
+                }
+            } finally {
+                release.countDown()
+            }
+            if (changeDefault) {
+                env.auth.entries.first { it[id] == null }
+                env.auth.activate(id, request)
+                val current = env.auth.entries.awaitConnectorPhase(id, Phase.Ready)
+                assertEquals(replacement, current.account?.id)
+                assertTrue(sent.isEmpty())
+            } else {
+                env.auth.entries.awaitConnectorFollowup(id, FollowupState.Sent)
+                assertEquals(listOf(id), sent.map { it.clientEventId })
+            }
+        }
+    }
+
     @Test
     fun reuseAccountBypassesOccupiedAuthorizationOverlay() {
         val id = "30000000-0000-4000-8000-000000000027"

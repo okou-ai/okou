@@ -230,10 +230,18 @@ the directory loads to keep card layout stable.
   connected managed integration) allows continuing directly (or shows
   `Connected` when no follow-up exists). If this card still has a pending
   authorization, tapping it reopens that panel even when a refresh shows a
-  healthy default. Wait for verification before sending the follow-up.
+  healthy default. After verification, on `Continue` and on message retry,
+  check the target again before sending. A refresh started before the action
+  cannot confirm it. If another change arrives during this check, read again.
+  Only continue with the same healthy account or managed integration. If the
+  default disappears, offer connection again. Keep the action disabled when
+  the check fails. A confirmed first send stays with its original chat across
+  navigation.
   If the panel closes without verification, check any default seen during
   authorization again before offering `Continue` or showing `Connected`.
-  A late verification cannot reactivate an unavailable card. If the card
+  Losing access ends automatic continuation for the pending authorization.
+  Recheck unavailable cards on return or a matching change. After access
+  returns, show any recorded outcome or wait for a new user decision. If the card
   observes a different default while verification is pending, show the new
   account and wait for the user to continue or authorize it. A tap on
   `Connect` can only open the panel, even if `Continue` becomes available
