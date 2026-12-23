@@ -1470,6 +1470,21 @@ internal class WorkflowAutomationEditorRootTest : WorkflowRootTestFixture() {
 
 internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
     @Test
+    fun choosingAnImportProviderIsLocalAndReopeningStartsFresh() {
+        openHubWithCatalog(waitLabel = "Release checklist")
+        text("Import skills").performClick()
+        text("Codex").performClick().assertIsSelected()
+        text("Copy instructions").assertIsEnabled()
+        text("Close").performClick()
+        text("Copy instructions").assertDoesNotExist()
+        text("Import skills").performClick()
+        text("Claude Code").assertIsSelected()
+        text("Close").performClick()
+        assertEquals(0, requestCount("/api/skill-import/sessions"))
+        tag("workflow_create").assertIsEnabled()
+    }
+
+    @Test
     fun addingTextAtAnExistingPathWaitsForExplicitReplacement() {
         val path = "release notes.txt"
         app.fixture.releaseFiles = mapOf(path to "old")

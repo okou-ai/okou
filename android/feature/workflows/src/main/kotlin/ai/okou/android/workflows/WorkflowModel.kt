@@ -37,9 +37,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.isActive
@@ -324,6 +326,7 @@ class WorkflowModel(
     private val onFailure: (Exception) -> Unit,
     private val onRunAccepted: (String) -> Unit = {},
     commandCache: File? = null,
+    importChanges: Flow<Unit> = emptyFlow(),
     private val monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
 ) : ViewModel() {
     private val operations = service.operations
@@ -351,6 +354,17 @@ class WorkflowModel(
             onCommandsReceived = ::publishCommands,
         )
     private val catalogRead = repository.catalogRead
+    internal val imports =
+        WorkflowImports(
+            operations,
+            importChanges,
+            active = { authorized() && visible && foreground },
+            report = { error ->
+                if (error.isAccessDeniedFailure()) repository.denyAccess()
+                reportSessionFailure(error)
+            },
+            changed = { refresh(catalogScope) },
+        )
     private val rulesRead = WorkflowRangeRead()
     private val connectionsRead = WorkflowRangeRead()
     private val details =
@@ -416,6 +430,7 @@ class WorkflowModel(
     }
 
     override fun onCleared() {
+        imports.close()
         cancelDraftHandoff()
     }
 
@@ -427,6 +442,7 @@ class WorkflowModel(
             if (!retainCurrentVisit) presentCachedRanges()
             refresh()
         } else {
+            imports.close()
             stopReads(keepCatalog = searchingCatalog)
             if (!retainCurrentVisit) {
                 // A direct link closes without selecting another ID. Keep only its metadata.
@@ -1081,6 +1097,7 @@ class WorkflowModel(
     }
 
     private fun clearAccess() {
+        imports.close()
         cancelWriteUnlessCaller()
         chat.value.threadId?.let(::forgetChatAutomations)
         ruleStore.clear()
@@ -1830,6 +1847,7 @@ class WorkflowModel(
 
     private fun reportSessionFailure(error: Exception, callerJob: Job? = null) {
         if (error.isUnauthenticatedFailure()) {
+            imports.close()
             repository.clear()
             if (catalogRead.job !== callerJob) catalogRead.invalidate()
             else {

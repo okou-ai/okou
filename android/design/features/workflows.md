@@ -51,13 +51,24 @@ visible and manageable with its existing permissions.
   schedule/calendar `event`, chat `chat_bubble`, Gmail `mail`, other events
   `bolt`, loop `update`; generic `account_tree` for manual or mixed triggers,
   listing mixed types in the supporting line).
-- **Fixed header & `New`:** Place a `>= 48dp` header row at the top of the
+- **Fixed catalog actions:** Place a `>= 48dp` header row at the top of the
   `Workflows` body (`Only me`, `Workspace shared`, or `Workflows` while
-  loading) with a trailing `New` `TextButton` aligned to the `16dp` outer edge
-  that stays fixed across loading, empty, failure, and content states (disabled
-  during cold start until ready). On zero keyword matches, replace header and
-  rows with the search empty state + clear-query action, restoring `New` when
-  cleared.
+  loading) with trailing `Import skills` and `New` text buttons. Align the last
+  action to the outer edge with a 16dp label inset. Wrap at narrow widths or
+  large text sizes. Keep both actions across loading, empty, failure and
+  content states, disabled until ready. With no keyword matches, replace the
+  header and rows with the search empty state and clear-query action.
+- **Import skills:** Open a scrollable dialog with Claude Code and Codex
+  choices. Explain that the member should paste the sensitive instructions
+  only into their own desktop session. Create a session on explicit copy.
+  A second copy uses the same unexpired session. Keep Close available during
+  a request. Never display the instructions or put them in saved state.
+  Show waiting feedback after copy and the names of confirmed imports as
+  they arrive. Refresh the catalog and read results again on return. After
+  expiry keep showing results and offer a new copy. A failed copy leaves the
+  previous results intact. Retry a failed result read without copying again.
+  Changing providers, closing or leaving the workspace forgets the selection
+  and credential. Reopening starts fresh.
 - **Detail layout:** Tapping any workflow row opens workflow detail directly
   (full screen on phone, detail pane on wide screens; [250ms slide-over](../shared/motion.md#page-transitions-and-predictive-back)
   for direct entries, `Use in chat`, and editor transitions). Show name,
