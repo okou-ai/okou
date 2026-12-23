@@ -1904,7 +1904,6 @@ export const clientContractImportManifest = [
       "webhookHeartbeatContract",
       "webhookMemoryArchiveContract",
       "webhookNotionContract",
-      "webhookSessionOutputContract",
       "webhookStoragesCommitContract",
       "webhookStoragesPrepareContract",
       "webhookStripeConnectContract",

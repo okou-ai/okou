@@ -35,7 +35,6 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
-import { setupRawAppRequestWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -60,7 +59,6 @@ import { voiceIoQuotaRoutes } from "../voice-io-quota";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
-import { webhooksAgentSessionOutputRoutes } from "../webhooks-agent-session-output";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { workflowAutomationsRoutes } from "../workflow-automations";
@@ -291,11 +289,6 @@ describe("webhooks-callbacks.bdd", () => {
     context,
     routes: webhooksAgentStorageRoutes,
   })(webhookStoragesCommitContract);
-  const webhooksAgentSessionOutputRaw = setupRawAppRequestWithRoutes({
-    context,
-    routes: webhooksAgentSessionOutputRoutes,
-  });
-
   function sandboxHeaders(token: string) {
     return { authorization: `Bearer ${token}` };
   }
@@ -4087,74 +4080,6 @@ describe("webhooks-callbacks.bdd", () => {
       );
       expect(deletedAdminUsage?.active ?? 0).toBe(0);
       expect(sharedAfter.body).toStrictEqual(sharedBefore.body);
-    },
-  );
-
-  it(
-    "webhooks-agent-session-output-004 rejects body-supplied channel authority",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const startMs = Date.parse("2026-06-01T12:00:00.000Z");
-      mockNow(startMs);
-      const startSec = Math.floor(startMs / 1000);
-      const runner = createDirectRunnerForRunTests();
-      const member = bdd.user({ orgRole: "org:admin" });
-      const other = bdd.user({ orgRole: "org:admin" });
-      if (!other.orgId) {
-        throw new Error("Expected other orgId");
-      }
-      webhooks.configureStripeBillingEnv();
-
-      await Promise.all([
-        runs.grantProEntitlement(member, {
-          periodEndUnix: startSec + 30 * DAY_SECONDS,
-        }),
-        runner.registerRunner(),
-      ]);
-      await runner.addClaudeProvider(member);
-
-      const launched = await runner.launchRun(member, {
-        prompt: "Session output body channel authority rejection",
-        model: CLAUDE_MODEL,
-      });
-
-      const channelGetCallsBefore =
-        context.mocks.ably.channelGet.mock.calls.length;
-      const publishCallsBefore = context.mocks.ably.publish.mock.calls.length;
-      const batchPublishCallsBefore =
-        context.mocks.ably.batchPublish.mock.calls.length;
-
-      const response = await webhooksAgentSessionOutputRaw(
-        "/api/webhooks/run/session-output",
-        {
-          method: "POST",
-          headers: {
-            ...sandboxHeaders(launched.execution.sandboxToken),
-            "content-type": "application/json",
-          },
-          body: JSON.stringify({
-            runId: launched.runId,
-            threadId: launched.threadId,
-            runEventId: `evt-${randomUUID()}`,
-            chunkIndex: 0,
-            delta: "visible delta",
-            userId: other.userId,
-            orgId: other.orgId,
-            channel: `run-output:${other.userId}:${other.orgId}:${launched.runId}`,
-          }),
-        },
-      );
-
-      expect(response.status).toBe(400);
-      expect(context.mocks.ably.channelGet.mock.calls).toHaveLength(
-        channelGetCallsBefore,
-      );
-      expect(context.mocks.ably.publish.mock.calls).toHaveLength(
-        publishCallsBefore,
-      );
-      expect(context.mocks.ably.batchPublish.mock.calls).toHaveLength(
-        batchPublishCallsBefore,
-      );
     },
   );
 });

@@ -17,7 +17,6 @@ import {
   computerUseWorkspacesChangedEvent,
   workspacesChangedEvent,
   type BrowserSessionChangedPayload,
-  type SessionOutputDelta,
   type UserPreferenceChangedPayload,
 } from "@okouai/api-contracts/contracts/realtime";
 import type { RunnerCancellationMode } from "@okouai/api-contracts/contracts/runners";
@@ -598,23 +597,6 @@ export const publishMembersSignal$ = command(
     for (const userId of new Set(userIds)) {
       await set(publishMemberSignal$, { orgId, userId }, topic, payload);
     }
-  },
-);
-
-export const publishSessionOutputDelta$ = command(
-  async (
-    { get },
-    target: { readonly userId: string; readonly orgId: string },
-    delta: SessionOutputDelta,
-  ): Promise<void> => {
-    const channelName = sessionOutputChannelName(
-      target.userId,
-      target.orgId,
-      delta.runId,
-    );
-    await get(ablyClient$)
-      .channels.get(channelName)
-      .publish(delta.runId, delta);
   },
 );
 
