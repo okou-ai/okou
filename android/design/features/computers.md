@@ -115,9 +115,8 @@ the top of the unfiltered `Computers` tab when the search query is empty:
   ring from [Inbox](inbox.md#chat-and-project-rows), chat title, and trailing
   `chevron_right`; tapping opens the conversation (Back restores `Computers`
   and row focus). When no chats are running and `Working for you` is `0`, show
-  `No active chats right now.`. When `Working for you` differs from the visible
-  count, show `Some active runs may belong to background tasks or archived
-  chats.`
+  `No active chats right now.`. Show cloud usage and the count of visible
+  chats independently, even when they differ.
 - **Independent degradation:** Load cloud concurrency independently from the
   remote devices directory, refreshing on tab entry, foreground return, resync,
   workspace run-queue changes, and chat-activity updates. If the concurrency

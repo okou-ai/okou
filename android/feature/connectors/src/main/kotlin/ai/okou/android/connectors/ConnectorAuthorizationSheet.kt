@@ -627,7 +627,6 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                         fields,
                         options,
                         onChooseOption = { id, value -> chosenOptions[id] = value },
-                        googleSecurityWarning = detail.data?.googleSecurityWarning == true,
                     )
                 }
             is ConnectorAuthorization.External,
@@ -731,7 +730,6 @@ private fun ConnectorMethodFields(
     fields: Map<String, TextFieldState>,
     options: Map<String, String>,
     onChooseOption: (String, String) -> Unit,
-    googleSecurityWarning: Boolean,
 ) {
     val description = method.description
     if (!description.isNullOrBlank()) Text(description, style = connectorFeedbackType())
@@ -760,12 +758,6 @@ private fun ConnectorMethodFields(
                 stringResource(R.string.connector_authorize_browser),
                 style = connectorBodyType(),
             )
-            if (googleSecurityWarning) {
-                Text(
-                    stringResource(R.string.connector_google_warning),
-                    style = connectorFeedbackType(),
-                )
-            }
             for (option in method.startOptions) {
                 Column(Modifier.fillMaxWidth().selectableGroup()) {
                     Text(option.label, style = connectorFeedbackType())

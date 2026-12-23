@@ -58,7 +58,7 @@
     <string name="connector_name_preset_company">Company</string>
     <string name="connector_disconnect">Disconnect account</string>
     <string name="connector_disconnect_title">Disconnect this account?</string>
-    <string name="connector_disconnect_copy">Chats and automations using this account may need to choose another connection. Other accounts remain available.</string>
+    <string name="connector_disconnect_copy">Chats and automations will lose access through this connection. Other accounts stay connected.</string>
     <string name="connector_loading">Loading connectors…</string>
     <string name="connector_loading_accounts">Loading accounts…</string>
     <string name="connector_loading_permissions">Loading permissions…</string>
@@ -74,7 +74,6 @@
     <string name="connector_no_method">This service has no account setup action here.</string>
     <string name="connector_authorize_browser">Choose an account and review access on the provider’s page.</string>
     <string name="connector_authorize_no_auth">This service can be enabled without signing in to a provider.</string>
-    <string name="connector_google_warning">Google may ask you to review an app security notice before you continue.</string>
     <string name="connector_continue_provider">Continue to provider</string>
     <string name="connector_open_provider">Open provider page</string>
     <string name="connector_return_browser">After authorizing, return to Okou to confirm the connection.</string>
@@ -122,7 +121,8 @@
     </plurals>
     <string name="connector_access_scope">Access policies apply to all your chats in this workspace.</string>
     <string name="connector_access_policy">Access policy</string>
-    <string name="chat_connector_save_failed">Couldn’t confirm the access policy change.</string>
+    <string name="chat_connector_save_failed">Couldn’t save the access policy change.</string>
+    <string name="chat_connector_save_unconfirmed">Couldn’t confirm the access policy change.</string>
     <string name="connector_device_denied">The provider denied authorization.</string>
     <string name="connector_device_expired">The device code expired. Start authorization again.</string>
     <string name="connector_device_failed">Couldn’t complete device authorization.</string>

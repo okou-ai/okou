@@ -168,8 +168,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 val workspace = text(MEMBERS)
                 listOf(
                         INVITED to "Only you and invited people can open this link.",
-                        MEMBERS to
-                            "Members of Launch team and invited people can open this link. The previous workspace role may allow editing.",
+                        MEMBERS to "Members of Launch team and invited people can open this link.",
                         ANYONE to "Anyone with this link can open it.",
                     )
                     .forEach { (title, subtitle) -> option(title, subtitle).assertIsDisplayed() }
