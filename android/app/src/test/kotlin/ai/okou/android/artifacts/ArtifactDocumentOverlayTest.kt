@@ -39,7 +39,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -336,11 +335,8 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                                 onSource = null,
                                 active = interactive,
                             )
-                        ArtifactPreview(
-                            source = ViewerMediaSource.Artifact(preview, model = null),
-                            position = rememberScrollState(),
-                            wide = false,
-                            chrome = ViewerPageChrome(),
+                        TestArtifactPreview(
+                            preview,
                             active = interactive,
                             documentActions = actions,
                         )

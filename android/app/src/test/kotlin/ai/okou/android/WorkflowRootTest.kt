@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.workflows.WorkflowDraftOutcome
 import android.app.Activity
@@ -242,10 +243,10 @@ internal abstract class WorkflowRootTestFixture : MainActivityFixture() {
         waitAny(hasTestTag("workflow_row_$WORKFLOW_RELEASE") and hasText("Needs connection"))
 
     protected fun SemanticsNodeInteraction.assertLabelLarge() =
-        assertTypography(15.sp, FontWeight.Medium)
+        assertTypography(15.sp, 15.sp * OkouLineHeightRatio, FontWeight.Medium)
 
     protected fun SemanticsNodeInteraction.assertButtonLabel() =
-        assertTypography(15.sp, FontWeight.SemiBold)
+        assertTypography(15.sp, 15.sp * OkouLineHeightRatio, FontWeight.SemiBold)
 
     /** Picks a time in the open dialog on its dial. */
     protected fun confirmWorkflowTime(hour: Int, minute: Int) {

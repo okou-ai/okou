@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -110,23 +109,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         val item = ArtifactItem(id, "Report", ArtifactKind.File, null)
         return ArtifactPreviewState(id, item, content = ArtifactContent.Text(source, document)) to
             document
-    }
-
-    @Composable
-    private fun PreviewUnderTest(
-        preview: ArtifactPreviewState,
-        position: ScrollState = rememberScrollState(),
-        active: Boolean = true,
-        paging: Boolean = false,
-    ) {
-        ArtifactPreview(
-            source = ViewerMediaSource.Artifact(preview, model = null),
-            position = position,
-            wide = false,
-            chrome = ViewerPageChrome(),
-            active = active,
-            paging = paging,
-        )
     }
 
     @Composable

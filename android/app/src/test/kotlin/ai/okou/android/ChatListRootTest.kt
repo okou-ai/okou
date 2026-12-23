@@ -292,7 +292,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         assertEquals(choiceBounds, urgent.bounds())
         urgent.assertIsEnabled().performClick()
         // As on iOS, the status emoji stands in the row's status column, read first in its state.
-        waitOne(hasChatRow() and hasText("Updated chat") and rowStatus("🔥") and isFocused())
+        waitExists(hasChatRow() and hasText("Updated chat") and rowStatus("🔥") and isFocused())
         assertMissing(urgent, text(failure))
         chatRow().performClick()
         chooseConversationManagement("Status")
@@ -372,7 +372,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         scrollStatusChoicesTo("Current status").assertIsSelected()
         scrollStatusChoicesTo("Remove first emoji").assertIsDisplayed()
         text("Shipped").assertIsDisplayed().performClick()
-        waitOne(hasChatRow() and hasText("✅ New 👩🏽‍💻 title") and rowStatus("🚀"))
+        waitExists(hasChatRow() and hasText("✅ New 👩🏽‍💻 title") and rowStatus("🚀"))
         text("Shipped").assertDoesNotExist()
     }
 
@@ -1681,7 +1681,7 @@ internal class ChatListDraftRootTest : ChatListRootTestFixture() {
         val cardHeight = card.bounds().height
         card.performClick()
         val button = hasText(label) and hasClickAction() and hasAnyAncestor(isDialog())
-        waitOne(button)
+        waitExists(button)
         val feedback = conversationFeedback(str(UiR.string.browser_unavailable))
         val android = shadowOf(app)
         android.checkActivities(true)
@@ -2177,7 +2177,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
     @Config(qualifiers = "en-rUS")
     fun heldTransportKeepsNavigationAndRestoresTheListWithProjectStatus() {
         desc("Chats").assertExists()
-        waitOne(hasText("Loading chats…"), 5_000)
+        waitExists(hasText("Loading chats…"), 5_000)
         text("Loading chats…").assertExists()
         desc("Switch workspace", substring = true).performClick()
         text("Workspace B").assertExists()
@@ -2342,7 +2342,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             text("Personal chat").assertIsDisplayed()
             openFilter("Unread")
             val loading = str(R.string.chat_loading)
-            waitOne(hasText(loading))
+            waitExists(hasText(loading))
             val skeleton = text(loading)
             val loadingBounds = skeleton.bounds()
             val toolbarBounds = filter.bounds()
@@ -2377,7 +2377,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             text("Personal chat").assertIsDisplayed()
             openFilter("Unread")
             val loading = str(R.string.chat_loading)
-            waitOne(hasText(loading))
+            waitExists(hasText(loading))
             text(loadFailure).assertDoesNotExist()
             val toolbarBounds = filter.bounds()
             val forYou = tag("for_you_entry").bounds()

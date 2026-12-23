@@ -532,7 +532,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
                 ) {
                     ChatRowSwipe(
                         start,
-                        end,
+                        ChatRowAction.Archive,
                         onAction,
                         activeSwipe = activeSwipe(),
                         deleteAction = delete,

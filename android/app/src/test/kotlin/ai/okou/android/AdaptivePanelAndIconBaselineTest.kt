@@ -119,7 +119,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         assertUpdateSheetActions(sheet, bottomInset = 22f)
         // The sheet heading takes the shared top bar's titleMedium (iOS inline title).
         val title = okouTypography(GeistFontFamily).titleMedium
-        assertTextStyle(heading, title.fontSize, title.lineHeight, title.fontWeight)
+        heading.assertTypography(title.fontSize, title.lineHeight, title.fontWeight)
     }
 
     @Test
@@ -208,22 +208,22 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         // 15 dp above and below the 28 dp leading slot; the title 12 dp after it.
         assertRowGeometry(selectableRow, selectableLabel.bounds(), 58f, 56f, 52f)
         val body = OkouTypography.bodyLarge
-        assertTextStyle(selectableLabel, body.fontSize, body.lineHeight, FontWeight.Normal)
+        selectableLabel.assertTypography(body.fontSize, body.lineHeight, FontWeight.Normal)
 
         val actionRow = tag("choice-action").assertIsDisplayed().assertRole(Role.Button).bounds()
         assertRowGeometry(actionRow, unmergedText("Action choice").bounds(), 58f, 56f, 16f)
 
         val checkSingleLabel = unmergedText("Single-line model")
         assertRowGeometry(tag("check-single").bounds(), checkSingleLabel.bounds(), 56f, 16f)
-        assertTextStyle(checkSingleLabel, body.fontSize, body.lineHeight, FontWeight.Normal)
+        checkSingleLabel.assertTypography(body.fontSize, body.lineHeight, FontWeight.Normal)
 
         assertTrue(tag("check-two-line").bounds().height >= 72.dp)
         val supporting = OkouTypography.bodySmall
-        assertTextStyle(
-            unmergedText("Balances quality and speed"),
-            supporting.fontSize,
-            supporting.lineHeight,
-        )
+        unmergedText("Balances quality and speed")
+            .assertTypography(
+                supporting.fontSize,
+                supporting.lineHeight,
+            )
 
         val enabledOption = tag("option-enabled").bounds()
         val enabledTitle = "Enabled option with a long wrapping headline to span full width"
@@ -279,8 +279,8 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         val entryRow = text("Acme Workspace").assertIsDisplayed().assertRole(Role.Button)
         val entryLabel = unmergedText("Acme Workspace")
         assertRowGeometry(entryRow.bounds(), entryLabel.bounds(), 56f, 60f, 44f)
-        assertTextStyle(entryLabel, body.fontSize, body.lineHeight, FontWeight.Medium)
-        assertTextStyle(unmergedText("A"), size = 16.sp)
+        entryLabel.assertTypography(body.fontSize, body.lineHeight, FontWeight.Medium)
+        unmergedText("A").assertTypography(fontSize = 16.sp)
         val betaRow = text("Beta Workspace").displayedBounds()
         assertEquals(12f, (betaRow.top - entryRow.bounds().bottom).value, 1f)
         val entryPixels = entryRow.pixels()
@@ -296,7 +296,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         val chooserLabel = unmergedText("Acme Workspace")
         assertRowGeometry(chooserRow.bounds(), chooserLabel.bounds(), 48f, 52f)
         assertTrue((chooserRow.bounds().right - chooserLabel.bounds().right).value >= 36f)
-        assertTextStyle(chooserLabel, OkouTypography.labelLarge.fontSize)
+        chooserLabel.assertTypography(OkouTypography.labelLarge.fontSize)
     }
 
     @Test
@@ -536,7 +536,8 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
 
         compose.runOnIdle { artifactTitle.value = "Release notes" }
         tag("artifact-card-host").assertWidthIsEqualTo(360.dp).assertHeightIsAtLeast(48.dp)
-        assertTextStyle(unmergedText("Release notes"), size = 16.sp, weight = FontWeight.Medium)
+        unmergedText("Release notes")
+            .assertTypography(fontSize = 16.sp, fontWeight = FontWeight.Medium)
         assertTrue(trailingValue.toArgb() in tag("row-chevron").pixels().buffer)
     }
 
@@ -644,13 +645,11 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         assertTrue(heading.top - row.top >= 10.dp)
         assertEquals(heading.bottom, supporting.top)
         assertTrue(supporting.bottom + 10.dp <= row.bottom)
-        assertTextStyle(
-            headingNode,
+        headingNode.assertTypography(
             OkouTypography.bodyLarge.fontSize,
             OkouTypography.bodyLarge.lineHeight,
         )
-        assertTextStyle(
-            supportingNode,
+        supportingNode.assertTypography(
             OkouTypography.bodyMedium.fontSize,
             OkouTypography.bodyMedium.lineHeight,
         )

@@ -42,7 +42,6 @@ import ai.okou.android.textLayoutResult
 import ai.okou.android.waitMainIdle
 import ai.okou.android.withViewModelStore
 import android.os.Looper
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.contextmenu.data.ProcessTextKey
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
@@ -85,22 +84,6 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         }
         compose.waitForIdle()
         return provider
-    }
-
-    @Composable
-    private fun PreviewSurface(
-        preview: ArtifactPreviewState,
-        textSelectionModifier: (@Composable (SelectionState) -> Modifier)?,
-        documentActions: ArtifactDocumentActions? = null,
-    ) {
-        ArtifactPreview(
-            source = ViewerMediaSource.Artifact(preview, model = null),
-            position = rememberScrollState(),
-            wide = false,
-            chrome = ViewerPageChrome(),
-            documentActions = documentActions,
-            textSelectionModifier = textSelectionModifier,
-        )
     }
 
     private fun renderArtifactPreview(

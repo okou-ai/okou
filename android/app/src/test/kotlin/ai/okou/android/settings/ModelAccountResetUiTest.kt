@@ -2,7 +2,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.ActivityFileFixture
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.OkouMotion
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsApiFixture

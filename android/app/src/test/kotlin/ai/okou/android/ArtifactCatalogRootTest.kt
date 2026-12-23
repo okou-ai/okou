@@ -414,19 +414,15 @@ private fun SemanticsNodeInteraction.scrollBy(dy: Float) =
 private fun SemanticsNodeInteraction.customActions() =
     fetchSemanticsNode().config[SemanticsActions.CustomActions]
 
-private fun SemanticsNodeInteraction.assertTypography(
+private fun SemanticsNodeInteraction.assertCatalogTypography(
     fontSize: TextUnit,
     fontWeight: FontWeight? = null,
 ): TextLayoutResult =
-    textLayoutResult().also { layout ->
-        val style = layout.layoutInput.style
-        assertEquals(fontSize, style.fontSize)
-        assertEquals(
-            okouStyle(FontFamily.Default, fontSize.value.toInt()).lineHeight,
-            style.lineHeight,
-        )
-        if (fontWeight != null) assertEquals(fontWeight, style.fontWeight)
-    }
+    assertTypography(
+        fontSize,
+        lineHeight = okouStyle(FontFamily.Default, fontSize.value.toInt()).lineHeight,
+        fontWeight = fontWeight,
+    )
 
 private fun hasCustomAction(label: String) =
     SemanticsMatcher("has $label") { node ->
@@ -1544,7 +1540,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         assertEquals(16.dp, label.left - area.left)
         assertEquals(16.dp, area.right - label.right)
         assertEquals(24.dp, label.top - area.top)
-        feedback.assertTypography(15.sp)
+        feedback.assertCatalogTypography(15.sp)
     }
 
     @Test
@@ -2243,7 +2239,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
     private fun clickCatalogEmptyAction(label: String) {
         val action = text(label).assertHeightIsAtLeast(48.dp)
         val text = unmergedText(label)
-        text.assertTypography(15.sp, FontWeight.SemiBold)
+        text.assertCatalogTypography(15.sp, FontWeight.SemiBold)
         val bounds = action.bounds()
         val labelBounds = text.bounds()
         val startInset = labelBounds.left - bounds.left
@@ -2645,7 +2641,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         text(fixture.image.title).assertDoesNotExist()
         val row = text(fixture.summary.title).assertHeightIsAtLeast(72.dp)
         val title = unmergedText(fixture.summary.title)
-        title.assertTypography(17.sp, FontWeight.Normal)
+        title.assertCatalogTypography(17.sp, FontWeight.Normal)
         assertEquals(72.dp, title.bounds().left - row.bounds().left)
         row.performClick()
         awaitPreview(fixture.summary.title)

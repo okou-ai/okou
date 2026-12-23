@@ -386,7 +386,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
     fun longPressingNewChatOpensProjectCreationAndTappingStillStartsAChat() {
         startList()
         text("New Message").performTouchInput { longClick() }
-        waitOne(hasContentDescription("Project name"))
+        waitExists(hasContentDescription("Project name"))
         desc("Project name").assertIsFocused()
         confirmCreate().assertIsNotEnabled()
         text("Cancel").performClick()
@@ -441,7 +441,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                 node(createdProject()).assertDoesNotExist()
 
                 releaseWrite.countDown()
-                waitOne(createdProject())
+                waitExists(createdProject())
                 node(createdProject()).assertIsDisplayed().assertIsFocused()
                 text("No chats yet").assertIsDisplayed()
                 text("Show all chats").assertDoesNotExist()
@@ -655,7 +655,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
     private fun openCreate() =
         desc("Project name").also {
             openFilter("New project")
-            waitOne(hasTestTag("name_dialog_field"))
+            waitExists(hasTestTag("name_dialog_field"))
             val bounds = it.getUnclippedBoundsInRoot()
             assertTrue(bounds.bottom - bounds.top >= 56.dp)
         }
