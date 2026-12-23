@@ -620,8 +620,10 @@ private fun MessageBody(
     val imageRestore = imageFocusReply(sourceFocus) == message.id
     val linkRestore = markdownLinkFocusReply(links?.restoreKey) == message.id
     val selectionState = remember(message.id) { SelectionState() }
+    val userProse = message.role == HistoryRole.User && message.trigger?.singleLine != true
     val userLinks =
         userActions
+            ?.takeIf { userProse }
             ?.let { host ->
                 val candidates =
                     remember(message.id, message.blocks, host.context) {
@@ -753,7 +755,7 @@ private fun MessageBody(
         when {
             earlierReply -> typography.bodyMedium.copy(color = colors.onSurfaceVariant)
             compact -> typography.bodyMedium
-            message.role == HistoryRole.User ->
+            userProse ->
                 typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = UserMessageLineHeight)
             else -> typography.bodyLarge
         }

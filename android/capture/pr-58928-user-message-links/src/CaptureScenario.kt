@@ -147,7 +147,7 @@ class CaptureScenario {
                         device.waitForIdle()
                         ScreenCapture.takeScreenshot("$name-$tag.png")
                     }
-                    text(UiR.string.composer_new).click()
+                    text(R.string.chat_new_message).click()
                     check(
                         device.waitCondition {
                             findObject(editText(true))?.text?.contains("Project") == true

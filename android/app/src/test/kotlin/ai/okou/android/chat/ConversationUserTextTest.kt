@@ -22,10 +22,14 @@ class ConversationUserTextTest {
             listOf("https://example.org/a", "http://example.com"),
             links("看https://example.org/a，还有 http://example.com！"),
         )
+        assertEquals(
+            listOf("www.example.org", "https://example.com"),
+            links("Visit www.example.org or <https://example.com>."),
+        )
     }
 
     @Test
-    fun wordsWithoutAWebSchemeStayPlain() {
+    fun incompleteAndUnsupportedAddressesStayPlain() {
         for (text in
             listOf(
                 "example.org",

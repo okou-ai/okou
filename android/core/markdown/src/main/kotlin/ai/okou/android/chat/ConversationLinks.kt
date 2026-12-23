@@ -215,9 +215,6 @@ fun ConversationLinkText(
     modifier: Modifier = Modifier,
     alignment: TextAlign? = null,
     findPath: String? = null,
-    // Off where the label is already a reference chip, as in a message the user typed.
-    chatIcon: Boolean = true,
-    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     val formulas =
         remember(text) { text.getStringAnnotations(ConversationMathAnnotation, 0, text.length) }
@@ -230,8 +227,6 @@ fun ConversationLinkText(
             findPath,
             modifier,
             alignment,
-            chatIcon = chatIcon,
-            onTextLayout = onTextLayout,
         )
         return
     }
@@ -262,8 +257,6 @@ fun ConversationLinkText(
             findPath,
             alignment = alignment,
             math = inline,
-            chatIcon = chatIcon,
-            onTextLayout = onTextLayout,
         )
     }
 }
@@ -340,8 +333,6 @@ private fun ConversationFormattedText(
     modifier: Modifier = Modifier,
     alignment: TextAlign? = null,
     math: Map<AnnotatedString.Range<String>, InlineTextContent> = emptyMap(),
-    chatIcon: Boolean = true,
-    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     val parsedLinks =
         remember(text, key, actions != null) {
@@ -401,7 +392,6 @@ private fun ConversationFormattedText(
             textAlign = alignment,
             onTextLayout = {
                 plainLayout = it
-                onTextLayout?.invoke(it)
                 match?.onTextLayout?.invoke(it)
             },
         )
@@ -425,7 +415,6 @@ private fun ConversationFormattedText(
             onSurface,
             navigation,
             linkColor,
-            chatIcon,
         ) {
             buildAnnotatedString {
                 var start = 0
@@ -495,7 +484,7 @@ private fun ConversationFormattedText(
                             }
                         },
                     ) {
-                        if (chat && chatIcon) appendInlineContent(ChatLinkIcon, "\u2060")
+                        if (chat) appendInlineContent(ChatLinkIcon, "\u2060")
                         appendSegments(range.end, insideLink = true)
                     }
                 }
@@ -561,7 +550,6 @@ private fun ConversationFormattedText(
             inlineContent = inlineContent,
             onTextLayout = {
                 layout = it
-                onTextLayout?.invoke(it)
                 match?.onTextLayout?.invoke(it)
             },
         )
@@ -621,7 +609,6 @@ private fun ConversationFormattedText(
         inlineContent = inlineContent,
         onTextLayout = {
             layout = it
-            onTextLayout?.invoke(it)
             match?.onTextLayout?.invoke(it)
         },
     )

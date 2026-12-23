@@ -294,11 +294,7 @@ internal fun InlineUserText(
         remember(run, marks, forShare, colors, targets) {
             val readable = AnnotatedString.Builder()
             val focus = SpanStyle(background = colors.onSurface.copy(alpha = .16f))
-            val urlStyle =
-                SpanStyle(
-                    color = colors.tertiary,
-                    fontWeight = FontWeight.SemiBold,
-                )
+            val urlStyle = SpanStyle(color = colors.tertiary)
             val visual = buildAnnotatedString {
                 for ((index, part) in run.withIndex()) {
                     val kind = part.inlineReference?.kind
