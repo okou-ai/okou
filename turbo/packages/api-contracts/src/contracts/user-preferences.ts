@@ -44,9 +44,6 @@ export const userPreferencesSchema = object({
   supportedLocales: array(userLocaleSchema),
   sendMode: sendModeSchema,
   cloudBrowserEnabledByDefault: boolean(),
-  // Retired: always false. The web client floor excludes the Apps that read
-  // it, but installed iOS and Android readers still decode this response.
-  chatResourcesEnabledByDefault: boolean(),
   theme: themePreferenceSchema.nullable(),
   colorTheme: colorThemeSchema.nullable(),
   presentationFormat: presentationOutputFormatSchema.nullable(),
@@ -61,7 +58,8 @@ export const userPreferencesSchema = object({
 export type UserPreferences = zInfer<typeof userPreferencesSchema>;
 
 export const userPreferencesResponseSchema = userPreferencesSchema.extend({
-  // Required on the wire by installed clients. See #58918 for the removal gate.
+  // Installed clients require these response keys until their readers accept omission.
+  chatResourcesEnabledByDefault: boolean().default(false),
   captureNetworkBodiesRemaining: number().int().min(0).default(0),
 });
 
@@ -84,17 +82,9 @@ export const updateUserPreferencesRequestSchema = object({
   debugRunDuration: zEnum(DEBUG_RUN_DURATIONS).optional(),
 }).refine(
   (data) => {
-    return (
-      data.timezone !== undefined ||
-      data.locale !== undefined ||
-      data.sendMode !== undefined ||
-      data.cloudBrowserEnabledByDefault !== undefined ||
-      data.theme !== undefined ||
-      data.colorTheme !== undefined ||
-      data.presentationFormat !== undefined ||
-      data.forYouCoverId !== undefined ||
-      data.debugRunDuration !== undefined
-    );
+    return Object.values(data).some((value) => {
+      return value !== undefined;
+    });
   },
   {
     message: "At least one preference must be provided",

@@ -14,7 +14,6 @@ describe("user preferences contract", () => {
     supportedLocales: ["en-US"],
     sendMode: "enter",
     cloudBrowserEnabledByDefault: true,
-    chatResourcesEnabledByDefault: false,
     forYouCoverId: null,
     presentationFormat: null,
     debugRunUntil: null,

@@ -25,7 +25,6 @@ export function defaultPreferences(): UserPreferencesResponse {
     ],
     sendMode: "enter",
     cloudBrowserEnabledByDefault: true,
-    chatResourcesEnabledByDefault: false,
     forYouCoverId: null,
     theme: "system",
     colorTheme: null,

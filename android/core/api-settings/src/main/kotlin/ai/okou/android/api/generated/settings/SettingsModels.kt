@@ -1139,7 +1139,6 @@ data class UserPreferences(
     val `supportedLocales`: List<UserPreferencesSupportedLocalesItem>,
     val `sendMode`: UserPreferencesSendMode,
     val `cloudBrowserEnabledByDefault`: Boolean,
-    val `chatResourcesEnabledByDefault`: Boolean,
     val `theme`: UserPreferencesTheme?,
     val `colorTheme`: UserPreferencesColorTheme?,
     val `presentationFormat`: UserPreferencesPresentationFormat?,
