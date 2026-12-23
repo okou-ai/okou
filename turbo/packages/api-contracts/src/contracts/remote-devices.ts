@@ -62,18 +62,17 @@ const device = object({
   accessAllowed: boolean(),
   accessExpiresAt: iso.datetime().nullable(),
 });
-const remoteDeviceConnectionKindSchema = zEnum(["desktop"]);
-const connection = object({
+// Keep reading hostKind until older APIs and native projections retire (#58861).
+const readConnection = object({
   supportsTerminal: boolean().optional(),
   supportsRemoteDesktop: boolean().optional(),
   id: uuid(),
-  kind: remoteDeviceConnectionKindSchema,
-  /** V3 host identity, independent of the connection category used for routing. */
+  kind: computerUseHostKindSchema,
   hostKind: computerUseHostKindSchema.optional(),
   displayName: string(),
   lastSeenAt: iso.datetime().nullable(),
-  sshDependencyIds: array(uuid()),
 });
+const connection = readConnection.omit({ hostKind: true });
 export const REMOTE_SHARE_CAPABILITY = "node.team.v1";
 const remoteAudience = discriminatedUnion("scope", [
   object({ scope: literal("private") }).strict(),
@@ -121,11 +120,6 @@ const runWireDevice = wireDevice.extend(inspection.shape);
 export type RemoteDeviceWireItem = Infer<typeof runWireDevice>;
 const directory = object({ devices: array(wireDevice) });
 
-// Readers ship before the API switches to the host kind (#58861). Keep the
-// published route schemas unchanged until the old readers have retired.
-const readConnection = connection.omit({ sshDependencyIds: true }).extend({
-  kind: computerUseHostKindSchema,
-});
 const readDevice = wireDevice.extend({ connections: array(readConnection) });
 export const remoteDirectoryReadSchema = directory.extend({
   devices: array(readDevice),
@@ -258,17 +252,8 @@ export const runRemoteDirectoryReadSchema =
 export type RemoteDirectoryReadItem = Infer<
   typeof runRemoteDirectoryReadSchema
 >["devices"][number];
-export type RemoteDeviceConnection = Omit<
-  Infer<typeof readConnection>,
-  "hostKind"
->;
+export type RemoteDeviceConnection = Infer<typeof connection>;
 export type RemoteDeviceConnectionKind = RemoteDeviceConnection["kind"];
-export type RemoteDeviceDirectoryItem = Infer<typeof directoryDevice> &
+export type RemoteDirectoryDevice = Infer<typeof directoryDevice> &
   Infer<typeof inspection>;
-export type RemoteDirectoryDevice = Omit<
-  RemoteDeviceDirectoryItem,
-  "connections"
-> & {
-  connections: RemoteDeviceConnection[];
-};
 export type RemoteDeviceAccess = Infer<typeof access>;

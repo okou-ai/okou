@@ -53,7 +53,6 @@ async function openComputersSidebar(mobile = false) {
               kind: "desktop",
               displayName: "Office Mac",
               lastSeenAt: null,
-              sshDependencyIds: [],
             },
           ],
         },

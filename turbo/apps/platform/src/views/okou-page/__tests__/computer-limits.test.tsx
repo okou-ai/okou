@@ -43,11 +43,9 @@ async function openComputers(
         connections: [
           {
             id,
-            kind: "desktop" as const,
-            hostKind: shared ? ("standalone" as const) : ("desktop" as const),
+            kind: shared ? ("standalone" as const) : ("desktop" as const),
             displayName,
             lastSeenAt: null,
-            sshDependencyIds: [],
           },
         ],
       },
@@ -86,10 +84,8 @@ test("owned phones and standalone Nodes count toward the limit but only computer
             {
               id,
               displayName,
-              kind: "desktop" as const,
-              hostKind,
+              kind: hostKind,
               lastSeenAt: null,
-              sshDependencyIds: [],
             },
           ],
         };

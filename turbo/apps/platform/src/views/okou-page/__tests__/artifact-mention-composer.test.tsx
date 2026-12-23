@@ -369,7 +369,6 @@ test("shared computers rank alongside personal computers in the nine-row mention
           id,
           displayName,
           kind: "desktop" as const,
-          sshDependencyIds: [],
           lastSeenAt: null,
         },
       ],

@@ -38,7 +38,9 @@ import {
   shippedNodeMinimumVersion,
   testContext,
 } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import webClientCompatibility from "../../../lib/web-client-compatibility.json";
+import androidCompatibility from "../../../lib/android-client-compatibility.json";
 import { env, mockEnv } from "../../../lib/env";
 import { mockNow, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
@@ -1357,7 +1359,7 @@ describe("Native Computer Use session authentication", () => {
         expect.arrayContaining([
           expect.objectContaining({
             id: desktop.body.hostId,
-            connections: [expect.objectContaining({ hostKind: "desktop" })],
+            connections: [expect.objectContaining({ kind: "desktop" })],
           }),
           expect.objectContaining({
             id: connectionId,
@@ -1369,7 +1371,7 @@ describe("Native Computer Use session authentication", () => {
             connections: [
               expect.objectContaining({
                 id: connectionId,
-                hostKind: "android",
+                kind: "android",
               }),
             ],
           }),
@@ -2081,6 +2083,7 @@ describe("Native Computer Use session authentication", () => {
       });
       await expect(read("all")).resolves.toMatchObject({
         id,
+        connections: [{ id, kind: "standalone" }],
         status: "online",
         ablyLatencyMs: 37,
         sharing,
@@ -2125,6 +2128,78 @@ describe("Native Computer Use session authentication", () => {
     "X-Client-Version": "0.105.0",
     "X-Client-Distribution": "testflight",
   };
+
+  it("requires an upgrade before serving the directory to pre-migration Web and Android clients", async () => {
+    const request = setupRawAppRequest({
+      context,
+      routes: remoteDevicesRoutes,
+    });
+    for (const [client, version] of [
+      ["App", "0.1347.2"],
+      ["Android", "0.202.1"],
+    ] as const) {
+      const response = await request(remoteDevicesContract.list.path, {
+        headers: { "X-Client-Type": client, "X-Client-Version": version },
+      });
+      expect(response.status).toBe(426);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+  });
+
+  it("keeps installed iOS and Desktop readers compatible while Web and Android receive the Node kind", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const id = await registerShareableNode(oauthHeaders);
+    signInDesktop(owner);
+    // The typed client strips fields that only installed readers receive.
+    const request = setupRawAppRequest({
+      context,
+      routes: remoteDevicesRoutes,
+    });
+    const list = async (headers: Record<string, string>) => {
+      const response = await request(remoteDevicesContract.list.path, {
+        headers: { ...sessionHeaders, ...headers },
+      });
+      expect(response.status).toBe(200);
+      return response.body;
+    };
+    const web = await list({
+      "X-Client-Type": "App",
+      "X-Client-Version": webClientCompatibility.minimumSupportedVersion,
+    });
+    const current = remoteDevicesContract.list.responses[200].parse(web);
+    expect(web).toStrictEqual(current);
+    expect(current.devices[0]).toMatchObject({
+      connections: [{ id, kind: "standalone" }],
+      accessAllowed: false,
+      resourcePolicy: { action: "ask", expiresAt: null },
+    });
+    await expect(
+      list({
+        "X-Client-Type": "Android",
+        "X-Client-Version": androidCompatibility.minimumSupportedVersion,
+      }),
+    ).resolves.toStrictEqual(current);
+    for (const headers of [
+      installedIOS,
+      { "X-Client-Type": "Desktop", "X-Client-Version": "1.49.0" },
+    ]) {
+      await expect(list(headers)).resolves.toStrictEqual({
+        devices: [
+          {
+            ...current.devices[0],
+            connections: [
+              {
+                ...current.devices[0]?.connections[0],
+                kind: "desktop",
+                hostKind: "standalone",
+                sshDependencyIds: [],
+              },
+            ],
+          },
+        ],
+      });
+    }
+  });
 
   async function approvalFor(deviceId: string) {
     const threads = setupApp({ context, routes: chatThreadCreateRoutes })(
@@ -2839,6 +2914,8 @@ describe("Native Computer Use session authentication", () => {
       accessAllowed: false,
       connections: [
         expect.objectContaining({
+          id: connectionId,
+          kind: "standalone",
           supportsTerminal: true,
           supportsRemoteDesktop: true,
         }),

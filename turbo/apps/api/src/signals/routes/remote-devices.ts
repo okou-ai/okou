@@ -14,6 +14,7 @@ import {
   CLIENT_TYPE_IOS,
 } from "@okouai/api-contracts/contracts/client-headers";
 import { shareConnection$ } from "../services/remote-sharing";
+import { remoteDirectoryTransforms } from "@okouai/api-contracts/client-transforms/remote-directory";
 import {
   changeRemoteService$,
   type ServiceChange,
@@ -33,7 +34,7 @@ import { command } from "ccstate";
 import {
   remoteDevicesContract,
   REMOTE_UPDATE_CAPABILITY,
-  type RemoteDeviceDirectoryItem,
+  type RemoteDirectoryDevice,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
@@ -104,7 +105,7 @@ const updateAuth = {
   agentAccess: "computer-use:update",
 } as const;
 
-function directoryItem({ services, ...device }: RemoteDeviceDirectoryItem) {
+function directoryItem({ services, ...device }: RemoteDirectoryDevice) {
   const resource = services?.find(({ service }) => {
     return service === "resources";
   });
@@ -619,6 +620,7 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   {
     route: remoteDevicesContract.list,
     handler: authRoute(ownerAuth, list$),
+    responseTransforms: remoteDirectoryTransforms,
   },
   {
     route: remoteDevicesContract.releases,
