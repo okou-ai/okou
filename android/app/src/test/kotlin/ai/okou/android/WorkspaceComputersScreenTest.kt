@@ -11,6 +11,7 @@ import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.RemoteDeviceResourcePolicy
 import ai.okou.android.chat.RemoteDeviceServicePolicy
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.chat.assertSearchCount
 import ai.okou.android.remotedevices.CloudComputersMemberUsage
 import ai.okou.android.remotedevices.CloudComputersUsage
 import ai.okou.android.remotedevices.RemoteDeviceConnectionInfo
@@ -686,18 +687,33 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun allSearchShowsOwnershipAndAccessSummaryForOwnedAndSharedComputers() {
+    fun computerSearchKeepsMatchesAndCountsWhenSwitchingViews() {
         mountHub(
             computers = buildModel(screenDirectoryService(listOf(ownedDevice(), sharedDevice()))),
             initialType = WorkspaceSearchType.All,
         )
         tag("chat_search_query").focus(assertSuccess = false).performTextInput("Mac")
-        text("Mac Studio")
-            .assertIsDisplayed()
-            .assertTextContains("Ask every time", substring = true)
-        text("Shared Build Mac")
-            .assertIsDisplayed()
-            .assertTextContains("Shared with me · Ask every time", substring = true)
+
+        fun checkAll() {
+            tag("chat_search_query").assertTextContains("Mac")
+            assertSearchCount("Computers", 2)
+            text("Mac Studio")
+                .assertIsDisplayed()
+                .assertTextContains("Ask every time", substring = true)
+            text("Shared Build Mac")
+                .assertIsDisplayed()
+                .assertTextContains("Shared with me · Ask every time", substring = true)
+        }
+        checkAll()
+        tag("search_type_Computers").performScrollTo().performClick()
+        tag(computerRowKey("dev-owned")).assertIsDisplayed().assertTextContains("Mac Studio")
+        tag(computerRowKey("dev-shared")).assertIsDisplayed().assertTextContains("Shared Build Mac")
+        tag("computers_scope_filter").performClick()
+        text("Shared with me").performClick()
+        tag(computerRowKey("dev-owned")).assertDoesNotExist()
+        tag(computerRowKey("dev-shared")).assertIsDisplayed()
+        tag("search_type_All").performScrollTo().performClick()
+        checkAll()
     }
 
     @Test

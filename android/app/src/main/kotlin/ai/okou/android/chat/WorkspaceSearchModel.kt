@@ -10,6 +10,7 @@ import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.artifactHttpProblem
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.connectors.ConnectorBrowse
 import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.connectors.ConnectorRead
@@ -17,22 +18,25 @@ import ai.okou.android.connectors.ConnectorReadFailure
 import ai.okou.android.connectors.ConnectorSavedAccount
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
-import ai.okou.android.connectors.CustomConnectorDefinition
-import ai.okou.android.connectors.toConnectorEntry
+import ai.okou.android.connectors.connectorDirectorySections
 import ai.okou.android.markContentReadStart
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceHostPresence
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.remotedevices.RemoteDeviceReadFailure
+import ai.okou.android.remotedevices.computersCatalogSections
+import ai.okou.android.state.ComputersDirectoryScope
+import ai.okou.android.state.ConnectorDirectoryScope
+import ai.okou.android.state.WorkflowScope
 import ai.okou.android.workflows.WorkflowCatalogItem
 import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
 import ai.okou.android.workflows.WorkflowVisibility
+import ai.okou.android.workflows.matches
 import ai.okou.android.workflows.workflowDisplayTitle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
-import java.util.Locale
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -87,11 +91,6 @@ data class SearchWorkflowHit(
 ) {
     internal val title
         get() = workflowDisplayTitle(name, displayName)
-
-    internal fun matches(keyword: String) =
-        title.contains(keyword, ignoreCase = true) ||
-            "/$name".contains(keyword, ignoreCase = true) ||
-            description?.contains(keyword, ignoreCase = true) == true
 }
 
 private fun WorkflowCatalogItem.toSearchHit() =
@@ -104,7 +103,10 @@ private fun WorkflowCatalogItem.toSearchHit() =
         personal = visibility == WorkflowVisibility.Private,
     )
 
-internal fun WorkflowState.searchCatalog(keyword: String): SearchRead<SearchWorkflowHit> {
+internal fun WorkflowState.searchCatalog(
+    keyword: String,
+    scope: WorkflowScope = WorkflowScope.All,
+): SearchRead<SearchWorkflowHit> {
     val rows =
         catalog
             ?: return when {
@@ -114,7 +116,7 @@ internal fun WorkflowState.searchCatalog(keyword: String): SearchRead<SearchWork
             }
     val (privateMatches, sharedMatches) =
         rows
-            .filter { summary -> summary.toSearchHit().matches(keyword) }
+            .filter { it.matches(scope, keyword) }
             .partition { it.visibility == WorkflowVisibility.Private }
     val matches = (privateMatches + sharedMatches).map(WorkflowCatalogItem::toSearchHit)
     return SearchRead.Ready(
@@ -142,89 +144,62 @@ internal data class SearchConnectorHit(
         get() = entry.name
 }
 
-internal fun ConnectorUiState.searchCatalog(keyword: String): SearchRead<SearchConnectorHit> {
-    val browseFilter = ConnectorBrowseFilter.of(keyword, null)
-    val discoveryRead = matches?.takeIf { it.filter == browseFilter }?.entries ?: ConnectorRead()
-    val connectedRead = connected
-    val customRead = customConnectors
-    if (
-        connectedRead.failure == ConnectorReadFailure.Unavailable &&
-            discoveryRead.failure == ConnectorReadFailure.Unavailable &&
-            customRead.failure == ConnectorReadFailure.Unavailable
-    ) {
-        return SearchRead.AccessLost
-    }
-    val connectedData = connectedRead.data
-    val discoveryEntries = discoveryRead.data?.entries
-    val customEntries = userCustomConnectors
-    val bySlug = discoveryEntries.orEmpty().associateBy { it.slug }
-    val connectedHits =
-        visibleConnected
-            ?.mapNotNull { (target, service) ->
-                val entry =
-                    when (target) {
-                        is ConnectorTarget.Builtin ->
-                            bySlug[target.slug]?.copy(icon = service.entry.icon) ?: service.entry
-                        is ConnectorTarget.Custom -> service.entry
-                    }
-                val serviceAccounts = accountsFor(target)
-                val matched =
-                    (target is ConnectorTarget.Builtin && target.slug in bySlug) ||
-                        entry.matches(keyword) ||
-                        serviceAccounts.any { it.matches(keyword) }
-                if (matched) SearchConnectorHit(entry, serviceAccounts) else null
+internal fun ConnectorUiState.searchCatalog(
+    keyword: String,
+    scope: ConnectorDirectoryScope = ConnectorDirectoryScope.All,
+    filter: ConnectorBrowseFilter? = ConnectorBrowseFilter.of(keyword, null),
+): SearchRead<SearchConnectorHit> {
+    val sections =
+        connectorDirectorySections(
+            state = this,
+            scope = scope,
+            category = filter?.category,
+            filter = filter,
+            query = keyword,
+            includePartial = true,
+        )
+    val rows =
+        if (sections == null) emptyList()
+        else
+            (sections.connected + sections.discover).map {
+                SearchConnectorHit(it, accountsFor(it.target))
             }
-            ?.sortedBy { it.name.lowercase(Locale.ROOT) }
-            .orEmpty()
-    val connectedTargets = connectedHits.mapTo(mutableSetOf()) { it.target }
-    val customDiscoveryHits =
-        customEntries
-            ?.map(CustomConnectorDefinition::toConnectorEntry)
-            ?.filter { it.target !in connectedTargets && it.matches(keyword) }
-            ?.sortedBy { it.name.lowercase(Locale.ROOT) }
-            ?.map { SearchConnectorHit(it, accountsFor(it.target)) }
-            .orEmpty()
-    val discoveryHits =
-        discoveryEntries
-            ?.filterNot { it.target in connectedTargets }
-            ?.map { SearchConnectorHit(it, accountsFor(it.target)) }
-            .orEmpty()
-    val combined = connectedHits + customDiscoveryHits + discoveryHits
-    val discoveryPending = discoveryEntries == null && discoveryRead.failure == null
-    val connectedPending = connectedData == null && connectedRead.failure == null
-    val customPending = customEntries == null && customRead.failure == null
-    if (combined.isEmpty()) {
-        if (discoveryPending || connectedPending || customPending) return SearchRead.Loading
-        if (
-            connectedRead.failure != null ||
-                discoveryRead.failure != null ||
-                customRead.failure != null
-        ) {
-            return if (
-                connectedRead.failure == ConnectorReadFailure.Unavailable ||
-                    discoveryRead.failure == ConnectorReadFailure.Unavailable ||
-                    customRead.failure == ConnectorReadFailure.Unavailable
-            ) {
-                SearchRead.AccessLost
-            } else {
-                SearchRead.Failed
+
+    val reads =
+        buildList<ConnectorRead<*>> {
+            if (scope != ConnectorDirectoryScope.Custom || !userCustomConnectors.isNullOrEmpty()) {
+                add(connected)
             }
+            val connectedOnly = scope == ConnectorDirectoryScope.Connected
+            if (filter != null && (!connectedOnly || connected.data?.isEmpty() != true)) {
+                add(
+                    matches?.takeIf { it.filter == filter }?.entries
+                        ?: ConnectorRead<ConnectorBrowse>(),
+                )
+            }
+            val needsCustom =
+                if (connectedOnly)
+                    connected.data?.keys?.any { it is ConnectorTarget.Custom } == true
+                else filter?.category == null
+            if (needsCustom) add(customConnectors)
         }
+    val pending = reads.any { it.data == null && it.failure == null }
+    val failed = reads.any { it.failure != null }
+    if (rows.isEmpty()) {
+        if (pending) return SearchRead.Loading
+        if (reads.any { it.failure == ConnectorReadFailure.Unavailable })
+            return SearchRead.AccessLost
+        if (failed) return SearchRead.Failed
     }
-    val refresh =
-        when {
-            discoveryPending ||
-                connectedPending ||
-                customPending ||
-                discoveryRead.startedAt != null ||
-                connectedRead.startedAt != null ||
-                customRead.startedAt != null -> SearchRefresh.Reading
-            connectedRead.failure != null ||
-                discoveryRead.failure != null ||
-                customRead.failure != null -> SearchRefresh.Failed
-            else -> SearchRefresh.Idle
-        }
-    return SearchRead.Ready(combined, refresh = refresh)
+    return SearchRead.Ready(
+        rows,
+        refresh =
+            when {
+                pending || reads.any { it.startedAt != null } -> SearchRefresh.Reading
+                failed -> SearchRefresh.Failed
+                else -> SearchRefresh.Idle
+            },
+    )
 }
 
 internal data class SearchComputerHit(
@@ -243,18 +218,17 @@ internal data class SearchComputerHit(
 
 internal fun RemoteDeviceDirectoryUiState.searchCatalog(
     keyword: String,
+    scope: ComputersDirectoryScope = ComputersDirectoryScope.All,
 ): SearchRead<SearchComputerHit> {
-    val rows =
-        devices
+    val sections =
+        computersCatalogSections(this, scope, keyword)
             ?: return when {
                 directoryRefreshing || directoryFailure == null -> SearchRead.Loading
                 directoryFailure == RemoteDeviceReadFailure.Unavailable -> SearchRead.AccessLost
                 else -> SearchRead.Failed
             }
-    val (ownedMatches, sharedMatches) =
-        rows.filter { it.matchesSearch(keyword) }.partition { !it.sharedWithMe }
     val matches =
-        (ownedMatches + sharedMatches).map { device ->
+        (sections.mine + sections.shared).map { device ->
             SearchComputerHit(
                 device = device,
                 presence = if (device.sharedWithMe) null else presenceFor(device),

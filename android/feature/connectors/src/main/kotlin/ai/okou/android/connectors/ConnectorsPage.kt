@@ -636,6 +636,8 @@ fun ConnectorCatalogBody(
             filtered?.failure,
             directory.target,
             directory.accounts.data,
+            directory.accounts.failure,
+            directory.cachedAccounts,
         ) {
             connectorDirectorySections(directory, scope, category, filter, query)
         }
@@ -1050,6 +1052,7 @@ fun connectorDirectorySections(
     category: String?,
     filter: ConnectorBrowseFilter?,
     query: String,
+    includePartial: Boolean = false,
 ): ConnectorCatalogSections? {
     val connected = state.connected.data
     val customList = state.userCustomConnectors
@@ -1112,7 +1115,8 @@ fun connectorDirectorySections(
     val connectedWaiting = connected == null && state.connected.failure == null
     val customWaiting =
         category == null && customList == null && state.customConnectors.failure == null
-    if (catalogWaiting || connectedWaiting || customWaiting) return null
+    // Workspace search can preview available services while other sources are still loading.
+    if (!includePartial && (catalogWaiting || connectedWaiting || customWaiting)) return null
     if (
         serviceEntries == null &&
             connected == null &&

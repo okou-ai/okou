@@ -145,10 +145,9 @@ internal fun WorkspaceHubPane(
     onManageCloudLimit: () -> Boolean = { false },
 ) {
     val remote = workspaceSearch?.results?.collectAsStateWithLifecycle()?.value
-    val allKeyword =
-        searchState.keyword.takeIf {
-            searchState.type == WorkspaceSearchType.All && it.isNotEmpty()
-        }
+    val keyword = searchState.keyword
+    val type = searchState.type
+    val all = type == WorkspaceSearchType.All
     val workflowState = workflows?.state?.collectAsStateWithLifecycle()?.value
     val connectorState =
         connectors?.uiState?.collectAsStateWithLifecycle()?.value ?: remember { ConnectorUiState() }
@@ -156,48 +155,61 @@ internal fun WorkspaceHubPane(
         computers?.uiState?.collectAsStateWithLifecycle()?.value
             ?: remember { RemoteDeviceDirectoryUiState() }
     val workflowRead =
-        remember(
-            workflowState?.catalog,
-            workflowState?.catalogRefreshing,
-            workflowState?.catalogFailure,
-            allKeyword,
-        ) {
-            allKeyword?.let { workflowState?.searchCatalog(it) }
-        }
+        if (keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Workflows)) {
+            val scope = if (all) WorkflowScope.All else workflowRoute.scope
+            remember(
+                workflowState?.catalog,
+                workflowState?.catalogRefreshing,
+                workflowState?.catalogFailure,
+                keyword,
+                scope,
+            ) {
+                workflowState?.searchCatalog(keyword, scope)
+            }
+        } else null
     val connectorRead =
-        remember(
-            connectorState.connected,
-            connectorState.customConnectors,
-            connectorState.matches,
-            connectorState.target,
-            connectorState.accounts,
-            allKeyword,
-        ) {
-            allKeyword?.let(connectorState::searchCatalog)
-        }
+        if (keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Connectors)) {
+            val scope = if (all) ConnectorDirectoryScope.All else connectorDirectory.scope
+            remember(
+                connectorState.browse.data,
+                connectorState.connected,
+                connectorState.customConnectors,
+                connectorState.matches,
+                connectorState.target,
+                connectorState.accounts,
+                connectorState.cachedAccounts,
+                keyword,
+                scope,
+                connectorFilter,
+            ) {
+                connectorState.searchCatalog(keyword, scope, connectorFilter)
+            }
+        } else null
     val computerRead =
-        remember(
-            computersState.devices,
-            computersState.directoryRefreshing,
-            computersState.directoryFailure,
-            computersState.presenceByHostId,
-            allKeyword,
-        ) {
-            allKeyword?.let(computersState::searchCatalog)
-        }
+        if (keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Computers)) {
+            val scope = if (all) ComputersDirectoryScope.All else computersDirectory.scope
+            remember(
+                computersState.devices,
+                computersState.directoryRefreshing,
+                computersState.directoryFailure,
+                computersState.presenceByHostId,
+                keyword,
+                scope,
+            ) {
+                computersState.searchCatalog(keyword, scope)
+            }
+        } else null
     val connectorReadStartedAt =
         remember(
             connectorState.connected.startedAt,
             connectorState.customConnectors.startedAt,
             connectorState.matches,
-            allKeyword,
+            connectorFilter,
+            all,
         ) {
-            if (allKeyword == null) return@remember null
+            if (!all || connectorFilter == null) return@remember null
             val matchStart =
-                connectorState.matches
-                    ?.takeIf { it.filter == ConnectorBrowseFilter.of(allKeyword, null) }
-                    ?.entries
-                    ?.startedAt
+                connectorState.matches?.takeIf { it.filter == connectorFilter }?.entries?.startedAt
             listOfNotNull(
                     connectorState.connected.startedAt,
                     connectorState.customConnectors.startedAt,

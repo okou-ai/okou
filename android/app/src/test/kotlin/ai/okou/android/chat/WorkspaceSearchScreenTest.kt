@@ -87,6 +87,27 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+internal fun ComposeRuleFixture.assertSearchCount(
+    domain: String,
+    count: Int?,
+    hasMore: Boolean = false,
+) {
+    val inResults = hasAnyAncestor(hasTestTag("chat_search_results"))
+    val heading = hasText(domain) and inResults
+    if (count == null) {
+        node(heading and SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription))
+            .assertDoesNotExist()
+        return
+    }
+    val announcement = if (hasMore) "At least $count results" else "Results: $count"
+    val resolved = heading and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, announcement)
+    waitExists(resolved)
+    node(resolved).assertIsDisplayed()
+    val label = if (hasMore) "$count+" else count.toString()
+    node(hasText(label) and inResults, useUnmergedTree = true).assertIsDisplayed()
+    node(hasText(label) and inResults).assertDoesNotExist()
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
@@ -675,7 +696,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
             artifacts =
                 ready(List(5) { artifactHit("file-$it", "Launch $it") }, nextCursor = "next")
         }
-        resultText("Artifacts").assert(hasCount("At least 5 results"))
+        assertSearchCount("Artifacts", 5, hasMore = true)
         assertEquals(before, chips())
     }
 
@@ -718,6 +739,33 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         text("Work Mac").assertIsDisplayed().assertTextContains("Computer")
         text("Work Pixel").assertIsDisplayed().assertTextContains("Android").performClick()
         assertEquals(phone, opened)
+    }
+
+    @Test
+    fun availableMatchesRemainVisibleWithoutAnIncompleteTotal() {
+        val hits = (1..5).map { workflowHit("release-$it", displayName = "Release $it") }
+        var read by mutableStateOf<SearchRead<SearchWorkflowHit>>(ready(hits))
+        setSearchContent(
+            ChatSearchState("Release"),
+            workflowResults = { read },
+            onOpenWorkflow = {},
+        )
+
+        resultText("Top match").assertIsDisplayed()
+        resultText("Release 1").assertIsDisplayed()
+        resultText("Release 4").assertIsDisplayed()
+        resultText("Release 5").assertDoesNotExist()
+        assertSearchCount("Workflows", 5)
+        for (refresh in listOf(SearchRefresh.Reading, SearchRefresh.Failed)) {
+            compose.runOnIdle { read = ready(hits, refresh = refresh) }
+            resultText("Release 1").assertIsDisplayed()
+            assertSearchCount("Workflows", null)
+        }
+        compose.runOnIdle { read = ready() }
+        resultText("Workflows").assertDoesNotExist()
+        resultText("Release 1").assertDoesNotExist()
+        compose.runOnIdle { read = SearchRead.AccessLost }
+        resultText("Workflows").assertDoesNotExist()
     }
 
     @Test

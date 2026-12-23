@@ -68,6 +68,12 @@ heading in muted `labelMedium` (omitting counts while pending, failed, or
 unavailable; paged artifact counts with more pages show `N+` with lower-bound
 TalkBack wording).
 
+For Workflows, Connectors and Computers, count each matching item once, including
+promoted results and those beyond the preview. With the same query and filters,
+All and the full directory agree. Narrowing a directory updates its count.
+Show and announce a confirmed zero. While only partial results are available,
+keep the available hits in All and omit that domain's total.
+
 - **`All` layout:** Lead with up to two `Top match` rows for exact or prefix
   workflow names/commands, connector service names, or computer display names
   (exact first, personal workflows favored on ties, each promoted item shown
@@ -152,6 +158,8 @@ TalkBack wording).
   row titles share one edge, and that the loading row stands on it.
 - Verify `Top match` ranking, heading counts (`N+`), partial-failure
   notices, and artifact catalog denial propagation across `All` and `Artifacts`.
+- Switch from All to each tool directory and back with the same nonempty query.
+  Check the matching rows, displayed totals and TalkBack descriptions together.
 - Search for a picker label, a workflow step, a diagram node and an HTML
   preview heading. Check the highlight and jump target when a word appears
   only in hidden content and when it also appears in visible text. Verify

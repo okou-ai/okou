@@ -1467,13 +1467,15 @@ private fun SearchGroup(group: SearchItem.Group, onMore: () -> Unit) {
                 },
             )
             if (count != null) {
-                Text(
-                    count,
-                    Modifier.alignByBaseline().clearAndSetSemantics {},
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                )
+                // The heading announces the localized count once, including lower bounds.
+                Box(Modifier.alignByBaseline().clearAndSetSemantics {}) {
+                    Text(
+                        count,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                    )
+                }
             }
         }
         if (group.more) {
