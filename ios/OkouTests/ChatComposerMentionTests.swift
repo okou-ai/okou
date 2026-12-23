@@ -237,9 +237,8 @@ final class ChatComposerMentionTests: XCTestCase {
       composer.document.parts.first?["projectId"]?.string == project.id
     }
     input.insertText("@plan")
-    try await waitForBusinessResult {
-      composer.editor.mentionSuggestions.map(\.detail) == ["Research", "Design"]
-    }
+    try await waitForMentionRows(composer.editor, input: input, host: host.view)
+    XCTAssertEqual(composer.editor.mentionSuggestions.map(\.detail), ["Research", "Design"])
     try mentionKey(UIKeyCommand.inputDownArrow, input: input, host: host.view)
     input.insertText("\n")
     try await waitForBusinessResult(watching: composer) {
@@ -291,23 +290,7 @@ final class ChatComposerMentionTests: XCTestCase {
     try await focusMentionInput(input)
     let composer = workspace.newComposer
     input.insertText("@mAc")
-    // Wake XCTest during the change. A separate main-actor task can run too late
-    // while UIKit lays out the menu. Recheck after the setter finishes.
-    let deadline = ContinuousClock.now + .seconds(3)
-    while composer.editor.mentionSuggestions.isEmpty {
-      let changed = XCTestExpectation(description: "Desktop mention suggestions changed")
-      withObservationTracking {
-        _ = composer.editor.mentionSuggestions
-      } onChange: {
-        changed.fulfill()
-      }
-      let remaining = ContinuousClock.now.duration(to: deadline) / .seconds(1)
-      let result = await XCTWaiter.fulfillment(of: [changed], timeout: max(0, remaining))
-      try Task.checkCancellation()
-      guard result == .completed else {
-        return XCTFail("Desktop mentions \(result). " + mentionState(input, in: host.view))
-      }
-    }
+    try await waitForMentionRows(composer.editor, input: input, host: host.view)
     let selectedID = "19000000-0000-4000-8000-000000000004"
     XCTAssertEqual(
       composer.editor.mentionSuggestions.map(\.referenceID),
@@ -334,6 +317,30 @@ final class ChatComposerMentionTests: XCTestCase {
         .object(["type": .string("text"), "text": .string(" Check the report")])
       ]))
     XCTAssertEqual(body["hasTextContent"], .bool(true))
+  }
+
+  private func waitForMentionRows(
+    _ editor: ComposerEditor, input: ComposerTextView, host: UIView,
+    file: StaticString = #filePath, line: UInt = #line
+  ) async throws {
+    // Wake XCTest during the change. A separate main-actor task can run too late
+    // while UIKit lays out the menu. Recheck after the setter finishes.
+    let deadline = ContinuousClock.now + .seconds(3)
+    while editor.mentionSuggestions.isEmpty {
+      let changed = XCTestExpectation(description: "Mention suggestions changed")
+      withObservationTracking {
+        _ = editor.mentionSuggestions
+      } onChange: {
+        changed.fulfill()
+      }
+      let remaining = ContinuousClock.now.duration(to: deadline) / .seconds(1)
+      let result = await XCTWaiter.fulfillment(of: [changed], timeout: max(0, remaining))
+      try Task.checkCancellation()
+      _ = try XCTUnwrap(
+        result == .completed ? true : nil,
+        "Mention suggestions \(result). " + mentionState(input, in: host),
+        file: file, line: line)
+    }
   }
 
   private func mentionKey(
